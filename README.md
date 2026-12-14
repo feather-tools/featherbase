@@ -166,7 +166,7 @@ covered by tests.
 - **Flows**: one automation object (action / loop / condition) with run history you can inspect
 - **Promotion**: turning a runtime Table into a packaged one without moving data
 - **Chat → app**: describe an app and get validated, tested Tables back for review
-- Import clean-up rules: "GF, ground floor → Ground Floor", remembered for next time ([#1071](https://github.com/siraj-samsudeen/featherbase/issues/1071))
+- Import clean-up rules: "GF, ground floor → Ground Floor", remembered for next time ([#1071](https://github.com/feather-tools/featherbase/issues/1071))
 
 ## Building with an AI agent
 
@@ -234,7 +234,7 @@ then create that login [as the setup guide shows](docs/GETTING-STARTED.md#macos-
 
 ```bash
 npm install --global corepack@0.36.0 && corepack enable
-git clone https://github.com/siraj-samsudeen/featherbase.git
+git clone https://github.com/feather-tools/featherbase.git
 cd featherbase
 pnpm install
 npm link --offline --ignore-scripts --package-lock=false   # registers the `featherbase` command
@@ -302,4 +302,4 @@ More in [docs/TESTING.md](docs/TESTING.md).
 
 ## Licence
 
-[MIT](LICENSE). Featherbase is part of the [Feather family](https://github.com/siraj-samsudeen/feather-framework).
+[MIT](LICENSE). Featherbase is part of the [Feather family](https://github.com/feather-tools/feather-framework).

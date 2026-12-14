@@ -33,7 +33,7 @@ existing database keeps the apps and data you already installed.
    git config --global core.longpaths true
    mkdir C:\work
    cd C:\work
-   git clone https://github.com/siraj-samsudeen/featherbase.git
+   git clone https://github.com/feather-tools/featherbase.git
    cd featherbase
    ```
 
@@ -87,7 +87,7 @@ Or put your own connection URL in `.env.local` (see `.env.example`). Then:
 ```bash
 npm install --global corepack@0.36.0
 corepack enable
-git clone https://github.com/siraj-samsudeen/featherbase.git
+git clone https://github.com/feather-tools/featherbase.git
 cd featherbase
 pnpm install
 npm link --offline --ignore-scripts --package-lock=false
