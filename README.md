@@ -20,7 +20,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/side-by-side.png" alt="A store open on the left with its 120 assets listed, and one asset opened beside it, with a path bar to go back" width="900">
+  <img src="docs/images/relationship-map.png" alt="The Map of Adyar Store: its zone, city, format and store manager on the left; its 7 daily sales, 3 sections, 8 stock lines and 5 assets on the right" width="900">
+  <br>
+  <sub>The Map: every record's neighbourhood, in both directions. Click any neighbour to move there.</sub>
 </p>
 
 ---
@@ -53,9 +55,11 @@ people using it. Frappe's best idea, metadata that drives everything, stays.
 
 ## See it in five pictures
 
-These are real screenshots, taken from [the base tour](apps/web/tours/featherbase.tour.ts).
-That's an automated test that plays one story end to end: Priya keeps the asset
-register for three stores. Each one can be replayed: `pnpm tour`.
+These are real screenshots. Most come from [the base tour](apps/web/tours/featherbase.tour.ts),
+an automated test that plays one story end to end: Priya keeps the asset
+register for three stores. You can replay it with `pnpm tour`. The Map shows a
+small made-up retail chain: regions, zones and stores; categories, subcategories
+and items; and the sections, stock, assets and sales that hang off each store.
 
 ### 1. Drop in a spreadsheet, get a Table
 
@@ -75,14 +79,21 @@ mess Priya still has to clean up ("GROUND FLOOR", "ground floor").
 
 <img src="docs/images/list-view.png" alt="List of 360 store assets with a cost total, counts per store, floor and section, and the rows" width="900">
 
-### 3. Move through linked records without losing your place
+### 3. The Map: see how everything connects
 
-Links between Tables work in both directions. A store shows the 120 assets
-that point at it. Click one and it opens **beside** the store (the picture at
-the top), and the path bar keeps the way back. Or switch the Links tab to a tree and unfold
-neighbours from the keyboard.
+Every record has a **Map** (the picture at the top). It puts the record in
+the middle, what it points to on the left and what points back at it on the
+right, each group with its count and the link named in plain words ("Zone",
+"Store manager"). Nobody drew it: it comes from the links in the Tables'
+definitions. Click a neighbour and the Map moves to it. A trail keeps every
+stop, so you can walk a hierarchy (region → zone → store → section) and jump
+straight back to where you started.
 
-<img src="docs/images/links-tree.png" alt="The Links tab as a tree: T Nagar, with its 120 assets and 120 store assets unfolding beneath it" width="900">
+The **Links** tab lists the same neighbours in full, as sections or a tree you
+unfold from the keyboard. Open a linked record and it appears **beside** the
+one you came from:
+
+<img src="docs/images/side-by-side.png" alt="A store open on the left with its 120 assets listed, and one asset opened beside it, with a path bar to go back" width="900">
 
 ### 4. Re-import next month's sheet safely
 
@@ -137,7 +148,7 @@ covered by tests.
 
 **Finding and seeing**
 - One list view and one form view for every Table, with list, board, calendar and timeline layouts
-- Linked records in both directions, side-by-side panels, a path bar and a tree
+- The Map of every record's neighbourhood, linked records in both directions, side-by-side panels, a trail and a tree
 - Global search and command palette (⌘K), saved views, keyboard shortcuts
 - Reports, charts, dashboards, home pages and print formats
 
