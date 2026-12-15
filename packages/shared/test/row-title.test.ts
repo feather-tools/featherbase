@@ -107,3 +107,14 @@ test('a fixed admin page path reads as its title, whatever the query or slash', 
   expect(adminPathTitle('/junk/featherbase/admin/glossary')).toBeUndefined()
   expect(adminPathTitle(null)).toBeUndefined()
 })
+
+test('a Date or Datetime title reads as a date, never a raw timestamp', () => {
+  const sales = { name: 'Daily Sales', title_column: 'sales_date', columns: [
+    { column_name: 'sales_date', column_type: 'Date' },
+    { column_name: 'closed_at', column_type: 'Datetime' },
+  ] }
+  expect(rowDisplayTitle(sales, { sales_date: '2026-12-04T00:00:00.000Z' }, 'r1')).toBe('04-Dec-2026')
+  expect(rowDisplayTitle(sales, { sales_date: '2026-12-04' }, 'r1')).toBe('04-Dec-2026')
+  expect(rowDisplayTitle(sales, { sales_date: new Date(2026, 11, 4) }, 'r1')).toBe('04-Dec-2026')
+  expect(rowDisplayTitle({ ...sales, title_column: 'closed_at' }, { closed_at: '2026-12-04T05:00:00.000Z' }, 'r1')).toBe('04-Dec-2026 10:30 IST')
+})

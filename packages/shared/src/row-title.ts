@@ -2,6 +2,8 @@
 // activity feed). The Table's title column wins; without one, a readable
 // stand-in built from the row's own values — never the internal row id alone.
 
+import { fmtCalendarDay, fmtInstantIST } from './dates'
+
 export interface TitleColumn {
   column_name: string
   column_type: string
@@ -35,7 +37,7 @@ function cap(v: string): string {
 export function rowDisplayTitle(meta: TitleMeta, row: Record<string, unknown>, rowId: string): string {
   const titleColumn = meta.title_column && meta.title_column !== 'row_id' ? meta.title_column : null
   if (titleColumn) {
-    const v = String(row[titleColumn] ?? '').trim()
+    const v = titleValue(meta.columns.find((c) => c.column_name === titleColumn)?.column_type, row[titleColumn])
     if (v) return cap(v)
   }
   // Settings on one Table otherwise all read as the Table's name. Use only
@@ -56,4 +58,12 @@ export function rowDisplayTitle(meta: TitleMeta, row: Record<string, unknown>, r
     return cap(name ? `${name}${SEPARATOR}${first}` : values.slice(0, 2).join(SEPARATOR))
   }
   return cap([meta.name, ...rowId.split('|').filter(Boolean)].join(SEPARATOR))
+}
+
+// A date title reads as a date, not the timestamp it travels as.
+function titleValue(columnType: string | undefined, value: unknown): string {
+  if (value == null || value === '') return ''
+  if (columnType === 'Date') return fmtCalendarDay(value)
+  if (columnType === 'Datetime') return fmtInstantIST(value instanceof Date ? value : String(value))
+  return String(value).trim()
 }
