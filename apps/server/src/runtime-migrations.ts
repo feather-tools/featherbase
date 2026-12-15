@@ -53,6 +53,15 @@ const alterable = z.object({
   // #911: named only when a text column becomes a link, or a link text.
   reference_table: z.string().nullable(),
 }).partial().strict()
+// #1587: the Table settings alterTable may change. `null` in `from` means
+// "not declared before"; `null` in `to` gives back the default.
+const tableSettings = z.object({
+  sort_column: z.string().nullable(),
+  sort_order: z.enum(['asc', 'desc']).nullable(),
+  track_changes: z.boolean().nullable(),
+}).partial().strict()
+type TableSettings = z.infer<typeof tableSettings>
+
 // What only changes what people read: a step naming nothing else writes the
 // definition and no row (#663).
 const DISPLAY_ONLY = new Set(['label', 'description', 'hidden', 'choice_labels', 'in_list_view'])
@@ -98,6 +107,7 @@ export const operationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('renameTable'), from: z.string(), to: ownedTableName }).strict(),
   // #1256: what people call a Table; no row and no storage changes.
   z.object({ kind: z.literal('relabelTable'), table: z.string(), from: tableLabel, to: tableLabel }).strict(),
+  z.object({ kind: z.literal('alterTable'), table: z.string(), from: tableSettings, to: tableSettings }).strict(),
   // #1340: the module a Table is listed under in the sidebar; no row and no storage changes.
   z.object({ kind: z.literal('moveTable'), table: z.string(), from: tableLabel, to: tableLabel }).strict(),
   // #1277: an app's own Table its scope provider comes to read is marked as deciding scope, which makes it a
@@ -298,6 +308,20 @@ export function validateDeclaredRows(app: string, tables: State) {
   }
 }
 
+// #1587: an alterTable step names the same settings on both sides, and the
+// Table must hold `from` (absent reads as null) before it takes `to`.
+function setTableSettings(table: State[number], from: TableSettings, to: TableSettings, what: string, holds: string) {
+  const keys = Object.keys(to) as (keyof TableSettings)[]
+  if (!keys.length || keys.length !== Object.keys(from).length || keys.some((key) => !Object.hasOwn(from, key)))
+    refuse(`${what} names the same settings in from and to`)
+  const settings = table as unknown as Record<string, unknown>
+  for (const key of keys)
+    if ((settings[key] ?? null) !== from[key]) refuse(`${what} ${holds} ${key} ${JSON.stringify(from[key])}`)
+  for (const key of keys)
+    if (to[key] === null) delete settings[key]
+    else settings[key] = to[key]
+}
+
 function forward(app: string, state: State, op: Operation) {
   switch (op.kind) {
     case 'addAccessPolicy': {
@@ -405,6 +429,12 @@ function forward(app: string, state: State, op: Operation) {
       if (state.some(t => t.name === op.to)) refuse(`${what}: ${op.to} already exists`)
       table.name = op.to
       renameLinks(state, op.from, op.to)
+      return
+    }
+    case 'alterTable': {
+      const what = `alterTable ${op.table}`
+      mustOwn(app, op.table)
+      setTableSettings(tableIn(state, op.table, what), op.from, op.to, what, 'does not hold')
       return
     }
     case 'relabelTable': {
@@ -535,6 +565,11 @@ function backward(state: State, op: Operation) {
       tableIn(state, op.to, `renameTable ${op.to}`).name = op.from
       renameLinks(state, op.to, op.from)
       return
+    case 'alterTable': {
+      const what = `alterTable ${op.table}`
+      setTableSettings(tableIn(state, op.table, what), op.to, op.from, what, 'as declared after it does not hold')
+      return
+    }
     case 'relabelTable': {
       const what = `relabelTable ${op.table}`
       const table = tableIn(state, op.table, what)
@@ -877,6 +912,12 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
       await owned(op.from, owner, `renameTable ${op.from}`)
       await renameTable(op.from, op.to, actor)
       return null
+    case 'alterTable': {
+      await owned(op.table, owner, `alterTable ${op.table}`)
+      // Through updateTable, so a sort column is checked as any Table's is.
+      await updateTable(op.table, { ...(await definition(op.table)), ...op.to })
+      return null
+    }
     case 'relabelTable': {
       await owned(op.table, owner, `relabelTable ${op.table}`)
       // The app's own declared label: an Admin relabel is a Metadata
