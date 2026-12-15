@@ -4,7 +4,7 @@
 // the way an app's served document mounts the bar and its sidebar
 // (app-sidebar-defaults.test.tsx).
 import { resolve } from 'node:path'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -13,7 +13,9 @@ import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
-import { pageLoad } from '../src/components/go-to'
+import { clearSession } from '../src/lib/api'
+import { pageLoad } from '../src/lib/page-load'
+import { appPageAction, useAppVisits } from '../src/lib/app-visits'
 import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
@@ -232,4 +234,24 @@ test("a record the server titles for no one is listed under the name its link sh
   const entry = await within(recents).findByRole('link', { name: /Asha Leader/ }, WAIT)
   expect(entry).toHaveAttribute('href', '/barproof/?person=Administrator')
   expect(entry.querySelector('[data-record-link]')).toHaveAttribute('data-row', 'Administrator')
+})
+
+// The page an app's open rows name, where no row is at the page's own address: the last row's address.
+test("a page whose open rows are at other addresses is recorded at the last row's", () => {
+  window.history.replaceState(null, '', '/barproof/?month=2026-12')
+  const open = [{ label: 'Reports', address: '/barproof/#reports' }, { label: 'Sales', address: '/barproof/#sales' }]
+  expect(appPageAction({ name: 'barproof', title: 'Bar proof' }, open)).toMatchObject({ label: 'Reports \u00b7 Sales', path: '/barproof/#sales' })
+})
+
+test('an open row that goes to another site is not a place on this one', () => {
+  expect(appPageAction({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Docs', address: 'https://elsewhere.example.test/docs' }])).toBeNull()
+})
+
+test('nothing is recorded on a page nobody is signed in to', () => {
+  clearSession()
+  window.history.replaceState(null, '', '/barproof/')
+  const { unmount } = renderHook(() => useAppVisits({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Notes', address: '/barproof/' }]))
+  fireEvent.click(recordLinkOnPage('Person', 'Administrator', '/barproof/?person=Administrator'))
+  expect(Object.keys(localStorage).filter((key) => key.startsWith('fc-recents'))).toEqual([])
+  unmount()
 })
