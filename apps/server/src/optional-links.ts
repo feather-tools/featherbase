@@ -25,10 +25,12 @@ export async function asCreatedNow<C extends DeclaredColumn>(column: C, alongsid
 /** After an install or upgrade: every plain optional link whose Table is now
  *  here becomes a link; one with values naming no row stays plain, and says so. */
 export async function linkOptionalColumns(actor: string): Promise<void> {
-  const apps = await sql<{ manifest: { tables?: { name: string; columns: DeclaredColumn[] }[] } }[]>`
-    select manifest from installed_app where runtime_package and manifest is not null`
+  // Every app that declares Tables, the one installing too (its row is in
+  // place, though not yet marked a packaged app).
+  const apps = await sql<{ manifest: { tables: { name: string; columns: DeclaredColumn[] }[] } }[]>`
+    select manifest from installed_app where jsonb_typeof(manifest -> 'tables') = 'array'`
   for (const { manifest } of apps)
-    for (const table of manifest.tables ?? [])
+    for (const table of manifest.tables)
       for (const column of table.columns.filter((c) => c.optional_link))
         await linkWhenReady(table.name, column, actor)
 }

@@ -80,14 +80,23 @@ describe("an app's optional link to another app's table", () => {
     packages = []
     await install(admin, 'field', await appPackage('field', '0.1.0', [visit]))
     await saveVisit(admin, { row_id: 'v1', store: 'S9' })
+    await saveVisit(admin, { row_id: 'v2', store: 'S8' })
     await install(admin, 'stores', await appPackage('stores', '0.1.0', [store]))
     expect(await storeColumn()).toEqual([{ column_type: 'Data', reference_table: null }])
     expect((await sql`select operation from activity_log where operation like 'app_optional_link_waits%'`).map((r) => r.operation))
-      .toEqual(['app_optional_link_waits field.visit.store: 1 value names no row of stores.store'])
+      .toEqual(['app_optional_link_waits field.visit.store: 2 values name no row of stores.store'])
 
     await sql`insert into stores.store (row_id, store_name) values ('S9', 'Ninth')`
     await install(admin, 'notes', await appPackage('notes', '0.1.0', [{ name: 'notes.note', label: 'Note', columns: [{ column_name: 'body', column_type: 'Data' }] }]))
+    expect(await storeColumn()).toEqual([{ column_type: 'Data', reference_table: null }])
+    expect((await sql`select operation from activity_log where operation like 'app_optional_link_waits%' order by created_at`).map((r) => r.operation).at(-1))
+      .toBe('app_optional_link_waits field.visit.store: 1 value names no row of stores.store')
+
+    await sql`insert into stores.store (row_id, store_name) values ('S8', 'Eighth')`
+    await install(admin, 'notes2', await appPackage('notes2', '0.1.0', [{ name: 'notes2.note', label: 'Note', columns: [{ column_name: 'body', column_type: 'Data' }] }]))
     expect(await storeColumn()).toEqual([{ column_type: 'Reference', reference_table: 'stores.store' }])
+    expect(await sql`select operation from activity_log where operation like 'app_optional_link_made%'`)
+      .toEqual([{ operation: 'app_optional_link_made field.visit.store: now a link to stores.store' }])
   })
 
   test('a link to a store table already installed is a link from the start', async ({ admin }) => {
