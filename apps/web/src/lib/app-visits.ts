@@ -68,7 +68,6 @@ export function useAppVisits(app: { name: string; title: string }, open: readonl
   useEffect(() => {
     if (!user) return
     const clicked = (event: MouseEvent) => {
-      if (event.button !== 0) return
       const link = event.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement && el.dataset.recordLink === 'link')
       if (!link) return
       const action = recordLinkAction(app, { table: link.dataset.table, row: link.dataset.row, href: link.href, name: link.firstElementChild?.textContent ?? undefined })
