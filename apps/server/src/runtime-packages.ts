@@ -948,15 +948,14 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
     checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string }[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
-  // any of the app's Tables). Only a role the instance does not have yet: it
-  // starts with no holders. A
-  // same-named role already there is refused rather than merged, and checked
-  // again when the upgrade is applied. A platform role is never new.
+  // any of the app's Tables), and starts with no holders. #1589: a role of
+  // that name the instance already has is used as it is, as install does: its
+  // grants are added, it is not the app's creation (uninstall leaves it), and
+  // the preview says so. A platform role is never new.
   const priorRoles = new Set(prior.manifest.roles ?? [])
-  const newRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
-  const taken = newRoles.length ? await sql`select row_id from role where row_id in ${sql(newRoles)} order by row_id` : []
-  if (taken.length)
-    refuse(`The role ${taken.map(row => String(row.row_id)).join(', ')} already exists on this instance; this version declares it as new. Rename or remove that role, then upgrade`)
+  const declaredRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
+  const usedRoles = declaredRoles.length ? (await sql`select row_id from role where row_id in ${sql(declaredRoles)} order by row_id`).map(row => String(row.row_id)) : []
+  const newRoles = declaredRoles.filter(role => !usedRoles.includes(role))
   const kept = new Set(target.manifest.permissions.map(canonical))
   const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now))).map(g => g.prior)
   const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)))
@@ -967,7 +966,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
     currentArtifact: prior.digest, targetArtifact: target.digest, enabled: row.enabled,
     migrations: pending.map(m => ({ id: m.id, checksum: checksum(m), operations: m.operations })),
     tables: [...new Set(operations.flatMap(op => op.kind === 'renameTable' ? [op.from, op.to] : [typeof op.table === 'string' ? op.table : op.table.name]))],
-    roles: newRoles.map(role => ({ create: role })),
+    roles: [...newRoles.map(role => ({ create: role })), ...usedRoles.map(role => ({ use: role }))],
     // #1453: roles the org chart may give: listed so an upgrade never adds one unseen (each still needs its rule)
     orgChartRoles: {
       added: (target.manifest.orgChartRoles ?? []).filter(role => !(prior.manifest.orgChartRoles ?? []).includes(role)),
@@ -991,7 +990,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const adoption: Adoption[] = []
   const losses = preview ? await countLosses(name, pending, { ownsClient: typeof target.manifest.client === 'string',
     rows: { version: target.version, target: target.manifest.tables, prior: prior.manifest.tables }, adopted: adoption }) : []
-  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, jobs,
+  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, usedRoles, jobs,
     plan: { ...plan, planId: checksum(plan), losses: losses.map(describeLoss), adoption } }
 }
 
@@ -1073,11 +1072,13 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         // Counts only, never values: what each destructive step removed.
         for (const loss of losses)
           await logActivity(actor, `app_data_removed ${name}@${version}: ${describeLoss(loss)}`.slice(0, 140))
-        if (prepared.granted.length || prepared.newRoles.length) {
+        if (prepared.granted.length || prepared.newRoles.length || prepared.usedRoles.length) {
           const created = await provisionGrants({ name, roles: prepared.target.manifest.roles, runtime_package: true }, prepared.granted)
           await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)} where name = ${name}`
           for (const role of created.roles)
             await logActivity(actor, `app_role_added ${name}@${version}: ${role}`.slice(0, 140))
+          for (const role of prepared.usedRoles)
+            await logActivity(actor, `app_role_used ${name}@${version}: ${role}, already on this instance`.slice(0, 140))
           for (const p of prepared.granted)
             await logActivity(actor, `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
         }
