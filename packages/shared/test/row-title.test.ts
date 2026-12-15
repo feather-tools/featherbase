@@ -116,5 +116,6 @@ test('a Date or Datetime title reads as a date, never a raw timestamp', () => {
   expect(rowDisplayTitle(sales, { sales_date: '2026-12-04T00:00:00.000Z' }, 'r1')).toBe('04-Dec-2026')
   expect(rowDisplayTitle(sales, { sales_date: '2026-12-04' }, 'r1')).toBe('04-Dec-2026')
   expect(rowDisplayTitle(sales, { sales_date: new Date(2026, 11, 4) }, 'r1')).toBe('04-Dec-2026')
+  expect(rowDisplayTitle(sales, { sales_date: 'next Friday' }, 'r1')).toBe('next Friday')
   expect(rowDisplayTitle({ ...sales, title_column: 'closed_at' }, { closed_at: '2026-12-04T05:00:00.000Z' }, 'r1')).toBe('04-Dec-2026 10:30 IST')
 })

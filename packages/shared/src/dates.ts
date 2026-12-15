@@ -97,8 +97,8 @@ export function fmtDayIST(value: string | Date | null | undefined): string {
  * UTC-midnight timestamp, or a Date from the database driver. Reads the day
  * without moving it across timezones; anything else comes back as written.
  */
-export function fmtCalendarDay(value: unknown): string {
-  const day = value instanceof Date ? calendarDay(value) : String(value ?? '')
+export function fmtCalendarDay(value: string | Date): string {
+  const day = value instanceof Date ? calendarDay(value) : value
   const m = day.match(/^(\d{4})-(\d{2})-(\d{2})/)
   return m ? `${m[3]}-${SHORT_MONTHS[Number(m[2]) - 1]}-${m[1]}` : day
 }

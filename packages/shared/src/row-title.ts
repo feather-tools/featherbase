@@ -63,7 +63,8 @@ export function rowDisplayTitle(meta: TitleMeta, row: Record<string, unknown>, r
 // A date title reads as a date, not the timestamp it travels as.
 function titleValue(columnType: string | undefined, value: unknown): string {
   if (value == null || value === '') return ''
-  if (columnType === 'Date') return fmtCalendarDay(value)
-  if (columnType === 'Datetime') return fmtInstantIST(value instanceof Date ? value : String(value))
+  const when = value instanceof Date ? value : String(value)
+  if (columnType === 'Date') return fmtCalendarDay(when)
+  if (columnType === 'Datetime') return fmtInstantIST(when)
   return String(value).trim()
 }
