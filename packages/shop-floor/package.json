@@ -10,6 +10,7 @@
     "./app-client": "./src/app-client.ts",
     "./app-start": "./src/AppStart.tsx",
     "./format": "./src/format.ts",
+    "./icons": "./src/icons.ts",
     "./hierarchy": "./hierarchy/index.ts",
     "./sidebar": "./src/sidebar.ts"
   },
