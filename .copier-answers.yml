@@ -21,6 +21,6 @@ extra_labels:
 -   color: 5319e7
     description: Applied from file paths
     name: client:jeyarama
-repo: siraj-samsudeen/featherbase
+repo: feather-tools/featherbase
 screenshots_in_prs: false
 ui_verifier_width: 1280
