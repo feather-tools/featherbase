@@ -95,7 +95,7 @@ normal thing to do.
 
 ### 2. A service that watches `dev-preview`
 
-**+ New** -> **GitHub Repo** -> `siraj-samsudeen/featherbase`. Then in the
+**+ New** -> **GitHub Repo** -> `feather-tools/featherbase`. Then in the
 service's **Settings**:
 
 | Setting | Value |
