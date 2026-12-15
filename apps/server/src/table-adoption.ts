@@ -29,9 +29,10 @@ export const isPlainName = (name: string) => !name.includes('.')
 // app declares about rows rather than the Table.
 const NOT_PROPERTIES = new Set(['name', 'columns', 'kind', 'rows', 'seeded_columns', 'column_name'])
 
-// #1587: what a take-over sets to the app's value, still listing the
-// difference: the app's screens and jobs rely on its list order and history.
-const APPLIED = new Set(['sort_column', 'sort_order', 'track_changes'])
+// #1587, #1589: what a take-over sets to the app's value, still listing the
+// difference: the app's screens and jobs rely on its list order and history,
+// and its people find the Table in the app's module.
+const APPLIED = new Set(['module', 'sort_column', 'sort_order', 'track_changes'])
 
 // Empty is empty however it is spelled; a list of choices is its lines.
 function comparable(property: string, value: unknown): unknown {
