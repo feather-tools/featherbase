@@ -328,10 +328,10 @@ There the app reaches the server in a **client image built on the platform
 image**. This repository publishes that platform image to the GitHub Container Registry as a public
 package (made public by hand once; see below):
 
-- `ghcr.io/siraj-samsudeen/featherbase-server:<full commit SHA>`: one tag per
+- `ghcr.io/feather-tools/featherbase-server:<full commit SHA>`: one tag per
   commit on `main`, published only after that commit's `test` workflow passed
   (`.github/workflows/publish-image.yml`). Pin this one.
-- `ghcr.io/siraj-samsudeen/featherbase-server:main`: follows `main`. It is
+- `ghcr.io/feather-tools/featherbase-server:main`: follows `main`. It is
   moved to a commit's image only while that commit is still main's tip, so it
   never goes back to an older commit, but it can lag a merge or two behind. It
   moves, so never deploy from it.
@@ -344,7 +344,7 @@ without credentials:
 
 ```sh
 docker logout ghcr.io
-docker pull ghcr.io/siraj-samsudeen/featherbase-server:<sha>
+docker pull ghcr.io/feather-tools/featherbase-server:<sha>
 ```
 
 Until then, a client build fails at its `FROM` line with an authentication
@@ -357,7 +357,7 @@ linux/arm64"; pull and run with `--platform linux/amd64` (Docker emulates it,
 more slowly), and build a client image the same way:
 
 ```sh
-docker pull --platform linux/amd64 ghcr.io/siraj-samsudeen/featherbase-server:<sha>
+docker pull --platform linux/amd64 ghcr.io/feather-tools/featherbase-server:<sha>
 docker build --platform linux/amd64 -t my-client-image .
 ```
 
@@ -371,7 +371,7 @@ The client's repository holds a small Dockerfile. A made-up example, for an app
 called `acme_board` built into `build/acme_board/<version>/`:
 
 ```dockerfile
-FROM ghcr.io/siraj-samsudeen/featherbase-server:0123456789abcdef0123456789abcdef01234567
+FROM ghcr.io/feather-tools/featherbase-server:0123456789abcdef0123456789abcdef01234567
 
 # Every version installed on any instance, each in its own directory, so an
 # instance on the older one finds its exact artifact and can upgrade.
