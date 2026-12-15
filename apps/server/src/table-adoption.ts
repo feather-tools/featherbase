@@ -14,6 +14,7 @@ import { PLATFORM_SCHEMA, tableName } from './platform-schema'
 import { AppError } from './errors'
 import { getMeta, invalidateMeta, type TableMeta } from './meta'
 import { createTable, tableDefSchema, updateTable, type TableDef } from './table-engine'
+import { asCreatedNow } from './optional-links'
 
 /** `applied`: the app's value replaced the instance's (#1587: the list's order and history). */
 export interface Difference { column?: string; property: string; instance: unknown; app: unknown; applied?: true }
@@ -122,7 +123,9 @@ export async function adoptionPreview(app: string, tables: readonly Declared[]):
 
 /** The app's Table `def`: created when the instance has none, taken over when
  *  it has one that belongs to no app. The second part is what was taken over. */
-export async function declareAppTable(def: Declared, app: string, opts: { alongside?: readonly string[] } = {}): Promise<[TableMeta, Adoption | null]> {
+export async function declareAppTable(declared: Declared, app: string, opts: { alongside?: readonly string[] } = {}): Promise<[TableMeta, Adoption | null]> {
+  // #1587: an optional link to a Table not here yet starts as a plain column.
+  const def: Declared = { ...declared, columns: await Promise.all(declared.columns!.map((c) => asCreatedNow(c as Parameters<typeof asCreatedNow>[0], opts.alongside))) }
   if (!isPlainName(def.name) || !(await claimable(def.name, app, String(def.kind ?? 'table'))))
     return [await createTable(def, app, { ...opts, owned: true }), null]
   const adoption = await compare(def)

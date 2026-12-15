@@ -13,6 +13,7 @@ import { retireDeclaredRow, syncDeclaredRows } from './app-reference-rows'
 import { discardingEffects } from './action-transaction'
 import { COLUMN_TYPE_VALUES, defaultValueFor, invalidateMeta, physicalRowKey } from './meta'
 import { declareAppTable, type Adoption } from './table-adoption'
+import { asCreatedNow } from './optional-links'
 
 export const packageVersion = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
 export function compareVersions(a: string, b: string): number {
@@ -34,7 +35,15 @@ export function refuse(message: string): never { throw new AppError('ValidationE
 
 const columnName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)
 const ownedTableName = z.string().regex(/^[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0,30}$/, 'An app Table is named <app>.<table>')
-const column = columnSchema.extend({ column_name: columnName }).strict()
+// #1587: a link to another app's Table may be optional (optional-links.ts):
+// plain values until that Table exists.
+const optionalLink = z.boolean().optional()
+const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean }, ctx: z.RefinementCtx) => {
+  if (c.optional_link && (c.column_type !== 'Reference' || !c.reference_table))
+    ctx.addIssue({ code: 'custom', path: ['optional_link'], message: 'Only a link to a Table can be optional' })
+}
+const column = columnSchema.extend({ column_name: columnName, optional_link: optionalLink }).strict().superRefine(onlyOnALink)
+const declaredColumn = columnSchema.extend({ optional_link: optionalLink }).superRefine(onlyOnALink)
 const fill = z.union([z.string(), z.number(), z.boolean()])
 // The properties alterColumn may change. `null` in `from` means "not set
 // before"; `null` in `to` removes the property.
@@ -87,6 +96,7 @@ export type DeclaredRow = z.infer<typeof declaredRowSchema>
 // (wording, order) are filled once, when the row is made or while the
 // instance's row holds none, and are then people's to edit.
 export const declaredTableSchema = tableDefSchema.extend({
+  columns: z.array(declaredColumn).min(1),
   rows: z.array(declaredRowSchema).optional(),
   seeded_columns: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).optional(),
 })
@@ -833,7 +843,8 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
         where table_schema = ${found.schema} and table_name = ${found.name} and column_name = ${op.column.column_name}`
       if (stray) refuse(`${what}: ${op.table} already stores a ${op.column.column_name} column outside its definition, so the prior version and data are unchanged. Remove that column before retrying`)
       const def = await definition(op.table)
-      def.columns.splice((op.position ?? def.columns.length + 1) - 1, 0, op.column)
+      // #1587: an optional link to a Table not here yet starts as a plain column.
+      def.columns.splice((op.position ?? def.columns.length + 1) - 1, 0, await asCreatedNow(op.column))
       await updateTable(op.table, def)
       // An explicit backfill is checked as written; the default as a save converts it.
       await writeFill(found, op.table, op.column, op.backfill ?? automaticFill(op.column), what)

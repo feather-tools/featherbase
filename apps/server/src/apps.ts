@@ -16,6 +16,7 @@ import { invalidateSources } from './sources/registry'
 import { activeApps, appOperation, provisionApp } from './app-lifecycle'
 import { cadenceSeconds, jobRegistrant, registerJob, syncScheduledJobs, unregisterAppJobs, type Cadence, type JobHandler } from './jobs'
 import { assertJobClaimable, declaredJobTitle, jobClaimRefusal } from './app-jobs'
+import { linkOptionalColumns } from './optional-links'
 import {
   registerController,
   unregisterController,
@@ -601,6 +602,9 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // After the ledger row: a runtime app's job runs only while its app is
   // installed and enabled, so its first run is queued once the app is.
   await ensureSchedulerJobs(manifest)
+  // #1587: its Tables may be what another app's optional links wait for, and
+  // its own optional links may already find theirs.
+  await linkOptionalColumns('Administrator')
   return {
     name: manifest.name,
     tables: created,

@@ -11,6 +11,7 @@ import { discoverPackages } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { createTable } from '../src/table-engine'
 import { sql } from '../src/db'
+import { describeAdoption } from '../src/table-adoption'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 const dirs: string[] = []
@@ -130,4 +131,10 @@ describe("an app sets its table's order and history", () => {
       ])
     })
   })
+})
+
+test("a take-over says in words that it applied the app's order", () => {
+  expect(describeAdoption({ table: 'Site', addedColumns: [], instanceColumns: [], differences: [
+    { property: 'sort_order', instance: 'desc', app: 'asc', applied: true },
+  ] })).toBe('Site: sort_order was desc here, now asc as the app declares.')
 })

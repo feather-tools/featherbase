@@ -497,3 +497,42 @@ test('a link to a row of any Table does not replay into text', () => {
     from: { column_type: 'Reference', reference_table: null }, to: { column_type: 'Data', reference_table: null } }]).operations
   expect(refusal(() => replayForward('shop', [audit], [op]))).toMatch(/a link to a row of any Table does not turn into text/)
 })
+
+// #1587: a Table's list order and history change through an alterTable step,
+// naming the same settings on both sides.
+describe('alterTable', () => {
+  const oldestFirst = { kind: 'alterTable', table: 'shop.supplier', from: { sort_column: null, sort_order: null }, to: { sort_column: 'supplier_name', sort_order: 'asc' } }
+
+  test('a change of order replays both ways', () => {
+    expect(() => validateMigrations('shop', '0.2.0', [item(), { ...supplier, sort_column: 'supplier_name', sort_order: 'asc' }],
+      [step([oldestFirst])])).not.toThrow()
+  })
+
+  test('null in to gives the setting back to the default', () => {
+    const tables = replayForward('shop', [{ ...supplier, track_changes: false }],
+      [{ kind: 'alterTable', table: 'shop.supplier', from: { track_changes: false }, to: { track_changes: null } }])
+    expect(tables[0]).not.toHaveProperty('track_changes')
+  })
+
+  test('it must start from the settings the history holds', () => {
+    expect(refusal(() => replayForward('shop', [supplier], [{ ...oldestFirst, from: { sort_column: 'created_at', sort_order: null } }])))
+      .toMatch(/alterTable shop\.supplier does not hold sort_column "created_at"/)
+  })
+
+  test('it must end at the settings the version declares', () => {
+    expect(refusal(() => validateMigrations('shop', '0.2.0', [item(), { ...supplier, sort_column: 'supplier_name', sort_order: 'desc' }], [step([oldestFirst])])))
+      .toMatch(/alterTable shop\.supplier as declared after it does not hold sort_order "asc"/)
+  })
+
+  test('it names the same settings in from and to', () => {
+    expect(refusal(() => replayForward('shop', [supplier], [{ kind: 'alterTable', table: 'shop.supplier', from: { sort_order: null }, to: { sort_column: 'supplier_name' } }])))
+      .toMatch(/names the same settings in from and to/)
+    expect(refusal(() => replayForward('shop', [supplier], [{ kind: 'alterTable', table: 'shop.supplier', from: {}, to: {} }])))
+      .toMatch(/names the same settings in from and to/)
+  })
+
+  test('only a link column can be an optional link', () => {
+    expect(refusal(() => migrationSchema.parse(step([{ kind: 'addColumn', table: 'shop.supplier', column: { column_name: 'city', column_type: 'Data', optional_link: true } }]))))
+      .toMatch(/Only a link to a Table can be optional/)
+  })
+})
