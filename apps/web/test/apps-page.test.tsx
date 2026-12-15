@@ -16,6 +16,9 @@ import { test, committedTest, expect, renderApp } from './pg-test'
 import { holdResponses } from './held-requests'
 import { appChoices } from './app-switcher'
 
+// A made-up client app named dash: two settings and a required secret (#1570).
+const CLIENT_APP = resolve('../..', 'test-apps/fixtures/client-dash-stand-in')
+
 function renderApps(admin: { token?: string | null; user?: string | null }) {
   setSession(admin.token!, { row_id: admin.user!, email: null, full_name: null })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -24,10 +27,13 @@ function renderApps(admin: { token?: string | null; user?: string | null }) {
 }
 
 test('the real catalog offers example and client apps, keeps the list alongside selected declarations, and excludes fixtures', async ({ admin }) => {
-  await discoverAppLibrary([])
+  await discoverAppLibrary([CLIENT_APP])
   renderApps(admin)
   const list = await screen.findByRole('navigation', { name: 'Available apps' })
-  expect(within(list).getAllByRole('button').map(button => button.textContent)).toEqual([expect.stringMatching(/Assets/), expect.stringMatching(/Dash/), expect.stringMatching(/Forecasting/), expect.stringMatching(/Tasker/), expect.stringMatching(/Tickets/)])
+  // Whichever clients' apps this checkout holds, the list has the client app and the two example apps, in name order.
+  const offered = within(list).getAllByRole('button').map(button => button.textContent ?? '')
+  expect(offered.filter(name => /Dash|Tasker|Tickets/.test(name))).toEqual([expect.stringMatching(/Dash/), expect.stringMatching(/Tasker/), expect.stringMatching(/Tickets/)])
+  expect(offered.filter(name => /proof|stand-in|Other/i.test(name))).toEqual([])
   await userEvent.click(within(list).getByRole('button', { name: /Tickets/ }))
   const tickets = screen.getByRole('region', { name: 'Tickets details' })
   expect(tickets).toHaveTextContent('tickets.ticket')
@@ -51,7 +57,7 @@ test('the real catalog offers example and client apps, keeps the list alongside 
 })
 
 test('secret requirements show names and presence, never the host value', async ({ admin }) => {
-  await discoverAppLibrary([])
+  await discoverAppLibrary([CLIENT_APP])
   await withNamedVariable('MOTHERDUCK_TOKEN', undefined, async () => {
     const client = renderApps(admin)
     await userEvent.click(await screen.findByRole('button', { name: /Dash/ }))
@@ -65,6 +71,16 @@ test('secret requirements show names and presence, never the host value', async 
       expect(JSON.stringify(await admin.get('/api/apps'))).not.toContain('apps-page-private-test-value')
     })
   })
+})
+
+// Before an install, a manager sees which outside data an app will read and from where (#1570:
+// this was shown only by a real client's app; a made-up app that declares a dataset shows it).
+test("an app's details name each dataset it declares and the data source it needs", async ({ admin }) => {
+  await discoverAppLibrary([resolve('../..', 'test-apps/fixtures/dataset-proof')])
+  renderApps(admin)
+  await userEvent.click(await screen.findByRole('button', { name: /Dataset proof/ }))
+  const adds = within(screen.getByRole('region', { name: 'Dataset proof details' })).getByRole('region', { name: 'What it adds' })
+  expect(within(adds).getByText('Datasets and required data sources').nextElementSibling).toHaveTextContent('sales (source: datasetproof-warehouse)')
 })
 
 test('an empty server catalog tells the operator how to make a trusted package available', async ({ admin }) => {

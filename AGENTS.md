@@ -80,6 +80,7 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 | Apps shipped with the platform (Tasker); packages the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
 | What an app may use from the platform | `@featherbase/shop-floor` (UI) and `@featherbase/app-sdk` (every name listed in `packages/app-sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`). Packed for another repository by `pnpm apps:pack <folder>` ([ADR 0029](adr/0029-apps-depend-on-named-packages-packed-at-a-commit.md)) |
 | Apps built for one client (`jeyarama/dash` is Dash) | `client-apps/<client>/<app>/`, run with `pnpm dev <client>/<instance>`; the client's conventions in `client-apps/<client>/CLAUDE.md` |
+| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites while the folder is here, and they leave with the client. The platform's own tests use made-up apps from `test-apps/` and the instance `example/tasker`, never a client's folder |
 
 Don't add a document when a spec, test, ADR or PR body can carry it. A claim
 about the code that no check can verify drifts; don't write it down as fact.
@@ -188,7 +189,7 @@ that hasn't been archived yet.
 ### Amp issue watcher
 
 The manager queue and owner-approved operating process live in
-[#770](https://github.com/siraj-samsudeen/featherbase/issues/770). New-issue events
+[#770](https://github.com/feather-tools/featherbase/issues/770). New-issue events
 go to its manager thread, not directly to unlimited workers. The manager may
 dispatch at most three active issue workers and presents only one unresolved
 design question to the owner at a time. Other questions wait in the durable

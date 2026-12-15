@@ -211,7 +211,9 @@ describe('#1257 password invite', () => {
       ['shell reset', (p) => setPasswordFromShell(p, 'shell-pw-1')],
       ['another way in', (p) => linkDelegated(p, 'EMP77')],
       ['disabled', (p) => sql`update person set enabled = false where row_id = ${p}`],
-      ['sessions ended', (p) => sql`update person set sessions_ended_at = now() + interval '1 second' where row_id = ${p}`],
+      // One second after the link itself was made. Not `now() + 1 second`: in a test `now()` is when the
+      // test's transaction began, so a setup that took over a second put the link after it.
+      ['sessions ended', (p) => sql`update person set sessions_ended_at = (select max(created_at) from password_invite where person = ${p}) + interval '1 second' where row_id = ${p}`],
     ]
     for (const [label, change] of cases) {
       const email = `${label.replace(/ /g, '-')}@partner.test`

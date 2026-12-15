@@ -20,7 +20,7 @@ import { Questions } from '../shared/Questions'
 import { LinePanel } from '../shared/LinePanel'
 import { HelpTab } from '../shared/Help'
 import { chainHeader, reviewLines, type ChainPageProps } from '../shared/chainPage'
-import { useFilters } from '../shared/FilterBar'
+import { useFilters } from '../shared/filters'
 import { chosenWords } from '../shared/filters'
 import type { SortKey } from '../shared/MeasureTable'
 import { behindCounts, cellLines, commonPath, storesBySize, type Metric, type RankBy } from './heads'
@@ -30,7 +30,7 @@ import '../shared/forecasting.css'
 import './categoryHead.css'
 import { can, mayChangeTotal, type Action } from '../shared/can'
 import { actorOf, lineAt } from '../shared/seat'
-import { Writes } from '../shared/LookOnly'
+import { Writes } from '@featherbase/shop-floor'
 
 /** One row of views, Help last (the prototype's views()): Your Categories, Approvals, the Store Map, Furthest From Plan. */
 const SCREENS = ['categories', 'approvals', 'map', 'furthest', 'help']
@@ -53,7 +53,7 @@ export function CategoryHeadReview({ chain, hrefFor, openLine, onOpenLine, perso
   const head = person
   const mineAll = useMemo(() => reviewLines(chain, head, admin), [chain, head, admin])
   const filters = useFilters(mineAll)
-  const all = filters.lines
+  const all = filters.rows
   const REGION = [...new Set(all.map(l => l.region))].filter(Boolean).join(' and ')
   const SUBDIVISIONS = [...new Set(all.map(l => l.subdivision))]
   const byId = useMemo(() => new Map(all.map(l => [l.rowId, l])), [all])
