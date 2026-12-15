@@ -1,434 +1,399 @@
-# Featherbase
+<h1 align="center">Featherbase</h1>
 
-A free and open-source, agent-first, self-hostable application framework and
-runtime in TypeScript (React + Hono + Postgres). Define a **Table** once as
-metadata: its storage, REST API, validation, access rules and generic UI derive
-from that definition. Inspired by [Frappe Framework](https://frappe.io/framework),
-and evolving to serve this platform's own users.
+<p align="center">
+  <strong>Define a Table once. Get the database, API, forms, lists, permissions and history for free.</strong><br>
+  An open-source, self-hosted platform for business apps, built for people and AI agents alike.
+</p>
 
-**Status:** pre-release, in active development. Work lives in GitHub issues and PRs.
+<p align="center">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
+  <img alt="TypeScript, React, Hono, Postgres" src="https://img.shields.io/badge/stack-TypeScript%20·%20React%20·%20Hono%20·%20Postgres-informational">
+</p>
 
-## Getting started
+<p align="center">
+  <img src="docs/images/relationship-map.png" alt="The Map of Adyar Store: its zone, city, format and store manager on the left; its 7 daily sales, 3 sections, 8 stock lines and 5 assets on the right" width="900">
+  <br>
+  <sub>The Map: every record's neighbourhood, in both directions. Click any neighbour to move there.</sub>
+</p>
 
-Start with **Featherbase alone**. No example, client or test apps are built or
-installed by the default startup. Choose apps deliberately afterwards; an
-existing database keeps the apps and data you already installed.
+<p align="center">
+  <a href="#start-here">Start here</a> ·
+  <a href="#tour-in-five-pictures">Tour</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#try-it-with-your-ai">Try it with your AI</a> ·
+  <a href="#for-ai-agents">For AI agents</a> ·
+  <a href="docs/GETTING-STARTED.md">Setup guide</a>
+</p>
 
-### Windows, from a bare machine
+## At a glance
 
-1. Install [Node 26.13.0 LTS (Lithium)](https://nodejs.org/en/download) using the Windows `.msi`
-   installer and [Git](https://git-scm.com/download/win). Use their default options.
-2. Open PowerShell **as Administrator**. Node 26 does not bundle Corepack;
-   install it, then enable pnpm:
+- **What:** a platform for business apps. You define a Table once; the database table, REST API, MCP tools, list and form views, permissions and change history all come from that definition.
+- **For:** teams building internal apps (records that link, forms, approvals, imports), by hand or with an AI agent.
+- **Status:** pre-release. Self-hosted, MIT licence. Every interface may still change.
+- **Stack:** TypeScript end to end: React and Vite, Hono on Node, PostgreSQL.
+- **Source of truth:** behaviour is specified in [`openspec/specs/`](openspec/specs/) (96 areas) and covered by tests.
 
-   ```powershell
-   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-   npm install --global corepack@0.36.0
-   corepack enable
-   ```
+## Start here
 
-   Answer `Y` if PowerShell asks about the execution policy.
-3. Install [PostgreSQL](https://www.postgresql.org/download/windows/).
-   Leave port `5432`, choose password `postgres` for this local trial, and skip
-   Stack Builder. In Administrator PowerShell, check `Get-Service postgresql*`;
-   if stopped, run `Start-Service postgresql*`.
-4. Close that window. Open normal PowerShell and clone into a short path:
-
-   ```powershell
-   git config --global core.longpaths true
-   mkdir C:\work
-   cd C:\work
-   git clone https://github.com/siraj-samsudeen/featherbase.git
-   cd featherbase
-   ```
-
-5. Install dependencies, register this checkout's command once, then prepare
-   the platform and start it:
-
-   ```powershell
-   pnpm install
-   npm link --offline --ignore-scripts --package-lock=false
-   featherbase
-   featherbase setup
-   featherbase start
-   ```
-
-   If Corepack asks to download the pinned pnpm, approve it during installation.
-   Subsequent Featherbase commands do not ask interactive setup questions.
-
-If your PostgreSQL password differs, create `.env.local` before setup:
-
-```powershell
-Set-Content .env.local "DATABASE_URL=postgres://postgres:YOUR_PASSWORD@127.0.0.1:5432/featherbase"
-```
-
-URL-encode symbols in the password (`@` becomes `%40`, `#` becomes `%23`).
-Keep credentials out of Git. These instructions are not a claim of testing on
-a personal Windows machine; CI verifies the command surface separately.
-
-**Start clean:** stop Featherbase, preview with `featherbase reset`, then run
-`featherbase reset --yes; if ($LASTEXITCODE -eq 0) { featherbase setup }` in PowerShell.
-
-### macOS and Linux
-
-Install [Git](https://git-scm.com/downloads), [Node 26.13.0 LTS (Lithium)](https://nodejs.org/en/download)
-and local PostgreSQL. On macOS, `brew install postgresql@18` then
-`brew services start postgresql@18`. On Linux, use your distribution's package
-and start its PostgreSQL service.
-
-Create the local login if your installation lacks it:
-
-```bash
-# macOS / Homebrew
-createuser -s postgres
-psql postgres -c "ALTER USER postgres PASSWORD 'postgres'"
-
-# Linux
-sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
-```
-
-Or put your own connection URL in `.env.local` (see `.env.example`). Then:
-
-```bash
-npm install --global corepack@0.36.0
-corepack enable
-git clone https://github.com/siraj-samsudeen/featherbase.git
-cd featherbase
-pnpm install
-npm link --offline --ignore-scripts --package-lock=false
-featherbase
-featherbase setup
-featherbase start
-```
-
-**Start clean (macOS and Linux):** stop Featherbase, preview with `featherbase reset`,
-then run `featherbase reset --yes && featherbase setup`.
-
-`npm link` registers **this clone**, not a published package or another download.
-Run it once after installing dependencies; relink if you move the clone or want
-to select a different checkout. The command reads that checkout's `.env.local`,
-even when you invoke it from another folder. No shell/profile edits are needed.
-
-If registration is unavailable (for example your global npm directory is not
-writable), skip it and use the equivalent commands **from the checkout**:
-
-```bash
-pnpm featherbase setup
-pnpm featherbase start
-pnpm --silent featherbase health --json
-```
-
-If registration succeeded but your shell cannot find `featherbase`, reopen the
-terminal or use this fallback. Do not run the platform itself as administrator
-just to work around global-command permissions.
-
-### Sign in and explore
-
-Start prints the sign-in address (normally http://localhost:5173/featherbase/login).
-Sign in as `Administrator` with password `admin`, **development only**. Follow
-the welcome guide for personal administrator setup. Apps and shared-instance
-readiness are separate choices, not prerequisites for exploring locally.
-Ctrl-C stops both servers. Setup is safe to repeat: it creates the local database
-if missing, runs pending platform migrations, and preserves existing data.
-
-From a second terminal:
-
-```bash
-featherbase health
-featherbase health --json
-```
-
-Health reuses the server's checks. Exit `0` means ready to explore; exit `1`
-means an operational fault or missing required setup. Optional configuration is
-reported separately. With the pnpm fallback, add `--silent` when stdout must
-be only JSON. Help needs no database: `featherbase --help`, or add `--help`
-to any action.
-
-### Prototype with native components
-
-Before inventing a control, browse `/gallery.html` on the development server.
-Search by name/purpose; each working specimen names its source. Import shared
-controls from `@featherbase/shop-floor` (`packages/shop-floor/src`), with `src/index.css` and the native
-query/router/theme providers. `TabBar` is phone navigation; `ContentTabs` is
-full-content section navigation. `Breadcrumbs` accepts context-preserving links.
-`SearchableList` searches an entire supplied collection, not a loaded page of
-remote results. Its render callback can mount `DataList`; cell callbacks accept
-real `TextInput`/`Select` controls, so an editable mapping needs no second grid.
-
-For the resettable synthetic starter, run from this checkout:
-
-```bash
-pnpm --filter web exec vite --config vite.prototype.config.ts
-```
-
-Open `/prototype.html` on the printed address (default port 5373; override
-`PROTOTYPE_PORT`). In an Amp orb, run that command as a supervised service and
-share its portal. The prototype server needs no database or credentials and has
-**no live API proxy**. Unknown API/file/socket actions are refused. Its separate
-origin holds synthetic identity and in-memory records; never enter real tokens.
-Normal dev-server launch refuses to initialize this entry. Production builds
-include neither its entry nor its fixtures.
-
-`src/gallery/prototype-main.tsx` is the composition point: pass a React screen
-to `createPrototypeRouter` from `PrototypeApp.tsx`. It uses actual `AdminLayout`
-with opt-in wide content; normal routes keep their existing sizing. Use generic
-`ListView`/`FormView` for metadata Tables, `DataList` for non-Table collections.
-`fixtures.ts` defines Lab Project and related Lab Task metadata/records. Scenario
-controls change their responses to populated/empty/loading/error/permission-limited;
-Reset data restores synthetic records, not planning-note drafts. Give every new
-long collection visible search and keep return context in breadcrumbs/URLs.
-
-For integration, keep those same screen imports, define the corresponding Table
-through the existing API, and open it on the **normal isolated development API**.
-Do not add a live-forwarding switch to fixture mode. The scenario tests in
-`apps/web/test/scenarios/native-prototype-library.test.tsx` compare native
-field order, labels and types across both origins, then save and reload the
-real form. Synthetic approval is not proof of permissions, persistence,
-concurrency or deployment readiness. Grow this library from consumer needs;
-do not fork native renderers or build a second design system.
-
-### Configuration and troubleshooting
-
-All actions use `.env.local` at the repository root. Real environment
-variables win; blank values use defaults. Default database: `featherbase` on
-`127.0.0.1:5432`, user/password `postgres`; API port `8000`, web port `5173`.
-Setup, start and reset are local-development operations, not production deployment.
-Health can inspect the environment selected by the operator without mutating it.
-
-### Check apps and instances without a database
-
-`featherbase validate [path…] [--since <commit>] [--json]` checks every app
-(`package.json` + `featherbase.json`) and instance (`instance.json`) under the
-paths from their files alone: no database, no browser, no app code. Each app is
-read as install reads it, so its upgrade steps replay to its declaration; each
-instance's apps, settings file and linked Tables are checked. `--since` also
-lists what changed since that commit and needs an owner: grants, steps that
-destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
-
-### Reset only the selected local instance
-
-`featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `jeyarama/dash` defaults to
-`fb_jeyarama_dash`. An explicit `DATABASE_URL` overrides either default.
-Without `--yes`, reset prints the database, absolute storage path and file count,
-changes nothing and exits `1`. Confirmation removes that database and isolated
-uploads only, then says `Next: featherbase setup`; setup is never automatic.
-For a named instance, use `featherbase start <client>/<instance>` afterwards to
-prepare and install its declared apps again.
-
-Reset requires a loopback database URL without query options, a development
-process environment and the database's actual persisted `development` stamp.
-It refuses unstamped, test, staging and production databases even when the process
-says development; there is no override. Stop connected servers or database clients
-first: refusal lists PostgreSQL backend PIDs and application names, and kills nothing.
-
-Local commands now select uploads under `apps/server/storage/instances/<identity>`,
-where identity derives from the selected host, port and database, not the login
-password. Routing query overrides (`host`, `port`, `database`) are refused by every
-local command before assigning storage; put these in the URL authority/path.
-Non-routing options such as `sslmode` retain their setup/start/health semantics.
-Setup prints the absolute path. Different local databases no longer share
-uploads. **Existing uploads under `apps/server/storage/public` and `private` are
-not moved, copied or deleted**: another database may still use them. Existing File
-records will not find those old files in the new isolated directory. To continue
-using an old database with its old uploads, explicitly set `FILE_STORAGE_DIR` in
-`.env.local` to that old folder's absolute path. This retains the old shared-storage
-behavior, so reset refuses it. Unset that override only when deliberately choosing
-the new isolated storage and a clean reset. No legacy-file ownership is inferred
-from one database's records. Hosted storage configuration is unchanged.
-
-Reset also refuses custom storage paths and symbolic links rather than assume
-ownership. A database drop and filesystem deletion cannot be one transaction;
-if filesystem permissions prevent cleanup after the drop, the command fails and
-reports that no setup ran. Keep the printed path when diagnosing that failure.
-
-| Problem | Next action |
+| If you want to… | Go to |
 |---|---|
-| `corepack` not found | Use Node 24, or install Corepack with `npm install -g corepack`. |
-| `corepack enable` fails with permissions | Use Administrator PowerShell on Windows. |
-| Postgres cannot be reached | Start PostgreSQL, then repeat setup. |
-| Postgres refuses the login | Set the correct `DATABASE_URL` in `.env.local`. |
-| A port is already in use | Stop the earlier instance or choose `API_PORT` / `WEB_PORT` in `.env.local`. |
-| Windows paths too long | Enable Git long paths and clone into a short folder such as `C:\work`. |
-| Health reports a fault | Follow that check's next action, then rerun health. |
+| See what it does | [Tour in five pictures](#tour-in-five-pictures) |
+| Have your AI agent show you around and build something | [Try it with your AI](#try-it-with-your-ai) |
+| Run it on your machine | [Quick start](#quick-start), then the [setup guide](docs/GETTING-STARTED.md) |
+| Build an app with Claude Code or another agent | [Building with an AI agent](#building-with-an-ai-agent) |
+| Work on Featherbase itself | [Contributing](#contributing) and [AGENTS.md](AGENTS.md) |
+| Know where it's heading | [Vision](docs/VISION.md) |
 
-### Explicit opt-in: a named client instance
+## Try it with your AI
 
-The development shortcut `pnpm dev` also starts only Featherbase. To build,
-install and configure the apps of a named instance, name it explicitly:
+Let your own coding agent (Claude Code, Codex, Cursor) run Featherbase, build
+something small on it and compare. Paste this into it, in an empty folder:
 
-```bash
-featherbase start jeyarama/dash
-# Or, to see Dash using made-up data instead of a real warehouse:
-featherbase start jeyarama/dash --made-up-data
+```text
+Evaluate Featherbase for me: https://github.com/feather-tools/featherbase
+Run it locally, build a small to-do app on it (projects, tasks with an owner
+and a state, where people see only their own tasks), and show me what I got
+without writing UI. Then compare that with building the same app with Claude
+Code from scratch and with Lovable: effort, what I'd have to review, how access
+and history are handled, cost of change. Say where Featherbase is the wrong
+choice, and separate what you measured from what you assume.
+
+Shortcuts: the dev login is Administrator / admin; agents
+connect at /mcp with an access token I issue from my account page; the repo's
+Tasker app (example-apps/tasker) is a fuller task app to compare against.
 ```
 
-The existing `pnpm dev jeyarama/dash --made-up-data` shortcut remains available.
-Named instances live at `client-apps/<client>/instances/<instance>/instance.json`.
-They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
-it. Their declared apps are built/installed and their settings file is applied.
-`--environment dev` selects a different settings section; `--made-up-data` is
-local-only and substitutes made-up app secrets. It never connects to a warehouse.
-`--check` proves startup and stops, for either base or named instances.
+The agent does the work on your machine; nothing is sent anywhere except to
+the agent you already use.
 
-Advanced administration is grouped by purpose:
+## For AI agents
 
-```bash
-featherbase advanced --help
-featherbase advanced people --help
-featherbase advanced apps install-app <explicit-app-name>
-```
+Two kinds of agent read this page. Here is where each one's facts live.
 
-From a checkout, an app is found only on `FEATHERBASE_APP_PATHS`. To try Tasker,
-build it with `pnpm apps:prepare`, then set
-`FEATHERBASE_APP_PATHS='["<absolute checkout>/example-apps/tasker"]'` for both
-`install-app tasker` and `start`. Membership is the **Tasker Member** role on a Person;
-installing admits nobody. The default image already carries Tasker on that path.
+**Using a Featherbase instance** (building an app on it): connect over MCP with
+a person's access token ([how](#connect-an-agent)). You act as that person:
+you can read and change only what they can, and every change is recorded under
+the token's label.
 
-There is no public marketplace or automatic download of unreviewed code.
+**Working in this repository:**
 
-### Explicit opt-in: Feather Tickets
+| Need | Read |
+|---|---|
+| Rules for working here (issues, branches, reviews, hard rules) | [AGENTS.md](AGENTS.md) |
+| What the system promises | [`openspec/specs/`](openspec/specs/), the sole authority on behaviour |
+| What words mean, and the ones retired | [CONTEXT.md](CONTEXT.md) |
+| Why it is built this way | [`adr/`](adr/) (accepted ADRs are never edited) |
+| Where code lives | [How it fits together](#how-it-fits-together) |
 
-Tickets is a separate product app in `example-apps/tickets`. Build it with `npm ci --prefix example-apps/tickets` followed by
-`npm run build --prefix example-apps/tickets`. Add that folder's absolute path
-to the JSON array `FEATHERBASE_APP_PATHS` in your untracked `.env.local`, restart
-the server, then choose Tickets in app administration (or run
-`featherbase advanced apps install-app tickets`). Either takes effect at once,
-with no second restart; if the app cannot run, the Apps screen and every
-Tickets request say why. Ordinary startup does not install it or create
-sample requests.
-
-An instance adds its own ticket types without a release: a System Manager
-adds a row to Tickets' *Ticket type* Table (its states, one per line, the
-first being where a ticket starts; its done states; the state a reopened
-ticket returns to; optional routing) and one *Ticket type field* row per
-field (text, long text, choice, date, person or link). A link field reads an
-instance Table only when that Table is listed in the `linked_tables` setting,
-and always with the requester's own permissions.
-
-Requesters share public ticket summaries and progress. Original request details
-stay with the submitter and support; employee verification and investigation
-evidence remain support-only. Give staff the `Tickets Support` role and configure
-the app's settings with person IDs, not display names: `support_users`,
-`verification_admins` and `fulfillment_admins` are JSON arrays; `approval_routes`
-maps regions to arrays of alternative approvers; `restricted_resources` is a
-JSON array of restricted resource names. `assignees` is a JSON array of people
-support may assign tickets to without giving them support rights; the assign
-picker also offers everyone in the other lists. Assigning a ticket to someone
-else emails them, once the save commits; creating a ticket never sends mail.
-Missing authority or routing blocks
-access decisions. Use the existing App Setting/instance-settings interface.
-
-Tickets uses ordinary platform Table permissions: Administrator and System
-Manager retain privileged read access. The `Tickets Support` role grants private
-reads independently of action membership; removing someone from an action
-setting alone does not revoke that role's read access. A private ticket's
-assignee and the person it is raised for read its request through a read-only
-share of that one row, which Tickets resets whenever either changes.
-
-For an explicitly disposable, local development instance only:
+Four invariants hold everywhere: everything derives from Table metadata; all
+reads and writes go through the server; one generic list view and form view
+render every Table; platform, apps and instances are separate layers.
 
 ```bash
-node tools/seed-tickets-development.mjs --url=http://127.0.0.1:8000
+./init.sh                         # install, migrate and smoke-test a dev stack
+pnpm apps:prepare && pnpm test    # every workspace suite
+pnpm --filter server typecheck    # and: pnpm --filter web typecheck
+pnpm check:specs                  # specs and open changes are valid
+pnpm tour                         # the story tours, against a fresh database
 ```
 
-This opt-in walkthrough creates fictional people and requests through the real
-server. It refuses remote destinations, non-development databases and queues
-containing real requests. It never connects to StyleHR, email, MotherDuck or
-GitHub. Stage one records manual verification, decisions, fulfillment and
-investigation; live integrations are a separate stage.
+## What it is
 
-### Boot and smoke-test for contributors
+Most business software is the same few things over and over: tables of records
+that link to each other, forms to edit them, lists to find them, rules about who
+may see what, and a trail of who changed it. Featherbase builds all of that from
+**one definition**.
 
-`./init.sh` installs checkout dependencies, bootstraps local Postgres where
-supported, migrates the platform and smoke-tests the running stack. It does not
-prepare or install apps. In an Amp orb it starts the stack under the orb service
-supervisor so it survives pause/resume. Use the printed portal for browser access.
-Outside an orb it retains the local background-server boot path.
+```mermaid
+flowchart LR
+  def["<b>One Table definition</b><br/>name · columns · types<br/>links · roles · rules"]
+  def --> db["<b>Postgres table</b><br/>real columns"]
+  def --> api["<b>REST API + MCP tools</b><br/>for scripts and agents"]
+  def --> ui["<b>List and form views</b><br/>one UI for every Table"]
+  def --> acc["<b>Permissions</b><br/>row and column access"]
+  def --> hist["<b>History and more</b><br/>imports · jobs · emails"]
+```
 
-Tests that install runtime packages must prepare fixtures explicitly:
+Define a Table by hand, from an Excel sheet, or let an agent do it. Every Table
+gets the same treatment: the ones a developer ships in an app and the ones a
+user makes at runtime.
+
+It started as a faithful reimplementation of [Frappe Framework](https://frappe.io/framework)
+in TypeScript. It has since gone its own way wherever Frappe didn't serve the
+people using it. Frappe's best idea, metadata that drives everything, stays.
+
+## Tour in five pictures
+
+These are real screenshots. Most come from [the base tour](apps/web/tours/featherbase.tour.ts),
+an automated test that plays one story end to end: Priya keeps the asset
+register for three stores. You can replay it with `pnpm tour`. The Map shows a
+small made-up retail chain: regions, zones and stores; categories, subcategories
+and items; and the sections, stock, assets and sales that hang off each store.
+
+### 1. Drop in a spreadsheet, get a Table
+
+Drop a CSV or an Excel workbook on **Import Data**. Each sheet becomes a Table.
+Column types are inferred, and choices are found in the values. Here three
+stores each sent their own sheet, each spelt differently ("Tag No" vs "Asset
+Tag", "Branch" vs "Store"). The wizard puts them in one Table and lets you
+match the columns a person would match.
+
+<img src="docs/images/import-merge-sheets.png" alt="Import wizard: three sheets combined into one Table, with inferred types and the values each Choice column holds" width="900">
+
+### 2. A list view that already knows your data
+
+Every Table gets a list with search, filters, a running total of money
+columns, and counts by value beside the rows. The counts below show the
+mess Priya still has to clean up ("GROUND FLOOR", "ground floor").
+
+<img src="docs/images/list-view.png" alt="List of 360 store assets with a cost total, counts per store, floor and section, and the rows" width="900">
+
+### 3. The Map: see how everything connects
+
+Every record has a **Map** (the picture at the top). It puts the record in
+the middle, what it points to on the left and what points back at it on the
+right, each group with its count and the link named in plain words ("Zone",
+"Store manager"). Nobody drew it: it comes from the links in the Tables'
+definitions. Click a neighbour and the Map moves to it. A trail keeps every
+stop, so you can walk a hierarchy (region → zone → store → section) and jump
+straight back to where you started.
+
+The **Links** tab lists the same neighbours in full, as sections or a tree you
+unfold from the keyboard. Open a linked record and it appears **beside** the
+one you came from:
+
+<img src="docs/images/side-by-side.png" alt="A store open on the left with its 120 assets listed, and one asset opened beside it, with a path bar to go back" width="900">
+
+### 4. Re-import next month's sheet safely
+
+Send the same sheet again and match it on a key. Featherbase previews exactly
+what will happen before anything is written: rows that change, rows that
+don't, rows added, and rows refused (with the reason). Clean-ups you made by
+hand since the last import are **kept**, not overwritten.
+
+<img src="docs/images/reimport-preview.png" alt="Re-import preview: 2 rows change, 118 unchanged, 2 added, 1 refused; 62 rows keep your corrections" width="900">
+
+### 5. Change your mind
+
+Every import is recorded. Undo is previewed first, then reverses the run:
+added rows go, changed rows get their old values back.
+
+<img src="docs/images/import-undo.png" alt="Recent imports with a reverted run and a button to revert another" width="900">
+
+<details>
+<summary><strong>And the API was there all along</strong>: the same data over HTTP</summary>
+
+Each Table is immediately an API, under the caller's own permissions:
 
 ```bash
-pnpm apps:prepare
-pnpm test
+curl -G "http://localhost:8000/api/table/Store%20Assets" \
+  --data-urlencode 'filters=[["store","=","T Nagar"]]' \
+  --data-urlencode 'fields=["asset_tag","item","store","floor","cost"]' \
+  -d limit_page_length=2 \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-Tests normally use their own `featherbase_test` database, not development data.
-See [docs/TESTING.md](docs/TESTING.md) for the individual suites and spec scenarios.
+```json
+{
+  "data": [
+    { "asset_tag": "TN-0002", "item": "Mannequin",       "store": "T Nagar", "floor": "Ground Floor", "cost": "8000.000000000" },
+    { "asset_tag": "TN-0001", "item": "Billing counter", "store": "T Nagar", "floor": "Ground Floor", "cost": "9000.000000000" }
+  ],
+  "total": 120,
+  "limit_start": 0,
+  "limit_page_length": 2
+}
+```
+
+</details>
+
+## What works today
+
+Tables and links, spreadsheet import with undo, one list and form view for
+every Table, the Map, roles down to rows and columns, workflows, history,
+jobs and email, and installable apps. All of it is specified in
+[`openspec/specs/`](openspec/specs/) (96 areas) and covered by tests.
+
+<details>
+<summary><strong>The full list</strong>: data, finding and seeing, people and access, things that happen, apps</summary>
+
+**Data**
+- Tables, columns, links between Tables, sub-tables, settings Tables and Views (saved filters on a Table)
+- Spreadsheet import: many sheets at once, merging, matching on a key, refusals with reasons, history and undo
+- Rename, merge and delete Tables; change a column into a link; retire rows instead of deleting them
+- Read-only connections to outside databases: Postgres, DuckDB / MotherDuck, folders of CSV files
+
+**Finding and seeing**
+- One list view and one form view for every Table, with list, board, calendar and timeline layouts
+- The Map of every record's neighbourhood, linked records in both directions, side-by-side panels, a trail and a tree
+- Global search and command palette (⌘K), saved views, keyboard shortcuts
+- Reports, charts, dashboards, home pages and print formats
+
+**People and access**
+- Roles with per-Table grants, column-level tiers, "own rows only" and row-level data scopes
+- Sharing single rows, an explanation of *why* someone can or can't see something
+- **Act as** another person to see exactly what they see, logged and undoable
+- Sign-in with password, Google or Microsoft; access tokens for scripts and agents
+
+**Things that happen**
+- Workflows with states and approvals, assignments, tags and rules
+- Comments, history of every change, files and attachments
+- Email notifications, webhooks, background and scheduled jobs
+
+**Apps on top**
+- Installable apps add their own Tables, roles and pages on the same platform.
+  The repo ships [Tasker](example-apps/tasker) (tasks and projects) and
+  [Tickets](example-apps/tickets) (requests with types, routing and approvals),
+  and a client's reporting app, [Dash](client-apps/jeyarama/dash).
+
+</details>
+
+### Not built yet
+
+[The vision](docs/VISION.md) goes further than the code does. These are
+**planned, not available**:
+
+- **Flows**: one automation object (action / loop / condition) with run history you can inspect
+- **Promotion**: turning a runtime Table into a packaged one without moving data
+- **Chat → app**: describe an app and get validated, tested Tables back for review
+- Import clean-up rules: "GF, ground floor → Ground Floor", remembered for next time ([#1071](https://github.com/feather-tools/featherbase/issues/1071))
+
+## Building with an AI agent
+
+Short version: with Featherbase, an agent defines Tables (a few lines of data
+the platform checks) instead of writing every table, endpoint, form and
+permission check. Access control, history, undo and the UI are already built
+and tested once, for every app.
+
+<details>
+<summary><strong>How this compares</strong> with Claude Code on its own, and with AI app builders such as Lovable</summary>
+
+Featherbase was designed so an agent like Claude Code builds *on* it rather
+than *around* it. There are three ways to get a business app with AI. Here
+is how they differ.
+
+**Claude Code on its own, from scratch.** The agent writes every table,
+migration, endpoint, form, list and permission check by hand, for every app.
+It's flexible, but each app is new code that someone has to review. Access
+control is re-implemented each time, and that's where hand-written apps
+quietly go wrong. Most of the agent's effort goes on plumbing that every
+business app shares.
+
+**AI app builders (Lovable, Bolt and similar).** They're excellent for getting a
+working front end in front of people fast, usually on a hosted backend. The
+generated app is still bespoke code. Row-level access, approvals, audit
+history, imports with undo and a consistent UI across many Tables are each
+something you prompt for, and then verify, one app at a time.
+
+**Claude Code with Featherbase.** The agent works at the level of the business:
+*a Stores Table, an Assets Table linked to it, cost is money, only managers
+see cost.* It does that through the [MCP tools](#connect-an-agent) against a
+running instance, or by writing Table definitions in an app. The parts every
+app needs are already built, specified and tested once, for all apps.
+Concretely:
+
+- **Small, checkable output.** A Table definition is a few lines of data, not
+  hundreds of lines of code. The platform checks it before applying it.
+- **Access is not the agent's job.** The agent acts *as you*, through your
+  token. It can only read and change what you can, and every change it makes
+  is in the row's history under the token's label.
+- **Mistakes are reversible.** Imports preview first and can be undone. Rows
+  can be retired instead of deleted. Changes to a Table's structure are refused when
+  they would break existing data, and the refusal names the bad rows.
+- **The result is a real system**, not a prototype: Postgres, roles, sign-in,
+  jobs and email, self-hosted.
+
+**The trade-offs.** Featherbase's UI is generic on purpose: one list view and one
+form view for everything. A bespoke page belongs in an app, built with the
+shared components in [`packages/shop-floor`](packages/shop-floor). It's
+pre-release, and you run it yourself. If you need a one-off marketing site or
+a consumer app, an AI app builder is the better tool.
+
+</details>
 
 ### Connect an agent
 
-An agent (Claude Code, Codex, any MCP client) reaches Featherbase at `/mcp` on the
-API's address, with one of your access tokens. It acts as you: it reads and changes
-only what you may, and history marks each change it makes with the token's label.
-Issue a token under your account's access tokens (or `POST /api/access_tokens` with
-`{ "label": "Claude on my laptop" }`), then:
+Issue an access token from your account page, then:
 
 ```bash
-# Claude Code
 claude mcp add --transport http featherbase http://localhost:8000/mcp \
   --header "Authorization: Bearer fbt_…"
 ```
 
-```toml
-# Codex: ~/.codex/config.toml
-[mcp_servers.featherbase]
-url = "http://localhost:8000/mcp"
-bearer_token_env_var = "FEATHERBASE_TOKEN"   # export FEATHERBASE_TOKEN=fbt_…
-```
+The agent gets tools for rows (`query_rows`, `create_row`, …), for a Table's
+structure (`create_table`, `add_column`, …, System Managers only) and for
+imports (`suggest_table`, `check_import`, `run_import`, `undo_import`). Codex and
+other MCP clients are covered in the [setup guide](docs/GETTING-STARTED.md#connect-an-agent).
 
-Use your instance's `API_PORT` (or its public address) in place of `8000`. The
-tools:
+## Quick start
 
-- rows: `list_tables`, `describe_table`, `query_rows`, `get_row`, `create_row`,
-  `update_row`, `delete_row`;
-- a Table's structure, if you may build Tables (System Manager): `create_table`,
-  `add_column`, `change_column`, `rename_column`, `remove_column`;
-- importing a file: `suggest_table` (a Table for a new file), `check_import`,
-  `run_import`, `list_imports`, `undo_import`.
-
-An import takes the file as CSV text (at most 10,000 rows and 3 MB; save a
-workbook as CSV first). `run_import` runs only with the `check` that
-`check_import` returned for the same file, options and Table, and keeps the
-import wizard's guards: a file whose every row is already there needs
-`add_anyway`, and more than 20 changed rows need `confirm_changes`. Your agent's
-app asks you before a tool that changes or removes what is there.
-
-## Commands
+You need [Node 26](https://nodejs.org/en/download), [Git](https://git-scm.com/downloads)
+and a local PostgreSQL that accepts `postgres` / `postgres` (or set your own
+`DATABASE_URL` in `.env.local`). On macOS: `brew install postgresql@18 && brew services start postgresql@18`,
+then create that login [as the setup guide shows](docs/GETTING-STARTED.md#macos-and-linux).
 
 ```bash
-pnpm check:dev                   # startup and public command-surface tests
-pnpm test                        # workspace suites (prepare app fixtures first)
-pnpm smoke                       # server + web smoke tests against running stack
-pnpm --filter server typecheck   # also: pnpm --filter web typecheck
-pnpm check:specs                 # OpenSpec specifications and active changes
-pnpm check:audit                 # no high or critical advisory in production dependencies
+npm install --global corepack@0.36.0 && corepack enable
+git clone https://github.com/feather-tools/featherbase.git
+cd featherbase
+pnpm install
+npm link --offline --ignore-scripts --package-lock=false   # registers the `featherbase` command
+featherbase setup    # creates the database and runs migrations; safe to repeat
+featherbase start
 ```
 
-## Source map
+Open the address it prints (normally http://localhost:5173/featherbase/login) and
+sign in as `Administrator` / `admin`. That default exists in **development only**.
+Then try **Import Data** with any spreadsheet you have.
+
+Windows, troubleshooting, resetting, named client instances and installing the
+example apps are in the **[setup guide](docs/GETTING-STARTED.md)**. To deploy to a
+server, see [DEPLOY.md](docs/DEPLOY.md).
+
+## How it fits together
+
+```mermaid
+flowchart TB
+  inst["<b>Instance</b><br/>one running deployment<br/>database · settings · people"]
+  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tasker"]
+  plat["<b>Platform</b><br/>Table engine · API · UI<br/>access · jobs"]
+  inst -- installs --> apps
+  apps -- run on --> plat
+```
 
 | Path | What lives there |
 |---|---|
-| `apps/server` | Hono API, Table engine, auth, jobs, printing; `/mcp` for agents (`src/mcp.ts`) |
-| `apps/web` | Generic metadata-driven UI |
-| `packages/shared` | Shared contracts and types |
-| `example-apps` | Shipped optional apps, including Tasker |
-| `test-apps` | Explicit test packages, not user apps |
-| `client-apps` | Client apps and named-instance settings ([ADR 0014](adr/0014-one-repo-for-platform-and-apps.md)) |
-| `openspec/specs` | Behaviour specifications, the sole authority |
-| `adr` | Architectural decisions and their rationale |
-| `tools` | Checkout commands and CI checks |
+| `apps/server` | Hono API: Table engine, auth, permissions, jobs, printing, imports; `/mcp` for agents |
+| `apps/web` | React UI: the one list view and form view, admin, import wizard |
+| `packages/shop-floor` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/shop-floor/look-kit)) |
+| `packages/shared` | Contracts and types shared by server and web |
+| `example-apps` · `client-apps` | Apps shipped with the platform · apps built for one client |
+| `openspec/specs` | What the system promises: the sole authority on behaviour |
+| `adr` | Decisions and why ([stack](adr/0006-stack-react-hono-postgres.md), [layers](adr/0011-platform-app-instance.md), [agents over MCP](adr/0021-agents-reach-featherbase-through-the-http-api-over-mcp.md)) |
 
-## Docs
+**Stack:** TypeScript end to end. React and Vite on the front; Hono on Node on
+the back; PostgreSQL for storage. Each Table is a real Postgres table, not rows
+in a generic store.
 
-- [docs/VISION.md](docs/VISION.md): purpose and audience
-- [CONTEXT.md](CONTEXT.md): vocabulary
-- [docs/TESTING.md](docs/TESTING.md): testing
-- [docs/DEPLOY.md](docs/DEPLOY.md): deployment (production has no default password)
-- [docs/PREVIEW.md](docs/PREVIEW.md): previews
-- [adr/](adr/): architectural decisions
-- [openspec/specs/](openspec/specs/): behaviour specifications
-- [CLAUDE.md](CLAUDE.md): contributor protocol
+## Contributing
 
-Featherbase is part of the [Feather family](https://github.com/siraj-samsudeen/feather-framework).
-MIT licensed.
+Featherbase is developed spec-first. Every change starts from a GitHub issue and
+an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change, is built
+test-first, and is checked the way a user would check it, in the browser. The
+working rules for people and agents are in [AGENTS.md](AGENTS.md), and the
+commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.md](docs/TESTING.md).
+
+## Documentation
+
+- [Setup guide](docs/GETTING-STARTED.md): install, configure, reset, apps, agents
+- [Vision](docs/VISION.md): where this is going and why
+- [Vocabulary](CONTEXT.md): the words the project uses, and the ones it retired
+- [Specifications](openspec/specs/): what the system promises
+- [Decisions](adr/): architecture decision records
+- [Working rules](AGENTS.md): for people and agents changing the code
+- [Testing](docs/TESTING.md) · [Deploying](docs/DEPLOY.md) · [Previews](docs/PREVIEW.md)
+
+## Licence
+
+[MIT](LICENSE). Featherbase is part of the [Feather family](https://github.com/feather-tools/feather-framework).
