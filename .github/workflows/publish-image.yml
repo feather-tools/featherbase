@@ -1,8 +1,8 @@
 # Publishes the platform server image to the GitHub Container Registry (#587,
 # design D7 "Delivery" of openspec/changes/feather-dash-installed-app):
 #
-#   ghcr.io/siraj-samsudeen/featherbase-server:<full commit SHA>
-#   ghcr.io/siraj-samsudeen/featherbase-server:main   (follows main's tip; never pin it)
+#   ghcr.io/feather-tools/featherbase-server:<full commit SHA>
+#   ghcr.io/feather-tools/featherbase-server:main   (follows main's tip; never pin it)
 #
 # GHCR creates the package private; a person makes it public once, after the
 # first publish (docs/DEPLOY.md, "Building a client image"). This token can't.
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/siraj-samsudeen/featherbase-server
+  IMAGE: ghcr.io/feather-tools/featherbase-server
   SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
