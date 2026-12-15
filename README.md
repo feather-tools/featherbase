@@ -12,20 +12,91 @@
 </p>
 
 <p align="center">
-  <a href="#see-it-in-five-pictures">Tour</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#building-with-an-ai-agent">With AI agents</a> ·
-  <a href="docs/GETTING-STARTED.md">Full setup guide</a> ·
-  <a href="docs/VISION.md">Vision</a>
-</p>
-
-<p align="center">
   <img src="docs/images/relationship-map.png" alt="The Map of Adyar Store: its zone, city, format and store manager on the left; its 7 daily sales, 3 sections, 8 stock lines and 5 assets on the right" width="900">
   <br>
   <sub>The Map: every record's neighbourhood, in both directions. Click any neighbour to move there.</sub>
 </p>
 
----
+<p align="center">
+  <a href="#start-here">Start here</a> ·
+  <a href="#tour-in-five-pictures">Tour</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#try-it-with-your-ai">Try it with your AI</a> ·
+  <a href="#for-ai-agents">For AI agents</a> ·
+  <a href="docs/GETTING-STARTED.md">Setup guide</a>
+</p>
+
+## At a glance
+
+- **What:** a platform for business apps. You define a Table once; the database table, REST API, MCP tools, list and form views, permissions and change history all come from that definition.
+- **For:** teams building internal apps (records that link, forms, approvals, imports), by hand or with an AI agent.
+- **Status:** pre-release. Self-hosted, MIT licence. Every interface may still change.
+- **Stack:** TypeScript end to end: React and Vite, Hono on Node, PostgreSQL.
+- **Source of truth:** behaviour is specified in [`openspec/specs/`](openspec/specs/) (96 areas) and covered by tests.
+
+## Start here
+
+| If you want to… | Go to |
+|---|---|
+| See what it does | [Tour in five pictures](#tour-in-five-pictures) |
+| Have your AI agent show you around and build something | [Try it with your AI](#try-it-with-your-ai) |
+| Run it on your machine | [Quick start](#quick-start), then the [setup guide](docs/GETTING-STARTED.md) |
+| Build an app with Claude Code or another agent | [Building with an AI agent](#building-with-an-ai-agent) |
+| Work on Featherbase itself | [Contributing](#contributing) and [AGENTS.md](AGENTS.md) |
+| Know where it's heading | [Vision](docs/VISION.md) |
+
+## Try it with your AI
+
+Let your own coding agent (Claude Code, Codex, Cursor) run Featherbase, build
+something small on it and compare. Paste this into it, in an empty folder:
+
+```text
+Evaluate Featherbase for me: https://github.com/feather-tools/featherbase
+Run it locally, build a small to-do app on it (projects, tasks with an owner
+and a state, where people see only their own tasks), and show me what I got
+without writing UI. Then compare that with building the same app with Claude
+Code from scratch and with Lovable: effort, what I'd have to review, how access
+and history are handled, cost of change. Say where Featherbase is the wrong
+choice, and separate what you measured from what you assume.
+
+Shortcuts: the dev login is Administrator / admin; agents
+connect at /mcp with an access token I issue from my account page; the repo's
+Tasker app (example-apps/tasker) is a fuller task app to compare against.
+```
+
+The agent does the work on your machine; nothing is sent anywhere except to
+the agent you already use.
+
+## For AI agents
+
+Two kinds of agent read this page. Here is where each one's facts live.
+
+**Using a Featherbase instance** (building an app on it): connect over MCP with
+a person's access token ([how](#connect-an-agent)). You act as that person:
+you can read and change only what they can, and every change is recorded under
+the token's label.
+
+**Working in this repository:**
+
+| Need | Read |
+|---|---|
+| Rules for working here (issues, branches, reviews, hard rules) | [AGENTS.md](AGENTS.md) |
+| What the system promises | [`openspec/specs/`](openspec/specs/), the sole authority on behaviour |
+| What words mean, and the ones retired | [CONTEXT.md](CONTEXT.md) |
+| Why it is built this way | [`adr/`](adr/) (accepted ADRs are never edited) |
+| Where code lives | [How it fits together](#how-it-fits-together) |
+
+Four invariants hold everywhere: everything derives from Table metadata; all
+reads and writes go through the server; one generic list view and form view
+render every Table; platform, apps and instances are separate layers.
+
+```bash
+./init.sh                         # install, migrate and smoke-test a dev stack
+pnpm apps:prepare && pnpm test    # every workspace suite
+pnpm --filter server typecheck    # and: pnpm --filter web typecheck
+pnpm check:specs                  # specs and open changes are valid
+pnpm tour                         # the story tours, against a fresh database
+```
 
 ## What it is
 
@@ -34,15 +105,14 @@ that link to each other, forms to edit them, lists to find them, rules about who
 may see what, and a trail of who changed it. Featherbase builds all of that from
 **one definition**.
 
-```
-            ┌──────────────── one Table definition ────────────────┐
-            │  name · columns · types · links · roles · rules      │
-            └──────────────────────────┬───────────────────────────┘
-       ┌───────────────┬───────────────┼────────────────┬────────────────┐
-       ▼               ▼               ▼                ▼                ▼
-  Postgres table    REST API +      List and form    Permissions,     History, imports,
-  (real columns)    MCP tools       views (one UI)   row and column   jobs, emails
-                                                     access
+```mermaid
+flowchart LR
+  def["<b>One Table definition</b><br/>name · columns · types<br/>links · roles · rules"]
+  def --> db["<b>Postgres table</b><br/>real columns"]
+  def --> api["<b>REST API + MCP tools</b><br/>for scripts and agents"]
+  def --> ui["<b>List and form views</b><br/>one UI for every Table"]
+  def --> acc["<b>Permissions</b><br/>row and column access"]
+  def --> hist["<b>History and more</b><br/>imports · jobs · emails"]
 ```
 
 Define a Table by hand, from an Excel sheet, or let an agent do it. Every Table
@@ -53,7 +123,7 @@ It started as a faithful reimplementation of [Frappe Framework](https://frappe.i
 in TypeScript. It has since gone its own way wherever Frappe didn't serve the
 people using it. Frappe's best idea, metadata that drives everything, stays.
 
-## See it in five pictures
+## Tour in five pictures
 
 These are real screenshots. Most come from [the base tour](apps/web/tours/featherbase.tour.ts),
 an automated test that plays one story end to end: Priya keeps the asset
@@ -111,7 +181,8 @@ added rows go, changed rows get their old values back.
 
 <img src="docs/images/import-undo.png" alt="Recent imports with a reverted run and a button to revert another" width="900">
 
-### And the API was there all along
+<details>
+<summary><strong>And the API was there all along</strong>: the same data over HTTP</summary>
 
 Each Table is immediately an API, under the caller's own permissions:
 
@@ -135,10 +206,17 @@ curl -G "http://localhost:8000/api/table/Store%20Assets" \
 }
 ```
 
+</details>
+
 ## What works today
 
-All of it is specified in [`openspec/specs/`](openspec/specs/) (96 areas) and
-covered by tests.
+Tables and links, spreadsheet import with undo, one list and form view for
+every Table, the Map, roles down to rows and columns, workflows, history,
+jobs and email, and installable apps. All of it is specified in
+[`openspec/specs/`](openspec/specs/) (96 areas) and covered by tests.
+
+<details>
+<summary><strong>The full list</strong>: data, finding and seeing, people and access, things that happen, apps</summary>
 
 **Data**
 - Tables, columns, links between Tables, sub-tables, settings Tables and Views (saved filters on a Table)
@@ -169,6 +247,8 @@ covered by tests.
   [Tickets](example-apps/tickets) (requests with types, routing and approvals),
   and a client's reporting app, [Dash](client-apps/jeyarama/dash).
 
+</details>
+
 ### Not built yet
 
 [The vision](docs/VISION.md) goes further than the code does. These are
@@ -180,6 +260,14 @@ covered by tests.
 - Import clean-up rules: "GF, ground floor → Ground Floor", remembered for next time ([#1071](https://github.com/feather-tools/featherbase/issues/1071))
 
 ## Building with an AI agent
+
+Short version: with Featherbase, an agent defines Tables (a few lines of data
+the platform checks) instead of writing every table, endpoint, form and
+permission check. Access control, history, undo and the UI are already built
+and tested once, for every app.
+
+<details>
+<summary><strong>How this compares</strong> with Claude Code on its own, and with AI app builders such as Lovable</summary>
 
 Featherbase was designed so an agent like Claude Code builds *on* it rather
 than *around* it. There are three ways to get a business app with AI. Here
@@ -222,6 +310,8 @@ shared components in [`packages/shop-floor`](packages/shop-floor). It's
 pre-release, and you run it yourself. If you need a one-off marketing site or
 a consumer app, an AI app builder is the better tool.
 
+</details>
+
 ### Connect an agent
 
 Issue an access token from your account page, then:
@@ -263,12 +353,13 @@ server, see [DEPLOY.md](docs/DEPLOY.md).
 
 ## How it fits together
 
-```
- Instance   one running deployment: its database, settings, people  ─┐
-   │ installs                                                        │ client-apps/<client>/instances
- Apps       Tables, roles, pages and actions for one job (Tasker)  ─┤ example-apps/, client-apps/
-   │ run on                                                          │
- Platform   the Table engine, API, generic UI, access, jobs        ─┘ apps/server, apps/web, packages/
+```mermaid
+flowchart TB
+  inst["<b>Instance</b><br/>one running deployment<br/>database · settings · people"]
+  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tasker"]
+  plat["<b>Platform</b><br/>Table engine · API · UI<br/>access · jobs"]
+  inst -- installs --> apps
+  apps -- run on --> plat
 ```
 
 | Path | What lives there |
@@ -290,17 +381,8 @@ in a generic store.
 Featherbase is developed spec-first. Every change starts from a GitHub issue and
 an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change, is built
 test-first, and is checked the way a user would check it, in the browser. The
-working rules for people and agents are in [AGENTS.md](AGENTS.md).
-
-```bash
-./init.sh                        # install, migrate and smoke-test a dev stack
-pnpm test                        # every workspace suite (run `pnpm apps:prepare` first)
-pnpm tour                        # the story tours, against a fresh database
-pnpm --filter server typecheck   # and: pnpm --filter web typecheck
-pnpm check:specs                 # specs and open changes are valid
-```
-
-More in [docs/TESTING.md](docs/TESTING.md).
+working rules for people and agents are in [AGENTS.md](AGENTS.md), and the
+commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.md](docs/TESTING.md).
 
 ## Documentation
 
@@ -309,6 +391,7 @@ More in [docs/TESTING.md](docs/TESTING.md).
 - [Vocabulary](CONTEXT.md): the words the project uses, and the ones it retired
 - [Specifications](openspec/specs/): what the system promises
 - [Decisions](adr/): architecture decision records
+- [Working rules](AGENTS.md): for people and agents changing the code
 - [Testing](docs/TESTING.md) · [Deploying](docs/DEPLOY.md) · [Previews](docs/PREVIEW.md)
 
 ## Licence
