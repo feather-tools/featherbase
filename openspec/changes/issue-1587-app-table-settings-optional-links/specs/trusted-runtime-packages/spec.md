@@ -113,7 +113,7 @@ Its links, comments, history and grants SHALL stay as they were.
 Given a hand-made Site listed newest first
 When the user installs an app that declares Site listed by name, A to Z
 Then the Site list is sorted by name, A to Z
-And the activity log says the order was different here
+And the install lists the order as different here
 ```
 
 #### Scenario: Another app's Table is refused
