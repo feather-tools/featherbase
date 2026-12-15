@@ -2,10 +2,10 @@
 // rules (person, platform role, job) and business roles (person, business role, roles that view every report).
 // A job and a business role are both "a group the app answers for". Every access row over a small made-up
 // world is tried alone, and all of them together. Dash's server switches to the platform's rule when its
-// server can import it (the app SDK, #1538); the mapping here is the adapter it will use.
+// server imports it (the next change); the mapping here is the adapter it will use.
 import { describe, expect, it } from 'vitest'
 import { businessReportsReaching, reportsReaching, type AccessRow, type Because, type BundleMember, type NewWhy } from './report-access'
-import { reportsGiven, type GrantReceiver, type GrantRoute, type ReportGrant } from '../../../../packages/shared/src/report-grants.ts'
+import { reportsGiven, type GrantReceiver, type GrantRoute, type ReportGrant } from '@featherbase/app-sdk/reports'
 
 const grantOf = (row: AccessRow): ReportGrant => ({ report: row.report, bundle: row.report_bundle, to: [
   ...(row.person ? [{ kind: 'person', name: row.person } as const] : []), ...(row.role ? [{ kind: 'role', name: row.role } as const] : []),
