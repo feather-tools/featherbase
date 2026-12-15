@@ -501,7 +501,7 @@ test('a link to a row of any Table does not replay into text', () => {
 // #1587: a Table's list order and history change through an alterTable step,
 // naming the same settings on both sides.
 describe('alterTable', () => {
-  const oldestFirst = { kind: 'alterTable', table: 'shop.supplier', from: { sort_column: null, sort_order: null }, to: { sort_column: 'supplier_name', sort_order: 'asc' } }
+  const oldestFirst = { kind: 'alterTable', table: 'shop.supplier', from: { sort_column: null, sort_order: null }, to: { sort_column: 'supplier_name', sort_order: 'asc' } } as const
 
   test('a change of order replays both ways', () => {
     expect(() => validateMigrations('shop', '0.2.0', [item(), { ...supplier, sort_column: 'supplier_name', sort_order: 'asc' }],
