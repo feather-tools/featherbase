@@ -462,7 +462,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A shard takes 14 minutes on average and up to 20 on a slow runner; at a
+    # 20-minute limit it was cancelled seconds after its last test passed.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
