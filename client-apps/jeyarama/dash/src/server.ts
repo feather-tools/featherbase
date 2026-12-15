@@ -7,7 +7,7 @@ import { BUSINESS_ROLES, accessSource, dashScopeProvider, liveReach, placesSourc
 import { businessAccessSummary, giveOldGrantsAction, switchOverLog } from './switch-over-server.ts'
 import { opensDashByBusinessRoles } from './business-reports.ts'
 import type { Base } from './business-access.ts'
-import { diveFilters, storesOfReport, storesReached, type ReportRecord } from './dive-filters.ts'
+import { diveFilters, storesOfReport, storesReached, type ReportRecord, type Reports } from './dive-filters.ts'
 import { MONTH_CHOICES, dayLabel, monthLabel, headingOf, istToday, periodOf, storeLabels, type Heading, type MonthChoice } from './report.ts'
 import { actions as sectionActions, reads as sectionReads } from './my-sections.ts'
 import { departmentActions, departmentReads } from './department-setup.ts'
@@ -31,13 +31,6 @@ export const validators = accessValidators
 /** The places each person covers: by business roles, or by the old rules, as dash.access_source says (#1277). */
 export const scopeProviders = { org_chart: dashScopeProvider() }
 
-/** Where MotherDuck serves embedded Dives (featherbase.json's `frameOrigins`) and mints their sessions. */
-export const EMBED_ORIGIN = 'https://embed-motherduck.com'
-const EMBED_API = 'https://api.motherduck.com'
-
-/** How long the embed API has to mint a session; the platform puts no limit on an outbound read. */
-export const EMBED_API_TIMEOUT_MS = 10_000
-
 /** What the platform hands a read handler (the part this module uses). */
 interface ReadContext {
   user: string
@@ -47,6 +40,8 @@ interface ReadContext {
   people?: AccessContext['people']
   payload?: unknown
   authorization?: { places?: readonly Place[] }
+  /** #1555: the reader's reach as a report's filters, bound by the platform to their places. */
+  reports?: Reports
   /** What this outbound read's prepare step read in its transaction. */
   prepared?: unknown
   documents?: Documents
@@ -65,14 +60,6 @@ interface ReadContext {
 type ScopedContext = Required<ReadContext>
 
 export const platformVersion = '2026-10'
-
-// Swappable for the tests: MotherDuck's embed API is the network boundary.
-let embedFetch: typeof fetch | null = null
-export function setEmbedFetch(f: typeof fetch | null) {
-  embedFetch = f
-}
-
-const placesOf = (ctx: ScopedContext) => ctx.authorization.places ?? []
 
 /** #1277: what decides Dash access for this request. */
 const sourceOf = (ctx: ScopedContext) => accessSource(ctx.baseTables as Base)
@@ -140,7 +127,7 @@ async function chosenReport(ctx: ScopedContext): Promise<ReportRecord | undefine
 
 /** The store the read is for: the one the payload names, which must be the reader's own, or their first. */
 function chosenStore(ctx: ScopedContext, report: ReportRecord): string | undefined {
-  const stores = storesOfReport(report, placesOf(ctx))
+  const stores = storesOfReport(report, ctx.reports)
   const named = (ctx.payload as { store?: unknown } | undefined)?.store
   if (named === undefined || named === null || named === '') return stores[0]
   if (typeof named !== 'string' || !stores.includes(named)) ctx.reject('That store is not one of your stores')
@@ -153,7 +140,7 @@ function chosenStore(ctx: ScopedContext, report: ReportRecord): string | undefin
  */
 function storeInReach(ctx: ScopedContext): string | undefined {
   const named = (ctx.payload as { store?: unknown } | undefined)?.store
-  return typeof named === 'string' && storesReached(placesOf(ctx)).includes(named) ? named : undefined
+  return typeof named === 'string' && storesReached(ctx.reports).includes(named) ? named : undefined
 }
 
 /**
@@ -164,7 +151,7 @@ async function storeOfPage(ctx: ScopedContext, report: ReportRecord): Promise<st
   if (!report.pickers_in_dive) return chosenStore(ctx, report)
   const named = storeInReach(ctx)
   if (named) return named
-  const reached = storesReached(placesOf(ctx))
+  const reached = storesReached(ctx.reports)
   return storeLabels(reached, await storeNames(ctx, reached))[0]?.value
 }
 
@@ -223,7 +210,7 @@ async function storeNames(ctx: ScopedContext, stores: readonly string[]): Promis
 /** #1240: the reader's jobs (why they see what they see) and each store they reach, by name, whole or by section and subcategory. */
 async function reachInWords(ctx: ScopedContext) {
   const places = await placesHeld(ctx)
-  const stores = storesReached(places)
+  const stores = [...new Set(places.flatMap(place => place.filters.store ?? []))].sort()
   const names = await storeNames(ctx, stores).catch(() => new Map<string, string>())
   const jobs = [...new Set(places.flatMap(place => (place.reasons ?? []).map(reason => reason.since ? `${reason.text}, since ${dayLabel(reason.since)}` : reason.text)))].sort()
   const reach = stores.map(store => {
@@ -302,20 +289,6 @@ function diveEvent(ctx: ScopedContext, what: 'timed_out' | 'opened_on_retry' | '
   return { recorded: true }
 }
 
-/** #1391: how much of MotherDuck's answer to a refused session the log keeps. */
-export const LOGGED_ANSWER_CHARS = 500
-
-/** MotherDuck's answer for the log: every secret the read holds blanked, then cut short. */
-function loggedAnswer(text: string, secrets: Readonly<Record<string, string>>): string {
-  let safe = text
-  // Longest first, so a secret that contains another is blanked whole.
-  for (const secret of Object.values(secrets).filter(Boolean).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join('[secret]')
-  return safe.slice(0, LOGGED_ANSWER_CHARS)
-}
-
-/** MotherDuck's answer to an embed request too large to take: the page says so, not "couldn't open". */
-const TOO_LARGE = 413
-
 async function openDive(ctx: ScopedContext, report: ReportRecord | null, everyCode?: readonly string[]) {
   if (!report) { logRefusal(ctx, namedReport(ctx), 'no_access'); return { refused: 'no_access' } }
   noteReport(ctx, report.report_key)
@@ -328,51 +301,26 @@ async function openDive(ctx: ScopedContext, report: ReportRecord | null, everyCo
   const month = chosenMonth(ctx)
   const period = periodOf(istToday(), month)
   const origin = appOrigin((ctx.payload as { app_origin?: unknown } | undefined)?.app_origin)
-  const filters = diveFilters(report, placesOf(ctx), { store, month, periodEnd: period.period_end, appOrigin: origin, everyCode })
+  const filters = diveFilters(report, ctx.reports, { store, month, periodEnd: period.period_end, appOrigin: origin, everyCode })
   if ('refused' in filters) { logRefusal(ctx, report.report_key, filters.refused); return { refused: filters.refused } }
-  const body = JSON.stringify({ username: account, initial_state: filters.state })
+  // #1555: the platform's Dive engine mints the session; what follows is Dash's own record of it.
+  const opened = await ctx.reports.open({ engine: 'motherduck_dive', id: report.dive_id, account, token, state: filters.state })
   // #1269: the request's size, for whoever runs the instance: the reach is what grows.
-  const bytes = Buffer.byteLength(body)
-  let failure: string | undefined
-  let answer: string | undefined
-  let session: string | undefined
-  let tooLarge = false
-  const abort = new AbortController()
-  const timer = setTimeout(() => abort.abort(), EMBED_API_TIMEOUT_MS)
-  try {
-    const response = await (embedFetch ?? fetch)(`${EMBED_API}/v1/dives/${encodeURIComponent(report.dive_id)}/embed-session`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body,
-      signal: abort.signal,
-    })
-    const text = await response.text().catch(() => '')
-    const answered = (() => { try { return JSON.parse(text) as { session?: unknown } | null } catch { return null } })()
-    if (response.ok && typeof answered?.session === 'string') session = answered.session
-    else {
-      failure = `embed API answered HTTP ${response.status}`
-      answer = loggedAnswer(text, ctx.secrets)
-      tooLarge = response.status === TOO_LARGE
-    }
-  } catch (error) {
-    failure = abort.signal.aborted ? `embed API gave no answer in ${EMBED_API_TIMEOUT_MS} ms`
-      : `embed API unreachable: ${(error as Error)?.constructor?.name ?? 'error'}`
-  } finally {
-    clearTimeout(timer)
-  }
-  if (session !== undefined) {
+  const { bytes } = opened
+  if ('frame' in opened) {
     // `ready_signal`: the Dive posts { type: 'dash:dive-ready' } once it has drawn, and the
     // page waits for it rather than trusting the frame's load event.
     console.info(JSON.stringify({ event: 'dash_embed_session_opened', person: ctx.user, report: report.report_key, bytes }))
     // #1366: every report's open is one Access Log row, for any report, once its Dive's session is
     // minted. Outside the call's try: an Access Log that can't record fails the open as itself.
     await ctx.recordView({ record: report.report_key })
-    return { frame: `${EMBED_ORIGIN}/sandbox/#session=${encodeURIComponent(session)}`,
-      ...(report.ready_signal ? { ready_signal: true } : {}) }
+    return { frame: opened.frame, ...(report.ready_signal ? { ready_signal: true } : {}) }
   }
   // For whoever runs the instance (#1391): the person's opaque id, which report and Dive, the status and
   // MotherDuck's answer, cut short with every secret blanked.
   console.error(JSON.stringify({ event: 'dash_embed_session_failed', person: ctx.user, report: report.report_key, dive: report.dive_id,
-    message: failure, ...(answer === undefined ? {} : { body: answer }), bytes }))
-  return tooLarge ? { too_large: true } : { unreachable: true }
+    message: opened.failed, ...(opened.answer === undefined ? {} : { body: opened.answer }), bytes }))
+  return opened.tooLarge ? { too_large: true } : { unreachable: true }
 }
 
 /** Your sections and its approvals (#975), and giving reports (#1046). */
@@ -528,7 +476,7 @@ export const reads = {
   async stores(context: ReadContext) {
     const ctx = context as ScopedContext
     const report = await chosenReport(ctx)
-    const stores = report ? storesOfReport(report, placesOf(ctx)) : []
+    const stores = report ? storesOfReport(report, ctx.reports) : []
     return storeLabels(stores, await storeNames(ctx, stores))
   },
 
@@ -566,7 +514,7 @@ export const reads = {
     const store = await storeOfPage(ctx, report)
     const month = chosenMonth(ctx)
     const period = periodOf(istToday(), month)
-    const filters = diveFilters(report, placesOf(ctx), { store, month, periodEnd: period.period_end, appOrigin: null })
+    const filters = diveFilters(report, ctx.reports, { store, month, periodEnd: period.period_end, appOrigin: null })
     if ('refused' in filters) {
       logRefusal(ctx, report.report_key, filters.refused)
       // #1423: the refusal as it is; the page shows a store that isn't theirs its no-access answer.
@@ -575,7 +523,8 @@ export const reads = {
     // #1159: the page draws no heading over a Dive with its own pickers.
     const marked = report.pickers_in_dive ? { pickers_in_dive: true } : {}
     const names = await storeNames(ctx, store ? [store] : [])
-    const plain: Plain = { state: 'ready', heading: store ? headingOf(placesOf(ctx), store, names.get(store) ?? null) : { name: null, sections: [], reasons: [] },
+    // A store is only ever one of the reader's places, so with a store there are places.
+    const plain: Plain = { state: 'ready', heading: store ? headingOf(ctx.authorization.places!, store, names.get(store) ?? null) : { name: null, sections: [], reasons: [] },
       ...(report.month_key ? { period_start: period.period_start, period_end: period.period_end } : {}) }
     return { ...plain, ...marked }
   },
