@@ -1,7 +1,7 @@
 # Issue tracker: GitHub
 
 Issues and PRDs for this repo live as GitHub issues in
-[`siraj-samsudeen/featherbase`](https://github.com/siraj-samsudeen/featherbase).
+[`feather-tools/featherbase`](https://github.com/feather-tools/featherbase).
 Use the `gh` CLI for all operations.
 
 ## Conventions

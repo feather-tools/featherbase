@@ -50,6 +50,8 @@ function browser(api: Api) {
 }
 
 const sessionOf = async (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).jti as string
+/** The second a session token was signed in at (`iat`). */
+const signedInAt = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).iat as number
 const whoami = async (api: Api, token: string) => (await api.fetch('/api/whoami', { headers: { authorization: `Bearer ${token}` } })).status
 const log = (operation: string) => sql`select "user", reference_name, method from access_log where operation = ${operation} order by created_at`
 
@@ -157,11 +159,13 @@ describe('#1255: the browser holds its signed-in accounts', () => {
 describe('#1255: a held account ends as any session does, and says why', () => {
   test.for([
     ['turned_off', async (person: string) => { await sql`update person set enabled = false where row_id = ${person}` }],
-    ['sessions_ended', async (person: string) => { await sql`update person set sessions_ended_at = now() + interval '1 second' where row_id = ${person}` }],
+    // One second after this session's own sign-in. Not `now() + 1 second`: in a test `now()` is when
+    // the test's transaction began, so a setup that took over a second put the sign-in after it.
+    ['sessions_ended', async (person: string, signedIn: number) => { await sql`update person set sessions_ended_at = to_timestamp(${signedIn + 1}) where row_id = ${person}` }],
   ] as const)('%s', async ([reason, end], { api }) => {
-    const { b, siraj, second } = await twoAccounts(api)
+    const { b, siraj, first, second } = await twoAccounts(api)
     await b.list()
-    await end(siraj)
+    await end(siraj, signedInAt(first))
     const list = await b.list()
     expect(list.accounts.find((a) => a.person === siraj)).toMatchObject({ state: 'ended', reason })
     const target = list.accounts.find((a) => a.person === siraj)!.session

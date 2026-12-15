@@ -2533,6 +2533,42 @@
       "fromVersion": "0.20.6",
       "toVersion": "0.20.7",
       "operations": []
+    },
+    {
+      "id": "view_as_guard_from_shop_floor",
+      "fromVersion": "0.20.7",
+      "toVersion": "0.20.8",
+      "operations": []
+    },
+    {
+      "id": "record_links_ask_the_platform",
+      "fromVersion": "0.20.8",
+      "toVersion": "0.20.9",
+      "operations": []
+    },
+    {
+      "id": "filter_bar_from_shop_floor",
+      "fromVersion": "0.20.9",
+      "toVersion": "0.20.10",
+      "operations": []
+    },
+    {
+      "id": "shared_app_client",
+      "fromVersion": "0.20.10",
+      "toVersion": "0.20.11",
+      "operations": []
+    },
+    {
+      "id": "app_start_from_shop_floor",
+      "fromVersion": "0.20.11",
+      "toVersion": "0.20.12",
+      "operations": []
+    },
+    {
+      "id": "my_places_from_the_platform",
+      "fromVersion": "0.20.12",
+      "toVersion": "0.20.13",
+      "operations": []
     }
   ],
   "tables": [
@@ -4965,18 +5001,6 @@
       "signed_in": {
         "policy": {
           "kind": "table"
-        },
-        "authorization": {
-          "kind": "generic"
-        }
-      },
-      "my_places": {
-        "policy": {
-          "kind": "person_scope",
-          "readRoles": [
-            "Forecasting Member"
-          ],
-          "actionRoles": []
         },
         "authorization": {
           "kind": "generic"
