@@ -1,6 +1,6 @@
 # Feather Tickets — stage one
 
-Issue: [#810](https://github.com/siraj-samsudeen/featherbase/issues/810).
+Issue: [#810](https://github.com/feather-tools/featherbase/issues/810).
 The owner approved the interactive prototype and staged delivery in the
 [working thread](https://ampcode.com/threads/T-01a19e6f-6895-769e-aaad-c0e79506d687).
 

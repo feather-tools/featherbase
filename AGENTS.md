@@ -189,7 +189,7 @@ that hasn't been archived yet.
 ### Amp issue watcher
 
 The manager queue and owner-approved operating process live in
-[#770](https://github.com/siraj-samsudeen/featherbase/issues/770). New-issue events
+[#770](https://github.com/feather-tools/featherbase/issues/770). New-issue events
 go to its manager thread, not directly to unlimited workers. The manager may
 dispatch at most three active issue workers and presents only one unresolved
 design question to the owner at a time. Other questions wait in the durable
