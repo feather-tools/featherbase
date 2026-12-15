@@ -18,5 +18,5 @@ Two of the owner's Master Data decisions (15-Dec-2026) still have nothing behind
 
 ## Impact
 
-- Server: `table-adoption.ts` (module applied), `apps.ts` (`provisionGrants` sets aside a grant on an absent Table), a new `waiting-grants.ts` (applies them after each install and upgrade), `runtime-packages.ts` (the existing-role refusal goes; the preview lists `{ use: role }`).
-- Migration `0191_waiting_grants.sql`: `installed_app.waiting_grants`, the grants set aside.
+- Server: `table-adoption.ts` (module applied), `apps.ts` (`provisionGrants` sets aside a grant on an absent Table) and `applyWaitingGrants` beside it (applies them after each install and upgrade), `runtime-packages.ts` (the existing-role refusal goes; the preview lists `{ use: role }`).
+- Migration `0192_waiting_grants.sql`: `installed_app.waiting_grants`, the grants set aside.

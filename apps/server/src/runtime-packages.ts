@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, syncAppJobs, type AppManifest } from './apps'
+import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
 import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
@@ -1074,13 +1074,14 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
           await logActivity(actor, `app_data_removed ${name}@${version}: ${describeLoss(loss)}`.slice(0, 140))
         if (prepared.granted.length || prepared.newRoles.length || prepared.usedRoles.length) {
           const created = await provisionGrants({ name, roles: prepared.target.manifest.roles, runtime_package: true }, prepared.granted)
-          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)} where name = ${name}`
+          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)},
+            waiting_grants = waiting_grants || ${sql.json(created.waiting as never)} where name = ${name}`
           for (const role of created.roles)
             await logActivity(actor, `app_role_added ${name}@${version}: ${role}`.slice(0, 140))
           for (const role of prepared.usedRoles)
             await logActivity(actor, `app_role_used ${name}@${version}: ${role}, already on this instance`.slice(0, 140))
           for (const p of prepared.granted)
-            await logActivity(actor, `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
+            await logActivity(actor, created.waiting.includes(p) ? waitingLine(name, version, p) : `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
         }
         // #1453: roles this version first declares the org chart gives are turned on (ships on), as its preview said
         if (prepared.plan.orgChartRoles.added.length)
@@ -1097,6 +1098,8 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         await applyJobPlan(name, version, prepared.jobs, prepared.prior.manifest.jobs ?? [], actor)
         // #1587: a Table this version adds may be the one another app's optional link waits for.
         await linkOptionalColumns(actor)
+        // #1589: and the one another app's waiting grants wait for.
+        await applyWaitingGrants(actor)
       })))
     } catch (error) {
       invalidateMeta()
