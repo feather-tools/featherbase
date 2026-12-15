@@ -73,6 +73,16 @@ test('secret requirements show names and presence, never the host value', async 
   })
 })
 
+// Before an install, a manager sees which outside data an app will read and from where (#1570:
+// this was shown only by a real client's app; a made-up app that declares a dataset shows it).
+test("an app's details name each dataset it declares and the data source it needs", async ({ admin }) => {
+  await discoverAppLibrary([resolve('../..', 'test-apps/fixtures/dataset-proof')])
+  renderApps(admin)
+  await userEvent.click(await screen.findByRole('button', { name: /Dataset proof/ }))
+  const adds = within(screen.getByRole('region', { name: 'Dataset proof details' })).getByRole('region', { name: 'What it adds' })
+  expect(within(adds).getByText('Datasets and required data sources').nextElementSibling).toHaveTextContent('sales (source: datasetproof-warehouse)')
+})
+
 test('an empty server catalog tells the operator how to make a trusted package available', async ({ admin }) => {
   await discoverAppLibrary([], null)
   try {
