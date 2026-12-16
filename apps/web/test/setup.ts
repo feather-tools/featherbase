@@ -27,6 +27,24 @@ class SilentWebSocket {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ;(globalThis as any).WebSocket = SilentWebSocket
 
+// Node 25+ ships its own global `localStorage`/`sessionStorage` (Web Storage,
+// on by default). Vitest's jsdom environment only copies a window property
+// onto the global when the global lacks it, so Node's accessor wins — and
+// without `--localstorage-file` it yields `undefined`. Point both back at
+// jsdom's storage. On older Node the globals already are jsdom's, so this is
+// a no-op there.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const jsdomWindow = (globalThis as any).jsdom?.window
+for (const key of ['localStorage', 'sessionStorage'] as const) {
+  if (jsdomWindow && globalThis[key] !== jsdomWindow[key]) {
+    Object.defineProperty(globalThis, key, {
+      value: jsdomWindow[key],
+      configurable: true,
+      writable: true,
+    })
+  }
+}
+
 afterEach(() => {
   cleanup()
   localStorage.clear()

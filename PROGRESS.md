@@ -1,5 +1,31 @@
 # Progress Log
 
+## 2026-12-16 — Web unit tests green on Node 26 (test setup only)
+
+Under Node 26 every web unit test (34/34 in `apps/web/test/`) failed with
+"Cannot read properties of undefined (reading 'setItem'/'clear')".
+
+- **Cause:** Node 25+ enables Web Storage by default, so `globalThis` already
+  has a `localStorage`/`sessionStorage` accessor — which returns `undefined`
+  unless `--localstorage-file` is given. Vitest's jsdom environment
+  (`populateGlobal`) only copies a window key onto the global when the
+  global lacks it (or the key is on its own short list, which these are
+  not), so Node's empty accessor shadowed jsdom's storage. Not an app bug.
+- **Fix:** `apps/web/test/setup.ts` points both globals back at
+  `globalThis.jsdom.window`'s storage when they differ. On older Node they
+  already are jsdom's, so it is a no-op. Chosen over passing
+  `--no-experimental-webstorage` via `execArgv`, which would tie the test run
+  to a flag older Node versions may not accept. No change to app code,
+  Vite/build config, scripts or `init.sh`.
+- **Verified:** `pnpm --filter web test` 34/34 with no `NODE_OPTIONS` on
+  Node v26.4.0, v24.24.0 and v22.24.0 (the latter two via
+  `npx -p node@<v> node node_modules/vitest/vitest.mjs run` in `apps/web`).
+  `pnpm test` on Node 26: server 597 passed / 2 skipped, web 34/34.
+  `pnpm --filter web typecheck` clean.
+- **Gotcha:** the jsdom "Not implemented: window.scrollTo" stderr lines are
+  pre-existing noise, not failures.
+- **Next:** unchanged from the previous entry.
+
 ## 2026-08-02 — NAV-002: server-side relationship joins ('related' filter)
 
 The follow-up noted on #100/#102: the join between Explore panes (and behind
