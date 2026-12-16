@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Line } from './model'
 import { TotalChangeForm, totalFrom } from './TotalChangeForm'
+import { DayTotalForm } from './DayTotalForm'
 
 const L = (name: string, fc: number) => ({ rowId: `L-${name}`, name, store: 'LKS', category: 'Kurti', fc, ly: fc * 0.9, aop: fc * 1.2, r31: fc }) as unknown as Line
 const lines = [L('Cotton Kurti', 600_000), L('Silk Kurti', 400_000)]
@@ -38,5 +39,22 @@ describe('the Change total form (#1509)', () => {
     expect(html).toContain('Change the total · Store LKS · Section Sarees · Main Category Womenswear')
     expect(html).toContain('Main Category total')
     expect(html).not.toContain('Subdivision')
+  })
+  it('offers some days only where the page gives the day copy, opening on the whole month', () => {
+    const props = { path: [['Store', 'LKS']] as [string, string][], lines, finalOf: (l: Line) => l.fc, hrefFor: () => '#', onSave: async () => {}, onCancel: () => {} }
+    expect(text(renderToStaticMarkup(<TotalChangeForm {...props} />))).not.toContain('Some days')
+    const days = { horizon: '2026-12-01', load: async () => new Map(), onSave: async () => {} }
+    const html = text(renderToStaticMarkup(<TotalChangeForm {...props} days={days} />))
+    expect(html).toContain('Whole month Some days')
+    expect(html).toContain('Change the total · Store LKS')
+  })
+  it("asks for the days first, from today: a day already over has its sales in", () => {
+    const days = { horizon: '2099-12-01', load: async () => new Map(), onSave: async () => {} }
+    const html = text(renderToStaticMarkup(<DayTotalForm path={[['Store', 'LKS']]} words="Store LKS" lines={lines} days={days} onCancel={() => {}} />))
+    expect(html).toContain('Change some days · Store LKS')
+    expect(html).toContain('2 subcategories · each moves by the same % on its own Feather Forecast for the day')
+    expect(html).toContain('to 31-Dec-2099')
+    expect(html).toContain('Pick the days.')
+    expect(html).toContain('2 · The change, in %')
   })
 })

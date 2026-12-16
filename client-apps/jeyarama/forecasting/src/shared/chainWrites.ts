@@ -5,6 +5,7 @@ import { listReview, listWhere, rowPeople, saveRow } from '../api'
 import type { Line } from './model'
 import type { Answer, ChangeSpec, Proposal, ProposalItem, Question, ReviewState } from './review'
 import { waitsForApproval } from './can'
+import { dayAfter, type DayChange } from './dayTotals'
 
 /** A forecast_change row as the pages read it. */
 export interface ChangeRow {
@@ -17,14 +18,21 @@ export interface ChangeRow {
   decided_by: string | null; decision_note: string | null; replaces_change: string | null
   /** #1509: the batch a change to a total shares (shared/totals.ts); null for a change to one line. */
   change_batch?: string | null
+  /** A day change's day (change_scope 'day'); null for a month change. */
+  forecast_date?: string | null
 }
 export const CHANGE_FIELDS = ['created_at', 'run_id', 'store_code', 'subcategory_name', 'change_scope', 'change_method', 'change_percent', 'set_value_before_tax',
-  'engine_value_before_tax', 'changed_value_before_tax', 'explanation', 'change_status', 'created_by', 'proposed_by_role', 'decided_by', 'decision_note', 'replaces_change', 'change_batch']
+  'engine_value_before_tax', 'changed_value_before_tax', 'explanation', 'change_status', 'created_by', 'proposed_by_role', 'decided_by', 'decision_note', 'replaces_change', 'change_batch', 'forecast_date']
 
 /** A line's key, as the change tables hold it: Run, store (plant code) and subcategory. */
 export const keyOf = (runId: unknown, storeCode: unknown, sub: unknown) => `${String(runId)}\u0000${String(storeCode)}\u0000${String(sub)}`
 const lineKey = (l: Line) => ({ run_id: l.runId, store_code: l.storeCode, category_name: l.category, subcategory_name: l.name })
 const num = (v: unknown) => (v == null || v === '' ? 0 : Number(v))
+/** A day change's key on the page: the line's rowId and the day. */
+export const dayKey = (line: string, date: string) => `${line}|${date}`
+/** A day change row as the page holds it. */
+const dayChangeOf = (line: string, r: ChangeRow): DayChange => ({ line, date: String(r.forecast_date).slice(0, 10), engine: num(r.engine_value_before_tax),
+  value: num(r.changed_value_before_tax), batch: r.change_batch ?? null })
 const idOf = (saved: unknown) => {
   const s = saved as { row_id?: string; updated_at?: string; data?: { row_id: string; updated_at?: string } }
   return { row_id: String(s.row_id ?? s.data?.row_id), updated_at: String(s.updated_at ?? s.data?.updated_at ?? '') }
@@ -56,7 +64,7 @@ export async function loadProposals(runIds: string[], lines: Line[]): Promise<{ 
     const of = r.replaces_change ? byId.get(r.replaces_change) : undefined
     return r.change_status === 'approved' && of && of.decided_by === r.created_by && keyOf(of.run_id, of.store_code, of.subcategory_name) === keyOf(r.run_id, r.store_code, r.subcategory_name)
   }).map(r => [r.replaces_change!, r]))
-  const sent = rows.filter(r => waitsForApproval(String(r.proposed_by_role)) && (r.change_status !== 'replaced' || r.decided_by))
+  const sent = rows.filter(r => r.change_scope !== 'day' && waitsForApproval(String(r.proposed_by_role)) && (r.change_status !== 'replaced' || r.decided_by))
   // the scoped read brings each change's reasons; a read without them (the forecast team's own grant) asks for them
   const reasons = sent.every(r => Array.isArray(r.reasons))
     ? new Map(sent.map(r => [r.row_id, r.reasons!.map(x => x.reason_code)])) : await reasonsOf(sent.map(r => r.row_id))
@@ -85,7 +93,7 @@ const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html
 
 /** The viewer's own changes on these lines (final, as a manager's are) and the questions they asked, with answers.
  *  `person`: the viewer's Person id; their own rows are the ones they created (#1498). */
-export async function loadViewerState(runIds: string[], lines: Line[], person: string): Promise<{ state: ReviewState; own: Map<string, ChangeRow> }> {
+export async function loadViewerState(runIds: string[], lines: Line[], person: string): Promise<{ state: ReviewState; own: Map<string, ChangeRow>; ownDays: Map<string, ChangeRow> }> {
   const lineAt = new Map(lines.map(l => [keyOf(l.runId, l.storeCode, l.name), l]))
   const [mine, asked] = await Promise.all([
     listReview<ChangeRow>('forecasting.forecast_change', CHANGE_FIELDS, [['run_id', 'in', runIds], ['created_by', '=', person], ['change_status', '=', 'approved']], 'created_at asc'),
@@ -94,12 +102,13 @@ export async function loadViewerState(runIds: string[], lines: Line[], person: s
       // a question about a change is put to its maker and shows on the Changes page (#1467), not on the line
       .then(qs => qs.filter(q => q.about !== 'change')),
   ])
-  const own = new Map<string, ChangeRow>(), answers: Record<string, Answer> = {}
-  const reasons = await reasonsOf(mine.map(r => r.row_id))
-  // the newest final change on a line is the one that counts
+  const own = new Map<string, ChangeRow>(), ownDays = new Map<string, ChangeRow>(), answers: Record<string, Answer> = {}
+  const reasons = await reasonsOf(mine.filter(r => r.change_scope !== 'day').map(r => r.row_id))
+  // the newest final change on a line is the one that counts; a day change stands beside it, the newest on each day
   for (const r of mine) {
     const l = lineAt.get(keyOf(r.run_id, r.store_code, r.subcategory_name))
     if (!l) continue
+    if (r.change_scope === 'day') { ownDays.set(dayKey(l.rowId, String(r.forecast_date).slice(0, 10)), r); continue }
     own.set(l.rowId, r)
     answers[l.rowId] = { status: 'change_proposed', value: num(r.changed_value_before_tax), reasons: reasons.get(r.row_id) ?? [], note: r.explanation, ...(r.change_batch ? { batch: r.change_batch } : {}) }
   }
@@ -115,12 +124,15 @@ export async function loadViewerState(runIds: string[], lines: Line[], person: s
       answer: last ? { text: plain(last.content), by: `${q.answered_by_role || 'Forecast Creator'} · Head Office`, ...(answerers[q.row_id]?.answered_by ? { byPerson: answerers[q.row_id].answered_by } : {}) } : null,
       seen: Boolean(last && q.answer_seen_at && Date.parse(q.answer_seen_at) >= Date.parse(last.created_at)) }]
   })
-  return { state: { answers, questions }, own }
+  const days: Record<string, DayChange[]> = {}
+  for (const [k, r] of ownDays) { const line = k.slice(0, k.lastIndexOf('|')); (days[line] ??= []).push(dayChangeOf(line, r)) }
+  return { state: { answers, questions, days }, own, ownDays }
 }
 
 /** The writes behind a manager's page, as the signed-in person (`person`, their Person id; `role`, the page's); each
  *  returns once the server saved it. The server stamps who sent and who decided (#1498), so no write names anyone. */
-export function chainWrites(person: string, role: string, rows: Map<string, ChangeRow>, own: Map<string, ChangeRow>, lineOf: (rowId: string) => Line | undefined) {
+export function chainWrites(person: string, role: string, rows: Map<string, ChangeRow>, own: Map<string, ChangeRow>, lineOf: (rowId: string) => Line | undefined,
+  ownDays: Map<string, ChangeRow> = new Map()) {
   /** The row's newest version (a save hands it back; the server refuses a stale one). */
   const save = async (r: ChangeRow, patch: Record<string, unknown>) => {
     const saved = idOf(await saveRow('forecasting.forecast_change', { row_id: r.row_id, updated_at: r.updated_at, ...patch }))
@@ -217,10 +229,44 @@ export function chainWrites(person: string, role: string, rows: Map<string, Chan
       for (const { l, r } of made) { await dropOwn(l.rowId, r).catch(() => undefined); own.set(l.rowId, r) }
       for (const { l } of items.filter(i => !writing.includes(i))) await dropOwn(l.rowId)
     },
-    /** #1509: Withdraw the batch: every line of it the viewer holds, each by the same move as a single Withdraw. */
+    /**
+     * A total's days moved by a percent (dayTotals.ts): one final day change per line and day, all sharing `batch`,
+     * with the same reasons and comment. All are saved or none, as a total's month change is; only then do the
+     * viewer's earlier day changes on those days go. Returns the day changes as the page holds them.
+     */
+    async proposeDays(items: { l: Line; date: string; engine: number }[], percent: number, reasons: string[], note: string, batch: string): Promise<DayChange[]> {
+      const made: { key: string; r: ChangeRow }[] = []
+      const one = async ({ l, date, engine }: { l: Line; date: string; engine: number }) => {
+        const key = dayKey(l.rowId, date)
+        const saved = idOf(await saveRow('forecasting.forecast_change', { ...lineKey(l), change_scope: 'day', forecast_date: date, change_method: 'percent', change_percent: percent,
+          explanation: note, reasons: reasons.map(reason_code => ({ reason_code })), proposed_by_role: role, change_status: 'approved',
+          replaces_change: ownDays.get(key)?.row_id ?? null, change_batch: batch }))
+        // the day's figures as the server works them out from the Run's day copy (the page read the same copy)
+        made.push({ key, r: { row_id: saved.row_id, updated_at: saved.updated_at, run_id: String(l.runId), store_code: String(l.storeCode), subcategory_name: l.name,
+          change_scope: 'day', forecast_date: date, change_method: 'percent', change_percent: percent, set_value_before_tax: null, engine_value_before_tax: Math.round(engine),
+          changed_value_before_tax: dayAfter(engine, percent), explanation: note, change_status: 'approved', created_by: person, proposed_by_role: role,
+          decided_by: null, decision_note: null, replaces_change: ownDays.get(key)?.row_id ?? null, change_batch: batch } })
+      }
+      try {
+        await inTurn(items.slice(0, -1), one)
+        if (items.length) await one(items[items.length - 1])
+      } catch (e) {
+        await inTurn(made, ({ r }) => save(fresh(r), { change_status: 'withdrawn' }).then(() => undefined)).catch(() => undefined)
+        throw e
+      }
+      for (const { key, r } of made) {
+        const before = ownDays.get(key)
+        if (before) await save(fresh(before), { change_status: 'withdrawn' }).catch(() => undefined)
+        ownDays.set(key, r); rows.set(r.row_id, r)
+      }
+      return made.map(({ key, r }) => dayChangeOf(key.slice(0, key.lastIndexOf('|')), r))
+    },
+    /** #1509: Withdraw the batch: every line and day of it the viewer holds, each by the same move as a single Withdraw. */
     async withdrawBatch(batch: string) {
       const lines = [...own].filter(([, r]) => r.change_batch === batch).map(([line]) => line)
       for (const line of lines) await dropOwn(line)
+      const days = [...ownDays].filter(([, r]) => r.change_batch === batch)
+      await inTurn(days, async ([key, r]) => { await save(fresh(r), { change_status: 'withdrawn' }); ownDays.delete(key) })
       return lines
     },
     /** Feather Forecast stands on the line: the viewer's own change there goes. */
