@@ -1,5 +1,5 @@
 // Who may do what on a line of the Run (server.ts): the signed-in person acts as their Person on the live org chart.
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reads, validators, type Context } from './server'
 
 // #1500: the one list of reasons, as forecasting.reason holds it (a retired row is not listed)
@@ -144,9 +144,15 @@ describe('a change on the managers\' pages (#1442)', () => {
     filters.every(([c, op, v]) => (op === 'in' ? (v as unknown[]).includes(r[c]) : r[c] === v))
   const baseTables = { list: async (table: string, args: { filters?: [string, string, unknown][] }) => (ORG[table] ?? []).filter(r => match(r, args.filters)) }
   const list = async (table: string, args: { filters?: [string, string, unknown][] }) => {
-    const rows: Record<string, unknown>[] = table === 'forecasting.forecast_line_month' ? LINES : table === 'forecasting.reason' ? REASONS : []
+    const rows: Record<string, unknown>[] = table === 'forecasting.forecast_line_month' ? LINES : table === 'forecasting.forecast_line_day' ? DAYS
+      : table === 'forecasting.reason' ? REASONS : []
     return rows.filter(r => match(r, args.filters))
   }
+  // Kids Jean's 18th and 19th in the Run's day copy (its month is ₹1,00,000)
+  const DAYS = [
+    { run_id: 'r', store_code: '9001', subcategory_name: 'Kids Jean', forecast_date: '2026-12-18', forecast_value_before_tax: 3000, forecast_qty: 3 },
+    { run_id: 'r', store_code: '9001', subcategory_name: 'Kids Jean', forecast_date: '2026-12-19', forecast_value_before_tax: 5000, forecast_qty: 5 },
+  ]
   function call(table: keyof typeof validators, user: string, row: Record<string, unknown>, old?: Record<string, unknown>) {
     const ctx: Context = { user, roles: user === 'Administrator' ? ['System Manager'] : ['Forecasting Member'], isNew: !old, row: { ...old, ...row }, old,
       documents: { members: async () => Object.entries(IDS).map(([row_id, full_name]) => ({ row_id, full_name })), list }, baseTables,
@@ -250,6 +256,48 @@ describe('a change on the managers\' pages (#1442)', () => {
       await expect(call('forecasting.forecast_change', 'u_omar', line('T~ab12cd~Store=North', { explanation: '' }))).rejects.toThrow(/Tick a reason, or write a comment/)
       await expect(call('forecasting.forecast_change', 'u_omar', line('T~ab12cd~Store=North', { explanation: '', reasons: given('new_stock_arriving') }))).rejects.toThrow(/is a reason for more sales/)
       await expect(call('forecasting.forecast_change', 'u_omar', line('T~ab12cd~Store=North', { explanation: '', reasons: given('stock_out_or_short') }))).resolves.toBeTruthy()
+    })
+  })
+
+  // a day change sets its own day (data model, "From changes to days"); its figure is the Run's day copy
+  describe('a day change', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-16T06:00:00Z')) })
+    afterEach(() => { vi.useRealTimers() })
+    const day = (more: Record<string, unknown> = {}) => ({ ...ask, change_scope: 'day', forecast_date: '2026-12-19', change_method: 'percent', change_percent: 20,
+      set_value_before_tax: null, change_status: 'approved', ...more })
+    it("moves the day's Feather Forecast, not the month's, and keeps the day's selling price", async () => {
+      await expect(call('forecasting.forecast_change', 'u_omar', day())).resolves.toMatchObject({ change_status: 'approved', forecast_date: '2026-12-19',
+        engine_value_before_tax: 5000, engine_qty: 5, changed_value_before_tax: 6000, changed_qty: 6, set_value_before_tax: null })
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_method: 'set_value', set_value_before_tax: 2400, change_percent: null, forecast_date: '2026-12-18' })))
+        .resolves.toMatchObject({ engine_value_before_tax: 3000, changed_value_before_tax: 2400, changed_qty: 2.4, change_percent: null })
+    })
+    it('is a day of the Run\'s month, today or later, that the Run has', async () => {
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ forecast_date: null }))).rejects.toThrow(/Name the day/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ forecast_date: '2027-01-02' }))).rejects.toThrow(/not in this Run's month/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ forecast_date: '2026-12-15' }))).rejects.toThrow(/2026-12-15 is over/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ forecast_date: '2026-12-20' }))).rejects.toThrow(/no Feather Forecast for 2026-12-20/)
+    })
+    it('goes by the day in India: a day is over once it ends there', async () => {
+      vi.setSystemTime(new Date('2026-12-18T20:00:00Z')) // 19-Dec, 01:30 IST
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ forecast_date: '2026-12-18' }))).rejects.toThrow(/is over/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day())).resolves.toMatchObject({ forecast_date: '2026-12-19' })
+    })
+    it('is final: a Team Leader changes the month, a manager, a head or the Chief Executive a day', async () => {
+      await expect(call('forecasting.forecast_change', 'u_tara', day())).rejects.toThrow(/A Team Leader changes the whole month/)
+      await expect(call('forecasting.forecast_change', 'u_priya', day())).resolves.toMatchObject({ proposed_by_role: 'Category Head', change_status: 'approved' })
+      await expect(call('forecasting.forecast_change', 'u_lena', day())).resolves.toMatchObject({ proposed_by_role: 'Chief Executive' })
+    })
+    it('shares a batch naming a total, checked as a total, or one naming its own days', async () => {
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_batch: 'T~ab12cd~Store=North' }))).resolves.toMatchObject({ change_batch: 'T~ab12cd~Store=North' })
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_batch: 'T~ab12cd~Category=Kids%20Bottom' }))).rejects.toThrow(/does not change a Category total/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_batch: 'L1:2026-12-18:2026-12-19' }))).resolves.toMatchObject({ change_batch: 'L1:2026-12-18:2026-12-19' })
+    })
+    it('refuses a day left at Feather Forecast, and a scope that is neither', async () => {
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_percent: 0 }))).rejects.toThrow(/nothing to change/)
+      await expect(call('forecasting.forecast_change', 'u_omar', day({ change_scope: 'week' }))).rejects.toThrow(/the whole month or one day/)
+    })
+    it("leaves a month change's day empty, whatever the page sent", async () => {
+      await expect(call('forecasting.forecast_change', 'u_omar', { ...ask, forecast_date: '2026-12-19' })).resolves.toMatchObject({ forecast_date: null, engine_value_before_tax: 100000 })
     })
   })
 
