@@ -1,5 +1,6 @@
 // An app's private and protected rows stay hidden (from import key analysis,
-// and from audit lists when the app is turned off), and an
+// from other members asking for an attached file's address, and from audit
+// lists when the app is turned off), and an
 // app's Table is stored only where the app mapped it. Proved with a made-up app
 // registered in the test (these were Tasker's tests until Tasker left the
 // repository to be rebuilt).
@@ -10,6 +11,8 @@ import { logAccess } from '../src/audit'
 import { sql } from '../src/db'
 import { invalidateMeta } from '../src/meta'
 import { tableRelation } from '../src/table-engine'
+import { deleteStored } from '../src/storage'
+import { expectRefused } from './fixtures'
 
 const APP = 'guarded'
 const TABLE = `${APP}.note`
@@ -53,6 +56,30 @@ test("import key analysis does not offer a key that matches another member's pri
       analyze_keys: true, columns: ['title'], rows: [{ title: 'Private plan' }],
     })
     expect(report.key_candidates).toEqual([])
+  })
+})
+
+test("a file on a member's private app row is given to them, and refused to another member", async ({ createUser }) => {
+  await withGuardedApp(async () => {
+    const author = await createUser({ roles: [MEMBER] })
+    const teammate = await createUser({ roles: [MEMBER] })
+    await author.post('/api/save_row', { table: TABLE, row: { row_id: 'NOTE-1', title: 'Private plan' } })
+    const form = new FormData()
+    form.set('file', new File(['jpeg bytes'], 'plan.jpg', { type: 'image/jpeg' }))
+    form.set('is_private', '1')
+    form.set('ref_table', TABLE)
+    form.set('ref_name', 'NOTE-1')
+    const response = await author.fetch('/api/upload_file', { method: 'POST', body: form })
+    const file = await response.json() as { file_url: string }
+    try {
+      expect(response.status).toBe(201)
+      const address = `/api/signed_url?file_url=${encodeURIComponent(file.file_url)}`
+      // The row's own access decides; the address is the file's, opened with the member's session.
+      expect(await author.get(address)).toEqual({ signed_url: file.file_url })
+      await expectRefused(teammate.get(address), 403)
+    } finally {
+      if (file.file_url) await deleteStored(file.file_url)
+    }
   })
 })
 
