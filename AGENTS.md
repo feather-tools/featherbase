@@ -127,8 +127,8 @@ change lands:
    typechecks, the test files you touched, `pnpm check:scenarios`, and
    `pnpm check:specs` / `pnpm check:unarchived-changes` when specs changed.
    Archive a finished OpenSpec change first. For CI feedback while
-   iterating, add the `run-ci` label (`run-all` for everything, `run-e2e` for
-   the scoped run plus e2e).
+   iterating, add the `run-ci` label: it runs the merge path, the same as the
+   queue. The guards and coverage run nightly; a red nightly opens an issue.
 3. **Queue it**: `gh pr merge <n> --merge --auto`. The queue runs `test` once,
    with everything, on latest `main` plus the change, and lands it only if
    green. A red run drops it from the queue; fix it and queue it again. `main`
