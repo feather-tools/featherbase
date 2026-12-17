@@ -13,6 +13,8 @@ export const BUYER_SECTION_SUBCATEGORY = 'Buyer Section Subcategory'
 export const BUYER_TABLES: readonly string[] = [BUYER_SECTION, BUYER_SECTION_SUBCATEGORY]
 export const BUYER_SECTION_FIELDS = ['buyer_section_id', 'name', 'operating_region', 'buyer', 'category_head', 'purchasing_group', 'starts_on', 'ends_on']
 export const BUYER_LINK_FIELDS = ['buyer_section_subcategory_id', 'buyer_section', 'subcategory', 'starts_on', 'ends_on']
+/** The merchandise responsibilities that look after buyers: everyone above a buyer. */
+export const LEADS_BUYERS: ReadonlySet<string> = new Set(['Category head', 'Subdivision head', 'Division head', 'Merchandising head'])
 
 /** The Buyer Sections open on a day, by id, and their open subcategory links. */
 export interface BuyerSections { sections: Map<string, Row>; links: Row[] }
