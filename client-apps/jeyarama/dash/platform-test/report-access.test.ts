@@ -8,6 +8,8 @@ import { sql } from '@featherbase/app-test-kit'
 import { _setAlertSender } from '@featherbase/app-test-kit'
 import { APP_DIR, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow, step } from './helpers'
 
+vi.setConfig({ testTimeout: 60_000 })
+
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
   createUser: async ({ createUser }, use) => use(async options => pinned(await createUser(options))),

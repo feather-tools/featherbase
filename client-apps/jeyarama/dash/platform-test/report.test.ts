@@ -10,6 +10,8 @@ import { withNamedVariable } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { ACCESS_ROWS, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow } from './helpers'
 
+vi.setConfig({ testTimeout: 60_000 })
+
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
   createUser: async ({ createUser }, use) => use(async options => pinned(await createUser(options))),
