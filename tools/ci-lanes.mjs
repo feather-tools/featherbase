@@ -66,8 +66,10 @@ function runLane(suite, lane, base, directory) {
   const log = resolve(directory, `lane-${lane.index}.log`)
   // Absolute paths. Vitest matches a filter as a path prefix, so `a.test.ts`
   // would also take `a.test.tsx`; verify() below fails the lane if it does.
+  // Three lanes share a runner and its Postgres, so a test runs up to about
+  // twice as slow as alone: the per-test limit doubles to match.
   const args = ['--filter', app, 'exec', 'vitest', 'run', ...lane.files.map(file => resolve(appRoot, file)),
-    '--maxWorkers=1', '--reporter=dot', '--reporter=json', `--outputFile.json=${report}`]
+    '--maxWorkers=1', '--testTimeout=30000', '--reporter=dot', '--reporter=json', `--outputFile.json=${report}`]
   const started = Date.now()
   return new Promise(done => {
     const out = createWriteStream(log)
