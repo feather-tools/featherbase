@@ -1,0 +1,56 @@
+// An app's protected rows stay protected when the app is turned off, and an
+// app's Table is stored only where the app mapped it. Proved with a made-up app
+// registered in the test (these were Tasker's tests until Tasker left the
+// repository to be rebuilt).
+import { expect } from 'vitest'
+import { test } from './pg-test'
+import { installApp, registerApp, uninstallApp } from '../src/apps'
+import { logAccess } from '../src/audit'
+import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
+import { tableRelation } from '../src/table-engine'
+
+const APP = 'guarded'
+const TABLE = `${APP}.note`
+const MEMBER = 'Guarded Member'
+
+async function withGuardedApp(run: () => Promise<void>) {
+  registerApp({ name: APP, roles: [MEMBER], tables: [{
+    name: TABLE, label: 'Note', module: APP, id_pattern: 'prompt',
+    access_policy: { version: 1, roles: [MEMBER] },
+    columns: [{ column_name: 'title', column_type: 'Data' }],
+  }], permissions: [{ table: TABLE, role: MEMBER, operations: { read: '*', update: '*', create: '*' } }] })
+  await installApp(APP)
+  try {
+    await run()
+  } finally {
+    await sql`update installed_app set enabled = true where name = ${APP}`
+    await uninstallApp(APP)
+  }
+}
+
+test('audit lists hide protected references when their app is turned off', async ({ createUser }) => {
+  await withGuardedApp(async () => {
+    const owner = await createUser({ roles: [MEMBER, 'System Manager'] })
+    const note = await owner.post<{ row_id: string }>('/api/save_row', { table: TABLE, row: { row_id: 'NOTE-1', title: 'Private audit context' } })
+    await logAccess(owner.user!, 'print', { table: TABLE, row_id: note.row_id, method: 'pdf' })
+    const query = new URLSearchParams({ fields: JSON.stringify(['reference_name']), filters: JSON.stringify([['ref_table', '=', TABLE]]) })
+    const path = `/api/table/Access%20Log?${query}`
+    expect(await owner.get(path)).toMatchObject({ total: 1, data: [{ reference_name: note.row_id }] })
+    // A registered app has no package to switch off through the API; the flag is what reads check.
+    await sql`update installed_app set enabled = false where name = ${APP}`
+    expect(await owner.get(path)).toMatchObject({ total: 0, data: [] })
+  })
+})
+
+test('an app Table without its storage mapping is refused instead of inferred', async () => {
+  await withGuardedApp(async () => {
+    const [mapping] = await sql`select owner_app, physical_schema, physical_relation from table_def where name = ${TABLE}`
+    await sql`update table_def set owner_app = null, physical_schema = null, physical_relation = null where name = ${TABLE}`
+    invalidateMeta(TABLE)
+    await expect(tableRelation(TABLE)).rejects.toMatchObject({ type: 'ValidationError', message: `Table ${TABLE} has no app storage mapping` })
+    // Put the mapping back so the app can be uninstalled.
+    await sql`update table_def set ${sql(mapping)} where name = ${TABLE}`
+    invalidateMeta(TABLE)
+  })
+})
