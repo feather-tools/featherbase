@@ -6,13 +6,15 @@ import { istToday } from './report.ts'
 import { exact, holdsOn, text } from './values.ts'
 import { FALLBACK_ROLE, MASTER_DATA_TEAM, OPEN, T, all, byId, freeId, list, myEmployees, unique,
   type ActionContext, type ChangeProposal, type ReadContext, type Row } from './my-sections.ts'
-import { BUYER_LINK_FIELDS, BUYER_SECTION, BUYER_SECTION_FIELDS, BUYER_SECTION_SUBCATEGORY, openBuyerSections } from './buyers.ts'
+import { BUYER_LINK_FIELDS, BUYER_SECTION, BUYER_SECTION_FIELDS, BUYER_SECTION_SUBCATEGORY, LEADS_BUYERS, openBuyerSections } from './buyers.ts'
 
 export const BUYER_MOVE = 'buyer_section_move'
 const KIND = 'buyer_section'
 const MERCHANDISE = 'Merchandise Assignment'
 const HEAD_FIELDS = ['employee', 'responsibility', 'division', 'subdivision', 'category', 'subcategory', 'operating_region', 'starts_on', 'ends_on']
 const LEVELS = ['subcategory', 'category', 'subdivision', 'division'] as const
+/** A head row: a category head or above. A Buyer or Designer row reaches its subcategories but leads no buyer. */
+const isHead = (r: Row) => LEADS_BUYERS.has(text(r.responsibility))
 /** Who decides: the master data team, always (a category head has no manager on record). */
 const APPROVERS = { people: [] as string[], fallbackRoles: [FALLBACK_ROLE] }
 const APPLIED_UNREVIEWED = 'Not yet reviewed'
@@ -30,7 +32,7 @@ type Ctx = ReadContext | ActionContext
 async function headsIt(ctx: Ctx, employees: string[], sub: Row, region: string, today: string): Promise<boolean> {
   // Never empty: each caller has already found the Buyer Section's category head among them.
   const rows = (await all(ctx, MERCHANDISE, HEAD_FIELDS, [['employee', 'in', employees]]))
-    .filter(r => holdsOn(r, today) && text(r.responsibility) !== 'Buyer' && (!exact(r.operating_region) || exact(r.operating_region) === region))
+    .filter(r => holdsOn(r, today) && isHead(r) && (!exact(r.operating_region) || exact(r.operating_region) === region))
   return rows.some(r => {
     const level = LEVELS.find(l => exact(r[l]))
     if (!level) return text(r.responsibility) === 'Merchandising head'
@@ -44,7 +46,7 @@ async function headsIt(ctx: Ctx, employees: string[], sub: Row, region: string, 
 async function lockAuthority(ctx: ActionContext, person: string, subcategory: string): Promise<string[]> {
   const employees = (await list(ctx, T.employee, ['status', 'person'], [['person', '=', person]])).map(e => exact(e.row_id)).sort()
   for (const id of employees) await ctx.changeProposals.lockRow(T.employee, id)
-  const heads = employees.length ? (await all(ctx, MERCHANDISE, HEAD_FIELDS, [['employee', 'in', employees]])).filter(r => text(r.responsibility) !== 'Buyer').map(r => exact(r.row_id)).sort() : []
+  const heads = employees.length ? (await all(ctx, MERCHANDISE, HEAD_FIELDS, [['employee', 'in', employees]])).filter(isHead).map(r => exact(r.row_id)).sort() : []
   for (const id of heads) await ctx.changeProposals.lockRow(MERCHANDISE, id)
   if (subcategory) await ctx.changeProposals.lockRow(T.subcategory, subcategory)
   return (await list(ctx, T.employee, ['status', 'person'], [['person', '=', person], ['status', '=', 'Current']])).map(e => exact(e.row_id))
@@ -98,7 +100,7 @@ export const buyerSectionReads = {
     const codes = unique(open.links.map(l => exact(l.subcategory)))
     const names = codes.length ? byId(await all(ctx, T.subcategory, ['subcategory'], [['row_id', 'in', codes]])) : new Map<string, Row>()
     // What in their categories no Buyer Section of that region buys: from their own head rows.
-    const heads = (await all(ctx, MERCHANDISE, HEAD_FIELDS, [['employee', 'in', employees]])).filter(r => holdsOn(r, today) && text(r.responsibility) !== 'Buyer')
+    const heads = (await all(ctx, MERCHANDISE, HEAD_FIELDS, [['employee', 'in', employees]])).filter(r => holdsOn(r, today) && isHead(r))
     const unplaced = new Map<string, { code: string; name: string; region: string }>()
     for (const region of unique(buyerSections.map(d => exact(d.operating_region)))) {
       for (const head of heads.filter(h => !exact(h.operating_region) || exact(h.operating_region) === region)) {

@@ -260,6 +260,29 @@ describe('merchandise assignments', () => {
   })
 })
 
+// Fashion designers work at head office but design for a few subcategories. A Designer merchandise
+// assignment gives them exactly those, the way a buyer's does, without making them the buyer of record.
+describe('designer assignments', () => {
+  it('gives head office staff who design only their assigned subcategories, in their region', async () => {
+    const { places, problems } = await reachOf(fake([{ job: 'Head office staff', site: 'HOF' }], {
+      assignments: [{ responsibility: 'Designer', subcategory: '000000001', operating_region: 'East' },
+        { responsibility: 'Designer', subcategory: '000000003', operating_region: 'East' }] }), 'me', ON)
+    expect(places.map(place => place.filters)).toEqual(['9901', '9902'].map(store => ({ store: [store], subcategory: ['000000001', '000000003'] })))
+    expect(problems).toEqual(['head_office'])
+  })
+
+  it('says the subcategories come from a designer assignment', async () => {
+    const [place] = (await reachOf(fake([], { assignments: [{ responsibility: 'Designer', subcategory: '000000004', operating_region: 'East' }] }), 'me', ON)).places
+    expect(place).toMatchObject({ basis: 'assignment', reasons: [{ text: 'Designer merchandise assignment', since: '2026-01-01' }] })
+  })
+
+  it('keeps a subcategory a Buyer Section buys: a designer is not its buyer, so the Buyer Section takes nothing from them', async () => {
+    const { places } = await reachOf(fake([], { assignments: [{ responsibility: 'Designer', subcategory: '000000001', operating_region: 'East' }],
+      buyerSections: [{ row_id: 'BS9', name: 'Tops Buyer Section', operating_region: 'East', buyer: 'E9' }], links: [{ buyer_section: 'BS9', subcategory: '000000001' }] }), 'me', ON)
+    expect(places.map(place => place.filters)).toEqual(['9901', '9902'].map(store => ({ store: [store], subcategory: ['000000001'] })))
+  })
+})
+
 // Who heads a cluster (rama_dw #4588): the Cluster row names its head in cluster_manager, a text
 // column holding the head's Employee id; the head reaches every store in it, whole.
 describe('heads named on a cluster', () => {
