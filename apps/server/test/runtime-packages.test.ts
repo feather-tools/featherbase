@@ -53,13 +53,12 @@ describe('Rejected runtime artifacts never become applications', () => {
     { name: 'entry Table is absent', error: 'Duplicate Tables or unknown entryTable',
       change: ({ manifest }) => { manifest.entryTable = 'other.absent' } },
     ...[
-      ['unqualified Table', { name: 'Task' }],
       ['foreign Table', { name: 'someone.task' }],
       ['missing Table label', { label: null }],
       ['system Table', { system: true }],
       ['external storage', { data_source: 'remote' }],
     ].map(([name, fields]): Rejection => ({
-      name: String(name), error: 'Package Tables require qualified ownership, label and local storage',
+      name: String(name), error: 'Package Tables require the app\'s own prefix or a plain name, a label and local storage',
       change: ({ manifest }) => {
         Object.assign(manifest.tables[0], fields)
         // Keep entryTable valid so the ownership/storage guard is reached.
@@ -92,13 +91,8 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { manifest.actions = actions; delete manifest.server } },
     { name: 'reads have no server', error: 'Declared operations require a server module',
       change: ({ manifest }) => { manifest.reads = { ...actions, version: 1 }; delete manifest.server } },
-    { name: 'shared action Table lacks a permission', error: 'Shared action Tables require declared permissions; other apps are not allowed',
+    { name: 'platform action Table lacks a permission', error: 'Platform action Tables require declared permissions',
       change: ({ manifest }) => { manifest.actions = { ...actions, tables: ['Comment'] } } },
-    { name: 'action names another app despite a permission', error: 'Shared action Tables require declared permissions; other apps are not allowed',
-      change: ({ manifest }) => {
-        manifest.actions = { ...actions, tables: ['tasker.task'] }
-        manifest.permissions.push({ table: 'tasker.task', role: 'All', operations: { read: '*' } })
-      } },
     { name: 'absolute server path', error: 'Package paths must be relative',
       change: ({ root, manifest }) => { manifest.server = resolve(root, 'server.mjs') } },
     { name: 'escaping server path', error: 'Package path escapes its declared root',

@@ -30,6 +30,7 @@ import { randomBytes } from 'node:crypto'
 import { publishUserEvent } from './realtime'
 import { send as sendToPerson } from './runtime-mail'
 import { NEW_LOAD_PAYLOAD, copyTarget, declaredCopy, loadMoves } from './read-only-copy'
+import { isAppsOwnTable } from './app-own-tables'
 
 const distinct = (values: string[]) => new Set(values).size === values.length
 const identifier = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
@@ -86,7 +87,8 @@ export function validateAppJobs(app: string, manifest: {
   const datasets = new Set((manifest.datasets ?? []).map((d) => d.name))
   // A job reads every row only of its own app's stored Tables and read-only copies.
   const ownRows = new Set([
-    ...(manifest.tables ?? []).filter((t) => t.name.startsWith(`${app}.`) && !t.system && !t.data_source && (!t.kind || t.kind === 'table')).map((t) => t.name),
+    // #1524: every Table it declares is its own, prefixed or plain.
+    ...(manifest.tables ?? []).filter((t) => !t.system && !t.data_source && (!t.kind || t.kind === 'table')).map((t) => t.name),
     ...(manifest.datasets ?? []).filter((d) => (d as { store?: string }).store !== 'json').map((d) => `${app}.${d.name}`),
   ])
   for (const job of jobs) {
@@ -104,7 +106,7 @@ export function validateAppJobs(app: string, manifest: {
       if (!declared.tables.includes(declared.owner_table)) throw new Error('A document job must declare its owner Table')
       for (const name of declared.tables) {
         const table = owned.get(name)
-        if (!name.startsWith(`${app}.`) || !table || table.system || table.data_source || (table.kind && table.kind !== 'table'))
+        if (!table || table.system || table.data_source || (table.kind && table.kind !== 'table'))
           throw new Error('A document job may name only its app’s declared stored Tables')
       }
       const owner = owned.get(declared.owner_table)!
@@ -464,7 +466,7 @@ function validNote(app: string, note: Readonly<Record<string, unknown>>): Readon
   if (email !== undefined && typeof email !== 'boolean') throw new AppError('ValidationError', 'A notice\'s email is true or false')
   if (path !== undefined && (typeof path !== 'string' || !path.startsWith('/'))) throw new AppError('ValidationError', 'A notice\'s path starts with /')
   if ((ref_table === undefined) !== (reference_name === undefined) || (ref_table !== undefined &&
-      (typeof ref_table !== 'string' || !ref_table.startsWith(`${app}.`) || typeof reference_name !== 'string' || !reference_name)))
+      (typeof ref_table !== 'string' || !isAppsOwnTable(app, ref_table) || typeof reference_name !== 'string' || !reference_name)))
     throw new AppError('ValidationError', 'A notice links to a row of one of the app\'s own Tables, by ref_table and reference_name together')
   return Object.freeze({ subject: subject.replace(/\s+/g, ' ').trim(), body, email: email as boolean | undefined, path: path as string | undefined,
     ref_table: ref_table as string | undefined, reference_name: reference_name as string | undefined })
@@ -517,14 +519,14 @@ async function emailSystemManagers(actor: string, message: Readonly<{ subject: s
 
 export type JobPlanStep =
   | { add: { name: string; title?: string; cadence: string; description: string; grants: AppJobGrant[]; documents?: JobDeclaration['documents']; readsAllRows?: string[] } }
-  | { change: { name: string; title?: string; cadence?: string; description?: string; grants?: AppJobGrant[]; documents?: JobDeclaration['documents'] | null } }
+  | { change: { name: string; title?: string; cadence?: string; description?: string; grants?: AppJobGrant[]; documents?: JobDeclaration['documents'] | null; gains?: string[] } }
   | { remove: { name: string } }
 type JobPlanChange = Extract<JobPlanStep, { change: unknown }>['change']
 
-/** What an upgrade does to the app's jobs. A job the upgrade keeps may lose
- *  grants or identifier systems, never gain one: like a widened table grant
- *  (#437), that needs a reviewed install. A job the upgrade adds arrives with
- *  the grants its version declares, listed in the preview. */
+/** What an upgrade does to the app's jobs. #1523: a job the upgrade keeps may
+ *  gain or lose access as its version declares; each gain is listed in the
+ *  preview (`gains`) and recorded in the activity log when applied. A job the
+ *  upgrade adds arrives with the grants its version declares, listed too. */
 export function planJobChanges(app: string, prior: JobDeclaration[], target: JobDeclaration[]): JobPlanStep[] {
   const steps: JobPlanStep[] = []
   for (const job of target) {
@@ -533,8 +535,7 @@ export function planJobChanges(app: string, prior: JobDeclaration[], target: Job
       steps.push({ add: { name: job.name, ...(job.title ? { title: job.title } : {}), cadence: job.cadence, description: job.description, grants: [...jobGrants(job)], ...(job.documents ? { documents: job.documents } : {}), ...(job.readsAllRows ? { readsAllRows: job.readsAllRows } : {}) } })
       continue
     }
-    // Grants, identifier systems, datasets and optional secrets are all
-    // access: a kept job may only lose them.
+    // Grants, identifier systems, datasets and optional secrets are all access.
     const gained = (now: readonly string[] | undefined, had: readonly string[] | undefined) =>
       (now ?? []).filter((item) => !(had ?? []).includes(item))
     const wider = [
@@ -546,15 +547,13 @@ export function planJobChanges(app: string, prior: JobDeclaration[], target: Job
       ...gained(job.readsAllRows, before.readsAllRows).map(name => `every row of ${name}`),
       ...(job.documents && job.documents.owner_table !== before.documents?.owner_table ? ['a different document owner Table'] : []),
     ]
-    if (wider.length)
-      throw new AppError('ValidationError', `The job ${appJobMethod(app, job.name)} would gain ${wider.join(', ')}; ` +
-        'a job cannot gain access in an upgrade')
     const change: JobPlanChange = { name: job.name }
     if (declaredJobTitle(job) !== declaredJobTitle(before)) change.title = declaredJobTitle(job)
     if (job.cadence !== before.cadence) change.cadence = job.cadence
     if (job.description !== before.description) change.description = job.description
-    if (jobGrants(before).size !== jobGrants(job).size) change.grants = [...jobGrants(job)]
+    if (JSON.stringify([...jobGrants(before)].sort()) !== JSON.stringify([...jobGrants(job)].sort())) change.grants = [...jobGrants(job)]
     if (JSON.stringify(before.documents ?? null) !== JSON.stringify(job.documents ?? null)) change.documents = job.documents ?? null
+    if (wider.length) change.gains = wider
     if (Object.keys(change).length > 1) steps.push({ change })
   }
   for (const job of prior)
@@ -586,7 +585,7 @@ export async function jobClaimRefusal(app: string, method: string): Promise<stri
  *  a row only where the row still holds the old default and the instance
  *  settings file does not manage that field: an administrator's or the file's
  *  choice is never overwritten. */
-export async function applyJobPlan(app: string, steps: JobPlanStep[], prior: JobDeclaration[], actor: string): Promise<void> {
+export async function applyJobPlan(app: string, version: string, steps: JobPlanStep[], prior: JobDeclaration[], actor: string): Promise<void> {
   const { managedFieldsOf } = await import('./managed-settings')
   for (const step of steps) {
     if ('add' in step) {
@@ -604,6 +603,9 @@ export async function applyJobPlan(app: string, steps: JobPlanStep[], prior: Job
     } else {
       const method = appJobMethod(app, step.change.name)
       const before = prior.find((p) => p.name === step.change.name)!
+      // #1523: what the job gains reaches it when the version is turned on; the log says so now, with the upgrade.
+      if (step.change.gains?.length)
+        await logActivity(actor, `app_job_access_added ${app}@${version}: ${method} gains ${step.change.gains.join(', ')}`.slice(0, 140))
       const [row] = await sql`select row_id, title, cadence, description from scheduled_job where method = ${method} and owner_app = ${app}`
       if (!row) continue
       const locked = await managedFieldsOf('Scheduled Job', String(row.row_id))

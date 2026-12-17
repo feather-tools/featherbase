@@ -12,9 +12,9 @@ import { LinePanel } from './LinePanel'
 import { Hover } from './Hover'
 import type { Header } from './review'
 import type { ViewChoices } from './ReviewToolbar'
-import { TotalChangeForm, type TotalChange } from './TotalChangeForm'
+import { TotalChangeForm, type DayTotals, type TotalChange } from './TotalChangeForm'
 import { TOTAL_LEVELS, parseBatch, type TotalLevel, type TotalPath } from './totals'
-import { Writes } from './LookOnly'
+import { Writes } from '@featherbase/shop-floor'
 
 /** #1509: changing a total on this tree: who may, the viewer's batches, and the saves. */
 export interface TreeTotals {
@@ -32,6 +32,8 @@ export interface TreeTotals {
   unfold?: (ls: Line[]) => Line[]
   onSave: (c: TotalChange) => Promise<void>
   onWithdraw: (batch: string) => Promise<void>
+  /** Moving some of a total's days by a percent, where the page offers it (a real Run, for the people whose changes are final). */
+  days?: DayTotals
 }
 const pathKey = (p: TotalPath) => p.map(([l, v]) => `${l}=${v}`).join('/')
 
@@ -108,7 +110,7 @@ export function ReviewTree(p: ReviewTreeProps) {
       </span></Writes>,
       extra: (changing === key || problem?.at === key) ? <>
         {problem?.at === key && <Notice tone="caution">{problem.text}</Notice>}
-        {changing === key && <TotalChangeForm path={path} lines={ls} finalOf={t.finalOf} hrefFor={p.hrefFor}
+        {changing === key && <TotalChangeForm path={path} lines={ls} finalOf={t.finalOf} hrefFor={p.hrefFor} days={t.days}
           onSave={async c => { await t.onSave(c); setChanging(null) }} onCancel={() => setChanging(null)} />}
       </> : undefined,
     }

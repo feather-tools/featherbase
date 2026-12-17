@@ -8,8 +8,11 @@ import type { Line } from './model'
 import type { Answer, ProposalActions, ProposalItem, Question, ReviewActions, ReviewState } from './review'
 import type { Chain } from './chainData'
 import { proposalPills } from './Proposals'
-import { chainWrites, loadViewerState, type ChangeRow } from './chainWrites'
+import { chainWrites, keyOf, loadViewerState, type ChangeRow } from './chainWrites'
+import { listCopy } from '../api'
+import { dayDelta, evenDays, type DayChange, type DayForecasts } from './dayTotals'
 import type { TreeTotals } from './ReviewTree'
+import type { DayTotalChange } from './TotalChangeForm'
 import { parseBatch, totalWords, type TotalLevel } from './totals'
 import { Hover } from './Hover'
 import { keepDecision } from './decisions'
@@ -24,8 +27,10 @@ export function useChainReview(initial: ProposalItem[], live?: Live) {
   const [state, setState] = useState<ReviewState>({ answers: {}, questions: [] })
   const [problem, setProblem] = useState<string | null>(live?.chain.problem ?? null)
   const own = useMemo(() => new Map<string, ChangeRow>(), [live?.person])
+  const ownDays = useMemo(() => new Map<string, ChangeRow>(), [live?.person])
   const lineAt = useMemo(() => new Map((live?.chain.lines ?? []).map(l => [l.rowId, l])), [live?.chain.lines])
-  const writes = useMemo(() => (real && live ? chainWrites(live.person, live.role, live.chain.changes ?? new Map(), own, id => lineAt.get(id)) : null), [real, live?.person, live?.role, live?.chain, own, lineAt])
+  const writes = useMemo(() => (real && live ? chainWrites(live.person, live.role, live.chain.changes ?? new Map(), own, id => lineAt.get(id), ownDays) : null),
+    [real, live?.person, live?.role, live?.chain, own, ownDays, lineAt])
 
   // the viewer's own saved changes and questions
   useEffect(() => {
@@ -34,10 +39,11 @@ export function useChainReview(initial: ProposalItem[], live?: Live) {
     loadViewerState(live.chain.runIds!, live.chain.lines, live.person).then(v => {
       if (gone) return
       for (const [k, r] of v.own) own.set(k, r)
+      for (const [k, r] of v.ownDays) ownDays.set(k, r)
       setState(v.state)
     }).catch(e => { if (!gone) setProblem(`Your changes and questions could not be read: ${(e as Error).message}`) })
     return () => { gone = true }
-  }, [real, live?.chain, live?.person, own])
+  }, [real, live?.chain, live?.person, own, ownDays])
 
   /** Saves, then shows: a refused save leaves the page as it was and says why. */
   const saved = async (work: () => Promise<unknown>, then: () => void) => {
@@ -80,10 +86,22 @@ export function useChainReview(initial: ProposalItem[], live?: Live) {
         return { ...s, answers }
       })
     },
+    // a total's days moved by a percent: the day changes stand beside each line's month (refused, it throws for the form)
+    proposeDays: async c => {
+      const made: DayChange[] = writes ? await writes.proposeDays(c.items, c.percent, c.reasons, c.note, c.batch)
+        : c.items.map(i => ({ line: i.l.rowId, date: i.date, engine: Math.round(i.engine), value: i.value, batch: c.batch }))
+      setProblem(null)
+      setState(s => {
+        const days = { ...s.days }
+        for (const d of made) days[d.line] = [...(days[d.line] ?? []).filter(x => x.date !== d.date), d]
+        return { ...s, days }
+      })
+    },
     withdrawBatch: async batch => {
       if (writes) await writes.withdrawBatch(batch)
       setProblem(null)
-      setState(s => ({ ...s, answers: Object.fromEntries(Object.entries(s.answers).filter(([, a]) => a.batch !== batch)) }))
+      setState(s => ({ ...s, answers: Object.fromEntries(Object.entries(s.answers).filter(([, a]) => a.batch !== batch)),
+        days: Object.fromEntries(Object.entries(s.days ?? {}).map(([k, ds]) => [k, ds.filter(d => d.batch !== batch)])) }))
     },
     ask: async (l, text) => {
       let id = ''
@@ -97,18 +115,40 @@ export function useChainReview(initial: ProposalItem[], live?: Live) {
     },
   }
   const byLine = new Map(proposals.map(p => [p.line, p]))
-  /** What the viewer's own change, else an approved one, adds to a line's Feather Forecast. */
+  /** What the viewer's own change, else an approved one, adds to a line's Feather Forecast; with no month set to a
+   *  total, what the viewer's day changes add (a month total stands: its other days make room). */
   const deltaOf = (l: Line) => {
     const p = byLine.get(l.rowId), own = state.answers[l.rowId]
     if (own?.status === 'change_proposed' && own.value != null) return own.value - l.fc
-    return p?.state === 'approved' && p.final != null ? p.final - l.fc : 0
+    return p?.state === 'approved' && p.final != null ? p.final - l.fc : dayDelta(state.days?.[l.rowId], false)
+  }
+  /** Each line's Feather Forecast by day from `from` to `to`, from the Run's day copy (the server reads the same). */
+  const loadDays = async (ls: Line[], from: string, to: string): Promise<DayForecasts> => {
+    const at = new Map(ls.map(l => [keyOf(l.runId, l.storeCode, l.name), l.rowId]))
+    const rows = await listCopy<{ run_id: string; store_code: string; subcategory_name: string; forecast_date: string; forecast_value_before_tax: number | string | null }>(
+      'forecasting.forecast_line_day', ['run_id', 'store_code', 'subcategory_name', 'forecast_date', 'forecast_value_before_tax'],
+      [['run_id', 'in', [...new Set(ls.map(l => String(l.runId)))]], ['store_code', 'in', [...new Set(ls.map(l => String(l.storeCode)))]],
+        ['forecast_date', '>=', from], ['forecast_date', '<=', to]])
+    const out: DayForecasts = new Map()
+    for (const r of rows) {
+      const id = at.get(keyOf(r.run_id, r.store_code, r.subcategory_name))
+      if (!id) continue
+      const m = out.get(id) ?? new Map<string, number>()
+      m.set(String(r.forecast_date).slice(0, 10), (m.get(String(r.forecast_date).slice(0, 10)) ?? 0) + Number(r.forecast_value_before_tax ?? 0))
+      out.set(id, m)
+    }
+    return out
   }
   const proposalOf = (l: Line) => byLine.get(l.rowId)
   /** #1509: changing totals on a tree: `may` is the page's rule (shared/can.ts mayChangeTotal for its person). */
   const totals = (may: (level: TotalLevel, lines: Line[]) => boolean, more: Pick<TreeTotals, 'prefix' | 'pagePath' | 'unfold'> = {}): TreeTotals => ({
     ...more, may, finalOf: (l: Line) => l.fc + deltaOf(l),
-    batches: [...new Set(Object.values(state.answers).map(a => a.batch).filter((b): b is string => Boolean(b)))],
+    batches: [...new Set([...Object.values(state.answers).map(a => a.batch), ...Object.values(state.days ?? {}).flat().map(d => d.batch)]
+      .filter((b): b is string => Boolean(b)))],
     onSave: c => actions.proposeTotal!(c), onWithdraw: b => actions.withdrawBatch!(b),
+    // totals also move some days: a real Run's day copy gives each line's day; the made-up chain, which has none,
+    // spreads each line's month evenly over its days
+    ...(live ? { days: { horizon: live.chain.horizon, load: real ? loadDays : evenDays(live.chain.horizon), onSave: (c: DayTotalChange) => actions.proposeDays!(c) } } : {}),
   })
   return {
     proposals, proposalOf, proposalActions, state, actions, totals,

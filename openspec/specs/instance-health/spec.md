@@ -244,3 +244,38 @@ the rule says. No secret's value SHALL be shown or kept.
   than prod's
 - **THEN** the comparison reports that the two were applied from different
   versions
+
+### Requirement: An app's adopted Tables are compared with what it declares
+
+Instance health SHALL have one check per installed app that declares Tables by
+a plain name, "Tables match the app", listing where those Tables differ from
+the app's declaration: a column the instance added, and each property the app
+declares that the Table holds differently. It SHALL be a warning, never a
+fault, and say how to reconcile it.
+
+#### Scenario: An adopted Table with an extra column
+
+- **WHEN** an app took over a hand-made Site that keeps its own column
+  "region" and labels "site_name" differently
+- **THEN** the app's "Tables match the app" check names Site, "region" and the
+  differing label
+- **AND** it says the instance's values stay until a new version of the app
+  declares them
+
+### Requirement: Every Table an app links can be read by it
+
+Instance health SHALL have one check per installed app whose `linked_tables`
+setting lists Tables, "Linked Tables can be read: <app>". It SHALL name each
+linked Table the app cannot read: one the instance lacks, one that is not a
+plain Table (a platform Table, a view, a Table read from an outside source, or
+one with Sub-tables), or one missing a column the app declares reading. It
+SHALL be a warning, never a fault.
+
+#### Scenario: A linked Table that lost a column the app reads
+
+```gherkin
+Given an app that reads Placement's "label" as a linked base Table
+When the instance removes that column
+Then the app's "Linked Tables can be read" check warns, naming Placement and "label"
+And once the column is back the check passes
+```

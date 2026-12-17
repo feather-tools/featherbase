@@ -93,3 +93,75 @@ describe('a change to a total (#1509)', () => {
     expect([...own.keys()]).toEqual([C.rowId])
   })
 })
+
+// A total's days moved by a percent: one day change per line and day, all sharing the batch, beside the month's
+describe("a total's days (day changes)", () => {
+  const dayWrites = (ownDays = new Map<string, ChangeRow>(), own = new Map<string, ChangeRow>()) => {
+    const rows = new Map<string, ChangeRow>()
+    for (const r of [...own.values(), ...ownDays.values()]) rows.set(r.row_id, r)
+    return { w: chainWrites('u_omar', 'Store Manager', rows, own, () => undefined, ownDays), own, ownDays }
+  }
+  const items = [{ l: A, date: '2026-12-18', engine: 3000 }, { l: B, date: '2026-12-18', engine: 6000 }, { l: A, date: '2026-12-19', engine: 5000 }]
+
+  it('saves a day change of the % per line and day, with its day, the batch, the reasons and comment, final', async () => {
+    const { w, ownDays } = dayWrites()
+    const made = await w.proposeDays(items, 10, ['festival_or_event'], 'Christmas week', BATCH)
+    expect(saves).toHaveLength(3)
+    for (const s of saves) expect(s).toMatchObject({ change_scope: 'day', change_method: 'percent', change_percent: 10, change_batch: BATCH, change_status: 'approved',
+      explanation: 'Christmas week', reasons: [{ reason_code: 'festival_or_event' }], replaces_change: null })
+    expect(saves.map(s => [s.subcategory_name, s.forecast_date])).toEqual([['a', '2026-12-18'], ['b', '2026-12-18'], ['a', '2026-12-19']])
+    expect(made).toEqual([
+      { line: A.rowId, date: '2026-12-18', engine: 3000, value: 3300, batch: BATCH },
+      { line: B.rowId, date: '2026-12-18', engine: 6000, value: 6600, batch: BATCH },
+      { line: A.rowId, date: '2026-12-19', engine: 5000, value: 5500, batch: BATCH }])
+    expect(ownDays.size).toBe(3)
+  })
+
+  it("leaves the line's month change alone, and replaces the viewer's earlier change on the same day once all are saved", async () => {
+    const month = mine(A, 'M1', 90_000), before = { ...mine(A, 'D0', 2000), change_scope: 'day', forecast_date: '2026-12-18' } as ChangeRow
+    const { w, own, ownDays } = dayWrites(new Map([[`${A.rowId}|2026-12-18`, before]]), new Map([[A.rowId, month]]))
+    await w.proposeDays(items, 10, [], 'Up', BATCH)
+    expect(saves[0]).toMatchObject({ forecast_date: '2026-12-18', replaces_change: 'D0' })
+    expect(saves.at(-1)).toEqual({ row_id: 'D0', updated_at: 'u0', change_status: 'withdrawn' })
+    expect(saves.filter(s => s.row_id === 'M1')).toEqual([])
+    expect(own.get(A.rowId)?.row_id).toBe('M1')
+    expect(ownDays.get(`${A.rowId}|2026-12-18`)?.row_id).not.toBe('D0')
+  })
+
+  it('saves all or none: one refused day withdraws the days already saved, and says why', async () => {
+    refuse = row => (row.subcategory_name === 'b' ? 'Store Manager covers North; b is outside it' : null)
+    const { w, ownDays } = dayWrites()
+    await expect(w.proposeDays(items, 10, [], 'Up', BATCH)).rejects.toThrow(/outside it/)
+    const withdrawn = saves.filter(s => s.change_status === 'withdrawn').map(s => s.row_id)
+    const made = saves.filter(s => s.change_scope === 'day').length
+    expect(withdrawn).toHaveLength(made)
+    expect(ownDays.size).toBe(0)
+  })
+
+  it('Withdraw the batch withdraws its day changes too, and only those', async () => {
+    const day = (id: string, date: string, batch: string) => ({ ...mine(A, id, 1), change_scope: 'day', forecast_date: date, change_batch: batch }) as ChangeRow
+    const ownDays = new Map([[`${A.rowId}|2026-12-18`, day('D1', '2026-12-18', BATCH)], [`${A.rowId}|2026-12-19`, day('D2', '2026-12-19', 'T~zz99zz~Store=LKS')]])
+    const { w } = dayWrites(ownDays)
+    await w.withdrawBatch(BATCH)
+    expect(saves).toEqual([{ row_id: 'D1', updated_at: 'u0', change_status: 'withdrawn' }])
+    expect([...ownDays.keys()]).toEqual([`${A.rowId}|2026-12-19`])
+  })
+})
+
+describe("the viewer's own changes, as the page reads them back", () => {
+  it('keeps a day change beside the line\'s month change, never in its place', async () => {
+    const { loadViewerState } = await import('./chainWrites')
+    const row = (id: string, more: Record<string, unknown>) => ({ ...mine(A, id, 0), change_scope: 'month', explanation: '', engine_value_before_tax: 100_000, ...more })
+    api.listReview.mockImplementation(async (table: string) => (table === 'forecasting.forecast_change' ? [
+      row('M1', { changed_value_before_tax: 90_000 }),
+      row('D1', { change_scope: 'day', forecast_date: '2026-12-19', engine_value_before_tax: 5000, changed_value_before_tax: 5500, change_batch: BATCH }),
+    ] : []))
+    api.listWhere.mockResolvedValue([])
+    api.rowPeople.mockResolvedValue({})
+    const v = await loadViewerState(['r'], [A], 'u_omar')
+    expect(v.own.get(A.rowId)?.row_id).toBe('M1')
+    expect(v.state.answers[A.rowId]).toMatchObject({ value: 90_000 })
+    expect(v.ownDays.get(`${A.rowId}|2026-12-19`)?.row_id).toBe('D1')
+    expect(v.state.days).toEqual({ [A.rowId]: [{ line: A.rowId, date: '2026-12-19', engine: 5000, value: 5500, batch: BATCH }] })
+  })
+})

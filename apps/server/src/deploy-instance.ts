@@ -12,6 +12,7 @@ import { sql, withTransaction } from './db'
 import { DEPLOY_LOCK_WAIT, instanceDeployOperation, type DeployLockWait } from './app-lifecycle'
 import { storedEnvironment } from './db-environment'
 import { currentEnvironment, readVariable } from './env'
+import { describeAdoption } from './table-adoption'
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..')
 const INSTANCE_NAME = /^[a-z0-9_-]+\/[a-z0-9_-]+$/
@@ -89,8 +90,10 @@ async function installOrUpgradeApps(io: CommandIO) {
   for (const name of [...new Set(shipped.map((app) => app.name))]) {
     const [row] = await sql`select enabled, package_version, activation_pending from installed_app where name = ${name}`
     if (!row) {
-      await installApp(name)
+      const { adopted } = await installApp(name)
       io.out(`installed ${name}`)
+      // #1524: each Table it took over from the instance, as the activity log has it.
+      for (const adoption of adopted) io.out(`  ${name} took over ${describeAdoption(adoption)}`)
       continue
     }
     if (!row.enabled) {
@@ -114,6 +117,35 @@ async function installOrUpgradeApps(io: CommandIO) {
     // #1169: access an upgrade gives is applied without review, so the deploy says what it gave.
     for (const change of plan.permissions)
       if ('grant' in change) io.out(`  ${name} gives ${grantWords(change.grant)}`)
+  }
+}
+
+/** #1552: before the instance's apps and settings change, say what `featherbase
+ *  validate` says of them: its errors, and what this deploy changes that needs
+ *  an owner, measured from the apps as they are installed. Shown, never
+ *  refused: installing has its own refusals, and a deploy is not where an
+ *  owner is asked. Nothing here can fail the deploy. */
+export async function showWhatNeedsAnOwner(instance: string, io: CommandIO,
+  opts: { root?: string; installed?: Map<string, unknown> } = {}): Promise<void> {
+  try {
+    const { folder } = instanceFolder(instance, opts.root)
+    const { readdirSync } = await import('node:fs')
+    // `<folder>/*` is every app folder in it, as boot discovery takes it.
+    const apps = (JSON.parse(readVariable('FEATHERBASE_APP_PATHS') ?? '[]') as string[]).flatMap((path) => path.endsWith('/*')
+      ? readdirSync(path.slice(0, -2), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(path.slice(0, -2), e.name)).sort()
+      : [path])
+    const installed = opts.installed ?? new Map((await sql`select name, manifest from installed_app where runtime_package`).map((row) => [String(row.name), row.manifest as unknown]))
+    const { ownerLines, validate } = await import('./validate')
+    const report = await validate({
+      paths: [folder, ...apps], cwd: opts.root ?? REPO_ROOT, instanceApps: apps,
+      earlier: { label: 'what is installed', manifest: (app) => installed.get(app) },
+    })
+    for (const error of report.errors) io.out(`validate: ${error.where}: ${error.message}`)
+    if (!report.needsOwner?.length) return io.out('validate: nothing in this deploy needs an owner')
+    io.out(`validate: this deploy changes ${report.needsOwner.length === 1 ? 'one thing that needs' : `${report.needsOwner.length} things that need`} an owner (shown, not refused):`)
+    for (const line of ownerLines(report)) io.out(line)
+  } catch (err) {
+    io.out(`validate: the instance could not be checked (${err instanceof Error ? err.message : String(err)}); the deploy goes on`)
   }
 }
 

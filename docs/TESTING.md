@@ -2,7 +2,7 @@
 
 Featherbase tests hit a **real Postgres** — no mocks, no fixture files, no
 cleanup code — through the SQL Sandbox harness
-[feather-testing-postgres](https://github.com/siraj-samsudeen/feather-testing-postgres),
+[feather-testing-postgres](https://github.com/feather-tools/feather-testing-postgres),
 a published npm dependency (fix it in its own repo, never vendor it here).
 
 ## Where does a new test go?
@@ -290,7 +290,7 @@ identity, or a page reached with no session. Only `smoke.spec.ts` remains
 Storybook, and demos in the tours.
 
 Both fixtures are backed by the
-[feather-testing-core](https://github.com/siraj-samsudeen/feather-testing-core)
+[feather-testing-core](https://github.com/feather-tools/feather-testing-core)
 DSL, pinned exactly in `apps/web/package.json`. A spec drives the browser
 through its `{ session }`:
 
@@ -467,7 +467,7 @@ rm -rf coverage/tasker
 npm run test:coverage --prefix example-apps/tasker
 VITE_COVERAGE=true npm run build --prefix example-apps/tasker
 pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-pnpm --filter server exec vitest run --config ../../example-apps/tasker/vitest.integration.config.ts
+pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
 VITE_COVERAGE=true pnpm apps:prove
 # Run web coverage:e2e above before merging; it supplies the browser maps.
 npm run coverage:merged --prefix example-apps/tasker -- \

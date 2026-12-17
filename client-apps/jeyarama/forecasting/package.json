@@ -1,6 +1,6 @@
 {
   "name": "@jeyarama/forecasting",
-  "version": "0.20.5",
+  "version": "0.20.14",
   "private": true,
   "type": "module",
   "featherbase": "featherbase.json",
@@ -19,6 +19,7 @@
     "@featherbase/shop-floor": "file:../../../packages/shop-floor"
   },
   "devDependencies": {
+    "@featherbase/app-sdk": "file:../../../packages/app-sdk",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

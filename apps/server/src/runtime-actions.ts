@@ -12,6 +12,7 @@ import { AppError } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
 import { getMeta } from './meta'
+import { reportsFor } from 'shared'
 import { tableRelation } from './table-engine'
 import { assertUserPermissions, deleteDoc, getDoc, saveDoc } from './document'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
@@ -23,6 +24,7 @@ import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type Rea
 import { callerMail, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
+import { isAppsOwnTable } from './app-own-tables'
 
 const NO_SETUP: AppSetup = { title: '', settings: Object.freeze({}), secrets: Object.freeze({}), missing: { settings: [], secrets: [] }, optionalSecrets: [] }
 
@@ -128,7 +130,6 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     if ((meta.system && !(table === 'Comment' && appendComment)) || meta.data_source || meta.kind !== 'table'
       || meta.columns.some(column => column.column_type === 'Sub-table'))
       reject(`Table ${table} is not supported by transactional actions`)
-    if (meta.owner_app && meta.owner_app !== app) reject('Actions cannot access another application’s owned Tables')
     return meta
   }
   async function locked(table: string, rowId: string) {
@@ -202,7 +203,6 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       // #1469: who owns a row and who reads it decide access, so neither changes while acting as someone.
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       const meta = await metaFor(table, false, true)
-      if (meta.owner_app !== app) reject('Actions may hand over only their owned rows')
       await assertSystemManager(user)
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
@@ -221,8 +221,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     // The caller must read the row; a person who is not enabled is left out.
     setReaders: (table, id, people) => operation(async () => {
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
-      const meta = await metaFor(table, false, true)
-      if (meta.owner_app !== app) reject('Actions may set readers only on their owned rows')
+      await metaFor(table, false, true)
       if (!Array.isArray(people) || people.some(person => typeof person !== 'string' || !person)) reject('Readers are a list of Person IDs')
       await locked(table, id)
       const asked = [...new Set(people)]
@@ -240,7 +239,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
         await logActivity(user, `row_readers_set ${table} ${id}: +${added.length} -${gone.length}`.slice(0, 140))
     }),
     delete: (table, id, updatedAt) => operation(async () => {
-      if ((await metaFor(table, false, true)).owner_app !== app) reject('Actions may delete only their owned rows')
+      await metaFor(table, false, true)
       await locked(table, id)
       if (typeof updatedAt !== 'string') reject('Delete requires updatedAt')
       await deleteDoc(table, id, user, { expectUpdatedAt: updatedAt })
@@ -384,7 +383,7 @@ const CLOSED_PROPOSALS: RuntimeReadContext['changeProposals'] = Object.freeze({ 
 /** #1482: the Request Log names the row of the app's own Table that a read is about. */
 function recordNoter(app: string) {
   return (table: unknown, row: unknown): void => {
-    if (typeof table !== 'string' || !table.startsWith(`${app}.`) || typeof row !== 'string' || !row)
+    if (typeof table !== 'string' || !isAppsOwnTable(app, table) || typeof row !== 'string' || !row)
       throw new AppError('ValidationError', "noteRecord takes one of the app's own Tables and a row")
     noteTarget(table, row)
   }
@@ -411,7 +410,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(app) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(app), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

@@ -5,13 +5,15 @@
 // carry a change are kept unless ticked in; 3 · why, the reasons for the way it goes; 4 · one Comment. Nothing is
 // ticked for the person.
 import { useEffect, useMemo, useState } from 'react'
-import { Button, ChipButton, Notice, RecordLink, cellClasses, cx, deltaClasses, fmtColumn, headCellClasses, inputClasses } from '@featherbase/shop-floor'
+import { Button, ChipButton, Notice, RecordLink, Segmented, cellClasses, cx, deltaClasses, fmtColumn, headCellClasses, inputClasses } from '@featherbase/shop-floor'
 import { inr, type Line } from './model'
 import { offeredFor, reasonUses, useReasons, type Reason } from './reasons'
 import { CommentBox, ReasonTiles, proposedReasonFrom } from './ReasonPicker'
 import { typedNumber } from './review'
 import { LINE_TABLE } from './ReviewTree'
 import { batchIdOf, batchRandom, spread, totalWords, wayOfSpread, type SpreadLine, type TotalPath } from './totals'
+import { DayTotalForm, type DayTotals } from './DayTotalForm'
+export type { DayTotalChange, DayTotals } from './DayTotalForm'
 
 /** What Save hands the page: each line's new number, the reasons and comment, and the batch they share. */
 export interface TotalChange { items: { l: Line; value: number }[]; reasons: string[]; note: string; batch: string }
@@ -27,7 +29,21 @@ export function totalFrom(text: string, fc: number): number | null {
   return v == null || v < 0 ? null : v
 }
 
-export function TotalChangeForm({ path, lines, finalOf, hrefFor, aop = true, onSave, onCancel }: {
+/** The change-a-total form: the whole month (below), or, where the page offers it, some days moved by a percent. */
+export function TotalChangeForm(props: Parameters<typeof MonthTotalForm>[0] & { days?: DayTotals }) {
+  const [scope, setScope] = useState<'month' | 'days'>('month')
+  if (!props.days) return <MonthTotalForm {...props} />
+  const words = totalWords(props.path.map(([lv, label]): [string, string] => [(props.wordFor ?? (l => l))(lv), label]))
+  return <>
+    <div className="fr-buttons" onClick={e => e.stopPropagation()}>
+      <Segmented label="What are you changing?" value={scope} onChange={setScope} options={[{ value: 'month', label: 'Whole month' }, { value: 'days', label: 'Some days' }]} />
+    </div>
+    {scope === 'month' ? <MonthTotalForm {...props} />
+      : <DayTotalForm path={props.path} words={words} lines={props.lines} days={props.days} onCancel={props.onCancel} />}
+  </>
+}
+
+function MonthTotalForm({ path, lines, finalOf, hrefFor, aop = true, wordFor = (level: string) => level, onSave, onCancel }: {
   /** The total being changed, as levels and labels down to it. */
   path: TotalPath
   /** Its subcategories. */
@@ -36,6 +52,8 @@ export function TotalChangeForm({ path, lines, finalOf, hrefFor, aop = true, onS
   finalOf: (l: Line) => number
   hrefFor: (l: Line) => string
   aop?: boolean
+  /** How a level reads on this page (My Section says LOB and Main Category); its own name by default. */
+  wordFor?: (level: string) => string
   onSave: (c: TotalChange) => Promise<void>
   onCancel: () => void
 }) {
@@ -70,7 +88,7 @@ export function TotalChangeForm({ path, lines, finalOf, hrefFor, aop = true, onS
   const status = total == null ? (text.trim() ? 'That is not a number this box takes.' : 'Set the new total.')
     : result?.problem ?? (!way || !moved.length ? 'That leaves every line as it is: nothing to change.' : ready ? 'Ready to save.' : 'Tick a reason, or write a comment.')
   const stores = new Set(lines.map(l => l.store)).size > 1
-  const level = path.at(-1)?.[0] ?? 'Total'
+  const level = wordFor(path.at(-1)?.[0] ?? 'Total')
 
   const setNumber = (next: string) => {
     const t = totalFrom(next, fc), r = t == null ? null : spread(spreadLines, t)
@@ -98,7 +116,7 @@ export function TotalChangeForm({ path, lines, finalOf, hrefFor, aop = true, onS
   return (
     <div className="fr-form fr-change fr-total" onClick={e => e.stopPropagation()} data-testid="total-form">
       <div className="fr-change-head">
-        <b>Change the total · {totalWords(path)}</b>
+        <b>Change the total · {totalWords(path.map(([lv, label]): [string, string] => [wordFor(lv), label]))}</b>
         <span className="fr-dim">Feather Forecast {inr(fc)} · Final now {inr(now)} · {lines.length} subcategories</span>
       </div>
 

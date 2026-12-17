@@ -152,53 +152,6 @@ current address and keeping the rest of what was being looked at intact.
 - **THEN** it lands on the same screen at the current address, showing the
   same thing that link pointed to
 
-### Requirement: A new access rule needs a new, reviewed version
-
-An app SHALL only gain a new access rule — such as who may read or act on
-one of its tables — by shipping a new version; Featherbase SHALL NOT let an
-already-installed version quietly pick up a rule it didn't originally
-declare. Deploying a version is its review: an upgrade SHALL apply the new or
-wider access that version declares for the roles it declares, and SHALL
-refuse any for everyone, for signed-out visitors, for a platform role or for
-a role the app doesn't declare.
-
-#### Normative details for the whole requirement
-
-A new version MAY withdraw a rule its predecessor
-declared; applying it SHALL remove only the grant that app created, and
-record the withdrawal in the activity log. Every rule an upgrade adds SHALL be
-listed in its preview and the deploy's log, and recorded in the activity log.
-This holds while Featherbase serves one client with one System Manager, and is
-to be revisited before a second.
-
-#### Scenario: An old version can't gain a new rule for free
-
-- **WHEN** an app adds an access rule that its currently installed version
-  never declared
-- **THEN** using it requires installing that new version, previewed and
-  turned on like any other upgrade
-
-#### Scenario: A new version lets an existing role edit
-
-- **WHEN** an upgrade's version lets the app's Reviewers role, which could
-  only read tasks, also edit them
-- **THEN** the preview lists that access, and after the upgrade reviewers can
-  edit tasks
-- **AND** the activity log records the access added
-
-#### Scenario: A new version can't open a table to everyone
-
-- **WHEN** an upgrade's version lets every signed-in person edit tasks
-- **THEN** the preview is refused, and the installed version is unchanged
-
-#### Scenario: A new version can withdraw a rule
-
-- **WHEN** an upgrade's new version no longer declares an access rule its
-  installed version declared
-- **THEN** the preview lists the rule as withdrawn
-- **AND** applying the upgrade removes the grant the app created, and no other
-- **AND** the activity log records the withdrawal
-
 ### Requirement: A row with retained activity or an outdated view resists deletion
 
 A row in an installed app's table SHALL NOT be deleted while it has a
@@ -284,20 +237,6 @@ only to administrators. An ordinary member sees only the apps they may open.
   of it
 - **THEN** it is refused
 - **AND** Tasker stays on
-
-### Requirement: Customizing an app's table can't change what it is
-
-An admin SHALL be able to adjust how an app's table is presented, such as its
-label, but SHALL NOT be able to change its name, where its data is kept or
-which app it belongs to. A change of that kind already on record SHALL be
-refused rather than applied.
-
-#### Scenario: Relabel, but not rename
-
-- **WHEN** an admin gives one of an app's tables a new label and also tries
-  to rename it
-- **THEN** the new label shows
-- **AND** the rename is refused and the table keeps its name
 
 ### Requirement: Access an app grants lasts only while it is on
 
@@ -476,11 +415,26 @@ Installing a version of an app directly and upgrading to it from an earlier
 version, one version at a time, SHALL give exactly the same tables, columns,
 rules and access.
 
+#### Normative details for the whole requirement
+
+A Table the app took over from the instance is the one exception: it SHALL
+also keep the columns and property values the instance gave it that the app
+does not declare or declares differently, listed as differences. Every other
+column, rule and access is the same by either route.
+
 #### Scenario: Two routes, one result
 
 - **WHEN** one instance installs version 0.3.0 of an app and another installs
   0.1.0 and upgrades to 0.2.0 and then 0.3.0
 - **THEN** both have the same tables, columns, rules and access
+
+#### Scenario: An adopted Table keeps what the instance added
+
+- **WHEN** one instance installs an app that declares Site with nothing there
+  before, and another installs it over a hand-made Site with an extra column
+  "region"
+- **THEN** both Site Tables have every column the app declares
+- **AND** only the second also has "region", listed as the instance's own
 
 ### Requirement: A new table arrives with the access its version declares
 
@@ -500,9 +454,11 @@ Featherbase-owned relations and functions SHALL live in PostgreSQL schema
 #### Normative details for the whole requirement
 
 A fresh install SHALL create them there. Core logical identities
-SHALL remain compatible and unqualified; application logical and physical
-identities SHALL remain scoped. Runtime and migration paths SHALL resolve physical
-relations deterministically without pooled mutable `search_path` routing.
+SHALL remain compatible and unqualified; an app's prefixed logical and
+physical identities SHALL remain scoped to the app. A Table an app declares by
+a plain name SHALL be stored as the instance's own Tables are, under that
+name. Runtime and migration paths SHALL resolve physical relations
+deterministically without pooled mutable `search_path` routing.
 Security-definer functions SHALL restrict name resolution and explicitly address
 their dependencies.
 
@@ -567,17 +523,6 @@ SHALL keep a cadence an admin chose.
   adds a job, and drops another
 - **THEN** the upgrade preview lists all three changes, and once the new
   version is turned on the scheduled jobs page matches it
-
-### Requirement: An upgrade can't give a job new access
-
-An upgrade SHALL NOT let a job do something its installed version was not
-allowed to do; a job that would gain access SHALL need a reviewed install.
-
-#### Scenario: A job that would gain the right to disable people
-
-- **WHEN** the new version of an app lets a job disable people when the
-  installed version only let it see them
-- **THEN** the upgrade preview is refused and says why
 
 ### Requirement: A job name belongs to one owner
 
@@ -863,6 +808,191 @@ An app SHALL fix rows only in its own tables, never Featherbase's, another app's
 
 - **WHEN** a new version changes a reason's direction but has no step that says so
 - **THEN** the upgrade is refused before anything runs
+
+### Requirement: An upgrade applies the access its version declares
+
+An app SHALL only gain a new access rule — such as who may read or act on
+one of its tables — by shipping a new version; Featherbase SHALL NOT let an
+already-installed version quietly pick up a rule it didn't originally
+declare. Deploying a version is its review: an upgrade SHALL apply every rule
+that version adds, for any role on any table.
+
+#### Normative details for the whole requirement
+
+A new version MAY withdraw a rule its predecessor
+declared; applying it SHALL remove only the grant that app created, and
+record the withdrawal in the activity log. Every rule an upgrade adds SHALL be
+listed in its preview and the deploy's log, and recorded in the activity log.
+
+#### Scenario: An old version can't gain a new rule for free
+
+- **WHEN** an app adds an access rule that its currently installed version
+  never declared
+- **THEN** using it requires installing that new version, previewed and
+  turned on like any other upgrade
+
+#### Scenario: A new version lets an existing role edit
+
+- **WHEN** an upgrade's version lets the app's Reviewers role, which could
+  only read tasks, also edit them
+- **THEN** the preview lists that access, and after the upgrade reviewers can
+  edit tasks
+- **AND** the activity log records the access added
+
+#### Scenario: A rule for everyone shows before it applies
+
+```gherkin
+Given an installed app whose version lets every signed-in person read its tasks
+When the user previews a version that lets every signed-in person edit them
+Then the preview lists that rule
+And after the upgrade every signed-in person can edit the tasks
+And the activity log records the rule added
+```
+
+#### Scenario: A new version can withdraw a rule
+
+- **WHEN** an upgrade's new version no longer declares an access rule its
+  installed version declared
+- **THEN** the preview lists the rule as withdrawn
+- **AND** applying the upgrade removes the grant the app created, and no other
+- **AND** the activity log records the withdrawal
+
+### Requirement: An admin can rename an app's table
+
+An admin SHALL be able to rename an app's table. It stays the app's table, its rows, history, links (another app's included) and access follow it, and the access log records who renamed it. A table named with the app's prefix keeps that prefix; a plainly named table the app took over keeps a plain name.
+
+#### Scenario: A renamed master table keeps another app's links
+
+```gherkin
+Given an app with a Site table, and another app whose visits each link to a site
+When the user renames Site to Location
+Then each visit still links to its site, now in Location
+And the access log records that the user renamed Site to Location
+```
+
+### Requirement: Differences from what an app declares show before its upgrade
+
+Where an instance's tables of an app no longer match what the app declares — a table renamed or deleted, a column added, renamed or removed by hand — the app's upgrade preview SHALL list each difference, and so SHALL the message of a preview that is refused.
+
+#### Scenario: A renamed table shows in the next preview
+
+```gherkin
+Given the user renamed an app's Task table to Job
+When the user previews the app's next version
+Then the preview says the app's Task table is missing
+And it says Job is a table the app does not declare
+```
+
+### Requirement: An upgrade can give a job new access, and says so
+
+An upgrade SHALL let an app's job gain the access its new version declares. The preview SHALL list each gain, and the activity log SHALL record it when the upgrade is applied.
+
+#### Scenario: A job's new right to disable people is listed
+
+```gherkin
+Given an installed app whose job may only see people
+When the user previews a version that lets the job disable people
+Then the preview lists the job gaining the right to disable people
+And once the upgrade is applied, the activity log records the gain
+```
+
+### Requirement: An app takes over an existing Table that belongs to no app
+
+An app SHALL be able to declare a Table by a plain name, as it stands on an
+instance, such as "Site". Installing or upgrading an app that declares such a
+Table, when a Table of that name already exists and belongs to no app, SHALL
+make it the app's Table without changing, moving or deleting a single row.
+Its links, comments, history and grants SHALL stay as they were.
+
+#### Normative details for the whole requirement
+
+- A column the app declares and the Table lacks SHALL be added.
+- A column the Table has and the app does not declare SHALL be kept, as the
+  instance's own column.
+- A property the app declares (of the Table or of a column it shares with the
+  Table) and the Table holds differently SHALL keep the instance's value, and
+  the difference SHALL be listed. A property the app does not declare is never
+  a difference.
+- A difference SHALL never refuse the install. A Table that belongs to
+  another app, one of Featherbase's own Tables, or a Table of another kind (a
+  view, a Settings Table, a Table read from an outside source) SHALL still be
+  refused, naming the Table and why.
+- Before an install, the app's catalog entry SHALL list each Table it would
+  take over with its differences; an upgrade's preview SHALL do the same for
+  a Table the upgrade adds. Each takeover SHALL be written to the activity
+  log, and a deploy SHALL print it.
+- A plainly named app Table SHALL stay readable and writable while its app is
+  turned off: it is the instance's Table that the app maintains.
+
+#### Scenario: A hand-made Site becomes the app's
+
+- **WHEN** an instance has a hand-made Site Table with 3 rows, a column
+  "region" and a link from Employee, and an app declaring Site with columns
+  "site_name" and "opened_on" is installed
+- **THEN** Site belongs to the app and still holds the same 3 rows
+- **AND** "opened_on" is added, "region" is kept as the instance's own column,
+  and the link from Employee and the grants on Site still work
+
+#### Scenario: A different label is shown, not refused
+
+- **WHEN** the hand-made Site column "site_name" is labelled "Site Name" and
+  the app declares it as "Name"
+- **THEN** the install succeeds and the column is still labelled "Site Name"
+- **AND** the catalog entry before the install and the activity log after it
+  both say the label differs
+
+#### Scenario: Another app's Table is refused
+
+- **WHEN** an app declares Site and Site already belongs to another app
+- **THEN** the install is refused, saying Site belongs to that app
+- **AND** nothing of the app is left behind
+
+#### Scenario: Deploying again changes nothing
+
+- **WHEN** a deploy that adopted Site runs a second time
+- **THEN** it reports the app already installed and Site is unchanged
+
+### Requirement: Other apps keep reading a Table an app takes over
+
+When an app takes over a plainly named Table, every other installed app that
+read it SHALL read it as before: the same read SHALL give the same answer.
+Ownership SHALL never decide whether another app may read a Table; the
+instance's `linked_tables` setting and the reading app's declaration do.
+
+#### Normative details for the whole requirement
+
+- A base-Table read of a linked Table SHALL be answered the same before and
+  after another app takes it over.
+- A scope provider SHALL read, unmarked, a Table it names as read unmarked
+  whoever owns it, except one of its own app's Tables, which must carry the
+  decides-scope mark.
+- Before an install, the app's catalog entry SHALL name, for each Table it
+  would take over, the installed apps that read that Table (as a linked base
+  Table or from their scope provider).
+
+#### Scenario: A base-Table read answers the same after another app takes the Table over
+
+```gherkin
+Given a hand-made Placement Table with one row, which an installed app reads as a linked base Table
+When another app that declares Placement is installed and takes it over
+Then the first app's read returns the same row as before
+```
+
+#### Scenario: A scope provider's unmarked Table stays available after another app takes it over
+
+```gherkin
+Given a scope provider that names a hand-made Table as read unmarked
+When another app takes that Table over
+Then the Table is still available to the provider and the person's scope is the same as before
+```
+
+#### Scenario: The preview names the apps that read a Table it would take over
+
+```gherkin
+Given an installed app that reads Placement as a linked base Table
+When the catalog lists an app not yet installed that declares Placement
+Then that app's catalog entry shows Placement as taken over and names the installed app that reads it
+```
 
 ## Deferred
 
