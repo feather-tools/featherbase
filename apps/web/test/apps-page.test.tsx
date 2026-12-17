@@ -334,6 +334,30 @@ test('an installed app whose package is gone says its runtime package is unavail
   })
 }, 30000)
 
+// Disabling stops an app for everyone, so it asks first; enabling acts at once.
+test('an installed app is disabled after a confirmation, and enabled again in one click', async ({ admin }) => {
+  await withBuiltPackage(async () => {
+    await admin.post('/api/apps/prepare-install', { name: 'other' })
+    renderApps(admin)
+    const details = await screen.findByRole('region', { name: 'Other tasks details' })
+    expect(await within(details).findByText('Enabled')).toBeInTheDocument()
+    await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
+    const dialog = screen.getByRole('dialog', { name: 'Disable Other tasks?' })
+    expect(dialog).toHaveTextContent('Disabling Other tasks stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(await admin.get('/api/apps')).toMatchObject({ installed: [expect.objectContaining({ name: 'other', enabled: true })] })
+    await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disable' }))
+    expect(await within(details).findByRole('button', { name: 'Enable app' })).toBeInTheDocument()
+    expect(details).toHaveTextContent('Disabled')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await admin.get('/api/apps')).toMatchObject({ installed: [expect.objectContaining({ name: 'other', enabled: false })] })
+    await userEvent.click(within(details).getByRole('button', { name: 'Enable app' }))
+    expect(await within(details).findByRole('button', { name: 'Disable app' })).toBeInTheDocument()
+    expect(await admin.get('/api/apps')).toMatchObject({ installed: [expect.objectContaining({ name: 'other', enabled: true })] })
+  })
+}, 30000)
+
 // Committed: the page must read the catalog while the preparing request is still out.
 committedTest('an app being prepared shows so in the list, and the page follows it until it is installed', async ({ admin }) => {
   await withSource(`node -e "setTimeout(() => require('fs').copyFileSync('server.mjs', 'built.mjs'), 1500)"`, async () => {
