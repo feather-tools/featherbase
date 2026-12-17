@@ -1,7 +1,7 @@
 // Adding a Dive to Dash (#1169): what a pasted link, id or name finds, and the key a new report
 // takes. Made-up Dives only.
 import { describe, expect, it } from 'vitest'
-import { diveIdIn, matchingDives, reportKeyFor, type DiveChoice } from './add-dive'
+import { diveIdIn, matchingDives, reportKeyFor, stateKeysIn, type DiveChoice } from './add-dive'
 
 const dive = (over: Partial<DiveChoice>): DiveChoice => ({ dive_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'Floor stock', owner: 'asha', saved_on: '2026-11-14', in_dash: null, ...over })
 const floor = dive({})
@@ -66,5 +66,17 @@ describe('Dives never saved', () => {
     const unsaved = dive({ dive_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', title: 'Draft', saved_on: null })
     const alsoUnsaved = dive({ dive_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', title: 'Another draft', saved_on: null })
     expect(matchingDives([unsaved, floor, alsoUnsaved], '').map(d => d.title)).toEqual(['Floor stock', 'Another draft', 'Draft'])
+  })
+})
+
+describe('stateKeysIn (#1225)', () => {
+  it('finds each key a Dive reads, once, typed or not, in any quote', () => {
+    const source = `const [store, setStore] = useDiveState<string>('store', '1501');
+      const [reach] = useDiveState("reach", null)
+      const [m] = useDiveState(\`month\`, 'this'); const [again] = useDiveState('store', '')`
+    expect(stateKeysIn(source)).toEqual(['store', 'reach', 'month'])
+  })
+  it('finds none in a Dive that reads no state', () => {
+    expect(stateKeysIn('export default function Dive() { return null }')).toEqual([])
   })
 })
