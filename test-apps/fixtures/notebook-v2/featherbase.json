@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1, "platformVersion": "2026-10",
+  "name": "notebook", "title": "Notebook",
+  "entryTable": "notebook.page",
+  "migrations": [{"id": "page_description", "fromVersion": "1.0.0", "toVersion": "2.0.0", "operations": [
+    {"kind": "addColumn", "table": "notebook.page", "column": {"column_name": "description", "label": "Description", "column_type": "Text"}}
+  ]}],
+  "tables": [
+    {"name": "notebook.page", "label": "Page", "module": "Notebook", "id_pattern": "PAGE-.####", "title_column": "page_name",
+      "columns": [{"column_name": "page_name", "label": "Page name", "column_type": "Data", "reqd": true, "in_list_view": true},
+        {"column_name": "description", "label": "Description", "column_type": "Text"}]}
+  ],
+  "permissions": [
+    {"table": "notebook.page", "role": "All", "can_read": true, "can_write": true, "can_create": true, "can_delete": true}
+  ]
+}
