@@ -10,6 +10,8 @@ import { withNamedVariable } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { ACCESS_ROWS, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow } from './helpers'
 
+vi.setConfig({ testTimeout: 60_000 })
+
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
   createUser: async ({ createUser }, use) => use(async options => pinned(await createUser(options))),
@@ -65,31 +67,77 @@ type Answer = { state: string; heading?: { name: string | null }; period_start?:
 const report = (client: TestClient, payload: Record<string, unknown> = { store: '9901' }) =>
   client.post<{ result: Answer }>('/api/app_reads/dash/report', { payload }).then(a => a.result)
 
+/** The bearer each MotherDuck call carried, in order. */
+let tokens: string[] = []
+/** The instance's service account set, and MotherDuck's embed API played by a stand-in: the calls it was sent. */
+async function opening(admin: TestClient) {
+  await admin.post('/api/save_row', { table: 'App Setting', row: { row_id: 'dash.embed_service_account', value: 'svc-made-up' } })
+  const real = globalThis.fetch
+  const called: { url: string; body: unknown }[] = []
+  tokens = []
+  vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    if (!String(url).startsWith('https://api.motherduck.com/')) return real(url, init)
+    called.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+    tokens.push((init?.headers as Record<string, string>).authorization)
+    return new Response(JSON.stringify({ session: 'made-up-session' }), { status: 200 })
+  })
+  return called
+}
+afterEach(() => { vi.unstubAllGlobals() })
+
+// Each rule of the reads is proved on the stand-in in src/server.test.ts. Here one world proves the platform hands
+// the app's own scope provider's places to the read, and the reads answer through the platform's routes.
 describe('the report reads on the platform', () => {
-  // #1366: the report read answers that the report opens, its period and its header; it reads no copy.
-  test("open a Store Manager's store, with this month's period", async ({ admin, createUser }) => {
-    const { manager } = await setup(admin, createUser)
+  test("open each reader's own stores and refuse the rest, with the period, header, pickers and reports their places give", async ({ admin, createUser }) => {
+    const { manager, leader, nobody, headOffice, save } = await setup(admin, createUser)
+    // #1366: the report read answers that the report opens, its period and its header; it reads no copy.
     expect(await report(manager)).toEqual({ state: 'ready', period_start: periodStart, period_end: today,
       heading: { name: 'Lakeside', sections: [], reasons: [{ basis: 'store_manager', sections: [] }] } })
-  })
+    // #4486: the places' `basis` survives the platform's narrowing into the read, so the page can say why.
+    expect((await report(leader)).heading).toEqual({ name: 'Lakeside', sections: ['Sarees'], reasons: [{ basis: 'team_leader', sections: ['Sarees'] }] })
+    // A store that is not the reader's is refused; so is a person who covers nothing.
+    await expect(report(leader, { store: '9902' }), "another reader's store").rejects.toMatchObject({ status: 417 })
+    await expect(report(nobody), 'a person who covers nothing').rejects.toMatchObject({ status: 403 })
+    // #750: the bar's store picker holds the reader's stores, its month picker this month and last; last month opens whole.
+    expect(await manager.get('/api/app_bar/dash')).toEqual({ controls: [
+      { picker: 'Store', sets: 'store', hiddenWhen: 'view', dependsOn: ['report'], options: [{ value: '9901', label: 'Lakeside' }] },
+      { picker: 'Month', sets: 'month', hiddenWhen: 'view', dependsOn: ['report'], options: [{ value: 'this', label: `This month · ${monthName(periodStart)}` },
+        { value: 'last', label: `Last month · ${monthName(lastMonthStart)}` }] },
+    ] })
+    const last = await report(leader, { store: '9901', month: 'last' })
+    expect([last.state, last.period_start, last.period_end]).toEqual(['ready', lastMonthStart, lastMonthEnd])
+    // The reports for the sidebar, and none for someone whose job reaches nothing.
+    const reports = (client: TestClient) => client.post<{ result: unknown[] }>('/api/app_reads/dash/reports', { payload: {} }).then(a => a.result)
+    expect(await reports(manager)).toEqual([
+      { key: 'sales', name: 'Sales versus target', takes_store: true, takes_month: true, no_filter: false },
+      { key: 'store_target', name: 'Store target month to date', takes_store: false, takes_month: false, no_filter: false },
+      { key: 'vendor_sales', name: 'Vendor sales by city', takes_store: false, takes_month: false, no_filter: false },
+    ])
+    // A Team Leader holds no whole store, so the whole-stores report isn't offered (#967 point 1).
+    expect((await reports(leader) as { key: string }[]).map(r => r.key)).toEqual(['sales', 'vendor_sales'])
+    expect(await Promise.all([reports(headOffice), reports(nobody)])).toEqual([[], []])
+    // Why a job reaches nothing.
+    const why = (client: TestClient) => client.post<{ result: unknown }>('/api/app_reads/dash/reach_problem', { payload: {} }).then(a => a.result)
+    expect(await Promise.all([why(headOffice), why(nobody)])).toEqual([{ problems: ['head_office'] }, { problems: ['no_job'] }])
+    // The store on the report's picker and header is named from the core Tables; pickers only where the report takes them.
+    const options = (name: string, payload: object) => manager.post<{ result: unknown[] }>(`/api/app_reads/dash/${name}`, { payload }).then(a => a.result)
+    expect(await options('stores', { report: 'sales' })).toEqual([{ value: '9901', label: 'Lakeside' }])
+    expect(await options('stores', { report: 'store_target' })).toEqual([])
+    expect(await options('months', { report: 'store_target' })).toEqual([])
+    expect(await options('months', { report: 'nope' })).toEqual([])
+    // no_access for a report that does not exist, on the report and on the Dive; a whole-stores report isn't for a section reader.
+    expect(await report(leader, { report: 'nope' })).toEqual({ state: 'no_access' })
+    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'nope' } })).toEqual({ result: { refused: 'no_access' } })
+    expect(await report(leader, { report: 'store_target' })).toEqual({ state: 'whole_stores_only' })
+    // While the instance has no service account setting the Dive is not set up, so the page says it couldn't open.
+    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { store: '9901' } })).toEqual({ result: { not_set_up: true } })
+    // Every read answers "not set up" while the MotherDuck token is missing.
+    await withNamedVariable('MOTHERDUCK_TOKEN', undefined, async () => {
+      await expect(report(leader)).rejects.toMatchObject({ status: 409 })
+    })
 
-  // #4486: the places' `basis` survives the platform's narrowing into the read, so the page can say why.
-  test("say why each reader sees the store, from the bases on their places", async ({ admin, createUser }) => {
-    const { manager, leader } = await setup(admin, createUser)
-    const heading = (client: TestClient) => client.post<{ result: { heading: unknown } }>('/api/app_reads/dash/report', { payload: { store: '9901' } })
-      .then(a => a.result.heading)
-    expect(await heading(manager)).toEqual({ name: 'Lakeside', sections: [], reasons: [{ basis: 'store_manager', sections: [] }] })
-    expect(await heading(leader)).toEqual({ name: 'Lakeside', sections: ['Sarees'], reasons: [{ basis: 'team_leader', sections: ['Sarees'] }] })
-  })
-
-  test("refuse a store that is not the reader's", async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    await expect(report(leader, { store: '9902' })).rejects.toMatchObject({ status: 417 })
-  })
-
-  // #1192: Dash All-Stores Reader reaches every store of the holder's region (#1458), through the platform's own scope.
-  test("open every store of their region for a head-office holder of Dash All-Stores Reader, no other region's, and refuse a plain head-office reader", async ({ admin, createUser }) => {
-    const { headOffice, save } = await setup(admin, createUser)
+    // #1192: Dash All-Stores Reader reaches every store of the holder's region (#1458), through the platform's own
+    // scope, no other region's; a plain head-office reader is refused.
     const holder = await createUser({ email: 'p-997@example.test', roles: [READER, 'Dash All-Stores Reader'] })
     await save('Employee', { employee_code: '997', name: 'Made-up Data Steward', person: holder.user, status: 'Current' })
     await save('Job Assignment', { assignment_id: 'JA-997', employee: '997', job: 'Head office staff', site: 'HOF', starts_on: '2026-01-01' })
@@ -106,226 +154,108 @@ describe('the report reads on the platform', () => {
     expect((await headOffice.post<{ result: unknown }>('/api/app_reads/dash/reach_problem', { payload: {} })).result).toEqual({ problems: ['head_office'] })
   })
 
-  test('refuse a person who covers nothing', async ({ admin, createUser }) => {
-    const { nobody } = await setup(admin, createUser)
-    await expect(report(nobody)).rejects.toMatchObject({ status: 403 })
-  })
-
-  test("fill the bar's store picker with the reader's stores, and its month picker with this month and last (#750)", async ({ admin, createUser }) => {
-    const { manager } = await setup(admin, createUser)
-    expect(await manager.get('/api/app_bar/dash')).toEqual({ controls: [
-      { picker: 'Store', sets: 'store', hiddenWhen: 'view', dependsOn: ['report'], options: [{ value: '9901', label: 'Lakeside' }] },
-      { picker: 'Month', sets: 'month', hiddenWhen: 'view', dependsOn: ['report'], options: [{ value: 'this', label: `This month · ${monthName(periodStart)}` },
-        { value: 'last', label: `Last month · ${monthName(lastMonthStart)}` }] },
-    ] })
-  })
-
-  // #750: last month whole.
-  test("open last month whole for a Team Leader", async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    const answer = await report(leader, { store: '9901', month: 'last' })
-    expect([answer.state, answer.period_start, answer.period_end]).toEqual(['ready', lastMonthStart, lastMonthEnd])
-  })
-
-  test("list the reports for the sidebar, and none for someone whose job reaches nothing", async ({ admin, createUser }) => {
-    const { manager, leader, headOffice, nobody } = await setup(admin, createUser)
-    const reports = (client: TestClient) => client.post<{ result: unknown[] }>('/api/app_reads/dash/reports', { payload: {} }).then(a => a.result)
-    expect(await reports(manager)).toEqual([
-      { key: 'sales', name: 'Sales versus target', takes_store: true, takes_month: true, no_filter: false },
-      { key: 'store_target', name: 'Store target month to date', takes_store: false, takes_month: false, no_filter: false },
-      { key: 'vendor_sales', name: 'Vendor sales by city', takes_store: false, takes_month: false, no_filter: false },
-    ])
-    // A Team Leader holds no whole store, so the whole-stores report isn't offered (#967 point 1).
-    expect((await reports(leader) as { key: string }[]).map(r => r.key)).toEqual(['sales', 'vendor_sales'])
-    expect(await Promise.all([reports(headOffice), reports(nobody)])).toEqual([[], []])
-  })
-
-  test('say why a job reaches nothing', async ({ admin, createUser }) => {
-    const { headOffice, nobody } = await setup(admin, createUser)
-    const why = (client: TestClient) => client.post<{ result: unknown }>('/api/app_reads/dash/reach_problem', { payload: {} }).then(a => a.result)
-    expect(await Promise.all([why(headOffice), why(nobody)])).toEqual([{ problems: ['head_office'] }, { problems: ['no_job'] }])
-  })
-
-  test("name the store on the report's picker and header from the core Tables, and offer pickers only where the report takes them", async ({ admin, createUser }) => {
-    const { manager } = await setup(admin, createUser)
-    const options = (name: string, payload: object) => manager.post<{ result: unknown[] }>(`/api/app_reads/dash/${name}`, { payload }).then(a => a.result)
-    expect(await options('stores', { report: 'sales' })).toEqual([{ value: '9901', label: 'Lakeside' }])
-    expect(await options('stores', { report: 'store_target' })).toEqual([])
-    expect(await options('months', { report: 'store_target' })).toEqual([])
-    expect(await options('months', { report: 'nope' })).toEqual([])
-  })
-
-  test('answer no_access for a report that does not exist, on the report and on the Dive', async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    expect(await report(leader, { report: 'nope' })).toEqual({ state: 'no_access' })
-    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'nope' } })).toEqual({ result: { refused: 'no_access' } })
-  })
-
-  test("tell a section reader a whole-stores report isn't for them", async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    expect(await report(leader, { report: 'store_target' })).toEqual({ state: 'whole_stores_only' })
-  })
-
   // The whole outbound path on the platform: its prepare step reads the row in the transaction, and
   // the handler calls out afterwards. MotherDuck's API is the one thing played by a stand-in.
-  describe('calling MotherDuck for a Dive', () => {
-    afterEach(() => { vi.unstubAllGlobals() })
-    /** The bearer each MotherDuck call carried, in order. */
-    let tokens: string[] = []
-    async function opening(admin: TestClient) {
-      await admin.post('/api/save_row', { table: 'App Setting', row: { row_id: 'dash.embed_service_account', value: 'svc-made-up' } })
-      const real = globalThis.fetch
-      const called: { url: string; body: unknown }[] = []
-      tokens = []
-      vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
-        if (!String(url).startsWith('https://api.motherduck.com/')) return real(url, init)
-        called.push({ url: String(url), body: JSON.parse(String(init?.body)) })
-        tokens.push((init?.headers as Record<string, string>).authorization)
-        return new Response(JSON.stringify({ session: 'made-up-session' }), { status: 200 })
-      })
-      return called
-    }
-
-    test('asks MotherDuck with the embed token, never the warehouse token (#1139)', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      await opening(admin)
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })
-      expect(tokens).toEqual(['Bearer made-up-embed-token'])
+  test("call MotherDuck with the embed token and each Dive's filter shape from the reader's reach, and never for a refused report", async ({ admin, createUser }) => {
+    const { leader, manager, headOffice } = await setup(admin, createUser)
+    const called = await opening(admin)
+    // #1139: MotherDuck is asked with the embed token, never the warehouse token.
+    // A Team Leader's one-store Dive is sent only their store, subcategories and month.
+    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } }))
+      .toEqual({ result: { frame: 'https://embed-motherduck.com/sandbox/#session=made-up-session' } })
+    expect(tokens).toEqual(['Bearer made-up-embed-token'])
+    expect(called).toEqual([{ url: 'https://api.motherduck.com/v1/dives/made-up-sales-dive/embed-session',
+      body: { username: 'svc-made-up', initial_state: { plant_code: '9901', material_groups: ['010101001'], period_end: today } } }])
+    // A Store Manager's whole-stores Dive is sent only their stores.
+    called.length = 0
+    await manager.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
+    expect(called[0].body).toEqual({ username: 'svc-made-up', initial_state: { plant_codes: ['9901'] } })
+    // A Team Leader's per-store Dive is sent their store's reach.
+    called.length = 0
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'vendor_sales' } })
+    expect(called[0].body).toEqual({ username: 'svc-made-up', initial_state: { store_reach: { 9901: ['010101001'] } } })
+    // A refused report never calls MotherDuck.
+    called.length = 0
+    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })).toEqual({ result: { refused: 'whole_stores_only' } })
+    expect(called).toEqual([])
+    // Without the embed token, only the Dive is not set up: the report read still answers on the warehouse token.
+    await withNamedVariable('MOTHERDUCK_EMBED_TOKEN', undefined, async () => {
+      await expect(leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })).rejects.toMatchObject({ status: 409 })
+      expect((await report(leader)).state).toBe('ready')
     })
+    expect(called).toEqual([])
 
-    test('without the embed token, only the Dive is not set up: the report read still answers on the warehouse token', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      const called = await opening(admin)
-      await withNamedVariable('MOTHERDUCK_EMBED_TOKEN', undefined, async () => {
-        await expect(leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })).rejects.toMatchObject({ status: 409 })
-        expect((await report(leader)).state).toBe('ready')
-      })
-      expect(called).toEqual([])
-    })
+    // #1159: a report whose Dive has its own pickers opens with the reader's reach, and the bar offers no picker.
+    await saveRow(admin, 'dash.report', { report_key: 'picked', report_name: 'Pickers in the Dive', dive_id: 'made-up-picked-dive',
+      filter_shape: 'One store and subcategories', store_key: 'plant_code', subcategory_key: 'material_groups', whole_store_key: 'whole_store',
+      month_key: 'period_end', pickers_in_dive: true })
+    await saveRow(admin, 'dash.report_access', { report: 'picked', role: 'Dash Reader' })
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'picked', store: '9901', month: 'last' } })
+    const bar = await leader.get<{ controls: { sets: string; options: unknown[] }[] }>('/api/app_bar/dash?report=picked')
+    // With no store named, the page is headed with the reader's first store A–Z.
+    const opened = await report(leader, { report: 'picked' })
+    expect([opened.heading?.name, opened.pickers_in_dive]).toEqual(['Lakeside', true])
+    expect([called, bar.controls.map(control => [control.sets, control.options.length])]).toEqual([
+      [{ url: 'https://api.motherduck.com/v1/dives/made-up-picked-dive/embed-session',
+        body: { username: 'svc-made-up', initial_state: { reach: { 9901: ['010101001'] }, store: '9901', month: 'last' } } }],
+      [['store', 0], ['month', 0]]])
 
-    test("sends a Team Leader's one-store Dive only their store, subcategories and month", async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      const called = await opening(admin)
-      expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } }))
-        .toEqual({ result: { frame: 'https://embed-motherduck.com/sandbox/#session=made-up-session' } })
-      expect(called).toEqual([{ url: 'https://api.motherduck.com/v1/dives/made-up-sales-dive/embed-session',
-        body: { username: 'svc-made-up', initial_state: { plant_code: '9901', material_groups: ['010101001'], period_end: today } } }])
-    })
+    // A report taking no filter opens for someone whose job reaches nothing, and nothing else does.
+    called.length = 0
+    await saveRow(admin, 'dash.report', { report_key: 'open', report_name: 'Open to anyone given it', dive_id: 'made-up-open-dive', filter_shape: 'No filter' })
+    await saveRow(admin, 'dash.report_access', { report: 'open', role: 'Dash Reader' })
+    const reports = await headOffice.post<{ result: { key: string; no_filter: boolean }[] }>('/api/app_reads/dash/reports', { payload: {} })
+    expect(reports.result.map(r => [r.key, r.no_filter])).toEqual([['open', true]])
+    expect(await headOffice.post('/api/app_reads/dash/report_open', { payload: { report: 'open' } }))
+      .toEqual({ result: { state: 'ready', heading: { name: null, sections: [], reasons: [] } } })
+    expect(await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'open' } }))
+      .toEqual({ result: { frame: 'https://embed-motherduck.com/sandbox/#session=made-up-session' } })
+    expect(called).toEqual([{ url: 'https://api.motherduck.com/v1/dives/made-up-open-dive/embed-session', body: { username: 'svc-made-up', initial_state: {} } }])
+    called.length = 0
+    // A store-filtered report never opens this way, for them or for someone with reach.
+    expect(await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'sales' } })).toEqual({ result: { refused: 'no_access' } })
+    expect(await leader.post('/api/app_reads/dash/embed_open', { payload: { report: 'sales', store: '9901' } })).toEqual({ result: { refused: 'no_access' } })
+    expect(called).toEqual([])
+  })
 
-    test("sends a Store Manager's whole-stores Dive only their stores", async ({ admin, createUser }) => {
-      const { manager } = await setup(admin, createUser)
-      const called = await opening(admin)
-      await manager.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
-      expect(called[0].body).toEqual({ username: 'svc-made-up', initial_state: { plant_codes: ['9901'] } })
-    })
+  // #1366: every report's open is one Access Log row, whichever report and however it opens;
+  // the report read itself, and a refused open, record nothing.
+  test('record one Access Log view for each report opened, and none for a refused one', async ({ admin, createUser }) => {
+    const { leader, headOffice } = await setup(admin, createUser)
+    await saveRow(admin, 'dash.report', { report_key: 'open', report_name: 'Open to anyone given it', dive_id: 'made-up-open-dive', filter_shape: 'No filter' })
+    await saveRow(admin, 'dash.report_access', { report: 'open', role: 'Dash Reader' })
+    await opening(admin)
+    const views = (client: TestClient) => sql`select ref_table, reference_name, method, scope from access_log
+      where "user" = ${client.user} and operation = 'view_report' order by created_at, ref_table`.then(rows => rows.map(r => ({ ...r })))
+    await report(leader, { report: 'sales', store: '9901' })
+    expect(await views(leader)).toEqual([])
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'vendor_sales' } })
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
+    await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'open' } })
+    // #1482: each row names the report opened.
+    const opened = (report: string) => ({ ref_table: 'dash.embed_session', reference_name: report, method: null, scope: expect.stringContaining('Sarees') })
+    expect([await views(leader), await views(headOffice)])
+      .toEqual([[opened('sales'), opened('vendor_sales')], [{ ref_table: 'dash.embed_open', reference_name: 'open', method: null, scope: null }]])
+  })
 
-    test("sends a Team Leader's per-store Dive their store's reach", async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      const called = await opening(admin)
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'vendor_sales' } })
-      expect(called[0].body).toEqual({ username: 'svc-made-up', initial_state: { store_reach: { 9901: ['010101001'] } } })
-    })
-
-    test('opens a report taking no filter for someone whose job reaches nothing, and nothing else', async ({ admin, createUser }) => {
-      const { headOffice, leader } = await setup(admin, createUser)
-      await saveRow(admin, 'dash.report', { report_key: 'open', report_name: 'Open to anyone given it', dive_id: 'made-up-open-dive', filter_shape: 'No filter' })
-      await saveRow(admin, 'dash.report_access', { report: 'open', role: 'Dash Reader' })
-      const called = await opening(admin)
-      const reports = await headOffice.post<{ result: { key: string; no_filter: boolean }[] }>('/api/app_reads/dash/reports', { payload: {} })
-      expect(reports.result.map(r => [r.key, r.no_filter])).toEqual([['open', true]])
-      expect(await headOffice.post('/api/app_reads/dash/report_open', { payload: { report: 'open' } }))
-        .toEqual({ result: { state: 'ready', heading: { name: null, sections: [], reasons: [] } } })
-      expect(await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'open' } }))
-        .toEqual({ result: { frame: 'https://embed-motherduck.com/sandbox/#session=made-up-session' } })
-      expect(called).toEqual([{ url: 'https://api.motherduck.com/v1/dives/made-up-open-dive/embed-session', body: { username: 'svc-made-up', initial_state: {} } }])
-      called.length = 0
-      // A store-filtered report never opens this way, for them or for someone with reach.
-      expect(await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'sales' } })).toEqual({ result: { refused: 'no_access' } })
-      expect(await leader.post('/api/app_reads/dash/embed_open', { payload: { report: 'sales', store: '9901' } })).toEqual({ result: { refused: 'no_access' } })
-      expect(called).toEqual([])
-    })
-
-    // #1159: on the real platform, a report whose Dive has its own pickers.
-    test('opens a Dive with its own pickers with the reader\'s reach, and offers no picker in the bar', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      await saveRow(admin, 'dash.report', { report_key: 'picked', report_name: 'Pickers in the Dive', dive_id: 'made-up-picked-dive',
-        filter_shape: 'One store and subcategories', store_key: 'plant_code', subcategory_key: 'material_groups', whole_store_key: 'whole_store',
-        month_key: 'period_end', pickers_in_dive: true })
-      await saveRow(admin, 'dash.report_access', { report: 'picked', role: 'Dash Reader' })
-      const called = await opening(admin)
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'picked', store: '9901', month: 'last' } })
-      const bar = await leader.get<{ controls: { sets: string; options: unknown[] }[] }>('/api/app_bar/dash?report=picked')
-      // With no store named, the page is headed with the reader's first store A–Z.
-      const opened = await report(leader, { report: 'picked' })
-      expect([opened.heading?.name, opened.pickers_in_dive]).toEqual(['Lakeside', true])
-      expect([called, bar.controls.map(control => [control.sets, control.options.length])]).toEqual([
-        [{ url: 'https://api.motherduck.com/v1/dives/made-up-picked-dive/embed-session',
-          body: { username: 'svc-made-up', initial_state: { reach: { 9901: ['010101001'] }, store: '9901', month: 'last' } } }],
-        [['store', 0], ['month', 0]]])
-    })
-
-    // #1366: every report's open is one Access Log row, whichever report and however it opens;
-    // the report read itself, and a refused open, record nothing.
-    test('record one Access Log view for each report opened, and none for a refused one', async ({ admin, createUser }) => {
-      const { leader, headOffice } = await setup(admin, createUser)
-      await saveRow(admin, 'dash.report', { report_key: 'open', report_name: 'Open to anyone given it', dive_id: 'made-up-open-dive', filter_shape: 'No filter' })
-      await saveRow(admin, 'dash.report_access', { report: 'open', role: 'Dash Reader' })
-      await opening(admin)
-      const views = (client: TestClient) => sql`select ref_table, reference_name, method, scope from access_log
-        where "user" = ${client.user} and operation = 'view_report' order by created_at, ref_table`.then(rows => rows.map(r => ({ ...r })))
-      await report(leader, { report: 'sales', store: '9901' })
-      expect(await views(leader)).toEqual([])
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'vendor_sales' } })
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
-      await headOffice.post('/api/app_reads/dash/embed_open', { payload: { report: 'open' } })
-      // #1482: each row names the report opened.
-      const opened = (report: string) => ({ ref_table: 'dash.embed_session', reference_name: report, method: null, scope: expect.stringContaining('Sarees') })
-      expect([await views(leader), await views(headOffice)])
-        .toEqual([[opened('sales'), opened('vendor_sales')], [{ ref_table: 'dash.embed_open', reference_name: 'open', method: null, scope: null }]])
-    })
-
+  test('name the report in the Request Log row of each Dive read, and record a Dive that timed out and what its retry came to', async ({ admin, createUser }) => {
+    const { leader, manager } = await setup(admin, createUser)
+    await opening(admin)
     // #1482: the Request Log row of each Dive read names the report, opened or refused.
-    test('name the report in the Request Log row of each Dive read', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      await opening(admin)
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })
-      await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
-      const rows = await sql`select operation, ref_table, ref_row from request_log where person = ${leader.user} and kind = 'app_read' order by started_at, created_at`
-      expect(rows.map(r => ({ ...r }))).toEqual([
-        { operation: 'dash.embed_session', ref_table: 'dash.report', ref_row: 'sales' },
-        { operation: 'dash.embed_session', ref_table: 'dash.report', ref_row: 'store_target' },
-      ])
-    })
-
-    // #1483: the page's word that a Dive never said it was ready, as any Dash reader sends it.
-    test('record a Dive that timed out, and what its retry came to, naming the report', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      for (const read of ['dive_timed_out', 'dive_retry_opened', 'dive_retry_failed'])
-        expect(await leader.post(`/api/app_reads/dash/${read}`, { payload: { report: 'sales', store: '9901' } })).toEqual({ result: { recorded: true } })
-      const rows = await sql`select operation, ref_table, ref_row, outcome from request_log where person = ${leader.user} and kind = 'app_read' order by started_at, created_at`
-      expect(rows.map(r => ({ ...r }))).toEqual(['dive_timed_out', 'dive_retry_opened', 'dive_retry_failed']
-        .map(read => ({ operation: `dash.${read}`, ref_table: 'dash.report', ref_row: 'sales', outcome: 'ok' })))
-    })
-
-    test('never calls MotherDuck for a refused report', async ({ admin, createUser }) => {
-      const { leader } = await setup(admin, createUser)
-      const called = await opening(admin)
-      expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })).toEqual({ result: { refused: 'whole_stores_only' } })
-      expect(called).toEqual([])
-    })
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'sales', store: '9901' } })
+    await leader.post('/api/app_reads/dash/embed_session', { payload: { report: 'store_target' } })
+    const rows = await sql`select operation, ref_table, ref_row from request_log where person = ${leader.user} and kind = 'app_read' order by started_at, created_at`
+    expect(rows.map(r => ({ ...r }))).toEqual([
+      { operation: 'dash.embed_session', ref_table: 'dash.report', ref_row: 'sales' },
+      { operation: 'dash.embed_session', ref_table: 'dash.report', ref_row: 'store_target' },
+    ])
+    // #1483: the page's word that a Dive never said it was ready, as any Dash reader sends it (here, another reader,
+    // so the rows above stay the leader's own).
+    for (const read of ['dive_timed_out', 'dive_retry_opened', 'dive_retry_failed'])
+      expect(await manager.post(`/api/app_reads/dash/${read}`, { payload: { report: 'sales', store: '9901' } })).toEqual({ result: { recorded: true } })
+    const timed = await sql`select operation, ref_table, ref_row, outcome from request_log where person = ${manager.user} and kind = 'app_read' order by started_at, created_at`
+    expect(timed.map(r => ({ ...r }))).toEqual(['dive_timed_out', 'dive_retry_opened', 'dive_retry_failed']
+      .map(read => ({ operation: `dash.${read}`, ref_table: 'dash.report', ref_row: 'sales', outcome: 'ok' })))
   })
-
-  test("say the Dive is not set up while the instance has no service account setting, so the page says it couldn't open", async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    expect(await leader.post('/api/app_reads/dash/embed_session', { payload: { store: '9901' } })).toEqual({ result: { not_set_up: true } })
-  })
-
-  test('answer "not set up" to every read while the MotherDuck token is missing', async ({ admin, createUser }) => {
-    const { leader } = await setup(admin, createUser)
-    await withNamedVariable('MOTHERDUCK_TOKEN', undefined, async () => {
-      await expect(report(leader)).rejects.toMatchObject({ status: 409 })
-    })
-  })
-
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lanesFor, pack } from './ci-lanes.mjs'
+import { lanesFor, mergePathFiles, pack } from './ci-lanes.mjs'
 
 test('every file lands in exactly one lane', () => {
   const files = Array.from({ length: 40 }, (_, i) => `f${i}.test.ts`)
@@ -28,4 +28,20 @@ test('each runner takes its own consecutive lanes, numbered from 1', () => {
   const lanes = pack(Array.from({ length: 9 }, (_, i) => `f${i}`), {}, 9)
   const all = [1, 2, 3].flatMap(runner => lanesFor(lanes, runner, 3).map(lane => lane.index))
   assert.deepEqual(all, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+})
+
+test("Equipment's tests are left to nightly; everything else stays", () => {
+  const files = [
+    '../../client-apps/jeyarama/platform-suite/server/equipment.test.ts',
+    '../../client-apps/jeyarama/platform-suite/server/equipment-custody.test.ts',
+    '../../client-apps/jeyarama/platform-suite/web/equipment-tagging.test.tsx',
+    '../../client-apps/jeyarama/platform-suite/server/dash.test.ts',
+    'test/equipment-like.test.ts',
+    'test/records.test.ts',
+  ]
+  assert.deepEqual(mergePathFiles(files), [
+    '../../client-apps/jeyarama/platform-suite/server/dash.test.ts',
+    'test/equipment-like.test.ts',
+    'test/records.test.ts',
+  ])
 })
