@@ -235,12 +235,14 @@ export async function approverLookup(ctx: ReadContext, jobs: (Row | undefined)[]
   }
 }
 
-/** A later placement of this subcategory here: an open-ended new row would overlap it. */
+/** A placement of this subcategory here that starts today or later. A later one: an open-ended new row would
+ *  overlap it. Today's: approving another change today would end it on yesterday, before it starts, and leave
+ *  the subcategory in no section (JeyaramaGroup/featherbase-apps#10). */
 export async function scheduledLater(ctx: BaseContext, site: string, subcategory: string, today: string): Promise<boolean> {
   const rows = await list(ctx, T.placement, PLACEMENT_FIELDS, [['store', '=', site], ['subcategory', '=', subcategory]])
-  return rows.some(row => notOver(row, today) && day(row.starts_on) > today)
+  return rows.some(row => notOver(row, today) && day(row.starts_on) >= today)
 }
-export const SCHEDULED = 'A change to that subcategory is already planned here. Ask the master data team to look at it'
+export const SCHEDULED = 'That subcategory was already moved today, or a change to it is already planned here. Ask again tomorrow, or ask the master data team to look at it'
 
 export const about = (proposal: ChangeProposal) => (proposal.about ?? {}) as unknown as About
 /** A Department Manager's set-up (#1195): department-setup.ts shows and decides those. */
@@ -891,7 +893,7 @@ async function whyStale(ctx: ActionContext, proposal: ChangeProposal, a: About, 
   }
   if (a.kind !== 'section') {
     const rows = await list(ctx, T.placement, PLACEMENT_FIELDS, [['store', '=', a.site], ['subcategory', '=', exact(a.subcategory)]])
-    if (rows.some(row => notOver(row, today) && day(row.starts_on) > today)) return 'A change to that subcategory is already planned.'
+    if (rows.some(row => notOver(row, today) && day(row.starts_on) >= today)) return 'That subcategory was already moved today, or a change to it is already planned.'
     // A manager's addition moved from a section: its placement there must still hold today, or approving it
     // would copy an ended placement into the new one (#1223, Codex 28).
     if (a.by_manager && a.kind === 'add' && a.from_section) {
