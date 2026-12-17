@@ -5,20 +5,18 @@
 import { expect } from 'vitest'
 import { resolve } from 'node:path'
 import { test } from './pg-test'
-import { admitTasker } from './tasker-client'
 import { discoverPackages } from '../src/runtime-packages'
 import { expectStatus } from './fixtures'
 
-test('a signed-out deep link into Tasker keeps its repeated and escaped query through the sign-in redirect', async ({ admin, api }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
+test('a signed-out deep link into an app keeps its repeated and escaped query through the sign-in redirect', async ({ admin, api }) => {
+  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'tickets' })
 
-  const res = await api.fetch('/tasker/?review=deep-link&note=37%20cartons%2F83&review=again', {
+  const res = await api.fetch('/tickets/?review=deep-link&note=37%20cartons%2F83&review=again', {
     headers: { accept: 'text/html' },
   })
   await expectStatus(res, 302)
   expect(res.headers.get('location')).toBe(
-    '/featherbase/login?next=%2Ftasker%2F%3Freview%3Ddeep-link%26note%3D37%2520cartons%252F83%26review%3Dagain',
+    '/featherbase/login?next=%2Ftickets%2F%3Freview%3Ddeep-link%26note%3D37%2520cartons%252F83%26review%3Dagain',
   )
 })

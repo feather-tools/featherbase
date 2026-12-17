@@ -7,30 +7,28 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { resolve } from 'node:path'
 import { discoverPackages } from 'server/src/runtime-packages'
-import { admitTasker } from 'server/test/tasker-client'
 import { test, expect, renderApp } from './pg-test'
 import { appChoices, chooseApp, openSwitcher, switcherButton } from './app-switcher'
 
 const WAIT = { timeout: 10_000 }
 type Admin = Parameters<typeof renderApp>[1]
 
-async function withTasker(admin: Admin) {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
+async function withTickets(admin: Admin) {
+  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'tickets' })
 }
 
 const rows = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[data-testid="app-switcher-item"]')]
 
 test("each app shows its icon and what it is for; the current one is ticked; Featherbase Admin comes last", async ({ admin }) => {
-  await withTasker(admin)
+  await withTickets(admin)
   await renderApp('/featherbase/admin', admin)
-  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tasker'), WAIT)
+  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tickets'), WAIT)
   const { menu } = await openSwitcher(screen, WAIT)
-  const tasker = menu.querySelector<HTMLElement>('[data-app="tasker"]')!
-  expect(tasker).toHaveTextContent('Tasks and store work, with what is due')
-  expect(tasker.querySelector('svg')).not.toBeNull()
-  expect(tasker).toHaveAttribute('aria-checked', 'false')
+  const tickets = menu.querySelector<HTMLElement>('[data-app="tickets"]')!
+  expect(tickets).toHaveTextContent('Ask for help or a change, and follow it to done')
+  expect(tickets.querySelector('svg')).not.toBeNull()
+  expect(tickets).toHaveAttribute('aria-checked', 'false')
   // The Admin is last, in a group of its own set apart by space (#1348: never a line), and is the one ticked here.
   expect(rows(menu).at(-1)?.dataset.title).toBe('Featherbase')
   expect(menu.querySelector('[role="separator"]')).toBeNull()
@@ -39,12 +37,12 @@ test("each app shows its icon and what it is for; the current one is ticked; Fea
 })
 
 test('the button names the current app, and the menu is worked by keyboard', async ({ admin }) => {
-  await withTasker(admin)
+  await withTickets(admin)
   await renderApp('/featherbase/admin', admin)
   const button = await switcherButton(screen, WAIT)
   expect(button).toHaveAccessibleName('Switch application: Featherbase')
   expect(button).toHaveAttribute('aria-haspopup', 'menu')
-  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tasker'), WAIT)
+  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tickets'), WAIT)
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByTestId('app-switcher-menu')).not.toBeInTheDocument())
   expect(button).toHaveFocus()
