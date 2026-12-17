@@ -12,7 +12,7 @@ import { sql } from '@featherbase/app-test-kit'
 import { tableRelation } from '@featherbase/app-test-kit'
 import { availableRuntimeVersions } from '@featherbase/app-test-kit'
 import { NoPersonScope, resolvePersonScope } from '@featherbase/app-test-kit'
-import { APP_DIR, VERSION, createCoreTables, installApp, pinned, saveRow } from './helpers'
+import { APP_DIR, VERSION, createCoreTables, installApp, pinned, saveRow, step } from './helpers'
 
 vi.setConfig({ testTimeout: 60_000 })
 process.env.MOTHERDUCK_TOKEN = 'made-up-token'
@@ -62,23 +62,6 @@ async function world(admin: TestClient, createUser: CreateUserFn) {
   await save('Job Assignment', { assignment_id: 'JA-2', employee: '1002', job: 'Store Manager', site: 'LKS', starts_on: '2026-01-01' })
   await save('Job Assignment', { assignment_id: 'JA-3', employee: '1003', job: 'Team Leader', site: 'LKS', section: 'LKS-S1', reports_to: '1001', starts_on: '2026-01-01' })
   return { deepa, mani, save }
-}
-
-/**
- * The world is built once per group: each rule is a step in it, and a step's writes are rolled back when it ends,
- * so no step sees another's. A failing step is named in the failure.
- */
-async function step(name: string, run: () => Promise<unknown>) {
-  await sql`savepoint dash_step`
-  try {
-    await run()
-  } catch (error) {
-    if (error instanceof Error) error.message = `[${name}] ${error.message}`
-    throw error
-  } finally {
-    await sql`rollback to savepoint dash_step`
-    await sql`release savepoint dash_step`
-  }
 }
 
 describe('a Department Manager sets up their department (#1195)', () => {

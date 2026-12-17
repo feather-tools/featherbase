@@ -6,7 +6,7 @@ import type { CreateUserFn, TestClient } from '@featherbase/app-test-kit'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { tableRelation } from '@featherbase/app-test-kit'
-import { createCoreTables, installApp, pinned, saveRow } from './helpers'
+import { createCoreTables, installApp, pinned, saveRow, step } from './helpers'
 
 vi.setConfig({ testTimeout: 60_000 })
 process.env.MOTHERDUCK_TOKEN = 'made-up-token'
@@ -88,23 +88,6 @@ async function oldStyleMove(maker: TestClient, manager: TestClient, placement = 
       values (${randomUUID()}, ${id}, 'Change Proposal', 'changes', ${position}, ${column}, ${before}, ${after}, ${before})`
   await sql`insert into change_proposal_approver (row_id, parent, parenttype, parentfield, position, person) values (${randomUUID()}, ${id}, 'Change Proposal', 'approvers', 0, ${manager.user!})`
   return id
-}
-
-/**
- * The world is built once per group: each rule is a step in it, and a step's writes are rolled back when it ends,
- * so no step sees another's. A failing step is named in the failure.
- */
-async function step(name: string, run: () => Promise<unknown>) {
-  await sql`savepoint dash_step`
-  try {
-    await run()
-  } catch (error) {
-    if (error instanceof Error) error.message = `[${name}] ${error.message}`
-    throw error
-  } finally {
-    await sql`rollback to savepoint dash_step`
-    await sql`release savepoint dash_step`
-  }
 }
 
 describe('what a person sees', () => {

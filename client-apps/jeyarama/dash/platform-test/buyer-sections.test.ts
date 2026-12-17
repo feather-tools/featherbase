@@ -5,7 +5,7 @@ import { describe, expect, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from '@featherbase/app-test-kit'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
-import { createCoreTables, installApp, pinned, saveRow } from './helpers'
+import { createCoreTables, installApp, pinned, saveRow, step } from './helpers'
 
 vi.setConfig({ testTimeout: 60_000 })
 process.env.MOTHERDUCK_TOKEN = 'made-up-token'
@@ -60,23 +60,6 @@ const sectionsOf = async (client: TestClient) => (await read(client, 'buyer_sect
   .map((d: any) => [d.id, d.buyer?.name ?? null, d.subcategories.map((s: any) => s.code)])
 const openLinks = async () => (await sql`select buyer_section, subcategory, starts_on::text as starts, ends_on::text as ends
   from featherbase.buyer_section_subcategory order by subcategory, starts_on`).map(r => [r.buyer_section, r.subcategory, r.ends])
-
-/**
- * The world is built once per group: each rule is a step in it, and a step's writes are rolled back when it ends,
- * so no step sees another's. A failing step is named in the failure.
- */
-async function step(name: string, run: () => Promise<unknown>) {
-  await sql`savepoint dash_step`
-  try {
-    await run()
-  } catch (error) {
-    if (error instanceof Error) error.message = `[${name}] ${error.message}`
-    throw error
-  } finally {
-    await sql`rollback to savepoint dash_step`
-    await sql`release savepoint dash_step`
-  }
-}
 
 
 describe('#1246 a category head and their Buyer Sections', () => {
