@@ -36,7 +36,7 @@ export const BASE_TABLES = [
   { name: 'Buyer Section Subcategory', module: 'Merchandising', id_pattern: 'field:buyer_section_subcategory_id', title_column: 'buyer_section_subcategory_id', track_changes: true,
     columns: [data('buyer_section_subcategory_id'), ref('buyer_section', 'Buyer Section'), ref('subcategory', 'Subcategory'), date('starts_on'), date('ends_on'), data('source_key')] },
   { name: 'Merchandise Assignment', module: 'Organisation', id_pattern: 'field:assignment_id', title_column: 'assignment_id', columns: [data('assignment_id'), ref('employee', 'Employee'),
-    choice('responsibility', 'Buyer', 'Category head', 'Subdivision head', 'Division head', 'Merchandising head'), ref('division', 'Division'), ref('subdivision', 'Subdivision'),
+    choice('responsibility', 'Buyer', 'Category head', 'Subdivision head', 'Division head', 'Merchandising head', 'Designer'), ref('division', 'Division'), ref('subdivision', 'Subdivision'),
     ref('category', 'Category'), ref('subcategory', 'Subcategory'), ref('operating_region', 'Operating Region'), date('starts_on'), date('ends_on'), data('source_key')] },
 ]
 const NOT_LINKED = new Set(['Operating Region', 'Division', 'Subdivision', 'Category'])
