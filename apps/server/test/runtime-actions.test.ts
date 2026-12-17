@@ -126,7 +126,7 @@ describe('declared transactional runtime actions', () => {
       write = admin.post(action + 'transform', request)
       await started
       disable = admin.post('/api/set_app_enabled', { name: 'actionproof', enabled: false })
-      await expect.poll(async () => Number((await sql`select count(*) as n from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted`)[0].n)).toBe(1)
+      await expect.poll(async () => Number((await sql`select count(*) as n from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted and database = (select oid from pg_database where datname = current_database())`)[0].n)).toBe(1)
       release()
       const result = await write
       await disable
