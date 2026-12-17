@@ -1,4 +1,5 @@
-// An app's protected rows stay protected when the app is turned off, and an
+// An app's private and protected rows stay hidden (from import key analysis,
+// and from audit lists when the app is turned off), and an
 // app's Table is stored only where the app mapped it. Proved with a made-up app
 // registered in the test (these were Tasker's tests until Tasker left the
 // repository to be rebuilt).
@@ -17,8 +18,8 @@ const MEMBER = 'Guarded Member'
 async function withGuardedApp(run: () => Promise<void>) {
   registerApp({ name: APP, roles: [MEMBER], tables: [{
     name: TABLE, label: 'Note', module: APP, id_pattern: 'prompt',
-    access_policy: { version: 1, roles: [MEMBER] },
-    columns: [{ column_name: 'title', column_type: 'Data' }],
+    access_policy: { version: 1, roles: [MEMBER], shared_column: 'shared' },
+    columns: [{ column_name: 'title', column_type: 'Data' }, { column_name: 'shared', column_type: 'Check' }],
   }], permissions: [{ table: TABLE, role: MEMBER, operations: { read: '*', update: '*', create: '*' } }] })
   await installApp(APP)
   try {
@@ -40,6 +41,18 @@ test('audit lists hide protected references when their app is turned off', async
     // A registered app has no package to switch off through the API; the flag is what reads check.
     await sql`update installed_app set enabled = false where name = ${APP}`
     expect(await owner.get(path)).toMatchObject({ total: 0, data: [] })
+  })
+})
+
+test("import key analysis does not offer a key that matches another member's private row", async ({ createUser }) => {
+  await withGuardedApp(async () => {
+    const author = await createUser({ roles: [MEMBER] })
+    await author.post('/api/save_row', { table: TABLE, row: { row_id: 'NOTE-1', title: 'Private plan' } })
+    const teammate = await createUser({ roles: [MEMBER] })
+    const report = await teammate.post<{ key_candidates: unknown[] }>(`/api/table/${encodeURIComponent(TABLE)}:import`, {
+      analyze_keys: true, columns: ['title'], rows: [{ title: 'Private plan' }],
+    })
+    expect(report.key_candidates).toEqual([])
   })
 })
 
