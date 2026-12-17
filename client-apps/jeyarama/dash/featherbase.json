@@ -3753,6 +3753,12 @@
       "fromVersion": "0.13.57",
       "toVersion": "0.13.58",
       "operations": []
+    },
+    {
+      "id": "designer_merchandise_reach",
+      "fromVersion": "0.13.58",
+      "toVersion": "0.13.61",
+      "operations": []
     }
   ],
   "baseTables": {
