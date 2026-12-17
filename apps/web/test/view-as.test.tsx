@@ -180,6 +180,14 @@ describe('the picker', () => {
     expect(post).toHaveBeenCalledWith('/api/view_as/start', { person: 'P-2' })
   })
 
+  test('#1611: when the platform finds people, the picker asks for a name or email', async () => {
+    show(<ViewAsPicker state={{ may: true, mode: 'act', people: 'platform' }} />)
+    expect(screen.getByTestId('view-as-search').getAttribute('placeholder')).toBe('Name or email')
+    expect(screen.getByTestId('view-as-picker').textContent).toContain('Search by name or email.')
+    await userEvent.type(screen.getByTestId('view-as-search'), 'zz')
+    expect((await screen.findByTestId('view-as-none')).textContent).toBe('No one found. Try a name or an email.')
+  })
+
   test('Enter with nothing found does nothing, and says no one was found', async () => {
     show(<ViewAsPicker state={{ may: true }} />)
     await userEvent.type(screen.getByTestId('view-as-search'), 'zz')
