@@ -883,7 +883,7 @@ install-again or reset.
 
 Unpack each app release into its own durable, immutable directory, set
 `FEATHERBASE_APP_PATHS` to a JSON array of both the prior and the target
-directories (for example `["/data/apps/tasker/0.0.1","/data/apps/tasker/2.0.0"]`,
+directories (for example `["/data/apps/tickets/0.2.25","/data/apps/tickets/0.2.26"]`,
 on a Railway volume), and restart. Overwriting the directory baked into the
 image is **not** a safe upgrade. `/api/apps` reports versions, pending
 activation and discovery failures.
