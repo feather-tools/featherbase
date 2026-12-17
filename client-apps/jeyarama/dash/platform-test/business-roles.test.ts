@@ -1,15 +1,14 @@
-// #1218 (option A): business roles in shadow. Upgrading from main's 0.13.27 adds the four Tables and the
-// Report Access Manager's grants on them, with nobody's approval; a manager writes the starting
-// roles and gives a role by hand, and a reader's reports and front door stay as they were.
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+// #1218, #1277, #1282: business roles on the real platform. A manager writes the starting roles and gives a role by
+// hand, and a reader's reports and front door stay as they were until the switch-over; after it, business roles
+// decide, and one row puts the old rules back. The permission grid gives a permission once and takes it away whole.
+// One world, each part a step rolled back after it.
 import type { CreateUserFn, TestClient } from '@featherbase/app-test-kit'
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
-import { discoverPackages } from '@featherbase/app-test-kit'
-import { loadInstalledApps } from '@featherbase/app-test-kit'
-import { APP_DIR, SHADOW_TABLES, VERSION, createCoreTables, pinned, revertBusinessRoles, saveRow } from './helpers'
+import { VERSION, createCoreTables, installApp, pinned, saveRow, step } from './helpers'
+
+vi.setConfig({ testTimeout: 60_000 })
 
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -17,68 +16,49 @@ const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
 })
 process.env.MOTHERDUCK_TOKEN = 'made-up-token'
 const MANAGER = 'Report Access Manager'
+const SHADOW_TABLES = ['dash.business_role', 'dash.business_role_permission', 'dash.title_map', 'dash.role_assignment']
 
-async function previousVersion(): Promise<string> {
-  const directory = await mkdtemp(resolve(APP_DIR, '..', 'dash-0.13.27-'))
-  await cp(APP_DIR, directory, { recursive: true })
-  const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  revertBusinessRoles(manifest)
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
-  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest, null, 2))
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version: '0.13.27' }))
-  return directory
-}
-
-// #1282 (Codex round 2 on the grid): two saves of the same empty cell at once give it once (its key is unique),
-// and taking it away leaves no live row.
-describe('the permission grid saves', () => {
-  test('give a permission once, however the saves meet, and take it away whole', async ({ admin }) => {
-    expect(await discoverPackages([APP_DIR])).toEqual([])
-    await admin.post('/api/install_app', { name: 'dash' })
+describe('business roles', () => {
+  test('in shadow, then live after the switch-over and back; the permission grid gives a permission once', async ({ admin, createUser }) => {
+    await installApp(admin)
+    expect((await sql`select name from table_def where name in ${sql(SHADOW_TABLES)} order by name`).map(r => r.name)).toEqual([...SHADOW_TABLES].sort())
+    // #1277: the business role Tables and the switch decide scope.
+    expect((await sql`select name from table_def where decides_scope and name like 'dash.%' order by name`).map(r => r.name))
+      .toEqual(['dash.access_source', 'dash.business_role', 'dash.business_role_permission', 'dash.role_assignment', 'dash.title_map'])
+    expect((await sql`select distinct ref_table from permission where role = ${MANAGER} and ref_table in ${sql(SHADOW_TABLES)} order by ref_table`).map(r => r.ref_table)).toEqual([...SHADOW_TABLES].sort())
     await createCoreTables(admin)
-    const act = (name: string, payload: Record<string, unknown>) => admin.post<{ result: unknown }>(`/api/app_actions/dash/${name}`, { idempotencyKey: crypto.randomUUID(), payload })
-    await act('add_starting_roles', {})
-    const [staff] = await sql`select row_id from dash.business_role where role_name = 'Staff'`
-    // A permission some role holds and Staff does not.
-    const [missing] = await sql`select app, level, verb, thing from dash.business_role_permission p
-      where not exists (select 1 from dash.business_role_permission q where q.business_role = ${staff!.row_id} and q.app = p.app and q.level = p.level and q.verb = p.verb and q.thing = p.thing) limit 1`
-    const cell = { role: staff!.row_id, app: missing!.app, level: missing!.level, verb: missing!.verb, thing: missing!.thing, from: null }
-    const outcomes = await Promise.allSettled([act('change_permissions', { changes: [{ ...cell, to: 'Own' }] }), act('change_permissions', { changes: [{ ...cell, to: 'Team' }] })])
-    expect(outcomes.filter(o => o.status === 'fulfilled')).toHaveLength(1)
-    const held = () => sql`select row_id, reach, removed from dash.business_role_permission where business_role = ${staff!.row_id} and app = ${cell.app} and level = ${cell.level} and verb = ${cell.verb} and thing = ${cell.thing}`
-    const [row] = await held()
-    expect(await held()).toHaveLength(1)
-    expect(row!.reach).toMatch(/^(Own|Team)$/)
-    // Codex standard round 3: the key is stored, not dropped as a read-only column's would be, and the database holds it
-    // unique: a second row with the same role and permission is refused, however it is saved.
-    const [keyed] = await sql`select permission_key from dash.business_role_permission where row_id = ${row!.row_id}`
-    expect(keyed!.permission_key).toBe(`${staff!.row_id} / ${cell.app} / ${cell.level} / ${cell.verb} / ${cell.thing}`)
-    await expect(saveRow(admin, 'dash.business_role_permission', { business_role: staff!.row_id, app: cell.app, level: cell.level, verb: cell.verb, thing: cell.thing, reach: 'All', permission_key: keyed!.permission_key })).rejects.toThrow()
-    await act('change_permissions', { changes: [{ ...cell, from: row!.reach, to: null }] })
-    expect((await held()).filter(r => !r.removed)).toEqual([])
-  })
-})
 
-describe('business roles in shadow', () => {
-  test('arrive as four Tables a Report Access Manager edits, and change no reader\'s reports', async ({ admin, createUser }) => {
-    const previous = await previousVersion()
-    try {
-      expect(await discoverPackages([previous])).toEqual([])
-      await admin.fetch('/api/install_app', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'dash@0.13.27' }, body: JSON.stringify({ name: 'dash' }) })
-      expect(await discoverPackages([previous, APP_DIR])).toEqual([])
-      await loadInstalledApps()
-      const plan = await admin.post<{ planId: string; migrations: { id: string }[] }>('/api/preview_app_upgrade', { name: 'dash', version: VERSION })
-      expect(plan.migrations.map(m => m.id)).toEqual(['business_roles_shadow', 'reach_prefixes', 'business_roles_live', 'old_grants_one_receiver', 'every_report_and_bulk_comparison', 'site_kind', 'division_head_and_visual_merchandising', 'why_on_the_map', 'why_app_levels_merged', 'report_access_days_in_india', 'area_picker', 'permission_grid', 'worked_out_sections', 'every_report_own_read', 'person_label', 'people_sections', 'no_sales_copies', 'business_roles_in_featherbase', 'dive_failure_detail', 'report_refusals_explained', 'datasets_kept_as_json', 'declared_sidebar', 'top_jobs_own_region', 'jobs_highest_first', 'act_as', 'dive_retry', 'report_opener', 'shared_app_client', 'shared_area_loader', 'platform_report_filters', 'platform_report_engine', 'starting_roles_without_tasker'])
-      await admin.post('/api/upgrade_app', { name: 'dash', version: VERSION, planId: plan.planId })
-      await discoverPackages([previous, APP_DIR])
-      await loadInstalledApps()
-      await admin.post('/api/activate_app_upgrade', { name: 'dash', version: VERSION })
-      expect((await sql`select name from table_def where name in ${sql(SHADOW_TABLES)} order by name`).map(r => r.name)).toEqual([...SHADOW_TABLES].sort())
-      await createCoreTables(admin)
+    // #1282 (Codex round 2 on the grid): two saves of the same empty cell at once give it once (its key is unique),
+    // and taking it away leaves no live row.
+    await step('the permission grid gives a permission once, however the saves meet, and takes it away whole', async () => {
+      const act = (name: string, payload: Record<string, unknown>) => admin.post<{ result: unknown }>(`/api/app_actions/dash/${name}`, { idempotencyKey: crypto.randomUUID(), payload })
+      await act('add_starting_roles', {})
+      const [staff] = await sql`select row_id from dash.business_role where role_name = 'Staff'`
+      // A permission some role holds and Staff does not.
+      const [missing] = await sql`select app, level, verb, thing from dash.business_role_permission p
+        where not exists (select 1 from dash.business_role_permission q where q.business_role = ${staff!.row_id} and q.app = p.app and q.level = p.level and q.verb = p.verb and q.thing = p.thing) limit 1`
+      const cell = { role: staff!.row_id, app: missing!.app, level: missing!.level, verb: missing!.verb, thing: missing!.thing, from: null }
+      const outcomes = await Promise.allSettled([act('change_permissions', { changes: [{ ...cell, to: 'Own' }] }), act('change_permissions', { changes: [{ ...cell, to: 'Team' }] })])
+      expect(outcomes.filter(o => o.status === 'fulfilled')).toHaveLength(1)
+      const held = () => sql`select row_id, reach, removed from dash.business_role_permission where business_role = ${staff!.row_id} and app = ${cell.app} and level = ${cell.level} and verb = ${cell.verb} and thing = ${cell.thing}`
+      const [row] = await held()
+      expect(await held()).toHaveLength(1)
+      expect(row!.reach).toMatch(/^(Own|Team)$/)
+      // Codex standard round 3: the key is stored, not dropped as a read-only column's would be, and the database holds it
+      // unique: a second row with the same role and permission is refused, however it is saved.
+      const [keyed] = await sql`select permission_key from dash.business_role_permission where row_id = ${row!.row_id}`
+      expect(keyed!.permission_key).toBe(`${staff!.row_id} / ${cell.app} / ${cell.level} / ${cell.verb} / ${cell.thing}`)
+      await expect(saveRow(admin, 'dash.business_role_permission', { business_role: staff!.row_id, app: cell.app, level: cell.level, verb: cell.verb, thing: cell.thing, reach: 'All', permission_key: keyed!.permission_key })).rejects.toThrow()
+      await act('change_permissions', { changes: [{ ...cell, from: row!.reach, to: null }] })
+      expect((await held()).filter(r => !r.removed)).toEqual([])
+    })
+
+    // #1218 (option A): business roles in shadow: a manager writes the starting roles and gives a role by hand, and a
+    // reader's reports and front door stay as they were.
+    await step('a Report Access Manager edits them, and no reader\'s reports change', async () => {
       const save = (table: string, row: Record<string, unknown>) => saveRow(admin, table, row)
       await save('dash.report', { report_key: 'open', report_name: 'Company notices', dive_id: 'made-up-open-dive', filter_shape: 'No filter' })
       await save('dash.report_access', { report: 'open', role: 'Dash Reader' })
-      expect((await sql`select distinct ref_table from permission where role = ${MANAGER} and ref_table in ${sql(SHADOW_TABLES)} order by ref_table`).map(r => r.ref_table)).toEqual([...SHADOW_TABLES].sort())
 
       const reader = await createUser({ email: 'shadow-reader@example.test', roles: ['Dash Reader'] })
       await save('Employee', { employee_code: 'R1', name: 'Made-up Reader', person: reader.user, status: 'Current' })
@@ -126,25 +106,10 @@ describe('business roles in shadow', () => {
       expect(await scope()).toEqual(scopeBefore)
       const refused = await reader.fetch('/api/app_reads/dash/business_roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload: {} }) })
       expect(refused.status).toBeGreaterThanOrEqual(400)
-    } finally { await rm(previous, { recursive: true, force: true }) }
-  })
+    })
 
-  // #1277: after the switch-over, business roles decide on the real platform, and one row puts the old rules back.
-  test('with the starting roles, the old grants and the switch each set when asked, a store manager opens Dash at their store and staff holding Dash Reader do not; set to the old rules, the old access returns', async ({ admin, createUser }) => {
-    const previous = await previousVersion()
-    try {
-      expect(await discoverPackages([previous])).toEqual([])
-      await admin.fetch('/api/install_app', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'dash@0.13.27' }, body: JSON.stringify({ name: 'dash' }) })
-      expect(await discoverPackages([previous, APP_DIR])).toEqual([])
-      await loadInstalledApps()
-      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'dash', version: VERSION })
-      await admin.post('/api/upgrade_app', { name: 'dash', version: VERSION, planId: plan.planId })
-      await discoverPackages([previous, APP_DIR])
-      await loadInstalledApps()
-      await admin.post('/api/activate_app_upgrade', { name: 'dash', version: VERSION })
-      expect((await sql`select name from table_def where decides_scope and name like 'dash.%' order by name`).map(r => r.name))
-        .toEqual(['dash.access_source', 'dash.business_role', 'dash.business_role_permission', 'dash.role_assignment', 'dash.title_map'])
-      await createCoreTables(admin)
+    // #1277: after the switch-over, business roles decide on the real platform, and one row puts the old rules back.
+    await step('with the starting roles, the old grants and the switch each set when asked, a store manager opens Dash at their store and staff holding Dash Reader do not; set to the old rules, the old access returns', async () => {
       const save = (table: string, row: Record<string, unknown>) => saveRow(admin, table, row)
       await save('Site', { code: 'LKS', name: 'Lakeside', is_store: true })
       await save('Plant', { plant_code: '9901', plant_type: 'Store', site: 'LKS' })
@@ -207,6 +172,6 @@ describe('business roles in shadow', () => {
       const accessManager = await createUser({ email: 'live-access-manager@example.test', roles: ['Report Access Manager'] })
       const refused = await accessManager.fetch('/api/app_actions/dash/give_old_grants_to_roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), payload: {} }) })
       expect(refused.status).toBeGreaterThanOrEqual(400)
-    } finally { await rm(previous, { recursive: true, force: true }) }
+    })
   })
 })

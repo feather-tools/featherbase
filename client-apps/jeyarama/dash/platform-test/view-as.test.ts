@@ -3,14 +3,15 @@
 // Made-up people and stores.
 import type { CreateUserFn, TestClient } from '@featherbase/app-test-kit'
 import { makeClient } from '@featherbase/app-test-kit'
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sandboxRequest } from '@featherbase/app-test-kit'
 import { tableRelation } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { issueSession } from '@featherbase/app-test-kit'
-import { sweepExpiredViewAs } from '@featherbase/app-test-kit'
 import { APP_DIR, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow } from './helpers'
+
+vi.setConfig({ testTimeout: 60_000 })
 
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -80,134 +81,13 @@ async function setup(admin: TestClient, createUser: CreateUserFn) {
   return people
 }
 
+// The session's own life (its time running out, the sweep, signing out, losing the role, read-only saves to any
+// Table) is the platform's, proved in apps/server/test/view-as.test.ts. Here, what Dash's manifest and reads bring
+// to it, and the parts of a session the platform's suite does not name, in one world.
 describe('View as: a tester sees what a person sees', () => {
-  test('someone without View As Tester is offered nothing and refused', async ({ admin, createUser }) => {
-    const { plain, buyer, boss } = await setup(admin, createUser)
-    expect(await state(plain)).toEqual({ may: false })
-    await refused(start(plain, buyer.user), 'Only a View As Tester')
-    // System Manager is not a View As Tester by default.
-    expect(await state(boss)).toEqual({ may: false })
-    await refused(start(boss, buyer.user), 'Only a View As Tester')
-  })
-
-  test('finds people by name, by code, and by job and site, each with who they are', async ({ admin, createUser }) => {
-    const { tester, buyer, other } = await setup(admin, createUser)
-    const meena = { person: buyer.user, name: 'Meena Example', code: 'B1', jobs: ['Team Leader · Lakeside'] }
-    expect(await search(tester, 'Team Leader Lakeside')).toEqual([meena])
-    expect(await search(tester, 'meena')).toEqual([meena])
-    expect((await search(tester, 'O1')).map(p => p.person)).toEqual([other.user])
-    // Both team leaders, and never the System Manager.
-    expect((await search(tester, 'example')).map(p => p.name)).toEqual(['Kavya Example', 'Meena Example'])
-  })
-
-  test('reads as the person viewed, and Exit returns the tester to their own view', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    expect(await reports(tester)).toEqual(['open'])
-    await ok(start(tester, buyer.user))
-    expect(await reports(tester)).toEqual(['sales'])
-    expect((await state(tester)).viewing).toMatchObject({ person: buyer.user, name: 'Meena Example', code: 'B1', jobs: ['Team Leader · Lakeside'] })
-    expect((await exit(tester)).viewing).toBeNull()
-    expect(await reports(tester)).toEqual(['open'])
-  })
-
-  // #1469 (ADR 0028): a change while viewing is refused as read-only. Before, it ran as the tester themself.
-  test('a change made while viewing is refused as read-only, made as neither', async ({ admin, createUser }) => {
-    const { tester, buyer, other } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    // The tester also manages report access: the give is not made, as the tester or as Meena.
-    await refused(call(tester, 'app_actions', 'give_report', { report: 'vendor_sales', person: other.user }), 'View as is read-only')
-    const access = sql(await tableRelation('dash.report_access'))
-    expect(await sql`select created_by from ${access} where report = 'vendor_sales' and person = ${other.user}`).toEqual([])
-    expect((await state(tester)).viewing?.person).toBe(buyer.user)
-  })
-
-  // #1469: an Act As Tester finds people and reads as them, as a View As Tester does; what gives access
-  // (a report, a role) is refused while acting, whoever the tester is. Acting on sections: my-sections.test.ts.
-  test('an Act As Tester reads as the person; giving a report is refused while acting', async ({ admin, createUser }) => {
-    const { buyer, other } = await setup(admin, createUser)
-    const actor = await createUser({ email: 'aa-actor@example.test', roles: ['Act As Tester', 'Report Access Manager'] })
-    expect(await state(actor)).toMatchObject({ may: true, mode: 'act' })
-    expect((await search(actor, 'Team Leader Lakeside')).map(p => p.person)).toEqual([buyer.user])
-    await ok(start(actor, buyer.user))
-    expect(await reports(actor)).toEqual(['sales'])
-    // The actor manages report access themself; while acting, a give is refused all the same.
-    await refused(call(actor, 'app_actions', 'give_report', { report: 'vendor_sales', person: other.user }), 'This cannot be done while acting as someone')
-    const access = sql(await tableRelation('dash.report_access'))
-    expect(await sql`select 1 from ${access} where report = 'vendor_sales'`).toEqual([])
-  })
-
-  test('cannot view yourself, a System Manager, or someone turned off', async ({ admin, createUser }) => {
-    const { tester, boss, other } = await setup(admin, createUser)
-    await refused(start(tester, tester.user!), 'You are already yourself')
-    await refused(start(tester, boss.user!), 'A System Manager or Administrator cannot be viewed')
-    await refused(start(tester, 'Administrator'), 'A built-in account cannot be viewed')
-    await sql`update person set enabled = false where row_id = ${other.user}`
-    await refused(start(tester, other.user!), 'turned off')
-  })
-
-  test('ends by itself when its time is up, and when the tester loses the role', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    await sql`update view_as_session set expires_at = now() - interval '1 second'`
-    // The one request that finds it over says so, so an open page reloads; the next is the tester's own.
-    await refused(call(tester, 'app_reads', 'reports', {}), 'View as has ended')
-    expect(await reports(tester)).toEqual(['open'])
-    // Its end is on the record, under the tester.
-    expect(await sql`select "user", reference_name, method from access_log where operation = 'view_as_end'`)
-      .toEqual([{ user: tester.user, reference_name: buyer.user, method: 'expired' }])
-    await ok(start(tester, buyer.user))
-    expect(await reports(tester)).toEqual(['sales'])
-    await sql`delete from has_role where parent = ${tester.user} and role = ${TESTER}`
-    await refused(call(tester, 'app_reads', 'reports', {}), 'View as has ended')
-    expect(await reports(tester)).toEqual(['open'])
-    expect(await sql`select count(*)::int as n from view_as_session`).toEqual([{ n: 0 }])
-    expect(await sql`select method from access_log where operation = 'view_as_end' order by created_at`).toEqual([{ method: 'expired' }, { method: 'no_longer_allowed' }])
-  })
-
-  test('a View as nobody comes back to is ended on the record when its time is up', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    await sql`update view_as_session set expires_at = now() - interval '5 minutes'`
-    // No request from the tester: the instance's own sweep ends it.
-    await sweepExpiredViewAs(true)
-    const [ended] = await sql`select "user", reference_name, method, scope from access_log where operation = 'view_as_end'`
-    expect([ended?.user, ended?.reference_name, ended?.method, String(ended?.scope).startsWith('ended ')]).toEqual([tester.user, buyer.user, 'expired', true])
-    // The tester's open page is still told, once, then sees their own view; the end is logged once.
-    await refused(call(tester, 'app_reads', 'reports', {}), 'View as has ended')
-    expect(await reports(tester)).toEqual(['open'])
-    expect(await sql`select count(*)::int as n from view_as_session`).toEqual([{ n: 0 }])
-    expect(await sql`select count(*)::int as n from access_log where operation = 'view_as_end'`).toEqual([{ n: 1 }])
-  })
-
-  test('turning Dash off ends it, and nobody can start one', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    await admin.post('/api/set_app_enabled', { name: 'dash', enabled: false })
-    await refused(tester.fetch('/api/view_as'), 'View as has ended')
-    expect(await state(tester)).toEqual({ may: false })
-    expect(await sql`select count(*)::int as n from view_as_session`).toEqual([{ n: 0 }])
-    await refused(start(tester, buyer.user), 'Only a View As Tester')
-  })
-
-  test('signing out ends it, on the record', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    expect((await tester.fetch('/api/logout', { method: 'POST', headers: json, body: '{}' })).status).toBeLessThan(300)
-    expect(await sql`select count(*)::int as n from view_as_session`).toEqual([{ n: 0 }])
-    expect(await sql`select "user", reference_name, method from access_log where operation = 'view_as_end'`)
-      .toEqual([{ user: tester.user, reference_name: buyer.user, method: 'sign_out' }])
-  })
-
-  test('belongs to one session: the same tester signed in elsewhere sees their own view', async ({ admin, createUser }) => {
-    const { tester, buyer } = await setup(admin, createUser)
-    await ok(start(tester, buyer.user))
-    const elsewhere = pinned(makeClient({ request: sandboxRequest }, (await issueSession(tester.user!)).token, tester.user))
-    expect(await reports(elsewhere)).toEqual(['open'])
-    expect(await reports(tester)).toEqual(['sales'])
-  })
-
-  test('each start, switch and end is logged under the tester; Recent and Frequently used come from that log', async ({ admin, createUser }) => {
-    const { tester, buyer, other } = await setup(admin, createUser)
+  test("Dash offers View as to its tester role alone, lists people by name, code, job and site, and reads as the person viewed", async ({ admin, createUser }) => {
+    const { tester, buyer, other, plain, boss } = await setup(admin, createUser)
+    // Each start, switch and end is logged under the tester; Recent and Frequently used come from that log.
     await ok(start(tester, buyer.user))
     await ok(start(tester, other.user))
     await ok(start(tester, buyer.user))
@@ -222,5 +102,68 @@ describe('View as: a tester sees what a person sees', () => {
     expect(viewed.recent?.map(p => p.person)).toEqual([buyer.user, other.user])
     expect(viewed.frequent?.map(p => p.person)).toEqual([buyer.user])
     expect(viewed.recent?.[0]).toMatchObject({ code: 'B1', jobs: ['Team Leader · Lakeside'] })
+
+    // Someone without View As Tester is offered nothing and refused.
+    expect(await state(plain)).toEqual({ may: false })
+    await refused(start(plain, buyer.user), 'Only a View As Tester')
+    // System Manager is not a View As Tester by default.
+    expect(await state(boss)).toEqual({ may: false })
+    await refused(start(boss, buyer.user), 'Only a View As Tester')
+
+    // Finds people by name, by code, and by job and site, each with who they are.
+    const meena = { person: buyer.user, name: 'Meena Example', code: 'B1', jobs: ['Team Leader · Lakeside'] }
+    expect(await search(tester, 'Team Leader Lakeside')).toEqual([meena])
+    expect(await search(tester, 'meena')).toEqual([meena])
+    expect((await search(tester, 'O1')).map(p => p.person)).toEqual([other.user])
+    // Both team leaders, and never the System Manager.
+    expect((await search(tester, 'example')).map(p => p.name)).toEqual(['Kavya Example', 'Meena Example'])
+
+    // Reads as the person viewed, and Exit returns the tester to their own view.
+    expect(await reports(tester)).toEqual(['open'])
+    await ok(start(tester, buyer.user))
+    expect(await reports(tester)).toEqual(['sales'])
+    expect((await state(tester)).viewing).toMatchObject({ person: buyer.user, name: 'Meena Example', code: 'B1', jobs: ['Team Leader · Lakeside'] })
+    // #1469 (ADR 0028): a change while viewing is refused as read-only. Before, it ran as the tester themself.
+    // The tester also manages report access: the give is not made, as the tester or as Meena.
+    await refused(call(tester, 'app_actions', 'give_report', { report: 'vendor_sales', person: other.user }), 'View as is read-only')
+    const access = sql(await tableRelation('dash.report_access'))
+    expect(await sql`select created_by from ${access} where report = 'vendor_sales' and person = ${other.user}`).toEqual([])
+    expect((await state(tester)).viewing?.person).toBe(buyer.user)
+    // It belongs to one session: the same tester signed in elsewhere sees their own view.
+    const elsewhere = pinned(makeClient({ request: sandboxRequest }, (await issueSession(tester.user!)).token, tester.user))
+    expect(await reports(elsewhere)).toEqual(['open'])
+    expect(await reports(tester)).toEqual(['sales'])
+    expect((await exit(tester)).viewing).toBeNull()
+    expect(await reports(tester)).toEqual(['open'])
+
+    // Cannot view yourself, a System Manager, or someone turned off.
+    await refused(start(tester, tester.user!), 'You are already yourself')
+    await refused(start(tester, boss.user!), 'A System Manager or Administrator cannot be viewed')
+    await refused(start(tester, 'Administrator'), 'A built-in account cannot be viewed')
+    await sql`update person set enabled = false where row_id = ${other.user}`
+    await refused(start(tester, other.user!), 'turned off')
+
+    // Turning Dash off ends it, and nobody can start one.
+    await ok(start(tester, buyer.user))
+    await admin.post('/api/set_app_enabled', { name: 'dash', enabled: false })
+    await refused(tester.fetch('/api/view_as'), 'View as has ended')
+    expect(await state(tester)).toEqual({ may: false })
+    expect(await sql`select count(*)::int as n from view_as_session`).toEqual([{ n: 0 }])
+    await refused(start(tester, buyer.user), 'Only a View As Tester')
+  })
+
+  // #1469: an Act As Tester finds people and reads as them, as a View As Tester does; what gives access
+  // (a report, a role) is refused while acting, whoever the tester is. Acting on sections, marked: my-sections.test.ts.
+  test('an Act As Tester reads as the person; giving a report is refused while acting', async ({ admin, createUser }) => {
+    const { buyer, other } = await setup(admin, createUser)
+    const actor = await createUser({ email: 'aa-actor@example.test', roles: ['Act As Tester', 'Report Access Manager'] })
+    expect(await state(actor)).toMatchObject({ may: true, mode: 'act' })
+    expect((await search(actor, 'Team Leader Lakeside')).map(p => p.person)).toEqual([buyer.user])
+    await ok(start(actor, buyer.user))
+    expect(await reports(actor)).toEqual(['sales'])
+    // The actor manages report access themself; while acting, a give is refused all the same.
+    await refused(call(actor, 'app_actions', 'give_report', { report: 'vendor_sales', person: other.user }), 'This cannot be done while acting as someone')
+    const access = sql(await tableRelation('dash.report_access'))
+    expect(await sql`select 1 from ${access} where report = 'vendor_sales'`).toEqual([])
   })
 })

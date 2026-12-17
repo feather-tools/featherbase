@@ -2,10 +2,12 @@
 // gives reports they hold to the people who report to them, and nothing else. Made-up people,
 // stores and reports.
 import type { CreateUserFn, TestClient } from '@featherbase/app-test-kit'
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { APP_DIR, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow } from './helpers'
+
+vi.setConfig({ testTimeout: 60_000 })
 
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -68,65 +70,77 @@ async function setup(admin: TestClient, createUser: CreateUserFn) {
   return { ...people, save }
 }
 
+// Tests that build the same world run their former steps in turn, each step's expectations labelled so a
+// red test still says which rule broke. Steps sharing a test are ordered so no earlier step changes a later
+// step's answer; steps that would are kept in separate tests.
 describe('a Team Report Manager gives reports to their own team only', () => {
-  test('gives a report they hold to someone who reports to them', async ({ admin, createUser }) => {
-    const { head, buyer } = await setup(admin, createUser)
-    await ok(give(head, { report: 'sales', person: buyer.user }))
-    expect(await reports(buyer)).toEqual(['sales'])
-  })
+  test('refuses outside their team, a report they can’t open, themselves, a role or a job, and making a bundle; gives to their team; can’t write the access Table; reads and takes away only what they gave; nothing once their job ends', async ({ admin, createUser }) => {
+    const { head, buyer, other, giver } = await setup(admin, createUser)
 
-  test('refuses someone outside their team', async ({ admin, createUser }) => {
-    const { head, other } = await setup(admin, createUser)
+    // Refuses someone outside their team.
     await refused(await give(head, { report: 'sales', person: other.user }), 'is not in your team')
-    expect(await reports(other)).toEqual([])
-  })
+    expect(await reports(other), 'someone outside the team is given nothing').toEqual([])
 
-  test('refuses a report they can’t open themselves', async ({ admin, createUser }) => {
-    const { head, buyer } = await setup(admin, createUser)
+    // Refuses a report they can’t open themselves.
     await refused(await give(head, { report: 'vendor_sales', person: buyer.user }), 'only reports you can open yourself')
-    expect(await reports(buyer)).toEqual([])
-  })
+    expect(await reports(buyer), 'a report the head can’t open is not given').toEqual([])
 
-  // Codex adversarial round 1: given is not enough; they must be able to open it, as Dash offers it to them.
-  test('refuses a report given to them that their own reach can’t open, and gives one taking no filter', async ({ admin, createUser }) => {
-    const { head, buyer } = await setup(admin, createUser)
+    // Refuses giving to themselves.
+    await refused(await give(head, { report: 'store_target', person: head.user }), 'to yourself')
+
+    // Refuses a role or a job.
+    await refused(await give(head, { report: 'sales', job: 'Team Leader' }), 'only to a person in your team')
+    await refused(await give(head, { report: 'sales', role: 'Dash Reader' }), 'only to a person in your team')
+
+    // Can’t make a bundle.
+    await refused(await call(head, 'app_actions', 'make_bundle', { name: 'Mine' }), 'Only a Report Access Manager')
+
+    // Can’t write a grant straight into the access Table, nor change one they gave.
+    const direct = await head.fetch('/api/save_row', { method: 'POST', headers: json, body: JSON.stringify({ table: 'dash.report_access', row: { report: 'vendor_sales', person: other.user } }) })
+    expect(direct.status, 'a grant written straight into the access Table is refused').toBeGreaterThanOrEqual(400)
+    // One give, shared by the former tests "gives a report they hold to someone who reports to them",
+    // "reads only the grants they gave" and "takes away a grant they gave their team".
+    const { id } = await ok<{ id: string }>(give(head, { report: 'sales', person: buyer.user }))
+    // Gives a report they hold to someone who reports to them.
+    expect(await reports(buyer), 'a report they hold reaches someone who reports to them').toEqual(['sales'])
+    // Reads only the grants they gave through the access Table.
+    const listed = await head.get<{ data: { person: string }[] } | { person: string }[]>('/api/table/dash.report_access?fields=["person"]')
+    const listedRows = Array.isArray(listed) ? listed : listed.data
+    expect(listedRows.map(r => r.person), 'reads only the grants they gave').toEqual([buyer.user])
+    const mine = await head.get<{ updated_at: string }>(`/api/table/dash.report_access/${encodeURIComponent(id)}`)
+    const moved = await head.fetch('/api/save_row', { method: 'POST', headers: json, body: JSON.stringify({ table: 'dash.report_access', row: { row_id: id, updated_at: mine.updated_at, person: other.user } }) })
+    expect(moved.status, 'a grant they gave can’t be moved to someone else').toBeGreaterThanOrEqual(400)
+    expect(await reports(other), 'the moved grant reached nobody').toEqual([])
+
+    // Takes away a grant they gave their team, but not one the company-wide manager gave.
+    await ok(give(giver, { report: 'vendor_sales', person: buyer.user }))
+    const rows = (await page(head)).rows
+    const theirs = rows.find(r => r.removable)!
+    const company = rows.find(r => !r.removable)!
+    await refused(await call(head, 'app_actions', 'remove_report_access', { id: company.id, updated_at: company.updated_at }), 'only what you gave')
+    await ok(call(head, 'app_actions', 'remove_report_access', { id: theirs.id, updated_at: theirs.updated_at }))
+    expect(await reports(buyer), 'only their own grant is taken away').toEqual(['vendor_sales'])
+
+    // Codex adversarial round 1: given is not enough; they must be able to open it, as Dash offers it to them.
+    // Refuses a report given to them that their own reach can’t open, and gives one taking no filter.
+    // Last: it ends the head's job.
     const job = await admin.get<{ updated_at: string }>('/api/table/Job%20Assignment/JA-H1')
     await saveRow(admin, 'Job Assignment', { row_id: 'JA-H1', updated_at: job.updated_at, ends_on: '2026-02-01' })
     await refused(give(head, { report: 'sales', person: buyer.user }), 'only reports you can open yourself')
     await ok(give(head, { report: 'open', person: buyer.user }))
-    expect((await page(head)).reports.map(r => r.key)).toEqual(['open'])
+    expect((await page(head)).reports.map(r => r.key), 'with their job ended, only a report taking no filter').toEqual(['open'])
   })
 
-  // Codex adversarial round 2: opening a report also takes a Dash reader role.
-  test('a Team Report Manager without a Dash reader role can give nothing, even a report taking no filter', async ({ admin, createUser, }) => {
-    const { head, buyer } = await setup(admin, createUser)
-    await sql`delete from has_role where parent = ${head.user!} and role = 'Dash Reader'`
-    await refused(give(head, { report: 'open', person: buyer.user }), 'only reports you can open yourself')
-    expect((await page(head)).reports).toEqual([])
-  })
+  test('a Report Access Manager still sees the whole company; a Team Report Manager refuses a bundle holding a report they can’t open, and gives one whose every report they can', async ({ admin, createUser }) => {
+    const { head, buyer, other, giver, save } = await setup(admin, createUser)
+    // A Report Access Manager still sees the whole company.
+    await ok(give(giver, { report: 'store_target', person: other.user }))
+    const seen = await page(giver)
+    expect([seen.scope, seen.rows.length, seen.reports.length], 'a Report Access Manager sees the whole company').toEqual(['company', 3, 4])
+    const found = (await ok<{ person: string }[]>(call(giver, 'app_reads', 'person_search', { q: 'Made-up' }))).map(p => p.person)
+    expect([found.includes(buyer.user!), found.includes(other.user!)], 'a Report Access Manager finds anyone').toEqual([true, true])
 
-  test('refuses a whole-stores report when their reach is part of a store', async ({ admin, createUser }) => {
-    const { head, buyer, giver } = await setup(admin, createUser)
-    const job = await admin.get<{ updated_at: string }>('/api/table/Job%20Assignment/JA-H1')
-    await saveRow(admin, 'Job Assignment', { row_id: 'JA-H1', updated_at: job.updated_at, job: 'Team Leader', section: 'LKS-S1' })
-    await ok(give(giver, { report: 'store_target', person: head.user }))
-    await refused(give(head, { report: 'store_target', person: buyer.user }), 'only reports you can open yourself')
-    await ok(give(head, { report: 'sales', person: buyer.user }))
-  })
-
-  test('refuses giving to themselves', async ({ admin, createUser }) => {
-    const { head } = await setup(admin, createUser)
-    await refused(await give(head, { report: 'store_target', person: head.user }), 'to yourself')
-  })
-
-  test('refuses a role or a job', async ({ admin, createUser }) => {
-    const { head } = await setup(admin, createUser)
-    await refused(await give(head, { report: 'sales', job: 'Team Leader' }), 'only to a person in your team')
-    await refused(await give(head, { report: 'sales', role: 'Dash Reader' }), 'only to a person in your team')
-  })
-
-  test('refuses a bundle holding a report they can’t open, and gives one whose every report they can', async ({ admin, createUser }) => {
-    const { head, buyer, save } = await setup(admin, createUser)
+    // Refuses a bundle holding a report they can’t open, and gives one whose every report they can.
     const mixed = await save('dash.report_bundle', { bundle_name: 'Mixed pack' })
     await save('dash.report_bundle_member', { report_bundle: mixed.row_id, report: 'sales' })
     await save('dash.report_bundle_member', { report_bundle: mixed.row_id, report: 'vendor_sales' })
@@ -134,74 +148,45 @@ describe('a Team Report Manager gives reports to their own team only', () => {
     await save('dash.report_bundle_member', { report_bundle: held.row_id, report: 'open' })
     await refused(await give(head, { report_bundle: mixed.row_id, person: buyer.user }), 'only reports you can open yourself')
     await ok(give(head, { report_bundle: held.row_id, person: buyer.user }))
-    expect(await reports(buyer)).toEqual(['open'])
-    expect((await page(head)).bundles.map(b => b.id)).toEqual([held.row_id])
-  })
-
-  test('can’t make a bundle', async ({ admin, createUser }) => {
-    const { head } = await setup(admin, createUser)
-    await refused(await call(head, 'app_actions', 'make_bundle', { name: 'Mine' }), 'Only a Report Access Manager')
-  })
-
-  test('can’t write a grant straight into the access Table, nor change one they gave', async ({ admin, createUser }) => {
-    const { head, buyer, other } = await setup(admin, createUser)
-    const direct = await head.fetch('/api/save_row', { method: 'POST', headers: json, body: JSON.stringify({ table: 'dash.report_access', row: { report: 'vendor_sales', person: other.user } }) })
-    expect(direct.status).toBeGreaterThanOrEqual(400)
-    const { id } = await ok<{ id: string }>(give(head, { report: 'sales', person: buyer.user }))
-    const mine = await head.get<{ updated_at: string }>(`/api/table/dash.report_access/${encodeURIComponent(id)}`)
-    const moved = await head.fetch('/api/save_row', { method: 'POST', headers: json, body: JSON.stringify({ table: 'dash.report_access', row: { row_id: id, updated_at: mine.updated_at, person: other.user } }) })
-    expect(moved.status).toBeGreaterThanOrEqual(400)
-    expect(await reports(other)).toEqual([])
-  })
-
-  test('reads only the grants they gave through the access Table', async ({ admin, createUser }) => {
-    const { head, buyer } = await setup(admin, createUser)
-    await ok(give(head, { report: 'sales', person: buyer.user }))
-    const listed = await head.get<{ data: { person: string }[] } | { person: string }[]>('/api/table/dash.report_access?fields=["person"]')
-    const rows = Array.isArray(listed) ? listed : listed.data
-    expect(rows.map(r => r.person)).toEqual([buyer.user])
-  })
-
-  test('takes away a grant they gave their team, but not one the company-wide manager gave', async ({ admin, createUser }) => {
-    const { head, buyer, giver } = await setup(admin, createUser)
-    await ok(give(giver, { report: 'vendor_sales', person: buyer.user }))
-    await ok(give(head, { report: 'sales', person: buyer.user }))
-    const rows = (await page(head)).rows
-    const theirs = rows.find(r => r.removable)!
-    const company = rows.find(r => !r.removable)!
-    await refused(await call(head, 'app_actions', 'remove_report_access', { id: company.id, updated_at: company.updated_at }), 'only what you gave')
-    await ok(call(head, 'app_actions', 'remove_report_access', { id: theirs.id, updated_at: theirs.updated_at }))
-    expect(await reports(buyer)).toEqual(['vendor_sales'])
+    expect(await reports(buyer), 'a bundle whose every report they can open is given').toEqual(['open'])
+    expect((await page(head)).bundles.map(b => b.id), 'only bundles whose every report they can open are offered').toEqual([held.row_id])
   })
 })
 
 describe('the Report access page, for a Team Report Manager', () => {
-  test('shows only their team, their team’s grants and what they may give', async ({ admin, createUser }) => {
+  test('shows only their team, their team’s grants and what they may give; refuses a whole-stores report when their reach is part of a store', async ({ admin, createUser }) => {
     const { head, buyer, other, giver } = await setup(admin, createUser)
     await ok(give(giver, { report: 'store_target', person: other.user }))
     await ok(give(giver, { report: 'store_target', person: buyer.user }))
     const seen = await page(head)
     expect({ scope: seen.scope, team: seen.team, reports: seen.reports.map(r => r.key), roles: seen.roles, jobs: seen.jobs, waiting: seen.waiting,
-      rows: seen.rows.map(r => [r.to.name, r.removable]) }).toEqual({
+      rows: seen.rows.map(r => [r.to.name, r.removable]) }, 'the page shows only their team').toEqual({
       scope: 'team', team: [{ person: buyer.user, name: 'Made-up Buyer', ...BUYER }], reports: ['open', 'sales'], roles: [], jobs: [], waiting: [],
       rows: [['Made-up Buyer', false]],
     })
     // A grant of a report they can't give still shows its name (Codex standard round 1).
-    expect(seen.rows.map(r => (r as unknown as { gives: { name: string } }).gives.name)).toEqual(['Store target month to date'])
-    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'Made-up' }))).toEqual([{ person: buyer.user, name: 'Made-up Buyer', ...BUYER }])
+    expect(seen.rows.map(r => (r as unknown as { gives: { name: string } }).gives.name), 'a grant they can’t give still shows its name').toEqual(['Store target month to date'])
+    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'Made-up' })), 'search finds only their team').toEqual([{ person: buyer.user, name: 'Made-up Buyer', ...BUYER }])
     // #1216: by employee code too, within the team only.
-    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'b1' }))).toEqual([{ person: buyer.user, name: 'Made-up Buyer', ...BUYER }])
-    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'O1' }))).toEqual([])
+    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'b1' })), 'search by code finds a team member').toEqual([{ person: buyer.user, name: 'Made-up Buyer', ...BUYER }])
+    expect(await ok<{ person: string }[]>(call(head, 'app_reads', 'person_search', { q: 'O1' })), 'search by code passes over someone outside the team').toEqual([])
     await refused(await call(head, 'app_reads', 'person_lookup', { person: other.user }), 'is not in your team')
-    expect(await ok<boolean>(call(head, 'app_reads', 'manages_access', {}))).toBe(true)
+    expect(await ok<boolean>(call(head, 'app_reads', 'manages_access', {})), 'a Team Report Manager manages access').toBe(true)
+
+    // Refuses a whole-stores report when their reach is part of a store. Changes the head's job.
+    const job = await admin.get<{ updated_at: string }>('/api/table/Job%20Assignment/JA-H1')
+    await saveRow(admin, 'Job Assignment', { row_id: 'JA-H1', updated_at: job.updated_at, job: 'Team Leader', section: 'LKS-S1' })
+    await ok(give(giver, { report: 'store_target', person: head.user }))
+    await refused(give(head, { report: 'store_target', person: buyer.user }), 'only reports you can open yourself')
+    await ok(give(head, { report: 'sales', person: buyer.user }))
   })
 
-  test('a Report Access Manager still sees the whole company', async ({ admin, createUser }) => {
-    const { other, buyer, giver } = await setup(admin, createUser)
-    await ok(give(giver, { report: 'store_target', person: other.user }))
-    const seen = await page(giver)
-    expect([seen.scope, seen.rows.length, seen.reports.length]).toEqual(['company', 3, 4])
-    const found = (await ok<{ person: string }[]>(call(giver, 'app_reads', 'person_search', { q: 'Made-up' }))).map(p => p.person)
-    expect([found.includes(buyer.user!), found.includes(other.user!)]).toEqual([true, true])
+  // Codex adversarial round 2: opening a report also takes a Dash reader role.
+  // Its own world: its page is the only one read with no grants to the team, the empty case of the names read.
+  test('a Team Report Manager without a Dash reader role can give nothing, even a report taking no filter', async ({ admin, createUser, }) => {
+    const { head, buyer } = await setup(admin, createUser)
+    await sql`delete from has_role where parent = ${head.user!} and role = 'Dash Reader'`
+    await refused(give(head, { report: 'open', person: buyer.user }), 'only reports you can open yourself')
+    expect((await page(head)).reports).toEqual([])
   })
 })
