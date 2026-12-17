@@ -334,7 +334,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       await started
       disable = admin.post('/api/set_app_enabled', { name: 'other', enabled: false })
       await expect.poll(async () => {
-        const [row] = await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted`
+        const [row] = await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted and database = (select oid from pg_database where datname = current_database())`
         return row.waiting
       }).toBe(1)
       release()
