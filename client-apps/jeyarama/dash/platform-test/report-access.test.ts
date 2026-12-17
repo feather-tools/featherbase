@@ -6,7 +6,7 @@ import { afterEach, describe, expect, vi } from 'vitest'
 import { test as pgTest } from '@featherbase/app-test-kit'
 import { sql } from '@featherbase/app-test-kit'
 import { _setAlertSender } from '@featherbase/app-test-kit'
-import { APP_DIR, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow } from './helpers'
+import { APP_DIR, REPORT_ROWS, createCoreTables, installApp, pinned, saveRow, step } from './helpers'
 
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -212,6 +212,31 @@ describe('removals and bundles keep their history', () => {
     const reader = await leader.fetch('/api/app_actions/dash/make_bundle', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), payload: { name: 'Mine' } }) })
     expect(reader.status).toBeGreaterThanOrEqual(400)
+
+    // #1169: a Report Access Manager creates reports with nobody's approval: they add a Dive and give it at once. A
+    // reader can do neither. (Before 0.13.3 an upgrade rehearsal proved this; production is past that version.)
+    await step('a Report Access Manager adds a Dive a reader then opens; a reader can neither add one nor list the Dives', async () => {
+      const DIVE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      const action = (client: TestClient, name: string, payload: Record<string, unknown>) =>
+        client.post<{ result: Record<string, unknown> }>(`/api/app_actions/dash/${name}`, { idempotencyKey: crypto.randomUUID(), payload })
+      expect((await sql`select operation from permission where role = 'Report Access Manager' and ref_table = 'dash.report' order by operation`).map(r => r.operation)).toEqual(['create', 'read'])
+      const manager = await createUser({ email: 'add-dive-manager@example.test', roles: ['Dash Reader', 'Report Access Manager'] })
+      const newReader = await createUser({ email: 'add-dive-reader@example.test', roles: ['Dash Reader'] })
+      expect((await action(manager, 'add_report', { dive_id: DIVE, name: 'Floor stock' })).result).toEqual({ key: 'floor-stock', name: 'Floor stock' })
+      expect(await sql`select report_key, report_name, dive_id, filter_shape from dash.report where report_key = 'floor-stock'`)
+        .toEqual([{ report_key: 'floor-stock', report_name: 'Floor stock', dive_id: DIVE, filter_shape: 'No filter' }])
+      // The review's hole (#1169): a manager's own save of a second report on a Dive already in
+      // Dash, taking no filter, would give every store's figures. Refused on the generic path too.
+      await expect(manager.post('/api/table/dash.report', { report_key: 'floor-again', report_name: 'Floor again', dive_id: DIVE.toUpperCase(), filter_shape: 'No filter' }))
+        .rejects.toMatchObject({ message: expect.stringContaining('That Dive is already in Dash as Floor stock') })
+      await action(manager, 'give_report', { report: 'floor-stock', person: newReader.user })
+      expect((await newReader.post<{ result: { key: string }[] }>('/api/app_reads/dash/reports', { payload: {} })).result.map(r => r.key)).toEqual(['floor-stock'])
+
+      await expect(action(newReader, 'add_report', { dive_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Mine' }))
+        .rejects.toMatchObject({ message: expect.stringContaining('Only a Report Access Manager or a System Manager') })
+      await expect(newReader.post('/api/app_reads/dash/dive_choices', { payload: {} }))
+        .rejects.toMatchObject({ message: expect.stringContaining('Only a Report Access Manager or a System Manager can add reports') })
+    })
   })
 })
 
