@@ -60,8 +60,12 @@ servers on ports 8020/5193 (`E2E_API_PORT`/`E2E_WEB_PORT` move them), then
 tears them down. `pnpm smoke` does not; it drives whatever is already up on
 `:5173`, which is why `./init.sh` runs it as its boot check.
 
-**CI** (`.github/workflows/test.yml`) runs everything on every push to `main`.
-On a pull request `tools/ci-scope.mjs` picks the suites from the changed paths:
+**CI** (`.github/workflows/test.yml`) runs once per change, in the merge queue,
+with everything (#1596). `main` gets no run of its own: each commit there was
+tested in the queue at the same SHA. A pull request push runs nothing real:
+the gates pass through so the PR can enter the queue. Add the `run-ci` label
+for a run while iterating; `tools/ci-scope.mjs` then picks the suites from the
+changed paths:
 
 | A PR changes | What runs |
 |---|---|
@@ -73,8 +77,8 @@ On a pull request `tools/ci-scope.mjs` picks the suites from the changed paths:
 | `apps/web/**` | fast checks, typechecks, web suite, e2e, merged coverage |
 | anything else (`packages/**`, lockfile, `package.json`, `tools/**`, workflows) | everything |
 
-A change across several areas gets the union. Add the `run-all` label to force
-everything, or `run-e2e` for e2e alone (say, a server change to a route the UI
+A change across several areas gets the union. Add `run-all` instead to force
+everything, or `run-e2e` for the scoped run plus e2e (say, a server change to a route the UI
 depends on). `unit` and `e2e` report on every PR, so never add a workflow-level
 `paths` filter to `test.yml`. The checks also fail a PR that changes an app's
 `version` to one not greater than `main`'s (`pnpm check:app-versions`).
