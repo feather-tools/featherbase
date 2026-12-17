@@ -772,14 +772,25 @@ jobs:
       - name: Tasker builds with no platform checkout
         run: pnpm apps:prove-alone example-apps/tasker
 
+      # Dash's tests skip once the client's apps have left for their own
+      # repository (#1570). The merge path runs them without coverage; nightly
+      # measures coverage and enforces Dash's caps (#1599).
+      - name: Run Feather Dash's tests
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly != 'true' }}
+        run: npm test --prefix client-apps/jeyarama/dash
+
+      - name: Run Feather Dash's platform tests
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly != 'true' }}
+        env:
+          NODE_ENV: test
+        run: npm run test:platform --prefix client-apps/jeyarama/dash
+
       - name: Run Feather Dash's tests with backend coverage
-        # Skipped once the client's apps have left for their own repository (#1570).
-        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         run: npm run test:coverage:backend --prefix client-apps/jeyarama/dash
 
       - name: Run Feather Dash's platform tests with backend coverage
-        # Skipped once the client's apps have left for their own repository (#1570).
-        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: npm run test:coverage:backend:platform --prefix client-apps/jeyarama/dash
@@ -830,12 +841,11 @@ jobs:
         run: pnpm apps:prove
 
       - name: Merge and enforce Dash backend coverage
-        # Skipped once the client's apps have left for their own repository (#1570).
-        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         run: npm run coverage:backend:merged --prefix client-apps/jeyarama/dash
 
       - name: Upload Dash backend coverage
-        if: ${{ always() }}
+        if: ${{ always() && needs.changes.outputs.nightly == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: dash-backend-coverage
