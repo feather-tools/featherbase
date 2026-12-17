@@ -26,10 +26,6 @@ test('a client app runs its own tests and platform tests', () => {
   assert.deepEqual(on(pr('client-apps/c/a/src/x.ts', 'client-apps/c/a/package.json')), ['client_apps'])
 })
 
-test('an example app runs its own layers', () => {
-  assert.deepEqual(on(pr('example-apps/tasker/src/x.ts')), ['tasker_tests'])
-})
-
 test('the server runs its suite and the client platform tests, not web or e2e', () => {
   assert.deepEqual(on(pr('apps/server/src/x.ts')), ['client_apps', 'platform_checks', 'server'])
 })
@@ -40,22 +36,14 @@ test('web runs web and e2e, and so the merged coverage, not the server suite', (
 
 test('a change that can reach anything runs everything', () => {
   for (const file of ['packages/shared/src/x.ts', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.github/workflows/test.yml',
-    '.github/labeler.yml', 'tools/prepare-apps.mjs', 'test-apps/other/package.json', 'init.sh', '.railway/railway.ts', 'apps/new/x.ts', 'something-new', '"docs/\\303\\251.txt"'])
+    '.github/labeler.yml', 'tools/prepare-apps.mjs', 'example-apps/tickets/src/x.ts', 'test-apps/other/package.json', 'init.sh', '.railway/railway.ts', 'apps/new/x.ts', 'something-new', '"docs/\\303\\251.txt"'])
     assert.deepEqual(on(pr(file)), ALL, file)
 })
 
 test('mixed changes take the union', () => {
   assert.deepEqual(on(pr('README.md', 'client-apps/c/a/x.ts')), ['client_apps'])
   assert.deepEqual(on(pr('apps/server/x.ts', 'apps/web/x.ts')), ALL)
-  assert.deepEqual(on(pr('apps/server/x.ts', 'example-apps/t/x.ts')), ['client_apps', 'platform_checks', 'server', 'tasker_tests'])
   assert.deepEqual(on(pr('docs/a.md', 'pnpm-lock.yaml')), ALL)
-})
-
-test('Tasker\'s layers do not run twice beside the full suites', () => {
-  assert.equal(pr('example-apps/t/x.ts', 'apps/web/x.ts').tasker_tests, false)
-  // The web suite runs them, and runtime-coverage proves the packages, with or without e2e.
-  assert.equal(pr('example-apps/t/x.ts', 'openspec/specs/x/spec.md').tasker_tests, false)
-  assert.equal(decide({ event: 'push', files: [] }).tasker_tests, false)
 })
 
 test('only a pull request is scoped', () => {

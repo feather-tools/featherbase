@@ -6,7 +6,7 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-const EVERYTHING = new Set(['server', 'web', 'e2e', 'client', 'example'])
+const EVERYTHING = new Set(['server', 'web', 'e2e', 'client'])
 const TEMPLATE_FILES = new Set(['.copier-answers.yml', 'opencode.json', 'skills-lock.json', 'scripts/create-labels.sh'])
 
 /** The suites one changed path needs. An empty set is docs: the fast checks only. */
@@ -21,7 +21,6 @@ export function suitesFor(path) {
   // The shared process template's files, which `copier update` brings (#753).
   if (path.startsWith('.opencode/') || TEMPLATE_FILES.has(path)) return new Set()
   if (path.startsWith('client-apps/')) return new Set(['client'])
-  if (path.startsWith('example-apps/')) return new Set(['example'])
   if (path.startsWith('apps/server/')) return new Set(['server', 'client'])
   if (path.startsWith('apps/web/')) return new Set(['web', 'e2e'])
   return EVERYTHING
@@ -40,7 +39,7 @@ export function decide({ event, labels = [], files }) {
   // change is the merge queue's. The gates still report, so it can enter the queue.
   if (event === 'pull_request' && !labels.some(label => ASK_LABELS.includes(label))) {
     return { ci: false, platform_checks: false, server: false, web: false, e2e: false,
-      client_apps: false, tasker_tests: false, coverage_merged: false }
+      client_apps: false, coverage_merged: false }
   }
   const scoped = event === 'pull_request' && !labels.includes('run-all') && files.length > 0
   const suites = new Set(scoped ? files.flatMap(file => [...suitesFor(file)]) : EVERYTHING)
@@ -57,10 +56,7 @@ export function decide({ event, labels = [], files }) {
     web,
     e2e,
     client_apps: suites.has('client'),
-    // Tasker's own layers, unless the full web suite and runtime-coverage
-    // already run them.
-    tasker_tests: suites.has('example') && !web,
-    // runtime-coverage and the merge of its report with the web suite's.
+    // The merged source report of the web suite's component coverage.
     coverage_merged: web,
   }
 }
