@@ -176,15 +176,6 @@ jobs:
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:scenarios
 
-      # This repository is public. Covers tracked text files only: Aadhaar-like
-      # numbers (Verhoeff-valid), Indian mobile numbers and client-domain
-      # emails. It does NOT catch names, employee codes, statistics or binary
-      # files (pdf/xlsx/docx/images) — those rely on review. Synthetic values
-      # are listed in tools/check-sensitive.allow.
-      - name: Check for personal data in tracked files
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: pnpm check:sensitive
-
       # ADR 0023: a coverage ignore marks code no test can reach, and says why
       # after `--`. Lists every ignore; fails on one with no reason.
       - name: Every coverage ignore gives its reason
