@@ -139,7 +139,8 @@ export async function reachOf(documents: Documents, person: string, on: string, 
   const employees = (await all(documents, T.employee, [['person', '=', person]])).filter(row => text(row[EMPLOYEE_STATUS]) === 'Current')
   const mine: Filter[] = [['employee', 'in', employees.map(id)]]
   const jobs = employees.length ? (await all(documents, T.job, mine)).filter(row => holdsOn(row, on)) : []
-  // rama_dw #4588: buyers, category heads and the heads above them, from their Merchandise Assignments.
+  // rama_dw #4588: buyers, category heads and the heads above them, from their Merchandise Assignments; designers
+  // too, for the subcategories they design for (whatever the responsibility, a row reaches what it names).
   const assignments = employees.length ? (await all(documents, T.merchandise, mine)).filter(row => holdsOn(row, on)) : []
   // #1246: Buyer Sections first. A Buyer Section I buy for gives me its subcategories; a Buyer Section taking a subcategory
   // in a region takes it from the Buyer rows there.
