@@ -8,7 +8,7 @@ import { version } from '../../equipment/package.json'
 
 type Row = { row_id: string; updated_at: string; [field: string]: unknown }
 
-// A client built with the Assets app, as Tasker's tests model theirs.
+// A client built with the Assets app.
 function assetsClient(client: TestClient): TestClient {
   return makeClient({ request: (path, init) => client.fetch(String(path), {
     ...init,

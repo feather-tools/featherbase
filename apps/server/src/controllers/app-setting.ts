@@ -17,7 +17,7 @@ const controller: TableController = {
       }
       const match = ROW_ID.exec(String(row.row_id ?? ''))
       if (!match)
-        throw new AppError('ValidationError', 'An app setting is named <app>.<setting>, like tasker.report_id', { row_id: 'app.setting' })
+        throw new AppError('ValidationError', 'An app setting is named <app>.<setting>, like tickets.report_id', { row_id: 'app.setting' })
       const [, app, setting] = match
       const [installed] = await tx`select manifest from installed_app where name = ${app}`
       if (!installed) throw new AppError('ValidationError', `App ${app} is not installed`, { row_id: 'unknown app' })

@@ -45,7 +45,7 @@ pnpm check:e2e-dsl                               # e2e specs use the DSL fixture
 
 Run `pnpm apps:prepare` after installing dependencies and before the server
 and web suites: it builds the app packages the suites install
-(`example-apps/tasker`, `test-apps/scope-proof`, `client-apps/jeyarama/dash`;
+(`example-apps/tickets`, `test-apps/scope-proof`, `client-apps/jeyarama/dash`;
 the apps have their own npm lockfiles and are not pnpm workspace members). CI
 and `./init.sh` do this for you. It installs and builds; it does not run the
 apps' tests. Those are each app's `npm test`, and CI's.
@@ -86,8 +86,6 @@ runner and PostgreSQL service per shard. Files still run sequentially within
 each shard: their server and instance-wide state is shared. `unit-web` merges
 all four Vitest blobs and enforces the component suite's unchanged coverage
 floor; `coverage-merged` combines that report with every browser shard.
-The `runtime-coverage` job collects Tasker's HTTP coverage and runs the
-packaged delivery proof with coverage, for `coverage-merged`.
 The required `e2e` check aggregates the smoke, served-page and tour results;
 only an explicit scope decision permits skipped suites. Server coverage merges
 as soon as its three shards and PostgreSQL 18 preflight finish, leaving `unit`
@@ -191,10 +189,6 @@ Every non-sandboxed test file says why in its header comment.
   `featherbase_security_concurrency_commit_e2e` and run the opt-in command in
   its header. Global setup migrates it; the tests check its environment stamp
   and keep their records. Never use a default development or test database.
-- `pnpm apps:prove` builds the runtime packages as npm tarballs, runs them on
-  plain Node against compiled core through real restarts, and writes evidence
-  to `dist/runtime-proof-*/`. It uses only `featherbase_runtime_proof_e2e`
-  (override with `RUNTIME_PROOF_DATABASE_URL` / `RUNTIME_PROOF_PORT`).
 
 ## Spec scenarios
 
@@ -423,8 +417,7 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
 
 - `coverage:e2e` sets `E2E_COVERAGE=1`; only then does Playwright start the web
   server with `VITE_COVERAGE=true`, which adds `vite-plugin-istanbul` (the
-  normal dev server and `vite build` never see it). It also builds Tasker
-  with instrumentation. Tests get 60s instead of 30s.
+  normal dev server and `vite build` never see it). Tests get 60s instead of 30s.
 - `e2e/fixtures.ts` collects `window.__coverage__` from every page of both
   fixtures, including contexts a spec creates through `browser.newContext()`.
   Before navigation it transfers maps directly to Node, including across
@@ -451,46 +444,6 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
   before a statement must be a legal comment —
   `/* istanbul ignore next -- <reason> @preserve */`; one inside an expression
   (the argument of `.catch(...)`) survives as it is.
-
-### Tasker coverage across runtime layers
-
-Tasker is an independent npm package. Its unit report supplies zero counters
-for every executable source file, including the server and nested help page.
-Merge it with the existing real-server component tests, owning server HTTP
-tests, browser tests above, and packaged journeys (`pnpm apps:prove`). All layers use
-the same Istanbul instrumentation; mixing V8 counters with these maps is
-rejected rather than reporting a false percentage.
-
-```bash
-rm -rf coverage/tasker
-npm run test:coverage --prefix example-apps/tasker
-VITE_COVERAGE=true npm run build --prefix example-apps/tasker
-pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
-VITE_COVERAGE=true pnpm apps:prove
-# Run web coverage:e2e above before merging; it supplies the browser maps.
-npm run coverage:merged --prefix example-apps/tasker -- \
-  --browser-dir "$PWD/apps/web/.nyc_output" \
-  "$PWD"/coverage/tasker/components/coverage-final.json \
-  "$PWD"/coverage/tasker/integration/*.json \
-  "$PWD"/coverage/tasker/packaged/*.json
-```
-
-Use a disposable `DATABASE_URL` for HTTP tests. The packaged proof uses its
-own guarded `*_e2e` database as described above. Reports live at the repository
-root under `coverage/tasker/`, never inside the fingerprinted runtime app.
-Do not rebuild or edit an app while a server using its artifact is running:
-installed versions require their exact fingerprint. CI's `runtime-coverage`
-job collects the HTTP layer before `apps:prove` rebuilds the packages, then
-runs the proof with `VITE_COVERAGE=true` for the packaged layer.
-It publishes the merged runtime report alongside the web report. The runtime
-merger requires every line, statement and function
-to be covered, comparing exact counts rather than rounded percentages. It also
-requires every branch arm in Tasker's owned esbuild server-entry import closure
-to be covered; missing source coverage fails rather than shrinking that scope.
-This does not gate frontend branches or count platform backend code as Tasker.
-Each collector clears only its own previous output before a run; fresh browser
-collection preserves the independent component report.
 
 ### Dash frontend coverage
 
@@ -558,20 +511,3 @@ detected: inspect the contract and add a discriminating assertion where
 needed. It is not evidence that the original code is unused. Remove code
 only after checking real callers and reachability; keep equivalent mutants,
 uncovered mutants and runtime errors distinct from assertion kills.
-
-## Tasker development scenarios
-
-With Tasker installed and enabled on a local dev server backed by local
-Postgres, seed deterministic discussion scenarios through the HTTP API:
-
-```bash
-ADMIN_PASSWORD=admin pnpm seed:tasker -- --url=http://127.0.0.1:8000
-```
-
-It refuses non-loopback URLs, redirects, an environment other than
-`development`, and a database reporting a non-local address. It cannot detect
-a transparent proxy, so never point it through a tunnel, port forward or
-proxy, or at any shared, QA, staging or production database. Rows have
-deterministic `DEV-TASKER-*` IDs; rerunning is safe and never overwrites a row
-a developer changed. Scenarios live in
-`example-apps/tasker/development/scenarios.mjs`.

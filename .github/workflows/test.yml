@@ -356,8 +356,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Independent runtime collectors and package floors. None rebuild an app
-  # while another collector is using it on a different runner.
+  # The shared package's floors.
   web-support:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
@@ -411,25 +410,8 @@ jobs:
       # `coverage.thresholds` floor that only ever rises (#226); Vitest exits
       # non-zero when a suite falls below its floor, so a coverage regression
       # fails this job exactly like a failing test does.
-      - name: Run shared and runtime unit suites with coverage
-        run: |
-          pnpm --filter shared test:coverage
-          npm run test:coverage --prefix example-apps/tasker
-
-      - name: Collect runtime component coverage against the real server
-        run: pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-
-      - name: Upload runtime unit and component coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: runtime-support-coverage
-          path: |
-            coverage/tasker/unit/coverage-final.json
-            coverage/tasker/components/coverage-final.json
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
+      - name: Run the shared suite with coverage
+        run: pnpm --filter shared test:coverage
 
   component-shards:
     needs: changes
@@ -632,14 +614,13 @@ jobs:
           createdb --maintenance-db="$DATABASE_URL" featherbase_issue279_access_commit_e2e
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_issue279_access_commit_e2e" pnpm --filter server migrate
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_issue279_access_commit_e2e" APP_ACCESS_COMMIT_PROOF=1 pnpm --filter server test test/app-access-commit.test.ts
-      - name: Prove runtime actions, the Tasker upgrade, the settings lock and first sign-ins across real commits
+      - name: Prove runtime actions, the settings lock and first sign-ins across real commits
         run: |
-          for db in featherbase_ci_actions_commit_e2e featherbase_ci2_actions_commit_e2e featherbase_ci_settings_commit_e2e featherbase_ci_first_sign_in_commit_e2e featherbase_ci3_actions_commit_e2e; do
+          for db in featherbase_ci_actions_commit_e2e featherbase_ci_settings_commit_e2e featherbase_ci_first_sign_in_commit_e2e featherbase_ci3_actions_commit_e2e; do
             createdb --maintenance-db="$DATABASE_URL" "$db"
             DATABASE_URL="${DATABASE_URL%/*}/$db" pnpm --filter server migrate
           done
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_actions_commit_e2e" RUNTIME_ACTION_COMMIT_PROOF=1 pnpm --filter server test test/runtime-actions-commit.test.ts
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci2_actions_commit_e2e" TASKER_UPGRADE_ACTION_PROOF=1 pnpm --filter server test test/tasker-upgrade-action-commit.test.ts
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_settings_commit_e2e" SETTINGS_LOCK_COMMIT_PROOF=1 pnpm --filter server test test/managed-settings-commit.test.ts
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci3_actions_commit_e2e" CHANGE_PROPOSAL_COMMIT_PROOF=1 pnpm --filter server test test/change-proposals-commit.test.ts
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_first_sign_in_commit_e2e" FIRST_SIGN_IN_COMMIT_PROOF=1 pnpm --filter server test test/first-sign-in-link-commit.test.ts
@@ -723,9 +704,8 @@ jobs:
           retention-days: 7
 
   # The apps' own tests, apart from the platform's suites. Client apps: their
-  # tests and platform tests, on the PostgreSQL production runs. Tasker: its unit
-  # tests, the server and web tests that name it, its runtime components and its
-  # packaged journeys; on main and on web PRs the full suites run those instead.
+  # tests and platform tests, on the PostgreSQL production runs; Tickets, built
+  # with no platform checkout.
   app-tests:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
@@ -766,11 +746,11 @@ jobs:
           NODE_ENV: test
         run: pnpm --filter server migrate
 
-      # #1538: an app builds in a repository of its own. Tasker is copied to a
+      # #1538: an app builds in a repository of its own. Tickets is copied to a
       # folder outside this checkout and installed, typechecked, built and tested
       # against the packed packages alone (tools/pack-app-packages.mjs).
-      - name: Tasker builds with no platform checkout
-        run: pnpm apps:prove-alone example-apps/tasker
+      - name: Tickets builds with no platform checkout
+        run: pnpm apps:prove-alone example-apps/tickets
 
       # Dash's tests skip once the client's apps have left for their own
       # repository (#1570). The merge path runs them without coverage; nightly
@@ -795,50 +775,13 @@ jobs:
           NODE_ENV: test
         run: npm run test:coverage:backend:platform --prefix client-apps/jeyarama/dash
 
-      - name: Run Tasker's unit tests with coverage
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: npm run test:coverage --prefix example-apps/tasker
-
       - name: Run the server and web tests that name an example app
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: |
-          (cd apps/server && pnpm exec vitest run $(git grep -lE 'example-apps|tasker-client' -- 'test/*.test.ts'))
+          (cd apps/server && pnpm exec vitest run $(git grep -lE 'example-apps' -- 'test/*.test.ts'))
           (cd apps/web && pnpm exec vitest run $(git grep -lE 'example-apps' -- 'test/*.test.ts' 'test/*.test.tsx'))
-
-      - name: Run Tasker's runtime components against the real server
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        env:
-          NODE_ENV: test
-        run: pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-
-      # Its collector refuses a build without coverage; apps:prove below rebuilds.
-      - name: Run Tasker's HTTP tests
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: |
-          VITE_COVERAGE=true npm run build --prefix example-apps/tasker
-          pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
-
-      - name: Install Playwright Chromium
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: pnpm --filter web exec playwright install --with-deps chromium
-
-      # As in e2e: the development seed needs a truly loopback PostgreSQL.
-      - name: Start loopback PostgreSQL for the packaged seed proof
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql
-          PG_BIN=$(dirname "$(find /usr/lib/postgresql -name initdb | sort -V | tail -1)")
-          "$PG_BIN/initdb" -D "$RUNNER_TEMP/runtime-proof-pg" -U postgres --auth=trust
-          "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/runtime-proof-pg" -l "$RUNNER_TEMP/runtime-proof-pg.log" -o "-h 127.0.0.1 -p 5433 -k $RUNNER_TEMP" -w start
-
-      - name: Prove packaged runtime journeys
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        env:
-          RUNTIME_PROOF_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5433/featherbase_runtime_proof_e2e
-        run: pnpm apps:prove
 
       - name: Merge and enforce Dash backend coverage
         if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
@@ -894,74 +837,6 @@ jobs:
             apps/web/playwright-report/
           if-no-files-found: ignore
           retention-days: 7
-
-  # Tasker's runtime coverage beyond its unit and component layers, for
-  # coverage-merged: its HTTP tests and the packaged delivery proof, each
-  # against a build instrumented with VITE_COVERAGE. On PRs without the web
-  # suite, app-tests runs the same layers without coverage.
-  runtime-coverage:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:18.6
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: featherbase
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # HTTP coverage is collected before apps:prove rebuilds the packages.
-      - name: Build independent runtime test packages with coverage
-        env:
-          VITE_COVERAGE: 'true'
-        run: pnpm apps:prepare
-      - run: pnpm --filter web exec playwright install --with-deps chromium
-
-      - name: Collect runtime HTTP coverage
-        run: >-
-          pnpm --filter server exec vitest run
-          --config ../../tools/vitest.tasker-integration.config.ts
-
-      # The packaged proof's development seed checks PostgreSQL's actual
-      # server address; Docker forwarding is not local.
-      - name: Start loopback PostgreSQL for the packaged seed proof
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql
-          PG_BIN=$(dirname "$(find /usr/lib/postgresql -name initdb | sort -V | tail -1)")
-          "$PG_BIN/initdb" -D "$RUNNER_TEMP/runtime-proof-pg" -U postgres --auth=trust
-          "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/runtime-proof-pg" -l "$RUNNER_TEMP/runtime-proof-pg.log" -o "-h 127.0.0.1 -p 5433 -k $RUNNER_TEMP" -w start
-
-      # Writes coverage/tasker/packaged/ (tools/prove-runtime-packages.mjs).
-      - name: Prove packaged runtime journeys with coverage
-        env:
-          VITE_COVERAGE: 'true'
-          RUNTIME_PROOF_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5433/featherbase_runtime_proof_e2e
-        run: pnpm apps:prove
-
-      - name: Upload runtime integration coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: runtime-integration-coverage
-          path: |
-            coverage/tasker/integration/
-            coverage/tasker/packaged/
-          if-no-files-found: error
-          retention-days: 1
 
   served:
     needs: changes
@@ -1040,7 +915,7 @@ jobs:
           node-version: '26.13.0'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The apps a tour installs (Tasker) are offered from their built packages.
+      # The apps a tour installs (Tickets) are offered from their built packages.
       - run: pnpm apps:prepare
       - run: pnpm --filter web exec playwright install --with-deps chromium
       # Builds the web app, resets its own database and serves both from the
@@ -1082,18 +957,15 @@ jobs:
           done
           exit $status
 
-  # One source-level web report from the component suite, and Tasker's 100%
-  # gate over its unit, HTTP and packaged coverage. It reads artifacts from the
-  # web suite and runtime-coverage, which `changes` runs together; main always
-  # runs both.
+  # One source-level web report from the component suite's artifact.
   coverage-merged:
-    needs: [changes, unit-web, runtime-coverage]
+    needs: [changes, unit-web]
     if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require successful component suite and runtime coverage
-        if: needs.unit-web.result != 'success' || needs.runtime-coverage.result != 'success'
+      - name: Require a successful component suite
+        if: needs.unit-web.result != 'success'
         run: exit 1
 
       - uses: actions/checkout@v4
@@ -1111,43 +983,21 @@ jobs:
           name: component-coverage
           path: apps/web/.nyc_output
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: runtime-support-coverage
-          path: coverage/tasker
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: runtime-integration-coverage
-          path: coverage/tasker
-
-      - name: Install runtime coverage reporter
-        run: npm ci --prefix example-apps/tasker --no-audit --no-fund
-
       - name: Report component coverage
         run: pnpm --filter web coverage:merged
-
-      - name: Merge runtime unit, HTTP and packaged coverage
-        run: >-
-          npm run coverage:merged --prefix example-apps/tasker --
-          "$PWD"/coverage/tasker/components/coverage-final.json
-          "$PWD"/coverage/tasker/integration/*.json
-          "$PWD"/coverage/tasker/packaged/*.json
 
       - name: Upload merged source coverage
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: merged-source-coverage
-          path: |
-            apps/web/coverage-merged/
-            coverage/tasker/merged/
+          path: apps/web/coverage-merged/
           if-no-files-found: error
           retention-days: 7
 
   # A red nightly opens one issue, or comments on the open one.
   nightly-report:
-    needs: [changes, unit, e2e, base-quick-start, web-support, runtime-coverage]
+    needs: [changes, unit, e2e, base-quick-start, web-support]
     if: ${{ always() && (github.event_name == 'schedule' || inputs.nightly) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

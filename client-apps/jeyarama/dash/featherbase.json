@@ -3765,6 +3765,12 @@
       "fromVersion": "0.13.61",
       "toVersion": "0.13.63",
       "operations": []
+    },
+    {
+      "id": "starting_roles_without_tasker",
+      "fromVersion": "0.13.63",
+      "toVersion": "0.13.64",
+      "operations": []
     }
   ],
   "baseTables": {

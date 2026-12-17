@@ -239,12 +239,12 @@ describe('permissions-and-roles', () => {
   scenario("A person's pages say where the role comes from", async ({ admin, createUser }, step) => {
     let person!: TestClient
     let manager!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
-      const [have] = await sql`select 1 from role where row_id = 'Tasker Member'`
-      if (!have) await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tasker Member' } })
-      await admin.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: 'Tasker Member' } })
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
+      const [have] = await sql`select 1 from role where row_id = 'Notes Member'`
+      if (!have) await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Notes Member' } })
+      await admin.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: 'Notes Member' } })
     })
-    await step('a person holds Tasker Member only through the setting', async () => {
+    await step('a person holds Notes Member only through the setting', async () => {
       person = await createUser({ roles: [], fullName: 'Ew Person' })
       manager = await createUser({ roles: ['System Manager'] })
     })
@@ -254,15 +254,15 @@ describe('permissions-and-roles', () => {
     await step('it says "everyone who signs in has it"', async () => {
       // #1224: the page also explains what every account holds, so find this role's line.
       await waitFor(() => expect(screen.getAllByTestId('access-role').map((r) => r.textContent))
-        .toContainEqual(expect.stringContaining('Tasker Member — everyone who signs in has it')), { timeout: 10_000 })
+        .toContainEqual(expect.stringContaining('Notes Member — everyone who signs in has it')), { timeout: 10_000 })
     })
     await step("a System Manager opens the person's Person form", async () => {
       cleanup()
       await renderApp(rowHref('Person', person.user!), manager)
     })
-    await step('it says "Everyone who signs in also holds Tasker Member, set in System Settings."', async () => {
+    await step('it says "Everyone who signs in also holds Notes Member, set in System Settings."', async () => {
       await waitFor(() => expect(screen.getByTestId('everyone-roles-note'))
-        .toHaveTextContent('Everyone who signs in also holds Tasker Member, set in System Settings.'), { timeout: 10_000 })
+        .toHaveTextContent('Everyone who signs in also holds Notes Member, set in System Settings.'), { timeout: 10_000 })
     })
   })
 })

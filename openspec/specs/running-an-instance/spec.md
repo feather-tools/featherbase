@@ -500,9 +500,9 @@ And no client app or test app was built by the startup command
 #### Scenario: Starting again keeps a chosen app
 
 ```gherkin
-Given the user has explicitly installed Tasker on a development instance
+Given the user has explicitly installed Tickets on a development instance
 When the user starts Featherbase again without choosing an instance or any apps
-Then Tasker and its existing tasks are still installed
+Then Tickets and its existing tickets are still installed
 ```
 
 ### Requirement: Discover the command line without prior knowledge

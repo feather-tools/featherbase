@@ -62,7 +62,7 @@ describe('declared app settings', () => {
     })
     await expectStatus(response, 417)
     expect(await response.json()).toEqual({ error: {
-      type: 'ValidationError', message: 'An app setting is named <app>.<setting>, like tasker.report_id',
+      type: 'ValidationError', message: 'An app setting is named <app>.<setting>, like tickets.report_id',
       fields: { row_id: 'app.setting' },
     } })
     expect(await state()).toEqual(before)

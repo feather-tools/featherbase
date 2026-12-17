@@ -21,7 +21,7 @@ import { scenarioFor } from '../scenario'
 
 const scenario = scenarioFor(test, 'running-an-instance')
 const ROOT = resolve(__dirname, '../../../..')
-const TASKER = join(ROOT, 'example-apps/tasker')
+const TICKETS = join(ROOT, 'example-apps/tickets')
 const SECRET = 'running-an-instance-private-secret'
 type Result = { status: number | null; stdout: string; stderr: string }
 type Sql = ReturnType<typeof postgres>
@@ -90,38 +90,38 @@ async function prepare(instance: Instance) {
   return result
 }
 
-/** Tasker installed by explicit name, with a task of the person's own in it. */
-async function seedTask(instance: Instance) {
-  const installed = await featherbase(['advanced', 'apps', 'install-app', 'tasker'],
-    { ...instance.env, FEATHERBASE_APP_PATHS: JSON.stringify([TASKER]) })
+/** Tickets installed by explicit name, with a ticket of the person's own in it. */
+async function seedTicket(instance: Instance) {
+  const installed = await featherbase(['advanced', 'apps', 'install-app', 'tickets'],
+    { ...instance.env, FEATHERBASE_APP_PATHS: JSON.stringify([TICKETS]) })
   expect(installed.status, installed.stdout + installed.stderr).toBe(0)
-  const tasks = await taskStore(instance)
-  const [task] = await instance.sql`insert into ${instance.sql(tasks)} (row_id, task_title, created_by, updated_by)
-    values (${`TASK-${randomUUID().slice(0, 8)}`}, 'Preserve this acceptance task', 'Administrator', 'Administrator') returning row_id`
-  return String(task!.row_id)
+  const tickets = await ticketStore(instance)
+  const [ticket] = await instance.sql`insert into ${instance.sql(tickets)} (row_id, title, owner, created_by, updated_by)
+    values (${`FT-${randomUUID().slice(0, 8)}`}, 'Preserve this acceptance ticket', 'Administrator', 'Administrator', 'Administrator') returning row_id`
+  return String(ticket!.row_id)
 }
 
-/** Where Tasker keeps its tasks: the app's own storage, found by its column. */
-async function taskStore(instance: Instance) {
-  const [store] = await instance.sql`select table_schema, table_name from information_schema.columns
-    where column_name = 'task_title' and table_schema <> 'information_schema'`
-  expect(store, "Tasker's task storage").toBeDefined()
-  return `${store!.table_schema}.${store!.table_name}`
+/** Where Tickets keeps its tickets: the app's own storage, found by its column. */
+async function ticketStore(instance: Instance) {
+  const stores = await instance.sql`select table_schema, table_name from information_schema.columns
+    where column_name = 'ticket_state' and table_schema <> 'information_schema'`
+  expect(stores, "Tickets' ticket storage").toHaveLength(1)
+  return `${stores[0]!.table_schema}.${stores[0]!.table_name}`
 }
 
-async function preserved(instance: Instance, task: string) {
-  const [tasker] = await instance.sql`select enabled from featherbase.installed_app where name = 'tasker'`
-  expect(tasker, 'Tasker is still installed').toMatchObject({ enabled: true })
-  const [row] = await instance.sql`select task_title from ${instance.sql(await taskStore(instance))} where row_id = ${task}`
-  expect(row?.task_title).toBe('Preserve this acceptance task')
+async function preserved(instance: Instance, ticket: string) {
+  const [tickets] = await instance.sql`select enabled from featherbase.installed_app where name = 'tickets'`
+  expect(tickets, 'Tickets is still installed').toMatchObject({ enabled: true })
+  const [row] = await instance.sql`select title from ${instance.sql(await ticketStore(instance))} where row_id = ${ticket}`
+  expect(row?.title).toBe('Preserve this acceptance ticket')
 }
 
 async function noInstalledApps(instance: Instance) {
   expect(await instance.sql`select name from featherbase.installed_app`).toHaveLength(0)
-  // Nor any app's storage: no Tasker task table under any name.
-  expect(await instance.sql`select table_name from information_schema.columns where column_name = 'task_title'`).toHaveLength(0)
+  // Nor any app's storage: no Tickets ticket table under any name.
+  expect(await instance.sql`select table_name from information_schema.columns where column_name = 'ticket_state'`).toHaveLength(0)
   expect(await instance.sql`select table_name from information_schema.tables where table_schema = 'featherbase'
-    and (table_name like 'tasker.%' or table_name like 'dash.%')`).toHaveLength(0)
+    and (table_name like 'tickets.%' or table_name like 'dash.%')`).toHaveLength(0)
 }
 
 /** Every built file of the client and test apps: path, time and size. */
@@ -195,14 +195,14 @@ describe('running-an-instance', () => {
 
   scenario('Starting again keeps a chosen app', async (_, step) => {
     let instance!: Instance
-    let task = ''
-    await step('the user has explicitly installed Tasker on a development instance', async () => {
+    let ticket = ''
+    await step('the user has explicitly installed Tickets on a development instance', async () => {
       instance = await localInstance()
       await prepare(instance)
-      task = await seedTask(instance)
+      ticket = await seedTicket(instance)
     })
     await step('the user starts Featherbase again without choosing an instance or any apps', () => start(instance))
-    await step('Tasker and its existing tasks are still installed', () => preserved(instance, task))
+    await step('Tickets and its existing tickets are still installed', () => preserved(instance, ticket))
   }, 240_000)
 
   // ---- Discover the command line without prior knowledge ----
@@ -242,15 +242,15 @@ describe('running-an-instance', () => {
 
   scenario('Setup is safe to repeat', async (_, step) => {
     let instance!: Instance
-    let task = ''
+    let ticket = ''
     let again!: Result
     await step('the user has prepared a local Featherbase instance', async () => {
       instance = await localInstance()
       await prepare(instance)
-      task = await seedTask(instance)
+      ticket = await seedTicket(instance)
     })
     await step('the user runs the preparation command again', async () => { again = await prepare(instance) })
-    await step('existing data and installed apps are preserved', () => preserved(instance, task))
+    await step('existing data and installed apps are preserved', () => preserved(instance, ticket))
     await step('the user is told what changed and how to start the instance', () => {
       expect(again.stdout).toMatch(/schema is up to date/)
       expect(again.stdout).toMatch(/Next: featherbase start/)

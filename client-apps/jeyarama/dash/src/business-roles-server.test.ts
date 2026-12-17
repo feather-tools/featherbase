@@ -153,7 +153,7 @@ describe('the Business Roles page', () => {
     expect(page.roles.find(r => r.name === 'Store Manager')!.permissions).toContainEqual(expect.objectContaining({ app: 'Dash', level: 'Manager', verb: 'Edit', thing: 'Section names and subcategories', reach: 'Area', sentence: 'Store Managers can Edit Section names and subcategories in their area' }))
     // Owner, 18-Nov-2026: managers see their team's tickets; Head Office opens no Dash by default.
     expect(page.roles.find(r => r.name === 'Store Manager')!.permissions.find(p => p.app === 'Tickets')!.sentence).toBe('Store Managers can View Tickets for their team')
-    expect(page.roles.find(r => r.name === 'Head Office')!.permissions.map(p => p.app)).toEqual(['Tasker', 'Tickets'])
+    expect(page.roles.find(r => r.name === 'Head Office')!.permissions.map(p => p.app)).toEqual(['Tickets'])
   })
 
   it('says each role as sentences: its name a link, its people counted with where they come from, each report given to it', async () => {
@@ -230,7 +230,7 @@ describe("Why on the platform's Map", () => {
     // The area names Lakeside, a Site, as a link the platform shows only to someone who may read it.
     expect(why.columns[1]!.boxes).toEqual([{ id: 'role:0', name: 'Store Manager', record: { table: 'dash.business_role', row: sm },
       detailParts: [{ name: 'Lakeside', record: { table: 'Site', row: expect.any(String) } }], source: 'hr' }])
-    expect(why.columns[2]!.boxes.map(b => b.name).sort()).toEqual(['Dash · Manager', 'Dash · Reader', 'Tasker · Manager', 'Tickets · Manager'])
+    expect(why.columns[2]!.boxes.map(b => b.name).sort()).toEqual(['Dash · Manager', 'Dash · Reader', 'Tickets · Manager'])
     const can = why.columns[3]!.boxes
     expect(can.filter(b => b.reach).length).toBeGreaterThan(0)
     // Codex round 3: each report is its record, so the Map draws it as a link to it.
@@ -385,7 +385,7 @@ describe('Explain a person', () => {
 
   it('lists their apps and levels', async () => {
     const answer = await explainPerson(context(await seeded(), { payload: { person: 'sm' } }) as never)
-    expect(answer.apps.map(a => `${a.app} · ${a.level}`)).toEqual(['Dash · Manager', 'Dash · Reader', 'Tasker · Manager', 'Tickets · Manager'])
+    expect(answer.apps.map(a => `${a.app} · ${a.level}`)).toEqual(['Dash · Manager', 'Dash · Reader', 'Tickets · Manager'])
   })
 
   it('gives a report given to their job, once it is given to the role on request, saying why', async () => {
@@ -1673,9 +1673,9 @@ describe('Division Head and visual merchandising', () => {
     expect(tables['dash.business_role'].find(r => r.role_name === 'Division Head')!.reaches).toBe('Merchandise')
   })
 
-  it('gives both visual merchandising roles reports in their area, their team\'s tasks and tickets, and nothing to give or edit', async () => {
+  it('gives both visual merchandising roles reports in their area and their team\'s tickets, and nothing to give or edit', async () => {
     const tables = await seeded()
-    const expected = ['Dash · Reader · View · Reports · Area', 'Tasker · Manager · Edit · Tasks · Team', 'Tickets · Manager · View · Tickets · Team']
+    const expected = ['Dash · Reader · View · Reports · Area', 'Tickets · Manager · View · Tickets · Team']
     expect([GRANTS(tables, 'Visual Merchandising Manager'), GRANTS(tables, 'Visual Merchandiser')]).toEqual([expected, expected])
     expect(['Visual Merchandising Manager', 'Visual Merchandiser'].map(n => tables['dash.business_role'].find(r => r.role_name === n)!.reaches)).toEqual(['Region', 'Store'])
   })
@@ -1804,7 +1804,7 @@ describe('Report Analyst', () => {
     const role = tables['dash.business_role'].find(r => r.role_name === 'Report Analyst')!
     expect([role.reaches, role.by_hand_only, role.description]).toEqual(['Region', true, 'Analyses reports for a region: sees every store of the region their job (or the store given) sits in, and the reports given to them as a person.'])
     expect(tables['dash.business_role_permission'].filter(p => p.business_role === role.row_id).map(p => [p.app, p.level, p.verb, p.thing, p.reach].join(' · ')).sort())
-      .toEqual(['Dash · Reader · View · Reports · Area', 'Tasker · User · Edit · Tasks · Own', 'Tickets · User · Raise · Tickets · Own'])
+      .toEqual(['Dash · Reader · View · Reports · Area', 'Tickets · User · Raise · Tickets · Own'])
     expect(tables['dash.title_map'].map(t => t.business_role)).not.toContain(role.row_id)
   })
 
