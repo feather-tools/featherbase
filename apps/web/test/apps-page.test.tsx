@@ -282,6 +282,17 @@ test('an app that declares its actions by name lists the Tables they write', asy
   }, { actions: { version: 1, names: ['close_task'], tables: ['other.task'] } })
 })
 
+test('an app that declares scheduled jobs lists them by name', async ({ admin }) => {
+  await withSource('true', async () => {
+    renderApps(admin)
+    const details = await screen.findByRole('region', { name: 'Other tasks details' })
+    expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Scheduled jobsremind_owners, close_stale')
+  }, { jobs: [
+    { name: 'remind_owners', cadence: 'every minute', description: 'Remind owners of overdue tasks', documents: { owner_table: 'other.task', tables: ['other.task'] } },
+    { name: 'close_stale', cadence: 'every minute', description: 'Close tasks nobody touched', documents: { owner_table: 'other.task', tables: ['other.task'] } },
+  ] })
+})
+
 test('an app that declares no Table permissions says so', async ({ admin }) => {
   await withSource('true', async () => {
     renderApps(admin)
