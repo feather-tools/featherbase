@@ -339,7 +339,7 @@ describe('runtime upgrades', () => {
       work.push(admin.post('/api/save_row', { table: 'other.task', row: { row_id: 'parent', quantity: 13 } }))
       await started
       work.push(admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId }))
-      await expect.poll(async () => (await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted`)[0].waiting).toBe(1)
+      await expect.poll(async () => (await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted and database = (select oid from pg_database where datname = current_database())`)[0].waiting).toBe(1)
       work.push(admin.post('/api/set_app_enabled', { name: 'other', enabled: false }))
       release()
       await Promise.all(work)

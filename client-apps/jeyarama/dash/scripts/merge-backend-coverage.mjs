@@ -44,7 +44,7 @@ for (const map of maps) merged.merge(map)
 const context = libReport.createContext({ dir: resolve(directory, 'merged'), coverageMap: merged })
 for (const name of ['text', 'json', 'json-summary']) reports.create(name).execute(context)
 const summary = merged.getCoverageSummary()
-// ADR 0017: fresh CI run 41391014265, without removing any measured source.
+// Caps measured at CI run 41391014265, without removing any measured source.
 // Tighten these maximum uncovered counts as coverage improves.
 const maximumUncovered = { statements: 2, functions: 2, branches: 16, lines: 0 }
 let failed = false

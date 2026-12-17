@@ -95,7 +95,7 @@ export default defineConfig({
       // (v8's default), which hides the numbers exactly when they are most
       // useful for diagnosing what a broken run stopped exercising.
       reportOnFailure: true,
-      // ADR 0017: negative thresholds cap uncovered counts, not percentages;
+      // Measured and enforced nightly (#1599). Negative thresholds cap uncovered counts, not percentages;
       // 100 means none uncovered (a cap of -0 would read as a 0% floor).
       // Tighten these caps as coverage improves; never exclude code to meet
       // them. An additional uncovered item fails even if % rounds up.
@@ -104,7 +104,7 @@ export default defineConfig({
       // One statement is left (collection-import.ts key analysis, `if
       // (hidden) continue`), capped as a count until it is reached or, after
       // research, marked inline (ADR 0023).
-      // Branches are reported, not gated (ADR 0024): the aggregate count
+      // Branches are reported, not gated: the aggregate count
       // moved between runs of the same code and turned main red with nothing
       // at fault. Most uncovered branches are reachable and still untested.
       thresholds: {
