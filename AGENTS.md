@@ -111,32 +111,34 @@ Use these principles when you design or change anything here:
 3. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
    wide interface over little.
 
-### Trial: push to main without a PR (2026-11-09 to 2026-11-23)
+### Landing a change: the merge queue (#1596)
 
-For two weeks the owner is trying direct pushes to `main` instead of a PR per
-change. The "main requires CI" ruleset is paused for the trial. Until the trial
-ends, this section overrides the PR steps elsewhere (the `change-modes` and
-`issue-workflow` skills, step 5 below):
+Since 17-Dec-2026 every change reaches `main` through GitHub's merge queue, and
+nothing else can: the ruleset "main requires CI" refuses direct pushes. This
+replaces the push-to-main trial. It overrides the PR-review steps elsewhere
+(the `change-modes` and `issue-workflow` skills, step 5 below) only in how a
+change lands:
 
-1. **Still a branch and a worktree per issue.** Build and commit there as before.
-2. **Before every push**, run the fast checks for what you changed: both
+1. **A branch and a worktree per issue**, as before. Push to the branch and
+   its PR as often as you like, alone or with collaborators. A PR push runs no
+   real CI: `test` passes through in seconds so the PR can enter the queue.
+   Mark unfinished work as a **draft PR**; a draft cannot enter the queue.
+2. **Before queueing**, run the fast checks for what you changed: both
    typechecks, the test files you touched, `pnpm check:scenarios`, and
    `pnpm check:specs` / `pnpm check:unarchived-changes` when specs changed.
-   Archive a finished OpenSpec change before pushing it.
-3. **Bring `main` in, then push to `main`**: `git fetch origin main && git merge
-   origin/main`, rerun the fast checks if the merge brought changes, then
-   `git push origin HEAD:main`. A rejected push means someone pushed first:
-   merge again and retry. Never force-push `main`.
-4. **CI runs on `main` after each push.** Watch the run for your commit. When it
-   goes red, the pusher fixes it at once or reverts their commit with
-   `git revert` and pushes the revert. Others do not build on a red `main`.
-5. **Hand off in the issue** instead of a PR body: what was done, the commands
-   that verify it, how to try it, and the commit.
+   Archive a finished OpenSpec change first. For CI feedback while
+   iterating, add the `run-ci` label: it runs the merge path, the same as the
+   queue. The guards and coverage run nightly; a red nightly opens an issue.
+3. **Queue it**: `gh pr merge <n> --merge --auto`. The queue runs `test` once,
+   with everything, on latest `main` plus the change, and lands it only if
+   green. A red run drops it from the queue; fix it and queue it again. `main`
+   gets no run of its own: each commit there was tested at the same SHA.
+4. **The image follows**: `publish-image` publishes each commit that landed
+   with green `unit` and `e2e`.
+5. **Hand off in the PR body**: what was done, the commands that verify it,
+   how to try it.
 6. **Still the owner's call**: merging client work to a release branch,
    deployments, and anything destructive.
-
-When the trial ends the owner decides whether to keep it, and the ruleset is
-turned back on if not.
 
 ### How a piece of work goes
 

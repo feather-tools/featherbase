@@ -56,7 +56,7 @@ export default defineConfig({
       // (v8's default), which hides the numbers exactly when they are most
       // useful for diagnosing what a broken run stopped exercising.
       reportOnFailure: true,
-      // ADR 0017's caps, as the server's: negative thresholds cap uncovered
+      // Measured and enforced nightly (#1599), as the server's: negative thresholds cap uncovered
       // counts, not percentages; 100 means none uncovered (a cap of -0 would
       // read as a 0% floor). Tighten as coverage improves; never exclude code
       // to meet them. An additional uncovered item fails even if % rounds up.
@@ -66,7 +66,7 @@ export default defineConfig({
       // the whole jsdom suite; none is left uncovered. The Admin index's early
       // return when the address has already moved on (router.tsx
       // AdminIndexPage) is staged with a module mock in its own test file.
-      // Branches are reported, not gated (ADR 0024): CI's merged shards count
+      // Branches are reported, not gated: CI's merged shards count
       // a few more uncovered branches than a local run of the same commit,
       // and the count moves between CI runs. Most uncovered branches are
       // reachable and still untested; the text report still lists them.
