@@ -1,6 +1,6 @@
 {
   "name": "@jeyarama/dash",
-  "version": "0.13.62",
+  "version": "0.13.64",
   "private": true,
   "type": "module",
   "featherbase": "featherbase.json",

@@ -11,9 +11,12 @@ vi.mock('react-dom/client', async (importOriginal) => {
 })
 
 // #527: a first render warms the in-process server and Vite's transform cache,
-// which on a busy machine (CI shards, parallel agents) takes longer than
-// Testing Library's 1s default. A missing element still fails, after 5s.
-configure({ asyncUtilTimeout: 5000 })
+// which on a busy machine takes longer than Testing Library's 1s default. CI's
+// component lanes run three to a runner (tools/ci-lanes.mjs), where a lane
+// planned at 88 s takes up to 210 s and a screen can take past 5 s to appear,
+// so every find*/waitFor waits up to 10 s. A missing element still fails then.
+// A call that passes its own shorter `timeout` opts out of this.
+configure({ asyncUtilTimeout: 10_000 })
 
 // The Admin opens a realtime WebSocket on mount. In jsdom that would attempt
 // a real TCP connection (refused → close → 1s reconnect loop). This stub
