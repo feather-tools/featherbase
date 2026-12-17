@@ -15,6 +15,7 @@ coverage/
 .vitest-reports/
 .vitest-web-reports/
 .ci-shards/
+.ci-lanes/
 # pnpm coverage:ci (tools/ci-coverage.mjs): one log per run and merge
 .coverage-ci/
 .DS_Store
