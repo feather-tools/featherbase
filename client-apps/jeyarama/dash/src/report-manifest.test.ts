@@ -325,13 +325,15 @@ describe('the version step for Dash All-Stores Reader', () => {
       ['platform_report_filters', '0.13.56', '0.13.57', 0],
       // #1555: a Dive is opened by the platform's engine; code only, no Table change.
       ['platform_report_engine', '0.13.57', '0.13.58', 0],
+      // JeyaramaGroup/featherbase-apps#10: a second change to a subcategory on the day it was moved is refused; no Table change.
+      ['one_move_a_day', '0.13.58', '0.13.63', 0],
     ])
     expect(manifest.actions.operations.put_back).toEqual({ policy: { kind: 'table' }, authorization: { kind: 'generic' } })
     expect(manifest.baseTables.read['Section Subcategory']).not.toContain('updated_by')
     expect(manifest.people).toEqual({ describe: 'describe_people', sections: 'worked_out' })
     expect(manifest.reads.operations.describe_people).toEqual({ policy: { kind: 'table' }, authorization: { kind: 'generic' } })
     expect(manifest.baseTables.read.Site).toEqual(['name', 'is_store', 'cluster', 'operating_region', 'site_kind', 'status'])
-    expect(pkg.version).toBe('0.13.58')
+    expect(pkg.version).toBe('0.13.63')
     expect(manifest.access.grant.opener).toBe('Dash Reader')
   })
 })
