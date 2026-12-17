@@ -228,7 +228,8 @@ describe('Assigned to me speaks to support (#1233)', () => {
     await t.complaint()
     const { session } = await openTickets(t.people.Support!)
     void session
-    fireEvent.click(screen.getByRole('link', { name: /^Assigned To Me/ }))
+    // The sidebar's rows load after the page has the session: wait for the link.
+    fireEvent.click(await screen.findByRole('link', { name: /^Assigned To Me/ }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Nothing assigned to you right now' })).toBeInTheDocument())
     expect(screen.getByText('Tickets assigned to you show here until they are done.')).toBeInTheDocument()
     expect(screen.queryByText('Create a request when you need a hand.')).toBeNull()
