@@ -86,8 +86,8 @@ test('discovery reaches a checklist in the third Sub-table, past two near-misses
     admin,
   )
   // #736: the run pane reads each Sub-table's metadata in turn before it can
-  // bind one; on a busy CI runner that took past findByText's default 1 s.
-  expect(await screen.findByText('Unlock the shutter', {}, { timeout: 5_000 })).toBeInTheDocument()
+  // bind one; on a busy CI runner that takes seconds (test/setup.ts waits 10 s).
+  expect(await screen.findByText('Unlock the shutter')).toBeInTheDocument()
   expect(screen.queryByText('not a checklist item')).not.toBeInTheDocument()
   runView.unmount()
 
@@ -98,7 +98,7 @@ test('discovery reaches a checklist in the third Sub-table, past two near-misses
   // The first two metadata reads now really fail permission checks. They
   // must not prevent discovery of the readable, qualifying third child.
   await renderApp(`/featherbase/admin/table/third-sub-parent/view/checklist?run=${encodeURIComponent(run.row_id)}`, reader)
-  expect(await screen.findByText('Unlock the shutter', {}, { timeout: 5_000 })).toBeInTheDocument()
+  expect(await screen.findByText('Unlock the shutter')).toBeInTheDocument()
   expect(screen.queryByText('not a checklist item')).not.toBeInTheDocument()
 }, 20_000) // #619: creates four tables and traverses two screens on busy CI runners.
 
@@ -116,19 +116,19 @@ async function bareChecklist(admin: Parameters<typeof renderApp>[1], title?: str
 test('the runs of a checklist with no title column are listed by their ids', async ({ admin }) => {
   const run = await bareChecklist(admin)
   await renderApp('/featherbase/admin/table/bare-run/view/checklist', admin)
-  expect(await screen.findByTestId('checklist-run-card', {}, { timeout: 5_000 })).toHaveTextContent(run.row_id)
+  expect(await screen.findByTestId('checklist-run-card')).toHaveTextContent(run.row_id)
 })
 
 test('a run with no title is listed by its id', async ({ admin }) => {
   const run = await bareChecklist(admin, 'run_title')
   await renderApp('/featherbase/admin/table/bare-run/view/checklist', admin)
-  expect(await screen.findByTestId('checklist-run-card', {}, { timeout: 5_000 })).toHaveTextContent(run.row_id)
+  expect(await screen.findByTestId('checklist-run-card')).toHaveTextContent(run.row_id)
 })
 
 test('an item with no wording is listed blank', async ({ admin }) => {
   const run = await bareChecklist(admin, 'run_title')
   await renderApp(`/featherbase/admin/table/bare-run/view/checklist?run=${encodeURIComponent(run.row_id)}`, admin)
-  const item = await screen.findByTestId('checklist-item', {}, { timeout: 5_000 })
+  const item = await screen.findByTestId('checklist-item')
   expect(within(item).getByRole('checkbox')).toHaveTextContent(/^✓$/)
 })
 
