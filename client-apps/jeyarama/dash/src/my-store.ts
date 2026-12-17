@@ -7,15 +7,13 @@ import { istToday } from './report.ts'
 import { exact, holdsOn, text } from './values.ts'
 import { APPROVAL_TYPE, OPEN, JOB_FIELDS, about as aboutOf, waitingOnNow, type ChangeProposal, PLACEMENT_FIELDS, SCHEDULED, SECTION_FIELDS, T, aboutTheJob, all, approversOf, byId, isActive, isMerchandise, jobStamp, list, myEmployees, proposeAdd, scheduledLater, sentView, unique, waitingName,
   type ActionContext, type ReadContext, type Row } from './my-sections.ts'
-import { NO_BUYER_SECTIONS, answersWhere, buyerSources, knownRegions, onlyIn, openBuyerSections, rowAnswers } from './buyers.ts'
+import { LEADS_BUYERS, NO_BUYER_SECTIONS, answersWhere, buyerSources, knownRegions, onlyIn, openBuyerSections, rowAnswers } from './buyers.ts'
 import { DEPARTMENT, DEPARTMENT_SECTION, areasFor, authorityRows, inArea, jobInArea, mayMove, sectionAreaOf, type Area } from './areas.ts'
 
 export { inArea, type Area } from './areas.ts'
 
 const MERCHANDISE = 'Merchandise Assignment'
 const MERCHANDISE_FIELDS = ['employee', 'responsibility', 'division', 'subdivision', 'category', 'subcategory', 'operating_region', 'starts_on', 'ends_on']
-/** The merchandise responsibilities that look after buyers: everyone above a buyer. */
-const LEADS_BUYERS = new Set(['Category head', 'Subdivision head', 'Division head', 'Merchandising head'])
 const LEVELS = ['subcategory', 'category', 'subdivision', 'division'] as const
 
 /** The caller's staff rows, areas, the merchandise they lead and what they buy. */

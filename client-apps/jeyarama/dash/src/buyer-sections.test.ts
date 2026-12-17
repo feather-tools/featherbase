@@ -91,6 +91,24 @@ describe('asking for a move', () => {
   })
 })
 
+// A Designer row reaches its subcategories like a buyer's (provider.ts) but leads no buyer: it gives a category head
+// no say over a subcategory outside their categories, and lists nothing as theirs to place.
+describe('a category head who also designs', () => {
+  const designing = () => world({
+    'Merchandise Assignment': [...world()['Merchandise Assignment'], { row_id: 'MA-D', employee: 'E1', responsibility: 'Designer', subcategory: 'C2', category: null, subdivision: null, division: null, operating_region: 'East', starts_on: '2026-01-01', ends_on: null }],
+    Subcategory: [...world().Subcategory, { row_id: 'C2', subcategory: 'Jeans', category: 'CAT2', subdivision: 'SUB1', division: 'DIV1', subcategory_type: 'Merchandise' }],
+  })
+
+  it('may not move a subcategory they only design', async () => {
+    await expect(buyerSectionActions.move_buyer_subcategory(context(designing(), { payload: { subcategory: 'C2', to_section: 'BS1' } }).ctx)).rejects.toThrow(/outside your categories/)
+  })
+
+  it('is not shown a subcategory they only design as one to place', async () => {
+    const answer = await buyerSectionReads.buyer_sections(context(designing()).ctx)
+    expect(answer.unplaced.map(u => u.code)).toEqual(['C1'])
+  })
+})
+
 describe('what a head and the master data team see', () => {
   it('a Buyer Section that buys nothing yet; a put into a Buyer Section is shown from nowhere; a decision with no date is not recent', async () => {
     const decided = [move('P1', { state: 'Rejected', decision_reason: 'No', decided_at: `${today}T01:00:00Z` }), move('P2', { state: 'Rejected', decided_at: null })]
