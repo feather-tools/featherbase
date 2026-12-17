@@ -4,7 +4,6 @@
 // will need (an upgrade adds a grant only for a role it newly declares: featherbase #617, #1192).
 import { describe, expect, it } from 'vitest'
 import manifest from '../featherbase.json' with { type: 'json' }
-import pkg from '../package.json' with { type: 'json' }
 import { DASH_ROLES, reads } from './server.ts'
 import { EMBED_ORIGIN } from './platform-reports.test-support.ts'
 import { PROVIDER_FIELDS, PROVIDER_TABLES } from './provider.ts'
@@ -206,132 +205,15 @@ describe('the read grants, declared before the first install', () => {
   })
 })
 
-// #1192: production runs 0.12.10; this version's ledger extends it with one step that changes no Table.
-describe('the version step for Dash All-Stores Reader', () => {
-  it('follows production\'s 0.12.10 history exactly, then adds the role, then Your sections (#1175, #1191), then Your department (#1195), then who a person is (#1216), then managers add Dives (#1169), then team report giving (#1217), then grant from Waiting for access (#1173), then the department name follows its sections (#1209), then a named cluster head (#4588), then one top bar and sidebar (#1227), with no Table change', () => {
-    // From 0.12.5 on, every step in order, each with its versions: read by
-    // position from that step, so a step added at the end moves nothing here.
-    const from = manifest.migrations.findIndex(m => m.id === 'pickers_in_dive')
-    const steps = manifest.migrations.slice(from).map(m => [m.id, m.fromVersion, m.toVersion, m.operations.length])
-    expect(steps).toEqual([
-      ['pickers_in_dive', '0.12.5', '0.12.6', steps[0][3]],
-      ['merchandise_reach', '0.12.6', '0.12.9', 0],
-      ['opens_for_dash_roles', '0.12.9', '0.12.10', 0],
-      ['all_stores_reader', '0.12.10', '0.12.11', 0],
-      ['sections_not_mine', '0.12.11', '0.13.0', 0],
-      ['department_self_setup', '0.13.0', '0.13.1', 0],
-      ['person_identity', '0.13.1', '0.13.2', 0],
-      // #1169: after #1216's 0.13.2, one more step that changes no Table, only access and reads.
-      ['report_access_managers_add_dives', '0.13.2', '0.13.3', 0],
-      ['team_report_giving', '0.13.3', '0.13.4', 0],
-      // #1173: the Waiting for access drawer gives Dash reports
-      ['waiting_for_access_grant', '0.13.4', '0.13.5', 0],
-      // #1209: the department name follows its sections
-      ['department_name_follows_sections', '0.13.5', '0.13.6', 0],
-      // #4588: a Cluster row names its head
-      ['named_cluster_head', '0.13.6', '0.13.7', 0],
-      // #1227: one top bar and sidebar for every app
-      ['one_app_chrome', '0.13.7', '0.13.8', 0],
-      // #1243: ends_on is a row's last day
-      ['ends_on_inclusive', '0.13.8', '0.13.9', 0],
-      // #1223: Your store, floor, department and sections, and What they cover
-      ['manager_area', '0.13.9', '0.13.10', 0],
-      // #1240: "Report an issue" reads the report's context
-      ['report_an_issue', '0.13.10', '0.13.12', 0],
-      // #1225: the Report access redesign
-      ['report_access_redesign', '0.13.12', '0.13.13', 0],
-      // #1223: a "+N more" list closes on Escape and on a click outside it
-      ['more_list_closes', '0.13.13', '0.13.14', 0],
-      // #1245: who runs a store, under the area's title
-      ['store_run_by', '0.13.14', '0.13.15', 0],
-      // 0.13.16 shipped buyer_section_desks before the move was renamed: kept byte for byte so an instance on it can upgrade.
-      ['buyer_section_desks', '0.13.15', '0.13.16', 0],
-      ['buyer_section_moves', '0.13.16', '0.13.17', 0],
-      // #1236: the switcher says what Dash is for.
-      ['switcher_summary', '0.13.17', '0.13.19', 0],
-      // #1248: the sidebar's rail shows each report's initials.
-      ['sidebar_icon_rail', '0.13.19', '0.13.21', 0],
-      // #1222: View As Tester and its people read
-      ['view_as', '0.13.21', '0.13.22', 0],
-      // #1254: Waiting for you reads who decides in a few queries
-      ['waiting_reads_fast', '0.13.22', '0.13.23', 0],
-      // #1254: who holds a section is read whole, so a decision and Waiting for you agree
-      ['holders_read_whole', '0.13.23', '0.13.24', 0],
-      // #1254: who may decide is asked about every waiting change at once
-      ['deciders_read_together', '0.13.24', '0.13.25', 0],
-      // #1219: the master data team's Put back action; no Table change, and no new read.
-      ['mde_review', '0.13.25', '0.13.26', 0],
-      // #1267: the platform asks Dash who people are (describe_people); no Table change.
-      ['people_describe', '0.13.26', '0.13.27', 0],
-      // #1218: business roles in shadow, four Tables that decide no one's access yet
-      ['business_roles_shadow', '0.13.27', '0.13.28', 4],
-      // #1269: a Dive's reach goes as wholly held code prefixes; no Table change, and no new read.
-      ['reach_prefixes', '0.13.28', '0.13.29', 0],
-      // #1277: business roles decide Dash access: four Tables marked as deciding scope, grants to business roles, the switch and its log
-      ['business_roles_live', '0.13.29', '0.13.30', 9],
-      // #1277: an old grant naming more than one thing is given to no role; no Table change.
-      ['old_grants_one_receiver', '0.13.30', '0.13.31', 0],
-      // #1277: a role viewing every report gets every report; the comparison reads the company once. No Table change.
-      ['every_report_and_bulk_comparison', '0.13.31', '0.13.32', 0],
-      // #1280: Site's kind and status join Dash's reads, used where the instance's Site has them; no Table of Dash's changes.
-      ['site_kind', '0.13.32', '0.13.33', 0],
-      // #1277: Division Head and visual merchandising's two roles join the starting roles, and old grants carry only Dash Reader's to the manager roles; no Table change.
-      ['division_head_and_visual_merchandising', '0.13.33', '0.13.34', 0],
-      // #1282: the platform Map's Why for a Person, with no Table change.
-      ['why_on_the_map', '0.13.34', '0.13.35', 0],
-      // #1282: the Map's Why draws each App · Level once (UI owner), with no Table change.
-      ['why_app_levels_merged', '0.13.35', '0.13.36', 0],
-      // #1313: Report access dates are the day in India, with no Table change.
-      ['report_access_days_in_india', '0.13.36', '0.13.37', 0],
-      // #1282: the area picker on Also Give, with no Table change.
-      ['area_picker', '0.13.37', '0.13.38', 0],
-      // #1282: the permission grid: a permission's removed mark and its unique key, and the grid's change log.
-      ['permission_grid', '0.13.38', '0.13.39', 3],
-      // #1282: the Lens's worked-out sections, a read only, with no Table change.
-      ['worked_out_sections', '0.13.39', '0.13.40', 0],
-      ['every_report_own_read', '0.13.40', '0.13.41', 0],
-      // #1345: each job's business role and a leaver's leaving day in describe_people, for the Person Label; no Table change.
-      ['person_label', '0.13.41', '0.13.42', 0],
-      ['people_sections', '0.13.42', '0.13.43', 0],
-      // #1366: no sales copies and no quick view: the quick_view column stays, described as retired.
-      ['no_sales_copies', '0.13.43', '0.13.44', 1],
-      // #1340: business roles in Featherbase: five Tables move to People (one relabelled Report grant), two columns leave
-      // the list, setup runs and access decisions are kept, each log line names its run, and the role Tables and their
-      // columns read in Title Case.
-      ['business_roles_in_featherbase', '0.13.44', '0.13.45', 31],
-      // #1391: which report and Dive failed, in the log, and a lost connection told apart on the page; no Table change.
-      ['dive_failure_detail', '0.13.45', '0.13.46', 0],
-      // #1423: a refused report says why on the page and in the log; no Table change.
-      ['report_refusals_explained', '0.13.46', '0.13.47', 0],
-      // #1418: its one dataset stays a JSON snapshot now that a dataset is a typed copy by default; no Table change.
-      ['datasets_kept_as_json', '0.13.47', '0.13.48', 0],
-      // #1385: the sidebar's rows are declared for Featherbase's shared sidebar, which draws them; no Table change.
-      ['declared_sidebar', '0.13.48', '0.13.49', 0],
-      // #1458: Director, MD, COO and Dash All-Stores Reader reach their own region; no Table change.
-      ['top_jobs_own_region', '0.13.49', '0.13.50', 0],
-      // a person's jobs are listed highest first (whoIs); no Table change.
-      ['jobs_highest_first', '0.13.50', '0.13.51', 0],
-      // #1469: Act As Tester, with View As Tester's one grant
-      ['act_as', '0.13.51', '0.13.52', 0],
-      // #1483: a Dive that never says it is ready is retried once, and the page tells the server; no Table change.
-      ['dive_retry', '0.13.52', '0.13.53', 0],
-      // a report given from Waiting for access brings Dash Reader when they can't open Dash yet; no Table change.
-      ['report_opener', '0.13.53', '0.13.54', 0],
-      // #1536: the page talks to the platform through Shop Floor's app client; code only, no Table change.
-      ['shared_app_client', '0.13.54', '0.13.55', 0],
-      // #1541: the area picker's columns are read by Shop Floor's loader; code only, no Table change.
-      ['shared_area_loader', '0.13.55', '0.13.56', 0],
-      // #1555: a Dive's filters come from the platform's reports helper; code only, no Table change.
-      ['platform_report_filters', '0.13.56', '0.13.57', 0],
-      // #1555: a Dive is opened by the platform's engine; code only, no Table change.
-      ['platform_report_engine', '0.13.57', '0.13.58', 0],
-    ])
+// What later steps declared beside the reads and grants above. The steps' history itself is the platform's to
+// check against the release branch (platform-suite upgrade-chain.test.ts).
+describe('what later version steps declared', () => {
+  it("declares Put back, the people reads, Site's kind and status, and Dash Reader as the opener of a report given from Waiting for access", () => {
     expect(manifest.actions.operations.put_back).toEqual({ policy: { kind: 'table' }, authorization: { kind: 'generic' } })
     expect(manifest.baseTables.read['Section Subcategory']).not.toContain('updated_by')
     expect(manifest.people).toEqual({ describe: 'describe_people', sections: 'worked_out' })
     expect(manifest.reads.operations.describe_people).toEqual({ policy: { kind: 'table' }, authorization: { kind: 'generic' } })
     expect(manifest.baseTables.read.Site).toEqual(['name', 'is_store', 'cluster', 'operating_region', 'site_kind', 'status'])
-    expect(pkg.version).toBe('0.13.58')
     expect(manifest.access.grant.opener).toBe('Dash Reader')
   })
 })
