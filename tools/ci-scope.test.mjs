@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decide, suitesFor } from './ci-scope.mjs'
 
-const pr = (...files) => decide({ event: 'pull_request', files })
-const on = (decision) => Object.keys(decision).filter(key => decision[key]).sort()
+const pr = (...files) => decide({ event: 'pull_request', labels: ['run-ci'], files })
+const on = (decision) => Object.keys(decision).filter(key => key !== 'ci' && decision[key]).sort()
 const ALL = ['client_apps', 'coverage_merged', 'e2e', 'platform_checks', 'server', 'web']
 
 test('prose runs only the fast checks', () => {
@@ -59,7 +59,7 @@ test('Tasker\'s layers do not run twice beside the full suites', () => {
 })
 
 test('only a pull request is scoped', () => {
-  for (const event of ['push', 'workflow_dispatch', undefined])
+  for (const event of ['merge_group', 'push', 'workflow_dispatch', undefined])
     assert.deepEqual(on(decide({ event, files: ['README.md'] })), ALL)
 })
 
@@ -88,4 +88,21 @@ test('a spec runs the server and web suites, where its scenarios run (#1070)', (
   assert.deepEqual([...suitesFor('openspec/changes/x/specs/list-view/spec.md')].sort(), ['server', 'web'])
   assert.deepEqual([...suitesFor('openspec/specs/list-view/spec.md')].sort(), ['server', 'web'])
   assert.equal(suitesFor('openspec/changes/x/design.md').size, 0)
+})
+
+test('a pull request runs nothing until a label asks (#1596)', () => {
+  for (const files of [['README.md'], ['apps/server/x.ts'], ['pnpm-lock.yaml'], []]) {
+    const d = decide({ event: 'pull_request', files })
+    assert.equal(d.ci, false, files[0])
+    assert.deepEqual(on(d), [], files[0])
+  }
+  assert.deepEqual(decide({ event: 'pull_request', labels: ['other'], files: ['apps/server/x.ts'] }).ci, false)
+})
+
+test('run-ci asks for the suites the paths need; the queue always runs everything', () => {
+  assert.equal(decide({ event: 'pull_request', labels: ['run-ci'], files: ['README.md'] }).ci, true)
+  assert.deepEqual(on(decide({ event: 'pull_request', labels: ['run-ci'], files: ['apps/server/x.ts'] })), ['client_apps', 'platform_checks', 'server'])
+  const queue = decide({ event: 'merge_group', files: ['README.md'] })
+  assert.equal(queue.ci, true)
+  assert.deepEqual(on(queue), ALL)
 })

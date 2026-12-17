@@ -9,8 +9,16 @@
 # `pnpm --filter server migrate`, exactly as init.sh runs it;
 # the RLS suite creates its own login role for the run.
 #
-# Shape of the gate. `changes` (tools/ci-scope.mjs) picks the suites a PR needs
-# from its paths; everything runs on main and on whatever it cannot place:
+# When it runs (#1596). A change lands on main only through the merge queue,
+# which runs this workflow once (`merge_group`) on latest main + the change, with
+# everything; main itself gets no run, since each commit there was tested in the
+# queue at the same SHA. A pull request push runs nothing real: `changes` says
+# ci=false, every job skips, and the gates report so the PR can enter the queue.
+# The `run-ci` label asks for a run scoped by paths, as below; `run-all` for
+# everything; `run-e2e` for the scoped run plus e2e.
+#
+# Shape of the gate. `changes` (tools/ci-scope.mjs) picks the suites a labelled
+# PR needs from its paths; everything runs in the queue and on whatever it cannot place:
 #
 #   changes -> unit-server (3), PG18 preflight -> coverage-server
 #           -> component-shards (4), web-support -> unit-web
@@ -44,16 +52,15 @@ on:
     # re-run of an older run would not see the label: it replays that run's
     # original event payload.
     types: [opened, synchronize, reopened, labeled]
-  push:
-    branches: [main]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch: {}
 
 concurrency:
-  # A new push to a PR supersedes the old run. On main every commit is a
-  # deploy (prod auto-deploys from main), so every commit gets its own full
-  # run, e2e included. A shared group would not guarantee that even without
-  # cancel-in-progress: GitHub keeps one PENDING run per group, so a third
-  # quick merge would replace the second's queued run. Hence the run id.
+  # A new push to a PR supersedes the old run. Every merge-queue run is its
+  # own group: it decides whether a change lands, so none may be cancelled or
+  # replaced. A shared group would not guarantee that even without
+  # cancel-in-progress: GitHub keeps one PENDING run per group. Hence the run id.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -70,6 +77,8 @@ env:
 jobs:
   # No apps:prepare here: the newcomer path must work without any app build.
   base-quick-start:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -106,6 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      ci: ${{ steps.decide.outputs.ci }}
       platform_checks: ${{ steps.decide.outputs.platform_checks }}
       server: ${{ steps.decide.outputs.server }}
       web: ${{ steps.decide.outputs.web }}
@@ -137,11 +147,11 @@ jobs:
           node --input-type=module -e 'import { shardCount } from "./tools/ci-shards.mjs"; console.log(`shards=${JSON.stringify(Array.from({length: shardCount}, (_, i) => i + 1))}`)' >> "$GITHUB_OUTPUT"
 
   # Everything that needs no database: spec/catalog/guard validations and
-  # both typechecks. The fast half runs on every PR; building the apps and the
-  # typechecks only when the platform changed.
+  # both typechecks. The fast half runs whenever CI runs at all; building the
+  # apps and the typechecks only when the platform changed.
   checks:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -235,11 +245,12 @@ jobs:
       - name: The version check's rules
         run: node --test tools/check-app-versions.test.mjs
 
-      # ADR 0014 section 4. On main there is nothing to compare with.
+      # ADR 0014 section 4: on a labelled PR and in the merge queue, against main
+      # as it is now. A manual run on main has nothing to compare with.
       - name: An app version change goes above main's
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tools/check-app-versions.mjs --main origin/main --head "$HEAD_SHA"
 
       - name: Build independent runtime test packages
@@ -544,7 +555,7 @@ jobs:
     steps:
       - name: Fail if a check or suite failed, or skipped when it should have run
         env:
-          CHECKS: ${{ needs.checks.result }}
+          CHECKS: ${{ needs.checks.result }}/${{ needs.changes.outputs.ci }}
           UNIT_SERVER: ${{ needs.unit-server.result }}/${{ needs.changes.outputs.server }}
           PREFLIGHT: ${{ needs.release-preflight-pg18.result }}/${{ needs.changes.outputs.server }}
           UNIT_WEB: ${{ needs.unit-web.result }}/${{ needs.changes.outputs.web }}
@@ -553,14 +564,12 @@ jobs:
           COVERAGE_MERGED: ${{ needs.coverage-merged.result }}/${{ needs.changes.outputs.coverage_merged }}
         run: |
           status=0
-          for name in UNIT_SERVER PREFLIGHT UNIT_WEB APP_TESTS COVERAGE_SERVER COVERAGE_MERGED; do
+          for name in CHECKS UNIT_SERVER PREFLIGHT UNIT_WEB APP_TESTS COVERAGE_SERVER COVERAGE_MERGED; do
             value=${!name}; result=${value%%/*}; wanted=${value#*/}
             echo "$name: $result (wanted: ${wanted:-unknown, so yes})"
             if [ "$result" = success ] || { [ "$result" = skipped ] && [ "$wanted" = false ]; }; then continue; fi
             status=1
           done
-          echo "CHECKS: $CHECKS"
-          [ "$CHECKS" = success ] || status=1
           exit $status
 
   # Merging needs no database: Vitest replays the shards' results and coverage
@@ -959,7 +968,8 @@ jobs:
   # on every push and PR, whatever it changes: a server-only change can break
   # a screen, and a tour is the check that says the product still works.
   tours:
-    if: ${{ !cancelled() }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -1012,11 +1022,11 @@ jobs:
           WANTED: ${{ needs.changes.outputs.e2e }}
           SMOKE: ${{ needs.smoke.result }}
           SERVED: ${{ needs.served.result }}
-          TOURS: ${{ needs.tours.result }}
+          TOURS: ${{ needs.tours.result }}/${{ needs.changes.outputs.ci }}
         run: |
           [ "$CHANGES" = success ] || exit 1
-          # Tours are never scoped out.
-          [ "$TOURS" = success ] || exit 1
+          # Tours are never scoped out: they skip only when CI was not asked for at all.
+          [ "${TOURS%%/*}" = success ] || { [ "$TOURS" = skipped/false ]; } || exit 1
           for result in "$SMOKE" "$SERVED"; do
             [ "$result" = success ] || { [ "$result" = skipped ] && [ "$WANTED" = false ]; } || exit 1
           done

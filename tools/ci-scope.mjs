@@ -28,11 +28,20 @@ export function suitesFor(path) {
 }
 
 /**
- * The answer for test.yml. Only a pull request is ever scoped; `run-all` is the
- * way to ask for everything on one, `run-e2e` for e2e alone. No changed paths
+ * The answer for test.yml. A pull request runs nothing until a label asks:
+ * `run-ci` for the suites its paths need, `run-all` for everything, `run-e2e`
+ * for its paths plus e2e. The merge queue and manual runs run everything. No changed paths
  * means the diff told us nothing, so everything runs.
  */
+export const ASK_LABELS = ['run-ci', 'run-all', 'run-e2e']
+
 export function decide({ event, labels = [], files }) {
+  // A pull request runs nothing real until asked (#1596): the one full run of a
+  // change is the merge queue's. The gates still report, so it can enter the queue.
+  if (event === 'pull_request' && !labels.some(label => ASK_LABELS.includes(label))) {
+    return { ci: false, platform_checks: false, server: false, web: false, e2e: false,
+      client_apps: false, tasker_tests: false, coverage_merged: false }
+  }
   const scoped = event === 'pull_request' && !labels.includes('run-all') && files.length > 0
   const suites = new Set(scoped ? files.flatMap(file => [...suitesFor(file)]) : EVERYTHING)
   if (scoped && labels.includes('run-e2e')) suites.add('e2e')
@@ -40,6 +49,8 @@ export function decide({ event, labels = [], files }) {
   const web = suites.has('web')
   const e2e = suites.has('e2e')
   return {
+    // The jobs that always ran: checks' fast half, base-quick-start, tours.
+    ci: true,
     // Everything beyond the fast checks: building the apps and both typechecks.
     platform_checks: server || web,
     server,
