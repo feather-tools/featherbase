@@ -4,8 +4,9 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { test as base } from './pg-test'
 import { committedTest } from './pg-test-shared'
-import type { TestClient, CreateUserFn } from 'feather-testing-postgres'
-import { admitTasker, taskerClient } from './tasker-client'
+import { makeClient, type TestClient, type CreateUserFn } from 'feather-testing-postgres'
+import { admit } from './admit'
+import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
 import { artifactDigest, discoverPackages, findScopeProvider, shippedUpgrades } from '../src/runtime-packages'
 import { loadInstalledApps, uninstallApp } from '../src/apps'
 import { sql } from '../src/db'
@@ -17,10 +18,33 @@ import { app } from '../src/index'
 import { expectRefused, expectStatus } from './fixtures'
 import { unavailableHref } from 'shared'
 
+// Model a client built with Tickets. A request's own version header wins, for
+// explicit missing/old-version checks; never change global HTTP.
+const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
+  ...init, headers: { 'X-Featherbase-App-Version': `tickets@${TICKETS_VERSION}`, ...init?.headers as Record<string, string> },
+}) }, client.token, client.user)
 const test = base.extend<{ admin: TestClient; createUser: CreateUserFn }>({
-  admin: async ({ admin }, use) => use(taskerClient(admin)),
-  createUser: async ({ createUser }, use) => use(async options => taskerClient(await createUser(options))),
+  admin: async ({ admin }, use) => use(pinned(admin)),
+  createUser: async ({ createUser }, use) => use(async options => pinned(await createUser(options))),
 })
+
+/** A copy of the grant-proof test app, opened by its role 'Gift Reader', changed for one test. */
+async function giftApp(change: (manifest: Record<string, any>) => void, server = '', files: Record<string, string> = {}) {
+  const directory = await mkdtemp(resolve('test/.runtime-gift-'))
+  await cp(resolve('../..', 'test-apps/grant-proof'), directory, { recursive: true })
+  const file = resolve(directory, 'featherbase.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  change(manifest)
+  await writeFile(file, JSON.stringify(manifest))
+  if (server) await writeFile(resolve(directory, 'server.mjs'), `${await readFile(resolve(directory, 'server.mjs'), 'utf8')}\n${server}\n`)
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(resolve(directory, path, '..'), { recursive: true })
+    await writeFile(resolve(directory, path), content)
+  }
+  return directory
+}
+const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'inbox',
+  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}' } }
 
 describe('Rejected runtime artifacts never become applications', () => {
   type PackageFiles = { root: string; manifest: Record<string, any>; npm: Record<string, any> }
@@ -119,11 +143,11 @@ describe('Rejected runtime artifacts never become applications', () => {
         await serverExports('export const actions = { different() {} }')(files)
       } },
     { name: 'validator targets a foreign Table', error: 'Validators must target owned Tables',
-      change: serverExports("export const validators = { 'tasker.task'() {} }") },
+      change: serverExports("export const validators = { 'someone.task'() {} }") },
     { name: 'validator is not callable', error: 'Validators must target owned Tables',
       change: serverExports("export const validators = { 'other.task': 37 }") },
     { name: 'destructive guard targets a foreign Table', error: 'Destructive guards must target owned Tables',
-      change: serverExports("export const destructiveGuards = { 'tasker.task'() {} }") },
+      change: serverExports("export const destructiveGuards = { 'someone.task'() {} }") },
     { name: 'destructive guard is not callable', error: 'Destructive guards must target owned Tables',
       change: serverExports("export const destructiveGuards = { 'other.task': 37 }") },
   ]
@@ -250,12 +274,12 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   })
 
   test('PKG-R6: legacy human deep links redirect to Featherbase while technical roots remain reserved', async ({ api }) => {
-    const old = await api.fetch('/admin/Tasker%20Task/one?view=board')
+    const old = await api.fetch('/admin/Other%20Task/one?view=board')
     await expectStatus(old, 308)
-    expect(old.headers.get('location')).toBe('/featherbase/admin/Tasker%20Task/one?view=board')
-    const login = await api.fetch('/login?next=%2Ftasker%2F')
+    expect(old.headers.get('location')).toBe('/featherbase/admin/Other%20Task/one?view=board')
+    const login = await api.fetch('/login?next=%2Fother%2F')
     await expectStatus(login, 308)
-    expect(login.headers.get('location')).toBe('/featherbase/login?next=%2Ftasker%2F')
+    expect(login.headers.get('location')).toBe('/featherbase/login?next=%2Fother%2F')
     const technical = await api.fetch('/api/not-a-route')
     await expectStatus(technical, 401)
     expect(technical.headers.get('location')).toBeNull()
@@ -289,7 +313,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
     for (const property of ['name', 'owner_app', 'physical_schema', 'physical_relation', 'data_source', 'row_key', 'columns']) {
-      const row = { row_id: `override-${property}`, table_name: 'other.task', column_name: null, property, value: 'tasker' }
+      const row = { row_id: `override-${property}`, table_name: 'other.task', column_name: null, property, value: 'someone' }
       await expectRefused(admin.post('/api/table/Metadata%20Override', row), 417, 'cannot be overridden')
       await expect(importCustomizations({ property_setters: [row] })).rejects.toMatchObject({ type: 'ValidationError' })
     }
@@ -352,64 +376,80 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   })
 
   test('PKG-R2 PKG-H1: two real packages isolate IDs, references, rules and ordinary-user grants', async ({ admin, createUser }) => {
-    expect(await discoverPackages([resolve('../..', 'example-apps/tasker'), resolve('../..', 'test-apps/other')])).toEqual([])
-    await admin.post('/api/install_app', { name: 'tasker' })
-    await admin.post('/api/install_app', { name: 'other' })
-    const member = await createUser({ email: 'two-packages@example.com', roles: ['Tasker Member'] })
-    const task = await member.post<Record<string, unknown>>('/api/save_row', {
-      table: 'tasker.task', row: { task_title: 'Only Tasker owns this title', task_state: 'In progress' },
-    })
-    const id = task.row_id
-    await admin.post('/api/save_row', { table: 'other.task', row: { row_id: id, quantity: 37 } })
-    expect(await member.get(`/api/table/tasker.task/${id}`)).toMatchObject({ task_title: 'Only Tasker owns this title', task_state: 'In progress' })
-    const other = await member.get<Record<string, unknown>>(`/api/table/other.task/${id}`)
-    expect(other).toMatchObject({ quantity: 37, validation_runs: 1 })
-    expect(other).not.toHaveProperty('task_title')
-    await expectRefused(member.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: 18 } }), 403)
-    await expectRefused(admin.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: -2 } }), 417)
-    await admin.post('/api/table_def', { name: 'Package pointer', id_pattern: 'prompt', columns: [
-      { column_name: 'target', column_type: 'Reference', reference_table: 'other.task' },
-    ] })
-    await admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'explicit', target: id } })
-    const lone = await member.post<{ row_id: string }>('/api/save_row', { table: 'tasker.task', row: { task_title: 'Absent from Other' } })
-    await expectRefused(admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'wrong-owner', target: lone.row_id } }), 417)
-    expect(await member.get('/api/table/Comment')).toMatchObject({ data: [] })
-    await admin.post('/api/set_app_enabled', { name: 'tasker', enabled: false })
-    await expectRefused(member.post('/api/save_row', { table: 'tasker.task', row: { ...task, is_done: true } }), 403)
-    await expectRefused(member.get('/api/table/Comment'), 403)
-    await expectRefused(member.get('/api/table/Person'), 403)
-    expect(await admin.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: 23 } })).toMatchObject({ quantity: 23, validation_runs: 2 })
-    await admin.post('/api/set_app_enabled', { name: 'tasker', enabled: true })
-    expect(await member.get('/api/table/Comment')).toMatchObject({ data: [] })
-    expect(await member.post('/api/save_row', { table: 'tasker.task', row: { ...task, is_done: true } })).toMatchObject({ task_state: 'Done', state_before_done: 'In progress' })
-    await admin.post('/api/set_app_enabled', { name: 'other', enabled: false })
-    await expectRefused(admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'disabled-target', target: id } }), 403)
+    // Grant proof, changed so its readers keep gifts and Comments, with a rule of its own on a gift.
+    const gifts = await giftApp(manifest => {
+      manifest.tables[0].columns.push({ column_name: 'gift_state', column_type: 'Data' }, { column_name: 'is_given', column_type: 'Check' },
+        { column_name: 'state_before_given', column_type: 'Data' })
+      manifest.permissions.push({ table: 'grantproof.gift', role: 'Gift Reader', can_read: true, can_create: true, can_write: true },
+        { table: 'Comment', role: 'Gift Reader', can_read: true, can_write: true, can_create: true })
+    }, `export const validators = {
+  'grantproof.gift'(ctx) {
+    if (ctx.row.is_given && ctx.row.gift_state !== 'Given') { ctx.row.state_before_given = ctx.row.gift_state; ctx.row.gift_state = 'Given' }
+  },
+}`)
+    try {
+      expect(await discoverPackages([gifts, resolve('../..', 'test-apps/other')])).toEqual([])
+      await admin.post('/api/install_app', { name: 'grantproof' })
+      await admin.post('/api/install_app', { name: 'other' })
+      const member = await createUser({ email: 'two-packages@example.com', roles: ['Gift Reader'] })
+      const gift = await member.post<Record<string, unknown>>('/api/save_row', {
+        table: 'grantproof.gift', row: { person: 'two-packages', gift: 'Only Grant proof owns this gift', gift_state: 'In progress' },
+      })
+      const id = gift.row_id
+      await admin.post('/api/save_row', { table: 'other.task', row: { row_id: id, quantity: 37 } })
+      expect(await member.get(`/api/table/grantproof.gift/${id}`)).toMatchObject({ gift: 'Only Grant proof owns this gift', gift_state: 'In progress' })
+      const other = await member.get<Record<string, unknown>>(`/api/table/other.task/${id}`)
+      expect(other).toMatchObject({ quantity: 37, validation_runs: 1 })
+      expect(other).not.toHaveProperty('gift')
+      await expectRefused(member.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: 18 } }), 403)
+      await expectRefused(admin.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: -2 } }), 417)
+      await admin.post('/api/table_def', { name: 'Package pointer', id_pattern: 'prompt', columns: [
+        { column_name: 'target', column_type: 'Reference', reference_table: 'other.task' },
+      ] })
+      await admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'explicit', target: id } })
+      const lone = await member.post<{ row_id: string }>('/api/save_row', { table: 'grantproof.gift', row: { person: 'two-packages', gift: 'Absent from Other' } })
+      await expectRefused(admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'wrong-owner', target: lone.row_id } }), 417)
+      expect(await member.get('/api/table/Comment')).toMatchObject({ data: [] })
+      await admin.post('/api/set_app_enabled', { name: 'grantproof', enabled: false })
+      await expectRefused(member.post('/api/save_row', { table: 'grantproof.gift', row: { ...gift, is_given: true } }), 403)
+      await expectRefused(member.get('/api/table/Comment'), 403)
+      await expectRefused(member.get('/api/table/Person'), 403)
+      expect(await admin.post('/api/save_row', { table: 'other.task', row: { ...other, quantity: 23 } })).toMatchObject({ quantity: 23, validation_runs: 2 })
+      await admin.post('/api/set_app_enabled', { name: 'grantproof', enabled: true })
+      expect(await member.get('/api/table/Comment')).toMatchObject({ data: [] })
+      expect(await member.post('/api/save_row', { table: 'grantproof.gift', row: { ...gift, is_given: true } })).toMatchObject({ gift_state: 'Given', state_before_given: 'In progress' })
+      await admin.post('/api/set_app_enabled', { name: 'other', enabled: false })
+      await expectRefused(admin.post('/api/save_row', { table: 'Package pointer', row: { row_id: 'disabled-target', target: id } }), 403)
+    } finally { await rm(gifts, { recursive: true, force: true }) }
   })
 
   test('PKG-R3: equivalent shared-table grants remain independent across packages', async ({ admin, createUser }) => {
     const other = await mkdtemp(resolve('test/.runtime-shared-grant-'))
+    const gifts = await giftApp(manifest => {
+      manifest.permissions.push({ table: 'Comment', role: 'Gift Reader', can_read: true, can_write: true, can_create: true })
+    })
     try {
       await cp(resolve('../..', 'test-apps/other'), other, { recursive: true })
       const file = resolve(other, 'featherbase.json')
       const manifest = JSON.parse(await readFile(file, 'utf8'))
       manifest.permissions.push(
-        // #437: a shared core Table both packages grant on (Tasker's Comment grant).
-        { table: 'Comment', role: 'Tasker Member', operations: { read: ['content'] } },
+        // #437: a shared core Table both packages grant on (Grant proof's Comment grant).
+        { table: 'Comment', role: 'Gift Reader', operations: { read: ['content'] } },
       )
       await writeFile(file, JSON.stringify(manifest))
-      expect(await discoverPackages([resolve('../..', 'example-apps/tasker'), other])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
+      expect(await discoverPackages([gifts, other])).toEqual([])
+      await admin.post('/api/install_app', { name: 'grantproof' })
       await admin.post('/api/install_app', { name: 'other' })
       // Each package owns its own declaration of the shared grant.
       expect(await sql`
         select owner_app from permission
-        where ref_table = 'Comment' and operation = 'read' and owner_app in ('tasker', 'other')
+        where ref_table = 'Comment' and operation = 'read' and owner_app in ('grantproof', 'other')
         order by owner_app`
       ).toEqual([
+        { owner_app: 'grantproof' },
         { owner_app: 'other' },
-        { owner_app: 'tasker' },
       ])
-      const member = await createUser({ email: 'shared-grants@example.com', roles: ['Tasker Member'] })
+      const member = await createUser({ email: 'shared-grants@example.com', roles: ['Gift Reader'] })
       expect((await member.get<{ data: unknown[] }>('/api/table/Comment')).data).toBeInstanceOf(Array)
       expect(await member.get('/api/table/Comment?fields=%5B%22ref_name%22%5D')).toMatchObject({ data: [] })
 
@@ -417,7 +457,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       expect((await member.get<{ data: unknown[] }>('/api/table/Comment')).data).toBeInstanceOf(Array)
       expect(await member.get('/api/table/Comment?fields=%5B%22ref_name%22%5D')).toMatchObject({ data: [] })
       await admin.post('/api/set_app_enabled', { name: 'other', enabled: true })
-      await admin.post('/api/set_app_enabled', { name: 'tasker', enabled: false })
+      await admin.post('/api/set_app_enabled', { name: 'grantproof', enabled: false })
       expect((await member.get<{ data: unknown[] }>('/api/table/Comment')).data).toBeInstanceOf(Array)
       await expectRefused(member.get('/api/table/Comment?fields=%5B%22ref_name%22%5D'), 417)
       expect(await member.get('/api/table/Comment?fields=%5B%22content%22%5D')).toMatchObject({ data: [] })
@@ -425,6 +465,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       await expectRefused(member.get('/api/table/Comment'), 403)
     } finally {
       await rm(other, { recursive: true, force: true })
+      await rm(gifts, { recursive: true, force: true })
     }
   })
 
@@ -563,20 +604,24 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   // #650 (design D3): the shared top bar replaced the runtime shell's header
   // and its app switcher; the bar names only the app it stands on.
   test("PKG-R4: an app's entry document carries the shared bar's host, named by the app's title", async ({ admin }) => {
-    expect(await discoverPackages([resolve('../..', 'example-apps/tasker'), resolve('../..', 'test-apps/other')])).toEqual([])
-    await admin.post('/api/install_app', { name: 'tasker' })
-    await admitTasker(admin)
-    await admin.post('/api/install_app', { name: 'other' })
+    const help = '<!doctype html><html><head><script src="./help.js" defer></script></head><body><h1>Grant proof help</h1></body></html>\n'
+    const gifts = await giftApp(() => {}, '', { 'client/help/index.html': help, 'client/help/help.js': 'document.title = "Help"\n' })
+    try {
+      expect(await discoverPackages([gifts, resolve('../..', 'test-apps/other')])).toEqual([])
+      await admin.post('/api/install_app', { name: 'grantproof' })
+      await admit(admin, 'Gift Reader')
+      await admin.post('/api/install_app', { name: 'other' })
 
-    const page = await admin.fetch('/tasker/review/37?filter=a%26b', { headers: { accept: 'text/html' } })
-    await expectStatus(page, 200)
-    const html = await page.text()
-    expect(html).toContain('<featherbase-bar data-app="tasker" data-title="Tasker"></featherbase-bar>')
-    expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
-    expect(html).not.toContain('Other tasks')
-    const secondary = await admin.fetch('/tasker/help/index.html', { headers: { accept: 'text/html' } })
-    expect(await secondary.text()).toBe('<!doctype html><html><head><script src="./help.js" defer></script></head><body><h1>Tasker help</h1></body></html>\n')
-    await expectStatus(await admin.fetch('/tasker/help/help.js'), 200)
+      const page = await admin.fetch('/grantproof/review/37?filter=a%26b', { headers: { accept: 'text/html' } })
+      await expectStatus(page, 200)
+      const html = await page.text()
+      expect(html).toContain('<featherbase-bar data-app="grantproof" data-title="Grant proof"></featherbase-bar>')
+      expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
+      expect(html).not.toContain('Other tasks')
+      const secondary = await admin.fetch('/grantproof/help/index.html', { headers: { accept: 'text/html' } })
+      expect(await secondary.text()).toBe(help)
+      await expectStatus(await admin.fetch('/grantproof/help/help.js'), 200)
+    } finally { await rm(gifts, { recursive: true, force: true }) }
   })
 
   test("PKG-R4: the retired runtime shell's stylesheet and script are no longer served", async ({ admin }) => {
@@ -596,13 +641,13 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       const manifest = JSON.parse(await readFile(file, 'utf8'))
       manifest.permissions = manifest.permissions.map((permission: Record<string, unknown>) => ({ ...permission, role: 'System Manager' }))
       await writeFile(file, JSON.stringify(manifest))
-      await discoverPackages([resolve('../..', 'example-apps/tasker'), restricted])
-      await admin.post('/api/install_app', { name: 'tasker' })
+      await discoverPackages([TICKETS_DIRECTORY, restricted])
+      await admin.post('/api/install_app', { name: 'tickets' })
       await admin.post('/api/install_app', { name: 'other' })
-      const member = await createUser({ email: 'runtime-shell-no-manager@example.com', roles: ['Tasker Member'] })
-      expect(await member.get('/api/app_catalog')).toEqual([{ name: 'tasker', title: 'Tasker', href: '/tasker/', summary: 'Tasks and store work, with what is due', icon: 'checklist', sidebar: [expect.objectContaining({ id: 'tasks' })] }])
-      const html = await (await member.fetch('/tasker/')).text()
-      expect(html).toContain('<featherbase-bar data-app="tasker" data-title="Tasker"></featherbase-bar>')
+      const member = await createUser({ email: 'runtime-shell-no-manager@example.com', roles: ['All'] })
+      expect(await member.get('/api/app_catalog')).toEqual([TICKETS_ENTRY])
+      const html = await (await member.fetch('/tickets/')).text()
+      expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets" data-accent="green"></featherbase-bar>')
       expect(html).not.toContain('Other tasks')
       // #955: no page of the app, only word that an admin has been told.
       const refused = await member.fetch('/other/')
@@ -616,24 +661,28 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   // #1008: a System Manager can tell an app is installed when they lack its
   // role, and why. Everyone else, and what opens an app, stays as it was.
   test('#1008: the closed apps list names what a System Manager lacks, and is theirs alone', async ({ admin, createUser }) => {
-    await discoverPackages([resolve('../..', 'example-apps/tasker')])
-    await admin.post('/api/install_app', { name: 'tasker' })
-    const manager = await createUser({ email: 'closed-apps-manager@example.com', roles: ['System Manager'] })
-    expect(await manager.get('/api/app_catalog/closed')).toEqual([{ name: 'tasker', title: 'Tasker', roles: ['Tasker Member'] }])
-    expect(await manager.get('/api/app_catalog')).toEqual([])
-    const holder = await createUser({ email: 'closed-apps-holder@example.com', roles: ['System Manager', 'Tasker Member'] })
-    expect(await holder.get('/api/app_catalog/closed')).toEqual([])
-    const member = await createUser({ email: 'closed-apps-member@example.com', roles: [] })
-    await expectRefused(member.get('/api/app_catalog/closed'), 403)
+    // Grant proof with its gifts kept for its own role, as an app gated by its role keeps them.
+    const gifts = await giftApp(manifest => { manifest.tables[0].access_policy = { version: 1, roles: ['Gift Reader'] } })
+    try {
+      await discoverPackages([gifts])
+      await admin.post('/api/install_app', { name: 'grantproof' })
+      const manager = await createUser({ email: 'closed-apps-manager@example.com', roles: ['System Manager'] })
+      expect(await manager.get('/api/app_catalog/closed')).toEqual([{ name: 'grantproof', title: 'Grant proof', roles: ['Gift Reader'] }])
+      expect(await manager.get('/api/app_catalog')).toEqual([])
+      const holder = await createUser({ email: 'closed-apps-holder@example.com', roles: ['System Manager', 'Gift Reader'] })
+      expect(await holder.get('/api/app_catalog/closed')).toEqual([])
+      const member = await createUser({ email: 'closed-apps-member@example.com', roles: [] })
+      await expectRefused(member.get('/api/app_catalog/closed'), 403)
+    } finally { await rm(gifts, { recursive: true, force: true }) }
   })
 
   // #437: a new version may withdraw a grant its installed version declared.
-  // Two synthetic copies of Tasker: the installed one also lets everyone read
-  // Person; the next version, one migration on, does not.
-  const currentTasker = resolve('../..', 'test-apps/fixtures/tasker-v2.3')
-  const everyoneReadsPerson = () => sql`select 1 from permission where owner_app = 'tasker' and role = 'All' and ref_table = 'Person'`
-  async function taskerGrants() {
-    const [app] = await sql`select perms from installed_app where name = 'tasker'`
+  // Two synthetic copies of the other test app: the installed one also lets
+  // everyone read Person; the next version, one migration on, does not.
+  const currentOther = resolve('../..', 'test-apps/other')
+  const everyoneReadsPerson = () => sql`select 1 from permission where owner_app = 'other' and role = 'All' and ref_table = 'Person'`
+  async function otherGrants() {
+    const [app] = await sql`select perms from installed_app where name = 'other'`
     return sql`select distinct ref_table from permission where row_id in ${sql(app.perms as string[])} order by 1`
   }
   async function editJson(file: string, change: (value: Record<string, any>) => void) {
@@ -643,42 +692,42 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   }
 
   test('an upgrade withdraws a grant the installed version declared, and records the withdrawal', async ({ admin }) => {
-    const root = await mkdtemp(resolve('test/.tasker-withdraw-'))
+    const root = await mkdtemp(resolve('test/.other-withdraw-'))
     const installed = resolve(root, 'installed')
     const next = resolve(root, 'next')
     try {
       for (const to of [installed, next])
-        await cp(currentTasker, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
+        await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
       const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
-      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations.push({ id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }) })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
       await editJson(resolve(next, 'package.json'), p => { p.version = to })
 
       expect(await discoverPackages([installed])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
+      await admin.post('/api/install_app', { name: 'other' })
       // A client of the installed version saves a task before the upgrade.
-      const saved = await admin.fetch('/api/save_row', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': `tasker@${from}` },
-        body: JSON.stringify({ table: 'tasker.task', row: { task_title: 'Kept across the upgrade' } }) })
+      const saved = await admin.fetch('/api/save_row', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': `other@${from}` },
+        body: JSON.stringify({ table: 'other.task', row: { row_id: 'kept-across-the-upgrade', quantity: 41 } }) })
       await expectStatus(saved, 201)
       const { row_id: task } = await saved.json() as { row_id: string }
       expect(await discoverPackages([installed, next])).toEqual([])
       await loadInstalledApps()
-      expect(await admin.get('/api/runtime_app_versions')).toEqual([`tasker@${from}`])
+      expect(await admin.get('/api/runtime_app_versions')).toEqual([`other@${from}`])
       expect(await everyoneReadsPerson()).toHaveLength(1)
 
-      const plan = await admin.post<{ planId: string; permissions: unknown[] }>('/api/preview_app_upgrade', { name: 'tasker', version: to })
+      const plan = await admin.post<{ planId: string; permissions: unknown[] }>('/api/preview_app_upgrade', { name: 'other', version: to })
       expect(plan.permissions).toEqual([{ withdraw: { table: 'Person', role: 'All', operations: { read: '*' } } }])
-      await admin.post('/api/upgrade_app', { name: 'tasker', version: to, planId: plan.planId })
-      await admin.post('/api/activate_app_upgrade', { name: 'tasker', version: to })
-      expect(await admin.get('/api/runtime_app_versions')).toEqual([`tasker@${to}`])
+      await admin.post('/api/upgrade_app', { name: 'other', version: to, planId: plan.planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: to })
+      expect(await admin.get('/api/runtime_app_versions')).toEqual([`other@${to}`])
       expect(await everyoneReadsPerson()).toHaveLength(0)
-      expect(await taskerGrants()).toEqual([{ ref_table: 'Comment' }, { ref_table: 'tasker.project' }, { ref_table: 'tasker.task' }])
-      const kept = await admin.fetch(`/api/table/tasker.task/${task}`, { headers: { 'X-Featherbase-App-Version': `tasker@${to}` } })
-      expect(await kept.json()).toMatchObject({ task_title: 'Kept across the upgrade' })
+      expect(await otherGrants()).toEqual([{ ref_table: 'other.task' }])
+      const kept = await admin.fetch(`/api/table/other.task/${task}`, { headers: { 'X-Featherbase-App-Version': `other@${to}` } })
+      expect(await kept.json()).toMatchObject({ quantity: 41 })
       // The withdrawal is on the record.
-      expect(await sql`select operation from activity_log where operation like ${`app_grant_withdrawn tasker@${to}: All on Person%`}`).toHaveLength(1)
-      const [row] = await sql`select migration_ledger from installed_app where name = 'tasker'`
+      expect(await sql`select operation from activity_log where operation like ${`app_grant_withdrawn other@${to}: All on Person%`}`).toHaveLength(1)
+      const [row] = await sql`select migration_ledger from installed_app where name = 'other'`
       expect((row.migration_ledger as { id: string }[]).map(m => m.id).at(-1)).toBe('withdraw_person_read_probe')
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -686,62 +735,62 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
   })
 
   test('an upgrade withdrawing a grant already removed by hand upgrades, and records no withdrawal', async ({ admin }) => {
-    const root = await mkdtemp(resolve('test/.tasker-withdraw-gone-'))
+    const root = await mkdtemp(resolve('test/.other-withdraw-gone-'))
     const installed = resolve(root, 'installed')
     const next = resolve(root, 'next')
     try {
       for (const to of [installed, next])
-        await cp(currentTasker, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
+        await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
       const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
-      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations.push({ id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }) })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
       await editJson(resolve(next, 'package.json'), p => { p.version = to })
       expect(await discoverPackages([installed])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
-      await sql`delete from permission where owner_app = 'tasker' and role = 'All' and ref_table = 'Person'`
+      await admin.post('/api/install_app', { name: 'other' })
+      await sql`delete from permission where owner_app = 'other' and role = 'All' and ref_table = 'Person'`
       expect(await discoverPackages([installed, next])).toEqual([])
       await loadInstalledApps()
-      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'tasker', version: to })
-      await admin.post('/api/upgrade_app', { name: 'tasker', version: to, planId: plan.planId })
-      expect(await sql`select package_version from installed_app where name = 'tasker'`).toEqual([{ package_version: to }])
-      expect(await sql`select 1 from activity_log where operation like 'app_grant_withdrawn tasker%'`).toEqual([])
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: to })
+      await admin.post('/api/upgrade_app', { name: 'other', version: to, planId: plan.planId })
+      expect(await sql`select package_version from installed_app where name = 'other'`).toEqual([{ package_version: to }])
+      expect(await sql`select 1 from activity_log where operation like 'app_grant_withdrawn other%'`).toEqual([])
     } finally {
       await rm(root, { recursive: true, force: true })
     }
   })
 
   test('an upgrade will not withdraw a grant someone else\'s deeper grant depends on', async ({ admin }) => {
-    const root = await mkdtemp(resolve('test/.tasker-withdraw-held-'))
+    const root = await mkdtemp(resolve('test/.other-withdraw-held-'))
     const installed = resolve(root, 'installed')
     const next = resolve(root, 'next')
     try {
       for (const to of [installed, next])
-        await cp(currentTasker, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
+        await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
       const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
-      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations.push({ id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }) })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
       await editJson(resolve(next, 'package.json'), p => { p.version = to })
       expect(await discoverPackages([installed])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
-      const [base] = await sql`select row_id from permission where owner_app = 'tasker' and role = 'All' and ref_table = 'Person' and operation = 'read'`
+      await admin.post('/api/install_app', { name: 'other' })
+      const [base] = await sql`select row_id from permission where owner_app = 'other' and role = 'All' and ref_table = 'Person' and operation = 'read'`
       await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Manual Detail' } })
       await sql`insert into permission (row_id, ref_table, role, operation, scope_mode, column_rule, requires_permission)
         values ('manual-detail', 'Person', 'Manual Detail', 'read', 'all', 'every', ${String(base.row_id)})`
       expect(await discoverPackages([installed, next])).toEqual([])
       await loadInstalledApps()
-      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'tasker', version: to })
-      await expect(admin.post('/api/upgrade_app', { name: 'tasker', version: to, planId: plan.planId }))
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: to })
+      await expect(admin.post('/api/upgrade_app', { name: 'other', version: to, planId: plan.planId }))
         .rejects.toMatchObject({ status: 417, message: expect.stringMatching(/Deeper access of Manual Detail depends on the grant to All on Person/) })
       expect(await sql`select 1 from permission where row_id = 'manual-detail'`).toHaveLength(1)
       expect(await everyoneReadsPerson()).toHaveLength(1)
-      expect(await sql`select package_version from installed_app where name = 'tasker'`).toEqual([{ package_version: from }])
+      expect(await sql`select package_version from installed_app where name = 'other'`).toEqual([{ package_version: from }])
       // The same when it depends on one of the app's line-item grants under that grant.
       await sql`insert into permission (row_id, ref_table, role, operation, scope_mode, column_rule, parent_permission, owner_app)
-        values ('app-line', 'Comment', 'All', 'read', 'all', 'every', ${String(base.row_id)}, 'tasker')`
+        values ('app-line', 'Comment', 'All', 'read', 'all', 'every', ${String(base.row_id)}, 'other')`
       await sql`update permission set requires_permission = 'app-line' where row_id = 'manual-detail'`
-      await expect(admin.post('/api/upgrade_app', { name: 'tasker', version: to, planId: plan.planId }))
+      await expect(admin.post('/api/upgrade_app', { name: 'other', version: to, planId: plan.planId }))
         .rejects.toMatchObject({ status: 417, message: expect.stringMatching(/Deeper access of Manual Detail/) })
       expect(await sql`select 1 from permission where row_id in ('manual-detail', 'app-line')`).toHaveLength(2)
     } finally {
@@ -857,36 +906,36 @@ describe('Only administrators manage apps', () => {
 })
 
 // trusted-runtime-packages "An app can be delivered without rebuilding core":
-// the core app below was loaded (built) before Tasker's package exists
+// the core app below was loaded (built) before Tickets' package exists
 // anywhere it can find it. The built package — exactly the files its
 // package.json ships — is staged afterwards in a fresh directory apart from
 // its source, discovered and installed, and opens inside the host shell
-// through the generic app root: no core route is added, none names Tasker.
+// through the generic app root: no core route is added, none names Tickets.
 describe('An app owns its own screen', () => {
-  test('a built Tasker staged after core loads opens in the host shell with no core rebuild or Tasker route', async ({ admin, createUser }) => {
+  test('a built Tickets staged after core loads opens in the host shell with no core rebuild or Tickets route', async ({ admin, createUser }) => {
     const routesBefore = app.routes.map((r) => `${r.method} ${r.path}`)
-    expect(routesBefore.filter((r) => /tasker/i.test(r))).toEqual([])
-    const source = resolve('../..', 'example-apps/tasker')
+    expect(routesBefore.filter((r) => /tickets/i.test(r))).toEqual([])
+    const source = TICKETS_DIRECTORY
     const staged = join(await mkdtemp(resolve('test/.runtime-delivered-')), 'package')
     try {
       const shipped = JSON.parse(await readFile(resolve(source, 'package.json'), 'utf8')) as { files: string[] }
       for (const entry of ['package.json', ...shipped.files]) await cp(resolve(source, entry), resolve(staged, entry), { recursive: true })
       expect(await discoverPackages([staged])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
-      const member = await createUser({ email: 'delivered-member@example.com', roles: ['Tasker Member'] })
-      expect(await member.get('/api/app_catalog')).toContainEqual({ name: 'tasker', title: 'Tasker', href: '/tasker/', summary: 'Tasks and store work, with what is due', icon: 'checklist', sidebar: [expect.objectContaining({ id: 'tasks' })] })
+      await admin.post('/api/install_app', { name: 'tickets' })
+      const member = await createUser({ email: 'delivered-member@example.com', roles: ['All'] })
+      expect(await member.get('/api/app_catalog')).toContainEqual(TICKETS_ENTRY)
 
-      const page = await member.fetch('/tasker/', { headers: { accept: 'text/html' } })
+      const page = await member.fetch('/tickets/', { headers: { accept: 'text/html' } })
       await expectStatus(page, 200)
       const html = await page.text()
-      expect(html).toContain('<featherbase-bar data-app="tasker" data-title="Tasker"></featherbase-bar>')
+      expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets" data-accent="green"></featherbase-bar>')
       // The client's own entry script is served from the staged package.
-      const entry = /<script type="module"[^>]*src="(\/tasker\/[^"]+\.js)"/.exec(html)?.[1]
+      const entry = /<script type="module"[^>]*src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
       expect(entry).toBeDefined()
       const script = await member.fetch(entry!)
       await expectStatus(script, 200)
       expect(script.headers.get('content-type')).toBe('text/javascript')
-      const assetPath = entry!.slice('/tasker/'.length)
+      const assetPath = entry!.slice('/tickets/'.length)
       expect(Buffer.from(await script.arrayBuffer()).equals(await readFile(resolve(staged, 'dist/client', assetPath)))).toBe(true)
 
       expect(app.routes.map((r) => `${r.method} ${r.path}`)).toEqual(routesBefore)
