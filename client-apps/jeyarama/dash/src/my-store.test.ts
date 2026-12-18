@@ -112,6 +112,11 @@ describe("a manager's changes to a section", () => {
     expect(ok.sent[0]).toMatchObject({ call: 'propose', request: expect.objectContaining({ ends: true, row: 'P1' }) })
   })
 
+  it('taking one out refuses a subcategory already moved today (JeyaramaGroup/featherbase-apps#10)', async () => {
+    const movedToday = world({ 'Section Subcategory': world()['Section Subcategory'].map(row => row.row_id === 'P1' ? { ...row, starts_on: today } : row) })
+    await expect(run('manage_remove', 'sm', { placement: 'P1' }, movedToday).done).rejects.toThrow('already moved today')
+  })
+
   it('taking one out refuses a placement that changed under the lock', async () => {
     const tables = world()
     const moved = tables['Section Subcategory'].map(p => (p.row_id === 'P1' ? { ...p, section: 'S2' } : p))

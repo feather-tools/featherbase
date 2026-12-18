@@ -178,6 +178,14 @@ describe('what is refused', () => {
     await expect(actions.propose_adds(context(world({ 'Section Subcategory': planned }), { payload: { job: 'J1', subcategories: ['C2'] } }).ctx)).rejects.toThrow('already planned')
   })
 
+  // JeyaramaGroup/featherbase-apps#10: approving a second change on the day of the first would end today's row on
+  // yesterday, before it starts, and leave the subcategory in no section.
+  it('a removal or an add of a subcategory already moved today', async () => {
+    const movedToday = [{ ...world()['Section Subcategory'][0], starts_on: today }, { row_id: 'P2', store: 'LKS', subcategory: 'C2', section: 'S2', starts_on: today, ends_on: null }]
+    await expect(actions.propose_removal(context(world({ 'Section Subcategory': movedToday }), { payload: { job: 'J1', placement: 'P1' } }).ctx)).rejects.toThrow('already moved today')
+    await expect(actions.propose_adds(context(world({ 'Section Subcategory': movedToday }), { payload: { job: 'J1', subcategories: ['C2'] } }).ctx)).rejects.toThrow('already moved today')
+  })
+
   it('an add with no subcategory, into a closed section, or of one placed twice', async () => {
     await refuses('propose_adds', { job: 'J1' })
     await refuses('propose_adds', { job: 'J1', subcategories: [7] })
@@ -238,6 +246,11 @@ describe('approval sends it for a fresh review when', () => {
     expect((await decide(add, world({ 'Section Subcategory': placed }))).call).toBe('needsFreshReview')
     const planned = [...world()['Section Subcategory'], { row_id: 'P2', store: 'LKS', subcategory: 'C2', section: 'S2', starts_on: later, ends_on: null }]
     expect((await decide(add, world({ 'Section Subcategory': planned }))).call).toBe('needsFreshReview')
+  })
+
+  it('the subcategory was already moved today (JeyaramaGroup/featherbase-apps#10)', async () => {
+    const sent = await decide(move, world({ 'Section Subcategory': [{ ...world()['Section Subcategory'][0], starts_on: today }] }))
+    expect(sent).toMatchObject({ call: 'needsFreshReview', request: expect.objectContaining({ reason: expect.stringContaining('already moved today') }) })
   })
 
   it('a carried floor no longer matches, and not when the section has none and neither does the ask', async () => {

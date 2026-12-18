@@ -425,6 +425,12 @@ describe('the provider', () => {
     it('a department whose sections hold no subcategories says nothing is placed', async () => {
       expect((await dmReach([ladies], [{ department: 'D-L', section: 'AAA-FF-Empty' }])).problems).toEqual(['nothing_placed'])
     })
+    // Ported from JeyaramaGroup/featherbase-apps#8.
+    it('a link naming a section that does not exist, or a store that sells through no plant, says nothing is placed', async () => {
+      expect(await dmReach([ladies], [{ department: 'D-L', section: 'AAA-GF-Nowhere' }])).toEqual({ places: [], problems: ['nothing_placed'] })
+      const plants = PLANTS.filter(plant => plant.site !== 'AAA')
+      expect(await reachOf(fake([dm], { plants, departments: [ladies], departmentSections: linked }), 'me', ON)).toEqual({ places: [], problems: ['nothing_placed'] })
+    })
     it('a department with no sections yet still asks for its sections', async () => {
       expect((await dmReach([ladies], [])).problems).toEqual(['departments_not_filled'])
     })
