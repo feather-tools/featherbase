@@ -15,6 +15,8 @@ import { lastApply } from './managed-settings'
 import { systemManagerEmails } from './system-notice'
 import { appSetupState } from './app-settings'
 import { STANDARD_COLUMNS } from './table-engine'
+import { appTableDrift, describeDrift, isPlainName } from './table-adoption'
+import { unreadableLinkedTables } from './linked-readers'
 
 export const HEALTH_CHECK_JOB = 'check_instance_health'
 
@@ -170,6 +172,48 @@ async function settingsMatchFile(): Promise<HealthCheck> {
     fix: `These were changed outside the file (\`cli settings:set\` is the break-glass way). Put the same values in the settings file and apply it, or apply the file again to put its values back.${
       drift.some((d) => d.from_variable) ? ' A value the file reads from a variable never goes in the file: change the variable, then apply.' : ''}`,
   }
+}
+
+/** #1524: per app with plainly named Tables, where they differ from what it
+ *  declares: shown, never applied, since they are the instance's. */
+async function appTablesMatch(): Promise<HealthCheck[]> {
+  const rows = await sql`select name, manifest from installed_app where runtime_package order by name`
+  const checks: HealthCheck[] = []
+  for (const row of rows) {
+    const tables = ((row.manifest as { tables?: { name: string }[] } | null)?.tables ?? []).filter((t) => isPlainName(t.name))
+    if (!tables.length) continue
+    const app = String(row.name)
+    const base = {
+      key: `app-tables-match:${app}`,
+      title: `Tables match the app: ${app}`,
+      severity: 'warning' as const,
+      why: `${app} took over Tables this instance already had. What the instance gave them stays, so here is where they differ from the app.`,
+    }
+    const drift = await appTableDrift(app, tables as Parameters<typeof appTableDrift>[1])
+    checks.push(drift.length
+      ? { ...base, ok: false, message: drift.map(describeDrift).join(' '),
+        fix: `Nothing is wrong: the instance's columns and values stay as they are. To make them the app's, declare them in ${app}'s next version; to take the app's, change the Table here.` }
+      : { ...base, ok: true, message: `Every Table ${app} took over matches what it declares.`, fix: null })
+  }
+  return checks
+}
+
+/** #1566: every Table an app links can be read by it. A Table taken over,
+ *  reshaped or removed since it was linked would otherwise fail the app's
+ *  reads, or leave out what it reads only when available. */
+async function linkedTablesReadable(): Promise<HealthCheck[]> {
+  return (await unreadableLinkedTables()).map(({ app, problems }) => {
+    const base = {
+      key: `linked-tables-readable:${app}`,
+      title: `Linked Tables can be read: ${app}`,
+      severity: 'warning' as const,
+      why: `${app} reads the Tables its linked Tables setting lists. One it cannot read fails its reads, or is left out of what it shows.`,
+    }
+    return problems.length
+      ? { ...base, ok: false, message: `${problems.join('; ')}.`,
+        fix: `Give the Table back what ${app} reads, or take it out of ${app}'s linked Tables setting.` }
+      : { ...base, ok: true, message: `${app} can read every Table it links.`, fix: null }
+  })
 }
 
 /** A job that has not run for twice its cadence, plus ten minutes for a
@@ -389,6 +433,8 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
     await settingsMatchFile(),
     ...(await scheduledJobs(opts.now ?? new Date())),
     ...(await appsSetUp(environment)),
+    ...(await appTablesMatch()),
+    ...(await linkedTablesReadable()),
     ...(await placeDrops()),
     ...(await scopeProviderTables(environment)),
     await administratorPassword(environment),
@@ -398,6 +444,7 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
       : check.key === 'system-manager-email' || check.key === 'settings-applied' ? 'setup-needed'
       : check.key === 'recommended-variables' ? (check.severity === 'error' ? 'setup-needed' : 'optional')
       : check.key.startsWith('app-setup:') ? (check.missing?.length ? 'setup-needed' : 'optional')
+      : check.key.startsWith('app-tables-match:') || check.key.startsWith('linked-tables-readable:') ? 'optional'
       : 'fault'
   ) }))
 }

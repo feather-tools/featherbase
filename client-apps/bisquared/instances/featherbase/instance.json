@@ -1,0 +1,6 @@
+{
+  "apps": [
+    "example-apps/tasker",
+    "example-apps/tickets"
+  ]
+}

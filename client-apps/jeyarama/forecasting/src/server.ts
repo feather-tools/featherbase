@@ -15,7 +15,7 @@ import { noticesFor } from './notices'
 import { livePerson, signedIn } from './signedIn'
 import { roleFor, roleForTotal, rolesOn, waitsForApproval, type Action, type LineAt, type Page } from './shared/can'
 import { parseBatch, type TotalLevel } from './shared/totals'
-import { myPlaces, plantsIn } from './scoped'
+import { plantsIn } from './scoped'
 
 type Row = Record<string, unknown>
 type Filter = [string, string, unknown]
@@ -177,19 +177,22 @@ function unchanged(ctx: Context, keep: string[]) {
 /** Whether the signed-in person is the Person a row names (its created_by, decided_by or asked_of). */
 const isPerson = (ctx: Context, id: unknown) => id != null && String(id) !== '' && ctx.user === String(id)
 
-/** A change asked for on a line's month: the engine figure and the result are worked out here; once sent it is
+/** A change asked for on a line's month, or on one of its days: the engine figure and the result are worked out here; once sent it is
  *  never edited, only replaced by a new one or withdrawn by the person who sent it. Who sent it is its created_by. */
 async function prepareChange(ctx: Context) {
   const { row } = ctx
   if (undoRetires(ctx, 'A forecast change is withdrawn, not retired')) return
   if (!ctx.isNew) return moveChange(ctx)
   const line = await lineOf(ctx)
-  // #1509: a line of a change to a total shares a batch that names the total; the role must change totals there
+  const isDay = row.change_scope === 'day'
+  if (row.change_scope !== 'month' && !isDay) ctx.reject('A change covers the whole month or one day', { change_scope: 'Required' })
+  // #1509: a line of a change to a total shares a batch that names the total; the role must change totals there.
+  // A day change may instead share a batch with the other days entered with it on its line (one range).
   const batch = row.change_batch == null || row.change_batch === '' ? null : parseBatch(row.change_batch)
-  if (row.change_batch != null && row.change_batch !== '' && !batch) ctx.reject('This batch does not name a total, such as a store or a category', { change_batch: 'A total' })
+  if (row.change_batch != null && row.change_batch !== '' && !batch && !isDay) ctx.reject('This batch does not name a total, such as a store or a category', { change_batch: 'A total' })
   const p = await reviewer(ctx, line, 'change', batch ? { total: batch.level } : {})
-  if (row.change_scope !== 'month') ctx.reject('A change covers the whole month for now', { change_scope: 'month' })
-  const engine = Number(line.forecast_value_before_tax), qty = Number(line.forecast_qty)
+  if (!isDay) row.forecast_date = null
+  const { engine, qty } = isDay ? await dayOf(ctx, line, p.role) : { engine: Number(line.forecast_value_before_tax), qty: Number(line.forecast_qty) }
   let changed: number
   if (row.change_method === 'percent') {
     const pct = Number(row.change_percent)
@@ -213,6 +216,25 @@ async function prepareChange(ctx: Context) {
   // change is final (the owner's rules, 29-Nov-2026, #1467)
   row.change_status = waitsForApproval(p.role) ? 'sent' : 'approved'
   Object.assign(row, { decided_by: null, decided_at: null, decision_note: null })
+}
+
+/** A day change's day (data model, "From changes to days": a day change sets its own day; a month change covers
+ *  every other day): a day of the line's month, today or later (a day already over has its sales in), and its
+ *  Feather Forecast from the Run's day copy, never the page's. Final changes only for now: a change that would wait
+ *  for the Store Manager is made for the month, so nothing waits in Approvals that Approvals does not show by day. */
+async function dayOf(ctx: Context, line: Row, role: string): Promise<{ engine: number; qty: number }> {
+  const { row } = ctx
+  if (waitsForApproval(role)) ctx.reject(`A ${role} changes the whole month; a day is changed by a Store Manager, a head or the Chief Executive`, { change_scope: 'month' })
+  const date = String(row.forecast_date ?? '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) ctx.reject('Name the day this change is for', { forecast_date: 'Required' })
+  const month = String(line.forecast_month ?? '').slice(0, 7)
+  if (date.slice(0, 7) !== month) ctx.reject(`${date} is not in this Run's month`, { forecast_date: 'A day of the month' })
+  if (date < todayIST()) ctx.reject(`${date} is over: its sales are in, so its forecast is not changed`, { forecast_date: 'Today or later' })
+  const [d] = await ctx.documents.list!('forecasting.forecast_line_day', { fields: ['forecast_value_before_tax', 'forecast_qty'],
+    filters: [['run_id', '=', row.run_id], ['store_code', '=', row.store_code], ['subcategory_name', '=', row.subcategory_name], ['forecast_date', '=', date]], limit_page_length: 1 })
+  if (!d) ctx.reject(`${String(row.subcategory_name)} has no Feather Forecast for ${date} in Run ${String(row.run_id)}`)
+  row.forecast_date = date
+  return { engine: Number(d.forecast_value_before_tax), qty: Number(d.forecast_qty) }
 }
 
 /** Who moves a change's status once it is entered (#1442), from → to, decided by the move and by Person id (#1498):
@@ -395,8 +417,6 @@ export const reads = {
   /** Who the signed-in person is on the org chart (#1438): their Employee rows and Chief Executive jobs, so each
    *  manager's page opens for them; an administrator also gets every Chief Executive, to view RB Review as one. */
   signed_in: (ctx: { user: string; roles?: string[]; baseTables?: Context['baseTables'] }) => signedIn(ctx.baseTables, ctx.user, ctx.roles ?? [], todayIST()),
-  /** #1454: whether the person has any place on the org chart (the platform narrows every Table by them, scoped.ts). */
-  my_places: (ctx: Parameters<typeof myPlaces>[0]) => myPlaces(ctx),
 }
 export const validators = {
   'forecasting.forecast_change': prepareChange, 'forecasting.reason': prepareReason, 'forecasting.forecast_line_review': prepareLineReview, 'forecasting.forecast_question': prepareQuestion, 'forecasting.day_explanation': prepareDayExplanation }

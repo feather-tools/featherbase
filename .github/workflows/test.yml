@@ -1,59 +1,55 @@
-# CI: static checks, the unit/component suites (spec scenarios run inside the
-# server and web suites), the browser smoke test and tours, in parallel jobs.
+# CI (#1596, #1599). Two shapes of one workflow.
 #
-# Each job that touches a database gets its own Postgres service container
-# (17; the preflight job, 18). The service's POSTGRES_DB/POSTGRES_USER env
-# replaces the role/database bootstrap that init.sh performs on a developer
-# machine (init.sh assumes brew or pg_ctlcluster, neither of which applies
-# here). Everything else the app needs in the database is created by
-# `pnpm --filter server migrate`, exactly as init.sh runs it;
-# the RLS suite creates its own login role for the run.
+# The merge path: a merge-queue run (`merge_group`), a manual run, or a PR
+# labelled `run-ci`. Only what stops a broken product from landing: both
+# typechecks and the app-version check (`checks`), the server and web component
+# suites spread over time-balanced lanes (`server-lanes`, `component-lanes`,
+# tools/ci-lanes.mjs: three lanes per runner, each on its own database), the
+# committed-write proofs, the client apps' tests (`app-tests`) and the browser
+# smoke test. No coverage.
 #
-# Shape of the gate. `changes` (tools/ci-scope.mjs) picks the suites a PR needs
-# from its paths; everything runs on main and on whatever it cannot place:
+# Nightly (`schedule`, or a manual run with `nightly`): everything, as the
+# suites ran before #1599: the validations and guards, coverage and its floors
+# (the thresholds in each vitest config), tours, served, the quick start. A red
+# nightly opens or updates one issue.
 #
-#   changes -> unit-server (3), PG18 preflight -> coverage-server
-#           -> component-shards (4), web-support -> unit-web
-#           -> runtime-coverage
-#           -> smoke, served, tours -> e2e
-#   unit-web + runtime-coverage -> coverage-merged
-#   checks + unit suites + app-tests + coverage gates -> unit
-#
-#   docs and prose      checks' fast half only
-#   client-apps/**      app-tests: the app's tests and platform tests
-#   example-apps/**     app-tests: Tasker's own layers
-#   apps/server/**      platform checks, server suite, preflight, client platform tests
-#   apps/web/**         platform checks, web suite, e2e, merged coverage
-#   openspec/**/spec.md platform checks, server and web suites, merged coverage
-#   anything else       everything
+# A PR push without the label runs nothing: `changes` says ci=false, every job
+# skips, and the gates report so the PR can enter the queue. main itself gets
+# no run: each commit there was tested in the queue at the same SHA.
 #
 # `unit` and `e2e` are required by the ruleset on main, so they must report on
-# every PR: never put a workflow-level `paths` filter here. A job skipped by its
-# own `if` counts as passing. If `changes` fails its outputs are empty, and every
-# `!= 'false'` below then runs its suite: that is how this fails closed.
+# every PR: never put a workflow-level `paths` filter here. Each gate pairs a
+# job's result with whether it was wanted, so a skip passes only when it was
+# not. If `changes` fails, both gates fail.
 #
-# Coverage gates apply only where what they measure ran. The server gate merges
-# the three shards and the preflight, which share one switch, and is skipped with
-# them. coverage-merged needs both unit-web and runtime-coverage. Each suite's own floor stays
-# inside its job. Labels: `run-all` for everything, `run-e2e` for e2e alone.
+# Each job that touches a database gets its own Postgres 18 service container;
+# its POSTGRES_DB/POSTGRES_USER env replaces the bootstrap init.sh performs on a
+# developer machine. Schemas come from `pnpm --filter server migrate` or each
+# suite's global setup.
 name: test
 
 on:
   pull_request:
-    # `labeled` so that adding `run-e2e` to a PR re-runs CI with e2e. A
-    # re-run of an older run would not see the label: it replays that run's
-    # original event payload.
+    # `labeled` so that adding `run-ci` to a PR starts a run. A re-run of an
+    # older run would not see the label: it replays that run's original payload.
     types: [opened, synchronize, reopened, labeled]
-  push:
-    branches: [main]
-  workflow_dispatch: {}
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: Run the nightly shape (everything, with coverage)
+        type: boolean
+        default: false
+  schedule:
+    # 20:30 UTC = 02:00 IST, after the day's work.
+    - cron: '30 20 * * *'
 
 concurrency:
-  # A new push to a PR supersedes the old run. On main every commit is a
-  # deploy (prod auto-deploys from main), so every commit gets its own full
-  # run, e2e included. A shared group would not guarantee that even without
-  # cancel-in-progress: GitHub keeps one PENDING run per group, so a third
-  # quick merge would replace the second's queued run. Hence the run id.
+  # A new push to a PR supersedes the old run. Every merge-queue run is its
+  # own group: it decides whether a change lands, so none may be cancelled or
+  # replaced. A shared group would not guarantee that even without
+  # cancel-in-progress: GitHub keeps one PENDING run per group. Hence the run id.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -70,6 +66,8 @@ env:
 jobs:
   # No apps:prepare here: the newcomer path must work without any app build.
   base-quick-start:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -106,42 +104,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      platform_checks: ${{ steps.decide.outputs.platform_checks }}
-      server: ${{ steps.decide.outputs.server }}
-      web: ${{ steps.decide.outputs.web }}
-      e2e: ${{ steps.decide.outputs.e2e }}
-      client_apps: ${{ steps.decide.outputs.client_apps }}
-      tasker_tests: ${{ steps.decide.outputs.tasker_tests }}
-      coverage_merged: ${{ steps.decide.outputs.coverage_merged }}
+      ci: ${{ steps.decide.outputs.ci }}
+      nightly: ${{ steps.decide.outputs.nightly }}
       shards: ${{ steps.decide.outputs.shards }}
+      server_runners: ${{ steps.decide.outputs.server_runners }}
+      component_runners: ${{ steps.decide.outputs.component_runners }}
     steps:
-      # A PR checks out its merge commit, whose first parent is the base
-      # branch tip — so HEAD^1..HEAD is exactly what merging would change.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
 
-      # --no-renames: a move out of apps/ must count against apps/ as well.
       - name: Decide what runs
         id: decide
         env:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          NIGHTLY: ${{ inputs.nightly }}
         run: |
-          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          node tools/ci-scope.mjs < "$RUNNER_TEMP/changed"
+          node tools/ci-scope.mjs
+          # The lane matrices come from tools/ci-lanes.mjs, the one place that plans the lanes.
+          node tools/ci-lanes.mjs matrix server >> "$GITHUB_OUTPUT"
+          node tools/ci-lanes.mjs matrix component >> "$GITHUB_OUTPUT"
           node --input-type=module -e 'import { shardCount } from "./tools/ci-shards.mjs"; console.log(`shards=${JSON.stringify(Array.from({length: shardCount}, (_, i) => i + 1))}`)' >> "$GITHUB_OUTPUT"
 
-  # Everything that needs no database: spec/catalog/guard validations and
-  # both typechecks. The fast half runs on every PR; building the apps and the
-  # typechecks only when the platform changed.
+  # Everything that needs no database. On the merge path: both typechecks and
+  # the app-version check. The validations and guards run nightly.
   checks:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -167,93 +159,106 @@ jobs:
       # so a new advisory can also fail an unrelated PR until the package is
       # bumped. The apps' own npm lockfiles are not covered.
       - name: No high or critical advisories in production dependencies
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:audit
 
       # The repository-pinned OpenSpec validates both main capabilities and
       # active changes strictly.
       - name: Validate behavior specifications
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:specs
 
       - name: Validate E2E suite uses DSL fixtures
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:e2e-dsl
       # #1070: each fenced spec scenario runs on exactly one runner.
       - name: Every spec scenario has one runner
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:scenarios
-
-      # This repository is public. Covers tracked text files only: Aadhaar-like
-      # numbers (Verhoeff-valid), Indian mobile numbers and client-domain
-      # emails. It does NOT catch names, employee codes, statistics or binary
-      # files (pdf/xlsx/docx/images) — those rely on review. Synthetic values
-      # are listed in tools/check-sensitive.allow.
-      - name: Check for personal data in tracked files
-        run: pnpm check:sensitive
 
       # ADR 0023: a coverage ignore marks code no test can reach, and says why
       # after `--`. Lists every ignore; fails on one with no reason.
       - name: Every coverage ignore gives its reason
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:coverage-ignores
 
       # Retired product words (e.g. "Desk" for the Admin screen) must not creep
       # back into app sources, specs or docs. The list lives at the top of
       # tools/check-vocabulary.mjs.
       - name: Check for retired vocabulary
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:vocabulary
 
       # The platform never imports app code (ADR 0011, ADR 0014): source under
       # apps/server/src, apps/web/src and packages/*/src must not load anything
       # from example-apps/, client-apps/ or test-apps/. Tests may.
       - name: Platform source imports no app code
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:platform-imports
+
+      # The other direction (#1538): an app reaches nothing outside its own folder
+      # by a relative path. It names what it uses as a package, so it can be built
+      # in a repository of its own. The test-harness references that remain are
+      # counted in tools/check-app-imports.baseline.json and may only go down.
+      - name: App files import nothing outside their app by path
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
+        run: pnpm check:app-imports
 
       # #1408: the look kit (packages/shop-floor/look-kit) draws an HTML
       # prototype in Featherbase's look. Its stylesheet is built from the
       # components' tokens, icons and font; this fails when the committed file
       # is stale, naming each token that differs from the source.
       - name: The look kit matches the components' tokens
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:look-kit
 
       - name: The dev command's rules
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:dev
 
       # publish-image.yml labels the platform image with these versions.
       - name: Platform versions read from the code
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: node --test tools/platform-versions.test.mjs
 
-      - name: What runs in CI, by path
-        run: node --test tools/ci-scope.test.mjs
+      # The logic that decides what this gate runs is checked on every run.
+      - name: What runs in CI, and the lane packing
+        run: node --test tools/ci-scope.test.mjs tools/ci-lanes.test.mjs
 
       - name: Shard producer and exact-once contracts
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: node --test tools/ci-shards.test.mjs
 
       - name: The version check's rules
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: node --test tools/check-app-versions.test.mjs
 
-      # ADR 0014 section 4. On main there is nothing to compare with.
+      # ADR 0014 section 4: on a labelled PR and in the merge queue, against main
+      # as it is now. A manual run on main has nothing to compare with.
       - name: An app version change goes above main's
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tools/check-app-versions.mjs --main origin/main --head "$HEAD_SHA"
 
       - name: Build independent runtime test packages
-        if: ${{ needs.changes.outputs.platform_checks != 'false' }}
         run: pnpm apps:prepare
 
       - name: Typecheck server
-        if: ${{ needs.changes.outputs.platform_checks != 'false' }}
         run: pnpm --filter server typecheck
 
       # src/env.ts is the only server module that reads process.env, and the
       # DEPLOY.md variable table and apps/server/.env.example are generated
       # from it (instance-settings-as-code D6, #465).
       - name: Only env.ts reads process.env
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm --filter server lint:env
 
       - name: Generated variable docs are current
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm --filter server check:env
 
       - name: Typecheck web
-        if: ${{ needs.changes.outputs.platform_checks != 'false' }}
         run: pnpm --filter web typecheck
 
   # The server suite, split by file across three runners. Each shard has its
@@ -266,7 +271,7 @@ jobs:
   # merges them and enforces the real thresholds from vitest.config.ts.
   unit-server:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -351,36 +356,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Prove app authorization across real commit and lock waits
-        if: matrix.shard == 1
-        run: |
-          createdb --maintenance-db="$DATABASE_URL" featherbase_issue279_access_commit_e2e
-          export DATABASE_URL="${DATABASE_URL%/*}/featherbase_issue279_access_commit_e2e"
-          pnpm --filter server migrate
-          APP_ACCESS_COMMIT_PROOF=1 pnpm --filter server test test/app-access-commit.test.ts
-
-      # #544: the other committed-concurrency proofs, each on its own
-      # disposable database (vitest.config.ts refuses any other name). The
-      # workflow proof is not here: its guard requires a database server on
-      # the loopback address, and CI's runs in a service container (#544).
-      - name: Prove runtime actions, the Tasker upgrade, the settings lock and first sign-ins across real commits
-        if: matrix.shard == 3
-        run: |
-          for db in featherbase_ci_actions_commit_e2e featherbase_ci2_actions_commit_e2e featherbase_ci_settings_commit_e2e featherbase_ci_first_sign_in_commit_e2e featherbase_ci3_actions_commit_e2e; do
-            createdb --maintenance-db="$DATABASE_URL" "$db"
-            DATABASE_URL="${DATABASE_URL%/*}/$db" pnpm --filter server migrate
-          done
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_actions_commit_e2e" RUNTIME_ACTION_COMMIT_PROOF=1 pnpm --filter server test test/runtime-actions-commit.test.ts
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci2_actions_commit_e2e" TASKER_UPGRADE_ACTION_PROOF=1 pnpm --filter server test test/tasker-upgrade-action-commit.test.ts
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_settings_commit_e2e" SETTINGS_LOCK_COMMIT_PROOF=1 pnpm --filter server test test/managed-settings-commit.test.ts
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci3_actions_commit_e2e" CHANGE_PROPOSAL_COMMIT_PROOF=1 pnpm --filter server test test/change-proposals-commit.test.ts
-          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_first_sign_in_commit_e2e" FIRST_SIGN_IN_COMMIT_PROOF=1 pnpm --filter server test test/first-sign-in-link-commit.test.ts
-
   # Independent runtime collectors and package floors. None rebuild an app
   # while another collector is using it on a different runner.
   web-support:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -453,9 +433,11 @@ jobs:
 
   component-shards:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A shard takes 14 minutes on average and up to 20 on a slow runner; at a
+    # 20-minute limit it was cancelled seconds after its last test passed.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -496,7 +478,7 @@ jobs:
   # Replay all blobs without a database, enforcing the unchanged jsdom floors.
   unit-web:
     needs: [changes, component-shards, web-support]
-    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -527,43 +509,181 @@ jobs:
 
   # A lightweight final verdict under the name the ruleset requires. Coverage
   # merging runs as soon as its producers finish, not after the slowest suite.
+  # The merge path's suites (#1599): files packed into lanes by their last
+  # measured time (tools/ci-lanes.mjs, tools/ci-timings.json); each runner runs
+  # three lanes side by side, each on a database of its own. No coverage here.
+  server-lanes:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.changes.outputs.server_runners || '[1]') }}
+    env:
+      NODE_ENV: test
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: featherbase
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm apps:prepare
+      - name: Install Chromium for server-side PDF tests
+        run: pnpm --filter server exec playwright install --with-deps chromium
+      - name: Run server lanes on runner ${{ matrix.runner }}
+        run: node tools/ci-lanes.mjs run server ${{ matrix.runner }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: server-lane-logs-${{ matrix.runner }}
+          path: .ci-lanes/
+          include-hidden-files: true
+          retention-days: 7
+
+  component-lanes:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.changes.outputs.component_runners || '[1]') }}
+    env:
+      NODE_ENV: test
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: featherbase
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm apps:prepare
+      - name: Run component lanes on runner ${{ matrix.runner }}
+        run: node tools/ci-lanes.mjs run component ${{ matrix.runner }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: component-lane-logs-${{ matrix.runner }}
+          path: .ci-lanes/
+          include-hidden-files: true
+          retention-days: 7
+
+  # The committed-concurrency proofs (#544), each on its own disposable
+  # database (vitest.config.ts refuses any other name), on every change. The
+  # workflow proof is not here: its guard requires a database server on the
+  # loopback address, and CI's runs in a service container (#544).
+  commit-proofs:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: featherbase
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm apps:prepare
+      - name: Prove app authorization across real commit and lock waits
+        run: |
+          createdb --maintenance-db="$DATABASE_URL" featherbase_issue279_access_commit_e2e
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_issue279_access_commit_e2e" pnpm --filter server migrate
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_issue279_access_commit_e2e" APP_ACCESS_COMMIT_PROOF=1 pnpm --filter server test test/app-access-commit.test.ts
+      - name: Prove runtime actions, the Tasker upgrade, the settings lock and first sign-ins across real commits
+        run: |
+          for db in featherbase_ci_actions_commit_e2e featherbase_ci2_actions_commit_e2e featherbase_ci_settings_commit_e2e featherbase_ci_first_sign_in_commit_e2e featherbase_ci3_actions_commit_e2e; do
+            createdb --maintenance-db="$DATABASE_URL" "$db"
+            DATABASE_URL="${DATABASE_URL%/*}/$db" pnpm --filter server migrate
+          done
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_actions_commit_e2e" RUNTIME_ACTION_COMMIT_PROOF=1 pnpm --filter server test test/runtime-actions-commit.test.ts
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci2_actions_commit_e2e" TASKER_UPGRADE_ACTION_PROOF=1 pnpm --filter server test test/tasker-upgrade-action-commit.test.ts
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_settings_commit_e2e" SETTINGS_LOCK_COMMIT_PROOF=1 pnpm --filter server test test/managed-settings-commit.test.ts
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci3_actions_commit_e2e" CHANGE_PROPOSAL_COMMIT_PROOF=1 pnpm --filter server test test/change-proposals-commit.test.ts
+          DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_first_sign_in_commit_e2e" FIRST_SIGN_IN_COMMIT_PROOF=1 pnpm --filter server test test/first-sign-in-link-commit.test.ts
+
   unit:
-    needs: [changes, checks, unit-server, unit-web, release-preflight-pg18, app-tests, coverage-server, coverage-merged]
-    if: ${{ !cancelled() }}
+    needs: [changes, checks, server-lanes, component-lanes, commit-proofs, app-tests, unit-server, unit-web, coverage-server, coverage-merged]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Fail if a check or suite failed, or skipped when it should have run
         env:
-          CHECKS: ${{ needs.checks.result }}
-          UNIT_SERVER: ${{ needs.unit-server.result }}/${{ needs.changes.outputs.server }}
-          PREFLIGHT: ${{ needs.release-preflight-pg18.result }}/${{ needs.changes.outputs.server }}
-          UNIT_WEB: ${{ needs.unit-web.result }}/${{ needs.changes.outputs.web }}
-          APP_TESTS: ${{ needs.app-tests.result }}/${{ needs.changes.outputs.client_apps == 'false' && needs.changes.outputs.tasker_tests == 'false' && 'false' || 'true' }}
-          COVERAGE_SERVER: ${{ needs.coverage-server.result }}/${{ needs.changes.outputs.server }}
-          COVERAGE_MERGED: ${{ needs.coverage-merged.result }}/${{ needs.changes.outputs.coverage_merged }}
+          CHANGES: ${{ needs.changes.result }}
+          # Each value is result/wanted: a skip passes only when not wanted.
+          CHECKS: ${{ needs.checks.result }}/${{ needs.changes.outputs.ci }}
+          APP_TESTS: ${{ needs.app-tests.result }}/${{ needs.changes.outputs.ci }}
+          SERVER_LANES: ${{ needs.server-lanes.result }}/${{ needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
+          COMPONENT_LANES: ${{ needs.component-lanes.result }}/${{ needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
+          COMMIT_PROOFS: ${{ needs.commit-proofs.result }}/${{ needs.changes.outputs.ci }}
+          UNIT_SERVER: ${{ needs.unit-server.result }}/${{ needs.changes.outputs.nightly }}
+          UNIT_WEB: ${{ needs.unit-web.result }}/${{ needs.changes.outputs.nightly }}
+          COVERAGE_SERVER: ${{ needs.coverage-server.result }}/${{ needs.changes.outputs.nightly }}
+          COVERAGE_MERGED: ${{ needs.coverage-merged.result }}/${{ needs.changes.outputs.nightly }}
         run: |
+          [ "$CHANGES" = success ] || { echo "changes: $CHANGES"; exit 1; }
           status=0
-          for name in UNIT_SERVER PREFLIGHT UNIT_WEB APP_TESTS COVERAGE_SERVER COVERAGE_MERGED; do
+          for name in CHECKS APP_TESTS SERVER_LANES COMPONENT_LANES COMMIT_PROOFS UNIT_SERVER UNIT_WEB COVERAGE_SERVER COVERAGE_MERGED; do
             value=${!name}; result=${value%%/*}; wanted=${value#*/}
-            echo "$name: $result (wanted: ${wanted:-unknown, so yes})"
+            echo "$name: $result (wanted: $wanted)"
             if [ "$result" = success ] || { [ "$result" = skipped ] && [ "$wanted" = false ]; }; then continue; fi
             status=1
           done
-          echo "CHECKS: $CHECKS"
-          [ "$CHECKS" = success ] || status=1
           exit $status
 
   # Merging needs no database: Vitest replays the shards' results and coverage
   # without running globalSetup. Only the server switch permits skipping it.
   coverage-server:
-    needs: [changes, unit-server, release-preflight-pg18]
-    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
+    needs: [changes, unit-server]
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require successful server shards and PostgreSQL 18 preflight
-        if: needs.unit-server.result != 'success' || needs.release-preflight-pg18.result != 'success'
+      - name: Require successful server shards
+        if: needs.unit-server.result != 'success'
         run: exit 1
 
       - uses: actions/checkout@v4
@@ -589,10 +709,10 @@ jobs:
       - name: Merge server shards and enforce coverage thresholds
         id: merge
         run: |
-          for report in blob-1 blob-2 blob-3 release-pg18; do test -s "apps/server/.vitest-reports/$report.json"; done
+          for report in blob-1 blob-2 blob-3; do test -s "apps/server/.vitest-reports/$report.json"; done
           pnpm --filter server exec vitest run --merge-reports=.vitest-reports --coverage
 
-      # Branches are reported, not gated (ADR 0024); keep the merged numbers.
+      # Branches are reported, not gated; keep the merged numbers.
       - name: Upload merged server coverage summary
         if: ${{ !cancelled() && steps.merge.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
@@ -602,76 +722,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Production runs PostgreSQL 18.6, where the release preflight has checks
-  # that only exist there (publish_generated_columns, #399). The full suite
-  # stays on 17 above; this job runs the release preflight on 18. Its coverage
-  # joins the server gate, so it shares the server suite's switch.
-  release-preflight-pg18:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      NODE_ENV: test
-    services:
-      postgres:
-        image: postgres:18.6
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: featherbase
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build independent runtime test packages
-        run: pnpm apps:prepare
-
-      - name: Migrate database
-        run: |
-          pnpm --filter server migrate
-
-      - name: Run the release preflight suite on PostgreSQL 18 with coverage
-        run: >-
-          pnpm --filter server exec vitest run test/release-preflight.test.ts --coverage
-          --coverage.thresholds.lines=0 --coverage.thresholds.statements=0
-          --coverage.thresholds.functions=0 --coverage.thresholds.branches=0
-          --reporter=default --reporter=blob
-          --outputFile.blob=.vitest-reports/release-pg18.json
-
-      - name: Upload PostgreSQL 18 coverage report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: server-blob-pg18
-          path: apps/server/.vitest-reports/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-
   # The apps' own tests, apart from the platform's suites. Client apps: their
   # tests and platform tests, on the PostgreSQL production runs. Tasker: its unit
   # tests, the server and web tests that name it, its runtime components and its
   # packaged journeys; on main and on web PRs the full suites run those instead.
   app-tests:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.client_apps != 'false' || needs.changes.outputs.tasker_tests == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -709,22 +766,41 @@ jobs:
           NODE_ENV: test
         run: pnpm --filter server migrate
 
+      # #1538: an app builds in a repository of its own. Tasker is copied to a
+      # folder outside this checkout and installed, typechecked, built and tested
+      # against the packed packages alone (tools/pack-app-packages.mjs).
+      - name: Tasker builds with no platform checkout
+        run: pnpm apps:prove-alone example-apps/tasker
+
+      # Dash's tests skip once the client's apps have left for their own
+      # repository (#1570). The merge path runs them without coverage; nightly
+      # measures coverage and enforces Dash's caps (#1599).
+      - name: Run Feather Dash's tests
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly != 'true' }}
+        run: npm test --prefix client-apps/jeyarama/dash
+
+      - name: Run Feather Dash's platform tests
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly != 'true' }}
+        env:
+          NODE_ENV: test
+        run: npm run test:platform --prefix client-apps/jeyarama/dash
+
       - name: Run Feather Dash's tests with backend coverage
-        if: ${{ needs.changes.outputs.client_apps != 'false' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         run: npm run test:coverage:backend --prefix client-apps/jeyarama/dash
 
       - name: Run Feather Dash's platform tests with backend coverage
-        if: ${{ needs.changes.outputs.client_apps != 'false' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: npm run test:coverage:backend:platform --prefix client-apps/jeyarama/dash
 
       - name: Run Tasker's unit tests with coverage
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: npm run test:coverage --prefix example-apps/tasker
 
       - name: Run the server and web tests that name an example app
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: |
@@ -732,25 +808,25 @@ jobs:
           (cd apps/web && pnpm exec vitest run $(git grep -lE 'example-apps' -- 'test/*.test.ts' 'test/*.test.tsx'))
 
       - name: Run Tasker's runtime components against the real server
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
 
       # Its collector refuses a build without coverage; apps:prove below rebuilds.
       - name: Run Tasker's HTTP tests
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: |
           VITE_COVERAGE=true npm run build --prefix example-apps/tasker
-          pnpm --filter server exec vitest run --config ../../example-apps/tasker/vitest.integration.config.ts
+          pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
 
       - name: Install Playwright Chromium
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm --filter web exec playwright install --with-deps chromium
 
       # As in e2e: the development seed needs a truly loopback PostgreSQL.
       - name: Start loopback PostgreSQL for the packaged seed proof
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y postgresql
@@ -759,17 +835,17 @@ jobs:
           "$PG_BIN/pg_ctl" -D "$RUNNER_TEMP/runtime-proof-pg" -l "$RUNNER_TEMP/runtime-proof-pg.log" -o "-h 127.0.0.1 -p 5433 -k $RUNNER_TEMP" -w start
 
       - name: Prove packaged runtime journeys
-        if: ${{ needs.changes.outputs.tasker_tests == 'true' }}
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
         env:
           RUNTIME_PROOF_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5433/featherbase_runtime_proof_e2e
         run: pnpm apps:prove
 
       - name: Merge and enforce Dash backend coverage
-        if: ${{ needs.changes.outputs.client_apps != 'false' }}
+        if: ${{ hashFiles('client-apps/jeyarama/dash/package.json') != '' && needs.changes.outputs.nightly == 'true' }}
         run: npm run coverage:backend:merged --prefix client-apps/jeyarama/dash
 
       - name: Upload Dash backend coverage
-        if: ${{ always() && needs.changes.outputs.client_apps != 'false' }}
+        if: ${{ always() && needs.changes.outputs.nightly == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: dash-backend-coverage
@@ -780,7 +856,7 @@ jobs:
   # the server and component suites, layout by Storybook, demos by the tours.
   smoke:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -825,7 +901,7 @@ jobs:
   # suite, app-tests runs the same layers without coverage.
   runtime-coverage:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.coverage_merged != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -857,7 +933,7 @@ jobs:
       - name: Collect runtime HTTP coverage
         run: >-
           pnpm --filter server exec vitest run
-          --config ../../example-apps/tasker/vitest.integration.config.ts
+          --config ../../tools/vitest.tasker-integration.config.ts
 
       # The packaged proof's development seed checks PostgreSQL's actual
       # server address; Docker forwarding is not local.
@@ -889,7 +965,7 @@ jobs:
 
   served:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -941,7 +1017,8 @@ jobs:
   # on every push and PR, whatever it changes: a server-only change can break
   # a screen, and a tour is the check that says the product still works.
   tours:
-    if: ${{ !cancelled() }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -985,23 +1062,25 @@ jobs:
   # producers even when one of its dependencies fails before uploading.
   e2e:
     needs: [changes, smoke, served, tours]
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require every requested producer
+      - name: Require every wanted browser check
         env:
           CHANGES: ${{ needs.changes.result }}
-          WANTED: ${{ needs.changes.outputs.e2e }}
-          SMOKE: ${{ needs.smoke.result }}
-          SERVED: ${{ needs.served.result }}
-          TOURS: ${{ needs.tours.result }}
+          SMOKE: ${{ needs.smoke.result }}/${{ needs.changes.outputs.ci }}
+          SERVED: ${{ needs.served.result }}/${{ needs.changes.outputs.nightly }}
+          TOURS: ${{ needs.tours.result }}/${{ needs.changes.outputs.nightly }}
         run: |
-          [ "$CHANGES" = success ] || exit 1
-          # Tours are never scoped out.
-          [ "$TOURS" = success ] || exit 1
-          for result in "$SMOKE" "$SERVED"; do
-            [ "$result" = success ] || { [ "$result" = skipped ] && [ "$WANTED" = false ]; } || exit 1
+          [ "$CHANGES" = success ] || { echo "changes: $CHANGES"; exit 1; }
+          status=0
+          for name in SMOKE SERVED TOURS; do
+            value=${!name}; result=${value%%/*}; wanted=${value#*/}
+            echo "$name: $result (wanted: $wanted)"
+            if [ "$result" = success ] || { [ "$result" = skipped ] && [ "$wanted" = false ]; }; then continue; fi
+            status=1
           done
+          exit $status
 
   # One source-level web report from the component suite, and Tasker's 100%
   # gate over its unit, HTTP and packaged coverage. It reads artifacts from the
@@ -1009,7 +1088,7 @@ jobs:
   # runs both.
   coverage-merged:
     needs: [changes, unit-web, runtime-coverage]
-    if: ${{ !cancelled() && needs.changes.outputs.coverage_merged != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1065,3 +1144,23 @@ jobs:
             coverage/tasker/merged/
           if-no-files-found: error
           retention-days: 7
+
+  # A red nightly opens one issue, or comments on the open one.
+  nightly-report:
+    needs: [changes, unit, e2e, base-quick-start, web-support, runtime-coverage]
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.nightly) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly-failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly CI is red"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body "Red again: $RUN"
+          else gh issue create --title "$title" --assignee siraj-samsudeen --body "The nightly run failed: $RUN. Fix it, then close this issue."; fi

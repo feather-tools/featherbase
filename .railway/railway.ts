@@ -55,7 +55,7 @@ export default defineRailway((ctx) => {
 
   const data = volume(env.volume.name, { region: env.volume.region, sizeMB: env.volume.sizeMB })
   const server = service(env.service, {
-    source: github('siraj-samsudeen/featherbase', { branch: env.branch }),
+    source: github('feather-tools/featherbase', { branch: env.branch }),
     build: {
       builder: 'DOCKERFILE',
       dockerfilePath: 'apps/server/Dockerfile',

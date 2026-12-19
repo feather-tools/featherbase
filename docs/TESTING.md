@@ -2,7 +2,7 @@
 
 Featherbase tests hit a **real Postgres** — no mocks, no fixture files, no
 cleanup code — through the SQL Sandbox harness
-[feather-testing-postgres](https://github.com/siraj-samsudeen/feather-testing-postgres),
+[feather-testing-postgres](https://github.com/feather-tools/feather-testing-postgres),
 a published npm dependency (fix it in its own repo, never vendor it here).
 
 ## Where does a new test go?
@@ -60,24 +60,26 @@ servers on ports 8020/5193 (`E2E_API_PORT`/`E2E_WEB_PORT` move them), then
 tears them down. `pnpm smoke` does not; it drives whatever is already up on
 `:5173`, which is why `./init.sh` runs it as its boot check.
 
-**CI** (`.github/workflows/test.yml`) runs everything on every push to `main`.
-On a pull request `tools/ci-scope.mjs` picks the suites from the changed paths:
+**CI** (`.github/workflows/test.yml`) has two shapes (#1596, #1599):
 
-| A PR changes | What runs |
-|---|---|
-| `*.md`, `docs/**`, `openspec/**`, agent files | the fast checks: specs, sensitive data, vocabulary, the other guards |
-| `openspec/**/spec.md` | fast checks, typechecks, server and web suites (where its scenarios run), merged coverage |
-| `client-apps/**` | fast checks, the app's `npm test` and platform tests |
-| `example-apps/**` | fast checks, Tasker's unit tests, the server and web tests that name an example app, its runtime components and packaged journeys |
-| `apps/server/**`, `docs/DEPLOY.md` | fast checks, typechecks, server suite, release preflight, client platform tests |
-| `apps/web/**` | fast checks, typechecks, web suite, e2e, merged coverage |
-| anything else (`packages/**`, lockfile, `package.json`, `tools/**`, workflows) | everything |
+- **The merge path**, run once per change by the merge queue, by a manual run,
+  or on a PR labelled `run-ci`: both typechecks, the app-version check, the
+  server and web component suites, the committed-write proofs, the client apps'
+  tests and the smoke test. No coverage. The suites run in lanes packed by each
+  file's last measured time (`tools/ci-lanes.mjs`, `tools/ci-timings.json`),
+  three lanes per runner, each on a database of its own. A file missing from
+  the timings counts as the median; refresh the file when lanes drift apart.
+- **Nightly**: everything, coverage and its thresholds included, plus the
+  validations and guards (`pnpm check:*`), tours, served and the quick start.
+  A red nightly opens or updates the issue "Nightly CI is red". Run it by hand
+  with **Run workflow → nightly**.
 
-A change across several areas gets the union. Add the `run-all` label to force
-everything, or `run-e2e` for e2e alone (say, a server change to a route the UI
-depends on). `unit` and `e2e` report on every PR, so never add a workflow-level
-`paths` filter to `test.yml`. The checks also fail a PR that changes an app's
-`version` to one not greater than `main`'s (`pnpm check:app-versions`).
+A PR push without `run-ci` runs nothing real: `unit` and `e2e` pass through so
+the PR can enter the queue. Run the guards you touched locally before queueing
+(`pnpm check:specs`, `pnpm check:scenarios`, and so on); nightly catches the
+rest. `unit` and `e2e` report on every PR, so never add a workflow-level
+`paths` filter to `test.yml`. The app-version check fails a change that sets
+an app's `version` to one not greater than `main`'s (`pnpm check:app-versions`).
 
 The component and browser suites each use four CI shards, with a separate
 runner and PostgreSQL service per shard. Files still run sequentially within
@@ -290,7 +292,7 @@ identity, or a page reached with no session. Only `smoke.spec.ts` remains
 Storybook, and demos in the tours.
 
 Both fixtures are backed by the
-[feather-testing-core](https://github.com/siraj-samsudeen/feather-testing-core)
+[feather-testing-core](https://github.com/feather-tools/feather-testing-core)
 DSL, pinned exactly in `apps/web/package.json`. A spec drives the browser
 through its `{ session }`:
 
@@ -370,29 +372,26 @@ history). Hosted MotherDuck I/O is an explicit excluded boundary in
 `motherduck-hosted.ts`; local token validation and query construction remain
 measured. Thus even a 100% report does not claim to test the hosted service.
 
-Standalone floors live in each package's `vitest.config.ts`
-`coverage.thresholds`; merged-report scripts enforce the combined-source
-gates. Floors only rise. The server suite's three CI shards run with thresholds
-zeroed and the `unit` job enforces the floor on the merged shard reports, only
-when the server suite ran; locally each suite runs whole against its floor.
+**The numbers live in code, nowhere else** (#1599): each package's
+`vitest.config.ts` `coverage.thresholds`, and Dash's
+`scripts/merge-backend-coverage.mjs`. Coverage is measured, and those
+thresholds enforced, by the **nightly** run only; the merge path runs the
+suites without coverage. The nightly server shards run with thresholds zeroed
+and `coverage-server` enforces them on the merged shard reports; locally each
+suite runs whole against its thresholds.
 
-[ADR 0017](../adr/0017-backend-coverage-non-regression-baselines.md) supersedes
-ADR 0016's immediate 100% gates with owner-approved maximum uncovered counts.
-Core now covers every line and function, and web every statement; the server
-caps its statements at 1 uncovered (ADR 0023). Dash and Tasker keep their own
-gates under ADR 0017. Caps are exact counts, not rounded percentage floors; one
-additional uncovered item fails. Tighten them as coverage improves and keep
-every measured source and existing exclusion unchanged.
+The thresholds are caps on uncovered counts, not rounded percentages: one
+additional uncovered item fails. Tighten them as coverage improves; never
+exclude code to meet them. Core covers every line and function, and web every
+statement; the server caps its statements at 1 uncovered (ADR 0023).
 
-Core branches are reported, not gated
-([ADR 0024](../adr/0024-core-branch-coverage-is-reported-not-gated.md)): the
-aggregate count drifts between runs of the same code. The branch column still
+Core branches are reported, not gated: the aggregate count drifts between runs
+of the same code. The branch column still
 prints in every report, and CI keeps the merged numbers as artifacts
 (`server-coverage`, `merged-source-coverage`). Most uncovered branches are
 reachable and untested; the goal stays 100%.
 
-CI merges the PostgreSQL 18 release-preflight coverage with the server's
-three shards before enforcing the server gate. A coverage ignore is allowed only as ADR 0012 lists, with its reason
+A coverage ignore is allowed only as ADR 0012 lists, with its reason
 in the comment. Read the generated report and exclusions, not an old
 percentage in documentation, to assess the current code.
 
@@ -467,7 +466,7 @@ rm -rf coverage/tasker
 npm run test:coverage --prefix example-apps/tasker
 VITE_COVERAGE=true npm run build --prefix example-apps/tasker
 pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-pnpm --filter server exec vitest run --config ../../example-apps/tasker/vitest.integration.config.ts
+pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
 VITE_COVERAGE=true pnpm apps:prove
 # Run web coverage:e2e above before merging; it supplies the browser maps.
 npm run coverage:merged --prefix example-apps/tasker -- \
@@ -534,7 +533,7 @@ npm run coverage:backend:merged --prefix client-apps/jeyarama/dash
 The merger requires both complete source inventories and identical statement,
 function and branch maps before adding counters. It writes exact covered/total
 counts under `coverage/dash-backend/merged/` and fails if any uncovered count
-exceeds its ADR 0017 baseline, or any metric is empty.
+exceeds its cap, or any metric is empty.
 These commands do not prove hosted MotherDuck behavior. Old V8 profiles have
 incompatible remapping: regenerate both profiles rather than mixing them with
 these reports. A valid merge is not a claim that its coverage gate passes.

@@ -44,7 +44,7 @@ async function fixture() {
 async function waitingOnLock(system: string) {
   for (;;) {
     const [row] = await sql`select count(*)::int as n from pg_stat_activity
-      where wait_event_type = 'Lock' and query like 'update %identifier_system set%' and query like ${`%${system}%`}`
+      where datname = current_database() and wait_event_type = 'Lock' and query like 'update %identifier_system set%' and query like ${`%${system}%`}`
     if (row.n > 0) return 'blocked'
     await new Promise(resolve => setTimeout(resolve, 20))
   }
