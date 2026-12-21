@@ -67,14 +67,19 @@ const WILDCARD_TABLE = '*'
 export interface TableController {
   table: string
   hooks: Partial<Record<HookEvent, Hook>>
+  /** ADR 0030 §1: set when these hooks are a package's rules on a Table that is not its own. */
+  ruleOf?: string
 }
 
 const registry = new Map<string, TableController[]>()
 
+/** ADR 0030 §1: a Table's own hooks run first, in the order registered; then other packages' rules, in a
+ *  fixed order, by package name, whatever order the packages started in. The settings page shows it. */
 export function registerController(controller: TableController) {
-  const list = registry.get(controller.table) ?? []
-  list.push(controller)
-  registry.set(controller.table, list)
+  const list = [...(registry.get(controller.table) ?? []), controller]
+  const own = list.filter((c) => !c.ruleOf)
+  const rules = list.filter((c) => c.ruleOf).sort((a, b) => a.ruleOf!.localeCompare(b.ruleOf!))
+  registry.set(controller.table, [...own, ...rules])
 }
 
 /** Does any controller hook run for this Table's rows (its own or a wildcard)? */

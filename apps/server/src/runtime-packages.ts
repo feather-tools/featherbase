@@ -165,6 +165,13 @@ const manifestSchema = z.object({
   // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
+  // ADR 0030 §1: rules on another package's (or the instance's) Table, declared so the Table's settings
+  // page can list them: for each such Table, what its validator checks and what its destructive guard
+  // refuses, in a line each. The server module exports the functions under the same Table names.
+  rules: z.record(z.string().min(1), z.object({
+    validate: z.string().trim().min(1).max(200).optional(),
+    guard: z.string().trim().min(1).max(200).optional(),
+  }).strict().refine(rule => rule.validate || rule.guard, 'a rule says what its validator checks, what its guard refuses, or both')).optional(),
   // #1282 (Why mode): the app explains a record of a Table on its Map, by two of
   // its reads, run as the viewer with { table, row }: `may` answers exactly true
   // when this viewer may have it explained, and `explain` answers the chain.
@@ -560,6 +567,10 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
     if (!isSidebarAddress(address))
       throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
   }
+  // ADR 0030 §1: rules are for Tables that are not the package's own; its own Tables' validators need no line.
+  for (const table of Object.keys(manifest.rules ?? {}))
+    if (names.has(table) || table.startsWith(`${manifest.name}.`))
+      throw new Error(`The app's rules name ${table}, one of its own Tables, whose validators and guards need no rule`)
   // #1282 G1–G6: each level of an area hangs from the one above it, and the first from none.
   for (const area of manifest.areas ?? []) {
     const [first, ...below] = area.levels
@@ -642,6 +653,8 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     await contained(clientRoot, 'index.html')
   }
   const doc_events: AppManifest['doc_events'] = {}
+  // ADR 0030 §1: the Tables whose hooks here are rules on another's Table, run after the Table's own.
+  const ruleTables = new Set<string>()
   let handlers = new Map<string, RuntimeActionHandler>()
   let readHandlers = new Map<string, RuntimeReadHandler>()
   let resolvers = new Map<string, AppScopeResolver>()
@@ -665,9 +678,22 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     authorizers = namedFunctions(module.authorizers, allOperations.flatMap(o => o.authorization.kind === 'product' ? [o.authorization.name] : []))
     providers = namedFunctions(module.scopeProviders, provider ? [provider.name] : [])
     jobHandlers = namedFunctions(module.jobs, (manifest.jobs ?? []).map(job => job.name))
+    // ADR 0030 §1: a validator or guard on a Table that is not the package's own is a rule, declared in `rules`.
+    const rules = manifest.rules ?? {}
+    const declaredRule = (kind: 'validate' | 'guard', table: string) => {
+      if (names.has(table)) return false
+      if (!rules[table]?.[kind]) throw new Error(`The app's ${kind === 'validate' ? 'validator' : 'destructive guard'} on ${table} is a rule on a Table that is not its own: declare it in rules, saying what it ${kind === 'validate' ? 'checks' : 'refuses'}`)
+      return true
+    }
+    for (const [table, kind] of Object.entries(rules).flatMap(([table, rule]) => [...(rule.validate ? [[table, 'validate'] as const] : []), ...(rule.guard ? [[table, 'guard'] as const] : [])]))
+      if (typeof (kind === 'validate' ? module.validators : module.destructiveGuards)?.[table] !== 'function')
+        throw new Error(`The app's rules say it ${kind === 'validate' ? 'validates' : 'guards'} ${table}, but its server module exports no ${kind === 'validate' ? 'validator' : 'destructive guard'} for it`)
+    // Every refusal a rule causes names its package.
+    const refusal = (rule: boolean, message: string) => rule ? `Rule from ${manifest.title}: ${message}` : message
     for (const [table, validator] of Object.entries(module.validators ?? {})) {
-      if (!names.has(table) || typeof validator !== 'function')
-        throw new Error('Validators must target owned Tables')
+      if (typeof validator !== 'function') throw new Error('Validators must be functions')
+      const rule = declaredRule('validate', table)
+      if (rule) ruleTables.add(table)
       doc_events[table] = { before_validate: (ctx) => usingTransaction(ctx.tx, async () => {
         // #1418: a validator reads the app's read-only copies too (the current load), never writes them.
         const access = callerDocuments(manifest.name, [...names], ctx.user, appCopyTables(manifest.name))
@@ -681,7 +707,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
             documents: Object.freeze({ get: access.documents.get, list: access.documents.list, members: access.documents.members }),
             reject(message, fields) {
               // #1468: the refusal is traced in the Request Log (who, the Table, the row, this message), not in a log line.
-              throw new AppError('ValidationError', message, fields)
+              throw new AppError('ValidationError', refusal(rule, message), fields)
             },
           })
         } finally { await access.close(); await base.close() }
@@ -690,12 +716,13 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     // Destructive operations do not run save validation. Opt in separately
     // without changing existing validators or pre-row lock acquisition.
     for (const [table, guard] of Object.entries(module.destructiveGuards ?? {})) {
-      if (!names.has(table) || typeof guard !== 'function')
-        throw new Error('Destructive guards must target owned Tables')
+      if (typeof guard !== 'function') throw new Error('Destructive guards must be functions')
+      const rule = declaredRule('guard', table)
+      if (rule) ruleTables.add(table)
       for (const event of ['on_trash', 'before_rename'] as const) {
         (doc_events[table] ??= {})[event] = (ctx) => (guard as DestructiveGuard)({
           row: ctx.row, user: ctx.user, isNew: false,
-          reject(message, fields) { throw new AppError('ValidationError', message, fields) },
+          reject(message, fields) { throw new AppError('ValidationError', refusal(rule, message), fields) },
         })
       }
     }
@@ -707,7 +734,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
   const setup = () => loadAppSetup(manifest.name, manifest)
   // #1505: the engine creates the Tables; their declared rows are written after (app-reference-rows.ts).
   const app: AppManifest = { name: manifest.name, tables: manifest.tables.map(({ rows: _rows, seeded_columns: _seeded, ...table }) => table),
-    roles: manifest.roles, permissions: manifest.permissions, doc_events, runtime_package: true,
+    roles: manifest.roles, permissions: manifest.permissions, doc_events, rule_tables: [...ruleTables], runtime_package: true,
     scheduler_events: bindAppJobs({ app: manifest.name, jobs: manifest.jobs ?? [], handlers: jobHandlers, setup, datasets: manifest.datasets ?? [], baseTables: manifest.baseTables }),
     runtime_identity: { version: pkg.version, digest, ledger: migrationLedger(manifest.migrations) },
     runtime_manifest: { ...manifest, packageName: pkg.name, packageVersion: pkg.version } }

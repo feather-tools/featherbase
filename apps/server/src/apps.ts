@@ -122,6 +122,9 @@ export interface AppManifest {
   // owned by this app — that is the whole point of doc_events (PLAT-002). The
   // "*" key hooks EVERY Table.
   doc_events?: Record<string, Partial<Record<HookEvent, Hook>>>
+  // ADR 0030 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
+  // They run after the Table's own hooks, in package-name order, and stop while the app is off.
+  rule_tables?: string[]
   // Recurring jobs this app schedules. Wired as
   // job handlers + a Scheduled Job row while the app is installed.
   scheduler_events?: SchedulerEvent[]
@@ -177,7 +180,7 @@ function wireHooks(manifest: AppManifest, claimed?: Set<string>): void {
   if (wired.has(manifest.name)) return
   const controllers: TableController[] = []
   for (const [table, hooks] of Object.entries(manifest.doc_events ?? {})) {
-    const controller: TableController = { table, hooks }
+    const controller: TableController = { table, hooks, ...(manifest.rule_tables?.includes(table) ? { ruleOf: manifest.name } : {}) }
     registerController(controller)
     controllers.push(controller)
   }
