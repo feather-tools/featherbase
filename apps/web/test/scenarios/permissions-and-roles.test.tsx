@@ -173,37 +173,31 @@ describe('permissions-and-roles', () => {
     })
   })
 
-  scenario('A store manager who only uses Dash', async ({ admin, createUser }, step) => {
+  scenario("A store manager who reads Dash's tables", async ({ admin, createUser }, step) => {
     expect(await discoverPackages([DASH_STAND_IN])).toEqual([])
     try {
       let manager!: TestClient
-      let who!: { apps: { name: string }[]; capabilities: { admin: boolean } }
+      let who!: { apps: { name: string }[]; capabilities: { admin: boolean; tables?: string[] } }
       await step("a store manager whose only grant is to read Dash's own tables", async () => {
         await admin.post('/api/install_app', { name: 'dash' })
         await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Dash Reader' } })
         await grantRole(admin, { table: 'dash.note', role: 'Dash Reader', can_read: true })
         manager = await createUser({ email: 'dash.reader.shell@example.com', roles: ['Dash Reader'] })
       })
-      await step('the user opens Dash', async () => {
+      await step('the user opens the administration', async () => {
         who = await manager.get('/api/whoami')
-      })
-      await step('Dash opens', () => {
-        expect(who.apps.map((app) => app.name)).toContain('dash')
-      })
-      await step('nothing offers the user the administration', async () => {
-        expect(who.capabilities.admin).toBe(false)
-        const { unmount } = await renderApp('/featherbase/admin', manager)
-        await screen.findByTestId('going-to-app')
-        expect(screen.queryByTestId('admin-sidebar')).not.toBeInTheDocument()
-        unmount()
-      })
-      await step('the user types an administration address', async () => {
         await renderApp('/featherbase/admin', manager)
       })
-      await step('the user is sent to Dash', async () => {
-        const going = await screen.findByTestId('going-to-app')
-        const asked = await sql`select count(*)::int as n from access_request where person = ${manager.user!}`
-        expect([going.getAttribute('data-path'), screen.queryByTestId('no-access'), asked[0].n]).toEqual(['/dash/', null, 0])
+      await step('it opens', async () => {
+        expect(who.capabilities.admin).toBe(true)
+        await screen.findByTestId('admin-sidebar')
+        expect(screen.queryByTestId('going-to-app')).not.toBeInTheDocument()
+      })
+      await step("Dash's tables are listed there", () => {
+        expect(who.capabilities.tables).toContain('dash.note')
+      })
+      await step('Dash still opens for the user', () => {
+        expect(who.apps.map((app) => app.name)).toContain('dash')
       })
     } finally {
       await discoverPackages([])
