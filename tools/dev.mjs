@@ -22,7 +22,7 @@
 // another process would not reach a running server's in-memory caches.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -473,25 +473,59 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   return { pointed, installed: true }
 }
 
-async function ensureDatabase(env) {
+/** A named instance's local database: featherbase_<repository>_<instance>. */
+export const localDatabaseName = (instance) => `featherbase_${instance.client}_${instance.instance}`
+
+/** The name a named instance's local database had before (#1616): fb_<repository>_<instance>. */
+export const formerLocalDatabaseName = (instance) => `fb_${instance.client}_${instance.instance}`
+
+/**
+ * Make sure the database exists. A named instance on its default name whose
+ * database still has the former name gets that one, renamed, with the
+ * uploads folder that goes with it: a rename keeps the data and can be undone
+ * (rename it back), where a new empty database would leave the old one
+ * unused. A database in use cannot be renamed: then start stops, saying how.
+ */
+export async function ensureDatabase(env, instance, { say = console.log } = {}) {
   const { default: postgres } = createRequire(join(root, 'apps/server/package.json'))('postgres')
   const target = new URL(env.DATABASE_URL)
   const name = decodeURIComponent(target.pathname.slice(1))
+  const former = instance?.client && name === localDatabaseName(instance) ? formerLocalDatabaseName(instance) : undefined
   const admin = new URL(target)
   admin.pathname = '/postgres'
   const sql = postgres(admin.toString(), { max: 1, connect_timeout: 5, onnotice: () => {} })
   try {
-    const [found] = await sql`select 1 from pg_database where datname = ${name}`
-    if (found) console.log(`database ${name} exists`)
-    else {
+    const exists = async (database) => (await sql`select 1 from pg_database where datname = ${database}`).length > 0
+    if (await exists(name)) say(`database ${name} exists`)
+    else if (former && await exists(former)) {
+      try { await sql`alter database ${sql(former)} rename to ${sql(name)}` } catch (error) {
+        if (error?.code !== '55006') throw error
+        throw new DevError(`Database ${former} is this instance's, under the name it had before; it is now ${name}. It is in use, so it was not renamed. Stop what uses it (another featherbase start?) and run this again, or rename it yourself: psql "${admin.toString().replace(/:[^:@/]*@/, '@')}" -c 'ALTER DATABASE "${former}" RENAME TO "${name}"'`)
+      }
+      say(`renamed database ${former} to ${name}, the name a named instance's database now has (rename it back to undo)`)
+    } else {
       await sql`create database ${sql(name)}`
-      console.log(`created database ${name}`)
+      say(`created database ${name}`)
     }
+    if (former && !process.env.FILE_STORAGE_DIR && !await exists(former)) moveFormerUploads(env, former, say)
   } catch (error) {
+    if (error instanceof DevError) throw error
     throw new DevError(postgresHelp(error, env.DATABASE_URL))
   } finally {
     await sql.end({ timeout: 1 }).catch(() => {})
   }
+}
+
+/** Uploads are kept by database name: those of the former name go with its database. */
+function moveFormerUploads(env, former, say) {
+  const formerUrl = new URL(env.DATABASE_URL)
+  formerUrl.pathname = `/${former}`
+  const from = localStorageDirectory({ DATABASE_URL: formerUrl.toString() })
+  const to = env.FILE_STORAGE_DIR
+  if (!existsSync(from) || existsSync(to)) return
+  mkdirSync(dirname(to), { recursive: true })
+  renameSync(from, to)
+  say(`moved uploads of ${former} to ${to}`)
 }
 
 function assertPortFree(port, variable) {
@@ -620,9 +654,12 @@ export async function verify(instance, env) {
 
 export function instanceEnvironment(instance = resolveInstance()) {
   loadEnvLocal()
+  // Postgres cuts a longer name short without a word: two instances could share one database.
+  if (instance.client && !process.env.DATABASE_URL && Buffer.byteLength(localDatabaseName(instance)) > 63)
+    throw new DevError(`${instance.name}: its database name ${localDatabaseName(instance)} is longer than Postgres's 63. Shorten the instance's folder name, or set DATABASE_URL.`)
   const env = {
     ...process.env,
-    DATABASE_URL: process.env.DATABASE_URL || `postgres://postgres:postgres@127.0.0.1:5432/${instance.client ? `fb_${instance.client}_${instance.instance}` : 'featherbase'}`,
+    DATABASE_URL: process.env.DATABASE_URL || `postgres://postgres:postgres@127.0.0.1:5432/${instance.client ? localDatabaseName(instance) : 'featherbase'}`,
     API_PORT: process.env.API_PORT || '8000',
     WEB_PORT: process.env.WEB_PORT || '5173',
     ...(instance.client ? {
@@ -647,7 +684,7 @@ export function instanceEnvironment(instance = resolveInstance()) {
 
 /** Database overrides select uploads too; passwords never become path names.
  * Loopback aliases name the same local server. The legacy shared root stays. */
-function localStorageDirectory(env) {
+export function localStorageDirectory(env) {
   const target = new URL(env.DATABASE_URL)
   const host = loopbackHosts.has(target.hostname) ? 'local' : target.hostname
   const identity = JSON.stringify([host, target.port || '5432', decodeURIComponent(target.pathname.slice(1))])
@@ -723,7 +760,7 @@ export async function prepareInstance(instance, env, environment = 'local') {
   if (instance.clientFolder) console.log(`Apps from ${instance.clientFolder}, built in ${instance.apps.find((app) => app.builds)?.builds ?? '(none: every app is the platform\'s)'}`)
   if (instance.apps.some((app) => app.source)) await loadClientBuildTools()
   for (const app of instance.apps) buildApp(app, env)
-  await ensureDatabase(env)
+  await ensureDatabase(env, instance)
   serverCommand(env, 'migrate')
   for (const app of instance.apps) serverCommand(env, 'install-app', app.name)
   if (instance.settingsFile) serverCommand(env, 'settings:apply', '--file', instance.settingsFile, '--environment', environment)

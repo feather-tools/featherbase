@@ -11,7 +11,7 @@
 //   "todo"                          a folder of that repository
 //   "platform:example-apps/tasker"  an app in the platform's source
 //
-// The repository's name picks the local database (fb_<name>_<instance>), the
+// The repository's name picks the local database (featherbase_<name>_<instance>), the
 // image's folder for the instance (client-apps/<name>/instances/<instance>)
 // and the label of local start's build folder. A repository of its own
 // declares it in featherbase-repo.json at its root: { "name": "bisquared" }.
@@ -22,7 +22,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve, win32 } 
 export const PLATFORM_PREFIX = 'platform:'
 export const REPO_FILE = 'featherbase-repo.json'
 
-/** A name safe as a folder and inside a database name: fb_<name>_<instance>. */
+/** A name safe as a folder and inside a database name: featherbase_<name>_<instance>. */
 export const SAFE_NAME = /^[a-z][a-z0-9_]{0,39}$/
 
 /** An entry that names nothing it may. `message` is the reason, to follow "lists <entry>, which". */
@@ -66,7 +66,7 @@ export function repoNameOf(folder, platform) {
   if (inPlatform && declared !== undefined && declared !== name)
     throw new RepoNameError(`${file} names the repository "${declared}", but it is kept here as client-apps/${name}/`)
   if (!SAFE_NAME.test(name))
-    throw new RepoNameError(`${inPlatform ? `client-apps/${name}/` : file} names the repository "${name}". A name is lowercase letters, digits and _, starting with a letter, at most 40 long: it is part of the database name fb_<name>_<instance>`)
+    throw new RepoNameError(`${inPlatform ? `client-apps/${name}/` : file} names the repository "${name}". A name is lowercase letters, digits and _, starting with a letter, at most 40 long: it is part of the database name featherbase_<name>_<instance>`)
   return name
 }
 

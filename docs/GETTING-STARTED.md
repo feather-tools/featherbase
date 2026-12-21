@@ -204,7 +204,7 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
 `featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
 as start: no name defaults to `featherbase`; `jeyarama/dash` defaults to
-`fb_jeyarama_dash`. An explicit `DATABASE_URL` overrides either default.
+`featherbase_jeyarama_dash`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -265,7 +265,11 @@ folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
 an app of the platform's source, as in `"platform:example-apps/tasker"`.
 Here `<client>` is the repository's name: the folder's, with no
 `featherbase-repo.json` needed. They default to database
-`fb_<client>_<instance>`, unless `DATABASE_URL` overrides it. Their declared apps are built/installed and their settings file is applied.
+`featherbase_<client>_<instance>`, unless `DATABASE_URL` overrides it. A
+database left under the name it had before, `fb_<client>_<instance>`, is
+renamed on the next start or setup, its uploads folder with it (rename it back
+to undo). If it is in use, start stops and prints the `ALTER DATABASE` to run
+once it is free. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data` is
 local-only and substitutes made-up app secrets. It never connects to a warehouse.
 Every start of a named instance checks that each of its apps is installed and
@@ -286,7 +290,7 @@ A client's apps may live in a repository of their own, its root holding what
 ```
 
 The name is what `<client>` is above: the first half of each instance's name
-(`acme/main`), the local database (`fb_acme_main`), the image's folder for the
+(`acme/main`), the local database (`featherbase_acme_main`), the image's folder for the
 instance (`client-apps/acme/instances/main`, which `FEATHERBASE_INSTANCE=acme/main`
 finds) and the label of the build folder. It is lowercase letters, digits and
 `_`, starting with a letter. `featherbase validate` refuses a repository with
