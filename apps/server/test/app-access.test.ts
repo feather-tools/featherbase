@@ -574,13 +574,13 @@ describe('an operation contribution the platform cannot honour is refused and au
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')
   })
 
-  test('a store dimension the app does not own is a configuration refusal', async ({ admin, createUser }) => {
+  test('a store dimension on a platform Table is a configuration refusal (ADR 0030: any local Table will do)', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     const contribution = { declaration: { policy: storesOn('Person'), scope: { kind: 'request' }, authorization: { kind: 'generic' } } } as DeclaredAppOperation
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')
   })
 
-  test('an authorizer reading a fact from a Table the app does not own is refused', async ({ admin, createUser }) => {
+  test('an authorizer reading a fact from a platform Table is refused', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     let factRefused = false
     const contribution = {
