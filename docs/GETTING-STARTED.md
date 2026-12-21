@@ -260,6 +260,9 @@ featherbase start jeyarama/dash --made-up-data
 
 The existing `pnpm dev jeyarama/dash --made-up-data` shortcut remains available.
 Named instances live at `client-apps/<client>/instances/<instance>/instance.json`.
+Its `apps` name each app the way a client's own repository does (below): a
+folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
+an app of the platform's source, as in `"platform:example-apps/tasker"`.
 They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
 it. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data` is
@@ -275,9 +278,29 @@ exit 0 means it passed.
 
 A client's apps may live in a repository of their own, its root holding what
 `client-apps/<client>/` holds here: one folder per app, and `instances/`. Its
-`instance.json` still names apps as they would sit in the platform
-(`client-apps/<client>/<app>`). Run `featherbase start` from that repository's
-root, using this checkout's command:
+`instance.json` names each app by its folder in that repository, and an app of
+the platform with `platform:`:
+
+```json
+{ "apps": ["company-assets", "tickets", "platform:example-apps/tasker"] }
+```
+
+A path is read from the repository's root, the folder holding `instances/`.
+An absolute path, a path that leaves the repository (`../…`), a `platform:`
+path with no app there, and a folder with no `featherbase.json` are refused,
+naming the entry. `madeUpData` names its script the same way. Local start, the
+image build and `featherbase validate` all read entries with one function,
+`tools/instance-apps.mjs`.
+
+The older form, each app's place in a platform checkout
+(`client-apps/<client>/<app>`, `example-apps/tasker`), still works;
+`featherbase validate` lists each such entry under "Listed, not errors" with the
+form to write instead. That form also names the client. The current one does
+not, so with it, name the instance, client first (`featherbase start acme/main`),
+because the client's name picks the database (`fb_<client>_<instance>`).
+
+Run `featherbase start` from that repository's root, using this checkout's
+command:
 
 ```bash
 cd ~/work/acme-apps
@@ -289,7 +312,8 @@ node ~/work/featherbase/tools/featherbase.mjs start acme/main  # or name one
 example after `pnpm link --global` in this checkout. A client repository can
 then add `"start": "featherbase start"` to its `package.json`.)
 
-With no name, start takes the repository's only instance. With more than one,
+With no name, and an `instance.json` in the older form that names the client,
+start takes the repository's only instance. With more than one,
 it asks which, keeps the answer for that folder in
 `~/.config/featherbase/chosen-instances.json` and starts it; the next start uses
 it without asking. `--choose` asks again; naming an instance always wins and
@@ -298,7 +322,8 @@ changes nothing kept. Elsewhere, `--client-folder <folder>` names the repository
 the ones it has.
 
 The apps are not built in the client repository. Their `package.json` reaches
-platform packages by paths written from `client-apps/<client>/<app>`
+platform packages by paths written from `client-apps/<client>/<app>`, their
+place in a platform checkout
 (`file:../../../packages/shop-floor`), which lead nowhere from another folder,
 and a link back into the platform does not help: Node and Vite follow it to the
 real folder. So each start copies each app to

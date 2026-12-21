@@ -1,5 +1,5 @@
 {
   "apps": [
-    "example-apps/tasker"
+    "platform:example-apps/tasker"
   ]
 }

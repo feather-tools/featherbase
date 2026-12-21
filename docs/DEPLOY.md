@@ -291,8 +291,10 @@ packages/**
 pnpm-lock.yaml
 tools/dev.mjs
 tools/build-instance-apps.mjs
+tools/instance-apps.mjs
 client-apps/<client>/instances/<instance>/**
-<each app path in its instance.json>/**
+client-apps/<client>/<each app its instance.json names>/**
+<each platform: app, by its path>/**
 ```
 
 ### Delivering an app fix
