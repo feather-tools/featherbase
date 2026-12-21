@@ -264,7 +264,52 @@ They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrid
 it. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data` is
 local-only and substitutes made-up app secrets. It never connects to a warehouse.
-`--check` proves startup and stops, for either base or named instances.
+Every start of a named instance checks that each of its apps is installed and
+active and that its page serves (or, for an app Administrator is not admitted
+to, that it sends them to the "not available" page), and says so in its last
+lines. A failed check is printed but leaves the servers running, to look into it.
+`--check` runs the same check and then stops, for either base or named instances:
+exit 0 means it passed.
+
+### A client whose apps are in a repository of their own
+
+A client's apps may live in a repository of their own, its root holding what
+`client-apps/<client>/` holds here: one folder per app, and `instances/`. Its
+`instance.json` still names apps as they would sit in the platform
+(`client-apps/<client>/<app>`). Run `featherbase start` from that repository's
+root, using this checkout's command:
+
+```bash
+cd ~/work/acme-apps
+node ~/work/featherbase/tools/featherbase.mjs start            # its only instance
+node ~/work/featherbase/tools/featherbase.mjs start acme/main  # or name one
+```
+
+(`featherbase start` works the same once the command is on your path, for
+example after `pnpm link --global` in this checkout. A client repository can
+then add `"start": "featherbase start"` to its `package.json`.)
+
+With no name, start takes the repository's only instance. With more than one,
+it asks which, keeps the answer for that folder in
+`~/.config/featherbase/chosen-instances.json` and starts it; the next start uses
+it without asking. `--choose` asks again; naming an instance always wins and
+changes nothing kept. Elsewhere, `--client-folder <folder>` names the repository
+(also for `featherbase reset`). An instance the folder lacks is refused, naming
+the ones it has.
+
+The apps are not built in the client repository. Their `package.json` reaches
+platform packages by paths written from `client-apps/<client>/<app>`
+(`file:../../../packages/shop-floor`), which lead nowhere from another folder,
+and a link back into the platform does not help: Node and Vite follow it to the
+real folder. So each start copies each app to
+`~/.cache/featherbase/client-folders/<client>-<id>/<app>`, beside a
+`.featherbase/` of this checkout's packages packed as tarballs
+(`tools/pack-app-packages.mjs`), points those dependencies at the tarballs,
+installs and builds there, and serves that copy, as the client image build does.
+An app already pointed at `../.featherbase/*.tgz` installs from its own
+lockfile; one that is not is installed afresh. Install runs again only when the
+app's dependencies or the packed packages changed. Nothing is written to the
+client repository. Set `FEATHERBASE_CLIENT_BUILDS` to build elsewhere.
 
 Advanced administration is grouped by purpose:
 
