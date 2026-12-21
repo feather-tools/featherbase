@@ -1,0 +1,286 @@
+<!doctype html>
+<!--
+  Mockup, after: the platform's list view for one Table ("Task"), drawn with the look kit.
+  Each state the issue's checklist names opens with ?state=<name>:
+    default · views · more · narrow · selected · saving · conflict · refused · pages · retired · viewer
+  All names and figures are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task (List View, After)</title>
+<link rel="stylesheet" href="../../../../packages/shop-floor/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .list-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; }
+  .list-tools-left { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; flex: 1 1 20rem; }
+  .list-tools-right { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-left: auto; position: relative; }
+  .field-box { width: 9rem; }
+  .search-box { width: 13rem; }
+  .menu { position: absolute; right: 0; top: calc(100% + 0.25rem); z-index: 5; width: 27rem; padding: 1rem; }
+  .menu--more { width: 14rem; }
+  .header-actions { position: relative; }
+  .with-narrow { display: grid; grid-template-columns: 15rem 1fr; gap: 0.75rem; align-items: start; }
+  .narrow-list { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.75rem; }
+  .pick { width: 1.25rem; }
+  .pager { display: flex; align-items: center; gap: 0.75rem; }
+  .state-name { position: fixed; bottom: 0.5rem; right: 0.75rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell">
+    <strong>Featherbase shell</strong>
+    <span>The platform draws the sidebar here. Its new look is in after-settings.html.</span>
+  </aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+<span class="fb-tag state-name" id="state-name"></span>
+
+<script type="application/json" id="fb-data">
+{
+  "table": "Task",
+  "viewer_person_id": "PR-1002",
+  "people": [
+    { "person_id": "PR-1002", "person": "Kavitha Ram", "role": "Team Lead", "place": "Head Office" },
+    { "person_id": "PR-1007", "person": "Priya Raman", "role": "Planner", "place": "Head Office" }
+  ],
+  "columns": [
+    { "column_name": "title", "label": "Title", "column_type": "Data" },
+    { "column_name": "done", "label": "Done", "column_type": "Check" },
+    { "column_name": "due_on", "label": "Due On", "column_type": "Date" },
+    { "column_name": "state", "label": "State", "column_type": "Choice" },
+    { "column_name": "owner", "label": "Owner", "column_type": "Reference" }
+  ],
+  "rows": [
+    { "row_id": "TASK-0005", "title": "Print name cards", "done": false, "due_on": "2026-12-28", "state": "Closed", "owner": "PR-1007", "retired": false },
+    { "row_id": "TASK-0004", "title": "Confirm the caterer", "done": true, "due_on": "2026-12-26", "state": "Open", "owner": "PR-1002", "retired": false },
+    { "row_id": "TASK-0003", "title": "Order the cake", "done": false, "due_on": "2026-12-24", "state": "Open", "owner": "PR-1007", "retired": false },
+    { "row_id": "TASK-0002", "title": "Send the invitations", "done": true, "due_on": "2026-12-23", "state": "Waiting", "owner": "PR-1002", "retired": false },
+    { "row_id": "TASK-0001", "title": "Book the venue", "done": false, "due_on": "2026-12-22", "state": "Open", "owner": "PR-1002", "retired": false }
+  ],
+  "retired_rows": [
+    { "row_id": "TASK-0000", "title": "Pick a date", "done": true, "due_on": "2026-12-01", "state": "Closed", "owner": "PR-1002", "retired": true }
+  ],
+  "many_total": 112,
+  "many_start": 20
+}
+</script>
+<script src="../../../../packages/shop-floor/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data()
+  const esc = fbLook.escape
+  const people = new Map(data.people.map((p) => [p.person_id, p]))
+  const state = new URLSearchParams(location.search).get('state') || 'default'
+  document.getElementById('state-name').textContent = 'State: ' + state
+
+  const view = {
+    status: state === 'retired' ? 'all' : 'active',
+    selected: new Set(state === 'selected' ? ['TASK-0004', 'TASK-0003'] : []),
+    // What a tick in place is doing to a row: saving, or the row whose tick was turned back.
+    ticking: state === 'saving' ? 'TASK-0003' : null,
+    turnedBack: state === 'conflict' || state === 'refused' ? 'TASK-0003' : null,
+  }
+  const canWrite = state !== 'viewer'
+
+  function recordLink(table, row, name) {
+    return `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(row)}"><span class="fb-record-name">${esc(name)}</span></a>`
+  }
+  function personLink(id) {
+    const p = people.get(id)
+    return `<span class="fb-person"><a class="fb-record-link" href="#" data-table="Person" data-row="${esc(p.person_id)}"><span class="fb-record-name">${esc(p.person)}</span> <span class="fb-record-detail">· ${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}</span></a></span>`
+  }
+  const stateChip = { Open: 'green', Waiting: 'amber', Closed: 'grey' }
+
+  function render() {
+    document.getElementById('screen').innerHTML = `
+      ${header()}
+      ${tools()}
+      ${state === 'conflict' ? conflictNotice() : ''}
+      ${state === 'refused' ? refusedNotice() : ''}
+      ${view.selected.size ? bulkBar() : ''}
+      ${state === 'narrow' ? `<div class="with-narrow">${narrowPanel()}${table()}</div>` : table()}
+      ${pager()}
+      <p class="fb-small"><span class="fb-tag">not in the kit</span> menu items (drawn as plain links) and checkboxes (the browser's own, as the app draws them today)</p>`
+  }
+
+  // 1, 4, 5: no breadcrumb; "New", not "New Task"; More holds list actions and the one door to Table Settings.
+  function header() {
+    const total = state === 'pages' ? data.many_total : rows().length
+    return `
+      <header class="fb-page-header">
+        <div class="fb-page-header-row">
+          <div class="fb-page-header-lead">
+            <h1 class="fb-title">Task</h1>
+            <div class="fb-count"><span>${fbLook.count(total)} total</span></div>
+          </div>
+          <div class="fb-actions header-actions">
+            ${canWrite ? '<a href="#new" class="fb-button fb-button--primary"><span class="fb-icon fb-icon--plus" aria-hidden="true"></span>New</a>' : ''}
+            <button type="button" class="fb-button" aria-haspopup="menu" aria-expanded="${state === 'more'}">More <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
+            ${state === 'more' ? moreMenu() : ''}
+          </div>
+        </div>
+      </header>`
+  }
+
+  function moreMenu() {
+    return `
+      <div class="fb-raised menu menu--more" role="menu" aria-label="More">
+        <div class="fb-stack fb-stack--tight">
+          <p class="fb-label-text fb-muted">List Actions</p>
+          <a href="#import" class="fb-link fb-text" role="menuitem">Import</a>
+          <a href="#conflicts" class="fb-link fb-text" role="menuitem">Import Conflicts</a>
+          <p class="fb-label-text fb-muted">For This Table's Managers</p>
+          <a href="after-table-settings.html" class="fb-link fb-text" role="menuitem">Table Settings</a>
+        </div>
+      </div>`
+  }
+
+  // 3, 6, 7: the filter row. Status is a Segmented; Narrow By opens the side panel; Views holds layout, rows and tree.
+  function tools() {
+    return `
+      <div class="list-tools">
+        <div class="list-tools-left">
+          <div class="search-box"><label class="fb-label" for="q">Search</label><div class="fb-search"><input class="fb-input" id="q" type="search" placeholder="Search Task"></div></div>
+          <div class="field-box"><label class="fb-label" for="f-state">State</label><div class="fb-select"><select class="fb-input" id="f-state"><option>All</option><option>Open</option><option>Waiting</option><option>Closed</option></select></div></div>
+          <div>
+            <span class="fb-label" id="status-label">Status</span>
+            <div class="fb-segmented" role="group" aria-labelledby="status-label" data-name="status">
+              ${[['active', 'Active'], ['retired', 'Retired'], ['all', 'All']].map(([v, t]) => `<button type="button" aria-pressed="${view.status === v}" data-value="${v}">${t}</button>`).join('')}
+            </div>
+          </div>
+          <button type="button" class="fb-button">Add Filter <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
+        </div>
+        <div class="list-tools-right">
+          <button type="button" class="fb-button" aria-pressed="${state === 'narrow'}" aria-expanded="${state === 'narrow'}">Narrow By</button>
+          <button type="button" class="fb-button" aria-haspopup="menu" aria-expanded="${state === 'views'}">Views <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
+          ${state === 'views' ? viewsMenu() : ''}
+        </div>
+      </div>`
+  }
+
+  function viewsMenu() {
+    return `
+      <div class="fb-raised menu" role="menu" aria-label="Views">
+        <div class="fb-stack fb-stack--tight">
+          <div class="fb-toolbar-item">
+            <span class="fb-label-text" id="layout-label">Layout</span>
+            <div class="fb-segmented" role="group" aria-labelledby="layout-label">
+              <button type="button" aria-pressed="true">Table</button>
+              <button type="button" aria-pressed="false">List And Record</button>
+              <button type="button" aria-pressed="false">Table With Panel</button>
+            </div>
+          </div>
+          <div class="fb-toolbar-item">
+            <span class="fb-label-text" id="rows-label">Rows</span>
+            <div class="fb-segmented" role="group" aria-labelledby="rows-label">
+              <button type="button" aria-pressed="true">Comfortable</button>
+              <button type="button" aria-pressed="false">Compact</button>
+            </div>
+          </div>
+          <a href="#columns" class="fb-link fb-text">Choose Columns…</a>
+          <p class="fb-small fb-muted">Tree Of All shows here only on a Table that links to another, or that another links to. Task links to none, so it has no tree.</p>
+          <p class="fb-label-text fb-muted">Other Ways To See It</p>
+          <a href="#report" class="fb-link fb-text">Report</a>
+          <a href="#kanban" class="fb-link fb-text">Kanban</a>
+          <a href="#calendar" class="fb-link fb-text">Calendar</a>
+          <p class="fb-label-text fb-muted">This View</p>
+          <a href="#" class="fb-link fb-text">Save View…</a>
+          <a href="#" class="fb-link fb-text">Make This the Table's Default…</a>
+        </div>
+      </div>`
+  }
+
+  function narrowPanel() {
+    const counts = (key) => {
+      const m = new Map()
+      rows().forEach((r) => m.set(r[key], (m.get(r[key]) || 0) + 1))
+      return [...m]
+    }
+    return `
+      <section class="fb-card" aria-labelledby="narrow-title">
+        <header class="fb-card-header">
+          <h2 class="fb-card-title" id="narrow-title">Narrow By</h2>
+          <button type="button" class="fb-icon-button" aria-label="Close Narrow By"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button>
+        </header>
+        <div class="fb-card-body fb-stack fb-stack--tight">
+          <p class="fb-label-text">State</p>
+          <div class="narrow-list fb-text">${counts('state').map(([k, n]) => `<a class="fb-link" href="#">${esc(k)}</a><span class="fb-num fb-muted">${n}</span>`).join('')}</div>
+          <p class="fb-label-text">Owner</p>
+          <div class="narrow-list fb-text">${counts('owner').map(([k, n]) => `<a class="fb-record-link fb-record-link--two-lines" href="#" data-table="Person" data-row="${esc(k)}"><span class="fb-record-name">${esc(people.get(k).person)}</span><span class="fb-record-detail">${esc(k)} · ${esc(people.get(k).role)} · ${esc(people.get(k).place)}</span></a><span class="fb-num fb-muted">${n}</span>`).join('')}</div>
+        </div>
+      </section>`
+  }
+
+  function rows() {
+    return view.status === 'active' ? data.rows : view.status === 'retired' ? data.retired_rows : [...data.rows, ...data.retired_rows]
+  }
+
+  // 8, 9: the row checkbox stays (Gmail style); a Check cell is a checkbox ticked in place.
+  function table() {
+    const body = rows().map((r) => {
+      const busy = view.ticking === r.row_id
+      const done = busy ? !r.done : r.done
+      return `
+        <tr ${view.selected.has(r.row_id) ? 'aria-selected="true"' : ''}>
+          <td class="pick"><input type="checkbox" aria-label="Select ${esc(r.title)}" ${view.selected.has(r.row_id) ? 'checked' : ''}></td>
+          <th scope="row">${recordLink('Task', r.row_id, r.row_id)} ${r.retired ? '<span class="fb-pill fb-pill--missing">Retired</span>' : ''}</th>
+          <td>${esc(r.title)}</td>
+          <td><input type="checkbox" aria-label="Done: ${esc(r.title)}" ${done ? 'checked' : ''} ${busy || !canWrite ? 'disabled' : ''}>${busy ? ' <span class="fb-small fb-muted">Saving…</span>' : ''}</td>
+          <td>${fbLook.date(r.due_on)}</td>
+          <td><span class="fb-chip fb-chip--compact fb-chip--${stateChip[r.state]}">${esc(r.state)}</span></td>
+          <td>${personLink(r.owner)}</td>
+        </tr>`
+    }).join('')
+    return `
+      <div class="fb-table-scroll" role="region" aria-label="Task rows" tabindex="0">
+        <table class="fb-table">
+          <thead><tr>
+            <th scope="col" class="pick"><input type="checkbox" aria-label="Select all"></th>
+            <th scope="col">Row ID</th><th scope="col">Title</th><th scope="col">Done</th><th scope="col">Due On</th><th scope="col">State</th><th scope="col">Owner</th>
+          </tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`
+  }
+
+  function bulkBar() {
+    return `
+      <div class="fb-notice" role="status"><div class="fb-row">
+        <span class="fb-strong">${view.selected.size} selected</span>
+        <button type="button" class="fb-button fb-button--quiet">Edit A Field <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
+        <button type="button" class="fb-button fb-button--danger">Delete</button>
+        <button type="button" class="fb-button fb-button--quiet">Clear</button>
+      </div></div>`
+  }
+
+  function conflictNotice() {
+    const r = data.rows.find((x) => x.row_id === view.turnedBack)
+    return `<div class="fb-notice fb-notice--negative" role="alert"><div>
+      Your tick on ${recordLink('Task', r.row_id, r.title)} was not saved: ${personLink('PR-1007')} changed it after this list loaded.
+      The row now shows what is saved; tick it again if you still want it.</div></div>`
+  }
+
+  function refusedNotice() {
+    const r = data.rows.find((x) => x.row_id === view.turnedBack)
+    return `<div class="fb-notice fb-notice--negative" role="alert"><div>
+      Your tick on ${recordLink('Task', r.row_id, r.title)} was not saved: you may change only the Tasks you own. The box is back as it was.</div></div>`
+  }
+
+  // 10: nothing under a single page; "21–40 of 112" with Prev and Next only when there are more pages.
+  function pager() {
+    if (state !== 'pages') return ''
+    const s = data.many_start
+    return `
+      <div class="pager fb-text">
+        <span class="fb-muted">${s + 1}–${s + 20} of ${data.many_total}</span>
+        <button type="button" class="fb-button">Prev</button>
+        <button type="button" class="fb-button">Next</button>
+      </div>`
+  }
+
+  render()
+</script>
+</body>
+</html>
