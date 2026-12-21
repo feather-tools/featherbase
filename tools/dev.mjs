@@ -472,6 +472,7 @@ export async function main(argv) {
   await prepareInstance(instance, env, command.environment)
 
   step('Starting the API and the web app')
+  runTool('pnpm', ['--filter', 'web', 'build:modules'], { cwd: root, env }) // ADR 0030 §4: the modules packages' pages import (the dev-tooling stream wires --watch)
   const server = join(root, 'apps/server')
   const web = join(root, 'apps/web')
   const children = [

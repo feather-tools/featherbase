@@ -1,4 +1,10 @@
-@import '@featherbase/ui-kit/styles.css';
+/* ADR 0030 §4: the platform's stylesheet comes from the platform, once, in a layer below this one. Tickets'
+   own Tailwind knows the platform's tokens by reference (no CSS of theirs is written here) and scans only
+   Tickets' own source. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme) theme(reference);
+@import '@featherbase/ui-kit/theme.css' layer(theme) theme(reference);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source './';
 
 /* #941: Tickets colours itself only through Shop Floor tokens, so the accent
