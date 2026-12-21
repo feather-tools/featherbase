@@ -426,7 +426,7 @@ describe('stylesheets are checked too, except their token declarations', () => {
   })
 })
 
-const files = [...sources(join(WEB, 'src')), ...sources(join(WEB, '../../packages/shop-floor/src')), ...sources(join(WEB, '../../example-apps/tasker/src'))]
+const files = [...sources(join(WEB, 'src')), ...sources(join(WEB, '../../packages/shop-floor/src'))]
 
 /** Each rule's hits in a file, by line, so a failure says where to look. */
 function hitsByRule(file: string): string[] {

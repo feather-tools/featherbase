@@ -203,8 +203,8 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `jeyarama/dash` defaults to
-`fb_jeyarama_dash`. An explicit `DATABASE_URL` overrides either default.
+as start: no name defaults to `featherbase`; `example/tickets` defaults to
+`fb_example_tickets`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -253,17 +253,17 @@ The development shortcut `pnpm dev` also starts only Featherbase. To build,
 install and configure the apps of a named instance, name it explicitly:
 
 ```bash
-featherbase start jeyarama/dash
-# Or, to see Dash using made-up data instead of a real warehouse:
-featherbase start jeyarama/dash --made-up-data
+featherbase start example/tickets
 ```
 
-The existing `pnpm dev jeyarama/dash --made-up-data` shortcut remains available.
-Named instances live at `client-apps/<client>/instances/<instance>/instance.json`.
+The `pnpm dev example/tickets` shortcut does the same. Named instances live at
+`client-apps/<client>/instances/<instance>/instance.json`. This repository holds
+only `example/tickets`; a client's own instances live in the client's repository.
 They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
 it. Their declared apps are built/installed and their settings file is applied.
-`--environment dev` selects a different settings section; `--made-up-data` is
-local-only and substitutes made-up app secrets. It never connects to a warehouse.
+`--environment dev` selects a different settings section; `--made-up-data`, for an
+instance whose `instance.json` declares a `madeUpData` script, is local-only and
+substitutes made-up app secrets. It never connects to a warehouse.
 Every start of a named instance checks that each of its apps is installed and
 active and that its page serves (or, for an app Administrator is not admitted
 to, that it sends them to the "not available" page), and says so in its last
@@ -319,11 +319,12 @@ featherbase advanced people --help
 featherbase advanced apps install-app <explicit-app-name>
 ```
 
-From a checkout, an app is found only on `FEATHERBASE_APP_PATHS`. To try Tasker,
+From a checkout, an app is found only on `FEATHERBASE_APP_PATHS`. To try Tickets,
 build it with `pnpm apps:prepare`, then set
-`FEATHERBASE_APP_PATHS='["<absolute checkout>/example-apps/tasker"]'` for both
-`install-app tasker` and `start`. Membership is the **Tasker Member** role on a Person;
-installing admits nobody. The default image already carries Tasker on that path.
+`FEATHERBASE_APP_PATHS='["<absolute checkout>/example-apps/tickets"]'` for both
+`install-app tickets` and `start`. Tickets opens for everyone who signs in; its
+**Tickets Support** role is given on a Person. The default image already carries
+Tickets on that path.
 
 There is no public marketplace or automatic download of unreviewed code.
 

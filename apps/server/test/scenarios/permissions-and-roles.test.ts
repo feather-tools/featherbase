@@ -45,7 +45,7 @@ const APP_TABLE = 'dash.note'
 const DASH_ROLE = 'Dash Reader'
 
 const NOTES = 'Er Notes'
-const MEMBER = 'Tasker Member'
+const MEMBER = 'Notes Member'
 const notes = `/api/table/${encodeURIComponent(NOTES)}`
 const setEveryone = (client: TestClient, roles: string | null) =>
   client.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: roles } })
@@ -888,28 +888,28 @@ describe('permissions-and-roles', () => {
 
   scenario('A newcomer holds the role everyone holds', async ({ admin, createUser }, step) => {
     let newcomer!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
     await step('a person with no roles of their own signs in', async () => {
       newcomer = await createUser({})
     })
-    await step('they can do what Tasker Member may do', async () => {
+    await step('they can do what Notes Member may do', async () => {
       await expectStatus(await newcomer.fetch(notes), 200)
     })
   })
 
   scenario('Someone who signs in later holds it too, and a service account does not', async ({ admin, createUser }, step) => {
     let later!: TestClient
-    await step('System Settings names "Tasker Member" for everyone who signs in', async () => {
+    await step('System Settings names "Notes Member" for everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
     await step('a person signs in for the first time', async () => {
       later = await createUser({})
     })
-    await step('they hold Tasker Member', async () => {
+    await step('they hold Notes Member', async () => {
       expect(await getRoles(String(later.user))).toContain(MEMBER)
     })
     await step("a service account still doesn't", async () => {
@@ -922,7 +922,7 @@ describe('permissions-and-roles', () => {
   scenario('Removing the role takes it only from those who held it that way', async ({ admin, createUser }, step) => {
     let viaSetting!: TestClient
     let direct!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
@@ -932,7 +932,7 @@ describe('permissions-and-roles', () => {
       await expectStatus(await viaSetting.fetch(notes), 200)
       await expectStatus(await direct.fetch(notes), 200)
     })
-    await step('"Tasker Member" is removed from the setting', async () => {
+    await step('"Notes Member" is removed from the setting', async () => {
       await setEveryone(admin, null)
     })
     await step('the first no longer holds it', async () => {

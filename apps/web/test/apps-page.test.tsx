@@ -10,7 +10,6 @@ import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { overrideVariable, withNamedVariable } from 'server/src/env'
 import { setSession } from '../src/lib/api'
-import taskerManifest from '../../../example-apps/tasker/featherbase.json'
 import { Apps } from '../src/pages/Apps'
 import { test, committedTest, expect, renderApp } from './pg-test'
 import { holdResponses } from './held-requests'
@@ -30,23 +29,19 @@ test('the real catalog offers example and client apps, keeps the list alongside 
   await discoverAppLibrary([CLIENT_APP])
   renderApps(admin)
   const list = await screen.findByRole('navigation', { name: 'Available apps' })
-  // Whichever clients' apps this checkout holds, the list has the client app and the two example apps, in name order.
+  // Whichever clients' apps this checkout holds, the list has the client app and the example app, in name order.
   const offered = within(list).getAllByRole('button').map(button => button.textContent ?? '')
-  expect(offered.filter(name => /Dash|Tasker|Tickets/.test(name))).toEqual([expect.stringMatching(/Dash/), expect.stringMatching(/Tasker/), expect.stringMatching(/Tickets/)])
+  expect(offered.filter(name => /Dash|Tickets/.test(name))).toEqual([expect.stringMatching(/Dash/), expect.stringMatching(/Tickets/)])
   expect(offered.filter(name => /proof|stand-in|Other/i.test(name))).toEqual([])
-  await userEvent.click(within(list).getByRole('button', { name: /Tickets/ }))
-  const tickets = screen.getByRole('region', { name: 'Tickets details' })
-  expect(tickets).toHaveTextContent('tickets.ticket')
-  expect(within(tickets).getByRole('button', { name: 'Prepare and install' })).toBeEnabled()
-  const tasker = within(list).getByRole('button', { name: /Tasker/ })
-  expect(tasker).toHaveTextContent('Not installed · Needs preparation')
-  await userEvent.click(tasker)
-  const details = screen.getByRole('region', { name: 'Tasker details' })
+  const ticketsChoice = within(list).getByRole('button', { name: /Tickets/ })
+  expect(ticketsChoice).toHaveTextContent('Not installed · Needs preparation')
+  await userEvent.click(ticketsChoice)
+  const details = screen.getByRole('region', { name: 'Tickets details' })
+  expect(details).toHaveTextContent('tickets.ticket')
   expect(details).toHaveTextContent(/Version .+Requires platform 2026-10/)
-  expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Project')
+  expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Private request')
   expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('read, edit, create, delete')
-  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Tasker Member')
-  expect(details).not.toHaveTextContent('This app grants access to the All role.')
+  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Tickets Support')
   expect(within(details).getByRole('button', { name: 'Prepare and install' })).toBeEnabled()
   expect(within(details).queryByRole('textbox')).not.toBeInTheDocument()
   expect(within(details).queryByRole('link', { name: 'Configure settings' })).not.toBeInTheDocument()
@@ -97,7 +92,7 @@ test('an empty server catalog tells the operator how to make a trusted package a
 })
 
 // Exercise the real trusted-source build and install endpoint, with a tiny
-// disposable package instead of building Tasker's client in every test run.
+// disposable package instead of building a real app's client in every test run.
 async function withSource(build: string, run: () => Promise<void>, manifestChanges: Record<string, unknown> = {}) {
   const root = await mkdtemp(resolve('test/.apps-page-'))
   try {
@@ -165,6 +160,8 @@ test("an app's declarations read in words: a grant on every column, its role map
     const details = await screen.findByRole('region', { name: 'Other tasks details' })
     const permissions = within(details).getByRole('region', { name: 'Permissions' })
     expect(permissions).toHaveTextContent('read (every column)')
+    // Only All draws the warning: an app granting its own role alone does not.
+    expect(details).not.toHaveTextContent('This app grants access to the All role.')
     expect(details).toHaveTextContent('Default mapping: Other Worker → Other Lead')
     // No repository is known for this build, so an issue number stays text.
     const notes = within(details).getByRole('region', { name: "What's new" })
@@ -212,22 +209,25 @@ test('the page shows the build the instance runs and what changed in the selecte
   const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
   const host = { RAILWAY_GIT_COMMIT_SHA: sha, RAILWAY_GIT_COMMIT_MESSAGE: 'Merge pull request #903 from example/branch\n\n#861 item 2: readers see no errors on a row', RAILWAY_GIT_REPO_OWNER: 'example-owner', RAILWAY_GIT_REPO_NAME: 'featherbase' } as const
   for (const [name, value] of Object.entries(host)) overrideVariable(name as keyof typeof host, value)
+  // Four releases, newest first, as an app's manifest lists them.
+  const releaseNotes = ['0.0.4', '0.0.3', '0.0.2', '0.0.1'].map(version => ({ version, changes: [`Release ${version}`] }))
   try {
-    await discoverAppLibrary([])
-    renderApps(admin)
-    const build = await screen.findByRole('region', { name: 'This build' })
-    expect(within(build).getByRole('link', { name: 'a1b2c3d' })).toHaveAttribute('href', `https://github.com/example-owner/featherbase/commit/${sha}`)
-    expect(build).toHaveTextContent('#861 item 2: readers see no errors on a row')
-    expect(within(build).getByRole('link', { name: '#903' })).toHaveAttribute('href', 'https://github.com/example-owner/featherbase/issues/903')
-    expect(within(build).getByRole('link', { name: 'Changes up to this build' })).toHaveAttribute('href', `https://github.com/example-owner/featherbase/commits/${sha}`)
-    expect(build).toHaveTextContent(/Running since/)
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Available apps' })).getByRole('button', { name: /Tasker/ }))
-    // The panel shows the three newest releases from the app's own manifest, newest first.
-    // Issue references link the same way as the build's commit title above (#903).
-    const notes = within(screen.getByRole('region', { name: 'Tasker details' })).getByRole('region', { name: "What's new" })
-    const versions = taskerManifest.releaseNotes.map(note => note.version)
-    expect(within(notes).getAllByRole('heading', { level: 4 }).map(heading => heading.textContent)).toEqual(versions.slice(0, 3))
-    expect(notes).not.toHaveTextContent(versions[3])
+    await withSource('true', async () => {
+      renderApps(admin)
+      const build = await screen.findByRole('region', { name: 'This build' })
+      expect(within(build).getByRole('link', { name: 'a1b2c3d' })).toHaveAttribute('href', `https://github.com/example-owner/featherbase/commit/${sha}`)
+      expect(build).toHaveTextContent('#861 item 2: readers see no errors on a row')
+      expect(within(build).getByRole('link', { name: '#903' })).toHaveAttribute('href', 'https://github.com/example-owner/featherbase/issues/903')
+      expect(within(build).getByRole('link', { name: 'Changes up to this build' })).toHaveAttribute('href', `https://github.com/example-owner/featherbase/commits/${sha}`)
+      expect(build).toHaveTextContent(/Running since/)
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Available apps' })).getByRole('button', { name: /Other tasks/ }))
+      // The panel shows the three newest releases from the app's own manifest, newest first.
+      // Issue references link the same way as the build's commit title above (#903).
+      const notes = within(screen.getByRole('region', { name: 'Other tasks details' })).getByRole('region', { name: "What's new" })
+      const versions = releaseNotes.map(note => note.version)
+      expect(within(notes).getAllByRole('heading', { level: 4 }).map(heading => heading.textContent)).toEqual(versions.slice(0, 3))
+      expect(notes).not.toHaveTextContent(versions[3])
+    }, { releaseNotes })
   } finally {
     for (const name of Object.keys(host)) overrideVariable(name as keyof typeof host, undefined)
   }
@@ -280,6 +280,17 @@ test('an app that declares its actions by name lists the Tables they write', asy
     const details = await screen.findByRole('region', { name: 'Other tasks details' })
     expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Action Tablesother.task')
   }, { actions: { version: 1, names: ['close_task'], tables: ['other.task'] } })
+})
+
+test('an app that declares scheduled jobs lists them by name', async ({ admin }) => {
+  await withSource('true', async () => {
+    renderApps(admin)
+    const details = await screen.findByRole('region', { name: 'Other tasks details' })
+    expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Scheduled jobsremind_owners, close_stale')
+  }, { jobs: [
+    { name: 'remind_owners', cadence: 'every minute', description: 'Remind owners of overdue tasks', documents: { owner_table: 'other.task', tables: ['other.task'] } },
+    { name: 'close_stale', cadence: 'every minute', description: 'Close tasks nobody touched', documents: { owner_table: 'other.task', tables: ['other.task'] } },
+  ] })
 })
 
 test('an app that declares no Table permissions says so', async ({ admin }) => {

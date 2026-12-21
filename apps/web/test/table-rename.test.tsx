@@ -92,18 +92,18 @@ test('a platform Table offers no Rename', async ({ admin }) => {
 // #1523: an app's Table offers Rename too; it stays the app's, under the app's prefix.
 test("an app's Table is renamed from its list and stays the app's", async ({ admin, createUser }) => {
   const user = userEvent.setup()
-  await discoverPackages([resolve('../..', 'example-apps/tasker')])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  const manager = await createUser({ roles: ['System Manager', 'Tasker Member'] })
-  const app = await renderApp(`/featherbase/admin/table/${tableSlug('tasker.task')}`, manager)
+  await discoverPackages([resolve('../..', 'example-apps/tickets')])
+  await admin.post('/api/install_app', { name: 'tickets' })
+  const manager = await createUser({ roles: ['System Manager'] })
+  const app = await renderApp(`/featherbase/admin/table/${tableSlug('tickets.ticket')}`, manager)
   await openListMenu('Table administration', screen, { timeout: 10_000 })
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const input = within(await screen.findByTestId('rename-table-dialog')).getByTestId('rename-table-input')
   await user.clear(input)
   await user.type(input, 'chore')
   await user.click(screen.getByTestId('rename-table-confirm'))
-  await waitFor(() => expect(pathOf(app)).toBe(`/featherbase/admin/table/${tableSlug('tasker.chore')}`), { timeout: 10_000 })
-  expect(await sql`select owner_app from table_def where name = 'tasker.chore'`).toEqual([{ owner_app: 'tasker' }])
+  await waitFor(() => expect(pathOf(app)).toBe(`/featherbase/admin/table/${tableSlug('tickets.chore')}`), { timeout: 10_000 })
+  expect(await sql`select owner_app from table_def where name = 'tickets.chore'`).toEqual([{ owner_app: 'tickets' }])
 }, 40_000)
 
 async function openRename(admin: Admin) {

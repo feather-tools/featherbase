@@ -188,7 +188,7 @@ plugin, module
 An app meant for any client, shipped with Featherbase as a first-party package.
 A client's values reach it as settings or instance setup; it never hard-codes one
 client's values. Worth it when the same app serves many clients. For example,
-Feather Tickets or Feather Tasker.
+Feather Tickets.
 _Avoid_: generic app, universal app
 
 **Client app**:

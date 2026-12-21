@@ -44,7 +44,6 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/pages/Glossary.tsx': 1,
   'apps/web/src/pages/SourceBrowser.tsx': 1,
   'apps/web/src/router.tsx': 2,
-  'example-apps/tasker/src/TaskDetail.tsx': 1,
 }
 
 function screens(): string[] {
