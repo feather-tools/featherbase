@@ -44,8 +44,10 @@
     { "role": "Planner", "read": true, "write": "own rows", "create": true, "delete": false },
     { "role": "Viewer", "read": true, "write": false, "create": false, "delete": false }
   ],
-  "rules_from_packages": [
-    { "package": "Dash", "rule": "reads Task, read only, for its weekly summary" }
+  "rules": [
+    { "app": "Dash", "title": "Due date in the plan", "validate": "Due On falls inside the plan's month", "guard": null, "order": 1, "paused": false },
+    { "app": "Approvals", "title": "Closed needs sign-off", "validate": null, "guard": "A Task is closed only after its owner's manager signs off", "order": 2, "paused": false },
+    { "app": "Reminders", "title": "Owner is set", "validate": "Every open Task has an owner", "guard": null, "order": 3, "paused": true }
   ]
 }
 </script>
@@ -88,9 +90,21 @@
             <tbody>${data.grants.map((g) => `<tr><th scope="row"><a class="fb-record-link" href="#" data-table="Role" data-row="${esc(g.role)}"><span class="fb-record-name">${esc(g.role)}</span></a></th><td>${yes(g.read)}</td><td>${yes(g.write)}</td><td>${yes(g.create)}</td><td>${yes(g.delete)}</td></tr>`).join('')}</tbody>
           </table>
         </div>`,
-        '<a href="#permissions" class="fb-button">Edit Permissions</a>')}
-      ${card('c-rules', 'Rules From Other Packages <span class="fb-tag">the walls stream draws this</span>',
-        data.rules_from_packages.map((r) => `<p class="fb-text"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.package)}"><span class="fb-record-name">${esc(r.package)}</span></a> ${esc(r.rule)}</p>`).join(''))}
+        '<a href="#permissions" class="fb-button">Edit Permissions</a>', 'wide')}
+      ${card('c-rules', 'Rules From Other Packages', `
+        <p class="fb-text fb-muted">Other packages check Task too, after its own rules, in this order. A paused one belongs to a package that is off.</p>
+        <div class="fb-table-scroll" role="region" aria-label="Rules from other packages" tabindex="0">
+          <table class="fb-table fb-table--compact">
+            <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">Package</th><th scope="col">Rule</th><th scope="col">What It Checks</th><th scope="col"></th></tr></thead>
+            <tbody>${data.rules.map((r) => `<tr>
+              <td class="fb-num">${r.order}</td>
+              <th scope="row"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.app)}"><span class="fb-record-name">${esc(r.app)}</span></a></th>
+              <td>${esc(r.title)}</td>
+              <td>${[r.validate, r.guard].filter(Boolean).map(esc).join('; ')}</td>
+              <td>${r.paused ? '<span class="fb-pill fb-pill--missing">Paused</span>' : ''}</td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>`, '', 'wide')}
       ${card('c-shape', 'Make Another Table From It', `
         <p class="fb-text">Merge its rows into another Table, or save a filtered view of it as a Table of its own.</p>
         <div class="fb-row"><a href="#merge" class="fb-button">Merge Into…</a><a href="#new-view" class="fb-button">New View…</a></div>`)}
@@ -98,7 +112,7 @@
         <p class="fb-text">Archive hides Task from lists and menus and keeps its rows; you can bring it back. Delete removes Task and its ${fbLook.count(data.rows)} rows for good.</p>
         <div class="fb-row"><button type="button" class="fb-button">Rename…</button><button type="button" class="fb-button">Archive</button><button type="button" class="fb-button fb-button--danger">Delete Table…</button></div>`)}
     </div>
-    <p class="fb-small fb-muted">Who sees what: Columns for anyone who may shape this Table's columns; the rest for System Managers, as in More today. A card with nothing this person may do is left out.</p>`
+    <p class="fb-small fb-muted">Who sees what: Columns for anyone who may shape this Table's columns; the rest for System Managers, as in More today. A card with nothing this person may do is left out. Rules From Other Packages shows to anyone who may read the Table, and is left out when no package has a rule on it.</p>`
 </script>
 </body>
 </html>
