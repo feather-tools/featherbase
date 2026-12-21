@@ -57,10 +57,12 @@ describe('Rejected runtime artifacts never become applications', () => {
     await writeFile(resolve(root, 'server.mjs'), `export const platformVersion = '2026-10'\n${body}\n`)
   }
   const rejected: Rejection[] = [
-    ...['name', 'version'].map((field): Rejection => ({
-      name: `npm identity lacks ${field}`, error: 'Expected npm package name and version',
-      change: ({ npm }) => { delete npm[field] },
-    })),
+    { name: 'npm identity lacks name', error: 'Expected npm package name',
+      change: ({ npm }) => { delete npm.name } },
+    { name: 'featherbase.json lacks version', error: 'Expected "version" in featherbase.json',
+      change: ({ manifest }) => { delete manifest.version } },
+    { name: 'package.json still states the version', error: 'The version lives in featherbase.json ("version"); remove "version" from package.json',
+      change: ({ npm }) => { npm.version = '0.0.1' } },
     { name: 'absolute manifest path', error: 'Package paths must be relative',
       change: ({ root, npm }) => { npm.featherbase = resolve(root, 'featherbase.json') } },
     { name: 'manifest path points at its root', error: 'Package path escapes its declared root',
@@ -241,6 +243,19 @@ describe('Rejected runtime artifacts never become applications', () => {
 })
 
 describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
+  test('the stored declaration carries the version as packageVersion, not as the manifest\'s own version', async ({ admin }) => {
+    const directory = await mkdtemp(resolve('test/.runtime-stored-'))
+    try {
+      await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+      expect(await discoverPackages([directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
+      const [row] = await sql`select manifest, package_version from installed_app where name = 'other'`
+      expect(row.package_version).toBe('0.0.1')
+      expect(row.manifest).toMatchObject({ name: 'other', packageVersion: '0.0.1' })
+      expect(row.manifest).not.toHaveProperty('version')
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   test('shipped upgrades choose 1.10 over 1.9 regardless of artifact discovery order', async ({ admin }) => {
     const directory = await mkdtemp(resolve('test/.runtime-newest-'))
     try {
