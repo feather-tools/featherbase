@@ -141,7 +141,7 @@ async function choose(as: TestClient, theme: 'light' | 'dark') {
 
 // ---- The accent's colours: the platform stylesheet's own action tokens ----
 
-const STYLES = readFileSync(join(REPO, 'packages/ui-kit/src/styles.css'), 'utf8')
+const STYLES = ['theme.css', 'styles.css'].map((file) => readFileSync(join(REPO, 'packages/ui-kit/src', file), 'utf8')).join('\n')
 /** The --color-action a rule block whose selector is exactly `selector` sets. */
 function action(selector: string) {
   const at = STYLES.indexOf(`${selector} {`)
