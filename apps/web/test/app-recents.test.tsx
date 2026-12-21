@@ -9,6 +9,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
+import { grantRole } from 'server/test/fixtures'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
@@ -37,6 +38,13 @@ afterEach(() => {
 async function installBarProof(admin: TestClient) {
   expect(await discoverPackages([BAR_PROOF])).toEqual([])
   await admin.post('/api/install_app', { name: 'barproof' })
+}
+
+/** ADR 0030: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
+ *  grant that never opens the Admin; a grant to a role of their own, Bar Reader's included, would open it. */
+async function appOnlyReader(admin: TestClient, createUser: (opts: { roles: string[] }) => Promise<TestClient>) {
+  await grantRole(admin, { table: 'barproof.note', role: 'All', can_read: true })
+  return createUser({ roles: [] })
 }
 
 /** bar-proof's page at `at`, signed in as `as`, its sidebar holding one row, Notes, at `row`. */
@@ -147,7 +155,7 @@ test("Frequent counts an app's page", async ({ admin }) => {
 
 test('Recently Opened without the Admin', async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const { inside } = openAppPage(reader)
   const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
   expect(await within(recents).findByRole('link', { name: /Notes/ }, WAIT)).toHaveAttribute('href', '/barproof/')
@@ -165,7 +173,7 @@ test("an app's page opens from the Admin's sidebar with a full page load", async
 
 test('Only places the person may open', async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const now = Date.now()
   await reader.post('/api/events', {
     events: [
