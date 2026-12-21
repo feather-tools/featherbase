@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
+import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest, type AppPermission } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
 import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
@@ -973,6 +973,24 @@ async function upgradePlan(name: string, version: string, preview = true) {
   }
 }
 
+/** The unchanged grants to withdraw and give again beside a changed one. An instance tells an app's grants apart by
+ *  role, Table and operation, and a role may hold two for one operation: its own rows, and those naming it, each
+ *  with its own Columns. Changing one alone would end the other, or never add the second. */
+function besideChangedGrants(before: AppPermission[], after: AppPermission[]): Set<string> {
+  const [old, next] = [before, after].map((grants) => new Set(grants.map(canonical)))
+  const unchanged = after.filter((p) => old.has(canonical(p)))
+  const changed = [...before.filter((p) => !next.has(canonical(p))), ...after.filter((p) => !old.has(canonical(p)))]
+  const again = new Set<string>()
+  // Giving one again may touch the next, so each found joins the list being walked.
+  for (const p of changed) for (const beside of unchanged)
+    if (!again.has(canonical(beside)) && beside.role === p.role && beside.table === p.table && (beside.person_columns || p.person_columns)
+      && Object.keys(p.operations).some((operation) => operation in beside.operations)) {
+      again.add(canonical(beside))
+      changed.push(beside)
+    }
+  return again
+}
+
 async function planUpgrade(name: string, version: string, preview: boolean) {
   const [row] = await sql`select * from installed_app where name = ${name} and runtime_package`
   if (!row) refuse('Upgrade requires an installed runtime application')
@@ -995,8 +1013,9 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const usedRoles = declaredRoles.length ? (await sql`select row_id from role where row_id in ${sql(declaredRoles)} order by row_id`).map(row => String(row.row_id)) : []
   const newRoles = declaredRoles.filter(role => !usedRoles.includes(role))
   const kept = new Set(target.manifest.permissions.map(canonical))
-  const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now))).map(g => g.prior)
-  const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)))
+  const again = besideChangedGrants(priorGrants.flatMap(g => g.now ? [g.now] : []), target.manifest.permissions)
+  const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now)) || again.has(canonical(g.now))).map(g => g.prior)
+  const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)) || again.has(canonical(p)))
   const destructive = operations.some(op => 'destructive' in op && op.destructive === true)
   // #700: what the upgrade does to the app's scheduled jobs.
   const jobs = planJobChanges(name, prior.manifest.jobs ?? [], target.manifest.jobs ?? [])

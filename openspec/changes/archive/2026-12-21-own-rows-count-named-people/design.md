@@ -35,7 +35,7 @@ Two grants can count different people and reach different columns. A column is t
 
 ### D5. Handing a row away
 
-The person named may name someone else if they may change that column. They lose the row in the same save: the reply holds its id and time stamps only, and opening it afterwards is refused as for anyone. An app that does not want this leaves the column out of their update grant.
+The person named may name someone else if they may change that column. They lose the row in the same save: the reply holds its id and time stamps only, and opening it afterwards is refused as for anyone. An app that does not want this gives the role two own-rows grants: the creator's reaches every column, the one naming people leaves this column out. An upgrade that changes one gives the other again, since an instance tells an app's grants apart by role, Table and operation only.
 
 ### D6. Live updates are checked per row only for grants that name people
 
@@ -50,6 +50,5 @@ A subscriber whose own rows include named people gets an update only for a row t
 ## Known limits
 
 - An upgrade that drops a person column and adds another of the same name in one step loses the setting until the next change to that grant: the grant falls back to the creator alone.
-- An upgrade withdraws a changed grant by its role, Table, scope and operation. Two own-rows grants of one role for the same operation are therefore withdrawn together; declare them as one grant.
 - A person who hands a row away on its form sees "You can't open this" straight after saving, because the page reads the row again.
 - Import history (Import Log) stays limited to the person who ran the import.
