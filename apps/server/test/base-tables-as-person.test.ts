@@ -39,6 +39,10 @@ describe('a base-Table read for a person', () => {
 
   test("says who changed a column only for rows the person may read", async ({ admin, createUser }) => {
     const ids = await shelves(admin)
+    for (const id of ids) {
+      const row = await admin.get<{ updated_at: string }>(`/api/table/${encodeURIComponent('Shop Shelf')}/${id}`)
+      await admin.post('/api/save_row', { table: 'Shop Shelf', row: { row_id: id, updated_at: row.updated_at, label: `${id} moved` } })
+    }
     await grantRole(admin, { role: 'Shelf Reader', table: 'Shop Shelf', can_read: true })
     const reader = await createUser({ email: 'shelf.history@example.test', roles: ['Shelf Reader'] })
     const stranger = await createUser({ email: 'shelf.nohistory@example.test', roles: [] })
