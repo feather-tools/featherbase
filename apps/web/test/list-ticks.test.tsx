@@ -14,7 +14,7 @@ const enc = encodeURIComponent
 
 async function seed(admin: Admin, extra: object[] = [], def: object = {}) {
   await admin.post('/api/table_def', {
-    name: CHORE, id_pattern: 'prompt', title_column: 'title', sort_column: 'title', sort_order: 'asc', ...def,
+    name: CHORE, id_pattern: 'prompt', title_column: 'title', ...def,
     columns: [
       { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
       ...extra,

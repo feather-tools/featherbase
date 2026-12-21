@@ -727,7 +727,7 @@ const TASK_GIVEN = 'the table "Task" whose "Done" column is marked to be ticked 
 /** The Task table, whose people may change every task. */
 async function taskTable(admin: Client, createUser: CreateUser) {
   await admin.post('/api/table_def', {
-    name: TASK, id_pattern: 'TASK-.###', title_column: 'title', sort_column: 'title', sort_order: 'asc',
+    name: TASK, id_pattern: 'TASK-.###', title_column: 'title',
     columns: [
       { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
       { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true, tick_in_list: true },
