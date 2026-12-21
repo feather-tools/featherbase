@@ -30,6 +30,9 @@ name: test
 
 on:
   pull_request:
+    # Only PRs into main: a PR into an integration branch runs its own fast
+    # checks, and the full suite runs once on that branch's PR into main.
+    branches: [main]
     # `labeled` so that adding `run-ci` to a PR starts a run. A re-run of an
     # older run would not see the label: it replays that run's original payload.
     types: [opened, synchronize, reopened, labeled]
