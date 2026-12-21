@@ -38,17 +38,20 @@ test('in a client\'s own repository, its apps are found there and the platform\'
     writeFileSync(join(app, 'featherbase.json'), JSON.stringify({ name: app.split('/').at(-1) }))
   }
   mkdirSync(join(repo, 'instances/main'), { recursive: true })
-  writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board', 'example-apps/tickets'] }))
+  writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['board', 'platform:example-apps/tickets'] }))
   const instance = instanceInClientFolder('acme/main', repo, platform)
   assert.deepEqual(instance.apps.map((app) => [app.name, app.root]), [['board', join(repo, 'board')], ['tickets', join(platform, 'example-apps/tickets')]])
   assert.equal(instance.folder, join(repo, 'instances/main'))
   assert.equal(instance.shippedAs, join('client-apps', 'acme', 'instances', 'main'))
+  // Named the older way, by their places in a platform checkout: the same apps.
+  writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board', 'example-apps/tickets'] }))
+  assert.deepEqual(instanceInClientFolder('acme/main', repo, platform).apps.map((app) => app.root), [join(repo, 'board'), join(platform, 'example-apps/tickets')])
 })
 
 test('an instance or an app that is not there is named', (t) => {
   const dir = scratch(t)
   mkdirSync(join(dir, 'instances/main'), { recursive: true })
-  writeFileSync(join(dir, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board'] }))
+  writeFileSync(join(dir, 'instances/main/instance.json'), JSON.stringify({ apps: ['board'] }))
   assert.throws(() => instanceInClientFolder('acme/other', dir, dir), /No instance "acme\/other" in/)
-  assert.throws(() => instanceInClientFolder('acme/main', dir, dir), /lists client-apps\/acme\/board, which has no featherbase.json/)
+  assert.throws(() => instanceInClientFolder('acme/main', dir, dir), /lists board, which has no featherbase.json/)
 })

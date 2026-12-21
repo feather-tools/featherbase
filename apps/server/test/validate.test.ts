@@ -93,11 +93,46 @@ describe('instances', () => {
     expect(report.errors).toEqual([expect.objectContaining({ where: 'instances/main', message: expect.stringContaining('apps/ghost') })])
   })
 
-  test('an instance names its apps by their place in a platform checkout: the ending is enough', async () => {
-    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['client-apps/made-up/apps/shelf', 'client-apps/made-up/apps/stock'] }))
+  test('an instance names its own apps by their folder in the client\'s folder, the one holding instances/', async () => {
+    const { root } = repo()
+    expect(JSON.parse(readFileSync(join(root, 'instances/main/instance.json'), 'utf8')).apps).toEqual(['apps/shelf', 'apps/stock'])
+    // Checked from inside: the entries are still read from the client's folder.
+    const report = await validate({ paths: [join(root, 'instances')] })
+    expect(report.errors).toEqual([])
+    expect(report.instances[0].apps).toEqual(['shelf', 'stock'])
+  })
+
+  test('platform:<path> names an app of the platform\'s source', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['apps/shelf', 'apps/stock', 'platform:example-apps/tasker'] }))
+    const report = await validate({ paths: [join(root, 'instances')] })
+    expect(report.errors).toEqual([])
+    expect(report.instances[0].apps).toEqual(['shelf', 'stock', 'tasker'])
+  })
+
+  test('the older form, an app\'s place in a platform checkout, still resolves and is listed with the form to write', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['client-apps/made-up/apps/shelf', 'client-apps/made-up/apps/stock', 'example-apps/tasker'] }))
     const report = await validate({ paths: [root] })
     expect(report.ok).toBe(true)
-    expect(report.instances[0].apps).toEqual(['shelf', 'stock'])
+    expect(report.instances[0].apps).toEqual(['shelf', 'stock', 'tasker'])
+    expect(report.listed.filter((entry) => entry.message.includes('older form'))).toEqual([
+      { where: 'instances/main', message: 'instance.json names "client-apps/made-up/apps/shelf" in the older form; write "apps/shelf"' },
+      { where: 'instances/main', message: 'instance.json names "client-apps/made-up/apps/stock" in the older form; write "apps/stock"' },
+      { where: 'instances/main', message: 'instance.json names "example-apps/tasker" in the older form; write "platform:example-apps/tasker"' },
+    ])
+    expect(formatReport(report)).toContain('Listed, not errors\n  - instances/main: instance.json names "client-apps/made-up/apps/shelf" in the older form; write "apps/shelf"')
+  })
+
+  test('an entry that names nothing it may is an error saying why', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => {
+      i.apps = ['apps/shelf', '/srv/apps/stock', '../elsewhere/stock', 'platform:example-apps/missing', 'instances']
+    }))
+    const report = await validate({ paths: [root] })
+    expect(report.errors.map((e) => [e.where, e.message.replace(/ \(.*$/, '').replace(/\. .*$/, '')])).toEqual([
+      ['instances/main', 'instance.json lists /srv/apps/stock, which is an absolute path'],
+      ['instances/main', 'instance.json lists ../elsewhere/stock, which leaves the client\'s folder'],
+      ['instances/main', 'instance.json lists platform:example-apps/missing, which is not an app of the platform'],
+      ['instances/main', 'instance.json lists instances, which has no featherbase.json'],
+    ])
   })
 
   test('a settings file the platform would refuse is an error', async () => {

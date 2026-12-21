@@ -31,6 +31,7 @@ on:
       - .github/workflows/image-check.yml
       - .github/image-check/**
       - tools/build-instance-apps.mjs
+      - tools/instance-apps.mjs
       - tools/dev.mjs
       - test-apps/other/**
       # A client app's own manifest is not a build input here, but an

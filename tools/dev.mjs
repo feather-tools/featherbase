@@ -26,8 +26,9 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clientNamedBy, InstanceAppError, resolveApp, resolveEntry } from './instance-apps.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -49,12 +50,21 @@ export function listInstances(base = root) {
   }).sort()
 }
 
-/** One app an instance lists, from its featherbase.json. */
-function readApp(instanceName, path, appRoot) {
-  const manifest = join(appRoot, 'featherbase.json')
-  if (!existsSync(manifest)) throw new DevError(`${instanceName}: instance.json lists ${path}, which has no featherbase.json (looked in ${appRoot})`)
-  const { name, title, secrets } = JSON.parse(readFileSync(manifest, 'utf8'))
-  return { path, root: appRoot, name, title: title ?? name, secrets: secrets ?? [] }
+/**
+ * The apps an instance lists, each from its featherbase.json. An entry is a
+ * folder of the client's folder (`root`) or `platform:<path>`; the rules, and
+ * the older form that still resolves, are tools/instance-apps.mjs's.
+ */
+function readApps(instanceName, declared, context) {
+  return declared.apps.map((path) => {
+    let found
+    try { found = resolveApp(path, context) } catch (error) {
+      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: instance.json lists ${path}, which ${error.message}`)
+      throw error
+    }
+    const { name, title, secrets } = JSON.parse(readFileSync(join(found.folder, 'featherbase.json'), 'utf8'))
+    return { path, root: found.folder, name, title: title ?? name, secrets: secrets ?? [], own: found.own }
+  })
 }
 
 function readDeclared(name, folder) {
@@ -63,13 +73,17 @@ function readDeclared(name, folder) {
   return declared
 }
 
-/** The made-up data script an instance names, which must be a file inside `within`: it gets run. */
-function madeUpDataScript(name, declared, at, within, where) {
+/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the client's folder or the platform. */
+function madeUpDataScript(name, declared, context) {
   if (declared.madeUpData === undefined) return undefined
-  const file = at(String(declared.madeUpData))
-  if (relative(within, file).startsWith('..') || isAbsolute(relative(within, file)) || !existsSync(file))
-    throw new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in ${where}`)
-  return file
+  const refused = (why) => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the client's folder or the platform (${why})`)
+  let found
+  try { found = resolveEntry(declared.madeUpData, context) } catch (error) {
+    if (error instanceof InstanceAppError) throw refused(error.message)
+    throw error
+  }
+  if (!existsSync(found.folder) || !statSync(found.folder).isFile()) throw refused(`no file ${found.folder}`)
+  return found.folder
 }
 
 /** The instances of a client's own repository: `<instance>` folders under its instances/. */
@@ -82,8 +96,8 @@ function instancesIn(clientFolder) {
 /**
  * An instance whose client folder is `clientFolder`, a repository of its own,
  * not `<platform>/client-apps/<client>` (#1538). Its instance.json names its
- * apps as they would sit in the platform (`client-apps/<client>/board`); those
- * are found in the client folder, any other (example-apps/…) in the platform.
+ * own apps by their folder there (`board`), and the platform's as
+ * `platform:example-apps/tickets` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
 export function instanceInClientFolder(name, clientFolder, platform = root) {
@@ -94,10 +108,9 @@ export function instanceInClientFolder(name, clientFolder, platform = root) {
     throw new DevError(`No instance "${name}" in ${clientFolder} (looked for instances/${instance ?? '<instance>'}/instance.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
   }
   const declared = readDeclared(name, folder)
-  const own = `client-apps/${client}/`
-  const at = (path) => (path.startsWith(own) ? join(clientFolder, ...path.slice(own.length).split('/')) : join(platform, ...path.split('/')))
-  const apps = declared.apps.map((path) => ({ ...readApp(name, path, at(path)), inClientFolder: path.startsWith(own) }))
-  const madeUpData = madeUpDataScript(name, declared, (path) => (path.startsWith(own) ? at(path) : resolve(clientFolder, path)), clientFolder, clientFolder)
+  const context = { root: clientFolder, platform, client }
+  const apps = readApps(name, declared, context)
+  const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, apps, folder, clientFolder, settingsFile: join(folder, 'instance-settings.json'), madeUpData, shippedAs: join('client-apps', client, 'instances', instance) }
 }
 
@@ -120,9 +133,12 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   if (!client || !instance || here === join(base, 'client-apps', client)) return undefined
   if (existsSync(join(here, 'instances', instance, 'instance.json'))) return here
   // The named client's own folder, without that instance: say what it has.
+  // Entries in the current form do not name their client: a folder of
+  // instances is then taken to be the named client's.
+  if (!instancesIn(here).length) return undefined
   let owner
-  try { owner = instancesIn(here).length ? clientOf(here) : undefined } catch { owner = undefined }
-  return owner === client ? here : undefined
+  try { owner = clientOf(here) } catch { owner = undefined }
+  return owner === undefined || owner === client ? here : undefined
 }
 
 /** The folder `featherbase start` with no name runs from, when it holds instances/: a client's repository. */
@@ -132,13 +148,18 @@ export function clientFolderHere({ clientFolder, cwd = process.cwd(), base = roo
   return here !== base && instancesIn(here).length ? here : undefined
 }
 
-/** The one client a folder's instances belong to, from the apps they name (client-apps/<client>/…). */
+/**
+ * The one client a folder's instances belong to. Only the older form of an
+ * entry names it (client-apps/<client>/…); an instance.json in the current
+ * form does not, and then the command names the instance: <client>/<instance>.
+ */
 export function clientOf(clientFolder) {
-  const clients = new Set(instancesIn(clientFolder).flatMap((instance) => {
-    const { apps = [] } = JSON.parse(readFileSync(join(clientFolder, 'instances', instance, 'instance.json'), 'utf8'))
-    return apps.map((path) => /^client-apps\/([^/]+)\//.exec(path)?.[1]).filter(Boolean)
-  }))
-  if (clients.size !== 1) throw new DevError(`Cannot tell whose instances ${clientFolder} holds (its instance.json files name ${clients.size ? [...clients].join(', ') : 'no client-apps/<client>/ app'}). Name one: featherbase start <client>/<instance>`)
+  const clients = new Set(instancesIn(clientFolder).map((instance) =>
+    clientNamedBy(JSON.parse(readFileSync(join(clientFolder, 'instances', instance, 'instance.json'), 'utf8')).apps)).filter(Boolean))
+  if (clients.size !== 1) {
+    const example = `${clients.size ? [...clients][0] : '<client>'}/${instancesIn(clientFolder)[0] ?? '<instance>'}`
+    throw new DevError(`Cannot tell whose instances ${clientFolder} holds: ${clients.size ? `its instance.json files name ${[...clients].join(', ')}` : 'its instance.json files do not name the client'}. Name the instance, client first: featherbase start ${example}`)
+  }
   return [...clients][0]
 }
 
@@ -210,8 +231,10 @@ export function resolveInstance(name, base = root, options = {}) {
   if (clientFolder) {
     const found = instanceInClientFolder(name, clientFolder, base)
     const builds = options.builds ?? clientBuildsFolder(clientFolder, found.client)
-    const apps = found.apps.map(({ inClientFolder, ...app }) => (inClientFolder
-      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds }
+    // An own app's place in a platform checkout, which its package.json's file: paths are written from.
+    const asInPlatform = (folder) => posix.join('client-apps', found.client, relative(clientFolder, folder).split(sep).join('/'))
+    const apps = found.apps.map(({ own, ...app }) => (own
+      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds, asInPlatform: asInPlatform(app.root) }
       : app))
     return { ...found, apps }
   }
@@ -221,9 +244,10 @@ export function resolveInstance(name, base = root, options = {}) {
   const [client, instance] = name.split('/')
   const folder = join(base, 'client-apps', client, 'instances', instance)
   const declared = readDeclared(name, folder)
-  const apps = declared.apps.map((path) => readApp(name, path, join(base, ...path.split('/'))))
-  // Inside this repository: the file is data, and what it names gets run.
-  const madeUpData = madeUpDataScript(name, declared, (path) => resolve(base, path), base, 'this repository')
+  // Inside the platform, the client's folder is client-apps/<client>/: entries name the same folders as from a repository of its own.
+  const context = { root: join(base, 'client-apps', client), platform: base, client }
+  const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
+  const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, settingsFile: join(folder, 'instance-settings.json'), apps, madeUpData }
 }
 
@@ -411,7 +435,7 @@ const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
 export function stageClientApp(app, env = process.env, { packKit = packedKit, npm = (args) => runTool('npm', args, { cwd: app.root, env }) } = {}) {
   const kit = join(app.builds, '.featherbase')
   const kitFromApp = posix.normalize(relative(app.root, kit).split(sep).join('/'))
-  const asInPlatform = app.path.replace(/\/+$/, '')
+  const { asInPlatform } = app
   const tarballs = packKit(kit)
 
   mkdirSync(app.root, { recursive: true })
@@ -423,7 +447,7 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   try {
     pkg = loadedClientBuildTools().pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
   } catch (error) {
-    throw new DevError(`${app.path}: ${error.message}`)
+    throw new DevError(`${asInPlatform}: ${error.message}`)
   }
   const pointed = JSON.stringify(pkg) !== JSON.stringify(JSON.parse(written))
   writeFileSync(join(app.root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)

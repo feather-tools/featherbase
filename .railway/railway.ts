@@ -41,7 +41,7 @@ const ENVIRONMENTS: Record<string, {
     // #1260: longer than the server's 25 s drain (graceful-shutdown.ts).
     drainingSeconds: 30,
     watchPatterns: [
-      'apps/**', 'packages/**', 'pnpm-lock.yaml', 'tools/dev.mjs', 'tools/build-instance-apps.mjs',
+      'apps/**', 'packages/**', 'pnpm-lock.yaml', 'tools/dev.mjs', 'tools/build-instance-apps.mjs', 'tools/instance-apps.mjs',
       'client-apps/jeyarama/instances/dash/**', 'client-apps/jeyarama/dash/**', 'client-apps/jeyarama/equipment/**', 'client-apps/jeyarama/forecasting/**',
       'example-apps/tasker/**',
       'example-apps/tickets/**',
