@@ -70,7 +70,7 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 
 | What | Where |
 |---|---|
-| Setup, commands, source map | `README.md` (one instance: `pnpm dev example/tasker`; boot and smoke-test: `./init.sh`) |
+| Setup, commands, source map | `README.md` (one instance: `pnpm dev example/tickets`; boot and smoke-test: `./init.sh`) |
 | Behaviour: what the system promises | `openspec/specs/`, the sole authority |
 | Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
 | Words and the words they retire | `CONTEXT.md` |

@@ -203,8 +203,8 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `example/tasker` defaults to
-`fb_example_tasker`. An explicit `DATABASE_URL` overrides either default.
+as start: no name defaults to `featherbase`; `example/tickets` defaults to
+`fb_example_tickets`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -253,12 +253,12 @@ The development shortcut `pnpm dev` also starts only Featherbase. To build,
 install and configure the apps of a named instance, name it explicitly:
 
 ```bash
-featherbase start example/tasker
+featherbase start example/tickets
 ```
 
-The `pnpm dev example/tasker` shortcut does the same. Named instances live at
+The `pnpm dev example/tickets` shortcut does the same. Named instances live at
 `client-apps/<client>/instances/<instance>/instance.json`. This repository holds
-only `example/tasker`; a client's own instances live in the client's repository.
+only `example/tickets`; a client's own instances live in the client's repository.
 They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
 it. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data`, for an
