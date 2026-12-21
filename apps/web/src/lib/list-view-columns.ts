@@ -21,6 +21,8 @@ export interface ListColumn {
   /** #881: a link to a row of any Table names the column holding its Table. */
   table_column?: string | null
   choice_labels?: Record<string, string> | null
+  /** Drawn as a tick the person changes in the list. */
+  tick_in_list?: boolean
 }
 
 export const ROW_ID_COLUMN: ListColumn = { column_name: 'row_id', label: 'Row ID', column_type: 'Data' }
@@ -34,6 +36,7 @@ function toListColumn(c: ColumnDef): ListColumn {
     ...(c.reference_base ? { reference_base: c.reference_base } : {}),
     ...(c.table_column ? { table_column: c.table_column } : {}),
     choice_labels: c.choice_labels,
+    ...(c.tick_in_list ? { tick_in_list: true } : {}),
   }
 }
 

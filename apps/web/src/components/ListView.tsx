@@ -45,6 +45,7 @@ import { setPick, splitPicks } from '../lib/narrow'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
+import { ListTicksContext, TickRefused, tickRequest, useListTicks } from './ListTicks'
 import { LinkCellFilter, ListRow, NAME_CLIP, PhoneList, cell, columnKind } from './ListRows'
 import { usePageTitle } from '../lib/page-title'
 import { summableColumn } from '../lib/column-kinds'
@@ -411,8 +412,9 @@ export function ListView({
 
   // #1276: the column a list totals, as Explore's panes did: money first, then other measures.
   const sumColumn = summableColumn(columns)
+  const ticked = tickRequest(meta.data, columns)
   const list = useQuery({
-    queryKey: ['list', table, columns.map((c) => c.column_name), orderBy, start, filterKey, withRetired],
+    queryKey: ['list', table, columns.map((c) => c.column_name), orderBy, start, filterKey, withRetired, ticked],
     // #1282 A4: the rows wait for this person's settings and the Table's default, so they load once, in the
     // order and columns the person will see.
     enabled: Boolean(meta.data) && settingsLoaded && !viewDefault.isPending,
@@ -420,7 +422,8 @@ export function ListView({
     queryFn: () =>
       listResource(table, {
         filters: [...(baseFilters ?? []), ...filters],
-        fields: retirable ? [...listFields(columns), 'retired_at'] : listFields(columns),
+        fields: [...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : []), ...ticked.fields])],
+        writable: ticked.columns,
         with_retired: withRetired,
         order_by: orderBy,
         limit_start: start,
@@ -446,6 +449,7 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
+  const { ticks, refused: tickRefused } = useListTicks({ table, meta: meta.data, writable: list.data?.writable, reasonOf: refusal, resetOn: `${table} ${filterKey} ${start}` })
   // #1469: asked only when the list shows who created or changed a row.
   const actingMarks = useActingMarks(table, rows.map((row) => String(row.row_id)), columns.some((c) => (PERSON_STAMPS as readonly string[]).includes(c.column_name)), list.dataUpdatedAt)
   // #1340: what the app describing this Table says about the rows shown: its columns after the Table's own, and its
@@ -1259,6 +1263,8 @@ export function ListView({
           )}
         </div>
       )}
+      <TickRefused table={table} refused={tickRefused} />
+      <ListTicksContext.Provider value={ticks}>
       {/* #1289 option C (board A): the panel left of the rows, 18px apart. */}
       <div className={narrowBeside ? 'flex items-start gap-[18px]' : undefined}>
       {narrowBeside && narrowPanel(2, 'min-w-[300px] flex-[0_1_576px]')}
@@ -1458,6 +1464,7 @@ export function ListView({
       </div>
       </div>
       </div>
+      </ListTicksContext.Provider>
       {narrowSheet && narrow && (
         <div className="fixed inset-0 z-50 bg-scrim/40" onClick={() => setNarrowSheet(false)}>
           <div

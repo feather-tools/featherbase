@@ -11,7 +11,7 @@
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { tableHref } from 'shared'
-import { grantRole } from 'server/test/fixtures'
+import { grantRole, patchDoc } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { SITE, listColumns, readerRoles, seedOrganisation } from '../organisation-fixture'
@@ -715,6 +715,136 @@ describe('list-view', () => {
       await waitFor(() => expect(within(enchakkal).getAllByText(/\bKerala\b/)[0]).toBeVisible())
       const plants = await within(enchakkal).findByRole('treeitem', { name: /^Plants?\s*\d+$/ })
       expect(Number((plants.textContent ?? '').replace(/\D+/g, ''))).toBe(3)
+    })
+  })
+})
+
+// ---- tick-in-list: a yes/no column ticked straight from the list ----
+
+const TASK = 'Task'
+const TASK_GIVEN = 'the table "Task" whose "Done" column is marked to be ticked in the list'
+
+/** The Task table, whose people may change every task. */
+async function taskTable(admin: Client, createUser: CreateUser) {
+  await admin.post('/api/table_def', {
+    name: TASK, id_pattern: 'TASK-.###', title_column: 'title', sort_column: 'title', sort_order: 'asc',
+    columns: [
+      { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
+      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true, tick_in_list: true },
+    ],
+  })
+  await grantRole(admin, { role: 'Task Editor', table: TASK, can_read: true, can_write: true, can_create: true })
+  return createUser({ email: 'the.user@example.com', roles: ['Task Editor'] })
+}
+const addTask = (as: Client, title: string, done?: boolean) =>
+  as.post<{ row_id: string }>(`/api/table/${TASK}`, { title, ...(done === undefined ? {} : { done }) })
+const tickOf = (title: string) => screen.findByRole('checkbox', { name: `Done: ${title}` })
+const isDone = async (as: Client, title: string) =>
+  (await as.get<{ data: { done: boolean | null }[] }>(`/api/table/${TASK}?fields=${enc('["done"]')}&filters=${enc(JSON.stringify([['title', '=', title]]))}`)).data[0]!.done === true
+
+describe('A yes/no column ticked in the list', () => {
+  scenario('Complete a task and reopen it', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step(TASK_GIVEN, async () => { user = await taskTable(admin, createUser as CreateUser) })
+    await step('the unfinished task "Buy milk" and the finished task "Send the invoice"', async () => {
+      await addTask(admin, 'Buy milk', false)
+      await addTask(admin, 'Send the invoice', true)
+    })
+    await step('the user ticks "Buy milk"', async () => {
+      await openList(user, TASK)
+      fireEvent.click(await tickOf('Buy milk'))
+    })
+    await step('"Buy milk" is done, and still done when the list is opened again', async () => {
+      await waitFor(async () => expect(await isDone(admin, 'Buy milk')).toBe(true))
+      await openList(user, TASK)
+      expect(await tickOf('Buy milk')).toBeChecked()
+    })
+    await step('the user unticks "Buy milk"', async () => { fireEvent.click(await tickOf('Buy milk')) })
+    await step('"Buy milk" is no longer done', async () => {
+      await waitFor(async () => expect(await isDone(admin, 'Buy milk')).toBe(false))
+      expect(await tickOf('Buy milk')).not.toBeChecked()
+    })
+  })
+
+  scenario('Every task shows its tick', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step(TASK_GIVEN, async () => { user = await taskTable(admin, createUser as CreateUser) })
+    await step('the finished task "Send the invoice", the unfinished task "Buy milk" and the task "Book the van" where "Done" was never set', async () => {
+      await addTask(admin, 'Send the invoice', true)
+      await addTask(admin, 'Buy milk', false)
+      await addTask(admin, 'Book the van')
+    })
+    await step('the user opens the list', () => openList(user, TASK))
+    await step('every task shows a tick, and only "Send the invoice" is ticked', async () => {
+      expect(await tickOf('Send the invoice')).toBeChecked()
+      expect(await tickOf('Buy milk')).not.toBeChecked()
+      expect(await tickOf('Book the van')).not.toBeChecked()
+      expect(screen.getAllByTestId('tick-done')).toHaveLength(3)
+    })
+  })
+
+  scenario('Ticking leaves the row closed and unselected', async ({ admin, createUser }, step) => {
+    let user!: Client
+    let view!: View
+    await step(TASK_GIVEN, async () => { user = await taskTable(admin, createUser as CreateUser) })
+    await step('the unfinished task "Buy milk"', () => addTask(admin, 'Buy milk', false))
+    await step('the user ticks "Buy milk"', async () => {
+      view = await openList(user, TASK)
+      fireEvent.click(await tickOf('Buy milk'))
+      await waitFor(async () => expect(await isDone(admin, 'Buy milk')).toBe(true))
+    })
+    await step('the user is still on the list, with no task open and none selected', () => {
+      const at = (view.router.state as { location: { pathname: string; search: { pane?: unknown } } }).location
+      expect(at.pathname).toBe(tableHref(TASK))
+      expect(at.search.pane).toBeUndefined()
+      expect(screen.queryByTestId('record-panel-over')).toBeNull()
+      expect(screen.getByRole('checkbox', { name: 'Select Buy milk' })).not.toBeChecked()
+      expect(screen.queryByTestId('bulk-bar')).toBeNull()
+    })
+  })
+
+  scenario("Only the user's own tasks can be ticked", async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step(TASK_GIVEN, () => taskTable(admin, createUser as CreateUser))
+    await step('the user may read every task but change only the ones they added', async () => {
+      await grantRole(admin, { role: 'Task Reader', table: TASK, can_read: true, can_create: true })
+      await grantRole(admin, { role: 'Task Owner', table: TASK, own_rows_only: true, can_write: true })
+      user = await (createUser as CreateUser)({ email: 'own.tasks@example.com', roles: ['Task Reader', 'Task Owner'] })
+    })
+    await step('the user\'s own task "Buy milk" and a colleague\'s task "Call the plumber"', async () => {
+      await addTask(user, 'Buy milk', false)
+      await addTask(admin, 'Call the plumber', false)
+    })
+    await step('the user opens the list', () => openList(user, TASK))
+    await step('the user can tick "Buy milk"', async () => {
+      fireEvent.click(await tickOf('Buy milk'))
+      await waitFor(async () => expect(await isDone(admin, 'Buy milk')).toBe(true))
+    })
+    await step('the tick of "Call the plumber" is greyed', async () => {
+      expect(await tickOf('Call the plumber')).toBeDisabled()
+    })
+  })
+
+  scenario('A colleague changed the task first', async ({ admin, createUser }, step) => {
+    let user!: Client
+    let task!: { row_id: string }
+    await step(TASK_GIVEN, async () => { user = await taskTable(admin, createUser as CreateUser) })
+    await step('the user has the list open with the unfinished task "Call the plumber"', async () => {
+      task = await addTask(admin, 'Call the plumber', false)
+      await openList(user, TASK)
+      await tickOf('Call the plumber')
+    })
+    await step('a colleague renames it to "Call the plumber before noon" and the user then ticks it', async () => {
+      const row = await admin.get<{ updated_at: string }>(`/api/table/${TASK}/${task.row_id}`)
+      await patchDoc(admin, `/api/table/${TASK}/${task.row_id}`, { title: 'Call the plumber before noon', updated_at: row.updated_at })
+      fireEvent.click(await tickOf('Call the plumber'))
+    })
+    await step('the task is still unfinished, and the list says someone else changed it first', async () => {
+      expect(await screen.findByTestId('tick-refused')).toHaveTextContent('“Done” was not saved on Call the plumber: someone else changed it first.')
+      expect(await isDone(admin, 'Call the plumber before noon')).toBe(false)
+    })
+    await step('the list shows "Call the plumber before noon"', async () => {
+      expect(await tickOf('Call the plumber before noon')).not.toBeChecked()
     })
   })
 })
