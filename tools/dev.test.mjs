@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { DevError, assertLocal, chooseInstance, clientBuildsFolder, clientOf, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify } from './dev.mjs'
+import { DevError, assertLocal, chooseInstance, clientBuildsFolder, clientOf, loadClientBuildTools, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify } from './dev.mjs'
 
 function repoWith(instanceJson) {
   const base = mkdtempSync(join(tmpdir(), 'dev-test-'))
@@ -269,9 +269,13 @@ test('a client folder kept inside the platform is the platform\'s own layout, bu
 
 test('each client folder builds in a folder of its own', () => {
   const env = { FEATHERBASE_CLIENT_BUILDS: '/cache' }
-  assert.match(clientBuildsFolder('/work/acme-apps', 'acme', env), /^\/cache\/acme-[0-9a-f]{12}$/)
+  const folder = clientBuildsFolder('/work/acme-apps', 'acme', env)
+  assert.equal(dirname(folder), join('/cache'))
+  assert.match(basename(folder), /^acme-[0-9a-f]{12}$/)
   assert.notEqual(clientBuildsFolder('/work/acme-apps', 'acme', env), clientBuildsFolder('/other/acme-apps', 'acme', env))
 })
+
+await loadClientBuildTools()
 
 function stage(t, pkg, { lock } = {}) {
   const { platform, repo, builds } = clientRepo(t)

@@ -28,8 +28,6 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pack } from './pack-app-packages.mjs'
-import { pointAtTarballs } from './prove-app-builds-alone.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -371,11 +369,26 @@ export function buildApp(app, env) {
   runTool('npm', ['run', 'build'], { cwd: app.root, env: npmEnv })
 }
 
+/** Packing and pointing, loaded only to build a client folder's apps: an image build copies dev.mjs without them. */
+let clientBuildTools
+export async function loadClientBuildTools() {
+  clientBuildTools ??= {
+    pack: (await import('./pack-app-packages.mjs')).pack,
+    pointAtTarballs: (await import('./prove-app-builds-alone.mjs')).pointAtTarballs,
+  }
+  return clientBuildTools
+}
+
+function loadedClientBuildTools() {
+  if (!clientBuildTools) throw new DevError('A client folder\'s app is built only after loadClientBuildTools()')
+  return clientBuildTools
+}
+
 /** The packed packages, once per run for each builds folder: the same source packs to the same bytes. */
 const packedKits = new Map()
 function packedKit(kit) {
   if (!packedKits.has(kit)) {
-    const packed = pack(kit)
+    const packed = loadedClientBuildTools().pack(kit)
     packedKits.set(kit, Object.fromEntries(packed.map(({ tarball }) => [tarball, createHash('sha256').update(readFileSync(join(kit, tarball))).digest('hex')])))
   }
   return packedKits.get(kit)
@@ -408,7 +421,7 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   const written = readFileSync(join(app.source, 'package.json'), 'utf8')
   let pkg
   try {
-    pkg = pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
+    pkg = loadedClientBuildTools().pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
   } catch (error) {
     throw new DevError(`${app.path}: ${error.message}`)
   }
@@ -680,6 +693,7 @@ export async function prepareInstance(instance, env, environment = 'local') {
   step(`Preparing ${instance.name}: database ${decodeURIComponent(target.pathname.slice(1))} on ${target.hostname}:${target.port || 5432}`)
   console.log(`Uploads: ${env.FILE_STORAGE_DIR}. Legacy shared uploads are not moved or deleted; see README before reusing an existing database.`)
   if (instance.clientFolder) console.log(`Apps from ${instance.clientFolder}, built in ${instance.apps.find((app) => app.builds)?.builds ?? '(none: every app is the platform\'s)'}`)
+  if (instance.apps.some((app) => app.source)) await loadClientBuildTools()
   for (const app of instance.apps) buildApp(app, env)
   await ensureDatabase(env)
   serverCommand(env, 'migrate')
