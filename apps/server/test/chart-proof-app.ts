@@ -24,8 +24,8 @@ export async function removeChartFolders() { for (const folder of folders.splice
 export async function writeApp(more: Record<string, unknown> = {}, version = '1.0.0') {
   const dir = await mkdtemp(resolve('test/.chart-proof-'))
   folders.push(dir)
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, version, type: 'module' }))
-  await writeFile(join(dir, 'featherbase.json'), JSON.stringify(manifest(more)))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, type: 'module' }))
+  await writeFile(join(dir, 'featherbase.json'), JSON.stringify({ ...manifest(more), version }))
   // a server module only where the test declares one (a scope provider needs one)
   if (more.server) await writeFile(join(dir, 'server.mjs'), "export const platformVersion = '2026-10'\nexport const scopeProviders = { x: async () => [] }\n")
   return dir

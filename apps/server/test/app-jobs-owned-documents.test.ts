@@ -9,9 +9,9 @@ import { expectStatus } from './fixtures'
 async function fixture(handler: string, declaration: unknown = { owner_table: 'ownerjobs.note', tables: ['ownerjobs.note'] }) {
   const dir = await mkdtemp(resolve('test/.owner-jobs-'))
   await mkdir(dir, { recursive: true })
-  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: 'owner-jobs', version: '1.0.0', type: 'module' }))
+  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: 'owner-jobs', type: 'module' }))
   await writeFile(resolve(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name: 'ownerjobs', title: 'Owned jobs', server: 'server.mjs', entryTable: 'ownerjobs.note',
+    manifestVersion: 1, platformVersion: '2026-10', name: 'ownerjobs', version: '1.0.0', title: 'Owned jobs', server: 'server.mjs', entryTable: 'ownerjobs.note',
     roles: ['Owner jobs member'], tables: [{ name: 'ownerjobs.note', label: 'Note', id_pattern: 'NOTE-.#####',
       access_policy: { version: 1, roles: ['Owner jobs member'], shared_column: 'shared' },
       columns: [{ column_name: 'body', column_type: 'Data' }, { column_name: 'shared', column_type: 'Check' }] }],
@@ -219,8 +219,7 @@ async function documentUpgrade(declaration: { owner_table: string; tables: strin
   await writeFile(source, JSON.stringify(manifest))
   const next = await mkdtemp(resolve('test/.owner-jobs-upgrade-'))
   await cp(prior, next, { recursive: true })
-  const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-  await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+  manifest.version = '2.0.0'
   if (target) manifest.jobs[0].documents = target
   else delete manifest.jobs[0].documents
   manifest.migrations = [{ id: 'document_scope_v2', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
@@ -396,9 +395,7 @@ test('an upgrade adding a document job exposes its private document access in th
     const nextFile = resolve(next, 'featherbase.json')
     const target = JSON.parse(await readFile(nextFile, 'utf8'))
     target.migrations = [{ id: 'new_document_job', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
-    await writeFile(nextFile, JSON.stringify(target))
-    const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-    await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+    await writeFile(nextFile, JSON.stringify({ ...target, version: '2.0.0' }))
     expect(await discoverPackages([prior])).toEqual([])
     await admin.post('/api/install_app', { name: 'ownerjobs' })
     expect(await discoverPackages([prior, next])).toEqual([])

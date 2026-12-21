@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1, "platformVersion": "2026-10",
-  "name": "notebook", "title": "Notebook",
+  "name": "notebook", "version": "2.0.0", "title": "Notebook",
   "entryTable": "notebook.page",
   "migrations": [{"id": "page_description", "fromVersion": "1.0.0", "toVersion": "2.0.0", "operations": [
     {"kind": "addColumn", "table": "notebook.page", "column": {"column_name": "description", "label": "Description", "column_type": "Text"}}

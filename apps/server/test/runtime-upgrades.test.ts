@@ -20,12 +20,11 @@ async function targetPackage() {
   const directory = await mkdtemp(resolve('test/.upgrade-'))
   await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
   const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
   manifest.tables[0].columns.push(column)
-  manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+  manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
     operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+  manifest.version = '2.0.0'
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
   return { directory, manifest }
 }
@@ -393,13 +392,11 @@ describe('runtime upgrades', () => {
       expect(await admin.post('/api/activate_app_upgrade', { name: 'other', version: '2.0.0' })).toMatchObject({ enabled: false })
       await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '0.0.1' }), 417, 'downgrades')
       await cp(directory, next, { recursive: true })
-      const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-      await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '3.0.0' }))
       const migrations = [...manifest.migrations, { id: 'client_refresh', fromVersion: '2.0.0', toVersion: '3.0.0', operations: [] }]
-      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, migrations: [{ ...migrations[0], id: 'rewritten_history' }, migrations[1]] }))
+      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, version: '3.0.0', migrations: [{ ...migrations[0], id: 'rewritten_history' }, migrations[1]] }))
       expect(await discoverPackages([source, directory, next])).toEqual([])
       await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '3.0.0' }), 417, 'checksum')
-      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, migrations }))
+      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, version: '3.0.0', migrations }))
       await discoverPackages([source, directory, next])
       const second = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '3.0.0' })
       expect(second).toMatchObject({ codeOnly: true, tables: [], migrations: [{ id: 'client_refresh', operations: [] }] })

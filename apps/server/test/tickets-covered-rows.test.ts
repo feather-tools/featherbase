@@ -126,8 +126,7 @@ describe('Tickets declares Data Quality Row as a base Table (#1230)', () => {
       await cp(TICKETS_DIRECTORY, prior, { recursive: true, filter: source => !source.includes('node_modules') })
       // 0.2.9 as production runs it: no base Table read and no step past it.
       const { baseTables: _, ...rest } = manifest
-      await writeFile(resolve(prior, 'featherbase.json'), JSON.stringify({ ...rest, tables: tablesBefore(rest.tables, later), migrations: manifest.migrations.filter((m: any) => !later.includes(m)) }))
-      await writeFile(resolve(prior, 'package.json'), JSON.stringify({ ...JSON.parse(await readFile(resolve(TICKETS_DIRECTORY, 'package.json'), 'utf8')), version: step.fromVersion }))
+      await writeFile(resolve(prior, 'featherbase.json'), JSON.stringify({ ...rest, version: step.fromVersion, tables: tablesBefore(rest.tables, later), migrations: manifest.migrations.filter((m: any) => !later.includes(m)) }))
       expect(step.fromVersion).toBe('0.2.9')
       await discoverPackages([prior])
       await admin.post('/api/install_app', { name: 'tickets' })

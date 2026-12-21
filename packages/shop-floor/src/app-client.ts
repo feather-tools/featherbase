@@ -2,7 +2,7 @@
 // header, the error shape, its declared reads and actions, another app at the version the instance runs, and what
 // View as asks of a page. No imports, so a page that only needs this loads nothing else of Shop Floor.
 //
-//   const orders = appClient('orders', version)            // version: the app's own package.json
+//   const orders = appClient('orders', version)            // version: the app's own featherbase.json
 //   const open = await orders.read<Order[]>('open_orders')
 //   await orders.act('ship', { order })
 //   const lines = await orders.table('orders.order_line').rows<Line>(['qty'], { filters: [['order', '=', order]] })

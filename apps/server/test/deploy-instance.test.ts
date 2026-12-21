@@ -24,7 +24,6 @@ const root = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
 const apps = join(root, 'instance-apps')
 const instanceDir = join(root, 'client-apps/acme/instances/board')
 const app = join(apps, 'other-current')
-const packageFile = join(app, 'package.json')
 const manifestFile = join(app, 'featherbase.json')
 let name: string
 let version: string
@@ -69,7 +68,7 @@ beforeEach(() => {
   mkdirSync(apps, { recursive: true })
   cpSync(resolve(import.meta.dirname, '../../../test-apps/other'), app, { recursive: true })
   name = readJson(manifestFile).name
-  version = readJson(packageFile).version
+  version = readJson(manifestFile).version
   vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([`${apps}/*`]))
 })
 
@@ -306,10 +305,9 @@ describe('a newer version in the image', () => {
     await deploy()
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: '99.0.0' }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest, migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: '99.0.0', operations: [] }],
+      ...manifest, version: '99.0.0', migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: '99.0.0', operations: [] }],
     }))
     const before = await digest()
     const bad = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
@@ -333,10 +331,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     expect(await deploy()).toContain(`upgraded ${name} from ${version} to ${nextVersion}`)
@@ -355,10 +352,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest, roles: [...(manifest.roles ?? []), 'Task Auditor'],
+      ...manifest, version: nextVersion, roles: [...(manifest.roles ?? []), 'Task Auditor'],
       permissions: [...(manifest.permissions ?? []), { table: `${name}.task`, role: 'Task Auditor', operations: { read: '*' } }],
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
@@ -381,10 +377,9 @@ describe('a newer version in the image', () => {
     cpSync(app, next, { recursive: true })
     rmSync(app, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(join(next, 'package.json')), version: nextVersion }))
     const manifest = readJson(join(next, 'featherbase.json'))
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     expect(await assertInstalledAppsShipped({ followFiles: false })).toContain(`${name} ${version} is upgraded by this release`)
@@ -403,10 +398,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     const said = await deploy()
