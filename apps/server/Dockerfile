@@ -46,6 +46,9 @@ COPY packages/shared packages/shared
 COPY packages/ui-kit packages/ui-kit
 COPY packages/sdk packages/sdk
 COPY apps/web apps/web
+# ADR 0030 §4: the build also writes the modules packages' pages import (apps/web/dist-modules), versioned by
+# this commit, which Railway passes as a build argument of the same name.
+ARG RAILWAY_GIT_COMMIT_SHA=""
 RUN pnpm --filter web build
 
 # ---- Stage 2: build independently packaged runtime apps --------------------
@@ -81,6 +84,7 @@ RUN pnpm install --frozen-lockfile --filter server... --prod
 COPY packages/shared packages/shared
 COPY apps/server apps/server
 COPY --from=web-build /app/apps/web/dist apps/web/dist
+COPY --from=web-build /app/apps/web/dist-modules apps/web/dist-modules
 
 ENV NODE_ENV=production
 EXPOSE 8000
