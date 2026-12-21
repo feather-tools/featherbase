@@ -2,12 +2,11 @@
 
 ### Requirement: An app can give its staff tabs on a phone
 
-An app MAY name the few places its staff move between, each with a short label
-and one of Featherbase's icons, a page of the app or any other page of this site.
-On a phone, Featherbase SHALL show them as a row of tabs within reach of a thumb
-on that app's pages, with the open one marked, and SHALL show none for an app
-that names none or on a wider screen. An app SHALL NOT be accepted when its tabs
-could not be shown safely: fewer than two or more than five, a label too long to
+An app MAY name the few pages of this site its staff move between, each with a
+short label and one of Featherbase's icons. On a phone, Featherbase SHALL show
+them as a row of tabs within thumb's reach on that app's pages, the open one
+marked, and none for an app that names none or on a wider screen. An app SHALL
+NOT be accepted with fewer than two tabs or more than five, a label too long to
 fit, or a tab that leads to another site.
 
 #### Scenario: A store app's tabs on a phone
