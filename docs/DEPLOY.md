@@ -415,8 +415,9 @@ and crashes. Each service needs:
 | Volume | mounted at `/data` |
 
 `.railway/railway.ts` (Railway's Infrastructure as Code, which replaced
-`railway.json`) holds them for each environment, beside what differs between
-environments: the service's name, the branch it deploys (production deploys
+`railway.json`) holds them for production, the one environment that still
+builds from this repository (staging builds from the client's own repository,
+which owns its settings), beside what differs between environments: the service's name, the branch it deploys (production deploys
 `release/jeyarama-dash-prod`), its volume and its watch paths. To bring an
 environment into line, or to check it, run from the repo root with the
 [Railway CLI](https://docs.railway.com/cli) (5.49.1 or newer) signed in:
