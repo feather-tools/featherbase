@@ -3,7 +3,7 @@
 // Every test works on a copy of the made-up repository in
 // test-apps/fixtures/validate. No test here touches the database.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -468,5 +468,59 @@ describe('the command', () => {
   test('an option it does not know, or --since with no commit, exits 2 and says why', async () => {
     expect(await runMain(main, ['--frobnicate'])).toEqual({ code: 2, stdout: '', stderr: 'Featherbase: Unknown option --frobnicate. Run featherbase validate --help\n' })
     expect(await runMain(main, ['--since'])).toEqual({ code: 2, stdout: '', stderr: 'Featherbase: --since takes a commit, like --since origin/main\n' })
+  })
+})
+
+// ADR 0030 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
+// so it may use only the names those two export. Everything else of the platform's UI is private.
+describe("the platform's UI and SDK", () => {
+  const withSource = (files: Record<string, string>) => {
+    const made = repo()
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(made.root, 'apps/shelf', file)), { recursive: true })
+      writeFileSync(join(made.root, 'apps/shelf', file), text)
+    }
+    return made.root
+  }
+
+  test('a package importing only the exported names is valid', async () => {
+    const root = withSource({
+      'src/App.tsx': `import { Button, PageHeader, useSidebarRows, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'vite.config.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
+    })
+    expect((await validate({ paths: [root] })).errors).toEqual([])
+  })
+
+  test("a name the UI kit keeps private is refused, with the file, the line and where the promise is written", async () => {
+    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, DrillPane, type GridColumn } from '@featherbase/ui-kit'\n` })
+    const report = await validate({ paths: [root] })
+    expect(report.ok).toBe(false)
+    expect(report.errors).toEqual([{
+      where: 'apps/shelf',
+      message: 'src/App.tsx:2 imports DrillPane, GridColumn from @featherbase/ui-kit, which does not export them. Only the names in packages/ui-kit/src/index.ts are the platform\'s promise; ask for one there',
+    }])
+  })
+
+  test("the platform's private entry, another platform package, a namespace import and the old names are refused", async () => {
+    const root = withSource({
+      'src/a.ts': `import { DrillPane } from '@featherbase/ui-kit/internal'\n`,
+      'src/b.ts': `import * as kit from '@featherbase/ui-kit'\n`,
+      'src/c.ts': `import { RecordLink } from '@featherbase/shop-floor'\nexport { rowHref } from '@featherbase/app-sdk'\n`,
+      'src/d.ts': `const theme = await import('@featherbase/ui-kit/theme')\n`,
+      'src/e.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.ts:1 imports @featherbase/ui-kit/internal: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/b.ts:1 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
+      'src/c.ts:1 imports @featherbase/shop-floor, which is gone: use @featherbase/ui-kit',
+      'src/c.ts:2 imports @featherbase/app-sdk, which is gone: use @featherbase/sdk',
+      'src/d.ts:1 imports @featherbase/ui-kit/theme: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/e.ts:1 imports @featherbase/sdk/vite: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+    ])
+  })
+
+  test('what a package installed or built is not read', async () => {
+    const root = withSource({ 'node_modules/x/index.js': `import { DrillPane } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{DrillPane}from"@featherbase/ui-kit"` })
+    expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 })
