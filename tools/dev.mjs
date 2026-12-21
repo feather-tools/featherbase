@@ -469,6 +469,8 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
     rmSync(lock, { force: true })
     npm(['install', '--ignore-scripts', '--no-audit', '--no-fund'])
   }
+  // An app with no dependencies gets no node_modules from npm.
+  mkdirSync(dirname(marker), { recursive: true })
   writeFileSync(marker, wanted)
   return { pointed, installed: true }
 }

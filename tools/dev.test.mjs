@@ -346,6 +346,15 @@ test('an app already pointed at the packed packages installs from its own lockfi
   assert.equal(readFileSync(join(board.root, 'package-lock.json'), 'utf8'), '{"lockfileVersion":3}')
 })
 
+test('an app with no dependencies is staged, though npm makes it no node_modules', (t) => {
+  const { platform, repo, builds } = clientRepo(t)
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board' }))
+  const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
+  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return {} }
+  assert.deepEqual(stageClientApp(board, {}, { packKit, npm: () => {} }), { pointed: false, installed: true })
+  assert.ok(existsSync(join(board.root, 'node_modules', '.featherbase-staged')))
+})
+
 test('an app depending on a platform folder that is not packed is named', (t) => {
   const { run } = stage(t, { name: '@acme/board', dependencies: { server: 'file:../../../apps/server' } })
   assert.throws(run, /client-apps\/acme\/board: .*depends on folders that are not packed: server/)
