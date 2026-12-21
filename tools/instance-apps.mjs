@@ -1,24 +1,29 @@
-// How an instance.json names its apps, read the same way by local start
-// (tools/dev.mjs), the image build (tools/build-instance-apps.mjs) and
-// `featherbase validate` (apps/server/src/validate.ts). Plain Node, no
-// dependencies: an image build copies this file alone beside dev.mjs.
+// How an instance.json names its apps, and what a repository of apps is
+// called, read the same way by local start (tools/dev.mjs), the image build
+// (tools/build-instance-apps.mjs) and `featherbase validate`
+// (apps/server/src/validate.ts). Plain Node, no dependencies: an image build
+// copies this file alone beside dev.mjs.
 //
-// An entry is one of:
+// A repository of apps is the folder that holds instances/: a repository of
+// its own, or client-apps/<name>/ inside the platform. An instance.json entry
+// is one of:
 //
-//   "todo"                          a folder of the client's own folder: the
-//                                   folder that holds instances/ (a client's
-//                                   own repository, or client-apps/<client>/
-//                                   inside the platform)
+//   "todo"                          a folder of that repository
 //   "platform:example-apps/tasker"  an app in the platform's source
 //
-// The older form, the app's address in a platform checkout, still resolves
-// and is reported so it can be rewritten: "client-apps/<client>/todo" is the
-// client's own "todo"; "example-apps/tasker", missing from the client's
-// folder, is the platform's.
-import { existsSync } from 'node:fs'
-import { isAbsolute, join, posix, relative, win32 } from 'node:path'
+// The repository's name picks the local database (fb_<name>_<instance>), the
+// image's folder for the instance (client-apps/<name>/instances/<instance>)
+// and the label of local start's build folder. A repository of its own
+// declares it in featherbase-repo.json at its root: { "name": "bisquared" }.
+// Inside the platform the name is the folder's, client-apps/<name>/.
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path'
 
 export const PLATFORM_PREFIX = 'platform:'
+export const REPO_FILE = 'featherbase-repo.json'
+
+/** A name safe as a folder and inside a database name: fb_<name>_<instance>. */
+export const SAFE_NAME = /^[a-z][a-z0-9_]{0,39}$/
 
 /** An entry that names nothing it may. `message` is the reason, to follow "lists <entry>, which". */
 export class InstanceAppError extends Error {
@@ -28,73 +33,95 @@ export class InstanceAppError extends Error {
   }
 }
 
+/** A repository whose name cannot be read, or is not a safe name. */
+export class RepoNameError extends Error {}
+
 const outside = (base, folder) => {
   const path = relative(base, folder)
   return path === '..' || path.startsWith(`..${'/'}`) || path.startsWith(`..${'\\'}`) || isAbsolute(path)
 }
 
 /**
- * Where one instance.json entry points. `root` is the client's own folder,
- * `platform` the platform's source, `client` the client's name when it is
- * known (it reads the older `client-apps/<client>/…` form).
- *
- * Returns `{ entry, folder, own, rewrite }`: `own` when the folder is the
- * client's, `rewrite` the entry in the current form when it was written in
- * the older one. Throws InstanceAppError for an entry that names nothing it
- * may: an absolute path, a path out of its folder. The folder need not exist:
- * resolveApp checks it is an app.
+ * The name of the repository of apps at `folder`: the folder's own name inside
+ * the platform's client-apps/, else the "name" its featherbase-repo.json
+ * declares. Throws RepoNameError when there is none, or it is not a safe name.
  */
-export function resolveEntry(entry, { root, platform, client }) {
+export function repoNameOf(folder, platform) {
+  const here = resolve(folder)
+  const file = join(here, REPO_FILE)
+  const inPlatform = Boolean(platform) && dirname(here) === join(resolve(platform), 'client-apps')
+  const suggested = basename(here).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '') || 'acme'
+  const example = `{ "name": "${suggested}" }`
+  let declared
+  if (existsSync(file)) {
+    try { declared = JSON.parse(readFileSync(file, 'utf8')).name } catch (error) {
+      throw new RepoNameError(`${file} is not valid JSON (${error.message}). It names the repository, as in ${example}`)
+    }
+    if (typeof declared !== 'string' || !declared)
+      throw new RepoNameError(`${file} declares no "name". It names the repository, as in ${example}`)
+  }
+  const name = inPlatform ? basename(here) : declared
+  if (name === undefined)
+    throw new RepoNameError(`${here} has no ${REPO_FILE}. Add one at its root naming the repository, as in ${example}`)
+  if (inPlatform && declared !== undefined && declared !== name)
+    throw new RepoNameError(`${file} names the repository "${declared}", but it is kept here as client-apps/${name}/`)
+  if (!SAFE_NAME.test(name))
+    throw new RepoNameError(`${inPlatform ? `client-apps/${name}/` : file} names the repository "${name}". A name is lowercase letters, digits and _, starting with a letter, at most 40 long: it is part of the database name fb_<name>_<instance>`)
+  return name
+}
+
+/**
+ * Where one instance.json entry points. `root` is the repository's folder (the
+ * one holding instances/), `platform` the platform's source.
+ *
+ * Returns `{ entry, folder, own }`: `own` when the folder is the repository's.
+ * Throws InstanceAppError for an entry that names nothing it may: an absolute
+ * path, a path out of its folder. The folder need not exist: resolveApp checks
+ * it is an app.
+ */
+export function resolveEntry(entry, { root, platform }) {
   const text = String(entry)
   const inPlatform = text.startsWith(PLATFORM_PREFIX)
   const path = inPlatform ? text.slice(PLATFORM_PREFIX.length) : text
   const refuse = (reason) => { throw new InstanceAppError(reason, text) }
   if (!path.trim()) refuse('names no folder')
   if (isAbsolute(path) || posix.isAbsolute(path) || win32.isAbsolute(path))
-    refuse(`is an absolute path. Name a folder of the client's folder, as in "todo", or an app of the platform, as in "platform:example-apps/tasker"`)
+    refuse(`is an absolute path. Name a folder of the repository, as in "todo", or an app of the platform, as in "platform:example-apps/tasker"`)
   const parts = path.split(/[\\/]/).filter((part) => part && part !== '.')
   const base = inPlatform ? platform : root
   const folder = join(base, ...parts)
   if (outside(base, folder))
     refuse(inPlatform
       ? `leaves the platform's source (${platform})`
-      : `leaves the client's folder (${root}). An app of the platform is named "platform:<path>"`)
-  if (inPlatform) return { entry: text, folder, own: false, rewrite: undefined }
-  // The older form: the app's address in a platform checkout.
-  const own = client && `client-apps/${client}/`
-  const slashed = parts.join('/')
-  if (own && slashed.startsWith(own)) {
-    const rest = slashed.slice(own.length)
-    return { entry: text, folder: join(root, ...rest.split('/')), own: true, rewrite: rest }
-  }
-  if (!existsSync(folder) && existsSync(join(platform, ...parts)) && !outside(platform, join(platform, ...parts)))
-    return { entry: text, folder: join(platform, ...parts), own: false, rewrite: `${PLATFORM_PREFIX}${slashed}` }
-  return { entry: text, folder, own: true, rewrite: undefined }
+      : `leaves the repository's folder (${root}). An app of the platform is named "platform:<path>"`)
+  return { entry: text, folder, own: !inPlatform }
+}
+
+/**
+ * What to write instead, for an entry that names nothing in the repository but
+ * reads as an address in a platform checkout, the form entries had before
+ * (#1616): "client-apps/<name>/todo" is the repository's "todo";
+ * "example-apps/tasker", when the platform has it, is
+ * "platform:example-apps/tasker". `has(folder)` says the platform has it.
+ */
+export function hintFor(entry, { platform }, has = existsSync) {
+  const text = String(entry)
+  if (text.startsWith(PLATFORM_PREFIX)) return ''
+  const parts = text.split(/[\\/]/).filter((part) => part && part !== '.')
+  const own = /^client-apps\/[^/]+\/(.+)$/.exec(parts.join('/'))?.[1]
+  if (own) return `. A folder of the repository is named from its root: write "${own}"`
+  const there = platform && join(platform, ...parts)
+  if (there && !outside(platform, there) && has(there)) return `. The platform has it: write "${PLATFORM_PREFIX}${parts.join('/')}"`
+  return ''
 }
 
 /** As resolveEntry, for an app: the folder must hold a featherbase.json. */
 export function resolveApp(entry, context) {
   const found = resolveEntry(entry, context)
-  if (!existsSync(join(found.folder, 'featherbase.json')))
+  const isApp = (folder) => existsSync(join(folder, 'featherbase.json'))
+  if (!isApp(found.folder))
     throw new InstanceAppError(String(entry).startsWith(PLATFORM_PREFIX)
       ? `is not an app of the platform (no featherbase.json in ${found.folder})`
-      : `has no featherbase.json (looked in ${found.folder})`, String(entry))
+      : `has no featherbase.json (looked in ${found.folder})${hintFor(entry, context, isApp)}`, String(entry))
   return found
-}
-
-/** What `featherbase validate` lists for an entry in the older form. */
-export function rewriteNote(found) {
-  return `instance.json names "${found.entry}" in the older form; write "${found.rewrite}"`
-}
-
-/**
- * The client a folder's instances belong to, read from older-form entries
- * (client-apps/<client>/…); undefined when none names one.
- */
-export function clientNamedBy(apps) {
-  for (const entry of apps ?? []) {
-    const client = /^client-apps\/([^/]+)\//.exec(String(entry))?.[1]
-    if (client) return client
-  }
-  return undefined
 }
