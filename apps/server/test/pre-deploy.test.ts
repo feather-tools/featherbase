@@ -26,18 +26,18 @@ function configurePreview(user = PREVIEW_USER) {
 }
 
 describe('the deploy config runs one pre-deploy command', () => {
-  it('.railway/railway.ts names the pre-deploy command alone in every environment, with nothing a shell would have to read', async () => {
+  it('.railway/railway.ts names the pre-deploy command alone for production, with nothing a shell would have to read', async () => {
     const { createRailwayContext, project } = await import('railway/iac')
     const { default: program } = await import('../../../.railway/railway')
     // The host may run each entry as argv, not through a shell: an `&&` there
     // is an argument, and whatever follows it silently never runs.
-    for (const environment of ['production', 'staging']) {
-      const { resources = [] } = await program(createRailwayContext({ environment }), project)
-      const server = resources.flat().find(resource => resource.type === 'service')
-      expect(server?.type === 'service' && server.deploy?.preDeployCommand, environment).toEqual(['pnpm --filter server pre-deploy'])
-    }
-    const server = JSON.parse(readFileSync(join(repo, 'apps', 'server', 'package.json'), 'utf8'))
-    expect(server.scripts['pre-deploy']).toBe('tsx src/pre-deploy.ts')
+    const { resources = [] } = await program(createRailwayContext({ environment: 'production' }), project)
+    const server = resources.flat().find(resource => resource.type === 'service')
+    expect(server?.type === 'service' && server.deploy?.preDeployCommand).toEqual(['pnpm --filter server pre-deploy'])
+    // #1570: staging builds from the client's own repository, so the file refuses it.
+    await expect(async () => program(createRailwayContext({ environment: 'staging' }), project)).rejects.toThrow('no settings for environment "staging"')
+    const pkg = JSON.parse(readFileSync(join(repo, 'apps', 'server', 'package.json'), 'utf8'))
+    expect(pkg.scripts['pre-deploy']).toBe('tsx src/pre-deploy.ts')
   })
 
   // The one case run as a process: the entry point runs main, prints to the
