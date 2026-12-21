@@ -244,8 +244,8 @@ jobs and email, and installable apps. All of it is specified in
 **Apps on top**
 - Installable apps add their own Tables, roles and pages on the same platform.
   The repo ships [Tasker](example-apps/tasker) (tasks and projects) and
-  [Tickets](example-apps/tickets) (requests with types, routing and approvals),
-  and a client's reporting app, [Dash](client-apps/jeyarama/dash).
+  [Tickets](example-apps/tickets) (requests with types, routing and approvals).
+  Apps built for one client live in that client's own repository.
 
 </details>
 

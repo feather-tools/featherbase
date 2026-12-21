@@ -1,8 +1,7 @@
 // #1222: View as, on the platform. An app names a role that may view as someone (`viewAs.role`)
 // and a read that finds people (`viewAs.people`); the platform swaps who a read runs as, and any
 // change is refused while viewing (#1469; acting is in act-as.test.ts). Fixture: a copy of test-apps/fixtures/bar-proof with `viewAs` declared.
-// Dash's own platform test (client-apps/jeyarama/dash/platform-test/view-as.test.ts) shows it with
-// real reach.
+// A client app's own platform test, in the client's repository, shows it with real reach.
 import { afterEach, describe, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
