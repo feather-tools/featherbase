@@ -4,7 +4,7 @@ import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
 import { readLegacyPermission, type ColumnLevel } from './app-permission-format'
-import { createTable, tableRelation, quoteRelation } from './table-engine'
+import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
 import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
 import { logActivity } from './audit'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
@@ -774,6 +774,13 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
   for (const t of tables) {
     const [view] = await viewsOf(t)
     if (view) throw new AppError('ValidationError', `Cannot uninstall ${name}: the view ${view.name} is based on ${t}. Delete that view first.`)
+  }
+  // ADR 0030: the same link check deleting a Table makes. A link from a Table that stays (another
+  // package's, the platform's or a hand-made one) would break when the drop below cascades past it.
+  for (const t of tables) {
+    const blockers = await tableLinkBlockers(t, tables)
+    if (blockers.length)
+      throw new AppError('ValidationError', `Cannot uninstall ${name}: ${t} is referenced by ${blockers.map((b) => `${b.parent}.${b.column_name}`).join(', ')}. Remove those links first.`)
   }
 
   // Unwire hooks first so no lifecycle event fires against a half-dropped table.
