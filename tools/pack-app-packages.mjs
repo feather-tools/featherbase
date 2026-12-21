@@ -131,7 +131,7 @@ export function pack(output) {
       const source = path.join(root, folder)
       const pkg = readJson(path.join(source, 'package.json'))
       const stage = path.join(staging, 'stage', tarball.replace(/\.tgz$/, ''))
-      const manifest = packedManifest(pkg, workspace, isApp(pkg) ? readJson(path.join(source, pkg.featherbase)) : undefined)
+      const manifest = packedManifest(pkg, workspace, isApp(pkg) ? readJson(path.join(source, pkg.featherbase ?? 'featherbase.json')) : undefined)
       copyFiles(source, stage, isApp(pkg) ? contractFiles(pkg) : walk(source).filter((file) => file !== 'package.json'))
       writeJson(path.join(stage, 'package.json'), manifest)
       for (const name of manifest.bundleDependencies ?? []) {
