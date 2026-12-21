@@ -12,8 +12,8 @@ import { discoverPackages } from '../src/runtime-packages'
 import { validateScopedTables } from '../src/app-scoped-tables'
 import { validateAppJobs } from '../src/app-jobs'
 import { isAppsOwnTable, registerAppTables } from '../src/app-own-tables'
-import { loadInstalledApps } from '../src/apps'
-import { createTable } from '../src/table-engine'
+import { installApp, loadInstalledApps, registerApp, uninstallApp } from '../src/apps'
+import { createTable, tableRelation } from '../src/table-engine'
 import { sql } from '../src/db'
 import { grantRole } from './fixtures'
 import { replayForward } from '../src/runtime-migrations'
@@ -305,5 +305,47 @@ describe("the differences from what an app declares cover a Table it took over",
     await handMadeSite(admin)
     await install(admin, await appPackage('places', '0.1.0', [declaredSite]), 'places')
     expect(await appTableDifferences('places', [declaredSite])).toEqual(['Site.region is a column the app does not declare'])
+  })
+})
+
+// ADR 0030, the walls kept: a switched-off app's Tables refuse every request. A Table it took over by a
+// plain name is its Table too, so it refuses while the app is off (row 22's gap), and serves again once on.
+describe('a Table an app took over, while the app is switched off', () => {
+  test('refuses its readers, and serves them again once the app is back on', async ({ admin, createUser }) => {
+    await handMadeSite(admin)
+    await install(admin, await appPackage('places', '0.1.0', [declaredSite]), 'places')
+    const reader = await createUser({ email: 'site.reader.off@example.test', roles: ['Site Reader'] })
+    expect((await reader.fetch('/api/table/Site')).status).toBe(200)
+    await admin.post('/api/set_app_enabled', { name: 'places', enabled: false })
+    const off = await reader.fetch('/api/table/Site')
+    expect([off.status, (await off.json() as { error?: { message?: string } }).error?.message]).toEqual([403, 'App places is disabled or unavailable'])
+    await admin.post('/api/set_app_enabled', { name: 'places', enabled: true })
+    expect((await reader.fetch('/api/table/Site')).status).toBe(200)
+  })
+})
+
+// ADR 0030: an uninstall drops its Tables only when nothing that stays links to them, the check
+// deleting a Table makes. Before, `drop table … cascade` went past the link and broke it. (Only an app
+// registered in code or installed from a manifest uninstalls; a runtime package is switched off instead.)
+describe('uninstalling an app whose Table another Table links to', () => {
+  const ZONE = { name: 'Linked Zone', columns: [{ column_name: 'title', column_type: 'Data' }] }
+  const SHELF = { name: 'Linked Shelf', columns: [{ column_name: 'zone', column_type: 'Reference', reference_table: 'Linked Zone' }] }
+
+  test('is refused, naming the link, and leaves the app and its rows in place', async ({ admin }) => {
+    registerApp({ name: 'linkproof', tables: [ZONE] })
+    await installApp('linkproof')
+    const zone = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Linked Zone', row: { title: 'Front' } })
+    await createTable({ name: 'Store Visit', columns: [{ column_name: 'zone', label: 'Zone', column_type: 'Reference', reference_table: 'Linked Zone' }] })
+    await expect(uninstallApp('linkproof')).rejects.toMatchObject({ type: 'ValidationError',
+      message: 'Cannot uninstall linkproof: Linked Zone is referenced by Store Visit.zone. Remove those links first.' })
+    expect(await sql`select row_id from ${sql(await tableRelation('Linked Zone'))}`).toEqual([{ row_id: zone.row_id }])
+    expect(await sql`select name from installed_app where name = 'linkproof'`).toEqual([{ name: 'linkproof' }])
+  })
+
+  test('goes ahead when the only links are between its own Tables', async () => {
+    registerApp({ name: 'linkproof', tables: [ZONE, SHELF] })
+    await installApp('linkproof')
+    await uninstallApp('linkproof')
+    expect(await sql`select name from table_def where name in ('Linked Zone', 'Linked Shelf')`).toEqual([])
   })
 })
