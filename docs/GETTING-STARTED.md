@@ -260,11 +260,12 @@ featherbase start jeyarama/dash --made-up-data
 
 The existing `pnpm dev jeyarama/dash --made-up-data` shortcut remains available.
 Named instances live at `client-apps/<client>/instances/<instance>/instance.json`.
-Its `apps` name each app the way a client's own repository does (below): a
+Its `apps` name each app the way a repository of its own does (below): a
 folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
 an app of the platform's source, as in `"platform:example-apps/tasker"`.
-They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
-it. Their declared apps are built/installed and their settings file is applied.
+Here `<client>` is the repository's name: the folder's, with no
+`featherbase-repo.json` needed. They default to database
+`fb_<client>_<instance>`, unless `DATABASE_URL` overrides it. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data` is
 local-only and substitutes made-up app secrets. It never connects to a warehouse.
 Every start of a named instance checks that each of its apps is installed and
@@ -277,9 +278,23 @@ exit 0 means it passed.
 ### A client whose apps are in a repository of their own
 
 A client's apps may live in a repository of their own, its root holding what
-`client-apps/<client>/` holds here: one folder per app, and `instances/`. Its
-`instance.json` names each app by its folder in that repository, and an app of
-the platform with `platform:`:
+`client-apps/<client>/` holds here: one folder per app, `instances/`, and a
+`featherbase-repo.json` that gives the repository its name:
+
+```json
+{ "name": "acme" }
+```
+
+The name is what `<client>` is above: the first half of each instance's name
+(`acme/main`), the local database (`fb_acme_main`), the image's folder for the
+instance (`client-apps/acme/instances/main`, which `FEATHERBASE_INSTANCE=acme/main`
+finds) and the label of the build folder. It is lowercase letters, digits and
+`_`, starting with a letter. `featherbase validate` refuses a repository with
+no `featherbase-repo.json` or with a name that is not one of those, and the
+image build refuses an instance named for another repository.
+
+Its `instance.json` names each app by its folder in that repository, and an
+app of the platform with `platform:`:
 
 ```json
 { "apps": ["company-assets", "tickets", "platform:example-apps/tasker"] }
@@ -292,12 +307,10 @@ naming the entry. `madeUpData` names its script the same way. Local start, the
 image build and `featherbase validate` all read entries with one function,
 `tools/instance-apps.mjs`.
 
-The older form, each app's place in a platform checkout
-(`client-apps/<client>/<app>`, `example-apps/tasker`), still works;
-`featherbase validate` lists each such entry under "Listed, not errors" with the
-form to write instead. That form also names the client. The current one does
-not, so with it, name the instance, client first (`featherbase start acme/main`),
-because the client's name picks the database (`fb_<client>_<instance>`).
+Entries once named each app by its place in a platform checkout
+(`client-apps/<client>/<app>`, `example-apps/tasker`). That form is no longer
+read: such an entry is refused with the form to write instead (`"<app>"`, or
+`"platform:example-apps/tasker"`).
 
 Run `featherbase start` from that repository's root, using this checkout's
 command:
@@ -312,8 +325,8 @@ node ~/work/featherbase/tools/featherbase.mjs start acme/main  # or name one
 example after `pnpm link --global` in this checkout. A client repository can
 then add `"start": "featherbase start"` to its `package.json`.)
 
-With no name, and an `instance.json` in the older form that names the client,
-start takes the repository's only instance. With more than one,
+With no name, start takes the repository's only instance, named from its
+`featherbase-repo.json`. With more than one,
 it asks which, keeps the answer for that folder in
 `~/.config/featherbase/chosen-instances.json` and starts it; the next start uses
 it without asking. `--choose` asks again; naming an instance always wins and
