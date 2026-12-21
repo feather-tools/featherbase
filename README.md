@@ -61,7 +61,7 @@ choice, and separate what you measured from what you assume.
 
 Shortcuts: the dev login is Administrator / admin; agents
 connect at /mcp with an access token I issue from my account page; the repo's
-Tasker app (example-apps/tasker) is a fuller task app to compare against.
+Tickets app (example-apps/tickets) is a fuller app to compare against.
 ```
 
 The agent does the work on your machine; nothing is sent anywhere except to
@@ -243,9 +243,8 @@ jobs and email, and installable apps. All of it is specified in
 
 **Apps on top**
 - Installable apps add their own Tables, roles and pages on the same platform.
-  The repo ships [Tasker](example-apps/tasker) (tasks and projects) and
-  [Tickets](example-apps/tickets) (requests with types, routing and approvals).
-  Apps built for one client live in that client's own repository.
+  The repo ships [Tickets](example-apps/tickets) (requests with types, routing
+  and approvals). Apps built for one client live in that client's own repository.
 
 </details>
 
@@ -356,7 +355,7 @@ server, see [DEPLOY.md](docs/DEPLOY.md).
 ```mermaid
 flowchart TB
   inst["<b>Instance</b><br/>one running deployment<br/>database · settings · people"]
-  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tasker"]
+  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tickets"]
   plat["<b>Platform</b><br/>Table engine · API · UI<br/>access · jobs"]
   inst -- installs --> apps
   apps -- run on --> plat

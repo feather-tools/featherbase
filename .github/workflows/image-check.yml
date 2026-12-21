@@ -5,7 +5,7 @@
 # It builds both targets of apps/server/Dockerfile, then checks that:
 #   - the `platform` target (what publish-image.yml publishes) holds no app
 #     and sets no FEATHERBASE_APP_PATHS;
-#   - the default target (what Railway builds) still holds Tasker, with
+#   - the default target (what Railway builds) still holds Tickets, with
 #     today's FEATHERBASE_APP_PATHS;
 #   - the platform image runs the release and passes `cli boot-check`
 #     against a throwaway Postgres;
@@ -113,17 +113,17 @@ jobs:
           done
           echo "platform image: no app folders, no FEATHERBASE_APP_PATHS"
 
-      - name: The default image holds Tasker and Tickets
+      - name: The default image holds Tickets
         run: |
           app_paths=$(docker image inspect featherbase-default:ci --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^FEATHERBASE_APP_PATHS=//p')
-          expected='["/app/example-apps/tasker","/app/example-apps/tickets"]'
+          expected='["/app/example-apps/tickets"]'
           [ "$app_paths" = "$expected" ] || { echo "FEATHERBASE_APP_PATHS=$app_paths, expected $expected"; exit 1; }
-          for app in tasker tickets; do
+          for app in tickets; do
             for file in package.json featherbase.json dist; do
               docker run --rm featherbase-default:ci test -e "/app/example-apps/$app/$file" || { echo "missing /app/example-apps/$app/$file"; exit 1; }
             done
           done
-          echo "default image: Tasker and Tickets present; FEATHERBASE_APP_PATHS=$app_paths"
+          echo "default image: Tickets present; FEATHERBASE_APP_PATHS=$app_paths"
 
       # --network host: the Postgres service listens on the runner's 5432.
       - name: The platform image releases and passes boot-check
@@ -161,8 +161,8 @@ jobs:
 
       - name: The image for a client instance deploys its apps and settings
         run: |
-          docker buildx build --builder default --load -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=example/tasker -t featherbase-instance:ci .
-          docker run --rm featherbase-instance:ci sh -c 'test -e /app/client-apps/example/instances/tasker/instance-settings.json && ls -d /app/instance-apps/tasker-*'
+          docker buildx build --builder default --load -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=example/tickets -t featherbase-instance:ci .
+          docker run --rm featherbase-instance:ci sh -c 'test -e /app/client-apps/example/instances/tickets/instance-settings.json && ls -d /app/instance-apps/tickets-*'
           psql_new() { docker run --rm --network host postgres:18.6 psql "postgres://postgres:postgres@127.0.0.1:5432/postgres" -c "create database instance_check"; }
           psql_new
           # Made-up values for a database created and destroyed with this job.
@@ -171,6 +171,6 @@ jobs:
             -e GOOGLE_CLIENT_SECRET=made-up -e MICROSOFT_CLIENT_SECRET=made-up -e SERVICE_ACCOUNT=made-up \
             featherbase-instance:ci pnpm --filter server pre-deploy; }
           run | tee first.log
-          grep -q "installed tasker" first.log || { echo "the first deploy did not install tasker"; exit 1; }
+          grep -q "installed tickets" first.log || { echo "the first deploy did not install tickets"; exit 1; }
           run | tee second.log
           grep -q 'settings:apply: nothing changed' second.log
