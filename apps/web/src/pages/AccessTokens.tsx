@@ -42,6 +42,7 @@ const EXPIRY_CHOICES = [
 interface TableReach {
   table: string
   own_rows: boolean
+  own_rows_people?: Record<string, string[]>
 }
 
 interface Reach {
@@ -56,7 +57,7 @@ const SHOWN_TABLES = 6
 
 function tableList(tables: TableReach[]): string {
   if (tables.length === 0) return 'nothing'
-  const names = tables.map((t) => (t.own_rows ? `${t.table} (own rows only)` : t.table))
+  const names = tables.map((t) => (!t.own_rows ? t.table : Object.values(t.own_rows_people ?? {}).flat().length ? `${t.table} (own rows, or rows naming them)` : `${t.table} (own rows only)`))
   const shown = names.slice(0, SHOWN_TABLES).join(', ')
   return names.length > SHOWN_TABLES ? `${shown} and ${names.length - SHOWN_TABLES} more` : shown
 }

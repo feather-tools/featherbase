@@ -234,6 +234,20 @@ test('#1224 a table reached only through what every account holds is explained i
   localStorage.removeItem('featherbase.access-layout')
 })
 
+test('a role that also counts the people a row names says in which column, on its own card only', async ({ admin, createUser }) => {
+  await admin.post('/api/table_def', { name: 'Ax Errand', columns: [{ column_name: 'title', column_type: 'Data' }, { column_name: 'assigned_to', label: 'Assigned to', column_type: 'Reference', reference_table: 'Person' }] })
+  await grantRole(admin, { table: 'Ax Errand', role: 'Ax Doer', can_read: true, own_rows_only: true, person_columns: ['assigned_to'] })
+  await grantRole(admin, { table: 'Ax Errand', role: 'Ax Writer Only', can_read: true, own_rows_only: true })
+  const person = await createUser({ roles: ['Ax Doer', 'Ax Writer Only'] })
+  localStorage.setItem('featherbase.access-layout', 'roles')
+  await renderApp(pageOf(person.user!), admin)
+  const cards = await screen.findAllByTestId('access-role-card', {}, WAIT)
+  const rowOf = (role: string) => cells(rowFor(cards.find((c) => within(c).getByRole('heading').textContent === role)!, 'Ax Errand'))
+  expect(rowOf('Ax Doer')).toEqual(['Ax Errand', 'own rows, or named in Assigned to', '—'])
+  expect(rowOf('Ax Writer Only')).toEqual(['Ax Errand', 'own rows only', '—'])
+  localStorage.removeItem('featherbase.access-layout')
+})
+
 test('#1224 a role card keeps its own row scope when another role reads every row', async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Ax Ledger', module: 'Finance', columns: [{ column_name: 'code', column_type: 'Data' }] })
   await grantRole(admin, { table: 'Ax Ledger', role: 'Ax Own Reader', can_read: true, own_rows_only: true })

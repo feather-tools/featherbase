@@ -18,7 +18,7 @@ interface Explanation {
   person: string
   every_table: boolean
   roles: { role: string; app: string | null; through: string | null; given_by: string | null; given_at: string | null }[]
-  read: { table: string; own_rows: boolean; own_rows_people: string[]; roles: string[] }[]
+  read: { table: string; own_rows: boolean; own_rows_people: Record<string, string[]>; roles: string[] }[]
   change: { table: string; own_rows: boolean; roles: string[] }[]
   limits: { table: string; value: string; title: string | null; set_by: string; set_at: string }[]
   shares: { table: string; row_id: string; title: string | null; write: boolean; reshare: boolean; shared_by: string; shared_at: string }[]
@@ -62,7 +62,7 @@ describe('access-explanation', () => {
       page = await member.get<Explanation>(pageOf(member.user!))
     })
     await step('"Errands" is listed as limited to their own rows, counting "Assigned to"', () => {
-      expect(page.read.find((t) => t.table === 'Errands')).toMatchObject({ own_rows: true, own_rows_people: ['Assigned to'] })
+      expect(page.read.find((t) => t.table === 'Errands')).toMatchObject({ own_rows: true, own_rows_people: { 'Errand Member': ['Assigned to'] } })
     })
   })
 })

@@ -43,7 +43,7 @@ function RoleRef({ role }: { role: string }) {
 // area groups the Tables by the part of the business they belong to. Each is
 // the same answer, built from the same explanation.
 
-export interface TableReach { table: string; own_rows: boolean; roles: string[]; own_rows_roles?: string[]; label?: string; module?: string; app?: string | null; keeps_private?: boolean }
+export interface TableReach { table: string; own_rows: boolean; roles: string[]; own_rows_roles?: string[]; own_rows_people?: Record<string, string[]>; label?: string; module?: string; app?: string | null; keeps_private?: boolean }
 export interface RoleRow { role: string; app: string | null; through: string | null; everyone?: boolean; given_by: string | null; given_by_name?: string | null; given_at: string | null
   /** A built-in role every account holds (All): never given, never listed by the server. */
   implicit?: boolean }
@@ -96,13 +96,16 @@ export interface Reached {
   keepsPrivate: boolean
   read: boolean
   change: boolean
-  /** Reading, or changing, reaches only rows the person created. */
+  /** Reading, or changing, reaches only the person's own rows: the ones they created, and any naming them in a column below. */
   readOwn: boolean
   changeOwn: boolean
   readRoles: string[]
   /** Roles that give reading, or changing, only for own rows. */
   readOwnRoles: string[]
   changeOwnRoles: string[]
+  /** By role, the columns that make a row theirs by naming them. */
+  readNamed: Record<string, string[]>
+  changeNamed: Record<string, string[]>
   changeRoles: string[]
 }
 
@@ -115,11 +118,11 @@ export function reachedTables(read: TableReach[], change: TableReach[]): Reached
   const by = new Map<string, Reached>()
   const entry = (t: TableReach) => {
     let r = by.get(t.table)
-    if (!r) by.set(t.table, r = { table: t.table, label: t.label ?? t.table, area: areaOf(t), keepsPrivate: Boolean(t.keeps_private), read: false, change: false, readOwn: false, changeOwn: false, readRoles: [], changeRoles: [], readOwnRoles: [], changeOwnRoles: [] })
+    if (!r) by.set(t.table, r = { table: t.table, label: t.label ?? t.table, area: areaOf(t), keepsPrivate: Boolean(t.keeps_private), read: false, change: false, readOwn: false, changeOwn: false, readRoles: [], changeRoles: [], readOwnRoles: [], changeOwnRoles: [], readNamed: {}, changeNamed: {} })
     return r
   }
-  for (const t of read) Object.assign(entry(t), { read: true, readRoles: t.roles, readOwn: t.own_rows, readOwnRoles: t.own_rows_roles ?? [] })
-  for (const t of change) Object.assign(entry(t), { change: true, changeRoles: t.roles, changeOwn: t.own_rows, changeOwnRoles: t.own_rows_roles ?? [] })
+  for (const t of read) Object.assign(entry(t), { read: true, readRoles: t.roles, readOwn: t.own_rows, readOwnRoles: t.own_rows_roles ?? [], readNamed: t.own_rows_people ?? {} })
+  for (const t of change) Object.assign(entry(t), { change: true, changeRoles: t.roles, changeOwn: t.own_rows, changeOwnRoles: t.own_rows_roles ?? [], changeNamed: t.own_rows_people ?? {} })
   return [...by.values()].sort((a, b) => a.area.localeCompare(b.area) || a.label.localeCompare(b.label))
 }
 
@@ -157,9 +160,13 @@ export function GivenBy({ r, lead }: { r: RoleRow; lead?: boolean }) {
   return <span className="text-ink-muted">{say('given by ')}<Actor id={r.given_by} name={r.given_by_name} />{`, ${fmtInstantIST(r.given_at)}`}</span>
 }
 
-/** What one operation reaches: ✓, "own rows only", or nothing. */
-function Can({ on, own }: { on: boolean; own: boolean }) {
+const namedIn = (by: Record<string, string[]>) => [...new Set(Object.values(by).flat())].sort()
+
+/** What one operation reaches: ✓, "own rows only" (with the columns that name them), or nothing. */
+function Can({ on, own, named }: { on: boolean; own: boolean; named: Record<string, string[]> }) {
   if (!on) return <span className="text-ink-subtle" aria-label="No">—</span>
+  const columns = namedIn(named)
+  if (own && columns.length) return <span className="text-ink">own rows, or named in {columns.join(' or ')}</span>
   return own ? <span className="text-ink">own rows only</span> : <span className="text-positive" aria-label="Yes">✓</span>
 }
 
@@ -180,8 +187,8 @@ export function ReachTable({ tables, through }: { tables: Reached[]; through: bo
   const row = (t: Reached) => (
     <tr key={t.table} className="border-t border-border" data-testid="access-table-row">
       <td className="py-1.5 pr-3"><Rec table={t.table} name={t.label} /></td>
-      <td className="py-1.5 pr-3"><Can on={t.read} own={t.readOwn} /></td>
-      <td className="py-1.5 pr-3"><Can on={t.change} own={t.changeOwn} /></td>
+      <td className="py-1.5 pr-3"><Can on={t.read} own={t.readOwn} named={t.readNamed} /></td>
+      <td className="py-1.5 pr-3"><Can on={t.change} own={t.changeOwn} named={t.changeNamed} /></td>
       {through && <td className="py-1.5 text-ink-muted"><Through t={t} /></td>}
     </tr>
   )
@@ -263,18 +270,22 @@ function roleSentence(tables: Reached[], you: string): string {
 const tablesOf = (role: string, tables: Reached[]) => tables
   .filter((t) => t.readRoles.includes(role) || t.changeRoles.includes(role))
   .map((t) => ({ ...t, read: t.readRoles.includes(role), change: t.changeRoles.includes(role),
-    readOwn: t.readOwnRoles.includes(role), changeOwn: t.changeOwnRoles.includes(role) }))
+    readOwn: t.readOwnRoles.includes(role), changeOwn: t.changeOwnRoles.includes(role),
+    readNamed: { [role]: t.readNamed[role] ?? [] }, changeNamed: { [role]: t.changeNamed[role] ?? [] } }))
 
 /** Which rows: "every row" only when nothing narrows it (Codex round 3). */
-export function rowsLine({ limits, readOwn, changeOwn, places, privateTables = [], self }: { limits: number; readOwn: number; changeOwn: number; places: { title: string; count: number } | null; privateTables?: string[]; self: boolean }): string {
+export function rowsLine({ limits, readOwn, changeOwn, readNamed = 0, changeNamed = 0, places, privateTables = [], self }: { limits: number; readOwn: number; changeOwn: number; readNamed?: number; changeNamed?: number; places: { title: string; count: number } | null; privateTables?: string[]; self: boolean }): string {
   const whose = self ? 'Your' : 'Their'
   const who = self ? 'you' : 'they'
   // Reading and changing are narrowed on their own (Codex round 9): "read
   // every row, change only your own" must not read as "see only your own".
   const narrows = [
     limits && `limited to ${plural(limits, 'set of rows', 'sets of rows')} (see “Limited to” below)`,
+    // Own rows that count the people a row names are said apart: "created" alone would hide them.
     readOwn && `${plural(readOwn, 'table')} ${readOwn === 1 ? 'shows' : 'show'} only rows ${who} created`,
+    readNamed && `${plural(readNamed, 'table')} ${readNamed === 1 ? 'shows' : 'show'} only rows ${who} created or that name ${self ? 'you' : 'them'}`,
     changeOwn && `in ${plural(changeOwn, 'table')} ${who} can change only rows ${who} created`,
+    changeNamed && `in ${plural(changeNamed, 'table')} ${who} can change only rows ${who} created or that name ${self ? 'you' : 'them'}`,
     places && `${places.title} gives ${self ? 'you' : 'them'} ${plural(places.count, 'place')} (see below)`,
   ].filter(Boolean) as string[]
   // Never "every row" where a table keeps rows private to the people they
@@ -356,8 +367,11 @@ export function SummaryLayout({ roles, tables, everyTable, limits, shares, place
           <li className="text-ink-muted" data-testid="access-summary-line">{you} only see what every account can see.</li>
         )}
         <li className="text-ink" data-testid="access-summary-line">
-          {rowsLine({ limits, readOwn: tables.filter((t) => t.read && t.readOwn).length,
-            changeOwn: tables.filter((t) => t.change && t.changeOwn).length, places, self,
+          {rowsLine({ limits, places, self,
+            readOwn: tables.filter((t) => t.read && t.readOwn && !namedIn(t.readNamed).length).length,
+            readNamed: tables.filter((t) => t.read && t.readOwn && namedIn(t.readNamed).length).length,
+            changeOwn: tables.filter((t) => t.change && t.changeOwn && !namedIn(t.changeNamed).length).length,
+            changeNamed: tables.filter((t) => t.change && t.changeOwn && namedIn(t.changeNamed).length).length,
             privateTables })}
           {shares > 0 && ` ${plural(shares, 'row is', 'rows are')} also shared with ${self ? 'you' : 'them'} directly.`}
         </li>
