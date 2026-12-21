@@ -136,13 +136,17 @@ export const authorizers = {
     }
   }
 
-  test('policies cannot omit their scope, use foreign dimensions, or opt actions/table policies into discovery', async () => {
+  test('policies cannot omit their scope, use non-local dimensions, or opt actions/table policies into discovery', async () => {
     const policy = { kind: 'stores', storeTable: 'foreign.store', readRoles: ['Reader'], actionRoles: ['Writer'] }
     const operation = { policy, scope: { kind: 'request' }, authorization: { kind: 'generic' } }
     for (const invalid of [{}, { ...operation, scope: undefined }, { ...operation, policy: { ...policy, readRoles: [], actionRoles: [] } },
       { ...operation, policy: { kind: 'table' } }, { policy: { kind: 'table' }, authorization: { kind: 'generic' }, discoverStoreAccess: true }])
       expect(readDeclaration.safeParse({ version: 1, tables: [], operations: { read: invalid } }).success).toBe(false)
-    expect(() => validateOperationFacts(operation as any, [])).toThrow('owned local Tables')
+    // ADR 0030: a dimension of another package or the instance loads, and is checked to be local when used;
+    // one the package declares must already be local.
+    expect(() => validateOperationFacts(operation as any, [])).not.toThrow()
+    expect(() => validateOperationFacts({ ...operation, policy: { ...policy, storeTable: 'own.store' } } as any,
+      [{ name: 'own.store', kind: 'view', columns: [] } as any])).toThrow('Authorization dimensions and facts require local Tables')
     for (const invalid of [{ ...operation, discoverStoreAccess: true }, { ...operation, authorization: { kind: 'product', name: 'pairs', facts: [] } },
       { policy: { kind: 'table' }, authorization: { kind: 'product', name: 'pairs', facts: [] } }])
       expect(actionDeclaration.safeParse({ version: 2, tables: [], operations: { write: invalid } }).success).toBe(false)
