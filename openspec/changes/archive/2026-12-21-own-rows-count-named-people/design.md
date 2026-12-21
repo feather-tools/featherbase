@@ -46,3 +46,10 @@ A subscriber whose own rows include named people gets an update only for a row t
 - **Places, Data Scope and mandatory privacy** still narrow the row for the person named. Their own "a row they wrote is theirs" clauses stay about the writer.
 - **Connected Tables** still refuse own-rows grants: they have no creator to compare.
 - **Sub-tables** cannot carry the setting; their rows follow the row that holds them.
+
+## Known limits
+
+- An upgrade that drops a person column and adds another of the same name in one step loses the setting until the next change to that grant: the grant falls back to the creator alone.
+- An upgrade withdraws a changed grant by its role, Table, scope and operation. Two own-rows grants of one role for the same operation are therefore withdrawn together; declare them as one grant.
+- A person who hands a row away on its form sees "You can't open this" straight after saving, because the page reads the row again.
+- Import history (Import Log) stays limited to the person who ran the import.
