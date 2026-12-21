@@ -140,13 +140,13 @@ describe('Rejected runtime artifacts never become applications', () => {
         files.manifest.actions = actions
         await serverExports('export const actions = { different() {} }')(files)
       } },
-    { name: 'validator targets a foreign Table', error: 'Validators must target owned Tables',
+    { name: 'validator on a Table not its own is not declared in rules', error: "The app's validator on someone.task is a rule on a Table that is not its own: declare it in rules, saying what it checks",
       change: serverExports("export const validators = { 'someone.task'() {} }") },
-    { name: 'validator is not callable', error: 'Validators must target owned Tables',
+    { name: 'validator is not callable', error: 'Validators must be functions',
       change: serverExports("export const validators = { 'other.task': 37 }") },
-    { name: 'destructive guard targets a foreign Table', error: 'Destructive guards must target owned Tables',
+    { name: 'destructive guard on a Table not its own is not declared in rules', error: "The app's destructive guard on someone.task is a rule on a Table that is not its own: declare it in rules, saying what it refuses",
       change: serverExports("export const destructiveGuards = { 'someone.task'() {} }") },
-    { name: 'destructive guard is not callable', error: 'Destructive guards must target owned Tables',
+    { name: 'destructive guard is not callable', error: 'Destructive guards must be functions',
       change: serverExports("export const destructiveGuards = { 'other.task': 37 }") },
   ]
 
