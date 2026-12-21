@@ -16,7 +16,8 @@ import { describe, expect, test } from 'vitest'
 import { APP_ACCENTS, DEFAULT_APP_ACCENT } from 'shared'
 
 const WEB = join(__dirname, '..')
-const CSS = readFileSync(join(WEB, '../../packages/ui-kit/src/styles.css'), 'utf8')
+// The tokens (theme.css) and the stylesheet that imports them (styles.css), as one text.
+const CSS = ['theme.css', 'styles.css'].map((file) => readFileSync(join(WEB, '../../packages/ui-kit/src', file), 'utf8')).join('\n')
 
 // ---------------------------------------------------------------- tokens
 
