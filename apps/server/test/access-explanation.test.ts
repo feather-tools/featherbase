@@ -1,10 +1,13 @@
-import { expect } from 'vitest'
+import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { resolve } from 'node:path'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { expectRefused, grantRole } from './fixtures'
+import { expectRefused, grantRole, makeTable } from './fixtures'
+import { scenarioFor } from './scenario'
 import { discoverPackages } from '../src/runtime-packages'
+
+const scenario = scenarioFor(test, 'access-explanation')
 
 // #628: "What can this person see, and why". One page per person lists their
 // roles, the Tables those roles reach, the Data Scope rows that limit them and
@@ -15,7 +18,7 @@ interface Explanation {
   person: string
   every_table: boolean
   roles: { role: string; app: string | null; through: string | null; given_by: string | null; given_at: string | null }[]
-  read: { table: string; own_rows: boolean; roles: string[] }[]
+  read: { table: string; own_rows: boolean; own_rows_people: string[]; roles: string[] }[]
   change: { table: string; own_rows: boolean; roles: string[] }[]
   limits: { table: string; value: string; title: string | null; set_by: string; set_at: string }[]
   shares: { table: string; row_id: string; title: string | null; write: boolean; reshare: boolean; shared_by: string; shared_at: string }[]
@@ -45,6 +48,23 @@ test('roles say who gave them, and the Tables they reach name the roles that gra
   })
   // Only the own-rows grant changes it, so the change is own rows only.
   expect(page.change.find((t) => t.table === 'Ae Plant')).toMatchObject({ table: 'Ae Plant', own_rows: true, roles: ['Ae Plant Writer'] })
+})
+
+describe('access-explanation', () => {
+  scenario('Errands that name the person', async ({ admin, createUser }, step) => {
+    let page!: Explanation
+    await step('members reach only the errands they created or are named in under "Assigned to"', async () => {
+      await makeTable(admin, { name: 'Errands', columns: ['title', { column_name: 'assigned_to', label: 'Assigned to', column_type: 'Reference', reference_table: 'Person' }] })
+      await grantRole(admin, { role: 'Errand Member', table: 'Errands', own_rows_only: true, person_columns: ['assigned_to'], can_read: true })
+    })
+    await step('a member opens the page of what they can see', async () => {
+      const member = await createUser({ roles: ['Errand Member'] })
+      page = await member.get<Explanation>(pageOf(member.user!))
+    })
+    await step('"Errands" is listed as limited to their own rows, counting "Assigned to"', () => {
+      expect(page.read.find((t) => t.table === 'Errands')).toMatchObject({ own_rows: true, own_rows_people: ['Assigned to'] })
+    })
+  })
 })
 
 test('a role given later says who gave it then; the roles held before keep theirs', async ({ admin, createUser }) => {

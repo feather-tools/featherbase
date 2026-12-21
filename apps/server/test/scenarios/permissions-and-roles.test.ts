@@ -2,12 +2,13 @@
 // server. Each test is one scenario of openspec/specs/permissions-and-roles/spec.md,
 // step by step: what a role grants, how a row or a column is held back, what
 // only a System Manager may do, and what the release refuses to ship.
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, onTestFinished, vi } from 'vitest'
 import postgres from 'postgres'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test, patchDoc } from '../pg-test'
-import { createUserWithRole, expectApiError, expectRefused, expectStatus, grantRole, makePerson, makeTable, tableRef, type TableRef } from '../fixtures'
+import { createUserWithRole, expectApiError, expectRefused, expectStatus, grantRole, makePerson, makeTable, searchHits, tableRef, type TableRef } from '../fixtures'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
 import { config } from '../../src/config'
@@ -41,6 +42,7 @@ const capsOf = async (client: TestClient) => (await client.get<{ capabilities: C
 
 const DASH_STAND_IN = resolve('../..', 'test-apps/fixtures/dash-stand-in')
 const EVOLVE = resolve('../..', 'test-apps/fixtures/evolve-v1')
+const ERRANDS = resolve('../..', 'test-apps/fixtures/errands-v1')
 const APP_TABLE = 'dash.note'
 const DASH_ROLE = 'Dash Reader'
 
@@ -240,6 +242,158 @@ describe('permissions-and-roles', () => {
       await expectRefused(edit, 403)
       expect((await admin.get<Row>(notes.rowUrl('N-1'))).body).toBe('not yours')
     })
+  })
+
+  /** The members of "Errands", and Asha's errand "Book the hall" given to `assignee`. */
+  async function errandWorld(admin: TestClient, createUser: CreateUserFn, own = { can_delete: false }) {
+    const errands = await makeTable(admin, {
+      name: 'Errands', title_column: 'title',
+      columns: ['title', { column_name: 'assigned_to', label: 'Assigned to', column_type: 'Reference', reference_table: 'Person' }],
+    })
+    const role = 'Errand Member'
+    await grantRole(admin, { role, table: 'Errands', own_rows_only: true, person_columns: ['assigned_to'], can_read: true, can_write: true, can_create: true })
+    if (own.can_delete) await grantRole(admin, { role, table: 'Errands', own_rows_only: true, can_delete: true })
+    const [asha, bram, user] = [await createUser({ roles: [role] }), await createUser({ roles: [role] }), await createUser({ roles: [role] })]
+    const assign = async (to: TestClient | null) => String((await asha.post<Row>(errands.url, { title: 'Book the hall', assigned_to: to?.user ?? null })).row_id)
+    const seenBy = async (client: TestClient) => (await listOf(client, errands.listUrl({ fields: ['title'] }))).map((row) => row.title)
+    const opens = async (client: TestClient, id: string) => (await client.fetch(errands.rowUrl(id))).status
+    const change = async (client: TestClient, id: string, values: Row) =>
+      client.fetch(errands.rowUrl(id), { method: 'PATCH', body: JSON.stringify({ updated_at: (await admin.get<Row>(errands.rowUrl(id))).updated_at, ...values }) })
+    return { errands, asha, bram, user, assign, seenBy, opens, change }
+  }
+  const MEMBERS_REACH = 'a table "Errands" whose members reach only the errands they created or are named in under "Assigned to"'
+
+  scenario('The person a task is given to can open and change it', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    let seen!: unknown[]
+    await step(MEMBERS_REACH, async () => { w = await errandWorld(admin, createUser) })
+    await step('Asha creates the errand "Book the hall" and assigns it to the user', async () => { id = await w.assign(w.user) })
+    await step('the user opens their list of errands', async () => { seen = await w.seenBy(w.user) })
+    await step('the user sees "Book the hall"', async () => {
+      expect(seen).toEqual(['Book the hall'])
+      expect(await w.opens(w.user, id)).toBe(200)
+    })
+    await step('the user can change it', async () => {
+      await expectStatus(await w.change(w.user, id, { title: 'Book the big hall' }), 200)
+      expect((await admin.get<Row>(w.errands.rowUrl(id))).title).toBe('Book the big hall')
+    })
+  })
+
+  scenario('Someone else with the same role does not see it', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    let found!: unknown
+    await step(MEMBERS_REACH, async () => { w = await errandWorld(admin, createUser) })
+    await step('Asha creates the errand "Book the hall" and assigns it to Bram', async () => { id = await w.assign(w.bram) })
+    const look = async (client: TestClient) => ({
+      list: await w.seenBy(client),
+      count: (await client.get<{ total: number }>(w.errands.listUrl({ fields: ['row_id'] }))).total,
+      search: (await searchHits(client, 'Book the hall')).map((hit) => hit.title),
+      opened: await w.opens(client, id),
+    })
+    await step('the user, who is a member too, lists, counts, searches for and opens it', async () => { found = await look(w.user) })
+    await step('the user finds nothing, and opening it is refused', async () => {
+      expect(found).toEqual({ list: [], count: 0, search: [], opened: 403 })
+      expect(await look(w.bram)).toEqual({ list: ['Book the hall'], count: 1, search: ['Book the hall'], opened: 200 })
+    })
+  })
+
+  scenario("An errand that names nobody is its creator's alone", async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let seen!: unknown[]
+    await step(MEMBERS_REACH, async () => { w = await errandWorld(admin, createUser) })
+    await step('Asha creates the errand "Book the hall" and assigns it to nobody', async () => { await w.assign(null) })
+    await step('the user, who is a member too, lists their errands', async () => { seen = await w.seenBy(w.user) })
+    await step('the user finds nothing', async () => { expect(seen).toEqual([]) })
+    await step('Asha still sees "Book the hall"', async () => { expect(await w.seenBy(w.asha)).toEqual(['Book the hall']) })
+  })
+
+  scenario('The person named may change it but not delete it', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    let changed!: Response
+    let deleted!: Response
+    await step('members may read and change the errands they created or are named in, and delete only those they created', async () => {
+      w = await errandWorld(admin, createUser, { can_delete: true })
+    })
+    await step('Asha creates the errand "Book the hall" and assigns it to the user', async () => { id = await w.assign(w.user) })
+    await step('the user changes it and then tries to delete it', async () => {
+      changed = await w.change(w.user, id, { title: 'Book the big hall' })
+      deleted = await w.user.fetch(w.errands.rowUrl(id), { method: 'DELETE' })
+    })
+    await step('the change is saved', async () => {
+      await expectStatus(changed, 200)
+      expect((await admin.get<Row>(w.errands.rowUrl(id))).title).toBe('Book the big hall')
+    })
+    await step('the deletion is refused', async () => {
+      await expectStatus(deleted, 403)
+      expect(await w.opens(w.asha, id)).toBe(200)
+    })
+  })
+
+  scenario('Handing an errand to someone else', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    await step('Asha\'s errand "Book the hall" is assigned to the user', async () => {
+      w = await errandWorld(admin, createUser)
+      id = await w.assign(w.user)
+      expect(await w.opens(w.user, id)).toBe(200)
+    })
+    await step('Asha assigns it to Bram instead', async () => { await expectStatus(await w.change(w.asha, id, { assigned_to: w.bram.user }), 200) })
+    await step('the user can no longer list or open it', async () => {
+      expect([await w.seenBy(w.user), await w.opens(w.user, id)]).toEqual([[], 403])
+    })
+    await step('Bram can open it', async () => { expect(await w.opens(w.bram, id)).toBe(200) })
+    await step('Asha can still open it', async () => { expect(await w.opens(w.asha, id)).toBe(200) })
+  })
+
+  scenario('Nobody can name themselves into a row', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    let taken!: Response
+    await step('Asha\'s errand "Book the hall" is assigned to Bram', async () => {
+      w = await errandWorld(admin, createUser)
+      id = await w.assign(w.bram)
+    })
+    await step('the user, who is a member too, tries to assign it to themselves', async () => { taken = await w.change(w.user, id, { assigned_to: w.user.user }) })
+    await step('the change is refused', async () => { await expectStatus(taken, 403) })
+    await step('the errand is still assigned to Bram', async () => {
+      expect((await admin.get<Row>(w.errands.rowUrl(id))).assigned_to).toBe(w.bram.user)
+    })
+  })
+
+  scenario('An app names a column that holds plain text', async ({ admin }, step) => {
+    const directory = await mkdtemp(resolve('test/.errands-'))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    let refused!: string
+    await step('an app whose grant on "Errands" counts the people named in "note", a text column', async () => {
+      await cp(ERRANDS, directory, { recursive: true })
+      const file = resolve(directory, 'featherbase.json')
+      const manifest = JSON.parse(await readFile(file, 'utf8'))
+      manifest.permissions[0].person_columns = ['note']
+      await writeFile(file, JSON.stringify(manifest))
+    })
+    await step('a System Manager tries to install the app', async () => {
+      const [problem] = await discoverPackages([directory])
+      refused = String((problem as { error?: unknown } | undefined)?.error)
+      await expectRefused(admin.post('/api/install_app', { name: 'errands' }), 417)
+    })
+    await step('the app is refused, naming "note"', () => { expect(refused).toMatch(/errands\.errand.*note/) })
+  })
+
+  scenario('The column is removed', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof errandWorld>>
+    let id!: string
+    await step('Asha\'s errand "Book the hall" is assigned to the user', async () => {
+      w = await errandWorld(admin, createUser)
+      id = await w.assign(w.user)
+    })
+    await step('a System Manager removes the column "Assigned to"', async () => {
+      await expectStatus(await admin.fetch(w.errands.defUrl, { method: 'PUT', body: JSON.stringify({ columns: [{ column_name: 'title', column_type: 'Data' }], remove_columns: ['assigned_to'] }) }), 200)
+    })
+    await step('the user can no longer open the errand', async () => { expect(await w.opens(w.user, id)).toBe(403) })
+    await step('Asha can still open it', async () => { expect(await w.opens(w.asha, id)).toBe(200) })
   })
 
   /** Customers Asha (north) and Bram (south), and a user who may read customers and orders. */

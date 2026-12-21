@@ -198,6 +198,8 @@ export interface GrantSpec extends Record<string, unknown> {
   role: string
   /** One Table or several — a Permission row is written for each. */
   table: string | string[]
+  /** With own_rows_only: the columns whose named person counts the row as their own, by name. */
+  person_columns?: string[]
 }
 
 // The Role -> Permission dance the suite performs by hand in 22 files: make
@@ -216,7 +218,7 @@ export interface GrantSpec extends Record<string, unknown> {
 //
 // Returns the Permission row ids, in the order the Tables were given.
 export async function grantRole(admin: TestClient, spec: GrantSpec): Promise<string[]> {
-  const { role, table, ...perms } = spec
+  const { role, table, person_columns, ...perms } = spec
   const existing = await admin.fetch(`/api/table/Role/${encodeURIComponent(role)}`)
   if (existing.status === 404)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: role } })
@@ -224,6 +226,9 @@ export async function grantRole(admin: TestClient, spec: GrantSpec): Promise<str
   const tables = Array.isArray(table) ? table : [table]
   const ids: string[] = []
   for (const ref_table of tables) {
+    const columns = !person_columns?.length ? [] : (await admin.get<{ data: { row_id: string; column_name: string }[] }>(
+      `/api/table/Column?limit=200&fields=${encodeURIComponent('["row_id","column_name"]')}&filters=${encodeURIComponent(JSON.stringify([['parent', '=', ref_table]]))}`)).data
+    const people = person_columns?.map((name) => ({ target_column: columns.find((column) => column.column_name === name)!.row_id }))
     for (const [flag, operation] of Object.entries({
       can_read: 'read', can_write: 'update', can_create: 'create', can_delete: 'delete',
       can_submit: 'submit', can_cancel: 'cancel', can_amend: 'amend',
@@ -245,7 +250,7 @@ export async function grantRole(admin: TestClient, spec: GrantSpec): Promise<str
       const row = await admin.post<{ row_id: string }>('/api/save_row', {
         table: 'Permission',
         row: { ref_table, role, operation, requires_permission, scope_mode: perms.own_rows_only ? 'creator' : 'all',
-          column_rule: perms.tier === 'restricted' ? 'every' : 'basic' },
+          column_rule: perms.tier === 'restricted' ? 'every' : 'basic', ...(people ? { person_columns: people } : {}) },
       })
       ids.push(String(row.row_id))
     }
