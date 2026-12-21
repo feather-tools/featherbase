@@ -634,18 +634,21 @@ test('the Admin bar stays named and its Account menu usable when the brand endpo
   expect(within(await openAccountMenu()).getByTestId('logout')).toBeInTheDocument()
 })
 
-test("Tab walks the bar on an app's address: Open Admin, the three theme choices, then the Account menu", async ({ admin }) => {
+test("Tab walks the bar on an app's address: Open Admin, Act as, the three theme choices, then the Account menu", async ({ admin }) => {
   await installDashApp(admin)
   onAddressThatOpens('dash')
   await renderApp(NO_SIDEBAR, admin)
-  await within(await settledBar()).findByTestId('open-admin')
+  const bar = await settledBar()
+  await within(bar).findByTestId('open-admin')
+  // #1611: the admin is a System Manager, so the bar offers Act as once its state has loaded.
+  await within(bar).findByTestId('view-as-button')
   ;(await nameElement()).focus()
   const reached: string[] = []
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     await userEvent.tab()
     reached.push(document.activeElement?.getAttribute('data-testid') ?? '')
   }
-  expect(reached).toEqual(['open-admin', 'theme-light', 'theme-dark', 'theme-device', 'session-user'])
+  expect(reached).toEqual(['open-admin', 'view-as-button', 'theme-light', 'theme-dark', 'theme-device', 'session-user'])
 
   // Space opens the Account menu; after a Tab into it, Escape closes it and
   // focus returns to the avatar.
