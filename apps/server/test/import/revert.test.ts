@@ -237,7 +237,7 @@ describe('RVT-R2/R3: the revert boundary restores and deletes', () => {
     const stamp = '2026-08-11T00:00:00.000Z'
     const plan = planRevert(
       [{ row_id: 'RVT-001', action: 'updated', stamp, version: 'v1' }],
-      new Map([['RVT-001', { updated_at: new Date(stamp), created_by: 'x' }]]),
+      new Map([['RVT-001', { updated_at: new Date(stamp), owners: { created_by: 'x' } }]]),
       new Set(),
       false, // track_changes off
     )

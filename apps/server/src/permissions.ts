@@ -8,6 +8,7 @@ import { isActingSystemActor } from './system-actor'
 import { admittedHolding } from './mandatory-access'
 import { readOnce } from './permission-reads'
 import { permissionRefusal } from './refusals'
+import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
 
 // PERM-001: role resolution for a principal — a person or a service account
 // (person-rename R2). Every enabled principal implicitly holds 'All';
@@ -121,14 +122,16 @@ type PermAction =
   | 'amend'
   | 'read_identifiers'
 
-// PERM-007: an own_rows_only grant applies only to rows the user created.
-// 'all' = unconditional grant, 'own_rows' = created_by-scoped only, 'none' = denied.
+// PERM-007: an own-rows grant applies only to the user's own rows (own-rows.ts).
+// 'all' = unconditional grant, 'own_rows' = their own rows only, 'none' = denied.
 type PermScope = 'all' | 'own_rows' | 'none'
 
 export interface PermissionGrant {
   id: string
   scope: Exclude<PermScope, 'none'>
   columns: string[]
+  /** An own-rows grant's person columns, by name: a row naming the user in one is theirs too. */
+  people: string[]
 }
 
 /** A grant's Columns: the listed metadata Column ids, or the level marker
@@ -149,8 +152,12 @@ export async function permissionGrants(user: string, table: string, action: Perm
 async function permissionGrantsHolding(roles: string[], table: string, action: PermAction, parentPermission?: string, parentColumn?: string): Promise<PermissionGrant[]> {
   const rows = await readOnce(JSON.stringify(['grants', roles, table, action]), () => sql`
     select p.row_id, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
-      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns
-    from permission p left join featherbase.permission_column c on c.parent = p.row_id
+      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
+      -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
+      array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
+        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
+          and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
+    from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
     where p.ref_table = ${table} and p.operation = ${action === 'write' ? 'update' : action}
       and p.role in ${sql(roles)}
     group by p.row_id`)
@@ -161,12 +168,17 @@ async function permissionGrantsHolding(roles: string[], table: string, action: P
     if (!row || seen.has(id) || !['all', 'creator'].includes(String(row.scope_mode))) return
     seen.add(id)
     let scope: PermissionGrant['scope'] = row.scope_mode === 'creator' ? 'own_rows' : 'all'
+    let people = scope === 'own_rows' ? row.people as string[] : []
     if (row.requires_permission) {
       const prerequisite = resolve(String(row.requires_permission), seen)
       if (!prerequisite) return
-      if (prerequisite.scope === 'own_rows') scope = 'own_rows'
+      if (prerequisite.scope === 'own_rows') {
+        // Both must cover the row: only the people both count.
+        people = scope === 'own_rows' ? people.filter((column) => prerequisite.people.includes(column)) : prerequisite.people
+        scope = 'own_rows'
+      }
     }
-    return { id, scope, columns: columnsOf(String(row.column_rule), row.columns as string[]) }
+    return { id, scope, columns: columnsOf(String(row.column_rule), row.columns as string[]), people }
   }
   return rows.filter((row) => (row.parent_permission ?? undefined) === parentPermission &&
       (row.parent_column ?? undefined) === parentColumn)
@@ -194,6 +206,24 @@ export async function permissionScopeHolding(principal: string, roles: string[],
   return 'none'
 }
 
+/** Whether one grant covers this stored row. */
+export const coversRow = (user: string, grant: PermissionGrant, row: StoredRow): boolean =>
+  grant.scope === 'all' || ownsRow(user, grant.people, row)
+
+/** The person columns that make a row the user's own in any of their own-rows grants. */
+export async function ownRowPeople(user: string, table: string, action: PermAction): Promise<string[]> {
+  return [...new Set((await permissionGrants(user, table, action)).flatMap((grant) => grant.people))]
+}
+
+/** For a question about a whole list ("may they filter by this column?"): one
+ *  row of each kind the user's grants reach least. What holds for all of them
+ *  holds for every row they can list. */
+export async function leastReachedRows(user: string, table: string, action: PermAction): Promise<StoredRow[]> {
+  if ((await permissionScope(user, table, action)) !== 'own_rows') return [NOBODYS_ROW]
+  const people = await ownRowPeople(user, table, action)
+  return people.length ? people.map((column) => ({ [column]: user })) : [{ created_by: user }]
+}
+
 export async function hasPermission(
   user: string,
   table: string,
@@ -217,17 +247,17 @@ export async function isSharedWith(
   return Boolean(row)
 }
 
-// For operations on a specific existing row: own-rows-scoped grants
-// require created_by to match.
+// For operations on a specific existing row, judged as it is stored: an
+// own-rows grant must cover it.
 export async function assertDocPermission(
   user: string,
   table: string,
   action: PermAction,
-  createdBy: string,
+  row: StoredRow,
 ) {
   const scope = await permissionScope(user, table, action)
   if (scope === 'all') return
-  if (scope === 'own_rows' && createdBy === user) return
+  if (scope === 'own_rows' && ownsRow(user, await ownRowPeople(user, table, action), row)) return
   throw await permissionRefusal(user, table, action)
 }
 
@@ -416,11 +446,11 @@ export async function permittedColumns(
   user: string,
   table: string,
   action: 'read' | 'write' | 'create',
-  createdBy?: string,
+  row?: StoredRow,
 ): Promise<ColumnSelection> {
   if (await isPrivileged(user)) return new Set(ALL_COLUMNS)
   const grants = await permissionGrants(user, table, action)
-  return new Set(grants.filter((grant) => createdBy === undefined || grant.scope === 'all' || createdBy === user)
+  return new Set(grants.filter((grant) => row === undefined || coversRow(user, grant, row))
     .flatMap((grant) => grant.columns))
 }
 

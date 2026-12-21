@@ -35,7 +35,7 @@ const same = (a: unknown, b: unknown, type: string) => isDeepStrictEqual(normali
  * history, including an initial import and an import that changed nothing. */
 export async function planImport(meta: TableMeta, current: Row, input: Row, user: string): Promise<ImportPlan> {
   const shared = await isSharedWith(user, meta.name, String(current.row_id), 'write')
-  const allowed = shared ? input : stripUnwritableFields(meta.columns.filter((column) => !column.read_only), await permittedColumns(user, meta.name, 'write', String(current.created_by)), input, current)
+  const allowed = shared ? input : stripUnwritableFields(meta.columns.filter((column) => !column.read_only), await permittedColumns(user, meta.name, 'write', current), input, current)
   const values: Row = { ...input }
   const source_values: Row = {}
   const protected_values: Row = {}
@@ -191,8 +191,10 @@ export async function mayResolve(meta: TableMeta, row: Row, field: string, user:
   const column = meta.columns.find(c => c.column_name === field)
   if (!column || column.read_only) return false
   if (await isSharedWith(user, meta.name, String(row.row_id), 'write')) return true
-  if (!(await orWhenRefused(async () => { await assertDocPermission(user, meta.name, 'write', String(row.created_by)); return true }, () => false))) return false
-  return includesColumn(await permittedColumns(user, meta.name, 'write', String(row.created_by)), column)
+  // Judged as stored: `row` is what this person reads of it.
+  const [stored] = await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${String(row.row_id)}`
+  if (!stored || !(await orWhenRefused(async () => { await assertDocPermission(user, meta.name, 'write', stored); return true }, () => false))) return false
+  return includesColumn(await permittedColumns(user, meta.name, 'write', stored), column)
 }
 registerCollectionAction('import-conflicts', {
   effect: 'read', description: 'List readable import conflicts for this Table.',

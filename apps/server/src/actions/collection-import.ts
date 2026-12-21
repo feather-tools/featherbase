@@ -6,7 +6,8 @@ import { quoteIdent } from '../sql-identifier'
 import { AppError, errorMessage, orWhenRefused } from '../errors'
 import { checkLinksForUpdate, checkRowForInsert, saveDoc, saveSystemRow, validateRowForUpdate } from '../document'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
-import { assertDocPermission, assertPermission, permissionScope, permittedColumns, includesColumn } from '../permissions'
+import { ownerColumns, type StoredRow } from '../own-rows'
+import { assertDocPermission, assertPermission, leastReachedRows, permissionScope, permittedColumns, includesColumn } from '../permissions'
 import { registerCollectionAction, type CollectionActionContext } from '../actions'
 import { sql } from '../db'
 import { withStablePermissionReads, writesNoRememberedFacts } from '../permission-reads'
@@ -41,7 +42,8 @@ interface Resolution {
   // optimistic-concurrency stamp and the permission preflight the creator.
   row_id?: string
   updated_at?: Date
-  created_by?: string
+  /** What says whose row it is. */
+  owners?: StoredRow
   // #859: the matched row is retired. The update leaves it retired.
   retired?: boolean
   // fail: why, phrased for the per-row report.
@@ -93,18 +95,19 @@ async function resolveRows(
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1)
   }
   const wanted = [...counts.keys()]
-  const matches = new Map<string, { row_id: string; updated_at: Date; created_by: string; retired: boolean }[]>()
+  const matches = new Map<string, { row_id: string; updated_at: Date; owners: StoredRow; retired: boolean }[]>()
   if (wanted.length) {
     const tbl = await tableRelation(meta.name)
     const key = sql(meta.row_key)
+    const owners = sql(ownerColumns(meta))
     const retired = canRetire(meta) ? sql`retired_at is not null` : sql`false`
     const found =
       keyColumn === ROW_KEY
         ? await sql`
-            select ${key} as row_id, ${key} as k, updated_at, created_by, ${retired} as retired
+            select ${key} as row_id, ${key} as k, updated_at, ${owners}, ${retired} as retired
             from ${sql(tbl)} where ${key} = any(${wanted})`
         : await sql`
-            select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, created_by, ${retired} as retired
+            select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, ${owners}, ${retired} as retired
             from ${sql(tbl)} where ${sql.unsafe(storedKey(keyColumn))} = any(${wanted})`
     for (const r of found) {
       const k = String(r.k)
@@ -112,7 +115,7 @@ async function resolveRows(
       matches.get(k)!.push({
         row_id: String(r.row_id),
         updated_at: r.updated_at as Date,
-        created_by: String(r.created_by),
+        owners: r,
         retired: r.retired === true,
       })
     }
@@ -143,7 +146,7 @@ async function resolveRows(
         action: 'update',
         row_id: hit[0].row_id,
         updated_at: hit[0].updated_at,
-        created_by: hit[0].created_by,
+        owners: hit[0].owners,
         retired: hit[0].retired,
       } satisfies Resolution
     return { action: 'insert' } satisfies Resolution
@@ -163,10 +166,10 @@ async function assertRunPermitted(
   const updates = resolutions.filter((r) => r.action === 'update')
   if (updates.length) {
     // One scope read, then the per-row own-rows judgement against each
-    // matched row's creator (assertDocPermission semantics, batched).
+    // matched row as stored (assertDocPermission semantics, batched).
     const scope = await permissionScope(user, table, 'write')
     if (scope === 'all') return
-    for (const u of updates) await assertDocPermission(user, table, 'write', u.created_by!)
+    for (const u of updates) await assertDocPermission(user, table, 'write', u.owners!)
   }
 }
 
@@ -300,8 +303,7 @@ export async function importRows({ table, args, user }: CollectionActionContext,
         // A Column read only on the caller's own rows, beside rows read in
         // full, is never offered: whether a guess matched a hidden value would
         // otherwise show in the answer.
-        const readEverywhere = await permittedColumns(user.row_id, table, 'read', '')
-        const ownRowsOnly = (await permissionScope(user.row_id, table, 'read')) === 'own_rows'
+        const everywhere = await Promise.all((await leastReachedRows(user.row_id, table, 'read')).map((row) => permittedColumns(user.row_id, table, 'read', row)))
         const writeColumns = await permittedColumns(user.row_id, table, 'write')
         // The row key is not a metadata Column: any grant of the action reaches it.
         const reaches = (selection: ReadonlySet<string>, definition: (typeof meta.columns)[number] | undefined) =>
@@ -311,7 +313,7 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           const definition = meta.columns.find((c) => c.column_name === column)
           if (definition && (definition.read_only || ['Section Break', 'Column Break', 'Sub-table'].includes(definition.column_type))) continue
           if (!reaches(readColumns, definition)) continue
-          if (!ownRowsOnly && !reaches(readEverywhere, definition)) continue
+          if (!everywhere.every((columns) => reaches(columns, definition))) continue
           const matches = await resolveRows(meta, rows, column)
           // A single blank, duplicate or ambiguous key invalidates the column.
           if (matches.some((r) => r.action === 'fail')) continue

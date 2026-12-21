@@ -1,5 +1,5 @@
 import { getSystemSettings } from './settings'
-import { grantWords } from './app-permission-format'
+import { grantWords, linksToPerson, notAPersonColumn } from './app-permission-format'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -527,6 +527,12 @@ export async function installedPackageDeclarations() {
 /** What an app's declaration must satisfy beyond its shape, checked from the
  *  manifest alone as its files are loaded: no file read, no code run. */
 export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
+  // Another Table's columns are known only at install, which checks them too.
+  for (const grant of manifest.permissions) {
+    const columns = manifest.tables.find((t) => t.name === grant.table)?.columns
+    const wrong = columns && grant.person_columns?.find((name) => !columns.some((c) => c.column_name === name && linksToPerson(c)))
+    if (wrong) throw new Error(notAPersonColumn(grant.table, wrong))
+  }
   const names = new Set(manifest.tables.map(t => t.name))
   const provider = manifest.scopeProvider
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)

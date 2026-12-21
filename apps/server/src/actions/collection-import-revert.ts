@@ -17,6 +17,7 @@ import { actionTransaction } from '../action-transaction'
 import { AppError, errorMessage } from '../errors'
 import { deleteDoc, saveDoc, getDoc } from '../document'
 import { ROW_KEY, getMeta, physicalRowKey } from '../meta'
+import { ownerColumns, type StoredRow } from '../own-rows'
 import { assertDocPermission, permissionScope } from '../permissions'
 import { registerCollectionAction } from '../actions'
 import { sql } from '../db'
@@ -38,7 +39,8 @@ interface Skip {
 
 interface CurrentRow {
   updated_at: Date
-  created_by: string
+  /** What says whose row it is. */
+  owners: StoredRow
 }
 
 interface Plan {
@@ -88,13 +90,13 @@ async function assertRevertPermitted(user: string, table: string, plan: Plan): P
     const scope = await permissionScope(user, table, 'write')
     if (scope !== 'all')
       for (const r of plan.restores)
-        await assertDocPermission(user, table, 'write', r.current.created_by)
+        await assertDocPermission(user, table, 'write', r.current.owners)
   }
   if (plan.deletes.length) {
     const scope = await permissionScope(user, table, 'delete')
     if (scope !== 'all')
       for (const d of plan.deletes)
-        await assertDocPermission(user, table, 'delete', d.current.created_by)
+        await assertDocPermission(user, table, 'delete', d.current.owners)
   }
 }
 
@@ -151,13 +153,13 @@ registerCollectionAction('import-revert', {
     // Current state of every recorded row, in one read.
     const names = [...known]
     const rows = await sql`
-      select ${sql(physicalRowKey(table))} as row_id, updated_at, created_by
+      select ${sql(physicalRowKey(table))} as row_id, updated_at, ${sql(ownerColumns(meta))}
       from ${sql(await tableRelation(table))}
       where ${sql(physicalRowKey(table))} = any(${names})`
     const current = new Map<string, CurrentRow>(
       rows.map((r) => [
         String(r.row_id),
-        { updated_at: r.updated_at as Date, created_by: String(r.created_by) },
+        { updated_at: r.updated_at as Date, owners: r },
       ]),
     )
 

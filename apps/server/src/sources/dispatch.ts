@@ -13,6 +13,7 @@ import {
   permittedColumns,
   tableScope,
 } from '../permissions'
+import { NOBODYS_ROW } from '../own-rows'
 import { isSensitiveColumn } from '../sensitive-columns'
 import { getDriver, getSource, assertAllowed } from './registry'
 import { REFUSAL_CODE } from './types'
@@ -247,7 +248,7 @@ async function mapFilters(
       await assertBoundScope(target, user, 'read')
       const ctx = await boundContext(target)
       const scopeFilters = await boundScopeFilters(target, user, ctx.bind)
-      const targetBind = narrowToColumns(ctx.bind, target, await permittedColumns(user, target.name, 'read', ''))
+      const targetBind = narrowToColumns(ctx.bind, target, await permittedColumns(user, target.name, 'read', NOBODYS_ROW))
       mapped.push({
         column, op: 'related', value: {
           binding: targetBind,
@@ -323,7 +324,7 @@ export async function boundGetList(meta: TableMeta, args: BoundListArgs, user: s
   // narrow by a restricted Reference the caller cannot see), then the
   // caller-facing binding is narrowed to their read tiers.
   const scopeFilters = await boundScopeFilters(meta, user, ctx.bind)
-  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', ''))
+  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', NOBODYS_ROW))
 
   const fields = args.fields?.length ? args.fields : [ROW_KEY]
   const selectCols = fields.map((f) => requireSourceColumn(bind, f, 'selected'))
@@ -373,7 +374,7 @@ export async function boundCountDocs(
   // narrow by a restricted Reference the caller cannot see), then the
   // caller-facing binding is narrowed to their read tiers.
   const scopeFilters = await boundScopeFilters(meta, user, ctx.bind)
-  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', ''))
+  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', NOBODYS_ROW))
   return driver.count(bind, [...await mapFilters(meta, bind, filters, user), ...scopeFilters])
 }
 
@@ -390,7 +391,7 @@ export async function boundGroupCount(
   // narrow by a restricted Reference the caller cannot see), then the
   // caller-facing binding is narrowed to their read tiers.
   const scopeFilters = await boundScopeFilters(meta, user, ctx.bind)
-  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', ''))
+  const bind = narrowToColumns(ctx.bind, meta, await permittedColumns(user, meta.name, 'read', NOBODYS_ROW))
   return driver.groupCount(
     bind,
     requireSourceColumn(bind, field, 'group_by'),

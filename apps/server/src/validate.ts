@@ -111,8 +111,8 @@ function before(folder: string, commit: string, file: string): unknown {
   try { return JSON.parse(git(folder, 'show', `${commit}:./${file}`)) } catch { return undefined }
 }
 
-const operationWords = (p: { operations?: Record<string, unknown>; scope_mode?: string }) =>
-  `${Object.entries(p.operations ?? {}).map(([op, columns]) => (Array.isArray(columns) ? `${op}: ${columns.join(', ')}` : op)).join(', ')}${p.scope_mode ? `; ${p.scope_mode}` : ''}`
+const operationWords = (p: { operations?: Record<string, unknown>; scope_mode?: string; person_columns?: string[] }) =>
+  `${Object.entries(p.operations ?? {}).map(([op, columns]) => (Array.isArray(columns) ? `${op}: ${columns.join(', ')}` : op)).join(', ')}${p.scope_mode ? `; ${p.scope_mode}` : ''}${p.person_columns?.length ? `, or named in ${p.person_columns.join(', ')}` : ''}`
 const grantWords = (p: { role: string; table: string; operations?: Record<string, unknown> }) => `${p.role} on ${p.table} (${operationWords(p)})`
 
 /** A new app opens everything it grants at once. One line per grant is noise
@@ -136,18 +136,22 @@ function ownerItemsOfApp(where: string, manifest: Manifest, was: Record<string, 
   // A new app's roles and steps are all new: its grants say what it opens.
   if (!was) return newAppItems(where, manifest)
   const app = manifest.name
-  const key = (p: { role: string; table: string }) => `${p.role}\n${p.table}`
   const items: OwnerItem[] = []
-  const earlier = new Map<string, any>((was.permissions ?? []).map((p: any) => [key(p), p]))
-  for (const grant of manifest.permissions) {
-    const old = earlier.get(key(grant))
-    earlier.delete(key(grant))
-    if (old && canonical(old) === canonical(grant)) continue
+  // A role may hold two grants on one Table (delete on the rows it created, read on those naming it
+  // too): the unchanged ones go first, so a change is measured from the grant it changed.
+  const earlier: any[] = [...(was.permissions ?? [])]
+  const take = (matches: (p: any) => boolean) => {
+    const at = earlier.findIndex(matches)
+    return at < 0 ? undefined : earlier.splice(at, 1)[0]
+  }
+  const changed = manifest.permissions.filter((grant) => !take((p) => canonical(p) === canonical(grant)))
+  for (const grant of changed) {
+    const old = take((p) => p.role === grant.role && p.table === grant.table)
     const change = old ? 'changed' : 'added'
     items.push({ kind: 'grant', app, where, change, role: grant.role, table: grant.table,
       message: `grant ${change}: ${grantWords(grant)}${old ? `; it was (${grantWords(old).split(' (')[1]}` : ''}` })
   }
-  for (const old of earlier.values())
+  for (const old of earlier)
     items.push({ kind: 'grant', app, where, change: 'removed', role: old.role, table: old.table, message: `grant removed: ${grantWords(old)}` })
   for (const name of ACCESS_KEYS)
     if (canonical(manifest[name] ?? null) !== canonical(was[name] ?? null))

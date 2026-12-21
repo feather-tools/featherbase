@@ -41,7 +41,7 @@ export async function recordActingChange(ctx: HookContext, kind: 'created' | 'ch
   // Called only while a tester is acting (controllers.ts).
   const as = actingAs()!
   const rowId = String(ctx.row[ctx.meta.row_key])
-  const readable = await permittedColumns(as.person, ctx.meta.name, 'read', String(ctx.row.created_by ?? ''))
+  const readable = await permittedColumns(as.person, ctx.meta.name, 'read', ctx.row)
   const shown = Object.keys(filterReadFields(ctx.meta.columns, readable, ctx.row))
   const title = ctx.meta.title_column && shown.includes(ctx.meta.title_column) ? ctx.row[ctx.meta.title_column] : null
   await ctx.tx`insert into act_as_change ${ctx.tx({
