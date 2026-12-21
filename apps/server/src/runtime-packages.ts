@@ -66,7 +66,7 @@ const tabsDeclaration = z.object({
     // Visible characters only: no zero-width or direction-control marks.
     label: z.string().trim().min(1).max(APP_TAB_LABEL_MAX).regex(/^[^\p{C}]*$/u, 'a tab label is visible text').refine(label => /[^\p{Z}]/u.test(label), 'a tab label is visible text'),
     icon: z.enum(APP_TAB_ICONS),
-    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root'),
+    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root, or a page of this site, like "/tickets/"'),
   }).strict()).min(2).max(5)
     .refine(items => new Set(items.map(item => item.path)).size === items.length, 'each tab opens a path of its own'),
 }).strict()
@@ -554,12 +554,11 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
     if (barKeys.has(control.sets)) throw new Error(`Two bar controls set ${control.sets}; each sets its own key`)
     barKeys.add(control.sets)
   }
-  // #1237: an app opens only its own rows, on its own pages.
+  // ADR 0030: a package may show a row of any Table on any page of this site; whether the person
+  // may open the row is their permissions' answer. A page on another site is never one.
   for (const [table, address] of Object.entries(manifest.recordPages ?? {})) {
-    if (!manifest.tables.some((declared) => declared.name === table))
-      throw new Error(`The app's record page for ${table} is for a Table that is not one of the app's`)
-    if (!address.startsWith(appHref(manifest.name)))
-      throw new Error(`The app's record page for ${table} is ${address}, which is not one of the app's own pages (${appHref(manifest.name)}…)`)
+    if (!isSidebarAddress(address))
+      throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
   }
   // #1282 G1–G6: each level of an area hangs from the one above it, and the first from none.
   for (const area of manifest.areas ?? []) {
@@ -598,17 +597,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   }
   if (manifest.access?.gate && !Object.hasOwn(readOperations, manifest.access.gate))
     throw new Error(`The app's gate is its read ${manifest.access.gate}, which is not one of the app's reads`)
-  const strangers = (manifest.access?.approvers ?? []).filter(role => !(manifest.roles ?? []).includes(role))
-  if (strangers.length) throw new Error(`The app's access approvers must be its own roles: ${strangers.join(', ')}`)
+  // ADR 0030: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
+  // another package's: holding the role is what decides. The opener is different: it is given to people,
+  // and a package never hands out a platform role.
   const opener = manifest.access?.grant?.opener
-  if (opener && !(manifest.roles ?? []).includes(opener)) throw new Error(`The app's access opener must be one of its own roles: ${opener}`)
-  const sidebarStrangers = (manifest.sidebar?.sections ?? []).flatMap(section => section.items.flatMap(item => item.roles ?? []))
-    .filter(role => !(manifest.roles ?? []).includes(role))
-  if (sidebarStrangers.length) throw new Error(`A sidebar row may be for the app's own roles only: ${[...new Set(sidebarStrangers)].join(', ')}`)
-  if (manifest.viewAs && !(manifest.roles ?? []).includes(manifest.viewAs.role))
-    throw new Error(`The app's View as role must be one of its own roles: ${manifest.viewAs.role}`)
-  if (manifest.viewAs?.actRole && (manifest.viewAs.actRole === manifest.viewAs.role || !(manifest.roles ?? []).includes(manifest.viewAs.actRole)))
-    throw new Error(`The app's Act as role must be another of its own roles: ${manifest.viewAs.actRole}`)
+  if (opener && PLATFORM_ROLES.includes(opener)) throw new Error(`The app's access opener is given to people, so it cannot be the platform role ${opener}`)
+  if (manifest.viewAs?.actRole && manifest.viewAs.actRole === manifest.viewAs.role)
+    throw new Error(`The app's Act as role must be another role than its View as role: ${manifest.viewAs.actRole}`)
   const unknownActing = (manifest.actAsActions ?? []).filter(action => !Object.hasOwn(actionOperations, action))
   if (unknownActing.length) throw new Error(`An action open to acting must be one of the app's actions: ${unknownActing.join(', ')}`)
   if (manifest.people?.describe && !Object.hasOwn(readOperations, manifest.people.describe))
@@ -628,16 +623,10 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const role of manifest.orgChartRoles ?? [])
     if (!(manifest.roles ?? []).includes(role) || PLATFORM_ROLES.includes(role))
       throw new Error(`orgChartRoles names ${role}, which is not one of the app's own roles`)
-  for (const declaration of [manifest.actions, manifest.reads]) {
-    if (!declaration) continue
-    if (!manifest.server) throw new Error('Declared operations require a server module')
-    // #1523: another app's Table (app.name) is reached as the person acting, under their own permissions;
-    // a platform Table needs a permission the app declares as well.
-    for (const table of declaration.tables) {
-      if (!names.has(table) && !table.includes('.') && !manifest.permissions.some(permission => permission.table === table))
-        throw new Error('Platform action Tables require declared permissions')
-    }
-  }
+  // #1523, ADR 0030: any Table an operation names, the platform's or another package's, is reached as the
+  // person acting, under their own permissions. The package declares no permission for it.
+  for (const declaration of [manifest.actions, manifest.reads])
+    if (declaration && !manifest.server) throw new Error('Declared operations require a server module')
 }
 
 // One app directory, validated and loaded: its manifest, fingerprint and

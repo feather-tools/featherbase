@@ -41,7 +41,7 @@ async function viewable(viewAs: Record<string, unknown> = { role: TESTER, people
   const file = resolve(directory, 'featherbase.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
   manifest.roles = roles
-  manifest.permissions = [...manifest.permissions, { table: 'barproof.note', role: TESTER, can_read: true }]
+  if (roles.includes(TESTER)) manifest.permissions = [...manifest.permissions, { table: 'barproof.note', role: TESTER, can_read: true }]
   manifest.reads.operations = { ...manifest.reads.operations, people: tableRead }
   manifest.viewAs = viewAs
   // #1340: an app that describes its notes, saying whose roles it was asked with.
@@ -77,10 +77,15 @@ async function install(admin: TestClient, createUser: CreateUserFn) {
 }
 
 describe('View as: what an app declares', () => {
-  test("a View as role that is not one of the app's roles is refused", async () => {
-    expect(await discoverPackages([await viewable({ role: 'System Manager', people: 'people' })])).toEqual([
-      expect.objectContaining({ error: "The app's View as role must be one of its own roles: System Manager" }),
-    ])
+  // ADR 0030: the View as role may be any role, one the package does not create included; holding it decides.
+  test("a View as role that is not one of the app's roles is anyone's who holds it", async ({ admin, createUser }) => {
+    expect(await discoverPackages([await viewable({ role: TESTER, people: 'people' }, ['Bar Reader'])])).toEqual([])
+    await admin.post('/api/install_app', { name: 'barproof' })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: TESTER } })
+    const holder = await createUser({ email: 'outside-tester@example.test', roles: [TESTER] })
+    const other = await createUser({ email: 'not-a-tester@example.test', roles: ['Bar Reader'] })
+    expect(await holder.get('/api/view_as')).toMatchObject({ may: true })
+    expect(await other.get('/api/view_as')).toMatchObject({ may: false })
   })
 
   test("a people read that is not one of the app's reads is refused", async () => {
