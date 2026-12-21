@@ -120,3 +120,26 @@ test('the paste box: Tab or the sample button fills in an example, Clear empties
   await user.click(screen.getByTestId('dt-paste-open'))
   expect(screen.getByTestId('dt-paste-text')).toHaveValue('')
 })
+
+test('a yes/no column is marked to be ticked in the list, in the grid or on its card; another type is not', async ({ admin }) => {
+  const user = userEvent.setup()
+  await renderApp('/featherbase/admin/new-table', admin)
+  await screen.findByTestId('table-builder')
+  await user.type(screen.getByTestId('dt-name'), 'Bg Chore')
+  for (const [i, label] of ['Done', 'Paid', 'Due'].entries()) {
+    if (i > 0) await user.click(screen.getByTestId('dt-add-field'))
+    await user.type(cell(rows()[i], 'label'), label)
+    await user.selectOptions(cell(rows()[i], 'column_type') as unknown as HTMLSelectElement, 'Check')
+  }
+  await user.click(cell(rows()[0], 'tick_in_list'))
+  // Marked while it was a yes/no column, then made a date: the mark does not go with it.
+  await user.click(cell(rows()[2], 'tick_in_list'))
+  await user.selectOptions(cell(rows()[2], 'column_type') as unknown as HTMLSelectElement, 'Date')
+  expect(cell(rows()[2], 'tick_in_list')).toBeNull()
+  await user.click(screen.getByTestId('dt-view-cards'))
+  await user.click(within(screen.getByTestId('dt-card-1')).getByRole('checkbox', { name: 'Tick in the list' }))
+  await user.click(screen.getByTestId('dt-create'))
+  await screen.findByTestId('list-view', undefined, { timeout: 10_000 })
+  const meta = (await admin.get(`/api/table/${encodeURIComponent('Bg Chore')}:meta`)) as Meta
+  expect(meta.columns.map((c) => [c.column_name, (c as { tick_in_list?: boolean }).tick_in_list])).toEqual([['done', true], ['paid', true], ['due', false]])
+})

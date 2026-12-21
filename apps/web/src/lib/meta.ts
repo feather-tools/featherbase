@@ -24,6 +24,8 @@ export interface ColumnDef {
   read_only: boolean
   hidden: boolean
   in_list_view: boolean
+  /** A yes/no column ticked straight from the list. */
+  tick_in_list?: boolean
   tier: 'basic' | 'restricted'
   /** One plain line shown under the control (#473). */
   description?: string | null
