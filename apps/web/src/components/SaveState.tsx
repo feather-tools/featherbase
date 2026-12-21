@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { fmtClockTime, fmtDateTime, raisedClasses } from '@featherbase/shop-floor'
+import { fmtClockTime, fmtDateTime, raisedClasses } from '@featherbase/ui-kit/internal'
 import { PrincipalLink } from '../lib/people'
 import { ActingBy, type ActingMark } from './ActAs'
 

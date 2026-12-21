@@ -5,9 +5,7 @@
 //   createRoot(root).render(<AppStart ready={firstReads} app={async () => (await import('./App')).App}
 //     opening="Opening your orders…" noAccess={{ title, body }} noData={{ title, body }} />)
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
-import { Button } from './Button'
-import { EmptyState } from './EmptyState'
-import { ProblemPage } from './ProblemPage'
+import { Button, EmptyState, ProblemPage } from '@featherbase/ui-kit/internal'
 
 interface Words { title: ReactNode; body: ReactNode }
 type Stage = { at: 'opening' | 'no-data' | 'no-access' | 'failed' } | { at: 'open'; App: ComponentType }

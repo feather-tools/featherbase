@@ -5,8 +5,8 @@
  *
  *   node tools/pack-app-packages.mjs <output folder>
  *
- *   <output>/featherbase-shop-floor.tgz   @featherbase/shop-floor   the UI
- *   <output>/featherbase-app-sdk.tgz      @featherbase/app-sdk      routes, shapes, server types
+ *   <output>/featherbase-ui-kit.tgz   @featherbase/ui-kit   the UI
+ *   <output>/featherbase-sdk.tgz      @featherbase/sdk      routes, shapes, server types
  *   <output>/featherbase-app-test-kit.tgz @featherbase/app-test-kit the real server for an app's platform tests
  *   <output>/tickets.tgz                  tickets                   Tickets' contract for other apps
  *
@@ -32,8 +32,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The whole surface: adding a package an app may depend on means adding it here. */
 export const APP_PACKAGES = [
-  { folder: 'packages/shop-floor', tarball: 'featherbase-shop-floor.tgz' },
-  { folder: 'packages/app-sdk', tarball: 'featherbase-app-sdk.tgz' },
+  { folder: 'packages/ui-kit', tarball: 'featherbase-ui-kit.tgz' },
+  { folder: 'packages/sdk', tarball: 'featherbase-sdk.tgz' },
   { folder: 'packages/app-test-kit', tarball: 'featherbase-app-test-kit.tgz' },
   { folder: 'example-apps/tickets', tarball: 'tickets.tgz' },
 ]
@@ -59,6 +59,7 @@ const isApp = (pkg) => 'featherbase' in pkg
  * server itself: an app's platform tests run the platform's own code.
  */
 export const WORKSPACE = {
+  '@featherbase/ui-kit': { folder: 'packages/ui-kit', ships: shipsFile },
   shared: { folder: 'packages/shared', ships: shipsFile },
   server: {
     folder: 'apps/server',

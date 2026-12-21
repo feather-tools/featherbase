@@ -164,7 +164,7 @@ describe('native-prototype-library', () => {
     })
     await step('the user sees matching working examples and their reuse locations', async () => {
       expect(await screen.findByRole('heading', { name: 'List (a table when wide, cards on a phone)' }, WAIT)).toBeInTheDocument()
-      expect(screen.getByText('packages/shop-floor/src/DataList.tsx', { exact: true })).toBeVisible()
+      expect(screen.getByText('packages/ui-kit/src/DataList.tsx', { exact: true })).toBeVisible()
     })
     await step('unrelated examples are excluded', () => expect(screen.queryByRole('heading', { name: 'Buttons' })).toBeNull())
   })

@@ -27,7 +27,7 @@ import {
   TOAST_MS,
   ToastProvider,
   useToast,
-} from '@featherbase/shop-floor'
+} from '@featherbase/ui-kit/internal'
 
 describe('Button', () => {
   test('exposes its native element for focus restoration', () => {

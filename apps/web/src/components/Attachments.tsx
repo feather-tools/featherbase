@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, listResource } from '../lib/api'
 import { useCanReadTable } from '../lib/session'
 import { useRowCapabilities } from '../lib/row-capabilities'
-import { cardClasses, iconButtonClasses, touchLinkClasses, touchRowClasses } from '@featherbase/shop-floor'
+import { cardClasses, iconButtonClasses, touchLinkClasses, touchRowClasses } from '@featherbase/ui-kit/internal'
 
 interface FileRow {
   row_id: string

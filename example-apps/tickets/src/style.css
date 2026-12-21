@@ -1,4 +1,4 @@
-@import '@featherbase/shop-floor/styles.css';
+@import '@featherbase/ui-kit/styles.css';
 @source './';
 
 /* #941: Tickets colours itself only through Shop Floor tokens, so the accent

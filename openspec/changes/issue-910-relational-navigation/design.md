@@ -108,7 +108,7 @@ A list's own title cell stays the name alone; its code has its own column.
 Delivered together with #800 (focused detail tabs) and #795 (arranging a row's fields), at the
 owner's request, so all three read as one design. Presentational pieces with no metadata (drill
 pane frame, path bar, link chip with its go-there and filter actions, counted group chip, field
-grid, tree outline, pane-place toggle) go into `packages/shop-floor` and get a UI Lab example
+grid, tree outline, pane-place toggle) go into `packages/ui-kit` and get a UI Lab example
 before any page uses them. Metadata-aware wiring stays in `apps/web`: the pane's fields come from
 #795's arrangement, and Form · Map · Tree are tabs in #800's record tab set.
 

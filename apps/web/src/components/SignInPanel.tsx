@@ -1,7 +1,7 @@
 // #1283: the one panel of ways in, drawn the same everywhere a sign-in is offered: under the
 // first page's form, and on the "We couldn't sign you in" card. Same methods, same order, same
 // button. A page leaves out only the way in whose form it already shows.
-import { buttonClasses } from '@featherbase/shop-floor'
+import { buttonClasses } from '@featherbase/ui-kit/internal'
 
 export interface SignInMethod {
   key: string

@@ -6,7 +6,7 @@
  *   node tools/point-app-at-packed-packages.mjs <app folder> --as client-apps/acme/board --packages ../.featherbase
  *
  * --as is where the app sits in this repository's layout, which its `file:`
- * dependencies were written from (`file:../../../packages/shop-floor`);
+ * dependencies were written from (`file:../../../packages/ui-kit`);
  * --packages is the folder of tarballs (tools/pack-app-packages.mjs), from the
  * app folder. Each such dependency becomes `file:<packages>/<tarball>`. Nothing
  * else in the file changes. Regenerate the lockfile after: `npm install`.

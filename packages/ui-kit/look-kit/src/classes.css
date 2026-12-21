@@ -1,6 +1,6 @@
 /* The look kit's classes (#1408): each shared component's look as one plain class, so
    an HTML prototype is drawn as the React screen will be. Every rule here restates a
-   component in packages/shop-floor/src; the comment above it names which one. Colours,
+   component in packages/ui-kit/src; the comment above it names which one. Colours,
    radii and shadows come from the tokens only: tools/look-kit.test.mjs fails on a raw
    colour. tools/look-kit.mjs copies this file into featherbase-look.css. */
 

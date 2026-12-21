@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { choiceLabel, rowDisplayTitle, tableHref, wallTimeToInstant, type ListFilter } from 'shared'
-import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, type SentencePart } from '@featherbase/shop-floor'
+import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, type SentencePart } from '@featherbase/ui-kit/internal'
 import { ApiError, api, listResource } from '../lib/api'
 import { forwardLinks, ALL_ROWS, useRowName, UNSEEN_ROW, type BacklinkGroup } from '../lib/relations'
 import { linkRowsTable, metaQuery, tableLabel, type ColumnDef, type TableMeta } from '../lib/meta'

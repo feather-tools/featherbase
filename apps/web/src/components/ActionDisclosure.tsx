@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { buttonClasses, ChevronDown, menuClasses } from '@featherbase/shop-floor'
+import { buttonClasses, ChevronDown, menuClasses } from '@featherbase/ui-kit/internal'
 import { menuAlign, visibleSpan, type MenuAlign } from './menuPlacement'
 
 /** Ordinary links/buttons keep their native keyboard behavior inside the disclosure. */

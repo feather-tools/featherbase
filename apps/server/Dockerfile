@@ -37,14 +37,14 @@ COPY patches patches
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
-COPY packages/shop-floor/package.json packages/shop-floor/
-COPY packages/app-sdk/package.json packages/app-sdk/
+COPY packages/ui-kit/package.json packages/ui-kit/
+COPY packages/sdk/package.json packages/sdk/
 # web for the Admin UI; the app SDK for the apps built below, which name it (#1538).
-RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/app-sdk...
+RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/sdk...
 
 COPY packages/shared packages/shared
-COPY packages/shop-floor packages/shop-floor
-COPY packages/app-sdk packages/app-sdk
+COPY packages/ui-kit packages/ui-kit
+COPY packages/sdk packages/sdk
 COPY apps/web apps/web
 RUN pnpm --filter web build
 
