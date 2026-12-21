@@ -5,7 +5,6 @@ import { closedToActing } from './acting-tables'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
 import { isActingSystemActor } from './system-actor'
-import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { admittedHolding } from './mandatory-access'
 import { readOnce } from './permission-reads'
 import { permissionRefusal } from './refusals'
@@ -246,28 +245,21 @@ export async function assertPermission(
  * they can read or create in, and whether they can use the Admin screens.
  * Sub-tables and dropped Tables never count (same filter as
  * /api/navigable_tables). Grants to the implicit built-in `All` role (they come
- * from runtime apps) make a Table listable but do not by themselves earn the
+ * from packages) make a Table listable but do not by themselves earn the
  * Admin shell.
  *
- * `admin` is THE rule for "can use Admin" (#659): whoami's capability, the
- * sign-in landing and "Open Admin" all read it. It needs a Table grant of the
- * principal's own, or a shared row, on a Table that no installed app opening
- * at its own root owns: its installation declares pages of its own
- * (declaresOwnPages, read from the installed_app row, so it never depends on
- * the app's files loading). Such an
- * app's Tables and its contributed grants on core Tables are reached through
- * the app: every reader of
- * an app reads its entry Table, so counting them would hand the Admin to
- * everyone who can open an app. An app without pages of its own is used
- * through the Admin, so its Tables still count. App Tables are still listed
- * for anyone who can use Admin for another reason.
+ * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
+ * landing and "Open Admin" all read it. It needs a Table grant of the
+ * principal's own or a shared row, on any Table. ADR 0030 took down #659's
+ * exception for the Tables of packages with pages of their own: a package's
+ * Tables are Tables like any other, and the person's roles decide.
  */
 export async function tableAccessFor(
   principal: string,
   roles: string[],
-): Promise<{ readable: string[]; readableByOwnRole: string[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
+): Promise<{ readable: string[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
   const rows = await sql`
-    select p.ref_table, p.role, (p.operation = 'read') as can_read, p.owner_app,
+    select p.ref_table, p.role, (p.operation = 'read') as can_read, p.owner_app, d.owner_app as table_app,
       -- #432: a grant never makes a system-written Table creatable.
       -- #905: nor an archived one.
       (p.operation = 'create' and not d.system_written and d.archived_at is null) as can_create,
@@ -278,39 +270,21 @@ export async function tableAccessFor(
     where p.parent_permission is null and p.requires_permission is null and p.role in ${sql(roles)}
       -- Reading identifiers says nothing about using a Table: it opens no Admin.
       and p.operation <> 'read_identifiers'`
-  const active = rows.filter(
-    (r) => r.owner_app == null || activeApps.has(String(r.owner_app)),
-  )
+  // A switched-off app's grants count for nothing, and nor does any grant on its Tables, which refuse.
+  const on = (app: unknown) => app == null || activeApps.has(String(app))
+  const active = rows.filter((r) => on(r.owner_app) && on(r.table_app))
   const names = (pick: (r: (typeof active)[number]) => boolean) =>
     [...new Set(active.filter(pick).map((r) => r.ref_table as string))].sort()
-  const ownPages = await appsWithOwnPages()
-  const shared = await sql`
-    select distinct share_table from share
-    where (person = ${principal} or service_account = ${principal}) and read = true`
-  const ownGrant = active.some((r) => r.role !== 'All' && !ownPages.tables.has(String(r.ref_table))
-    && (r.owner_app == null || !ownPages.names.has(String(r.owner_app)) || ownPages.featherbase.has(String(r.ref_table))))
+  const [shared] = await sql`
+    select exists (select 1 from share
+      where (person = ${principal} or service_account = ${principal}) and read = true) as any`
+  const ownGrant = active.some((r) => r.role !== 'All')
   return {
     readable: names((r) => r.can_read),
-    // Read through a role of the principal's own, never only through All: an
-    // app open to everyone is no one's in particular (the sign-in landing).
-    readableByOwnRole: names((r) => r.can_read && r.role !== 'All'),
     creatable: names((r) => r.can_create),
     deletable: names((r) => r.can_delete),
     ownGrant,
-    admin: ownGrant || shared.some((r) => !ownPages.tables.has(String(r.share_table))),
-  }
-}
-
-/** #659: installation declarations remain authoritative when code is missing
- *  or disabled. Both owned Tables and contributed grants belong in the app. */
-async function appsWithOwnPages(): Promise<{ names: Set<string>; tables: Set<string>; featherbase: Set<string> }> {
-  const rows = (await sql`select name, tables, runtime_package, manifest from installed_app`).filter(declaresOwnPages)
-  // #1340: the Tables such an app hands to Featherbase's own pages (its manifest's `records`) are Featherbase's.
-  const featherbase = new Set(rows.flatMap((row) => Object.keys((row.manifest as { records?: Record<string, unknown> } | null)?.records ?? {})))
-  return {
-    names: new Set(rows.map((row) => String(row.name))),
-    tables: new Set(rows.flatMap((row) => asNameList(row.tables)).filter((t) => !featherbase.has(t))),
-    featherbase,
+    admin: ownGrant || shared.any === true,
   }
 }
 
