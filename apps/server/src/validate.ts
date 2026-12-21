@@ -12,7 +12,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { INSTANCE_SETTINGS_FILE } from 'shared'
 // How instance.json names its apps: the reader local start and the image build use too.
-import { clientNamedBy, InstanceAppError, resolveApp, rewriteNote } from '../../../tools/instance-apps.mjs'
+import { InstanceAppError, RepoNameError, repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
 import { checkSettingsFile, type InstanceSettingsFile } from './instance-settings'
 import { PLATFORM_ROLES } from './permissions'
 import { canonical } from './runtime-migrations'
@@ -221,6 +221,17 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
 
   // 2. Each instance: its apps, its settings file, the Tables it links.
   const instances: (ValidateReport['instances'][number] & { folder: string; file?: InstanceSettingsFile })[] = []
+  // Each repository of apps holding an instance is named, once, reported at
+  // its first instance: its folder inside the platform, else its featherbase-repo.json.
+  const named = new Set<string>()
+  const nameRepository = (root: string, where: string) => {
+    if (named.has(root)) return
+    named.add(root)
+    try { repoNameOf(root, platformRoot) } catch (error) {
+      if (!(error instanceof RepoNameError)) throw error
+      errors.push({ where, message: error.message })
+    }
+  }
   for (const folder of [...new Set(found.instances)].sort()) {
     const where = name(folder)
     const fail = (message: string) => { errors.push({ where, message }) }
@@ -231,15 +242,14 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     try {
       const declared = readJson(join(folder, 'instance.json')) as { apps?: unknown }
       if (!options.instanceApps && (!Array.isArray(declared.apps) || !declared.apps.length)) fail('instance.json lists no apps')
-      const context = entryContext(folder, declared.apps)
+      const context = entryContext(folder)
+      if (!options.instanceApps) nameRepository(context.root, where)
       for (const path of options.instanceApps ?? (Array.isArray(declared.apps) ? declared.apps.map(String) : [])) {
         let appFolder: string
         if (options.instanceApps) appFolder = path
         else {
           try {
-            const found = resolveApp(path, context)
-            if (found.rewrite) listed.push({ where, message: rewriteNote(found) })
-            appFolder = found.folder
+            appFolder = resolveApp(path, context).folder
           } catch (error) {
             if (!(error instanceof InstanceAppError)) throw error
             complete = false
@@ -342,15 +352,12 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   }
 }
 
-/** What an instance's entries are read against: its client's folder, the one
- *  holding instances/ (client-apps/<client>/ inside the platform), and the
- *  platform's source for `platform:` entries. The client is named by the
- *  folder inside the platform, else by an entry in the older form. */
-function entryContext(instanceFolder: string, apps: unknown) {
+/** What an instance's entries are read against: its repository, the folder
+ *  holding instances/ (client-apps/<name>/ inside the platform), and the
+ *  platform's source for `platform:` entries. */
+function entryContext(instanceFolder: string) {
   const parent = dirname(instanceFolder)
-  const root = basename(parent) === 'instances' ? dirname(parent) : parent
-  const inPlatform = dirname(root) === join(platformRoot, 'client-apps')
-  return { root, platform: platformRoot, client: inPlatform ? basename(root) : clientNamedBy(Array.isArray(apps) ? apps : []) }
+  return { root: basename(parent) === 'instances' ? dirname(parent) : parent, platform: platformRoot }
 }
 
 // -------------------------------------------------------------------- report

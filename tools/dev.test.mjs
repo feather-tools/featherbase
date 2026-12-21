@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { DevError, assertLocal, chooseInstance, clientBuildsFolder, clientOf, loadClientBuildTools, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify } from './dev.mjs'
+import { DevError, assertLocal, chooseInstance, clientBuildsFolder, loadClientBuildTools, repoName, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify } from './dev.mjs'
 
 function repoWith(instanceJson) {
   const base = mkdtempSync(join(tmpdir(), 'dev-test-'))
@@ -16,14 +16,19 @@ function repoWith(instanceJson) {
   return base
 }
 
-test('an instance declares its apps, by folder of its client\'s folder (client-apps/<client>/ here)', () => {
+test('an instance declares its apps, by folder of its repository (client-apps/<name>/ here)', () => {
   const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
   assert.deepEqual(instance.apps.map((a) => a.name), ['store_app'])
 })
 
-test('an instance inside the platform may still name its apps by their place in the platform', () => {
-  const base = repoWith({ apps: ['client-apps/acme/store'] })
-  assert.deepEqual(resolveInstance('acme/shop', base).apps.map((a) => [a.name, a.root]), [['store_app', join(base, 'client-apps', 'acme', 'store')]])
+test('an app named by its place in the platform, the older form, is refused with what to write', () => {
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['client-apps/acme/store'] })), /acme\/shop: instance.json lists client-apps\/acme\/store, which has no featherbase.json .*write "store"$/)
+})
+
+test('a repository inside the platform is named by its folder; a featherbase-repo.json there must agree', () => {
+  const base = repoWith({ apps: ['store'] })
+  writeFileSync(join(base, 'client-apps', 'acme', 'featherbase-repo.json'), JSON.stringify({ name: 'zeta' }))
+  assert.throws(() => resolveInstance('acme/shop', base), /names the repository "zeta", but it is kept here as client-apps\/acme\//)
 })
 
 test('a named instance explicitly selects file-managed settings', () => {
@@ -55,13 +60,13 @@ test('local upload selection follows the actual Postgres port', () => {
 })
 
 test('an unknown instance fails naming those that exist', () => {
-  const base = repoWith({ apps: ['client-apps/acme/store'] })
+  const base = repoWith({ apps: ['store'] })
   assert.deepEqual(listInstances(base), ['acme/shop'])
   assert.throws(() => resolveInstance('acme/nope', base), /No instance "acme\/nope"\. Name one of: acme\/shop/)
 })
 
 test('no instance named selects only Featherbase', () => {
-  const base = repoWith({ apps: ['client-apps/acme/store'] })
+  const base = repoWith({ apps: ['store'] })
   const instance = resolveInstance(undefined, base)
   assert.equal(instance.name, 'Featherbase')
   assert.deepEqual(instance.apps, [])
@@ -71,7 +76,7 @@ test('no instance named selects only Featherbase', () => {
 test('an app folder without a manifest is named', () => {
   assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['missing'] })), /acme\/shop: instance.json lists missing, which has no featherbase.json \(looked in .*client-apps.acme.missing\)/)
   assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['platform:example-apps/missing'] })), /lists platform:example-apps\/missing, which is not an app of the platform/)
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['../other/store'] })), /lists \.\.\/other\/store, which leaves the client's folder/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['../other/store'] })), /lists \.\.\/other\/store, which leaves the repository's folder/)
 })
 
 test('the command line', () => {
@@ -104,10 +109,10 @@ test('an instance declares its made-up data, and only a file in this repository'
   assert.throws(() => resolveInstance('acme/shop', base), /madeUpData names store\/seed\.mts, which is not a file/)
   writeFileSync(join(base, 'client-apps/acme/store/seed.mts'), '')
   assert.equal(resolveInstance('acme/shop', base).madeUpData, join(base, 'client-apps/acme/store/seed.mts'))
-  // Named the older way, by its place in the platform: the same file.
+  // Named the older way, by its place in the platform: refused, with what to write.
   writeFileSync(join(base, 'client-apps/acme/instances/shop/instance.json'), JSON.stringify({ apps: ['store'], madeUpData: 'client-apps/acme/store/seed.mts' }))
-  assert.equal(resolveInstance('acme/shop', base).madeUpData, join(base, 'client-apps/acme/store/seed.mts'))
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['store'], madeUpData: '../../outside.mts' })), /not a file in the client's folder or the platform \(leaves the client's folder/)
+  assert.throws(() => resolveInstance('acme/shop', base), /not a file in the repository or the platform \(no file .*\)\. A folder of the repository is named from its root: write "store\/seed\.mts"$/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['store'], madeUpData: '../../outside.mts' })), /not a file in the repository or the platform \(leaves the repository's folder/)
 })
 
 test('--made-up-data is local only, and needs an instance that declares it', () => {
@@ -220,7 +225,7 @@ test('readiness refuses a failing page outside its access catalog', async (t) =>
 
 // ------------------------------------------------- a client's own repository (#1538)
 
-/** A platform with an example app, and beside it a client's own repository (its root is client-apps/acme/'s). */
+/** A platform with an example app, and beside it a repository of apps of its own, named acme (its root is client-apps/acme/'s). */
 function clientRepo(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dev-client-folder-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -232,6 +237,7 @@ function clientRepo(t) {
   writeFileSync(join(repo, 'board', 'featherbase.json'), JSON.stringify({ name: 'board', title: 'Board', secrets: ['BOARD_KEY'] }))
   mkdirSync(join(repo, 'instances', 'main'), { recursive: true })
   writeFileSync(join(repo, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['board', 'platform:example-apps/tickets'] }))
+  writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   return { dir, platform, repo, builds: join(dir, 'builds') }
 }
 
@@ -260,13 +266,21 @@ test('an unknown instance is named, with those the folder has', (t) => {
   assert.throws(() => resolveInstance('acme/other', platform, { cwd: dir, clientFolder: repo, builds }), /No instance "acme\/other" in .*acme-apps \(looked for instances\/other\/instance.json\)\. It has: acme\/main/)
   // Run from that client's folder: what it has.
   assert.throws(() => resolveInstance('acme/other', platform, { cwd: repo, builds }), /No instance "acme\/other" in .*It has: acme\/main/)
-  // Another client's name there: the platform's own instances, and how to name a client folder.
+  // Another repository's name elsewhere: the platform's own instances, and how to name a repository.
   assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir, builds }), /No instance "zeta\/main"\. Name one of: \(none\).*--client-folder/)
-  // Its entries do not name their client: the folder is taken to be the named one's.
-  assert.throws(() => resolveInstance('zeta/other', platform, { cwd: repo, builds }), /No instance "zeta\/other" in .*It has: zeta\/main/)
-  // Entries in the older form name it: another client's name is the platform's.
-  writeFileSync(join(repo, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['client-apps/acme/board'] }))
+  // Run from a repository that names itself otherwise: the platform's.
   assert.throws(() => resolveInstance('zeta/other', platform, { cwd: repo, builds }), /No instance "zeta\/other"\. Name one of/)
+  // Named by --client-folder: the repository says what it is called.
+  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir, clientFolder: repo, builds }), /acme-apps is the repository "acme" \(its featherbase-repo.json\), not "zeta"\. Its instances are named acme\/<instance>: acme\/main/)
+})
+
+test('a repository of its own must declare its name', (t) => {
+  const { dir, platform, repo, builds } = clientRepo(t)
+  rmSync(join(repo, 'featherbase-repo.json'))
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: repo, builds }), /acme-apps has no featherbase-repo.json\. Add one at its root naming the repository, as in \{ "name": "acme_apps" \}/)
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: repo, builds }), /has no featherbase-repo.json/)
+  writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'Acme Apps' }))
+  assert.throws(() => repoName(repo), /names the repository "Acme Apps"\. A name is lowercase letters, digits and _/)
 })
 
 test('a client folder kept inside the platform is the platform\'s own layout, built in place', (t) => {
@@ -339,13 +353,12 @@ test('an app depending on a platform folder that is not packed is named', (t) =>
 
 // ------------------------------------------- which instance, when none is named
 
-/** Instances whose entries, in the older form, name their client: start needs no name. */
+/** A repository with these instances besides main: its featherbase-repo.json names it, so start needs no name. */
 function withInstances(t, ...instances) {
   const { platform, repo, dir } = clientRepo(t)
-  writeFileSync(join(repo, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['client-apps/acme/board'] }))
   for (const name of instances) {
     mkdirSync(join(repo, 'instances', name), { recursive: true })
-    writeFileSync(join(repo, 'instances', name, 'instance.json'), JSON.stringify({ apps: ['client-apps/acme/board'] }))
+    writeFileSync(join(repo, 'instances', name, 'instance.json'), JSON.stringify({ apps: ['board'] }))
   }
   return { platform, repo, file: join(dir, 'config', 'chosen-instances.json') }
 }
@@ -355,7 +368,7 @@ const quiet = () => {}
 
 test('from a client\'s repository with one instance, start needs no name', async (t) => {
   const { platform, repo, file } = withInstances(t)
-  assert.equal(clientOf(repo), 'acme')
+  assert.equal(repoName(repo), 'acme')
   assert.equal(await chooseInstance({ cwd: repo, base: platform, file, ask: never, say: quiet }), 'acme/main')
   assert.ok(!existsSync(file))
 })
@@ -383,12 +396,11 @@ test('with several instances and no one to ask, they are named', async (t) => {
   await assert.rejects(chooseInstance({ cwd: repo, base: platform, file, ask: () => undefined, say: quiet }), /more than one instance: acme\/main, acme\/staging\. Name one, as in: featherbase start acme\/main/)
 })
 
-test('a folder whose instances do not name their client must be told whose they are', async (t) => {
+test('a repository with no featherbase-repo.json says to add one, named or not', async (t) => {
   const { platform, repo, dir } = clientRepo(t)
+  rmSync(join(repo, 'featherbase-repo.json'))
   const file = join(dir, 'config', 'chosen-instances.json')
-  await assert.rejects(chooseInstance({ cwd: repo, base: platform, file, ask: never, say: quiet }), /Cannot tell whose instances .* do not name the client\. Name the instance, client first: featherbase start <client>\/main/)
-  // Named, it starts from there.
-  assert.equal(resolveInstance('acme/main', platform, { cwd: repo, builds: join(dir, 'builds') }).clientFolder, repo)
+  await assert.rejects(chooseInstance({ cwd: repo, base: platform, file, ask: never, say: quiet }), /has no featherbase-repo.json\. Add one at its root naming the repository/)
 })
 
 test('--choose is for picking, not with a name', () => {

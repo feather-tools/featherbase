@@ -9,8 +9,9 @@
 // record in the database, not from the old version's files (#1178).
 //
 // A client's apps may live in a repository of their own (#1538), its root
-// holding what client-apps/<client>/ holds here: the app folders and
-// instances/. Then name that folder:
+// holding what client-apps/<client>/ holds here: the app folders, instances/,
+// and featherbase-repo.json, whose "name" must be the <client> named here.
+// Then name that folder:
 //
 //   node <platform source>/tools/build-instance-apps.mjs <client>/<instance> <output> --client-folder <folder>
 //

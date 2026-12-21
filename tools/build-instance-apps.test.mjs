@@ -39,19 +39,20 @@ test('in a client\'s own repository, its apps are found there and the platform\'
   }
   mkdirSync(join(repo, 'instances/main'), { recursive: true })
   writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['board', 'platform:example-apps/tickets'] }))
+  writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   const instance = instanceInClientFolder('acme/main', repo, platform)
   assert.deepEqual(instance.apps.map((app) => [app.name, app.root]), [['board', join(repo, 'board')], ['tickets', join(platform, 'example-apps/tickets')]])
   assert.equal(instance.folder, join(repo, 'instances/main'))
   assert.equal(instance.shippedAs, join('client-apps', 'acme', 'instances', 'main'))
-  // Named the older way, by their places in a platform checkout: the same apps.
-  writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board', 'example-apps/tickets'] }))
-  assert.deepEqual(instanceInClientFolder('acme/main', repo, platform).apps.map((app) => app.root), [join(repo, 'board'), join(platform, 'example-apps/tickets')])
+  // The image is built for the name the repository declares, not another.
+  assert.throws(() => instanceInClientFolder('zeta/main', repo, platform), /is the repository "acme" \(its featherbase-repo.json\), not "zeta"/)
 })
 
 test('an instance or an app that is not there is named', (t) => {
   const dir = scratch(t)
   mkdirSync(join(dir, 'instances/main'), { recursive: true })
   writeFileSync(join(dir, 'instances/main/instance.json'), JSON.stringify({ apps: ['board'] }))
+  writeFileSync(join(dir, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   assert.throws(() => instanceInClientFolder('acme/other', dir, dir), /No instance "acme\/other" in/)
   assert.throws(() => instanceInClientFolder('acme/main', dir, dir), /lists board, which has no featherbase.json/)
 })

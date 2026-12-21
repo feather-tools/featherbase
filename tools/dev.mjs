@@ -10,11 +10,12 @@
 // secret it declares, so a report can be seen with no warehouse. Local only.
 // --check stops after proving the server answers and the apps are installed.
 // --environment picks the settings file's section (default: local).
-// --client-folder <folder> names a client's own repository (#1538): its root
-// holds what client-apps/<client>/ holds here, the app folders and instances/.
-// Run from such a repository's root, the folder is found without the option,
-// and the instance need not be named: its only one, or the one chosen there
-// before, or one asked for then and kept (--choose asks again).
+// --client-folder <folder> names a repository of apps of its own (#1538): its
+// root holds what client-apps/<name>/ holds here, the app folders and
+// instances/, and its featherbase-repo.json gives its name. Run from such a
+// repository's root, the folder is found without the option, and the instance
+// need not be named: its only one, or the one chosen there before, or one
+// asked for then and kept (--choose asks again).
 // Every start checks what --check checks, and says so; --check then stops.
 //
 // Database work happens before the servers start: an install or an apply from
@@ -28,7 +29,7 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clientNamedBy, InstanceAppError, resolveApp, resolveEntry } from './instance-apps.mjs'
+import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -52,8 +53,8 @@ export function listInstances(base = root) {
 
 /**
  * The apps an instance lists, each from its featherbase.json. An entry is a
- * folder of the client's folder (`root`) or `platform:<path>`; the rules, and
- * the older form that still resolves, are tools/instance-apps.mjs's.
+ * folder of the repository (`root`) or `platform:<path>`; the rules are
+ * tools/instance-apps.mjs's.
  */
 function readApps(instanceName, declared, context) {
   return declared.apps.map((path) => {
@@ -73,20 +74,21 @@ function readDeclared(name, folder) {
   return declared
 }
 
-/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the client's folder or the platform. */
+/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the repository or the platform. */
 function madeUpDataScript(name, declared, context) {
   if (declared.madeUpData === undefined) return undefined
-  const refused = (why) => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the client's folder or the platform (${why})`)
+  const refused = (why, hint = '') => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
   let found
   try { found = resolveEntry(declared.madeUpData, context) } catch (error) {
     if (error instanceof InstanceAppError) throw refused(error.message)
     throw error
   }
-  if (!existsSync(found.folder) || !statSync(found.folder).isFile()) throw refused(`no file ${found.folder}`)
+  const isFile = (path) => existsSync(path) && statSync(path).isFile()
+  if (!isFile(found.folder)) throw refused(`no file ${found.folder}`, hintFor(declared.madeUpData, context, isFile))
   return found.folder
 }
 
-/** The instances of a client's own repository: `<instance>` folders under its instances/. */
+/** The instances of a repository of apps: `<instance>` folders under its instances/. */
 function instancesIn(clientFolder) {
   const folder = join(clientFolder, 'instances')
   if (!existsSync(folder)) return []
@@ -94,21 +96,25 @@ function instancesIn(clientFolder) {
 }
 
 /**
- * An instance whose client folder is `clientFolder`, a repository of its own,
- * not `<platform>/client-apps/<client>` (#1538). Its instance.json names its
- * own apps by their folder there (`board`), and the platform's as
- * `platform:example-apps/tickets` (tools/instance-apps.mjs).
+ * An instance whose repository is `clientFolder`, a repository of its own,
+ * not `<platform>/client-apps/<name>` (#1538). Its featherbase-repo.json
+ * names it, and the name is the first half of the instance's: `<name>/<instance>`.
+ * Its instance.json names its own apps by their folder there (`board`), and
+ * the platform's as `platform:example-apps/tickets` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
 export function instanceInClientFolder(name, clientFolder, platform = root) {
   const [client, instance] = name.split('/')
+  const repo = repoName(clientFolder)
+  if (client !== repo)
+    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its instances are named ${repo}/<instance>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
   const folder = join(clientFolder, 'instances', instance ?? '')
-  if (!client || !instance || !existsSync(join(folder, 'instance.json'))) {
+  if (!instance || !existsSync(join(folder, 'instance.json'))) {
     const there = instancesIn(clientFolder)
     throw new DevError(`No instance "${name}" in ${clientFolder} (looked for instances/${instance ?? '<instance>'}/instance.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
   }
   const declared = readDeclared(name, folder)
-  const context = { root: clientFolder, platform, client }
+  const context = { root: clientFolder, platform }
   const apps = readApps(name, declared, context)
   const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, apps, folder, clientFolder, settingsFile: join(folder, 'instance-settings.json'), madeUpData, shippedAs: join('client-apps', client, 'instances', instance) }
@@ -132,12 +138,12 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   // A client folder kept inside the platform is the platform's own layout.
   if (!client || !instance || here === join(base, 'client-apps', client)) return undefined
   if (existsSync(join(here, 'instances', instance, 'instance.json'))) return here
-  // The named client's own folder, without that instance: say what it has.
-  // Entries in the current form do not name their client: a folder of
-  // instances is then taken to be the named client's.
+  // The named repository, without that instance: say what it has. A
+  // repository whose name cannot be read is taken to be the one meant, so
+  // that start says what its featherbase-repo.json lacks.
   if (!instancesIn(here).length) return undefined
   let owner
-  try { owner = clientOf(here) } catch { owner = undefined }
+  try { owner = repoName(here) } catch { owner = undefined }
   return owner === undefined || owner === client ? here : undefined
 }
 
@@ -148,19 +154,12 @@ export function clientFolderHere({ clientFolder, cwd = process.cwd(), base = roo
   return here !== base && instancesIn(here).length ? here : undefined
 }
 
-/**
- * The one client a folder's instances belong to. Only the older form of an
- * entry names it (client-apps/<client>/…); an instance.json in the current
- * form does not, and then the command names the instance: <client>/<instance>.
- */
-export function clientOf(clientFolder) {
-  const clients = new Set(instancesIn(clientFolder).map((instance) =>
-    clientNamedBy(JSON.parse(readFileSync(join(clientFolder, 'instances', instance, 'instance.json'), 'utf8')).apps)).filter(Boolean))
-  if (clients.size !== 1) {
-    const example = `${clients.size ? [...clients][0] : '<client>'}/${instancesIn(clientFolder)[0] ?? '<instance>'}`
-    throw new DevError(`Cannot tell whose instances ${clientFolder} holds: ${clients.size ? `its instance.json files name ${[...clients].join(', ')}` : 'its instance.json files do not name the client'}. Name the instance, client first: featherbase start ${example}`)
+/** The name of a repository of apps of its own, from its featherbase-repo.json (tools/instance-apps.mjs). */
+export function repoName(clientFolder) {
+  try { return repoNameOf(clientFolder) } catch (error) {
+    if (error instanceof RepoNameError) throw new DevError(error.message)
+    throw error
   }
-  return [...clients][0]
 }
 
 /** Where a client folder's chosen instance is kept: the developer's own settings, not either repository. */
@@ -197,7 +196,7 @@ async function askOnTerminal(names) {
 export async function chooseInstance({ clientFolder, cwd = process.cwd(), base = root, choose = false, file = savedChoicesFile(), ask = askOnTerminal, say = console.log } = {}) {
   const folder = clientFolderHere({ clientFolder, cwd, base })
   if (!folder) return undefined
-  const client = clientOf(folder)
+  const client = repoName(folder)
   const names = instancesIn(folder).map((instance) => `${client}/${instance}`)
   if (names.length === 1) return names[0]
   const saved = readChoices(file)[folder]
@@ -243,9 +242,14 @@ export function resolveInstance(name, base = root, options = {}) {
   if (!known.includes(name)) throw new DevError(`No instance "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose apps are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
   const [client, instance] = name.split('/')
   const folder = join(base, 'client-apps', client, 'instances', instance)
+  // Its name is its folder's; a featherbase-repo.json kept there must agree.
+  try { repoNameOf(join(base, 'client-apps', client), base) } catch (error) {
+    if (error instanceof RepoNameError) throw new DevError(error.message)
+    throw error
+  }
   const declared = readDeclared(name, folder)
-  // Inside the platform, the client's folder is client-apps/<client>/: entries name the same folders as from a repository of its own.
-  const context = { root: join(base, 'client-apps', client), platform: base, client }
+  // Inside the platform, the repository is client-apps/<name>/: entries name the same folders as from a repository of its own.
+  const context = { root: join(base, 'client-apps', client), platform: base }
   const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
   const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, settingsFile: join(folder, 'instance-settings.json'), apps, madeUpData }

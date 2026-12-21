@@ -1,6 +1,6 @@
 {
   "apps": [
-    "client-apps/jeyarama/forecasting"
+    "forecasting"
   ],
-  "madeUpData": "client-apps/jeyarama/forecasting/scripts/seed-made-up.mts"
+  "madeUpData": "forecasting/scripts/seed-made-up.mts"
 }
