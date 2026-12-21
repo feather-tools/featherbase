@@ -285,7 +285,7 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
       const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)])
-      const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
+      const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings), user)
       const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
@@ -328,7 +328,7 @@ export async function executeRuntimeRead(app: string, name: string, input: unkno
       const inTransaction = async (step: RuntimeReadHandler) => {
         const context = callerDocuments(app, contribution.tables, user, [...linkedTables(setup.settings), ...appCopyTables(app)])
         const { get, list, count, activity, isReader } = context.documents
-        const base = baseTablesReader(app, contribution.baseTables, linkedTables(setup.settings))
+        const base = baseTablesReader(app, contribution.baseTables, linkedTables(setup.settings), user)
         const proposals = proposalsReader(app, user, contribution.entryTable)
         return runRead(app, name, user, step, contribution, { authorization, payload, setup, provenance },
           Object.freeze({ get, list, count, activity, isReader }), async () => { await context.close(); await base.close(); await proposals.close() }, undefined, base.helper, proposals.helper)
