@@ -59,7 +59,13 @@ The test for every wall (owner, 21-Dec-2026, "ok - sounds good"):
 - The page-version check (`X-Featherbase-App-Version`): a page built for an older version is
   refused, not run against the new one.
 - A switched-off package's Tables refuse every request, and search and counts skip them.
-- An upgrade never widens a grant an administrator made by hand (`owner_app` stamping).
+- An upgrade never widens a grant an administrator made by hand (`owner_app` stamping), and
+  withdraws only grants it made.
+- A package's job names and schedules are its own: none registers over another's, and an
+  uninstall removes only what its install created.
+- A package's scoped Tables and record describers are its own, because they change how every
+  reader sees that Table.
+- A package hands out only roles it created, never a platform role.
 
 **Taken down**, because only permissions should decide:
 - Record pages, previews, reads and roles limited to the package's own Tables and roles.
@@ -175,6 +181,39 @@ For the UI:
 
 ## Appendix A: The walls, row by row
 
-Checked against the code at 14b3a8fb3.
+Checked against the code at 14b3a8fb3 (21-Dec-2026). Paths are under `apps/server/src`.
 
-_(The row-by-row list is added once each row has been checked against the code.)_
+| Wall | Where | Verdict |
+|---|---|---|
+| Table names carry the package's prefix | `runtime-packages.ts`, `app-own-tables.ts` | Keep |
+| Package names avoid reserved names | `runtime-packages.ts`, `shared/app-routes.ts` | Keep |
+| Migrations change only own Tables | `runtime-migrations.ts` | Keep |
+| Install refuses another package's or a platform Table | `table-adoption.ts` | Keep |
+| Record describers and previews for own Tables only | `runtime-packages.ts` | Keep |
+| Record pages for own Tables only | `runtime-packages.ts` | Take down |
+| Approvers, opener, sidebar rows, View/Act as roles: own only | `runtime-packages.ts` | Take down |
+| Org chart roles and role bindings: own roles, never a platform role | `runtime-packages.ts`, `permissions.ts` | Keep |
+| Platform Tables need permissions the package declares | `runtime-packages.ts` | Take down |
+| Validators and destructive guards on own Tables only | `runtime-packages.ts` | Replaced by visible rules (section 1) |
+| Base-Table reads only through an administrator's `linked_tables` | `change-proposals.ts` | Take down |
+| Authorization dimension and fact Tables must be own | `app-access.ts` | Take down |
+| Scoped Tables must be own | `app-scoped-tables.ts` | Keep |
+| Jobs read every row, document jobs and notice links: own Tables only | `app-jobs.ts` | Take down |
+| Job names and schedules unique; a package removes only its own | `app-jobs.ts`, `apps.ts` | Keep |
+| Request Log notes name own Tables only | `runtime-actions.ts` | Take down |
+| Dataset load roles: own roles only | `read-only-copy.ts` | Take down |
+| Admin counting, landing, the restricted shell, the switcher (#659) | `permissions.ts`, `landing.ts`, `RestrictedShell.tsx` | Take down; redone as modules |
+| A switched-off package's Tables refuse | `app-lifecycle.ts`, `search.ts`, `table-counts.ts` | Keep, and close its gap for plain-named Tables |
+| Page-version check | `index.ts`, `app-lifecycle.ts` | Keep |
+| Files inside the folder, compiled server code, no links | `runtime-packages.ts` | Keep |
+| No relative import out of a package; the platform imports no package code | `tools/check-*-imports.mjs` | Keep |
+| An upgrade never widens a hand-made grant, and withdraws only its own | `apps.ts`, `runtime-packages.ts` | Keep |
+| One scope provider; one install per name; uninstall removes only what it created and is refused while a view stands; no drop of a Table others link to; a rename keeps the prefix | `runtime-packages.ts`, `apps.ts`, `table-engine.ts`, `table-rename.ts` | Keep |
+
+Not walls, so the test doesn't apply: a package names only reads and secrets it declares (a typo
+check), and the server-code `documents` helper's limits on system Tables and sub-Tables (platform
+limits).
+
+Two defects found while checking, fixed with this work: plain-named Tables a package took over stay
+usable while it is switched off, and an uninstall drops its Tables with `cascade`, so it can break
+another package's links.
