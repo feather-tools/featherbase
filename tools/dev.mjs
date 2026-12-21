@@ -590,15 +590,29 @@ export function watchApp(app, env, { build = buildApp, say = console.log, warn =
       warn(`!! ${app.name} did not build: ${error.message}. The page shows its last build; save again to retry.`)
     }
   }
-  const watcher = watch(folder, { recursive: true }, (_event, file) => {
-    if (file && String(file).split(/[\\/]/).some(notBuiltFrom)) return
+  const changed = (under) => (_event, file) => {
+    if (file && posix.join(under, String(file).split(sep).join('/')).split('/').some(notBuiltFrom)) return
     clearTimeout(timer)
     timer = setTimeout(rebuild, settle)
-  })
+  }
+  // The folder itself, then each folder in it a build reads, so node_modules
+  // is never watched (on Linux each watched folder costs an inotify watch).
+  // A watch that cannot start, or fails later, is said: start keeps serving.
+  const watchers = []
+  try {
+    watchers.push(watch(folder, changed('')))
+    for (const entry of readdirSync(folder, { withFileTypes: true }))
+      if (entry.isDirectory() && !notBuiltFrom(entry.name)) watchers.push(watch(join(folder, entry.name), { recursive: true }, changed(entry.name)))
+  } catch (error) {
+    for (const watcher of watchers) watcher.close()
+    warn(`!! Cannot watch ${folder}: ${error.message}. ${app.name} is served as built; start again to rebuild it.`)
+    return () => {}
+  }
+  for (const watcher of watchers) watcher.on('error', (error) => warn(`!! Watching ${folder} failed: ${error.message}. Start again to rebuild ${app.name}.`))
   say(`Watching ${folder}: each save rebuilds ${app.name}.`)
   return () => {
     clearTimeout(timer)
-    watcher.close()
+    for (const watcher of watchers) watcher.close()
   }
 }
 

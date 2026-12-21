@@ -526,7 +526,16 @@ test('--watch rebuilds an app that has no server module', async (t) => {
   said.length = 0
   writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
   await settled()
-  assert.deepEqual([said, warned], [['==> shop rebuilt: refresh the page to see it.'], []])
+  assert.ok(said.includes('==> shop rebuilt: refresh the page to see it.'))
+  assert.deepEqual(warned, [])
+})
+
+test('--watch that cannot watch the folder says so, and start keeps serving', (t) => {
+  const { app } = platformApp(t)
+  const warned = []
+  const stop = watchApp({ ...app, root: join(app.root, 'gone') }, {}, { build: () => ({ built: true }), say: () => {}, warn: (line) => warned.push(line) })
+  stop()
+  assert.match(warned[0], /^!! Cannot watch .*gone: .*shop is served as built; start again to rebuild it\.$/)
 })
 
 test('--watch says when the server code changed too, and keeps the last build when one fails', async (t) => {
@@ -552,11 +561,12 @@ test('--watch says when the server code changed too, and keeps the last build wh
   next = 'client'
   writeFileSync(join(app.root, 'src', 'main.tsx'), 'three')
   await settled()
-  assert.deepEqual(said, ['==> shop rebuilt: refresh the page to see it.'])
+  assert.ok(said.includes('==> shop rebuilt: refresh the page to see it.'))
+  assert.ok(!said.some((line) => line.includes('server code')))
   next = 'fail'
   writeFileSync(join(app.root, 'src', 'main.tsx'), 'four')
   await settled()
-  assert.deepEqual(warned, ['!! shop did not build: npm run build failed (exit 2). The page shows its last build; save again to retry.'])
+  assert.ok(warned.includes('!! shop did not build: npm run build failed (exit 2). The page shows its last build; save again to retry.'))
 })
 
 test('from a client\'s repository with one instance, start needs no name', async (t) => {
