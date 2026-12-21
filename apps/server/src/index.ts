@@ -21,7 +21,7 @@ import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
 import { ROW_KEY, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
-import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc } from './document'
+import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
@@ -1967,7 +1967,15 @@ function listArgsFromQuery(q: Record<string, string>) {
     limit_start: num('limit_start'),
     limit_page_length: num('limit_page_length'),
     with_retired: q.with_retired === 'true',
+    writable: columnNames(parse('writable')),
   }
+}
+
+function columnNames(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || !value.every((name) => typeof name === 'string'))
+    throw new AppError('ValidationError', 'writable must be a list of column names')
+  return value
 }
 
 // UI-014: awesomebar global search across readable Tables.
@@ -2114,7 +2122,11 @@ app.get('/api/table/:table', async (c) => {
       throw new AppError('NotFoundError', `No readable collection action ":${suffix}"`)
     return c.json(await action.handler({ table, args: c.req.query(), user }))
   }
-  return c.json(await getList(table, listArgsFromQuery(c.req.query()), user.row_id))
+  const args = listArgsFromQuery(c.req.query())
+  if (!args.writable) return c.json(await getList(table, args, user.row_id))
+  // tick-in-list: the answer also says which of its rows the caller may change each named column on.
+  const list = await getList(table, { ...args, fields: [...new Set(['row_id', ...(args.fields ?? [])])] }, user.row_id)
+  return c.json({ ...list, writable: await writableCells(table, args.writable, list.data.map((row) => String(row.row_id)), user.row_id) })
 })
 
 // #1469: the row and list actions a tester may take while acting as someone: each goes through the

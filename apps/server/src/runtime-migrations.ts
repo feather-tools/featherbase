@@ -6,7 +6,7 @@ import { AppError, errorMessage } from './errors'
 import { sql, withTransaction } from './db'
 import { provisionApp } from './app-lifecycle'
 import { namingColumn, renameNamingColumn, tableSchemaToZod } from 'shared'
-import { changeColumnType, columnSchema, deleteTable, isLinkTypeChange, isSafeTypeChange, pgType, quoteRelation, RESERVED_COLUMNS, storedRelation, tableDefSchema, updateTable, type TableDef } from './table-engine'
+import { changeColumnType, columnSchema, deleteTable, isLinkTypeChange, isSafeTypeChange, pgType, quoteRelation, RESERVED_COLUMNS, storedRelation, tableDefSchema, tickInListProblem, updateTable, type TableDef } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { ensureHomePageForTable } from './home-pages'
 import { retireDeclaredRow, syncDeclaredRows } from './app-reference-rows'
@@ -49,13 +49,15 @@ const alterable = z.object({
   description: z.string().nullable(),
   // #1340: whether the shared list shows the column; what people read only.
   in_list_view: z.boolean().nullable(),
+  // tick-in-list: whether the list draws a yes/no column as a tick.
+  tick_in_list: z.boolean().nullable(),
   column_type: z.enum(COLUMN_TYPE_VALUES),
   // #911: named only when a text column becomes a link, or a link text.
   reference_table: z.string().nullable(),
 }).partial().strict()
 // What only changes what people read: a step naming nothing else writes the
 // definition and no row (#663).
-const DISPLAY_ONLY = new Set(['label', 'description', 'hidden', 'choice_labels', 'in_list_view'])
+const DISPLAY_ONLY = new Set(['label', 'description', 'hidden', 'choice_labels', 'in_list_view', 'tick_in_list'])
 const displayOnly = (to: z.infer<typeof alterable>) => Object.keys(to).every(key => DISPLAY_ONLY.has(key))
 
 // #651: every operation carries what it removes or replaces (a dropped Table
@@ -229,6 +231,8 @@ function setProperties(target: Column, values: Alterable) {
 function checkColumns(app: string, state: State, table: TableDef, columns: Column[], what: string) {
   for (const c of columns) {
     if (RESERVED_COLUMNS.includes(c.column_name)) refuse(`${what}: ${c.column_name} is a standard column name`)
+    const tick = tickInListProblem(c)
+    if (tick) refuse(`${what}: ${tick}`)
     if (c.column_type === 'Choice' && !c.choices) refuse(`${what}: Choice column ${c.column_name} needs choices`)
     if (c.column_type === 'Reference' && !c.reference_table) refuse(`${what}: link column ${c.column_name} needs reference_table`)
     if (c.column_type === 'Reference' && c.reference_table!.startsWith(`${app}.`) && c.reference_table !== table.name &&

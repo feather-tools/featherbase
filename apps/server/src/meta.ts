@@ -54,6 +54,8 @@ export interface ColumnDef {
   read_only: boolean
   hidden: boolean
   in_list_view: boolean
+  // tick-in-list: a yes/no column the list draws as a tick that saves at once.
+  tick_in_list: boolean
   tier: 'basic' | 'restricted'
   // #473: one plain line shown under the control on every form (0121).
   description?: string | null
@@ -309,7 +311,8 @@ async function applyMetadataOverrides(name: string, meta: TableMeta): Promise<vo
           : o.value
     if (o.column_name) {
       const f = meta.columns.find((x) => x.column_name === o.column_name)
-      if (f) (f as unknown as Record<string, unknown>)[o.property] = val
+      // A column that stopped being a yes/no since is not ticked.
+      if (f && !(o.property === 'tick_in_list' && f.column_type !== 'Check')) (f as unknown as Record<string, unknown>)[o.property] = val
     } else {
       ;(meta as unknown as Record<string, unknown>)[o.property] = val
     }
