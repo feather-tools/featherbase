@@ -3,7 +3,7 @@
  * Proves an app builds outside a platform checkout (#1538):
  *
  *   node tools/prove-app-builds-alone.mjs example-apps/tasker [--keep]
- *   node tools/prove-app-builds-alone.mjs client-apps/jeyarama/dash --repo client-apps/jeyarama
+ *   node tools/prove-app-builds-alone.mjs client-apps/acme/board --repo client-apps/acme
  *
  * --repo names the folder that stands for the app's own repository, when the
  * app shares one with its client's other apps and instances (default: the app
