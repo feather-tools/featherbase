@@ -378,6 +378,20 @@ describe('what needs an owner, since a commit', () => {
     expect(report.needsOwner).toEqual([expect.objectContaining({ kind: 'access', app: 'shelf', message: expect.stringContaining('roles') })])
   })
 
+  test('an earlier manifest that states its version is read as today\'s reader reads it, an older grant form included', async () => {
+    const { root, edit } = committed((change) => change(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, can_read: true }
+    }))
+    edit(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, operations: { read: '@basic' } }
+    })
+    const report = await validate({ paths: [root], since: 'HEAD' })
+    expect(report.errors).toEqual([])
+    expect(report.needsOwner).toEqual([])
+  })
+
   test('a folder that is in no repository cannot say what changed: an error, once', async () => {
     const { root } = repo()
     const report = await validate({ paths: [root], since: 'HEAD' })
