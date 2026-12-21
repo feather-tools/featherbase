@@ -279,6 +279,31 @@ lines. A failed check is printed but leaves the servers running, to look into it
 `--check` runs the same check and then stops, for either base or named instances:
 exit 0 means it passed.
 
+### Working on one app
+
+A start builds an app only when what it is built from changed since its last
+build: its own files (not `node_modules` or `dist`), its lockfile, the platform
+folders its `package.json` names by `file:`, and, for a client's own app, the
+platform packages packed for it. An app that did not change says "unchanged
+since its last build, not built again". Every listed app is still installed:
+the instance is one database, and an app that is not installed refuses its
+Tables. Remove an app's `dist` to have it built anyway.
+
+To see your edits as you make them, name the app you are working on:
+
+```bash
+featherbase start --watch todo
+```
+
+Start then keeps running and rebuilds that app each time you save one of its
+files; refresh the page to see the change. Nothing restarts: the server reads
+an app's page from its build on every request, and a rebuild keeps the app's
+version, so the open page is not refused as stale. A build that fails is
+printed and the page keeps the last one. A change to the app's server code is
+built too, but the server loaded that code once: start again to load it, as
+start says. `--watch` takes the app's name or its entry in `instance.json`,
+and does not go with `--check`.
+
 ### A client whose apps are in a repository of their own
 
 A client's apps may live in a repository of their own, its root holding what
