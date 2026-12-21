@@ -287,7 +287,9 @@ describe('how a grant is named in the deploy and the activity log', () => {
     expect([
       grantWords({ role: 'Auditor', table: 'other.task', operations: { read: '@basic', update: '@basic' } }),
       grantWords({ role: 'Team Report Manager', table: 'dash.report_access', scope_mode: 'creator', operations: { read: '@basic', create: '@basic' } }),
+      grantWords({ role: 'Doer', table: 'other.task', scope_mode: 'creator', person_columns: ['assigned_to'], operations: { update: '@basic' } }),
       grantWords({ role: 'Reader', table: 'other.task', scope_mode: 'all', operations: { read: '@basic' } }),
-    ]).toEqual(['Auditor read, update on other.task', 'Team Report Manager read, create (own rows only) on dash.report_access', 'Reader read on other.task'])
+    ]).toEqual(['Auditor read, update on other.task', 'Team Report Manager read, create (own rows only) on dash.report_access',
+      'Doer update (own rows only, or rows naming them in assigned_to) on other.task', 'Reader read on other.task'])
   })
 })
