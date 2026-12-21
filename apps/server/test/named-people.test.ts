@@ -366,6 +366,44 @@ describe('an app from a definition file alone', () => {
     expect(await opens(w.asha)).toBe(200)
   })
 
+  test('an upgrade can let the person named change a row but not pass it on, beside the rule for its creator', async ({ admin, createUser }) => {
+    const plain = (m: Row) => { delete m.permissions[0].person_columns }
+    const words = (n: number): Row => ({ kind: 'alterColumn', table: 'errands.errand', column: 'note', from: { label: n === 1 ? 'Note' : `Note ${n}` }, to: { label: `Note ${n + 1}` } })
+    const steps = [
+      { id: 'let_doers', fromVersion: '0.1.0', toVersion: '0.2.0', operations: [words(1)] },
+      { id: 'and_hours', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [words(2)] },
+    ]
+    // The creator's rule reaches every column; the one for the person named leaves out who it is assigned to.
+    const doers = (m: Row, n: number, update: string[]) => {
+      plain(m)
+      errandTable(m).columns.find((c: Row) => c.column_name === 'note').label = `Note ${n}`
+      m.permissions.push({ table: 'errands.errand', role: 'Errand Member', scope_mode: 'creator', person_columns: ['assigned_to'], operations: { read: '*', update } })
+      m.migrations = steps.slice(0, n - 1)
+    }
+    const v1 = await appFolder('0.1.0', plain)
+    const w = await world(admin, createUser, v1)
+    const id = await w.make(w.bram)
+    expect(await discoverPackages([v1, await appFolder('0.2.0', (m) => doers(m, 2, ['note'])), await appFolder('0.3.0', (m) => doers(m, 3, ['note', 'hours']))])).toEqual([])
+    await loadInstalledApps()
+    const change = async (client: TestClient, version: string, values: Row) => {
+      const { updated_at } = await (await admin.fetch(ERRAND.rowUrl(id), { headers: { 'X-Featherbase-App-Version': `errands@${version}` } })).json() as Row
+      return status(client.fetch(ERRAND.rowUrl(id), { method: 'PATCH', headers: { ...json, 'X-Featherbase-App-Version': `errands@${version}` }, body: JSON.stringify({ ...values, updated_at }) }))
+    }
+    const upgrade = async (version: string) => {
+      const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'errands', version })
+      await admin.post('/api/upgrade_app', { name: 'errands', version, planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'errands', version })
+    }
+    await upgrade('0.2.0')
+    expect(await change(w.bram, '0.2.0', { note: 'On it' })).toBe(200)
+    expect(await change(w.bram, '0.2.0', { hours: 5 })).toBe(403)
+    // Changing one rule leaves the other in place.
+    await upgrade('0.3.0')
+    expect(await change(w.bram, '0.3.0', { hours: 5 })).toBe(200)
+    expect(await change(w.bram, '0.3.0', { assigned_to: w.asha.user })).toBe(403)
+    expect(await change(w.asha, '0.3.0', { assigned_to: null })).toBe(200)
+  })
+
   for (const [what, change, message] of [
     ['a column the table does not have', (p: Row) => { p.person_columns = ['doer'] }, /errands\.errand.*doer/],
     ['people on a grant for every row', (p: Row) => { p.scope_mode = 'all' }, /own rows/],
