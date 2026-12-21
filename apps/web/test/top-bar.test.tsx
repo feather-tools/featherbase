@@ -638,14 +638,16 @@ test("Tab walks the bar on an app's address: Open Admin, Act as, the three theme
   await installDashApp(admin)
   onAddressThatOpens('dash')
   await renderApp(NO_SIDEBAR, admin)
-  await within(await settledBar()).findByTestId('open-admin')
+  const bar = await settledBar()
+  await within(bar).findByTestId('open-admin')
+  // #1611: the admin is a System Manager, so the bar offers Act as once its state has loaded.
+  await within(bar).findByTestId('view-as-button')
   ;(await nameElement()).focus()
   const reached: string[] = []
   for (let i = 0; i < 6; i++) {
     await userEvent.tab()
     reached.push(document.activeElement?.getAttribute('data-testid') ?? '')
   }
-  // #1611: the admin is a System Manager, so the bar offers Act as.
   expect(reached).toEqual(['open-admin', 'view-as-button', 'theme-light', 'theme-dark', 'theme-device', 'session-user'])
 
   // Space opens the Account menu; after a Tab into it, Escape closes it and
