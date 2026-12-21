@@ -45,7 +45,7 @@ pnpm check:e2e-dsl                               # e2e specs use the DSL fixture
 
 Run `pnpm apps:prepare` after installing dependencies and before the server
 and web suites: it builds the app packages the suites install
-(`example-apps/tickets`, `test-apps/scope-proof`, `client-apps/jeyarama/dash`;
+(`example-apps/tickets`, `test-apps/scope-proof` and the other test apps;
 the apps have their own npm lockfiles and are not pnpm workspace members). CI
 and `./init.sh` do this for you. It installs and builds; it does not run the
 apps' tests. Those are each app's `npm test`, and CI's.
@@ -367,8 +367,7 @@ history). Hosted MotherDuck I/O is an explicit excluded boundary in
 measured. Thus even a 100% report does not claim to test the hosted service.
 
 **The numbers live in code, nowhere else** (#1599): each package's
-`vitest.config.ts` `coverage.thresholds`, and Dash's
-`scripts/merge-backend-coverage.mjs`. Coverage is measured, and those
+`vitest.config.ts` `coverage.thresholds`. Coverage is measured, and those
 thresholds enforced, by the **nightly** run only; the merge path runs the
 suites without coverage. The nightly server shards run with thresholds zeroed
 and `coverage-server` enforces them on the merged shard reports; locally each
@@ -445,51 +444,6 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
   `/* istanbul ignore next -- <reason> @preserve */`; one inside an expression
   (the argument of `.catch(...)`) survives as it is.
 
-### Dash frontend coverage
-
-Dash's frontend profile is separate from its backend collector. It derives
-the executable source inventory from the browser entry's esbuild import
-closure and rejects missing or extra files. An unexecuted entry remains in
-the denominator. The profile includes public formatting contracts and page
-tests that use the real platform server and SQLSandbox; the older tests
-that inject API responses are not inputs to this report.
-
-After `pnpm apps:prepare`, use the explicitly named disposable local database:
-
-```bash
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/featherbase_dash_frontend_test \
-  npm run test:coverage:frontend --prefix client-apps/jeyarama/dash
-npm run typecheck:frontend --prefix client-apps/jeyarama/dash
-```
-
-The report is `coverage/dash-frontend/coverage-final.json` with a summary and
-HTML beside it. This is frontend coverage only, not backend coverage or
-evidence of hosted warehouse or embedded-frame integration. There is no
-100% frontend gate yet: add it only when the actual report reaches 100%,
-without excluding executable source or weakening existing gates.
-
-### Dash backend coverage
-
-Both backend profiles use the same per-source Istanbul instrumentation.
-The platform profile instruments the original modules before bundling only
-the disposable copied app; the packageable app artifact stays unchanged.
-The denominator is the actual `src/server.ts` esbuild import closure, not
-the platform server's source or Dash's frontend.
-
-```bash
-npm run test:coverage:backend --prefix client-apps/jeyarama/dash
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/featherbase_dash_backend_test \
-  npm run test:coverage:backend:platform --prefix client-apps/jeyarama/dash
-npm run coverage:backend:merged --prefix client-apps/jeyarama/dash
-```
-
-The merger requires both complete source inventories and identical statement,
-function and branch maps before adding counters. It writes exact covered/total
-counts under `coverage/dash-backend/merged/` and fails if any uncovered count
-exceeds its cap, or any metric is empty.
-These commands do not prove hosted MotherDuck behavior. Old V8 profiles have
-incompatible remapping: regenerate both profiles rather than mixing them with
-these reports. A valid merge is not a claim that its coverage gate passes.
 
 ### Mutation testing
 

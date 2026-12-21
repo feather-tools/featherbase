@@ -1,16 +1,5 @@
 {
  "component": {
-  "../../client-apps/jeyarama/platform-suite/web/equipment-counts.test.tsx": 15258,
-  "../../client-apps/jeyarama/platform-suite/web/equipment-custody.test.tsx": 17529,
-  "../../client-apps/jeyarama/platform-suite/web/equipment-tagging.test.tsx": 11358,
-  "../../client-apps/jeyarama/platform-suite/web/equipment.test.tsx": 21686,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/app-navigation.test.tsx": 13291,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/asset-custody-and-transfers.test.tsx": 37390,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/asset-labels.test.tsx": 5937,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/asset-register.test.tsx": 21530,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/asset-repair-jobs.test.tsx": 32428,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/asset-verification-counts.test.tsx": 36942,
-  "../../client-apps/jeyarama/platform-suite/web/scenarios/jeyarama-assets-tagging.test.tsx": 19345,
   "test/access-explanation.test.tsx": 8033,
   "test/access-layouts-render.test.tsx": 202,
   "test/access-layouts.test.ts": 4,
@@ -427,12 +416,6 @@
   "test/workflow-approval-mark.test.tsx": 1662
  },
  "server": {
-  "../../client-apps/jeyarama/platform-suite/server/equipment-counts.test.ts": 19170,
-  "../../client-apps/jeyarama/platform-suite/server/equipment-custody.test.ts": 55349,
-  "../../client-apps/jeyarama/platform-suite/server/equipment-tagging.test.ts": 36062,
-  "../../client-apps/jeyarama/platform-suite/server/equipment.test.ts": 28494,
-  "../../client-apps/jeyarama/platform-suite/server/instance-settings-file.test.ts": 561,
-  "../../client-apps/jeyarama/platform-suite/server/upgrade-chain.test.ts": 178,
   "test/access-explanation.test.ts": 2599,
   "test/access-request-decisions.test.ts": 2914,
   "test/access-tokens.test.ts": 2296,

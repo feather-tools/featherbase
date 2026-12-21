@@ -1,7 +1,7 @@
 // #1267 step 3: who a person is to the organisation, as the app that knows the
 // people says it (`people.describe`). Fixture: a copy of test-apps/fixtures/bar-proof
-// declaring a describe read whose answers the tests set. Dash's own answer is
-// tested beside its code (client-apps/jeyarama/dash/src/people-describe.test.ts).
+// declaring a describe read whose answers the tests set. A client app's own
+// answer is tested in the client's repository.
 import { afterEach, describe, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'

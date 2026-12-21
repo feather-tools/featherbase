@@ -7,7 +7,6 @@
   "scripts": {
     "featherbase": "node tools/featherbase.mjs",
     "dev": "node tools/dev.mjs",
-    "dev:jeyarama": "node tools/dev.mjs jeyarama/dash",
     "apps:prepare": "node tools/prepare-apps.mjs",
     "check:openspec:specs": "node --test tools/openspec-validation.test.mjs && openspec validate --specs --strict --no-interactive",
     "check:openspec:changes": "openspec validate --changes --strict --no-interactive",

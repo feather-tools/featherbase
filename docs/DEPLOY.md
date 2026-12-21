@@ -415,8 +415,9 @@ and crashes. Each service needs:
 | Volume | mounted at `/data` |
 
 `.railway/railway.ts` (Railway's Infrastructure as Code, which replaced
-`railway.json`) holds them for each environment, beside what differs between
-environments: the service's name, the branch it deploys (production deploys
+`railway.json`) holds them for production, the one environment that still
+builds from this repository (staging builds from the client's own repository,
+which owns its settings), beside what differs between environments: the service's name, the branch it deploys (production deploys
 `release/jeyarama-dash-prod`), its volume and its watch paths. To bring an
 environment into line, or to check it, run from the repo root with the
 [Railway CLI](https://docs.railway.com/cli) (5.49.1 or newer) signed in:
@@ -920,6 +921,6 @@ permission on a platform Table, such as `Comment`, is refused as "Permission or
 package identity changes are unsupported". Such a grant is made by hand, once
 per instance, in Admin (*Permissions*). Forecasting (from 0.17.1, #1467) needs
 one: role **Forecasting Member** on **Comment**, *Read* and *Create*, so a
-change's maker can answer a question about it. CI upgrades every Jeyarama app
-from its version on `release/jeyarama-dash-prod` to the branch's, so a manifest
-that would be refused fails there first.
+change's maker can answer a question about it. The client's own repository
+upgrades each of its apps from the released version to the branch's in CI, so a
+manifest that would be refused fails there first.

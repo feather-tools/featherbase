@@ -33,10 +33,7 @@ const PIECES = SIDEBAR_DEFAULT_PIECES.map((piece) => piece.replace(/ /g, '\\s+')
 const NAMED_AFTER_PIECE = new RegExp(`>\\s*(?:${PIECES})\\s*<|(?:aria-label|title)=["'{\`]+\\s*(?:${PIECES})\\s*["'}\`]`, 'gi')
 
 /** Controls named like a default piece on 28-Nov-2026, when the rule arrived; each is the page's own. */
-const ALLOWED: Record<string, number> = {
-  // a tab on the review page that explains the page, not the platform's Help
-  'client-apps/jeyarama/forecasting/src/shared/Attention.tsx': 1,
-}
+const ALLOWED: Record<string, number> = {}
 
 test('no app puts anything inside the shared sidebar: its rows are data the platform draws', () => {
   const filled: string[] = []

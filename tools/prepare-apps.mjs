@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `pnpm apps:prepare`: install and build the apps this repo ships that are their
-// own npm projects (Tickets and the client app Feather Dash, each with its
-// package-lock.json), and build the scope-proof fixture. It does not test them:
-// that is each app's `npm test`, and CI's app-tests and unit-web jobs.
+// own npm projects (Tickets, with its package-lock.json), and build the
+// scope-proof fixture. It does not test them: that is each app's `npm test`,
+// and CI's app-tests and unit-web jobs.
 //
 // They are run with npm, as their lockfiles say, but in npm's own environment.
 // pnpm hands its settings to every script it runs as npm_config_* variables
@@ -12,7 +12,6 @@
 // npm reads its settings from .npmrc and its defaults, as it does from a
 // shell. An npm setting meant for these installs belongs in .npmrc.
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,10 +22,6 @@ const steps = [
   ['ci', '--prefix', 'example-apps/tickets', '--ignore-scripts'],
   ['run', 'build', '--prefix', 'example-apps/tickets'],
   ['run', 'build', '--prefix', 'test-apps/scope-proof'],
-  // A client's apps that its own tests in this checkout install (client-apps/<client>/platform-suite):
-  // built only while the client's folder is here (#1570).
-  ...['client-apps/jeyarama/dash', 'client-apps/jeyarama/equipment'].filter((app) => existsSync(resolve(root, app, 'package.json')))
-    .flatMap((app) => [['ci', '--prefix', app, '--ignore-scripts'], ['run', 'build', '--prefix', app]]),
 ]
 for (const args of steps) {
   // npm is a .cmd file on Windows, which Node runs only through a shell. These

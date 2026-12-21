@@ -3,8 +3,7 @@
 // the median), so lanes end together instead of one shard holding the slow
 // files. Each CI runner runs PROCS lanes side by side, each against a database
 // of its own, the way `pnpm coverage:ci` has long run shards on one machine.
-// No coverage here: coverage is measured nightly. Equipment's tests run nightly
-// only (NIGHTLY_ONLY below).
+// No coverage here: coverage is measured nightly.
 //
 //   node tools/ci-lanes.mjs run <component|server> <runner>   (CI: one runner's lanes)
 //   node tools/ci-lanes.mjs plan <component|server>           (print the packing)
@@ -21,17 +20,6 @@ export const SUITES = {
   server: { app: 'server', runners: 5 },
 }
 export const PROCS = 3
-
-// Files the merge path leaves to nightly, which runs every file (unit-server,
-// component-shards). Equipment is a client app that is probably unused and
-// leaves with the client apps' repository split (#1570); its tests cost about
-// six runner-minutes a merge.
-export const NIGHTLY_ONLY = [/^\.\.\/\.\.\/client-apps\/[^/]+\/platform-suite\/.*\/equipment[^/]*$/]
-
-/** Pure: the files the merge path runs. */
-export function mergePathFiles(files) {
-  return files.filter(file => !NIGHTLY_ONLY.some(pattern => pattern.test(file)))
-}
 
 /** Pure: files packed into `count` lanes, slowest first onto the lightest lane. */
 export function pack(files, timings, count) {
@@ -59,7 +47,7 @@ async function enumerate(suite) {
   const { createVitest } = await import(pathToFileURL(requireApp.resolve('vitest/node')))
   const ctx = await createVitest({ root: appRoot, watch: false })
   try {
-    return mergePathFiles((await ctx.globTestSpecifications()).map(spec => relative(appRoot, spec.moduleId))).sort()
+    return (await ctx.globTestSpecifications()).map(spec => relative(appRoot, spec.moduleId)).sort()
   } finally { await ctx.close() }
 }
 
