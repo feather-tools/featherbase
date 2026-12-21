@@ -920,6 +920,6 @@ permission on a platform Table, such as `Comment`, is refused as "Permission or
 package identity changes are unsupported". Such a grant is made by hand, once
 per instance, in Admin (*Permissions*). Forecasting (from 0.17.1, #1467) needs
 one: role **Forecasting Member** on **Comment**, *Read* and *Create*, so a
-change's maker can answer a question about it. CI upgrades every Jeyarama app
-from its version on `release/jeyarama-dash-prod` to the branch's, so a manifest
-that would be refused fails there first.
+change's maker can answer a question about it. The client's own repository
+upgrades each of its apps from the released version to the branch's in CI, so a
+manifest that would be refused fails there first.

@@ -73,7 +73,8 @@ service (Railway → the service → Variables), on production and on staging
 yourself; it goes nowhere else.
 
 **The client id** (step 7) and the domains: add the method to the instance
-settings file (for Dash, `client-apps/jeyarama/instances/dash/instance-settings.json`).
+settings file (`client-apps/<client>/instances/<instance>/instance-settings.json`,
+in the client's own repository).
 In the base `Sign In Method` list:
 
 ```json
