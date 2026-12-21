@@ -1,6 +1,0 @@
-{
-  "apps": [
-    "forecasting"
-  ],
-  "madeUpData": "forecasting/scripts/seed-made-up.mts"
-}

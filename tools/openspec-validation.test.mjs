@@ -17,15 +17,15 @@ test('strict OpenSpec validates executable Gherkin without accepting examples or
   }
   try {
     for (const fence of ['```', '~~~~']) {
-      const result = validate(`${fence}gherkin\nGiven the user has no apps\nWhen the user installs Tasker\nThen Tasker is installed\n${fence}`)
+      const result = validate(`${fence}gherkin\nGiven the user has no apps\nWhen the user installs Tickets\nThen Tickets is installed\n${fence}`)
       assert.equal(result.status, 0, result.stdout + result.stderr)
     }
     for (const steps of [
       '```gherkin\nGiven the user has no apps\nAnd the user opens the catalog\n```',
-      '```text\nWHEN the user installs Tasker\nTHEN Tasker is installed\n```',
+      '```text\nWHEN the user installs Tickets\nTHEN Tickets is installed\n```',
       '```gherkin\nGiven the user writes a note\n"""\nThen the note describes an outcome\n"""\n```',
     ]) assert.notEqual(validate(steps).status, 0, `Invalid scenario must still fail: ${steps}`)
-    assert.equal(validate('- **WHEN** the user installs Tasker\n- **THEN** Tasker is installed').status, 0)
+    assert.equal(validate('- **WHEN** the user installs Tickets\n- **THEN** Tickets is installed').status, 0)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

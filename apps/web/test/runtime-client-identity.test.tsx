@@ -1,4 +1,3 @@
-import { admitTasker } from '../../server/test/tasker-client'
 import { resolve } from 'node:path'
 import { beforeEach, afterEach, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
@@ -38,11 +37,11 @@ test('public credential exchanges and logout do not bootstrap with an expired sa
 })
 
 test('generic core form can read and save a versioned runtime row', async ({ admin }) => {
-  await discoverPackages([resolve('../..', 'example-apps/tasker')])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
-  const row = await saveDoc('tasker.project', { project_name: 'Southern 37 cartons', description: '**Keep** this text' }, 'Administrator', 'insert')
-  await renderApp(`/featherbase/admin/table/tasker.project/row/${row.row_id}`, admin)
+  // A made-up app at its second version: a versioned runtime Table with a Text column the form must keep.
+  await discoverPackages([resolve('../..', 'test-apps/fixtures/notebook-v2')])
+  await admin.post('/api/install_app', { name: 'notebook' })
+  const row = await saveDoc('notebook.page', { page_name: 'Southern 37 cartons', description: '**Keep** this text' }, 'Administrator', 'insert')
+  await renderApp(`/featherbase/admin/table/notebook.page/row/${row.row_id}`, admin)
   expect(await screen.findByDisplayValue('Southern 37 cartons')).toBeInTheDocument()
   const user = userEvent.setup()
   const name = screen.getByDisplayValue('Southern 37 cartons')
@@ -50,31 +49,31 @@ test('generic core form can read and save a versioned runtime row', async ({ adm
   await user.type(name, 'Northern 83 crates')
   await user.click(screen.getByTestId('form-save'))
   await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Saved'))
-  expect(await api.get(`/api/table/tasker.project/${row.row_id}`)).toMatchObject({ project_name: 'Northern 83 crates', description: '**Keep** this text' })
+  expect(await api.get(`/api/table/notebook.page/${row.row_id}`)).toMatchObject({ page_name: 'Northern 83 crates', description: '**Keep** this text' })
 })
 
 test('generic client pins v1 across real upgrade and re-resolves only on a new session', async ({ admin }) => {
   const requests = vi.spyOn(globalThis, 'fetch') // Observe the real in-process bridge, not a stub response.
   const bootstraps = () => requests.mock.calls.filter(([path]) => path === '/api/runtime_app_versions').length
-  const prior = resolve('../..', 'test-apps/fixtures/tasker-v1')
-  const target = resolve('../..', 'test-apps/fixtures/tasker-v2')
+  const prior = resolve('../..', 'test-apps/fixtures/notebook-v1')
+  const target = resolve('../..', 'test-apps/fixtures/notebook-v2')
   await discoverPackages([prior])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  const row = await saveDoc('tasker.project', { project_name: 'Do not relabel old editor' }, 'Administrator', 'insert')
-  await renderApp(`/featherbase/admin/table/tasker.project/row/${row.row_id}`, admin)
+  await admin.post('/api/install_app', { name: 'notebook' })
+  const row = await saveDoc('notebook.page', { page_name: 'Do not relabel old editor' }, 'Administrator', 'insert')
+  await renderApp(`/featherbase/admin/table/notebook.page/row/${row.row_id}`, admin)
   expect(await screen.findByDisplayValue('Do not relabel old editor')).toBeInTheDocument()
-  await Promise.all([api.get('/api/table/tasker.project'), api.get(`/api/table/tasker.project/${row.row_id}`)])
+  await Promise.all([api.get('/api/table/notebook.page'), api.get(`/api/table/notebook.page/${row.row_id}`)])
   expect(bootstraps()).toBe(1)
   await discoverPackages([prior, target])
   await loadInstalledApps()
-  const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'tasker', version: '2.0.0' })
-  await admin.post('/api/upgrade_app', { name: 'tasker', version: '2.0.0', planId })
-  await expect(api.get(`/api/table/tasker.project/${row.row_id}`)).rejects.toMatchObject({ status: 403 })
-  await admin.post('/api/activate_app_upgrade', { name: 'tasker', version: '2.0.0' })
-  await expect(api.get(`/api/table/tasker.project/${row.row_id}`)).rejects.toMatchObject({ status: 409 })
-  await expect(api.post('/api/save_row', { table: 'tasker.project', row: { ...row, project_name: 'Must not save' } })).rejects.toMatchObject({ status: 409 })
+  const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'notebook', version: '2.0.0' })
+  await admin.post('/api/upgrade_app', { name: 'notebook', version: '2.0.0', planId })
+  await expect(api.get(`/api/table/notebook.page/${row.row_id}`)).rejects.toMatchObject({ status: 403 })
+  await admin.post('/api/activate_app_upgrade', { name: 'notebook', version: '2.0.0' })
+  await expect(api.get(`/api/table/notebook.page/${row.row_id}`)).rejects.toMatchObject({ status: 409 })
+  await expect(api.post('/api/save_row', { table: 'notebook.page', row: { ...row, page_name: 'Must not save' } })).rejects.toMatchObject({ status: 409 })
   expect(bootstraps()).toBe(1)
   setSession(admin.token!, { row_id: 'Administrator', email: '', full_name: null })
-  expect(await api.get(`/api/table/tasker.project/${row.row_id}`)).toMatchObject({ project_name: 'Do not relabel old editor', description: null })
+  expect(await api.get(`/api/table/notebook.page/${row.row_id}`)).toMatchObject({ page_name: 'Do not relabel old editor', description: null })
   expect(bootstraps()).toBe(2)
 })

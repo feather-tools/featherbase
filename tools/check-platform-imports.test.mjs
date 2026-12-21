@@ -19,7 +19,7 @@ test('scope: platform source under apps/server, apps/web and packages; not tests
   for (const f of ['apps/server/src/a.ts', 'apps/web/src/b/c.tsx', 'packages/shared/src/d.mts', 'apps/server/src/e.mjs']) {
     assert.ok(isPlatformSource(f), f)
   }
-  for (const f of ['apps/server/test/a.test.ts', 'apps/web/e2e/b.spec.ts', 'apps/web/vite.config.ts', 'example-apps/tasker/src/x.ts',
+  for (const f of ['apps/server/test/a.test.ts', 'apps/web/e2e/b.spec.ts', 'apps/web/vite.config.ts', 'example-apps/notes/src/x.ts',
     'client-apps/c/a/src/y.ts', 'apps/web/src/index.css', 'packages/shared/package.json', 'tools/prepare-apps.mjs']) {
     assert.ok(!isPlatformSource(f), f)
   }
@@ -51,20 +51,20 @@ test('clean platform imports pass: own files, packages, node built-ins and a run
     "import { db } from '../db'",
     "import type { Table } from '@featherbase/shared'",
     'const app = await import(pathToFileURL(entry).href)',
-    "const label = 'see example-apps/tasker for an app'",
+    "const label = 'see example-apps/notes for an app'",
   ].join('\n')
-  assert.deepEqual(reasons(text, new Set(['@featherbase-learning/tasker'])), [])
+  assert.deepEqual(reasons(text, new Set(['@featherbase-learning/notes'])), [])
 })
 
 test('a relative import that climbs into any app folder fails', () => {
   const text = [
-    "import { TaskManagementPage } from '../../../../example-apps/tasker/src/TaskManagement'",
+    "import { TaskManagementPage } from '../../../../example-apps/notes/src/TaskManagement'",
     "const dash = await import('../../../../client-apps/acme/board/server.mjs')",
     "const proof = require('../../../../test-apps/other/server.mjs')",
     "export { x } from '../../../../example-apps'",
   ].join('\n')
   assert.deepEqual(reasons(text), [
-    [1, '../../../../example-apps/tasker/src/TaskManagement', 'resolves to example-apps/tasker/src/TaskManagement'],
+    [1, '../../../../example-apps/notes/src/TaskManagement', 'resolves to example-apps/notes/src/TaskManagement'],
     [2, '../../../../client-apps/acme/board/server.mjs', 'resolves to client-apps/acme/board/server.mjs'],
     [3, '../../../../test-apps/other/server.mjs', 'resolves to test-apps/other/server.mjs'],
     [4, '../../../../example-apps', 'resolves to example-apps'],
@@ -77,12 +77,12 @@ test('a relative import that stays inside the platform passes even with a look-a
 
 test('an alias naming an app folder, or an app package name, fails', () => {
   const text = [
-    "import t from '@/example-apps/tasker/src/x'",
+    "import t from '@/example-apps/notes/src/x'",
     "import o from '@featherbase-learning/other/server.mjs'",
     "import p from 'place-roster'",
   ].join('\n')
   assert.deepEqual(reasons(text, new Set(['@featherbase-learning/other', 'place-roster'])), [
-    [1, '@/example-apps/tasker/src/x', 'names an app folder'],
+    [1, '@/example-apps/notes/src/x', 'names an app folder'],
     [2, '@featherbase-learning/other/server.mjs', 'is the app package @featherbase-learning/other'],
     [3, 'place-roster', 'is the app package place-roster'],
   ])
@@ -105,9 +105,9 @@ function run(files) {
 }
 
 const APP = {
-  'example-apps/tasker/package.json': '{"name":"@featherbase-learning/tasker"}',
-  'example-apps/tasker/src/TaskManagement.tsx': 'export const TaskManagementPage = () => null\n',
-  'apps/server/test/tasker.test.ts': "import { TaskManagementPage } from '../../../example-apps/tasker/src/TaskManagement'\n",
+  'example-apps/notes/package.json': '{"name":"@featherbase-learning/notes"}',
+  'example-apps/notes/src/TaskManagement.tsx': 'export const TaskManagementPage = () => null\n',
+  'apps/server/test/notes.test.ts': "import { TaskManagementPage } from '../../../example-apps/notes/src/TaskManagement'\n",
 }
 
 test('the script passes a repository whose platform imports no app, though a test does', () => {
@@ -119,11 +119,11 @@ test('the script passes a repository whose platform imports no app, though a tes
 test('the script fails on a planted violation and names the file, line and specifier', () => {
   const result = run({
     ...APP,
-    'apps/web/src/shell.tsx': "import { Hono } from 'hono'\nimport { TaskManagementPage } from '../../../example-apps/tasker/src/TaskManagement'\n",
-    'packages/shared/src/index.ts': "export const tasker = () => import('@featherbase-learning/tasker')\n",
+    'apps/web/src/shell.tsx': "import { Hono } from 'hono'\nimport { TaskManagementPage } from '../../../example-apps/notes/src/TaskManagement'\n",
+    'packages/shared/src/index.ts': "export const notes = () => import('@featherbase-learning/notes')\n",
   })
   assert.equal(result.status, 1)
   assert.match(result.stderr, /2 import\(s\) of app code/)
-  assert.match(result.stderr, /apps\/web\/src\/shell\.tsx:2 {2}'\.\.\/\.\.\/\.\.\/example-apps\/tasker\/src\/TaskManagement' resolves to example-apps\/tasker\/src\/TaskManagement/)
-  assert.match(result.stderr, /packages\/shared\/src\/index\.ts:1 {2}'@featherbase-learning\/tasker' is the app package @featherbase-learning\/tasker/)
+  assert.match(result.stderr, /apps\/web\/src\/shell\.tsx:2 {2}'\.\.\/\.\.\/\.\.\/example-apps\/notes\/src\/TaskManagement' resolves to example-apps\/notes\/src\/TaskManagement/)
+  assert.match(result.stderr, /packages\/shared\/src\/index\.ts:1 {2}'@featherbase-learning\/notes' is the app package @featherbase-learning\/notes/)
 })

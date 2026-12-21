@@ -3,7 +3,7 @@
 ## Purpose
 
 Every Featherbase screen, in the Admin UI and in every installed app such as
-Tasker, can be used on a phone or a desktop, with a mouse or a keyboard, by
+Tickets, can be used on a phone or a desktop, with a mouse or a keyboard, by
 people who can't rely on colour. Feature specs don't repeat these promises.
 
 ## Requirements

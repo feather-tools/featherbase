@@ -9,7 +9,7 @@
 // is one of:
 //
 //   "todo"                          a folder of that repository
-//   "platform:example-apps/tasker"  an app in the platform's source
+//   "platform:example-apps/tickets"  an app in the platform's source
 //
 // The repository's name picks the local database (featherbase_<name>_<instance>), the
 // image's folder for the instance (client-apps/<name>/instances/<instance>)
@@ -86,7 +86,7 @@ export function resolveEntry(entry, { root, platform }) {
   const refuse = (reason) => { throw new InstanceAppError(reason, text) }
   if (!path.trim()) refuse('names no folder')
   if (isAbsolute(path) || posix.isAbsolute(path) || win32.isAbsolute(path))
-    refuse(`is an absolute path. Name a folder of the repository, as in "todo", or an app of the platform, as in "platform:example-apps/tasker"`)
+    refuse(`is an absolute path. Name a folder of the repository, as in "todo", or an app of the platform, as in "platform:example-apps/tickets"`)
   const parts = path.split(/[\\/]/).filter((part) => part && part !== '.')
   const base = inPlatform ? platform : root
   const folder = join(base, ...parts)
@@ -101,8 +101,8 @@ export function resolveEntry(entry, { root, platform }) {
  * What to write instead, for an entry that names nothing in the repository but
  * reads as an address in a platform checkout, the form entries had before
  * (#1616): "client-apps/<name>/todo" is the repository's "todo";
- * "example-apps/tasker", when the platform has it, is
- * "platform:example-apps/tasker". `has(folder)` says the platform has it.
+ * "example-apps/tickets", when the platform has it, is
+ * "platform:example-apps/tickets". `has(folder)` says the platform has it.
  */
 export function hintFor(entry, { platform }, has = existsSync) {
   const text = String(entry)

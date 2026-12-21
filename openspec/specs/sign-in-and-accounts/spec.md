@@ -937,15 +937,15 @@ that app; the menu count SHALL count the same rows.
 
 #### Scenario: Opening an app without access
 
-- **WHEN** Priya, who holds only Tasker Member, opens Dash
+- **WHEN** Priya, who can open only Tickets, opens Dash
 - **THEN** she sees "You don't have access to Dash yet. An admin has been told."
 - **AND** a System Manager sees her on the waiting list with App "Dash" and her email address, and the menu
   count goes up by one
 
 #### Scenario: An app she can open is not a request
 
-- **WHEN** Priya opens Tasker, which she can use
-- **THEN** she is not listed as waiting for Tasker
+- **WHEN** Priya opens Tickets, which she can use
+- **THEN** she is not listed as waiting for Tickets
 
 #### Scenario: A new starter shows up
 

@@ -16,7 +16,8 @@ export const partial = 'featherbase-server'
 
 // What differs between the environments this file is applied to, each read
 // from Railway on 31-Oct-2026. An environment missing here is refused rather
-// than guessed at. A volume's region and size are stated so an apply keeps them.
+// than guessed at. Staging is not here: since 18-Dec-2026 it builds from the
+// client's own repository, which owns its settings (#1570). A volume's region and size are stated so an apply keeps them.
 const ENVIRONMENTS: Record<string, {
   service: string
   /** The branch Railway deploys: production deploys only what is promoted to its release branch. */
@@ -33,19 +34,6 @@ const ENVIRONMENTS: Record<string, {
     // #1260: longer than the server's 25 s drain (graceful-shutdown.ts).
     // Siraj, 17-Nov-2026: "ok to do it when we promote to prod next".
     drainingSeconds: 30,
-  },
-  staging: {
-    service: 'featherbase',
-    branch: 'main',
-    volume: { name: 'featherbase-staging-data', region: 'sfo', sizeMB: 50000 },
-    // #1260: longer than the server's 25 s drain (graceful-shutdown.ts).
-    drainingSeconds: 30,
-    watchPatterns: [
-      'apps/**', 'packages/**', 'pnpm-lock.yaml', 'tools/dev.mjs', 'tools/build-instance-apps.mjs', 'tools/instance-apps.mjs',
-      'client-apps/jeyarama/instances/dash/**', 'client-apps/jeyarama/dash/**', 'client-apps/jeyarama/equipment/**', 'client-apps/jeyarama/forecasting/**',
-      'example-apps/tasker/**',
-      'example-apps/tickets/**',
-    ],
   },
 }
 
