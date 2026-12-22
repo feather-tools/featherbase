@@ -26,6 +26,7 @@ import { glossaryDeclaration, syncAppGlossary, validateGlossary } from './glossa
 import { sql, withTransaction, usingTransaction } from './db'
 import { logActivity } from './audit'
 import { appTableDifferences } from './app-differences'
+import { linkOptionalColumns } from './optional-links'
 import { appDeclaring, registerAppTables } from './app-own-tables'
 import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
@@ -1107,6 +1108,8 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         await syncDeclaredRows(name, version, prepared.target.manifest.tables,
           { prior: prepared.prior.manifest.tables, operations: prepared.pending.flatMap(m => m.operations), actor })
         await applyJobPlan(name, version, prepared.jobs, prepared.prior.manifest.jobs ?? [], actor)
+        // #1587: a Table this version adds may be the one another app's optional link waits for.
+        await linkOptionalColumns(actor)
       })))
     } catch (error) {
       invalidateMeta()
