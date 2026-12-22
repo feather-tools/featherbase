@@ -19,6 +19,7 @@ import { canonical } from './runtime-migrations'
 import { checkDeclaration, parseManifest, readPackageDeclaration } from './runtime-packages'
 import { copyTarget } from './read-only-copy'
 import { errorMessage } from './errors'
+import { packageImportProblems } from './package-imports'
 
 type Declaration = Awaited<ReturnType<typeof readPackageDeclaration>>
 type Manifest = Declaration['manifest']
@@ -88,10 +89,12 @@ const tablesOf = (manifest: Manifest) => [
   ...(manifest.datasets ?? []).flatMap((dataset) => (dataset.store === 'table' ? [copyTarget(manifest.name, dataset.name)] : [])),
 ]
 /** A manifest as it was, read as today's reader reads it (an older way of
- *  writing a grant included); as written when today's reader refuses it. */
+ *  writing a grant included); as written when today's reader refuses it.
+ *  Its version, if it states one, is not part of the manifest (#1625). */
 function earlierManifest(json: unknown): Record<string, any> | undefined {
   if (!json || typeof json !== 'object') return undefined
-  try { return parseManifest(json) } catch { return json as Record<string, any> }
+  const { version: _version, ...declared } = json as Record<string, unknown>
+  try { return parseManifest(declared) } catch { return declared as Record<string, any> }
 }
 /** A JSON file of `folder` as it was at `commit`; undefined when it was not there. */
 function before(folder: string, commit: string, file: string): unknown {
@@ -217,6 +220,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   for (const folder of [...new Set(found.apps)].sort()) {
     const declaration = await declare(folder)
     if (declaration) apps.push({ folder, manifest: declaration.manifest, version: declaration.pkg.version })
+    for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
   }
 
   // 2. Each instance: its apps, its settings file, the Tables it links.

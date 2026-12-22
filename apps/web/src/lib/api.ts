@@ -1,6 +1,6 @@
 import type { SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
-import { followDevice } from '@featherbase/shop-floor/theme'
+import { followDevice } from '@featherbase/ui-kit/theme'
 import { clearVisitJournal } from './recents'
 import { forgetFrames } from './frame-memory'
 import { pageLoad } from './page-load'

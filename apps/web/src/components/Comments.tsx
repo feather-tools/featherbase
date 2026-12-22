@@ -4,7 +4,7 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isOpaqueId, usePrincipalName } from '../lib/people'
 import { ApiError, api, getSessionUser, listResource } from '../lib/api'
 import { useWhoAmI } from '../lib/session'
-import { buttonClasses, cardClasses, inputClasses, raisedClasses } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
 
 interface CommentRow {
   row_id: string

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { areaAxes, areaFilters, areaLevels, areaLoader as declaredAreaLoader, type AreaAxis, type DeclaredArea, type DeclaredAreaLevel } from '@featherbase/shop-floor'
+import { areaAxes, areaFilters, areaLevels, areaLoader as declaredAreaLoader, type AreaAxis, type DeclaredArea, type DeclaredAreaLevel } from '@featherbase/ui-kit/internal'
 import { api, listResource } from './api'
 import { useWhoAmI } from './session'
 

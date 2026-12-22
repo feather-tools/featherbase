@@ -3,7 +3,7 @@
 // Made-up store layout: Region ← Store ← Section → Floor.
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
-import { NARROW_QUERY } from '@featherbase/shop-floor'
+import { NARROW_QUERY } from '@featherbase/ui-kit/internal'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
 import { test, expect, renderApp } from './pg-test'

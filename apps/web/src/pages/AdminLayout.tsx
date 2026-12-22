@@ -20,9 +20,9 @@ import { SETTINGS_PATH, useWaitingCount } from './Settings'
 import { NoAccessPage, Waiting } from './RestrictedShell'
 import { HealthBanner, SetupBanner } from './InstanceHealth'
 import { useSetupOffer } from './FirstRunSetup'
-import { StatusPill } from '@featherbase/shop-floor'
-import { Cable, Search, Settings, Eye, LogIn, Table, type LucideIcon } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { StatusPill } from '@featherbase/ui-kit/internal'
+import { Cable, Search, Settings, Eye, LogIn, Table, type LucideIcon } from '@featherbase/ui-kit/internal'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 import { ADMIN_HOME_SHORTCUT_DEF, NEW_ROW_SHORTCUT_DEF, noteShortcutUse, useShortcut } from '../lib/shortcuts'
 
 

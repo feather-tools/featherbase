@@ -7,7 +7,7 @@ import { AdminLayout } from '../pages/AdminLayout'
 import { ListView } from '../components/ListView'
 import type { Filter } from '../components/ListFilters'
 import { FormView } from '../components/FormView'
-import { Breadcrumbs, Button, Notice, SearchInput, Select, Skeleton } from '@featherbase/shop-floor'
+import { Breadcrumbs, Button, Notice, SearchInput, Select, Skeleton } from '@featherbase/ui-kit/internal'
 import { labScenarios, type LabScenario } from './fixtures'
 
 /** Uses server filters, not a search of the currently loaded page. */

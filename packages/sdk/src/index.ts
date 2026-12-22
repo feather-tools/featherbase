@@ -1,9 +1,16 @@
-// What an app may use from the platform besides the UI (@featherbase/shop-floor):
-// the addresses of the platform's own pages, the shapes the platform checks an
-// app's answers against, and the types of the server module it loads.
+// @featherbase/sdk (ADR 0030 §4): everything a package uses from the platform besides the screen
+// building blocks (@featherbase/ui-kit). A package's page gets it at run time from the platform, through the
+// import map the server writes into its index.html; its tests and typechecks use the types-only output.
 //
-// Every name is listed. An app needing something else asks for it here; it
-// never reaches into `shared` or `apps/server` (pnpm check:app-imports).
+// Every name is listed. A package needing something else asks for it here; it never reaches into
+// `shared` or `apps/server`. `featherbase validate` refuses an import of a name this file does not
+// list, and changing a listed name is a breaking change (ADR 0030 §4, "Settled with it", 6).
+
+// The API client: the package's reads, actions and Tables, at the version its page was built at.
+export { ApiError, VIEWING_AS_ATTRIBUTE, VIEWING_ONLY, appClient, myPlaces, runningApp, startViewAs, viewAsOffer, viewingAs, type AppClient, type AppTable, type RowFilter, type RowPeople } from './app-client'
+
+// How a package's page opens: sign in again, no access, nothing loaded, or the screen.
+export { AppStart } from './AppStart'
 
 // Addresses of the platform's pages for a Table, a row and an app.
 export { appHref, rowHref, tableHref } from 'shared'

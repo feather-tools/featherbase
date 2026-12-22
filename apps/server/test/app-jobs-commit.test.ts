@@ -20,9 +20,9 @@ it('a failed settings read retries the job, then succeeds when the database is r
     const { discoverPackages } = await import('../src/runtime-packages')
     const { installApp } = await import('../src/apps')
     const { runOneJob } = await import('../src/jobs')
-    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'featherbase-setupretry', version: '1.0.0', type: 'module' }))
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'featherbase-setupretry', type: 'module' }))
     await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
-      manifestVersion: 1, platformVersion: '2026-10', name: 'setupretry', title: 'Setup retry',
+      manifestVersion: 1, platformVersion: '2026-10', name: 'setupretry', version: '1.0.0', title: 'Setup retry',
       entryTable: 'setupretry.note', server: 'server.mjs',
       tables: [{ name: 'setupretry.note', label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
       settings: [{ name: 'feed_id', required: false }],

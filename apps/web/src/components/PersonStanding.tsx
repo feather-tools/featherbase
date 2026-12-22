@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { RecordLink, StatusPill, type StatusTone } from '@featherbase/shop-floor'
+import { RecordLink, StatusPill, type StatusTone } from '@featherbase/ui-kit/internal'
 import { api } from '../lib/api'
 
 /** #1267 step 3: who a person is to the organisation, as the people app says it. */

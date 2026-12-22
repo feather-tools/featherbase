@@ -6,8 +6,8 @@ import { ApiError, api, listResource } from '../lib/api'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
 import { FilterBar, type Filter } from './ListFilters'
-import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses, raisedClasses } from '@featherbase/shop-floor'
-import { columnAlignClasses, fmtCount, fmtNumber, kindOfColumnType, type ColumnKind } from '@featherbase/shop-floor'
+import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { columnAlignClasses, fmtCount, fmtNumber, kindOfColumnType, type ColumnKind } from '@featherbase/ui-kit/internal'
 
 type Row = Record<string, unknown>
 

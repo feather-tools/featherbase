@@ -16,7 +16,7 @@ import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
 import { appPageAction, useAppVisits } from '../src/lib/app-visits'
-import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 

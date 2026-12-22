@@ -88,8 +88,8 @@ test('each app shows what changed in its current version, newest first', async (
       { version: '1.1.0', changes: ['A quantity of 0 is refused (#11)'] },
       { version: '1.0.0', changes: ['First release (#10)'] },
     ]
-    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), releaseNotes }))
-    await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'other', version: '1.2.0', type: 'module' }))
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), version: '1.2.0', releaseNotes }))
+    await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'other', type: 'module' }))
     await discoverAppLibrary([], root)
     const { catalog } = await admin.get<Apps>('/api/apps')
     const other = catalog.find(app => app.name === 'other')!

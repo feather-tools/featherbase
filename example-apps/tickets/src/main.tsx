@@ -6,8 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { THEME_CHANGE_EVENT, paintTheme } from '@featherbase/shop-floor/theme'
-import { useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/shop-floor/sidebar'
+import { THEME_CHANGE_EVENT, paintTheme, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
 import {
   action,
   read,

@@ -402,8 +402,8 @@ describe('a dropped Table takes its grants with it', () => {
   async function version(v: string, manifest: Record<string, unknown>) {
     const directory = await mkdtemp(resolve('test/.swap-'))
     directories.push(directory)
-    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/swap', version: v }))
-    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...base, ...manifest }))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/swap' }))
+    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...base, version: v, ...manifest }))
     return directory
   }
   const first = () => version('0.1.0', { entryTable: 'swap.a', tables: [a, b], permissions: [clerkReadsB] })
@@ -456,9 +456,9 @@ describe('#821: qualified app Table slug ownership', () => {
   const table = (name: string, label = 'Original task label') => ({ name, label, id_pattern: 'prompt', columns: [{ column_name: 'title', label: 'Title', column_type: 'Data' }] })
   async function artifact(version: string, tables: ReturnType<typeof table>[], operations: unknown[] = []) {
     const directory = await mkdtemp(resolve('test/.slugpolicy-'))
-    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/slugpolicy', version }))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/slugpolicy' }))
     await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-      manifestVersion: 1, platformVersion: '2026-10', name: 'slugpolicy', title: 'Slug policy',
+      manifestVersion: 1, platformVersion: '2026-10', name: 'slugpolicy', version, title: 'Slug policy',
       entryTable: tables[0].name, tables, permissions: [],
       ...(operations.length ? { migrations: [{ id: 'evolve', fromVersion: '0.1.0', toVersion: version, operations }] } : {}),
     }))

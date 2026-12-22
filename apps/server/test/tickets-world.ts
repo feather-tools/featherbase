@@ -14,7 +14,7 @@ import { sql } from '../src/db'
 import { grantRole, makeTable } from './fixtures'
 
 export const TICKETS_DIRECTORY = resolve('../..', 'example-apps/tickets')
-export const TICKETS_VERSION = (JSON.parse(readFileSync(resolve(TICKETS_DIRECTORY, 'package.json'), 'utf8')) as { version: string }).version
+export const TICKETS_VERSION = (JSON.parse(readFileSync(resolve(TICKETS_DIRECTORY, 'featherbase.json'), 'utf8')) as { version: string }).version
 
 /** Today's Tables as they stood before `later` migrations: each relabel (#1256) and each added column (#1397) undone. */
 export function tablesBefore<T extends { name: string; label: string; columns?: { column_name: string }[] }>(tables: T[],

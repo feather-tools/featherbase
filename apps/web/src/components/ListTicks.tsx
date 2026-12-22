@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
-import { Notice, RecordLink, RoundTick } from '@featherbase/shop-floor'
+import { Notice, RecordLink, RoundTick } from '@featherbase/ui-kit/internal'
 import { ApiError, api, type ListResult } from '../lib/api'
 import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { TableMeta } from '../lib/meta'

@@ -105,6 +105,7 @@ import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTE
 import { appOperation, appOperationApart, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
+import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -951,7 +952,7 @@ app.get('*', async (c, next) => {
     const html = bytes.toString('utf8')
     const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent })
     const body = path.extname(file) !== '.html' || !clientEntry ? new Uint8Array(bytes)
-      : new TextEncoder().encode(composeRuntimeShell(html, shellOf(catalog.find((entry) => entry.name === name)!)))
+      : new TextEncoder().encode(withPlatformModules(composeRuntimeShell(html, shellOf(catalog.find((entry) => entry.name === name)!))))
     return new Response(body, {
       headers: {
         'Content-Type': types[path.extname(file)] ?? 'application/octet-stream',
@@ -2261,6 +2262,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
+servePlatformModules(app) // ADR 0030 §4: the modules a package's page imports by name
 serveWebDist(app, webDist)
 
 /** Boot this process as the server: refuse a bad configuration, listen on

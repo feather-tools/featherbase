@@ -1,10 +1,10 @@
 // The navigation rule (#1227): every Featherbase record shown on a screen is a
-// RecordLink (@featherbase/shop-floor). A link to the record, an app's own page
+// RecordLink (@featherbase/ui-kit). A link to the record, an app's own page
 // when it maps one, plain text only when the viewer may not open it.
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
-import { RecordLink, RecordPagesProvider } from '@featherbase/shop-floor'
+import { RecordLink, RecordPagesProvider } from '@featherbase/ui-kit/internal'
 
 describe('RecordLink', () => {
   test("is a link to the record's Featherbase page, named, with who it is beside the name", () => {

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LIST_LAYOUTS, type ListLayout } from 'shared'
-import { useMediaQuery } from '@featherbase/shop-floor'
+import { useMediaQuery } from '@featherbase/ui-kit/internal'
 import { api, getToken } from './api'
 import { useMeta } from './meta'
 import { tableViewDefaultQuery } from './table-view-default'

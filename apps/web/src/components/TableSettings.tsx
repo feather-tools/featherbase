@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Card, Notice, PageHeader, RecordLink, buttonClasses, fmtCount, raisedClasses, TABLE_CLASSES, headCellClasses } from '@featherbase/shop-floor'
+import { Card, Notice, PageHeader, RecordLink, buttonClasses, fmtCount, raisedClasses, TABLE_CLASSES, headCellClasses } from '@featherbase/ui-kit/internal'
 import { ApiError, api } from '../lib/api'
 import { isArchived, isSystemWritten, isView, tableLabel, useMeta, type TableMeta } from '../lib/meta'
 import { dataColumns } from '../lib/list-view-columns'

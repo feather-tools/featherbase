@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "dash",
+  "version": "1.0.0",
   "title": "Dash stand-in",
   "entryTable": "dash.note",
   "server": "server.mjs",

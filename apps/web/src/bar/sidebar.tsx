@@ -1,6 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { APP_ACCENT_ATTRIBUTE } from '@featherbase/shop-floor/theme'
+import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
 import { getSignedInUser } from '../lib/api'

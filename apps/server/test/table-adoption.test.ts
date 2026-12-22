@@ -28,9 +28,9 @@ async function appPackage(name: string, version: string, tables: unknown[], extr
   const directory = await mkdtemp(resolve('test/.adopt-'))
   dirs.push(directory)
   const first = (tables[0] as { name: string }).name
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@adoption-proof/${name}`, version, files: ['featherbase.json'] }))
+  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@adoption-proof/${name}`, files: ['featherbase.json'] }))
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: name, entryTable: first, tables, permissions: [], ...extra,
+    manifestVersion: 1, platformVersion: '2026-10', name, version, title: name, entryTable: first, tables, permissions: [], ...extra,
   }))
   return directory
 }

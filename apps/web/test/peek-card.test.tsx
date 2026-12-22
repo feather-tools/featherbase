@@ -2,7 +2,7 @@
 // (main CI, run 44889661691, measured PeekCard without the record page's tests). Made-up words.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { PeekCard } from '@featherbase/shop-floor'
+import { PeekCard } from '@featherbase/ui-kit/internal'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers() })

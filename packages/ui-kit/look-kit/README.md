@@ -134,9 +134,9 @@ that opens in place, and the "built from" share bar and donut.
 ## For whoever changes the kit
 
 `featherbase-look.css` is built by `tools/look-kit.mjs`; do not edit it. Its tokens are copied from
-`packages/shop-floor/src/styles.css`, its icons from the components' icon set, its classes from
+`packages/ui-kit/src/styles.css`, its icons from the components' icon set, its classes from
 `src/classes.css`, and the font from the package the app serves. Each class restates one shared component in
-`packages/shop-floor/src`; when a component's look changes, change its class to match.
+`packages/ui-kit/src`; when a component's look changes, change its class to match.
 
 ```bash
 pnpm look-kit         # rebuild featherbase-look.css

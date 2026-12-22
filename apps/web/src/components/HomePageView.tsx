@@ -3,7 +3,7 @@ import { rowHref, tableHref } from 'shared'
 import { useHomePages, type HomePageShortcut } from '../lib/home-pages'
 import { ActivityFeed } from './ActivityFeed'
 import { ResumeStrip, RoutineCard } from './HomeRecall'
-import { cardClasses, touchRowClasses } from '@featherbase/shop-floor'
+import { cardClasses, touchRowClasses } from '@featherbase/ui-kit/internal'
 
 // UI-027 / #80: a Home Page renders its grouped link cards (curated in the
 // `links` sub-table through the generic FormView — no dedicated editor) plus
