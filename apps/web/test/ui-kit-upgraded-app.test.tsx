@@ -5,12 +5,19 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { PlatformProvider, Tags, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { test, expect } from './pg-test'
+
+// The web lanes have no browser for the server's PDFs: the print path runs whole, up to the page it would make, which
+// comes back as the file. The PDF's bytes are the server's tests' (print-pdf.test.ts).
+vi.mock('server/src/print', async (load) => ({
+  ...await load<typeof import('server/src/print')>(),
+  renderPdf: async (html: string) => Buffer.from(html),
+}))
 
 const OTHER = join(resolve('../..'), 'test-apps/other')
 const LONG = { timeout: 15_000 }
@@ -65,5 +72,6 @@ test("a kit component on a package's page reads and changes an upgraded app's ro
   // A file too (#1662): the record's PDF comes through the kit's page client; a plain link to it is refused.
   expect((await admin.fetch('/api/print/other.task/TASK-UP')).status).toBe(409)
   const pdf = await pageCalls.download('/api/print/other.task/TASK-UP')
-  expect([pdf.name, (await pdf.blob.text()).slice(0, 5)]).toEqual(['TASK-UP.pdf', '%PDF-'])
+  expect(pdf.name).toBe('TASK-UP.pdf')
+  expect(await pdf.blob.text()).toContain('TASK-UP')
 }, 90_000)
