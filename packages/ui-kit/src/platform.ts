@@ -179,15 +179,19 @@ class Reads {
     return read
   }
   /** Reads `path`. A read already on its way is reused unless `again`: a change's refresh must not take an answer
-   *  sent before the change. */
+   *  sent before the change. A read overtaken by a newer one is done when that one is, so whoever waits for it finds
+   *  the newest answer drawn. */
   load(path: string, again = true): Promise<void> {
     const read = this.entry(path)
     if (read.out && !again) return read.out
     read.stale = false
-    const out = read.out = this.calls.get(path).then(
+    const out: Promise<void> = read.out = this.calls.get(path).then(
       (data) => { if (read.out === out) { read.data = data; read.error = undefined } },
       (error: unknown) => { if (read.out === out) read.error = error instanceof Error ? error : new Error(String(error)) },
-    ).finally(() => { if (read.out === out) { read.out = undefined; read.seen++; read.listeners.forEach((l) => l()) } })
+    ).then(() => {
+      if (read.out !== out) return read.out
+      read.out = undefined; read.seen++; read.listeners.forEach((l) => l())
+    })
     read.listeners.forEach((l) => l())
     return out
   }

@@ -21,6 +21,7 @@ export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, 
 export { Notice } from './Notice'
 export { Skeleton } from './Skeleton'
 export { StarButton } from './StarButton'
+export { RecordStar, STARS_TOPIC } from './RecordStar'
 export { pillClasses, StatusPill, type StatusTone } from './StatusPill'
 export { TOAST_MS, ToastProvider, useToast } from './Toast'
 export { DataCards, DataList, NARROW_QUERY, type DataColumn } from './DataList'
