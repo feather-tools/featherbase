@@ -4,7 +4,7 @@ import { choiceLabel } from 'shared'
 import { api, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { NO_COLUMN_TYPES, useMeta, type ColumnDef, type TableMeta } from '../lib/meta'
-import { buttonClasses, inputClasses } from '@featherbase/ui-kit'
+import { RecordPdf, buttonClasses, inputClasses } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 
@@ -171,6 +171,8 @@ export function PrintView({
           <button onClick={() => window.print()} className={buttonClasses()} data-testid="print-button">
             Print
           </button>
+          {/* #1662: the same PDF a package's page offers, in the format and letterhead chosen here. */}
+          <RecordPdf table={table} row={name} format={format} letterHead={letterHeadChoice} />
         </div>
       </div>
 
