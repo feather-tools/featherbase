@@ -9,7 +9,7 @@ ADR 0030 (packages and modules) keeps a wall between packages only if it stops t
 - An action on one of Featherbase's own Tables needs no permission declared by the package; the person's permissions decide.
 - Authorization dimension and fact Tables may be any local Table (stored here, not a platform Table). Their columns are checked when used.
 - A job may read every row of any stored, non-platform Table. A document job may read any Table as each owner, and a notice may link a row of any Table. noteRecord takes any Table.
-- A package's Tables count towards the Admin like any other Table's, so a person whose grant is on them can open the Admin, and signing in no longer sends them into the package (#659's rule is withdrawn).
+- A package's Tables count towards the Admin like any other Table's, so a person whose grant is on them can open the Admin. #659's landing stays until modules replace it (owner, 22-Dec-2026): someone whose own roles reach only a package with pages of its own still goes straight to it on sign-in.
 - **Rules from other packages**: a package may add a validator or a destructive guard to a Table that is not its own. It declares each in `featherbase.json` `rules`, with a line saying what it checks or refuses. Rules run after the Table's own rules, by package name. Each refusal begins "Rule from <package>:". A switched-off package's rules pause. `GET /api/table_def/:name/rules` lists them for the Table's settings page.
 - Defects in kept walls: a plain-named Table a package adopted refuses while the package is off; uninstall refuses while another Table links to one of the package's Tables.
 

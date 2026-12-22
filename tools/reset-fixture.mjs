@@ -27,12 +27,12 @@ export async function resetFixture() {
   const clients = []
   const env = { ...process.env, NODE_ENV: 'development', FEATHERBASE_ENV: 'development', FILE_STORAGE_DIR: '', DATABASE_URL: urls[0] }
   for (const folder of ['tools', 'apps/server/node_modules', 'client-apps/acme/instances/shop', 'client-apps/acme/shop']) mkdirSync(join(base, folder), { recursive: true })
-  for (const file of ['dev.mjs', 'featherbase.mjs']) copyFileSync(join(root, 'tools', file), join(base, 'tools', file))
+  for (const file of ['dev.mjs', 'featherbase.mjs', 'instance-apps.mjs']) copyFileSync(join(root, 'tools', file), join(base, 'tools', file))
   copyFileSync(join(root, 'apps/server/package.json'), join(base, 'apps/server/package.json'))
   // Resolve the real package (whose entry is src/index.js), not a workspace
   // node_modules tree with pnpm links whose layout differs on Windows.
   symlinkSync(resolve(dirname(serverRequire.resolve('postgres')), '..'), join(base, 'apps/server/node_modules/postgres'), 'junction')
-  writeFileSync(join(base, 'client-apps/acme/instances/shop/instance.json'), JSON.stringify({ apps: ['client-apps/acme/shop'] }))
+  writeFileSync(join(base, 'client-apps/acme/instances/shop/instance.json'), JSON.stringify({ apps: ['shop'] }))
   writeFileSync(join(base, 'client-apps/acme/shop/featherbase.json'), JSON.stringify({ name: 'shop' }))
   function run(args, overrides = {}) {
     return spawnSync(process.execPath, [join(base, 'tools/featherbase.mjs'), ...args], {

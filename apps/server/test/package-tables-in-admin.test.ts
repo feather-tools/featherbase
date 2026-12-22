@@ -1,7 +1,9 @@
 // ADR 0030 (owner, 21-Dec-2026) took down #659: an installed package's Tables
 // count towards "can use Admin" like any other Table. A person's roles decide
 // what they may read or change, whichever package's Table it is, so a grant
-// on a package's Table opens the Admin, and the sign-in lands them there.
+// on a package's Table opens the Admin. #659's landing stays until modules
+// replace it (owner, 22-Dec-2026): someone whose own roles reach only that
+// package still goes straight to it on sign-in.
 // What stays: a switched-off package's Tables refuse, so a grant on one opens
 // nothing, and grants to All earn no Admin by themselves.
 import { resolve } from 'node:path'
@@ -59,8 +61,15 @@ describe("a person whose only grant is on an installed package's Table", () => {
     expect(await reader.post('/api/open_admin', {})).toMatchObject({ landing: '/featherbase/admin' })
   })
 
-  test('signing in lands them in the Admin, not in the package', async ({ admin, createUser }) => {
+  test('signing in lands them in the package, whose reader they only are', async ({ admin, createUser }) => {
     const reader = await appReader(admin, createUser, 'app.only.landing@example.com')
+    expect(await landingOf(reader.user, 'localhost')).toEqual({ landing: '/dash/' })
+  })
+
+  test('once their own roles reach an instance Table too, signing in leaves them in the Admin', async ({ admin, createUser }) => {
+    const reader = await appReader(admin, createUser, 'app.and.instance.landing@example.com')
+    await admin.post('/api/table_def', { name: 'Back Room', columns: [{ column_name: 'title', column_type: 'Data' }] })
+    await grantRole(admin, { table: 'Back Room', role: ROLE, can_read: true })
     expect(await landingOf(reader.user, 'localhost')).toEqual({})
   })
 
