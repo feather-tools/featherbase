@@ -293,3 +293,14 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
     .map((el) => el.getAttribute('data-testid')).filter((id) => id !== 'sidebar-recents-heading' && id !== 'sidebar-group-heading')
   expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
 })
+
+test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', title: 'Call the electrician' } })
+  const reader = await appOnlyReader(admin, createUser)
+  await reader.put('/api/stars', { table: 'barproof.note', row_id: 'asd-note' })
+  const left: string[] = []
+  const { inside } = openAppPage(reader, (href) => left.push(href))
+  fireEvent.click(await inside.findByRole('link', { name: 'Starred 1' }, WAIT))
+  await waitFor(() => expect(left).toEqual(['/featherbase/starred']), WAIT)
+})

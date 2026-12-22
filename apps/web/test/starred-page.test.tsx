@@ -7,6 +7,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { moved, type Star } from '../src/lib/stars'
 import { test, renderApp } from './pg-test'
+import { bridgeRealtime } from './realtime-bridge'
 
 configure({ asyncUtilTimeout: 10_000 })
 const TASK = 'Starred Errand'
@@ -24,10 +25,33 @@ async function errands(admin: TestClient, createUser: (o: { email: string; roles
 }
 const list = () => screen.findByRole('list', { name: 'Starred records' })
 const order = async () => [...(await list()).querySelectorAll('[data-record-link]')].map((a) => a.textContent)
+const rowOf = (title: string) => screen.getByRole('button', { name: `Move ${title}` }).closest('li')!
+/** Pick a row up by its handle. */
+async function start(title: string) {
+  const handle = await screen.findByRole('button', { name: `Move ${title}` })
+  const event = createEvent.dragStart(handle)
+  Object.defineProperty(event, 'dataTransfer', { value: { setData() {}, setDragImage() {} } })
+  fireEvent(handle, event)
+  return handle
+}
 const saved = async (as: TestClient) => (await as.get<{ stars: Star[] }>('/api/stars')).stars.map((s) => s.title)
 
-beforeEach(() => { vi.stubGlobal('scrollTo', () => {}) })
-afterEach(() => { vi.unstubAllGlobals() })
+const live = () => JSON.parse(document.documentElement.dataset.realtimeChannels ?? '[]') as string[]
+/** Someone else marks an errand Done. */
+async function finish(admin: TestClient, row_id: string) {
+  const row = await admin.get<Record<string, unknown>>(`/api/table/${encodeURIComponent(TASK)}/${row_id}`)
+  await admin.post('/api/save_row', { table: TASK, row: { ...row, status: 'Done' } })
+}
+
+let bridge: ReturnType<typeof bridgeRealtime>
+beforeEach(() => { vi.stubGlobal('scrollTo', () => {}); bridge = bridgeRealtime() })
+afterEach(() => {
+  vi.restoreAllMocks()
+  // Signed out first: a socket closed while a token is stored schedules a reconnect (#1135).
+  localStorage.clear()
+  bridge()
+  vi.unstubAllGlobals()
+})
 
 describe('the Starred page', () => {
   test('someone without the Admin sees their records, each a link with its Table and status', async ({ admin, createUser }) => {
@@ -52,14 +76,6 @@ describe('the Starred page', () => {
   test('dragging shows the new order, and a drop saves it; a drag let go elsewhere changes nothing', async ({ admin, createUser }) => {
     const user = await errands(admin, createUser)
     await renderApp(STARRED_PATH, user)
-    const start = async (title: string) => {
-      const handle = await screen.findByRole('button', { name: `Move ${title}` })
-      const event = createEvent.dragStart(handle)
-      Object.defineProperty(event, 'dataTransfer', { value: { setData() {}, setDragImage() {} } })
-      fireEvent(handle, event)
-      return handle
-    }
-    const rowOf = (title: string) => screen.getByRole('button', { name: `Move ${title}` }).closest('li')!
     const handle = await start('Book the van')
     fireEvent.dragEnter(rowOf('Call the electrician'))
     expect(await order()).toEqual(['Book the van', 'Call the electrician', 'Order the paint'])
@@ -70,6 +86,47 @@ describe('the Starred page', () => {
     fireEvent.drop(await list())
     await waitFor(async () => expect((await saved(user))[0]).toBe('Book the van'))
     expect(await order()).toEqual(['Book the van', 'Call the electrician', 'Order the paint'])
+  })
+
+  test('a drag let go past the end of the list lands where it was shown', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    await renderApp(STARRED_PATH, user)
+    await start('Call the electrician')
+    fireEvent.dragEnter(rowOf('Book the van'))
+    // The browser drops only where the drag over it was accepted.
+    const past = screen.getByRole('heading', { name: 'Starred' })
+    expect(fireEvent.dragOver(past)).toBe(false)
+    fireEvent.drop(past)
+    await waitFor(async () => expect((await saved(user)).slice(0, 3)).toEqual(['Order the paint', 'Book the van', 'Call the electrician']))
+  })
+
+  test('a record finished elsewhere leaves the list by itself, even while a row is being dragged', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    await renderApp(STARRED_PATH, user)
+    expect(await order()).toHaveLength(3)
+    await waitFor(() => expect(live()).toContain(`list:${TASK}`))
+    await start('Call the electrician')
+    fireEvent.dragEnter(rowOf('Book the van'))
+    await finish(admin, 'E-2')
+    await screen.findByRole('button', { name: 'Finished 2' })
+    fireEvent.drop(await list())
+    await waitFor(async () => expect(await order()).toEqual(['Book the van', 'Call the electrician']))
+  })
+
+  test('only a change to a starred record asks for the stars again', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    await user.delete(`/api/stars/${encodeURIComponent(TASK)}/E-2`)
+    await renderApp(STARRED_PATH, user)
+    expect(await order()).toHaveLength(2)
+    await waitFor(() => expect(live()).toContain(`list:${TASK}`))
+    const real = globalThis.fetch
+    let reads = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => { if (String(input).endsWith('/api/stars')) reads++; return real(input, init) })
+    await finish(admin, 'E-2')
+    // The starred one changes after it, so once that shows, the first has had its chance.
+    await finish(admin, 'E-1')
+    await screen.findByRole('button', { name: 'Finished 2' })
+    expect(reads).toBe(1)
   })
 
   test('Finished is folded below the list, and Clear Stars takes those stars off', async ({ admin, createUser }) => {
@@ -118,4 +175,37 @@ test('moving above, below, to the bottom, and above itself', () => {
   expect(ids(moved([a, b, c], a, c))).toBe('bac')
   expect(ids(moved([a, b, c], a, null))).toBe('bca')
   expect(ids(moved([a, b, c], a, a))).toBe('abc')
+})
+
+test("a star made through a view is the base Table's, and the button counts what each list can show", async ({ admin, createUser }) => {
+  const user = await errands(admin, createUser, ['Errand Reader'])
+  await user.delete(`/api/stars/${encodeURIComponent(TASK)}/E-2`)
+  await admin.post('/api/table_def', { name: 'Open Errand', kind: 'view', view_of: TASK, view_filters: [['status', '=', 'Open']] })
+  const view = await renderApp(tableHref('Open Errand'), user)
+  // E-4 is starred too, and Done: this list cannot show it.
+  await screen.findByRole('button', { name: 'Starred 2' })
+  const star = await screen.findByRole('button', { name: 'Star: Order the paint' })
+  await waitFor(() => expect(star).toBeEnabled())
+  fireEvent.click(star)
+  await screen.findByRole('button', { name: 'Starred 3' })
+  await waitFor(async () => expect(await saved(user)).toContain('Order the paint'))
+  view.unmount()
+  await renderApp(tableHref(TASK), user)
+  await waitFor(async () => expect(await screen.findByRole('button', { name: 'Star: Order the paint' })).toHaveAttribute('aria-pressed', 'true'))
+  await screen.findByRole('button', { name: 'Starred 4' })
+})
+
+test('taking a star off on the second page of a starred list stays on that page', async ({ admin, createUser }) => {
+  const user = await errands(admin, createUser, ['Errand Reader'])
+  for (let n = 10; n < 32; n++) {
+    await admin.post('/api/save_row', { table: TASK, row: { row_id: `F-${n}`, title: `Errand ${n}`, status: 'Open' } })
+    await user.put('/api/stars', { table: TASK, row_id: `F-${n}` })
+  }
+  await renderApp(tableHref(TASK), user)
+  fireEvent.click(await screen.findByRole('button', { name: 'Starred 26' }))
+  await screen.findByText(/^1–20 of 26$/)
+  fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+  await screen.findByText(/^21–26 of 26$/)
+  fireEvent.click(await screen.findByRole('button', { name: 'Star: Errand 30' }))
+  await screen.findByText(/^21–25 of 25$/)
 })

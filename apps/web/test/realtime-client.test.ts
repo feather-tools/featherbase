@@ -105,3 +105,11 @@ test('a socket that errors is closed', () => {
   ;(socket.onerror as () => void)()
   expect(socket.readyState).toBe(RecordingSocket.CLOSED)
 })
+
+test('watching nothing opens no connection', () => {
+  const client = new RealtimeClient()
+  client.subscribe([], () => {})
+  expect(RecordingSocket.all).toHaveLength(0)
+  client.subscribe(['list:Task'], () => {})
+  expect(RecordingSocket.all).toHaveLength(1)
+})
