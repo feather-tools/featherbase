@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
-import { Sentence, cx, fmtCount, useRecordHref, type SentencePart } from '@featherbase/shop-floor'
+import { Sentence, cx, fmtCount, useRecordHref, type SentencePart } from '@featherbase/ui-kit/internal'
 import { api, listResource } from '../lib/api'
 import { useBacklinks } from '../lib/connections'
 import { parseChain, type Filter } from '../lib/linked-filters'

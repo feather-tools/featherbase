@@ -1,14 +1,14 @@
 {
-  "name": "@featherbase/shop-floor",
+  "name": "@featherbase/ui-kit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./internal": "./src/internal.ts",
     "./styles.css": "./src/styles.css",
+    "./theme.css": "./src/theme.css",
     "./theme": "./src/theme.ts",
-    "./app-client": "./src/app-client.ts",
-    "./app-start": "./src/AppStart.tsx",
     "./format": "./src/format.ts",
     "./icons": "./src/icons.ts",
     "./hierarchy": "./hierarchy/index.ts",

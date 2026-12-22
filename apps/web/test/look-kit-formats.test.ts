@@ -3,9 +3,9 @@
 // JavaScript, because a prototype opened from disk has no build step; this
 // test runs both on the same values, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest'
-import { fmtCount, fmtDate, fmtExact, fmtINR, fmtMonthYear, fmtPct } from '@featherbase/shop-floor/format'
+import { fmtCount, fmtDate, fmtExact, fmtINR, fmtMonthYear, fmtPct } from '@featherbase/ui-kit/format'
 // A plain browser script: loading it sets `fbLook` on the global object.
-import '../../../packages/shop-floor/look-kit/featherbase-look.js'
+import '../../../packages/ui-kit/look-kit/featherbase-look.js'
 
 interface KitFormats {
   inr(x: number | null | undefined, options?: { signed?: boolean }): string

@@ -1,1 +1,1 @@
-{"name": "featherbase-notebook", "version": "2.0.0", "type": "module", "files": ["featherbase.json"]}
+{"name": "featherbase-notebook", "type": "module", "files": ["featherbase.json"]}

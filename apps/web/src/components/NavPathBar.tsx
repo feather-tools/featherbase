@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { PathBar, RecentPaths } from '@featherbase/shop-floor'
+import { PathBar, RecentPaths } from '@featherbase/ui-kit/internal'
 import { encodePath, type NavPath } from '../lib/nav-path'
 import { usePageNavigation } from '../lib/navigation'
 import { useNavigationSettings } from '../lib/nav-settings'

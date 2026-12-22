@@ -1,5 +1,5 @@
 // The navigation rule (#1227, AGENTS.md § UI rules): every Featherbase record
-// shown on any screen is a RecordLink (@featherbase/shop-floor); a plain-text
+// shown on any screen is a RecordLink (@featherbase/ui-kit); a plain-text
 // record name is a bug. This guard reads source, like design-guards.test.ts.
 // It counts, per file, the record links still built by hand (the row route, or
 // rowHref): the counts below may only go down, and no other file may gain one.
@@ -47,7 +47,7 @@ const ALLOWED: Record<string, number> = {
 }
 
 function screens(): string[] {
-  const listed = execFileSync('git', ['ls-files', 'apps/web/src', 'client-apps', 'example-apps', 'packages/shop-floor/src'], { cwd: ROOT, encoding: 'utf8' })
+  const listed = execFileSync('git', ['ls-files', 'apps/web/src', 'client-apps', 'example-apps', 'packages/ui-kit/src'], { cwd: ROOT, encoding: 'utf8' })
   return listed.split('\n').filter(here).filter((file) => file.endsWith('.tsx') && !/\.(test|stories)\.tsx$/.test(file) && !file.endsWith('/RecordLink.tsx'))
 }
 

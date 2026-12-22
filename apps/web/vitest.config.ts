@@ -49,7 +49,7 @@ export default defineConfig({
       // Moving the shared UI out of this app must not remove it from the
       // coverage denominator; these same component tests still exercise it.
       allowExternal: true,
-      include: ['src/**/*.{ts,tsx}', '../../packages/shop-floor/src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', '../../packages/ui-kit/src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/**/*.d.ts', '**/*.stories.{ts,tsx}'],
       reporter: ['text', 'json-summary', ['json', { file: '../.nyc_output/jsdom.json' }]],
       // Without this a single failing test suppresses the report entirely

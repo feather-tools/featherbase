@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ActorName } from '../lib/people'
-import { cardClasses, fmtInstant } from '@featherbase/shop-floor'
+import { cardClasses, fmtInstant } from '@featherbase/ui-kit/internal'
 import { activityQuery, AuthorInitials, type VersionRow } from './Comments'
 import { useChangeFormat } from '../lib/change-format'
 import { AgentMark } from './AgentMark'

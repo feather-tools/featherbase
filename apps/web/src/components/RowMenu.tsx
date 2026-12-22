@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
-import { cx, menuClasses, menuItemClasses } from '@featherbase/shop-floor'
+import { cx, menuClasses, menuItemClasses } from '@featherbase/ui-kit/internal'
 
 // #1235 item 9 (UI standard §5): a row's destructive actions wait behind a ⋯
 // button, never as a button on every row. Each item asks its own confirm

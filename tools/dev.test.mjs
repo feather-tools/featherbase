@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { DevError, assertLocal, chooseInstance, clientBuildsFolder, loadClientBuildTools, repoName, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify } from './dev.mjs'
+import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, clientBuildsFolder, loadClientBuildTools, repoName, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
 
 function repoWith(instanceJson) {
   const base = mkdtempSync(join(tmpdir(), 'dev-test-'))
@@ -80,10 +80,13 @@ test('an app folder without a manifest is named', () => {
 })
 
 test('the command line', () => {
-  assert.deepEqual(parseCommand(['acme/shop', '--check', '--environment', 'dev']), { instance: 'acme/shop', check: true, madeUpData: false, environment: 'dev', clientFolder: undefined, choose: false })
+  assert.deepEqual(parseCommand(['acme/shop', '--check', '--environment', 'dev']), { instance: 'acme/shop', check: true, madeUpData: false, environment: 'dev', clientFolder: undefined, choose: false, watch: undefined })
   assert.equal(parseCommand(['acme/shop', '--client-folder', '../acme-apps']).clientFolder, '../acme-apps')
   assert.throws(() => parseCommand(['acme/shop', '--client-folder']), /--client-folder takes the folder/)
   assert.equal(parseCommand(['acme/shop', '--made-up-data']).madeUpData, true)
+  assert.equal(parseCommand(['acme/shop', '--watch', 'store']).watch, 'store')
+  assert.throws(() => parseCommand(['acme/shop', '--watch']), /--watch takes one of the instance's apps/)
+  assert.throws(() => parseCommand(['acme/shop', '--watch', 'store', '--check']), /--watch keeps start running .*--check stops it/)
   assert.throws(() => parseCommand(['--nope']), DevError)
 })
 
@@ -314,16 +317,16 @@ function stage(t, pkg, { lock } = {}) {
   if (lock) writeFileSync(join(repo, 'board', 'package-lock.json'), lock)
   const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
   const runs = []
-  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return { 'featherbase-shop-floor.tgz': 'sum' } }
+  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return { 'featherbase-ui-kit.tgz': 'sum' } }
   const run = () => stageClientApp(board, {}, { packKit, npm: (args) => { runs.push(args[0]); mkdirSync(join(board.root, 'node_modules', '.bin'), { recursive: true }) } })
   return { board, repo, runs, run }
 }
 
 test('a client folder\'s app is copied beside the packed packages and pointed at them, its folder untouched', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/shop-floor': 'file:../../../packages/shop-floor' } }
+  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../../../packages/ui-kit' } }
   const { board, repo, runs, run } = stage(t, pkg, { lock: '{"links":"into a checkout"}' })
-  assert.deepEqual(run(), { pointed: true, installed: true })
-  assert.deepEqual(JSON.parse(readFileSync(join(board.root, 'package.json'), 'utf8')).dependencies, { '@featherbase/shop-floor': 'file:../.featherbase/featherbase-shop-floor.tgz' })
+  assert.deepEqual(run(), { pointed: true, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
+  assert.deepEqual(JSON.parse(readFileSync(join(board.root, 'package.json'), 'utf8')).dependencies, { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' })
   assert.ok(existsSync(join(board.root, 'src', 'main.tsx')))
   assert.ok(!existsSync(join(board.root, 'dist')) && !existsSync(join(board.root, 'node_modules', 'left')))
   // Its lockfile records links into a checkout: installed anew.
@@ -333,15 +336,15 @@ test('a client folder\'s app is copied beside the packed packages and pointed at
   assert.deepEqual(readdirSync(join(repo, 'board')).sort(), ['dist', 'featherbase.json', 'node_modules', 'package-lock.json', 'package.json', 'src'])
   // Nothing it installs changed: no second install, and a file removed from the repository goes from the copy.
   rmSync(join(repo, 'board', 'src', 'main.tsx'))
-  assert.deepEqual(run(), { pointed: true, installed: false })
+  assert.deepEqual(run(), { pointed: true, installed: false, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
   assert.deepEqual(runs, ['install'])
   assert.ok(!existsSync(join(board.root, 'src', 'main.tsx')))
 })
 
 test('an app already pointed at the packed packages installs from its own lockfile', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/shop-floor': 'file:../.featherbase/featherbase-shop-floor.tgz' } }
+  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }
   const { board, runs, run } = stage(t, pkg, { lock: '{"lockfileVersion":3}' })
-  assert.deepEqual(run(), { pointed: false, installed: true })
+  assert.deepEqual(run(), { pointed: false, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
   assert.deepEqual(runs, ['ci'])
   assert.equal(readFileSync(join(board.root, 'package-lock.json'), 'utf8'), '{"lockfileVersion":3}')
 })
@@ -351,7 +354,7 @@ test('an app with no dependencies is staged, though npm makes it no node_modules
   writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board' }))
   const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
   const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return {} }
-  assert.deepEqual(stageClientApp(board, {}, { packKit, npm: () => {} }), { pointed: false, installed: true })
+  assert.deepEqual(stageClientApp(board, {}, { packKit, npm: () => {} }), { pointed: false, installed: true, packed: {} })
   assert.ok(existsSync(join(board.root, 'node_modules', '.featherbase-staged')))
 })
 
@@ -374,6 +377,197 @@ function withInstances(t, ...instances) {
 
 const never = () => assert.fail('asked, but there was only one answer')
 const quiet = () => {}
+
+// #1620: a start builds only what changed, and --watch rebuilds one app on save.
+
+/** A platform app in a checkout, depending on a platform folder by file:, and a recording npm. */
+function platformApp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'dev-build-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const app = { name: 'shop', root: join(dir, 'example-apps', 'shop') }
+  const kit = join(dir, 'packages', 'kit')
+  mkdirSync(join(app.root, 'src'), { recursive: true })
+  mkdirSync(join(kit, 'src'), { recursive: true })
+  writeFileSync(join(app.root, 'package.json'), JSON.stringify({ name: 'shop', dependencies: { kit: 'file:../../packages/kit' } }))
+  writeFileSync(join(app.root, 'featherbase.json'), JSON.stringify({ name: 'shop', server: 'dist/server.mjs', client: 'dist/client' }))
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'one')
+  writeFileSync(join(kit, 'src', 'button.tsx'), 'kit one')
+  const builds = []
+  let fail = false
+  const run = (command, args) => {
+    if (args.join(' ') !== 'run build') return
+    if (fail) throw new DevError('npm run build failed (exit 2)')
+    builds.push('build')
+    mkdirSync(join(app.root, 'dist', 'client'), { recursive: true })
+    writeFileSync(join(app.root, 'dist', 'client', 'index.html'), 'built')
+  }
+  const said = []
+  const build = (extra = {}) => buildApp(app, {}, { run, say: (line) => said.push(line), ...extra }).built
+  return { app, kit, builds, build, said, failing: (value) => { fail = value } }
+}
+
+test('a second start with nothing changed builds no app', (t) => {
+  const { builds, build, said } = platformApp(t)
+  assert.equal(build(), true)
+  assert.equal(build(), false)
+  assert.deepEqual(builds, ['build'])
+  assert.deepEqual(said, ['shop: unchanged since its last build, not built again'])
+})
+
+test('an app is built again when its files, its lockfile or a platform folder it names change', (t) => {
+  const { app, kit, builds, build } = platformApp(t)
+  build()
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
+  assert.equal(build(), true)
+  writeFileSync(join(app.root, 'package-lock.json'), '{"lockfileVersion":3}')
+  assert.equal(build(), true)
+  writeFileSync(join(kit, 'src', 'button.tsx'), 'kit two')
+  assert.equal(build(), true)
+  rmSync(join(app.root, 'src', 'main.tsx'))
+  writeFileSync(join(app.root, 'src', 'other.tsx'), 'two')
+  assert.equal(build(), true)
+  assert.equal(builds.length, 5)
+})
+
+test('what a build writes or installs does not count as a change, and a removed dist is rebuilt', (t) => {
+  const { app, kit, builds, build } = platformApp(t)
+  build()
+  for (const folder of [join(app.root, 'node_modules', 'react'), join(kit, 'node_modules', 'x'), join(app.root, 'dist', 'server'), join(kit, 'dist')]) {
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'file.js'), 'written')
+  }
+  writeFileSync(join(app.root, 'tsconfig.tsbuildinfo'), '{}')
+  assert.equal(build(), false)
+  rmSync(join(app.root, 'dist'), { recursive: true })
+  assert.equal(build(), true)
+  assert.equal(builds.length, 2)
+})
+
+test('a build that failed is not trusted: the next start builds again', (t) => {
+  const { app, builds, build, failing } = platformApp(t)
+  build()
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
+  failing(true)
+  assert.throws(() => build(), /npm run build failed/)
+  failing(false)
+  assert.equal(build(), true)
+  assert.deepEqual(builds, ['build', 'build'])
+})
+
+test('a client folder\'s app is built again when the packed platform packages change', (t) => {
+  const { app } = platformApp(t)
+  const builds = []
+  const client = { ...app, source: app.root }
+  let packed = { 'featherbase-ui-kit.tgz': 'one' }
+  const stage = () => ({ packed })
+  const built = () => buildApp(client, {}, { run: () => builds.push('build'), stage, say: () => {} }).built
+  assert.equal(built(), true)
+  assert.equal(built(), false)
+  packed = { 'featherbase-ui-kit.tgz': 'two' }
+  assert.equal(built(), true)
+  assert.notEqual(buildFingerprint(client, { a: '1' }), buildFingerprint(client, { a: '2' }))
+})
+
+test('a client folder\'s copy keeps its build between starts, so an unchanged app is not rebuilt', (t) => {
+  const { board, run } = stage(t, { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }, { lock: '{"lockfileVersion":3}' })
+  run()
+  mkdirSync(join(board.root, 'dist', 'client'), { recursive: true })
+  writeFileSync(join(board.root, 'dist', 'client', 'index.html'), 'built')
+  run()
+  assert.equal(readFileSync(join(board.root, 'dist', 'client', 'index.html'), 'utf8'), 'built')
+})
+
+test('--watch names one of the instance\'s apps, by name or as instance.json lists it', () => {
+  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+  assert.equal(watchedApp(instance, 'store_app').name, 'store_app')
+  assert.equal(watchedApp(instance, 'store').name, 'store_app')
+  assert.throws(() => watchedApp(instance, 'todo'), /--watch todo: acme\/shop has no such app\. Name one of: store_app/)
+})
+
+test('the API is not restarted by an app\'s build: the apps\' folders are not watched', () => {
+  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+  const [store] = instance.apps
+  assert.deepEqual(apiWatchArguments(instance), ['watch', '--exclude', `${store.root.split(sep).join('/')}/**`, 'src/index.ts'])
+  assert.deepEqual(apiWatchArguments(resolveInstance(undefined)), ['watch', 'src/index.ts'])
+})
+
+const settled = () => new Promise((done) => setTimeout(done, 600))
+
+test('--watch rebuilds the app once for saves that come together, and not for what a build writes', async (t) => {
+  const { app } = platformApp(t)
+  let builds = 0
+  const said = []
+  const stop = watchApp(app, {}, { build: () => ({ built: ++builds > 0 }), say: (line) => said.push(line), settle: 200 })
+  t.after(stop)
+  // macOS reports the files made just before the watch began, a little late; the real build finds them unchanged.
+  await settled()
+  builds = 0
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
+  writeFileSync(join(app.root, 'src', 'more.tsx'), 'three')
+  await settled()
+  assert.equal(builds, 1)
+  mkdirSync(join(app.root, 'dist', 'client'), { recursive: true })
+  writeFileSync(join(app.root, 'dist', 'client', 'index.html'), 'built')
+  mkdirSync(join(app.root, 'node_modules'), { recursive: true })
+  writeFileSync(join(app.root, 'node_modules', 'x.js'), 'installed')
+  await settled()
+  assert.equal(builds, 1)
+  assert.ok(said.includes('==> shop rebuilt: refresh the page to see it.'))
+})
+
+test('--watch rebuilds an app that has no server module', async (t) => {
+  const { app } = platformApp(t)
+  writeFileSync(join(app.root, 'featherbase.json'), JSON.stringify({ name: 'shop', client: 'dist/client' }))
+  const said = []
+  const warned = []
+  const stop = watchApp(app, {}, { build: () => ({ built: true }), say: (line) => said.push(line), warn: (line) => warned.push(line), settle: 200 })
+  t.after(stop)
+  await settled()
+  said.length = 0
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
+  await settled()
+  assert.ok(said.includes('==> shop rebuilt: refresh the page to see it.'))
+  assert.deepEqual(warned, [])
+})
+
+test('--watch that cannot watch the folder says so, and start keeps serving', (t) => {
+  const { app } = platformApp(t)
+  const warned = []
+  const stop = watchApp({ ...app, root: join(app.root, 'gone') }, {}, { build: () => ({ built: true }), say: () => {}, warn: (line) => warned.push(line) })
+  stop()
+  assert.match(warned[0], /^!! Cannot watch .*gone: .*shop is served as built; start again to rebuild it\.$/)
+})
+
+test('--watch says when the server code changed too, and keeps the last build when one fails', async (t) => {
+  const { app } = platformApp(t)
+  const said = []
+  const warned = []
+  let next = 'server'
+  const build = () => {
+    if (next === 'fail') throw new DevError('npm run build failed (exit 2)')
+    mkdirSync(join(app.root, 'dist'), { recursive: true })
+    if (next === 'server') writeFileSync(join(app.root, 'dist', 'server.mjs'), String(Math.random()))
+    return { built: true }
+  }
+  const stop = watchApp(app, {}, { build, say: (line) => said.push(line), warn: (line) => warned.push(line), settle: 200 })
+  t.after(stop)
+  await settled()
+  next = 'server'
+  said.length = 0
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'two')
+  await settled()
+  assert.ok(said.includes('    Its server code changed too: stop and start again to load it.'))
+  said.length = 0
+  next = 'client'
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'three')
+  await settled()
+  assert.ok(said.includes('==> shop rebuilt: refresh the page to see it.'))
+  assert.ok(!said.some((line) => line.includes('server code')))
+  next = 'fail'
+  writeFileSync(join(app.root, 'src', 'main.tsx'), 'four')
+  await settled()
+  assert.ok(warned.includes('!! shop did not build: npm run build failed (exit 2). The page shows its last build; save again to retry.'))
+})
 
 test('from a client\'s repository with one instance, start needs no name', async (t) => {
   const { platform, repo, file } = withInstances(t)

@@ -19,7 +19,7 @@ import {
   type PanePlaceValue,
   type TreeNode,
   type ViewMode,
-} from '@featherbase/shop-floor'
+} from '@featherbase/ui-kit/internal'
 
 const SHELVES = [
   { name: 'Top shelf', code: 'S-1', load: 'Light cartons', checked: '02-Nov-2026' },

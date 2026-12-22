@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "grantproof",
+  "version": "1.0.0",
   "title": "Grant proof",
   "entryTable": "grantproof.gift",
   "server": "server.mjs",

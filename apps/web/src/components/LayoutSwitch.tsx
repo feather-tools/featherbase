@@ -1,5 +1,5 @@
 import { LIST_LAYOUTS, type ListLayout } from 'shared'
-import { PanelLeft, PanelRight, Rows3, cx, type LucideIcon } from '@featherbase/shop-floor'
+import { PanelLeft, PanelRight, Rows3, cx, type LucideIcon } from '@featherbase/ui-kit/internal'
 
 // #1259 (Siraj, 17-Nov; switch mockup Option 1): three icon buttons right after
 // a list's title. The chosen view is a white tile on a soft fill; each button

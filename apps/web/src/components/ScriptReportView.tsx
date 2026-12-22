@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { choiceLabel } from 'shared'
 import { api, ApiError } from '../lib/api'
 import { CannotShow } from './CannotShow'
-import { buttonClasses, cardClasses, columnAlignClasses, inputClasses, kindOfValues, labelClasses, type ColumnKind } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses, columnAlignClasses, inputClasses, kindOfValues, labelClasses, type ColumnKind } from '@featherbase/ui-kit/internal'
 import { useI18n } from '../lib/i18n'
 
 // RPT-005: renders a server-side Code Report — its declared filter controls

@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "datasetproof",
+  "version": "1.0.0",
   "title": "Dataset proof",
   "entryTable": "datasetproof.note",
   "server": "server.mjs",
