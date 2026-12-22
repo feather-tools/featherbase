@@ -448,7 +448,7 @@ cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit
 ```
 
 The same `apps:pack` brings the platform's **shared Claude skills** of that
-version (#1648): each skill `tools/shared-skills.mjs` lists is copied, as
+version (#1648), `explain-diff` first: each skill `tools/shared-skills.mjs` lists is copied, as
 plain files, into the repository's `.claude/skills/<name>/`, and
 `.featherbase/shared-skills.json` records the platform commit and each file's
 checksum. Commit them with the tarballs; whoever pulls has the skills, cloud

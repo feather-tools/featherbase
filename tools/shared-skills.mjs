@@ -30,7 +30,10 @@ import { basename, dirname, join, resolve } from 'node:path'
  * .claude/skills/. Only skills useful to someone building packages; a skill
  * about the platform's own process stays here.
  */
-export const SHARED_SKILLS = []
+export const SHARED_SKILLS = [
+  // Explaining a change to its owner (owner, 22-Dec-2026): SKILL.md and big-changes.md.
+  'explain-diff',
+]
 
 /** The record of what was inherited, beside the packed packages. */
 export const SKILLS_RECORD = 'shared-skills.json'
