@@ -167,9 +167,55 @@ export const migrationSchema = z.object({
   })
 })
 export type PackageMigration = z.infer<typeof migrationSchema>
-type MigrationEntry = { id: string; checksum: string }
+// #1694: `written` marks an entry taken over the step as written (this platform's); an entry without it was
+// made by an older platform, from the step as its parser took it.
+type MigrationEntry = { id: string; checksum: string; written?: true }
+
+// #1694: a step's checksum is taken over the step as its featherbase.json
+// writes it, not as the parser takes it, so a field the parser learns later
+// never moves the checksum of a step an instance already holds.
+// parseManifest records each parsed step's written form here; a step made in
+// code, never parsed, is its own written form.
+const written = new WeakMap<PackageMigration, string>()
+export function recordWritten(steps: PackageMigration[], asWritten: unknown) {
+  if (Array.isArray(asWritten)) steps.forEach((step, index) => written.set(step, checksum(asWritten[index])))
+}
+const stepChecksum = (step: PackageMigration) => written.get(step) ?? checksum(step)
 export const migrationLedger = (migrations: PackageMigration[]): MigrationEntry[] =>
-  migrations.map(m => ({ id: m.id, checksum: checksum(m) }))
+  migrations.map(m => ({ id: m.id, checksum: stepChecksum(m), written: true as const }))
+
+// #1694: until #1694 a ledger held each step as the parser of the day took it.
+// The parser drops the keys it does not know, and it learned these after the
+// steps were written: on a Table an addTable or dropTable step declares,
+// sort_column, sort_order and track_changes (#1587), and on its columns,
+// optional_link (#1587). Every other step kind refuses keys it does not know,
+// so it parsed as it does today. Each form below is a platform's parser
+// before #1694, frozen: never add a key to them.
+const PARSED_TABLE_KEYS = ['access_policy', 'name', 'label', 'module', 'kind', 'is_submittable', 'id_pattern', 'title_column',
+  'reading_presentation', 'description', 'system', 'decides_scope', 'scope_on', 'scope_required', 'queue', 'correction_path',
+  'search_columns', 'person_column', 'data_source', 'external_schema', 'external_table', 'external_pk', 'external_modified',
+  'columns', 'rows', 'seeded_columns']
+const PARSED_COLUMN_KEYS = ['column_name', 'label', 'column_type', 'reference_table', 'table_column', 'choices', 'choice_labels',
+  'row_table', 'reqd', 'unique', 'default_value', 'read_only', 'hidden', 'in_list_view', 'tier', 'description', 'source_column']
+const PARSER_FORMS = [
+  // From #1587 to #1694.
+  { table: [...PARSED_TABLE_KEYS, 'sort_column', 'sort_order', 'track_changes'], column: [...PARSED_COLUMN_KEYS, 'optional_link'] },
+  // Before #1587.
+  { table: PARSED_TABLE_KEYS, column: PARSED_COLUMN_KEYS },
+]
+const only = <T extends object>(value: T, keys: string[]) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) as T
+function asParsedBy(step: PackageMigration, form: (typeof PARSER_FORMS)[number]): PackageMigration {
+  return { ...step, operations: step.operations.map(op => op.kind !== 'addTable' && op.kind !== 'dropTable' ? op
+    : { ...op, table: { ...only(op.table, form.table), columns: op.table.columns.map(column => only(column, form.column)) } }) }
+}
+
+/** #1694: whether an installed ledger entry records this step, unedited: as written for an entry this platform
+ *  made, or as the parser of a platform before #1694 took it for one an older platform made. Nothing else
+ *  matches, so a step edited since it was recorded is refused. */
+export const recordsStep = (entry: MigrationEntry, step: PackageMigration) => entry.id === step.id &&
+  (entry.written ? entry.checksum === stepChecksum(step)
+    : PARSER_FORMS.some(form => entry.checksum === checksum(asParsedBy(step, form))))
 
 type Column = TableDef['columns'][number]
 type State = DeclaredTable[]

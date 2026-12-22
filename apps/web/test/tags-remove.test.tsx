@@ -13,7 +13,7 @@ function renderTags({ mayTag = true, removing = async () => ({}) }: { mayTag?: b
   const calls: PlatformCalls = {
     get: async <T,>(path: string) => (path === rowCapabilitiesPath('Customer', 'C-1') ? { tag: mayTag } : { tags: ['urgent', 'vip'] }) as T,
     post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
-    delete: del as PlatformCalls['delete'], upload: async <T,>() => ({}) as T,
+    delete: del as PlatformCalls['delete'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(<PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>)
   return del

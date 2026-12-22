@@ -71,7 +71,7 @@ export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordAc
 export { commentAnchor } from './ConversationEntry'
 export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'
 export type { ChangeFormat, ChangeWords, RecordVersion } from './ConversationChanges'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'

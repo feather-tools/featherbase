@@ -217,6 +217,7 @@ export function ListCell({
   // #910: a link opens the linked row in the drill pane, over this list.
   const navigation = useNavigation()
   const nav = navigation?.step.screen === 'list' && navigation.step.table === table ? navigation : null
+  const navigate = useNavigate()
   // #881: a link to a row of any Table reads as a link to the row's own Table.
   const anyTable = shownCol.table_column ? row[shownCol.table_column] : undefined
   const col = shownCol.table_column
@@ -229,6 +230,14 @@ export function ListCell({
         to="/featherbase/admin/table/$table/row/$name"
         search={{ prefill: undefined }}
         params={{ table, name: String(row.row_id) }}
+        // #1678 point 2: the row's own name opens its page with this list, as filtered, as the place before it, so
+        // the path row shows and Back returns to the list. A new tab or a copied link opens the page on its own.
+        onClick={(e) => {
+          // Where the title opens the pane instead, the row took the click first.
+          if (e.defaultPrevented || !nav || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          void navigate({ href: nav.href(push(nav.path, { screen: 'row', table, row: String(row.row_id) })) })
+        }}
         className={touchLinkClasses('font-medium text-action hover:underline')}
       >
         {col.column_name === 'row_id' && isPrincipalTable(table) ? (
