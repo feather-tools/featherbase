@@ -7,6 +7,7 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
 import { inputClasses, labelClasses } from './Field'
+import { DEFAULT_SETTINGS, formatValue, type DisplaySettings } from './format'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
 
@@ -189,6 +190,8 @@ interface ColumnFieldProps {
  *  or that this person may not read, draws nothing. */
 export function ColumnField({ table, column: name, value, onChange, error, row, className, private: isPrivate }: ColumnFieldProps) {
   const meta = usePlatformRead<{ columns?: KitColumn[] }>(`/api/table/${encodeURIComponent(table)}:meta`)
+  // SET-004: how the instance writes dates and amounts; anyone signed in may read it.
+  const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DEFAULT_SETTINGS
   const id = `${useId()}-${name}`
   const column = meta.data?.columns?.find((c) => c.column_name === name)
   if (!column) return null
@@ -203,18 +206,29 @@ export function ColumnField({ table, column: name, value, onChange, error, row, 
     ...(describedBy ? { 'aria-describedby': describedBy } : {}),
     'aria-required': column.reqd ? true : undefined,
   }
+  // Under a date or an amount, the value as the instance writes it (a native box can't); a read-only one shows only
+  // that, once, never raw text with an echo under it.
+  const formatted = FORMATTED.has(column.column_type)
+  const shown = formatted && value != null && value !== '' ? formatValue(column.column_type, value, settings) : null
+  const control = formatted && column.read_only
+    ? <input type="text" readOnly value={formatValue(column.column_type, value, settings)} className={inputClasses()} {...inputProps} disabled />
+    : <ColumnControl table={table} column={column} value={value} onChange={onChange} row={row} inputProps={inputProps} private={isPrivate} />
   return (
     <div className={className} data-form-field={name}>
       <label htmlFor={id} className={labelClasses()}>
         <span id={labelId}>{column.label ?? name}</span>
         {column.reqd ? <span aria-hidden="true" className="text-negative"> *</span> : null}
       </label>
-      <ColumnControl table={table} column={column} value={value} onChange={onChange} row={row} inputProps={inputProps} private={isPrivate} />
+      {control}
       {hint && <p id={hintId} className="mt-1 text-xs text-ink-subtle" data-testid={`hint-${name}`}>{hint}</p>}
+      {shown && !column.read_only && <p className="mt-1 text-xs text-ink-subtle" data-testid={`preview-${name}`}>{shown}</p>}
       {error && <p id={errorId} className="mt-1 text-xs text-negative" data-testid={`error-${name}`}>{error}</p>}
     </div>
   )
 }
+
+/** The kinds whose value a native box can't write as the instance does. */
+const FORMATTED = new Set(['Date', 'Datetime', 'Currency', 'Float'])
 
 /** An ISO instant as a datetime-local box shows it, in this browser's time. */
 function toLocalDatetime(iso: string): string {
