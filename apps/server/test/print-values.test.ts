@@ -44,5 +44,5 @@ test("a print format's columns print as the Admin shows them; raw.<column> is th
   await saveDoc('Print Format', { row_id: 'Pv Bill Slip', ref_table: 'Pv Bill',
     template: '<p>{{ amount }}|{{ raw.amount }}|{{ due }}|{{ raw.due }}|{{ stage }}|{{ raw.stage }}|{{ raw.nothing }}</p>' }, 'Administrator')
   const html = await renderPrintHtml('Pv Bill', 'bill-1', 'Administrator', 'Pv Bill Slip', 'none')
-  expect(html).toMatch(/<p>₹1,23,456\.50\|123456\.50*\|22-Dec-2026\|2026-12-22[^|]*\|Closed\|shut\|<\/p>/)
+  expect(html).toMatch(/<p>₹1,23,456\.50\|123456\.50*\|22-Dec-2026\|2026-12-22\|Closed\|shut\|<\/p>/)
 })
