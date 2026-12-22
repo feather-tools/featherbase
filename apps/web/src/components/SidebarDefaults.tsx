@@ -239,7 +239,8 @@ function RecentDiffers({ entry, shared }: { entry: RecentEntry; shared: Set<stri
 }
 
 // #101 Phase 2: one sidebar recall row — label over sub-label, truncated to
-// the rail's width, ★-marked when it comes from the Frequent ranking.
+// the rail's width. A Frequent row shows its count and no star: a star means the
+// person starred the record (#1650).
 //
 // It is an anchor, not a button, and that is a correctness fix rather than a
 // style choice (#228). Every sidebar row is a *destination* — the searches
@@ -299,7 +300,6 @@ function SidebarRecentRow({
           ? <span data-testid="recent-differs"><RecentSub entry={entry} /></span>
           : shown.row ? <RecentRecord table={shown.row.table} rowId={shown.row.rowId} name={shown.row.name} /> : <EntryLabel entry={entry} />}
       </span>
-      {frequent && <span aria-hidden className={`text-xs ${GROUP_TONE.amber}`}>★</span>}
       <span className="shrink-0 text-xs tabular-nums text-ink-subtle">{meta}</span>
     </a>
   )

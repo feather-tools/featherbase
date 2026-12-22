@@ -7,7 +7,8 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
 import { inputClasses, labelClasses } from './Field'
-import { DEFAULT_SETTINGS, formatValue, type DisplaySettings } from './format'
+import { DISPLAY_DEFAULTS } from 'shared'
+import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
 
@@ -191,7 +192,7 @@ interface ColumnFieldProps {
 export function ColumnField({ table, column: name, value, onChange, error, row, className, private: isPrivate }: ColumnFieldProps) {
   const meta = usePlatformRead<{ columns?: KitColumn[] }>(`/api/table/${encodeURIComponent(table)}:meta`)
   // SET-004: how the instance writes dates and amounts; anyone signed in may read it.
-  const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DEFAULT_SETTINGS
+  const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DISPLAY_DEFAULTS
   const id = `${useId()}-${name}`
   const column = meta.data?.columns?.find((c) => c.column_name === name)
   if (!column) return null

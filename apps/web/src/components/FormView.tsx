@@ -36,7 +36,7 @@ import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
 import { ActionDisclosure } from './ActionDisclosure'
-import { RetireDialog, RetiredBadge, RetiredNotice, reactivateRow } from './RowRetirement'
+import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
 import { RowConnections, scrollToWhenShown } from './RowPane'
@@ -189,6 +189,7 @@ export function FormView({
   // #859: the server said Retire is the way out of a refused delete.
   const [deleteOffersRetire, setDeleteOffersRetire] = useState(false)
   const [retiring, setRetiring] = useState(false)
+  const reactivateRow = useReactivateRow(table, name)
   const [purging, setPurging] = useState(false)
   const [staleBanner, setStaleBanner] = useState(false)
   const [scriptError, setScriptError] = useState<string | null>(null)
@@ -792,7 +793,7 @@ export function FormView({
                 setBanner(null)
                 suppressStaleUntil.current = Date.now() + 2000
                 try {
-                  await reactivateRow(queryClient, table, name)
+                  await reactivateRow()
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')

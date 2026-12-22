@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { ActingMarksContext, type ActingMarks } from '../../src/components/ActAs'
 import { ListCell } from '../../src/components/ListRows'
-import { DEFAULT_SETTINGS } from '@featherbase/ui-kit'
+import { DEFAULT_SETTINGS } from '../../src/lib/settings'
 import { test, expect, renderApp } from '../pg-test'
 import { setViewedPerson } from '../../src/lib/viewing-as'
 

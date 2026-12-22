@@ -5,8 +5,7 @@ import { ApiError, api } from '../lib/api'
 import type { TableMeta } from '../lib/meta'
 import { PrincipalLink } from '../lib/people'
 import { RowTitle } from '../lib/row-titles'
-import { useSettings } from '../lib/settings'
-import { formatDateTime, formatValue } from '@featherbase/ui-kit'
+import { formatDateTime, formatValue, useSettings } from '../lib/settings'
 import { Button, Notice, cardClasses, touchLinkClasses } from '@featherbase/ui-kit'
 
 interface ImportConflict {

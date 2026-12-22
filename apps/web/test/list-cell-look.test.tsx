@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { RowDensityContext } from '@featherbase/ui-kit'
 import { ListCell } from '../src/components/ListRows'
 import type { ListColumn } from '../src/lib/list-view-columns'
-import { DEFAULT_SETTINGS } from '@featherbase/ui-kit'
+import { DEFAULT_SETTINGS } from '../src/lib/settings'
 import { summableColumn } from '../src/lib/column-kinds'
 import { titleWords } from '../src/components/ListView'
 

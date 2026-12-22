@@ -308,6 +308,8 @@ export interface BrowserAccount {
   method_label: string | null
   /** What they would type to sign in again: a connected service's ID, else the email or username. */
   sign_in_id: string | null
+  /** The address Google or Microsoft gave for this account, to ask that provider for it; null when it gave none. */
+  provider_email: string | null
   /** Seconds since the epoch. */
   last_used: number
   active: boolean

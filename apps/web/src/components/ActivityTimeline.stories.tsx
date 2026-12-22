@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, within } from 'storybook/test'
-import { DEFAULT_SETTINGS } from '@featherbase/ui-kit'
+import { DEFAULT_SETTINGS } from '../lib/settings'
 import { activityQuery, type VersionRow } from './Comments'
 import { ActivityTimeline } from './ActivityTimeline'
 

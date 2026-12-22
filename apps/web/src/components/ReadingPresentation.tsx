@@ -1,7 +1,6 @@
 import type { ReadingPresentation as Presentation } from 'shared'
 import { ROW_STAMPS, type TableMeta } from '../lib/meta'
-import { useSettings } from '../lib/settings'
-import { formatValue } from '@featherbase/ui-kit'
+import { formatValue, useSettings } from '../lib/settings'
 import { useI18n } from '../lib/i18n'
 import { cardClasses } from '@featherbase/ui-kit'
 

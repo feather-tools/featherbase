@@ -9,8 +9,7 @@ import { linkRowsTable, metaQuery, tableLabel, type ColumnDef, type TableMeta } 
 import { titleListColumn } from '../lib/list-view-columns'
 import { useCapabilities } from '../lib/session'
 import { areaLoader, useAppAreas } from '../lib/app-areas'
-import { useSettings } from '../lib/settings'
-import { formatValue } from '@featherbase/ui-kit'
+import { formatValue, useSettings } from '../lib/settings'
 import { useI18n } from '../lib/i18n'
 import type { NavPane } from '../lib/nav-path'
 import {

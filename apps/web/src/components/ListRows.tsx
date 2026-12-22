@@ -11,8 +11,7 @@ import { push } from '../lib/nav-path'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
 import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import { useI18n } from '../lib/i18n'
-import { useSettings, type Settings } from '../lib/settings'
-import { formatValue } from '@featherbase/ui-kit'
+import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
 import { OneLine } from './list-one-line'
 import { ActingBy, useRowActingMark } from './ActAs'
@@ -38,16 +37,13 @@ export function isPrincipalTable(table: string | null | undefined): boolean {
 
 const DATE_TYPES = new Set(['Date', 'Datetime'])
 
-export function cell(value: unknown, columnType: string, settings: Settings): string {
-  if (value == null || value === '') return '—'
-  // #1348 board 2: a yes/no reads Yes or No, in muted grey where it is drawn.
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  return formatValue(columnType, value, settings) || '—'
-}
+import { cellText as cell } from '@featherbase/ui-kit'
 
-// #1015: the row's name stays in view, so it may not take the whole window. Flex
-// keeps its Retired badge beside the link rather than clipped with it.
-export const NAME_CLIP = 'flex max-w-64 items-center [&>a]:min-w-0 [&>a]:truncate'
+export { cell }
+
+import { NAME_CLIP } from '@featherbase/ui-kit'
+
+export { NAME_CLIP }
 
 // One list row (+ its optional expanded child-rows row). Extracted so the
 // chevron and the inline subgrid don't clutter the main table loop.

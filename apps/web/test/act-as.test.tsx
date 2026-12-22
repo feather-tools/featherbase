@@ -16,7 +16,7 @@ import { ActSessionChanges, ActSessionsList, ActingBy, ActingMarksContext, Acces
 import { api } from '../src/lib/api'
 import { ListCell } from '../src/components/ListRows'
 import { RetiredNotice } from '../src/components/RowRetirement'
-import { DEFAULT_SETTINGS } from '@featherbase/ui-kit'
+import { DEFAULT_SETTINGS } from '../src/lib/settings'
 
 const WAIT = { timeout: 10_000 }
 afterEach(removeActAsApps)
