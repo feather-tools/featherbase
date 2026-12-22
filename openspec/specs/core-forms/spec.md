@@ -549,7 +549,7 @@ While an editable form has unsaved changes, a bar SHALL stay in view at the foot
 
 ### Requirement: A package's page picks linked rows as the Admin does
 
-A package's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person may open its Table, unless the page gives its own ways.
+A package's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person can open it, unless the page gives its own ways.
 
 #### Scenario: A visit's site is picked by a few letters on the app's page
 

@@ -24,8 +24,8 @@ export function RecordPagesProvider({ pageFor, children }: { pageFor: RecordPage
 
 // #1703: a record that opens in the Admin is a link only for someone who can use the Admin, the test the Starred list
 // uses (#1688); for anyone else on a package's page it is plain text, never a link to "Your apps". The Admin says once
-// that it is the Admin, so its own links ask nothing; a package's page, and the bar on it, ask /api/whoami once, shared
-// by every link.
+// that it is the Admin, so its own links ask nothing; a package's page, and the bar on it, ask /api/whoami in one read
+// that every link on show shares.
 let inTheAdmin = false
 /** The Admin's entry calls this once: every record link there opens in the Admin its viewer is using. The platform's
  *  bar on a package's page never does, though it shares the Admin's client. */
@@ -67,6 +67,18 @@ export function useCanOpen(table: string, ask = true): boolean {
   return ask && can
 }
 
+/** Where this viewer opens a record, or null where they can't: `address` (a page the caller names), else the app's own
+ *  page for it, else the Admin, only for someone who can use it. `given` is whether they may read the record, as
+ *  RecordLink's `canOpen`; false asks nothing. The one place that decides, for every link the kit draws to a record. */
+export function useWayToRecord(table: string, rowId: string, given: boolean | 'ask', address?: string): string | null {
+  const asked = useCanOpen(table, given === 'ask')
+  const page = useContext(RecordPages)(table, rowId)
+  const own = address ?? page
+  const mayUseAdmin = useMayUseAdmin(own === undefined && given !== false)
+  if (!(given === 'ask' ? asked : given)) return null
+  return own ?? (mayUseAdmin ? rowHref(table, rowId) : null)
+}
+
 /**
  * One Featherbase record, as a link to it.
  *
@@ -101,13 +113,9 @@ export function RecordLink({
   onNavigate?: (href: string) => void
   className?: string
 }) {
-  const asked = useCanOpen(table, given === 'ask')
-  const page = useContext(RecordPages)(table, rowId)
-  const inAdmin = href === undefined && page === undefined
-  const mayRead = given === 'ask' ? asked : given
-  const mayUseAdmin = useMayUseAdmin(inAdmin && given !== false)
-  const canOpen = mayRead && (!inAdmin || mayUseAdmin)
-  const to = href ?? page ?? rowHref(table, rowId)
+  // In a row that is itself the link, that link decides where it goes, so nothing is asked for these words.
+  const to = useWayToRecord(table, rowId, given, href ?? (inLink ? rowHref(table, rowId) : undefined))
+  const canOpen = to !== null
   const label = name?.trim() || 'Unnamed record'
   const words = (
     <>
@@ -120,7 +128,7 @@ export function RecordLink({
   const shape = layout === 'two-lines' ? 'inline-flex min-w-0 flex-col' : 'min-w-0'
   if (inLink && canOpen)
     return <span className={cx(shape, 'text-ink', className)} data-record-link="in-link" data-table={table} data-row={rowId}>{words}</span>
-  if (!canOpen)
+  if (to === null)
     return <span className={cx(shape, 'text-ink', className)} data-record-link="text" data-table={table} data-row={rowId}>{words}</span>
   return (
     <a

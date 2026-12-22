@@ -1,6 +1,10 @@
 import type { Preview } from '@storybook/react-vite'
 import { mswLoader } from 'msw-storybook-addon/csf3'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import '../src/index.css'
+
+// #1703: stories are drawn as in the Admin, where every record link opens.
+thisPageIsTheAdmin()
 
 // Stories answer /api from recordings (stories/replay.ts), given as each
 // story's `parameters.msw`; nothing reaches a server.
