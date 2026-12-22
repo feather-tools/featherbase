@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { choiceLabel, rowDisplayTitle } from 'shared'
-import { Notice, RecordLink, RoundTick, Select } from '@featherbase/ui-kit'
+import { ChevronDown, Notice, RecordLink, RoundTick, tagClasses } from '@featherbase/ui-kit'
 import { ApiError, api, type ListResult } from '../lib/api'
 import { isPickColumn, isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { TableMeta } from '../lib/meta'
 import { usePrincipalLabels } from '../lib/people'
 import { useI18n } from '../lib/i18n'
+import { Indicator } from './Indicator'
 
 // tick-in-list (#1623: every yes/no column): a yes/no column is ticked straight
 // from the list. ListView asks for `fields` and `columns`, and wraps its rows
@@ -149,8 +150,19 @@ export function ChoiceCell({ row, column, plain }: { row: Row; column: ListColum
   const choices = (column.choices ?? '').split('\n').filter(Boolean)
   // A value no longer among the choices still shows; blank is offered unless the column is required.
   const offered = [...(value && !choices.includes(value) ? [value] : []), ...choices]
+  const saving = ticks.isSaving(row)
+  const chevron = <ChevronDown aria-hidden size={13} strokeWidth={2.25} className="-mr-0.5 shrink-0 opacity-70" />
   return (
-    <Select
+    // The chip the list draws for this value, with a chevron; the select lies over it, clear, so a click on the chip
+    // opens the browser's own list. The chip follows what is on screen: grey while it saves, then the new colour.
+    <span className="relative inline-flex max-w-full rounded-full align-middle has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-focus">
+      {value ? (
+        <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
+          after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
+      ) : (
+        <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving ? 'Saving…' : <span className="sr-only">None</span>}{chevron}</span>
+      )}
+    <select
       aria-label={`${column.label} of ${shownTitle(title)}`}
       aria-busy={ticks.isSaving(row) || undefined}
       data-testid={`pick-${column.column_name}`}
@@ -165,11 +177,11 @@ export function ChoiceCell({ row, column, plain }: { row: Row; column: ListColum
         e.preventDefault()
         try { select.showPicker() } catch { /* no picker without a person's gesture */ }
       }}
-      wrapperClassName="inline-block max-w-full align-middle"
-      className="h-8 min-h-0 w-auto max-w-full truncate py-0 text-sm"
+      className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full opacity-0"
     >
       {(!column.reqd || value === '') && <option value="" />}
       {offered.map((o) => <option key={o} value={o}>{choiceLabel(o, column.choice_labels, t)}</option>)}
-    </Select>
+    </select>
+    </span>
   )
 }

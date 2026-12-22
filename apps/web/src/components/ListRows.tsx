@@ -154,8 +154,8 @@ export function ListRow({
         <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
         {columns.map((col, i) => (
           <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
-            {/* A tick is never clipped: its target reaches past the circle. */}
-            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
+            {/* A tick is never clipped: its target reaches past the circle. A choice's box leaves room for its focus ring. */}
+            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : isPickColumn(col) ? '-m-1 max-w-80 p-1' : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
             </OneLine>}
             {i > 0 && <LinkCellActions row={row} col={col} />}
