@@ -104,3 +104,22 @@ test('a form moved to another row shows that row, not the last one', async () =>
   expect(screen.getByLabelText('Label')).toHaveValue('Dry')
   expect(screen.getByTestId('form-status')).not.toHaveTextContent('Not saved')
 })
+
+test('Refresh with unsaved edits asks first; keeping them keeps what was typed', async () => {
+  const { calls, reads } = server()
+  render(<PlatformProvider calls={calls}><BinForm /></PlatformProvider>)
+  await act(async () => { reads[0]({ row_id: 'BIN-1', label: 'Cold', updated_at: at(1) }) })
+  fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Frozen' } })
+  // someone else's version, read once the row's event is heard
+  act(() => { window.dispatchEvent(new Event('focus')) })
+  await act(async () => { reads[1]({ row_id: 'BIN-1', label: 'Dry', updated_at: at(2) }) })
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('What you typed here will be lost')
+  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByLabelText('Label')).toHaveValue('Frozen')
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
+  await act(async () => { reads[2]?.({ row_id: 'BIN-1', label: 'Dry', updated_at: at(2) }) })
+  expect(screen.getByLabelText('Label')).toHaveValue('Dry')
+})

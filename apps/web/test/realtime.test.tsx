@@ -116,6 +116,70 @@ test('RT-002: the page that saved shows no refresh banner for its own save', asy
   }
 })
 
+/** The row's form open, its title box once it holds `title`. */
+async function openRow(admin: Admin, rowId: string, title: string) {
+  await renderApp(`/featherbase/admin/table/${enc(tableSlug(DT))}/row/${rowId}`, admin)
+  return waitFor(() => {
+    const el = document.querySelector<HTMLInputElement>('[data-field=title]')
+    expect(el).toHaveValue(title)
+    return el!
+  }, { timeout: 8000 })
+}
+
+// #1671: the page told its own save from another's by muting the row for 2 seconds, so a colleague's change in them
+// was missed. It compares the row's stamp now.
+test("a colleague's change made just after the page's own save is told", async ({ admin }) => {
+  await seed(admin)
+  await admin.post(`/api/table/${enc(DT)}`, { row_id: 'rt-close', title: 'before' })
+  bridge = bridgeRealtime()
+  const user = userEvent.setup()
+  const title = await openRow(admin, 'rt-close', 'before')
+  await waitFor(() => expect(live()).toContain(`row:${DT}:rt-close`))
+  await user.clear(title)
+  await user.type(title, 'mine')
+  await user.click(screen.getByTestId('form-save'))
+  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Saved')
+  const saved = await admin.get<Record<string, unknown>>(`/api/table/${enc(DT)}/rt-close`)
+  await admin.post('/api/save_row', { table: DT, row: { ...saved, title: 'theirs' } })
+  expect(await screen.findByTestId('stale-banner', {}, { timeout: 8000 })).toHaveTextContent('This record was changed in another session.')
+  expect(title).toHaveValue('mine')
+})
+
+test("a save over someone else's change is refused, keeps what was typed and shows the notice", async ({ admin }) => {
+  await seed(admin)
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-late', title: 'before' })
+  // no socket: only the refused save can tell the page
+  const user = userEvent.setup()
+  const title = await openRow(admin, 'rt-late', 'before')
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  await user.clear(title)
+  await user.type(title, 'mine')
+  await user.click(screen.getByTestId('form-save'))
+  expect(await screen.findByTestId('stale-banner', {}, { timeout: 8000 })).toHaveTextContent('This record was changed in another session.')
+  expect(title).toHaveValue('mine')
+  expect(screen.queryByText(/has been modified after you loaded it/)).toBeNull()
+})
+
+test('Refresh with unsaved edits asks first, and keeping them keeps what was typed', async ({ admin }) => {
+  await seed(admin)
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-ask', title: 'before' })
+  bridge = bridgeRealtime()
+  const user = userEvent.setup()
+  const title = await openRow(admin, 'rt-ask', 'before')
+  await waitFor(() => expect(live()).toContain(`row:${DT}:rt-ask`))
+  await user.clear(title)
+  await user.type(title, 'mine')
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  await user.click(await screen.findByTestId('stale-refresh', {}, { timeout: 8000 }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('Refresh and lose your changes?')
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(title).toHaveValue('mine')
+  await user.click(screen.getByTestId('stale-refresh'))
+  await user.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
+  await waitFor(() => expect(document.querySelector('[data-field=title]')).toHaveValue('theirs'))
+  await waitFor(() => expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument())
+})
+
 test('RT-003: an @mention shows the mentioned person an unread count with no reload', async ({ admin, createUser }) => {
   await seed(admin)
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Rt Admin Reader' } })

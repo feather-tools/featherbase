@@ -81,8 +81,14 @@ scenario("A Task edited on a package's page while someone else changes it", asyn
     expect((await admin.get<{ quantity: number }>(TASK)).quantity).toBe(5)
   })
   await step('someone else changes the quantity while the form has nothing unsaved', () => theirQuantity(6))
-  await step('the form shows their quantity', async () => {
+  await step('the form says the record was changed in another session and still shows its quantity', async () => {
+    await screen.findByText('This record was changed in another session.', {}, LONG)
+    expect(box()).toHaveValue('5')
+  })
+  await step('the form is refreshed', () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+  await step('it shows their quantity and is saved', async () => {
     await waitFor(() => expect(box()).toHaveValue('6'), LONG)
+    expect(state()).not.toHaveTextContent('Not saved')
     expect(screen.queryByText(/changed in another session/)).toBeNull()
   })
   await step('the form has an unsaved quantity and someone else changes the Task', async () => {
@@ -98,10 +104,15 @@ scenario("A Task edited on a package's page while someone else changes it", asyn
   await step('the save is refused and their quantity is kept', async () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(), LONG)
     expect(screen.getByText('This record was changed in another session.')).toBeVisible()
+    expect(box()).toHaveValue('8')
     expect((await admin.get<{ quantity: number }>(TASK)).quantity).toBe(7)
   })
-  await step('the form is refreshed', () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
-  await step('it shows their quantity and is saved', async () => {
+  await step('the form is refreshed and the person agrees to lose their changes', async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Refresh and lose your changes?')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
+  })
+  await step('it shows their quantity, with nothing unsaved', async () => {
     await waitFor(() => expect(box()).toHaveValue('7'), LONG)
     expect(state()).not.toHaveTextContent('Not saved')
     expect(screen.queryByText(/changed in another session/)).toBeNull()
