@@ -95,7 +95,7 @@ import { mcpHandler, mcpMethodNotAllowed } from './mcp'
 import { agentAuthPublicRoutes, agentAuthRoutes } from './agent-auth-routes'
 import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth-rate-limit'
 import { deliverAutoEmailReport } from './auto-email-report'
-import { runReportChart, pinChartToDashboard } from './report-chart'
+import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
 import { packageTitle, appCatalog, appAsset } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
@@ -119,6 +119,7 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { starRoutes } from './star-routes'
+import { chartRoutes } from './chart-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -1454,6 +1455,7 @@ app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
 app.route('/', starRoutes)
+app.route('/', chartRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }
@@ -1608,19 +1610,6 @@ app.post('/api/dashboard/chart', async (c) => {
   }
   if (!table || !group_by) throw new AppError('ValidationError', 'Expected { table, group_by }')
   return c.json({ data: await groupCount(table, group_by, filters ?? [], who(c)) })
-})
-
-// RPT-006: a chart series derived from a saved report's rows (permission-scoped
-// through the report). Used for both the report-page preview and the pinned
-// dashboard widget.
-app.post('/api/report_chart', async (c) => {
-  const spec = (await c.req.json().catch(() => ({}))) as {
-    report?: string
-    label_field?: string
-    value_field?: string
-    group_by?: string
-  }
-  return c.json(await runReportChart({ report: spec.report ?? '', label_field: spec.label_field, value_field: spec.value_field, group_by: spec.group_by }, who(c)))
 })
 
 // RPT-006: pin a report chart onto a Dashboard (write permission on Dashboard
