@@ -11,7 +11,6 @@ export interface PathStep {
   label: string
 }
 
-const COPIED_MS = 2000
 
 /** The steps on show, from `from` to `to`; the rest sit behind "…". */
 interface Shown { from: number; to: number; short?: string }
@@ -59,26 +58,23 @@ function HiddenSteps({ label, items, onStep }: {
 
 /**
  * The path the user has walked: Back and Forward (disabled at the ends), every
- * step as a button (the current one aria-current="step"), Copy link with an
- * inline "Copied" once the copy succeeds (#1111: nothing when it is refused), and a slot for the Recent paths menu. Steps show whole or
+ * step as a button (the current one aria-current="step"), and a slot for the Recent paths menu (#1678: no Copy
+ * link, the address has the link). Steps show whole or
  * not at all: those that do not fit around the current one sit behind a "…"
  * menu on their own side (earlier steps before, later steps after); a single step wider than the whole bar is shortened at a word, its
  * full name kept as its name and title. On a bar narrower than a wide window
  * the path has a line of its own under the buttons.
  */
-export function PathBar({ steps, current, onStep, onBack, onForward, onCopyLink, recent, besideCurrent }: {
+export function PathBar({ steps, current, onStep, onBack, onForward, recent, besideCurrent }: {
   steps: PathStep[]
   current: number
   onStep: (index: number) => void
   onBack: () => void
   onForward: () => void
-  /** Copies the link; a rejected promise means it was not copied. */
-  onCopyLink: () => void | Promise<unknown>
   recent?: ReactNode
   /** #1282 I1: drawn right after the current step (its sideways ▾). */
   besideCurrent?: ReactNode
 }) {
-  const [copied, setCopied] = useState(false)
   const [shown, setShown] = useState<Shown>({ from: 0, to: steps.length - 1 })
   const room = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
@@ -115,19 +111,6 @@ export function PathBar({ steps, current, onStep, onBack, onForward, onCopyLink,
     return () => watch?.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, labels])
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  function copyLink() {
-    let copying: void | Promise<unknown>
-    try { copying = onCopyLink() } catch { return }
-    if (copying instanceof Promise) void copying.then(() => setCopied(true), () => {})
-    else setCopied(true)
-  }
-
   const from = Math.min(shown.from, steps.length - 1)
   const to = Math.min(shown.to, steps.length - 1)
   const indexed = steps.map((step, index) => ({ step, index }))
@@ -174,8 +157,6 @@ export function PathBar({ steps, current, onStep, onBack, onForward, onCopyLink,
         </nav>
       </div>
       {recent}
-      <Button onClick={copyLink}>Copy link</Button>
-      <span role="status" className="min-w-0 shrink-0 text-sm text-positive">{copied ? 'Copied' : ''}</span>
     </div>
   )
 }

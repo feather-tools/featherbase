@@ -37,14 +37,14 @@ function Walk({ steps = STEPS, at = steps.length - 1, recent = RECENT }: { steps
     <div className="flex min-w-0 flex-col rounded-card border border-border">
       <PathBar steps={steps} current={current} onStep={setCurrent}
         onBack={() => setCurrent(Math.max(0, current - 1))} onForward={() => setCurrent(Math.min(steps.length - 1, current + 1))}
-        onCopyLink={() => {}} recent={<RecentPaths paths={recent} onPick={() => {}} />} />
+        recent={<RecentPaths paths={recent} onPick={() => {}} />} />
     </div>
   )
 }
 
 /**
  * The path a person walked through linked rows and lists: Back and Forward (disabled at the ends), each step as
- * a button (the current one marked), Copy link with an inline "Copied", and a slot for `RecentPaths`, a menu of
+ * a button (the current one marked), and a slot for `RecentPaths`, a menu of
  * up to ten earlier paths. Steps show whole or not at all; those that do not fit sit behind a "…" menu on their
  * side, and a single step wider than the bar is shortened at a word with its full name as its title. Use it
  * above a screen reached by drilling through relations; for a fixed place in a hierarchy use `Breadcrumbs`.
@@ -54,7 +54,7 @@ const meta = {
   component: PathBar,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-  args: { steps: STEPS, current: STEPS.length - 1, onStep: fn(), onBack: fn(), onForward: fn(), onCopyLink: fn() },
+  args: { steps: STEPS, current: STEPS.length - 1, onStep: fn(), onBack: fn(), onForward: fn() },
   render: () => <Walk />,
 } satisfies Meta<typeof PathBar>
 export default meta
@@ -75,15 +75,6 @@ export const FiveSteps: Story = {
     await expect(canvas.getByRole('button', { name: 'Forward' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: 'Back' }))
     await expect(canvas.getByRole('button', { name: 'North bay · B-104' })).toHaveAttribute('aria-current', 'step')
-  },
-}
-
-export const CopyLink: Story = {
-  name: 'Copy link says Copied',
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: 'Copy link' }))
-    await expect(canvas.getByText('Copied')).toBeVisible()
   },
 }
 

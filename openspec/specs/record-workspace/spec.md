@@ -155,12 +155,17 @@ And no related-row creation is offered
 
 ### Requirement: The path bar shows only for a real path
 
-A list or row page SHALL show the path bar, with its Back, Forward, Copy link and Recent paths, only when the address holds two or more steps. With one step the bar SHALL NOT show, since it would only repeat the page's heading, and nothing else shows in its place. A person's remembered walks SHALL be offered in the sidebar's Recently Opened, so a walk can be reopened after signing in (#1288).
+A list or row page SHALL show the path bar, with Back, Forward and Recent paths, only when the path has been to two or more places. Steps that only filter one list, or one record in its pane, are one place, named by its first step and reopened as last left. Each filter stays a step the browser's Back undoes. The bar has no Copy link. Remembered walks SHALL be offered in the sidebar's Recently Opened (#1288, #1678).
 
 #### Scenario: A plain list
 
 - **WHEN** a person opens a list with no related rows followed
 - **THEN** no path bar shows
+
+#### Scenario: A list that is only filtered
+
+- **WHEN** a person adds one filter and then another to a list
+- **THEN** no path bar shows, and the browser's Back removes the last filter
 
 #### Scenario: A plain list with a remembered walk
 
@@ -170,14 +175,19 @@ A list or row page SHALL show the path bar, with its Back, Forward, Copy link an
 #### Scenario: A walk reopened from Recently Opened
 
 - **WHEN** a person opens a remembered walk from the sidebar's Recently Opened
-- **THEN** the page opens at the walk's last step, and the path bar shows every step of it
+- **THEN** the page opens at the walk's last step, and the path bar shows every place of it
 
 #### Scenario: A walk
 
-- **WHEN** a person adds a filter or follows a link to a related row
-- **THEN** the path bar shows both steps
+- **WHEN** a person follows a link to a related row, or opens a record from a list
+- **THEN** the path bar shows both places
+
+#### Scenario: Filtering the last list of a walk
+
+- **WHEN** a person who walked to a related list filters it
+- **THEN** the path bar keeps the same places, and the last one opens the list as filtered
 
 #### Scenario: Back along the path
 
-- **WHEN** a person presses the bar's Back to the first step
+- **WHEN** a person presses the bar's Back to the first place
 - **THEN** the bar stays, with Forward available

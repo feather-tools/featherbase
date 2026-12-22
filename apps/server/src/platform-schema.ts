@@ -13,7 +13,7 @@ const PLATFORM_RELATIONS = new Set([
   'permission', 'pre_auth_bucket', 'print_format', 'report', 'revoked_session', 'role', 'view_as_session',
   'request_log', 'runtime_action_result',
   'saved_view', 'scheduled_job', 'series', 'server_script',
-  'service_level_agreement', 'share', 'sign_in_method', 'single_value', 'sla_priority', 'table_def', 'table_view_default',
+  'service_level_agreement', 'share', 'sign_in_method', 'single_value', 'sla_priority', 'starred_record', 'table_def', 'table_view_default',
   'tag_link', 'todo', 'translation', 'user_event', 'user_settings', 'version',
   // person-rename and person-resolution.
   'person', 'service_account', 'sign_in_identity', 'person_id_map',
