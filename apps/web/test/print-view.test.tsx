@@ -240,3 +240,30 @@ test('columns and a Sub-table stored with no label print under their column name
   expect(await screen.findByTestId('print-field-customer', {}, { timeout: 8000 })).toHaveTextContent('customerAcme')
   expect(screen.getByTestId('print-table-lines')).toHaveTextContent(/^lines/)
 })
+
+// #1707: the page shows each value as the Admin does, and as the server's PDF prints it.
+test("the print page shows amounts, days and choices as the Admin does; a format's raw.<column> is as stored", async ({ admin }) => {
+  await admin.post('/api/table_def', { name: 'Pv Bill Line', kind: 'sub_table', columns: [{ column_name: 'price', column_type: 'Currency' }] })
+  await admin.post('/api/table_def', {
+    name: 'Pv Bill',
+    id_pattern: 'prompt',
+    columns: [
+      { column_name: 'amount', column_type: 'Currency', label: 'Amount' },
+      { column_name: 'rate', column_type: 'Float', label: 'Rate' },
+      { column_name: 'due', column_type: 'Date', label: 'Due' },
+      { column_name: 'stage', column_type: 'Choice', label: 'Stage', choices: 'open\nshut', choice_labels: { shut: 'Closed' } },
+      { column_name: 'lines', column_type: 'Sub-table', label: 'Lines', row_table: 'Pv Bill Line' },
+    ],
+  })
+  await admin.post('/api/save_row', { table: 'Pv Bill', row: { row_id: 'pb-1', amount: 123456.5, rate: 0.125, due: '2026-12-22', stage: 'shut', lines: [{ price: 4200 }] } })
+  await renderApp(`/featherbase/print/${encodeURIComponent(tableSlug('Pv Bill'))}/pb-1`, admin)
+  expect(await screen.findByTestId('print-field-amount', {}, { timeout: 8000 })).toHaveTextContent(/₹1,23,456\.50$/)
+  expect(screen.getByTestId('print-field-rate')).toHaveTextContent(/0\.13$/)
+  expect(screen.getByTestId('print-field-due')).toHaveTextContent(/22-Dec-2026$/)
+  expect(screen.getByTestId('print-field-stage')).toHaveTextContent(/Closed$/)
+  expect(screen.getByTestId('print-table-lines')).toHaveTextContent('₹4,200.00')
+
+  await admin.post('/api/save_row', { table: 'Print Format', row: { row_id: 'Pv Bill Slip', ref_table: 'Pv Bill', is_default: true, template: '<p>{{ amount }}|{{ raw.amount }}|{{ due }}|{{ stage }}|{{ raw.stage }}</p>' } })
+  await renderApp(`/featherbase/print/${encodeURIComponent(tableSlug('Pv Bill'))}/pb-1`, admin)
+  await waitFor(() => expect(screen.getAllByTestId('print-format-body').at(-1)).toHaveTextContent(/^₹1,23,456\.50\|123456\.50*\|22-Dec-2026\|Closed\|shut$/), { timeout: 8000 })
+})
