@@ -167,14 +167,14 @@ function copyFiles(from, to, files) {
  *  package (ui-kit/, sdk/, shared/), each mirroring its package. Only what the public entries reach. */
 export function emitDeclarations(out) {
   const config = path.join(out, 'tsconfig.json')
-  const files = ['packages/shared/src/index.ts', ...APP_PACKAGES.filter((p) => p.types).flatMap((p) => (p.types.entries ?? ['src/index.ts']).map((entry) => `${p.folder}/${entry}`))]
+  const files = declarationRoots()
   writeJson(config, {
     compilerOptions: {
       declaration: true, emitDeclarationOnly: true, jsx: 'react-jsx', module: 'ESNext', moduleResolution: 'bundler',
       target: 'ES2022', strict: true, skipLibCheck: true, lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [],
       rootDir: path.join(root, 'packages'), outDir: path.join(out, 'declarations'),
     },
-    files: files.map((file) => path.join(root, file)),
+    files,
   })
   const tsc = path.join(root, 'apps/web/node_modules/typescript/bin/tsc')
   if (!existsSync(tsc)) throw new Error('the types-only packages need an installed checkout: run pnpm install first')
@@ -211,7 +211,51 @@ export function typesManifest(pkg, types, imported, workspace) {
   }
 }
 
-const declarationFiles = (folder) => (existsSync(folder) ? walk(folder, (file) => file.endsWith('.d.ts')) : [])
+/**
+ * Every source file of the types-only packages and of shared: each one a root of the declaration emit.
+ * TypeScript 7 does not reliably write a declaration for a file it reaches only through an import: under
+ * load a pack quietly left out Skeleton, cx, icons and most of shared, and exited 0 (#1680). A root is
+ * always written; what a package ships is then cut to what its entries reach (reachedDeclarations).
+ */
+export function declarationRoots() {
+  const folders = ['packages/shared', ...APP_PACKAGES.filter((p) => p.types).map((p) => p.folder)]
+  const source = (file) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(file) && !/\.(test|stories)\.tsx?$/.test(file)
+  return folders.flatMap((folder) => walk(path.join(root, folder, 'src'), source).map((file) => path.join(root, folder, 'src', file))).sort()
+}
+
+/** A local import in a declaration file, as written: `from './x'`, `import('./x')`, `import './x'`. */
+const LOCAL_IMPORT = /\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]|\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)|\bimport\s+['"](\.{1,2}\/[^'"]+)['"]/g
+
+/**
+ * The declaration files in `folder` that `entries` reach through local imports: what the package's public
+ * entries promise, and nothing private. A reached import with no declaration is refused, so a short emit
+ * never becomes a tarball.
+ */
+export function reachedDeclarations(folder, entries) {
+  const reached = new Set()
+  const visit = (file) => {
+    if (reached.has(file)) return
+    reached.add(file)
+    for (const [, from, dynamic, bare] of readFileSync(path.join(folder, file), 'utf8').matchAll(LOCAL_IMPORT)) {
+      const spec = from ?? dynamic ?? bare
+      const base = path.posix.join(path.posix.dirname(file), spec).replace(/\.(js|mjs|ts|tsx|d\.ts)$/, '')
+      const found = [`${base}.d.ts`, `${base}/index.d.ts`].find((candidate) => existsSync(path.join(folder, candidate)))
+      if (!found) throw new Error(`${file} imports ${spec}, whose declaration TypeScript did not write: nothing was packed`)
+      visit(found)
+    }
+  }
+  for (const entry of entries) {
+    if (!existsSync(path.join(folder, entry))) throw new Error(`${entry}, an entry, was not written by TypeScript: nothing was packed`)
+    visit(entry)
+  }
+  return [...reached].sort()
+}
+
+/** The declarations a types-only package's exports name that TypeScript writes (a file it ships as is, such as the
+ *  preset's vite.d.mts, is copied instead), as paths inside it. */
+const typesEntries = (types) => Object.values(types.exports)
+  .flatMap((target) => (typeof target === 'object' && target.types ? [path.posix.normalize(target.types)] : []))
+  .filter((file) => !(types.ships ?? []).includes(file))
 
 export function pack(output) {
   mkdirSync(output, { recursive: true })
@@ -227,14 +271,15 @@ export function pack(output) {
       if (types) {
         // ADR 0030 §4: the declarations and the files the types name, never the package's code.
         const own = path.join(declarations, path.basename(folder))
-        const files = declarationFiles(own)
+        const files = reachedDeclarations(own, typesEntries(types))
         const shared = path.join(declarations, 'shared')
         copyFiles(own, stage, files)
         copyFiles(source, stage, types.ships)
         const texts = (folder, list) => list.map((file) => readFileSync(path.join(folder, file), 'utf8'))
         const ownImports = importedPackages(texts(own, files))
         // What the carried shared's types import is installed with this package too.
-        const imported = ownImports.includes('shared') ? importedPackages([...texts(own, files), ...texts(shared, declarationFiles(shared))]) : ownImports
+        const sharedFiles = reachedDeclarations(shared, ['src/index.d.ts'])
+        const imported = ownImports.includes('shared') ? importedPackages([...texts(own, files), ...texts(shared, sharedFiles)]) : ownImports
         const manifest = typesManifest(pkg, types, imported, workspace)
         for (const [to, from] of Object.entries(types.code ?? {})) {
           const { text, inputs } = bundled(from)
@@ -244,7 +289,7 @@ export function pack(output) {
         writeJson(path.join(stage, 'package.json'), manifest)
         if (manifest.bundleDependencies) {
           const inside = path.join(stage, 'node_modules', 'shared')
-          copyFiles(shared, inside, declarationFiles(shared))
+          copyFiles(shared, inside, sharedFiles)
           writeJson(path.join(inside, 'package.json'), { name: 'shared', version: '0.0.0', type: 'module', types: './src/index.d.ts' })
         }
       } else {

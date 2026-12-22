@@ -38,7 +38,7 @@ before(() => {
   unpack('featherbase-ui-kit.tgz', '@featherbase/ui-kit')
   unpack('featherbase-sdk.tgz', '@featherbase/sdk')
   unpack('featherbase-app-test-kit.tgz', '@featherbase/app-test-kit')
-  for (const name of ['react', 'react-dom', 'vitest', 'jsdom', '@testing-library/react', '@testing-library/dom', 'vite']) link(web, name)
+  for (const name of ['react', 'react-dom', 'vitest', 'jsdom', '@testing-library/react', '@testing-library/dom', 'vite', '@types/react']) link(web, name)
   for (const name of ['lucide-react', '@fontsource-variable/inter']) link(kitModules, name)
   // What npm installs with the test kit for the shared it carries.
   link(path.join(root, 'packages/shared/node_modules'), 'zod')
@@ -84,4 +84,17 @@ test("a client's server bundle formats numbers with the platform's own code", as
   const { tsImport } = await import(pathToFileURL(createRequire(path.join(root, 'apps/server/package.json')).resolve('tsx/esm/api')).href)
   const platform = await tsImport(path.join(root, 'packages/ui-kit/src/format.ts'), import.meta.url)
   assert.deepEqual(printed, [platform.fmtINR(1234567.8), platform.fmtCount(12345)])
+})
+
+test("the packed declarations are whole: a client typechecks against every name, with the packs' own files checked too", () => {
+  writeFileSync(path.join(client, 'use.ts'), "import * as kit from '@featherbase/ui-kit'\nimport * as sdk from '@featherbase/sdk'\nexport const all = [kit, sdk]\n")
+  writeFileSync(path.join(client, 'tsconfig.json'), JSON.stringify({
+    compilerOptions: { strict: true, noEmit: true, skipLibCheck: false, module: 'ESNext', moduleResolution: 'bundler', target: 'ES2022', jsx: 'react-jsx', lib: ['ES2022', 'DOM'], types: [] },
+    files: ['use.ts'],
+  }))
+  try {
+    execFileSync(process.execPath, [path.join(root, 'apps/web/node_modules/typescript/bin/tsc'), '-p', path.join(client, 'tsconfig.json')], { encoding: 'utf8', stdio: 'pipe' })
+  } catch (error) {
+    assert.fail(`the packed declarations do not typecheck:\n${error.stdout}${error.stderr}`)
+  }
 })

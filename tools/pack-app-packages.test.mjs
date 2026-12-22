@@ -149,12 +149,13 @@ test('a pack keeps the declarations its entries reach, and refuses one that impo
   const dir = mkdtempSync(path.join(tmpdir(), 'reached-'))
   try {
     const write = (file, text) => { mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); writeFileSync(path.join(dir, file), text) }
-    write('src/index.d.ts', "export { a } from './a';\nexport type { B } from './b/index.js';\nimport type { Z } from 'zod';\n")
+    write('src/index.d.ts', "export { a } from './a';\nexport type { B } from './b/index.js';\nimport type { Z } from 'zod';\nimport './side';\n")
+    write('src/side.d.ts', 'export {};\n')
     write('src/a.d.ts', "import { c } from './deep/c';\nexport declare const a: typeof c;\n")
     write('src/deep/c.d.ts', 'export declare const c: number;\n')
     write('src/b/index.d.ts', 'export type B = string;\n')
     write('src/private.d.ts', 'export declare const hidden: number;\n')
-    assert.deepEqual(packing.reachedDeclarations(dir, ['src/index.d.ts']), ['src/a.d.ts', 'src/b/index.d.ts', 'src/deep/c.d.ts', 'src/index.d.ts'])
+    assert.deepEqual(packing.reachedDeclarations(dir, ['src/index.d.ts']), ['src/a.d.ts', 'src/b/index.d.ts', 'src/deep/c.d.ts', 'src/index.d.ts', 'src/side.d.ts'])
     rmSync(path.join(dir, 'src/deep/c.d.ts'))
     assert.throws(() => packing.reachedDeclarations(dir, ['src/index.d.ts']), /src\/a\.d\.ts imports \.\/deep\/c, whose declaration TypeScript did not write: nothing was packed/)
   } finally {
