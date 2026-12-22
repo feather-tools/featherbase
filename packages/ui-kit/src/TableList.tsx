@@ -58,8 +58,17 @@ function pageOf(raw: string | null): number {
 }
 
 /** The list's own part of the page's address. `filters` is null until the address names them (a bare open). */
-function useListAddress(name: string) {
-  const [search, setSearch] = useState(() => (typeof location === 'undefined' ? '' : location.search))
+function useListAddress(name: string, fresh: boolean) {
+  const [search, setSearch] = useState(() => {
+    if (typeof location === 'undefined') return ''
+    if (fresh) {
+      // What the address says is about the Table shown here before.
+      const kept = new URLSearchParams(location.search)
+      for (const part of ['filters', 'sort', 'page']) kept.delete(`${name}.${part}`)
+      history.replaceState(history.state, '', `${location.pathname}${kept.size ? `?${kept}` : ''}${location.hash}`)
+    }
+    return location.search
+  })
   useEffect(() => {
     const moved = () => setSearch(location.search)
     window.addEventListener('popstate', moved)
@@ -117,13 +126,21 @@ function linkTable(column: ListColumn, row: Record<string, unknown>): string | n
 /** One Table's list, the same as the Admin's, for a package's page. `name`: the list's part of the page's address,
  *  for a page that places two lists. */
 export function TableList({ table, name = 'list' }: { table: string; name?: string }) {
+  // A page may turn its list to another Table (tabs): that is another list, with its own choices, saves and address.
+  const first = useRef(table)
+  const turned = useRef(false)
+  if (first.current !== table) turned.current = true
+  return <OneTableList key={`${name}\u0000${table}`} table={table} name={name} fresh={turned.current} />
+}
+
+function OneTableList({ table, name, fresh }: { table: string; name: string; fresh: boolean }) {
   const calls = usePlatform()
   const at = encodeURIComponent(table)
   const meta = usePlatformRead<ListTableMeta>(`/api/table/${at}:meta`)
   const display = usePlatformRead<DisplaySettings>('/api/settings')
   const own = usePlatformRead<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`)
   const tableDefault = usePlatformRead<{ default: { settings?: TableViewSettings } | null }>(`/api/table_view_default/${at}`)
-  const address = useListAddress(name)
+  const address = useListAddress(name, fresh)
   const [unsaved, setUnsaved] = useState(false)
   const [addFilterOpen, setAddFilterOpen] = useState(false)
   // What the person chose here since the page opened, over what they had saved.
