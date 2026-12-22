@@ -394,7 +394,9 @@ test("start refuses a packed UI kit made from another platform version's formatt
   packedKit(repo, current)
   assert.deepEqual(build(), [true, true])
   packedKit(repo, { ...current, 'packages/ui-kit/src/format.ts': '0'.repeat(64) })
-  assert.throws(build, (error) => error instanceof DevError && /featherbase-ui-kit\.tgz was packed from another platform version: its number and date formats differ from this platform's\. Run pnpm apps:pack .*\.featherbase, then npm update @featherbase\/sdk @featherbase\/ui-kit @featherbase\/app-test-kit/s.test(error.message))
+  assert.throws(build, (error) => error instanceof DevError && /featherbase-ui-kit\.tgz was packed from another platform version: its number and date formats differ from this platform's\. In a platform checkout at the commit acme-apps pins, run pnpm apps:pack <acme-apps>\/\.featherbase, then npm update @featherbase\/sdk @featherbase\/ui-kit @featherbase\/app-test-kit in acme-apps/s.test(error.message)
+    // Not a path on this machine: in an image build it would be the container's.
+    && !error.message.includes(repo))
   packedKit(repo, null)
   assert.throws(build, /was packed from another platform version/)
 })

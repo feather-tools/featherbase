@@ -28,8 +28,6 @@ test('the UI kit and the SDK ship types, the kit its one code file, and only the
   assert.deepEqual(kit.types.exports, {
     // Outside a page (a server bundle) the kit's name has code for its formatters only.
     '.': { types: './src/index.d.ts', default: './src/format.mjs' },
-    './format': { types: './src/format.d.ts', default: './src/format.mjs' },
-    './icons': { types: './src/icons.d.ts' },
     './theme.css': './src/theme.css',
   })
   assert.deepEqual(sdk.types.exports, { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } })
@@ -41,7 +39,13 @@ test("every subpath the UI kit exports is packed, or named as the platform's own
   const packedNames = Object.keys(APP_PACKAGES[0].types.exports)
   const platformOnly = packing.KIT_PLATFORM_ONLY ?? []
   assert.deepEqual(own.filter((name) => !packedNames.includes(name) && !platformOnly.includes(name)), [], 'a new subpath of the kit must be packed or named platform-only')
-  for (const name of ['./icons', './format']) assert.ok(packedNames.includes(name), name)
+  // validate refuses both to a package: ./icons has no run-time module, and a page would bundle its own copy of ./format.
+  for (const name of ['./icons', './format']) assert.ok(!packedNames.includes(name) && platformOnly.includes(name), name)
+})
+
+test('a checksum of a platform file reads the same whatever line endings the checkout has', () => {
+  assert.equal(packing.textDigest?.('one\r\ntwo\r\n'), packing.textDigest?.('one\ntwo\n'))
+  assert.match(packing.textDigest?.('one\n') ?? '', /^[0-9a-f]{64}$/)
 })
 
 test("a types-only package lists what its types import, at the platform's versions, and carries `shared`", () => {
