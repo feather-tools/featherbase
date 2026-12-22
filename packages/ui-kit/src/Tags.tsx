@@ -5,7 +5,7 @@ import { buttonClasses, touchTargetClasses } from './Button'
 import { cardClasses } from './Card'
 import { inputClasses } from './Field'
 import { pillClasses } from './StatusPill'
-import { usePlatform, usePlatformRead } from './platform'
+import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 /** Where one row's tags are read. */
 export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
@@ -14,7 +14,10 @@ export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURICo
  *  `onChange` runs after each change, for a page that keeps the tags elsewhere too. */
 export function Tags({ table, row, readOnly = false, onChange }: { table: string; row: string; readOnly?: boolean; onChange?: () => void }) {
   const calls = usePlatform()
-  const tags = usePlatformRead<{ tags: string[] }>(tagsPath(table, row))
+  // The row's own tags path is the topic: every place showing them, the platform's bar included, draws a change.
+  const path = tagsPath(table, row)
+  const tags = usePlatformRead<{ tags: string[] }>(path)
+  const changed = usePlatformChange()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -25,7 +28,7 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
     try {
       await calls.post('/api/tags', { table, row_id: row, tag })
       setDraft('')
-      await tags.refresh()
+      await changed(path)
       onChange?.()
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
@@ -37,8 +40,8 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
     // The × is a small glyph inside the chip; a slip must not silently delete a tag.
     if (!window.confirm(`Remove the tag “${tag}”?`)) return
     try {
-      await calls.delete(`${tagsPath(table, row)}/${encodeURIComponent(tag)}`)
-      await tags.refresh()
+      await calls.delete(`${path}/${encodeURIComponent(tag)}`)
+      await changed(path)
       onChange?.()
     } catch {
       // the chip stays, which says it was not removed

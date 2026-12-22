@@ -1,6 +1,7 @@
 import type { SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { clearVisitJournal } from './recents'
 import { forgetFrames } from './frame-memory'
 import { pageLoad } from './page-load'
@@ -54,6 +55,7 @@ export function getSessionUser(): SessionUser | null {
 
 export function clearSession() {
   runtimeSnapshot = undefined
+  forgetPlatformReads()
   clearVisitJournal()
   forgetFrames()
   localStorage.removeItem(TOKEN_KEY)
@@ -69,6 +71,8 @@ export function clearSession() {
 // one-time handoff code for exactly this pair.
 export function setSession(token: string, user: SessionUser) {
   runtimeSnapshot = undefined
+  // #1653: the UI kit's components hold their answers apart; a new person must not see the last one's.
+  forgetPlatformReads()
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
 }

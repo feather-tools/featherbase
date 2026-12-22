@@ -5,7 +5,8 @@
 
 ## 2. UI kit
 
-- [x] 2.1 `platform.ts`: PlatformCalls, PlatformProvider, the page client, `signPageCallsAs`, `usePlatformRead`, `useRefreshPlatformReads`
+- [x] 2.1 `platform.ts`: PlatformCalls (get, post, patch, put, delete, upload), PlatformRefusal (status, type, fields), PlatformProvider, the page client (versions retried, View as and account-change reloads), `signPageCallsAs`, `usePlatformRead` with topics, `usePlatformChange`, `onPlatformChange`, `forgetPlatformReads`, one store per client
+- [x] 2.3 The Admin forgets the kit's answers when its session is set or cleared
 - [x] 2.2 Tags moves to the kit; the Admin's `components/Tags.tsx` wraps it with its api
 
 ## 3. SDK

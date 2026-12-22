@@ -65,7 +65,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, tagsPath } from './Tags'
-export { PlatformProvider, PlatformRefusal, pageCalls, pageClient, signPageCallsAs, usePlatform, usePlatformRead, useRefreshPlatformReads, type PlatformCalls } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PlatformCalls } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
