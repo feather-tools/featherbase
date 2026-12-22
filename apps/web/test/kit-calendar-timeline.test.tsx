@@ -111,6 +111,35 @@ test('moving an event saves its new day, and its end as many days later, in one 
   await waitFor(async () => expect(within(await cell(10)).getByText('Paint the fence')).toBeInTheDocument())
 })
 
+test("a date that doesn't say it is the end stays where it is: a bill moves, its warranty doesn't", async () => {
+  const meta = { name: 'shop.bill', title_column: 'title', columns: [
+    { column_name: 'title', column_type: 'Data' },
+    { column_name: 'bill_date', column_type: 'Date' },
+    { column_name: 'warranty_until', column_type: 'Date' },
+  ] }
+  const nextYear = `${now.getFullYear() + 1}-${pad(now.getMonth() + 1)}-03`
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', bill_date: day(3), warranty_until: nextYear }] as unknown as Row[]
+  const { pages, patch } = client({ meta, rows })
+  render(pages(<Calendar table="shop.bill" />))
+  await onDay(3)
+  dragEvent('J-1', 10)
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/shop.bill/J-1', { bill_date: day(10), updated_at: '2026-12-22 09:00:00' }))
+})
+
+test('the end column the page names moves with the start, whatever its name', async () => {
+  const meta = { name: 'shop.bill', title_column: 'title', columns: [
+    { column_name: 'title', column_type: 'Data' },
+    { column_name: 'bill_date', column_type: 'Date' },
+    { column_name: 'warranty_until', column_type: 'Date' },
+  ] }
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', bill_date: day(3), warranty_until: day(5) }] as unknown as Row[]
+  const { pages, patch } = client({ meta, rows })
+  render(pages(<Calendar table="shop.bill" endColumn="warranty_until" />))
+  await onDay(3)
+  dragEvent('J-1', 10)
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/shop.bill/J-1', { bill_date: day(10), warranty_until: day(12), updated_at: '2026-12-22 09:00:00' }))
+})
+
 test('an event with no end moves only its start', async () => {
   const { pages, patch } = client()
   render(pages(<Calendar table="planner.job" />))
