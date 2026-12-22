@@ -15,6 +15,8 @@ import { config } from '../src/config'
 import { parseInstanceAddresses } from '../src/instance-addresses'
 import { discoverPackages } from '../src/runtime-packages'
 import { landingAfterSignIn } from '../src/landing'
+import { sql } from '../src/db'
+import { createTable } from '../src/table-engine'
 import { expectRefused, grantRole } from './fixtures'
 
 type Caps = { manage: boolean; admin: boolean; own_grant: boolean; tables: string[] }
@@ -63,6 +65,25 @@ describe("a person whose only grant is on an installed package's Table", () => {
 
   test('signing in lands them in the package, whose reader they only are', async ({ admin, createUser }) => {
     const reader = await appReader(admin, createUser, 'app.only.landing@example.com')
+    expect(await landingOf(reader.user, 'localhost')).toEqual({ landing: '/dash/' })
+  })
+
+  // Review of #1632, round 1: a grant the package itself ships on an instance Table is the package's.
+  test('a grant the package itself made on an instance Table still lands them in the package', async ({ admin, createUser }) => {
+    const reader = await appReader(admin, createUser, 'app.shipped.grant@example.com')
+    await admin.post('/api/table_def', { name: 'Shipped Shelf', columns: [{ column_name: 'title', column_type: 'Data' }] })
+    await grantRole(admin, { table: 'Shipped Shelf', role: ROLE, can_read: true })
+    // As provisionGrants stamps a grant the manifest ships.
+    await sql`update permission set owner_app = 'dash' where ref_table = 'Shipped Shelf'`
+    expect(await landingOf(reader.user, 'localhost')).toEqual({ landing: '/dash/' })
+    expect(await capsOf(reader)).toMatchObject({ admin: true })
+  })
+
+  test("a grant on the package's own read-only copy still lands them in the package", async ({ admin, createUser }) => {
+    const reader = await appReader(admin, createUser, 'app.copy.grant@example.com')
+    // A copy is created owned by its package, as syncAppCopies does, and is never in the ledger's tables.
+    await createTable({ name: 'dash.copy_sales', label: 'Sales', id_pattern: 'prompt', columns: [{ column_name: 'value', column_type: 'Data' }] }, 'dash')
+    await grantRole(admin, { table: 'dash.copy_sales', role: ROLE, can_read: true })
     expect(await landingOf(reader.user, 'localhost')).toEqual({ landing: '/dash/' })
   })
 
