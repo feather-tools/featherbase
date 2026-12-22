@@ -50,14 +50,32 @@ async function readSources(repository: string | null) {
   return sources
 }
 
+/** The package names the explicit paths supply (`<folder>/*` is every folder in it). */
+async function namesSupplied(paths: string[]) {
+  const folders = (await Promise.all(paths.map(async path => path.endsWith('/*')
+    ? (await directories(path.slice(0, -2))).filter(folder => !folder.split(/[\\/]/).pop()!.startsWith('.'))
+    : [path]))).flat()
+  const names = new Set<string>()
+  for (const folder of folders) {
+    try { names.add((await readPackageDeclaration(folder)).manifest.name) } catch {
+      // Not a package: discovery reports it.
+    }
+  }
+  return names
+}
+
 /** Boot, preflight and operator commands agree on the installed library roots.
- * Reading their manifests never builds or imports an uninstalled package. */
+ * Reading their manifests never builds or imports an uninstalled package. An
+ * installed package an explicit path already supplies is taken from there: the
+ * checkout's copy of the same name is not added beside it (#1625), so a
+ * client's own package of a name the checkout also has is the one served. */
 export async function appLibraryPaths(paths: string[]) {
   sources ??= await readSources(checkout)
   const installed = await listInstalledApps()
+  const supplied = await namesSupplied(paths)
   return [...paths, ...installed.flatMap(app => {
     const source = sources!.get(app.name)
-    return source ? [source.root] : []
+    return source && !supplied.has(app.name) ? [source.root] : []
   })]
 }
 
