@@ -17,7 +17,7 @@ const WRITE_CONTROLS = [
   'list-new',
   'list-empty-new',
   'open-import',
-  'open-columns',
+  'add-column',
   'open-merge',
   'open-naming',
   'delete-table',
@@ -40,7 +40,7 @@ test('the Activity Log list offers no way to write, even to the Administrator', 
   expect(screen.getByTestId('open-report')).toBeInTheDocument()
   // Permissions stay, so read access can still be granted.
   await openListMenu('Table Settings')
-  expect(screen.getByTestId('open-permissions')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Who Can Use It' }, { timeout: 10_000 })).toBeInTheDocument()
   expect(await hasListMenu('List actions')).toBe(false)
   for (const id of WRITE_CONTROLS) expect(screen.queryByTestId(id), id).toBeNull()
 })

@@ -24,7 +24,8 @@ async function refreshTable(queryClient: ReturnType<typeof useQueryClient>, tabl
   ])
 }
 
-export function ArchiveTable({ table }: { table: string }) {
+/** `className` styles the trigger: a button by default, an action on Table Settings' This Table list (#1623). */
+export function ArchiveTable({ table, className = buttonClasses() }: { table: string; className?: string }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -58,7 +59,7 @@ export function ArchiveTable({ table }: { table: string }) {
           setNote('')
           setOpen(true)
         }}
-        className={buttonClasses()}
+        className={className}
         data-testid="archive-table"
       >
         Archive Table

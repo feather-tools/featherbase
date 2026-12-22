@@ -251,10 +251,8 @@ describe('table-addresses', () => {
       await openListMenu('List actions')
       await linksTo('open-table-settings', ROOT + '/settings')
       await openListMenu('Table Settings')
-      for (const [control, path] of [
-        ['open-columns', ROOT + '/columns'], ['open-merge', ROOT + '/merge'],
-        ['open-naming', ROOT + '/naming'], ['open-permissions', ROOT + '/permissions'],
-      ] as const) await linksTo(control, path)
+      for (const [control, path] of [['open-merge', ROOT + '/merge'], ['open-naming', ROOT + '/naming']] as const)
+        await linksTo(control, path)
 
       await visit(ROOT + '/new?prefill=' + enc(JSON.stringify(PREFILL)), admin)
       await formReady()

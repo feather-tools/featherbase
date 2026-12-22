@@ -118,7 +118,7 @@ test('Cancel closes the Rename dialog, renaming nothing', async ({ admin }) => {
   const dialog = await openRename(admin)
   await userEvent.click(within(dialog).getByTestId('rename-table-cancel'))
   expect(screen.queryByTestId('rename-table-dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 1, name: OLD })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: `${OLD} Settings` })).toBeInTheDocument()
 })
 
 test('a click outside the Rename dialog while it renames keeps it open', async ({ admin }) => {

@@ -1,19 +1,25 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Card, Notice, PageHeader, RecordLink, buttonClasses, fmtCount, raisedClasses, TABLE_CLASSES, headCellClasses } from '@featherbase/ui-kit'
+import { tableHref } from 'shared'
+import { Notice, PageHeader, RecordLink, SplitWithPane, buttonClasses, fmtCount, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { isArchived, isSystemWritten, isView, tableLabel, useMeta, type TableMeta } from '../lib/meta'
-import { dataColumns } from '../lib/list-view-columns'
-import { useCapabilities, useIsSystemManager } from '../lib/session'
+import { useCapabilities, useIsSystemManager, usePickableTables } from '../lib/session'
 import { usePageTitle } from '../lib/page-title'
 import { ModuleCrumb } from './ModuleCrumb'
 import { RenameTable } from './RenameTable'
 import { ArchiveTable, ArchivedBanner, canArchive } from './ArchiveTable'
+import { SaveAsView } from './TableViews'
+import { namingPreview } from './NamingControl'
+import { SettingsList } from './SettingsList'
+import { AddColumnPane, ColumnPane, ColumnsList } from './TableSettingsColumns'
+import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
 
-// #1623: a Table's design on a page of its own, reached from More → Table Settings on its list. It holds what
-// More's Table administration held, under the same conditions; a card with nothing this person may do is left out.
-// The server still decides every change.
+// #1623: a Table's design on a page of its own, reached from More → Table Settings on its list: one page of lists
+// (Columns, Who Can Use It, This Table; Rules From Other Packages with #1632), each opening its pane beside them.
+// It holds what More's Table administration held, under the same conditions; a list or line with nothing this
+// person may do is left out. The server still decides every change.
 
 /** What this person may do to the Table's design, as the list's More offered it. */
 export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: boolean } | null | undefined, isSystemManager: boolean) {
@@ -25,16 +31,14 @@ export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: b
   const rename = isSystemManager && Boolean(meta && !meta.system && !meta.data_source && meta.kind !== 'settings' && !isSystemWritten(meta))
   const archive = isSystemManager && canArchive(meta) && !isArchived(meta)
   const remove = isSystemManager && Boolean(meta && !meta.system && !isSystemWritten(meta))
-  return { columns, naming, permissions, merge, rename, archive, remove, any: Boolean(caps?.manage) || isSystemManager }
+  // New View… as More offers it on the list.
+  const views = isSystemManager && meta?.kind === 'table' && !meta.data_source && !isSystemWritten(meta) && !isArchived(meta)
+  return { columns, naming, permissions, merge, rename, archive, remove, views, any: Boolean(caps?.manage) || isSystemManager }
 }
 
-const GRANTS = [
-  { key: 'can_read', label: 'Read' },
-  { key: 'can_write', label: 'Change' },
-  { key: 'can_create', label: 'Add' },
-  { key: 'can_delete', label: 'Delete' },
-] as const
-type Grant = Record<(typeof GRANTS)[number]['key'], boolean | undefined> & { role: string }
+const ACTION = 'whitespace-nowrap text-action hover:underline'
+
+type Open = { kind: 'column'; name: string } | { kind: 'add-column' } | { kind: 'role'; role: string } | { kind: 'add-role' } | null
 
 export function TableSettings({ table }: { table: string }) {
   const meta = useMeta(table)
@@ -43,6 +47,7 @@ export function TableSettings({ table }: { table: string }) {
   const caps = useCapabilities()
   const isSystemManager = useIsSystemManager()
   const may = tableSettingsFor(meta.data, caps, isSystemManager)
+  const [open, setOpen] = useState<Open>(null)
   const rows = useQuery({
     queryKey: ['table-settings-count', table],
     enabled: Boolean(meta.data),
@@ -52,8 +57,15 @@ export function TableSettings({ table }: { table: string }) {
   if (meta.isLoading) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.isError || !meta.data)
     return <p className="text-sm text-negative" data-testid="table-settings-error">{meta.error instanceof ApiError ? meta.error.message : `Cannot load ${table}`}</p>
-  const columns = dataColumns(meta.data)
-  const noun = isView(meta.data) ? 'view' : 'Table'
+  const def = meta.data
+  const close = () => setOpen(null)
+  const column = open?.kind === 'column' ? def.columns.find((c) => c.column_name === open.name) : undefined
+  // A pane opens beside the lists, which narrow to make room; a column renamed or removed closes its pane.
+  const pane = open?.kind === 'column' ? (column ? <ColumnPane key={column.column_name} def={def} column={column} onClose={close} /> : null)
+    : open?.kind === 'add-column' ? <AddColumnPane def={def} onClose={close} onAdded={(name) => setOpen({ kind: 'column', name })} />
+    : open?.kind === 'role' ? <RolePane key={open.role} def={def} role={open.role} onClose={close} />
+    : open?.kind === 'add-role' ? <AddRolePane def={def} onClose={close} onAdded={(role) => setOpen({ kind: 'role', role })} />
+    : null
 
   return (
     <div data-testid="table-settings">
@@ -62,86 +74,53 @@ export function TableSettings({ table }: { table: string }) {
         breadcrumb={<><Link to="/featherbase/admin/table/$table" params={{ table }} search={{ filters: undefined }} className="hover:text-ink" data-testid="table-settings-list">{label}</Link>{' / Settings'}</>}
         title={`${label} Settings`}
         count={rows.data && <span data-testid="table-settings-rows">{fmtCount(rows.data.count)} row{rows.data.count === 1 ? '' : 's'}</span>}
-        status={<>Module <ModuleCrumb meta={meta.data} className="text-action hover:underline" /></>}
+        status={<>Module <ModuleCrumb meta={def} className="text-action hover:underline" /></>}
       />
-      <ArchivedBanner table={table} meta={meta.data} canUnarchive={isSystemManager} />
+      <ArchivedBanner table={table} meta={def} canUnarchive={isSystemManager} />
       {!may.any ? (
         <Notice>You may read {label}, but not change how it is built.</Notice>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {may.columns && (
-            <Card title="Columns" actions={<Link to="/featherbase/admin/table/$table/columns" params={{ table }} className={buttonClasses()} data-testid="open-columns">Edit Columns</Link>}>
-              <p className="px-4 pb-4 pt-2 text-sm text-ink-muted">{fmtCount(columns.length)} column{columns.length === 1 ? '' : 's'}: {columns.map((c) => c.label ?? c.column_name).join(', ')}</p>
-            </Card>
-          )}
-          {may.naming && (
-            <Card title="Naming" actions={<Link to="/featherbase/admin/table/$table/naming" params={{ table }} className={buttonClasses()} data-testid="open-naming">Change Naming</Link>}>
-              <p className="px-4 pb-4 pt-2 text-sm text-ink-muted">How new rows of {label} are named.</p>
-            </Card>
-          )}
-          {may.permissions && <WhoCanUseIt table={table} />}
-          {may.merge && (
-            <Card title="Make Another Table From It">
-              <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
-                <p className="text-sm text-ink-muted">Merge its rows into another Table.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Link to="/featherbase/admin/table/$table/merge" params={{ table }} className={buttonClasses()} data-testid="open-merge">Merge Into…</Link>
-                </div>
-              </div>
-            </Card>
-          )}
-          {(may.rename || may.archive || may.remove) && (
-            <Card title="Rename, Archive Or Delete">
-              <div className="flex flex-col gap-3 px-4 pb-4 pt-2">
-                <p className="text-sm text-ink-muted">
-                  {may.archive && `Archive hides ${label} from lists and menus and keeps its rows; you can bring it back. `}
-                  {may.remove && `Delete removes ${label} and its rows for good.`}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {may.rename && <RenameTable table={table} noun={noun} />}
-                  {may.archive && <ArchiveTable table={table} />}
-                  {may.remove && <DeleteTable table={table} meta={meta.data} />}
-                </div>
-              </div>
-            </Card>
-          )}
-        </div>
+        <SplitWithPane place="right" pane={pane}>
+          <div className="grid gap-8 pb-8">
+            {may.columns && <ColumnsList def={def} open={open?.kind === 'column' ? open.name : null}
+              onOpen={(name) => setOpen({ kind: 'column', name })} onAdd={() => setOpen({ kind: 'add-column' })} />}
+            {may.permissions && <AccessList def={def} open={open?.kind === 'role' ? open.role : null}
+              onOpen={(role) => setOpen({ kind: 'role', role })} onAdd={() => setOpen({ kind: 'add-role' })} />}
+            {/* Rules From Other Packages joins here with #1632. */}
+            <ThisTable def={def} label={label} may={may} rows={rows.data?.count} />
+          </div>
+        </SplitWithPane>
       )}
     </div>
   )
 }
 
-/** Who may read, change, add and delete rows, as the Table's grants say; Edit Permissions changes them. */
-function WhoCanUseIt({ table }: { table: string }) {
-  const q = useQuery({
-    queryKey: ['permissions', table],
-    queryFn: () => api.get<{ perms: Grant[] }>(`/api/permissions/${encodeURIComponent(table)}`),
-  })
-  const grants = (q.data?.perms ?? []).filter((g) => GRANTS.some((f) => g[f.key]))
+type Line = { what: string; now: ReactNode; action: ReactNode }
+
+/** The Table's own settings, one line each with its action on the right; a line this person may not act on is left out. */
+function ThisTable({ def, label, may, rows }: { def: TableMeta; label: string; may: ReturnType<typeof tableSettingsFor>; rows?: number }) {
+  const table = def.name
+  const views = (usePickableTables() ?? []).filter((t) => t.kind === 'view' && t.view_of === table)
+  const labelOf = (column: string) => def.columns.find((c) => c.column_name === column)?.label || column
+  const lines = ([
+    may.rename && { what: 'Name', now: table, action: <RenameTable table={table} noun={isView(def) ? 'view' : 'Table'} className={ACTION} /> },
+    may.naming && { what: 'Row IDs', now: namingPreview(def.id_pattern, labelOf), action: <Link to="/featherbase/admin/table/$table/naming" params={{ table }} className={ACTION} data-testid="open-naming">Change…</Link> },
+    may.views && { what: 'Views', action: <SaveAsView table={table} filters={[]} className={ACTION} />,
+      now: views.length ? <span className="flex flex-wrap gap-x-3">{views.map((v) => <RecordLink key={v.row_id} table="Table" rowId={v.row_id} name={v.row_id} href={tableHref(v.row_id)} />)}</span>
+        : 'None yet. A view is a filtered copy of this list with its own name.' },
+    may.merge && { what: 'Merge', now: 'Move its rows into another Table.', action: <Link to="/featherbase/admin/table/$table/merge" params={{ table }} className={ACTION} data-testid="open-merge">Merge Into…</Link> },
+    may.archive && { what: 'Archive', now: `Hides ${label} from lists and menus and keeps its rows; you can bring it back.`, action: <ArchiveTable table={table} className={ACTION} /> },
+    may.remove && { what: 'Delete', now: isView(def) ? `Removes the view; the rows of ${def.view_of} stay.` : `Removes ${label} and ${rows == null ? 'its rows' : `its ${fmtCount(rows)} row${rows === 1 ? '' : 's'}`} for good.`,
+      action: <DeleteTable table={table} meta={def} /> },
+  ] as (Line | false)[]).filter((l): l is Line => Boolean(l))
+  if (!lines.length) return null
   return (
-    <Card title="Who Can Use It" className="lg:col-span-2" data-testid="table-settings-grants"
-      actions={<Link to="/featherbase/admin/table/$table/permissions" params={{ table }} className={buttonClasses()} data-testid="open-permissions">Edit Permissions</Link>}>
-      <div className="px-4 pb-4 pt-2">
-        {q.isPending ? <p className="text-sm text-ink-subtle">Loading…</p>
-          : grants.length === 0 ? <p className="text-sm text-ink-muted">No role is granted anything here yet.</p>
-          : (
-            <table className={TABLE_CLASSES}>
-              <thead><tr>
-                <th className={headCellClasses()}>Role</th>
-                {GRANTS.map((f) => <th key={f.key} className={headCellClasses()}>{f.label}</th>)}
-              </tr></thead>
-              <tbody>
-                {grants.map((g) => (
-                  <tr key={g.role}>
-                    <td className="py-1.5 pr-4 text-sm"><RecordLink table="Role" rowId={g.role} name={g.role} canOpen="ask" /></td>
-                    {GRANTS.map((f) => <td key={f.key} className="py-1.5 pr-4 text-sm text-ink-muted">{g[f.key] ? 'Yes' : ''}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-      </div>
-    </Card>
+    <SettingsList title="This Table" rows={lines} rowKey={(l) => l.what} empty="Nothing to change here."
+      columns={[
+        { key: 'what', header: 'Setting', cell: (l) => l.what },
+        { key: 'now', header: 'Now', cell: (l) => l.now },
+        { key: 'action', header: <span className="sr-only">Action</span>, cell: (l) => <div className="flex justify-end">{l.action}</div> },
+      ]} />
   )
 }
 
@@ -167,6 +146,8 @@ function DeleteTable({ table, meta }: { table: string; meta: TableMeta }) {
       // rest of the app refetch what the sweep touched (nav, home pages).
       for (const key of ['meta', 'list', 'doc', 'delete-count', 'table-settings-count', 'permissions'])
         queryClient.removeQueries({ queryKey: [key, table] })
+      // The shell's list of Tables loses it now, so All tables never shows it while that list is read again.
+      queryClient.setQueryData<{ data: { row_id: string }[] }>(['tables'], (old) => old && { ...old, data: old.data.filter((t) => t.row_id !== table) })
       await navigate({ to: '/featherbase/admin/all-tables' })
       void queryClient.invalidateQueries()
     } catch (e) {

@@ -181,7 +181,7 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
   await openListMenu('List actions')
   expect(screen.queryByTestId('open-import')).not.toBeInTheDocument()
   expect(await hasListMenu('Table Settings')).toBe(false)
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
   expect(screen.queryByTestId('open-merge')).not.toBeInTheDocument()
   cleanup()
 
@@ -206,7 +206,7 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
   expect(screen.queryByTestId('open-import')).not.toBeInTheDocument()
   // #1623: Columns and Merge are on Table Settings, reached from More.
   await openListMenu('Table Settings')
-  expect(await screen.findByTestId('open-columns')).toBeInTheDocument()
+  expect(await screen.findByTestId('add-column')).toBeInTheDocument()
   expect(screen.getByTestId('open-merge')).toBeInTheDocument()
 })
 

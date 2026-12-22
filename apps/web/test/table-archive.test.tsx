@@ -34,11 +34,12 @@ test('archiving from the list shows the banner, takes away New, and un-archive b
   expect(within(banner).getByTestId('archived-note')).toHaveTextContent('Replaced by Plant')
   await waitFor(() => expect(within(banner).getByTestId('principal-name')).not.toHaveTextContent('…'))
   expect(screen.queryByTestId('archive-table-dialog')).not.toBeInTheDocument()
-  // The rows stay; nothing adds or changes one.
-  expect(await screen.findByText('Chennai')).toBeInTheDocument()
+  // Back on the list (#1623: archiving is on Table Settings), the rows stay; nothing adds or changes one.
+  await user.click(screen.getByTestId('table-settings-list'))
+  expect(await screen.findByText('Chennai', undefined, { timeout: 10_000 })).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByTestId('list-new')).not.toBeInTheDocument())
 
-  await user.click(within(banner).getByTestId('unarchive-table'))
+  await user.click(within(await screen.findByTestId('archived-banner')).getByTestId('unarchive-table'))
   await waitFor(() => expect(screen.queryByTestId('archived-banner')).not.toBeInTheDocument(), { timeout: 10_000 })
   expect(await screen.findByTestId('list-new')).toBeInTheDocument()
 })
