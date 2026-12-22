@@ -14,7 +14,7 @@ function renderPart({ may = async () => ({ assign: true }), read = async () => (
   const get = vi.fn((path: string) => (path === rowCapabilitiesPath('Customer', 'C/1') ? may() : read()))
   const post = vi.fn(assigning)
   const none = async <T,>() => ({}) as T
-  const calls = { get, post, patch: none, put: none, delete: none, upload: none } as unknown as PlatformCalls
+  const calls = { get, post, patch: none, put: none, delete: none, upload: none, download: none } as unknown as PlatformCalls
   const { container } = render(<PlatformProvider calls={calls}><Assignments table="Customer" row="C/1" readOnly={readOnly} /></PlatformProvider>)
   return { get, post, container }
 }
