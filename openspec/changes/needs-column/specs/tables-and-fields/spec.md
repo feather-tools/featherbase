@@ -44,7 +44,8 @@ needs itself, or is required.
 #### Scenario: A column that needs a missing column
 
 ```gherkin
-Given an app whose task's assignee needs a column named "team" the task does not have
-When the app is checked
+Given a task table whose assignee is declared to need a column named "team"
+And the task table has no such column
+When the table is saved
 Then it is refused, naming the assignee and "team"
 ```
