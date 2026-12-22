@@ -8,7 +8,7 @@ import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { changeable, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
+import { changeable, endColumnOf, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
 /** A day as the API writes a Date: YYYY-MM-DD, in the reader's own calendar. */
 function ymd(d: Date): string {
@@ -20,8 +20,8 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /**
  * A Table's rows on a month calendar, each on the day of `dateColumn` (else the Table's first Date column this person
  * can read). `filters` narrow the rows, in the list read's own form. Dragging an event to another day saves the row with
- * that date, through the ordinary save as of what the calendar showed, and its end (`endColumn`, else the next Date
- * column it can read, as the timeline's) as many days later, in the same save (#1710); an event the person may not change can't be
+ * that date, through the ordinary save as of what the calendar showed, and its end (`endColumn`, else a Date column
+ * whose name says it is the end: endColumnOf) as many days later, in the same save (#1710); an event the person may not change can't be
  * picked up, and a refused move stays on its day with the server's words. An event opens its record where this page
  * opens records (RecordPagesProvider), or through `onOpen` on a single-page screen. `title` and `actions` sit above
  * the month (the Admin's heading and its way back to the list).
@@ -49,10 +49,8 @@ export function Calendar({
   const dates = readableColumnsOf(meta.data, 'Date')
   // A column the page names is followed only where this person can read it: never quietly another one.
   const field = dateColumn ? (dates.some((column) => column.column_name === dateColumn) ? dateColumn : undefined) : dates[0]?.column_name
-  // The end, as the timeline finds it: the column named, where this person can read it, else the next Date column.
-  const endField = endColumn
-    ? (dates.some((column) => column.column_name === endColumn) && endColumn !== field ? endColumn : undefined)
-    : dates.find((column) => column.column_name !== field)?.column_name
+  // The end moves with the start only where it plainly is the end: the calendar never shows it.
+  const endField = endColumnOf(meta.data, field, endColumn)
   const titleColumn = titleColumnOf(meta.data)
   // The Table's own path is the topic: a move here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
