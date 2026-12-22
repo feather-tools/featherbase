@@ -21,13 +21,14 @@ import { fmtCount } from './format'
 import { ChevronDown } from './icons'
 import { listDefaultsWith, listFields, listOrder, viewColumns, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
 import { AddFilterRow, FilterChips } from './ListFilterChips'
-import { ListSearch, StandardFilters, heldByBoxes } from './ListFilterBoxes'
+import { ListSearch, StandardFilters, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 import { ListPager } from './ListPager'
 import { Notice } from './Notice'
 import { OneLine } from './OneLine'
 import { usePlatform, usePlatformRead } from './platform'
 import { RecordLink } from './RecordLink'
+import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './RetiredBadge'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, TABLE_CLASSES } from './TableLook'
@@ -107,6 +108,13 @@ function useLinkNames(refs: { table: string; row_id: string }[]): Map<string, st
 }
 
 const blank = (value: unknown) => value == null || value === ''
+
+/** A link column's filter box: the platform's picker (#1670), which offers only the rows this person may read. */
+const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
+  <RecordPicker table={field.reference_table ?? ''} rowsTable={field.reference_base ?? field.reference_table ?? ''} value={value}
+    onChange={(picked) => onChange(picked)} name={field.column_name} label={field.label ?? field.column_name}
+    placeholder={`Reference: ${field.reference_table ?? ''}`} className={className} inputProps={{ 'data-testid': testId }} forFilter />
+)
 
 /** The Table a link column points into, for this row (#881: a link to a row of any Table names it in another column). */
 function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
@@ -217,7 +225,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   if (!meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   const label = meta.data.label?.trim() || table
   // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
-  const held = filters ? heldByBoxes(meta.data, filters, { linkBoxes: false }) : new Set<number>()
+  const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
   const settings = display.data
   const words = (column: ListColumn, row: Record<string, unknown>): string => {
     const value = row[column.column_name]
@@ -271,7 +279,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
         {filters !== null && (
           <>
             <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
-            <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} />
+            <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />
           </>
         )}
         {/* #1623: Status, labelled like the boxes beside it: which rows show by whether they are retired. */}
@@ -296,7 +304,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
         <span className="ml-auto pb-2 text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
       </div>
       {filters !== null && addFilterOpen && (
-        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} />
+        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} />
       )}
       <div className="featherbase-scroll overflow-auto" data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>
