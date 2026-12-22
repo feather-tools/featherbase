@@ -39,9 +39,10 @@ async function appFolder(version = '0.1.0', change: (manifest: Row) => void = ()
   await cp(APP, directory, { recursive: true })
   const file = resolve(directory, 'featherbase.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
+  manifest.version = version
   change(manifest)
   await writeFile(file, JSON.stringify(manifest))
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: 'featherbase-errands', version, type: 'module' }))
+  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: 'featherbase-errands', type: 'module' }))
   return directory
 }
 
