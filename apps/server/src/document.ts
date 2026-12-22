@@ -424,7 +424,8 @@ async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: Row
  *  would be out of reach for is first answered as an out-of-reach row would answer them, through the checks an
  *  update meets, in its order (updateDoc), so the answer does not tell them whether the row is there. */
 async function refuseMissingRow(meta: TableMeta, name: string, user: string, trusted: boolean): Promise<never> {
-  if (!trusted) {
+  // Someone who may reach every row learns nothing from "not found".
+  if (!trusted && !(await isPrivileged(user))) {
     const row = { [ROW_KEY]: name }
     await assertMandatoryAccess(user, meta, row)
     // No one created a row that is not there, so a grant on one's own rows only reaches none.
