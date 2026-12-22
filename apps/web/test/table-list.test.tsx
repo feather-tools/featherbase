@@ -59,6 +59,7 @@ function answerRows(path: string) {
 
 let own: Record<string, unknown> | null = null
 let refuseRows: PlatformRefusal | null = null
+let refuseTotal = false
 let meta: typeof META = META
 /** The Tables linking to a Table, as the platform lists them for this person. */
 let backlinks: { table: string; column: string; via: null }[] = []
@@ -78,7 +79,8 @@ function answerNarrow(path: string) {
 }
 
 function renderList() {
-  const put = vi.fn(async <T,>() => ({}) as T)
+  // Merged into what is saved, as the server merges it.
+  const put = vi.fn(async <T,>(_path?: string, change?: unknown) => { own = { ...own, ...(change as Record<string, unknown>) }; return {} as T })
   const get = vi.fn(async <T,>(path: string): Promise<T> => {
     if (path === `/api/table/${TABLE}:meta`) return meta as T
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
@@ -88,6 +90,7 @@ function renderList() {
     if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
     if (path.startsWith(`/api/table/${TABLE}:narrow?`)) return answerNarrow(path) as T
     if (path.startsWith(`/api/table/${TABLE}:aggregate?`)) {
+      if (refuseTotal) throw new PlatformRefusal('unavailable', 500)
       const all = answerRows(path.replace(':aggregate', '') + '&limit_page_length=1000').data
       const sum = new URL(path, 'http://x').searchParams.get('sum')!
       return { count: all.length, sum: String(all.reduce((n, row) => n + Number(row[sum] ?? 0), 0)) } as T
@@ -109,8 +112,9 @@ function renderList() {
     post: post as PlatformCalls['post'], patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
-  render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
-  return { get, put, post }
+  const place = () => render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
+  place()
+  return { get, put, post, place }
 }
 
 /** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
@@ -121,6 +125,7 @@ const address = () => new URLSearchParams(location.search)
 beforeEach(() => {
   own = null
   refuseRows = null
+  refuseTotal = false
   meta = META
   titles = []
   backlinks = []
@@ -588,3 +593,41 @@ test('no total while retired rows show, as in the Admin', async () => {
   await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
   expect(screen.queryByTestId('list-sum')).not.toBeInTheDocument()
 })
+
+test("a total that can't be read is not drawn: never the last filters' total beside these rows", async () => {
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 325'))
+  refuseTotal = true
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+  await waitFor(() => expect(screen.queryByTestId('list-sum')).not.toBeInTheDocument())
+})
+
+test('a list left and opened again in the same visit shows the filters and columns last chosen, never the ones before', async () => {
+  const { place, put } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  await userEvent.click(screen.getByTestId('list-columns'))
+  await userEvent.click(screen.getByTestId('list-col-toggle-quantity'))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  cleanup()
+  history.replaceState(null, '', '/pantry/')
+  place()
+  await waitFor(() => expect(address().get('list.filters')).toBe(JSON.stringify([['shelf', '=', 'Top']])))
+  expect(screen.queryByTestId('col-quantity')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+})
+
+test("the window's focus reads the rows again, not every linked Table's description", async () => {
+  meta = WITH_SUPPLIER
+  backlinks = [{ table: 'pantry.supplier', column: 'item', via: null }]
+  const { get } = renderList()
+  await rowsShown(['Item 25'])
+  await waitFor(() => expect(get).toHaveBeenCalledWith('/api/table/pantry.supplier:meta'))
+  get.mockClear()
+  fireEvent.focus(window)
+  await waitFor(() => expect(get.mock.calls.some(([path]) => path.startsWith(`/api/table/${TABLE}?`))).toBe(true))
+  expect(get.mock.calls.map(([path]) => path).filter((path) => /:(meta|backlinks)$/.test(path))).toEqual([])
+})
+

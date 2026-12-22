@@ -103,7 +103,9 @@ export function useSteadyRead<T>(path: string | null, { topics, about = '', refr
     if (was && was !== refreshedAt) refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshedAt])
-  return { data: now?.data ?? (last.current?.about === about ? last.current.data : undefined), error: now?.error }
+  // Where the next read is refused, the last one's answer was to another question: it is not drawn as this one's.
+  const kept = !now?.error && last.current?.about === about ? last.current.data : undefined
+  return { data: now?.data ?? kept, error: now?.error }
 }
 
 /** The address of a page of a Table's rows, as this person may read them. */
