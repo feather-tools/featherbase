@@ -1,47 +1,13 @@
 // ADR 0030 §1: a package may add rules (a validator, a destructive guard) to a Table that is not its own,
 // visibly: declared in its featherbase.json `rules`, listed for the Table's settings page in the order they
 // run, every refusal naming its package, and paused while the package is switched off.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { afterEach, describe, expect } from 'vitest'
-import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
-import { grantRole, makeTable } from './fixtures'
+import { grantRole } from './fixtures'
+import { ALPHA, ALPHA_RULES, bothInstalled, removeRulePackages, rulePackage, shopStore, ZETA } from './package-rules-world'
 
-const dirs: string[] = []
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-  await discoverPackages([])
-})
-
-/** A package `name` with a Table of its own, whose server module is `server` and whose manifest adds `extra`. */
-async function rulePackage(name: string, server: string, extra: Record<string, unknown>) {
-  const dir = await mkdtemp(resolve(`test/.rules-${name}-`))
-  dirs.push(dir)
-  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: `@rules-proof/${name}`, type: 'module' }))
-  await writeFile(resolve(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', version: '1.0.0', name, title: `${name[0]!.toUpperCase()}${name.slice(1)} rules`, server: 'server.mjs',
-    entryTable: `${name}.note`, tables: [{ name: `${name}.note`, label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
-    permissions: [], ...extra,
-  }))
-  await writeFile(resolve(dir, 'server.mjs'), `export const platformVersion = '2026-10'\n${server}`)
-  return dir
-}
-
-// alpha needs a code and marks the trail; zeta marks the trail and refuses deleting a store that has one.
-const ALPHA = `export const validators = { 'Shop Store'(ctx) {
-  if (!ctx.row.code) ctx.reject('A store needs a code', { code: 'Required' })
-  ctx.row.trail = (ctx.row.trail ?? '') + 'a'
-} }`
-const ZETA = `export const validators = { 'Shop Store'(ctx) { ctx.row.trail = (ctx.row.trail ?? '') + 'z' } }
-export const destructiveGuards = { 'Shop Store'(ctx) { if (ctx.row.code) ctx.reject('A store with a code is kept') } }`
-const ALPHA_RULES = { rules: { 'Shop Store': { validate: 'Every store needs a code' } } }
-const ZETA_RULES = { rules: { 'Shop Store': { validate: 'Marks the trail', guard: 'Keeps a store that has a code' } } }
-
-async function shopStore(admin: TestClient) {
-  await makeTable(admin, { name: 'Shop Store', columns: ['code', 'trail'] })
-}
+afterEach(removeRulePackages)
 
 const problem = async (dir: string) => (await discoverPackages([dir]))[0]?.error
 
@@ -72,13 +38,6 @@ describe('what loading a package checks of its rules', () => {
 })
 
 describe("a package's rules on another's Table", () => {
-  async function bothInstalled(admin: TestClient, order: ['alpha', 'zeta'] | ['zeta', 'alpha']) {
-    await shopStore(admin)
-    const dirs = { alpha: await rulePackage('alpha', ALPHA, ALPHA_RULES), zeta: await rulePackage('zeta', ZETA, ZETA_RULES) }
-    expect(await discoverPackages([dirs[order[0]], dirs[order[1]]])).toEqual([])
-    for (const name of order) await admin.post('/api/install_app', { name })
-  }
-
   test.for([['alpha', 'zeta'], ['zeta', 'alpha']] as const)('run in package-name order, whichever was installed first (%s first)', async (order, { admin }) => {
     await bothInstalled(admin, [...order] as ['alpha', 'zeta'])
     const saved = await admin.post<{ trail: string }>('/api/save_row', { table: 'Shop Store', row: { code: 'LKS' } })
