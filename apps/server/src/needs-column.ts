@@ -54,10 +54,12 @@ const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
  * needed column is empty, and empty one the needed column no longer allows.
  * `old` is the stored row, or null for a new one. Columns are judged in the
  * order they need each other, so emptying one empties the chain after it.
+ * Returns the columns it emptied: the platform's change, which the save writes
+ * even where the person may not write that column.
  */
-export function applyNeededColumns(columns: readonly Column[], row: Row, old: Row | null): void {
+export function applyNeededColumns(columns: readonly Column[], row: Row, old: Row | null): ReadonlySet<string> {
   const dependants = columns.filter((c) => c.needs_column)
-  if (!dependants.length) return
+  if (!dependants.length) return new Set()
   const byName = new Map(columns.map((c) => [c.column_name, c]))
   const errors: Record<string, string> = {}
   const emptied = new Set<string>()
@@ -83,4 +85,5 @@ export function applyNeededColumns(columns: readonly Column[], row: Row, old: Ro
     const [first] = Object.values(errors)
     throw new AppError('ValidationError', first!, errors)
   }
+  return emptied
 }

@@ -1271,10 +1271,10 @@ async function updateBoundDoc(
   const hctx: HookContext = { row, old: current, meta, user, isNew: false, tx: sql }
   await runHooks('before_validate', hctx)
   // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
-  applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
+  const emptied = applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
-  stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, current)
+  stripUnwritableFields(meta.columns.filter((column) => !column.read_only && !emptied.has(column.column_name)), writeTiers, hctx.row, current)
   // BV2!: write only fields present in the payload — plus any a hook
   // actually changed — so CLI-owned columns the Admin never touched survive.
   const toWrite: RowValues = {}
@@ -1410,7 +1410,7 @@ async function updateDoc(
       }
       await runHooks('before_validate', ctx)
       // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
-      applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
+      const emptied = applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
@@ -1419,7 +1419,8 @@ async function updateDoc(
       // Judged on the row the hooks and scripts leave behind — the one that
       // is written — against the stored row.
       // A grid is judged row by row in saveChildren, against its stored rows.
-      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table'), writeTiers, row, existing as RowValues)
+      // needs-column: what the rule emptied is written whoever saves (the person changed only the column it needs).
+      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table' && !emptied.has(column.column_name)), writeTiers, row, existing as RowValues)
       await assertAccessColumnsUnchanged(stx, meta, row, existing as RowValues, user, trusted, writeTiers)
       await assertMandatoryAccess(user, meta, row)
       // PERM-005 (#1223): the row as written must sit inside the caller's Data Scopes too, as on
