@@ -19,9 +19,9 @@ afterEach(async () => {
 async function rulePackage(name: string, server: string, extra: Record<string, unknown>) {
   const dir = await mkdtemp(resolve(`test/.rules-${name}-`))
   dirs.push(dir)
-  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: `@rules-proof/${name}`, version: '1.0.0', type: 'module' }))
+  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: `@rules-proof/${name}`, type: 'module' }))
   await writeFile(resolve(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: `${name[0]!.toUpperCase()}${name.slice(1)} rules`, server: 'server.mjs',
+    manifestVersion: 1, platformVersion: '2026-10', version: '1.0.0', name, title: `${name[0]!.toUpperCase()}${name.slice(1)} rules`, server: 'server.mjs',
     entryTable: `${name}.note`, tables: [{ name: `${name}.note`, label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
     permissions: [], ...extra,
   }))
