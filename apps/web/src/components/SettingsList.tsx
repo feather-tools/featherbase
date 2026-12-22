@@ -3,12 +3,12 @@ import { DataList, Notice, fmtCount, type DataColumn } from '@featherbase/ui-kit
 
 // #1623: one way to show a list on Table Settings: a heading with its count and at most one action on its right,
 // then the shared DataList, whose first column names each row. A refusal shows above the list.
-export function SettingsList<Row>({ title, count, action, note, error, rows, columns, rowKey, selected, state, empty }: {
+export function SettingsList<Row>({ title, count, note, action, error, rows, columns, rowKey, selected, state, empty }: {
   title: string
   count?: number
-  action?: ReactNode
-  /** A line under the title saying what may be done here, where it is less than usual. */
+  /** A line under the heading saying what the list holds, or what may be done here where it is less than usual. */
   note?: ReactNode
+  action?: ReactNode
   error?: string | null
   rows: Row[]
   columns: DataColumn<Row>[]
