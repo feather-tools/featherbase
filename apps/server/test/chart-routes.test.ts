@@ -66,6 +66,40 @@ describe('GET /api/chart', () => {
     expect((await chart(admin, { report: 'Crt jobs', group_by: 'state' })).data).toEqual([{ label: 'Open', value: 501 }])
   }, 60_000)
 
+  test("a report is counted by a column it does not show, and a day reads as a day, counted or not", async ({ admin }) => {
+    await makeTable(admin, { name: JOB, id_pattern: 'prompt', columns: ['title', { column_name: 'day', column_type: 'Date' }, { column_name: 'minutes', column_type: 'Int' }] })
+    await report(admin, { columns: ['title'], filters: [] })
+    await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', title: 'Paint', day: '2026-12-22', minutes: 5 } })
+    expect((await chart(admin, { report: 'Crt jobs', group_by: 'day' })).data).toEqual([{ label: '2026-12-22', value: 1 }])
+    await admin.post('/api/save_row', { table: 'Report', row: { row_id: 'Crt days', ref_table: JOB, report_type: 'Report Builder', config: { columns: ['day', 'minutes'] } } })
+    expect((await chart(admin, { report: 'Crt days' })).data).toEqual([{ label: '2026-12-22', value: 5 }])
+  })
+
+  test('bars for who created a row name the person, and bars for the rows themselves open them', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: JOB, id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+    await grantRole(admin, { role: 'Crt Reader', table: JOB, can_read: true, can_create: true })
+    const reader = await createUser({ roles: ['Crt Reader'] })
+    await reader.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', title: 'Paint' } })
+    const [bar] = (await chart(reader, { table: JOB, group_by: 'created_by' })).data
+    expect(bar.label).not.toBe(reader.user)
+    expect(bar.label).not.toBe('Unknown person')
+    await report(admin, { columns: ['title'], filters: [] })
+    expect(await chart(admin, { report: 'Crt jobs', label_field: 'row_id' })).toEqual({ table: JOB, data: [{ label: 'Paint', value: 0, row_id: 'J-1' }] })
+    await sql`update ${sql(await tableRelation(JOB))} set created_by = 'psn_gone'`
+    expect((await chart(admin, { table: JOB, group_by: 'created_by' })).data).toEqual([{ label: 'Unknown person', value: 1 }])
+  })
+
+  test('a column the reader may not read is refused as theirs not to see; one the Table lacks is unknown', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: JOB, id_pattern: 'prompt', columns: ['title', { column_name: 'grade', column_type: 'Data', tier: 'restricted' }] })
+    await grantRole(admin, { role: 'Crt Reader', table: [JOB, 'Report'], can_read: true })
+    await report(admin, { columns: ['title', 'grade'], filters: [] })
+    await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', title: 'Paint', grade: 'A' } })
+    const reader = await createUser({ roles: ['Crt Reader'] })
+    for (const spec of [{ table: JOB, group_by: 'grade' }, { report: 'Crt jobs', group_by: 'grade' }, { report: 'Crt jobs' }, { table: JOB, group_by: 'title', filters: [['grade', '=', 'A']] }])
+      await expectApiError(chart(reader, spec), { status: 403, type: 'PermissionError' })
+    await expectApiError(chart(reader, { table: JOB, group_by: 'nope' }), { status: 417, type: 'ValidationError' })
+  })
+
   test('someone who may not read the Table, or the report, is refused', async ({ admin, createUser }) => {
     await jobs(admin)
     await report(admin, { columns: ['shop'], filters: [] })

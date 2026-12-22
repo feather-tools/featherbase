@@ -11,8 +11,15 @@ import { queueEmail } from './email'
 interface ReportResult {
   columns: string[]
   rows: Record<string, unknown>[]
-  /** The Table the rows are of. */
-  from: string
+}
+
+/** A saved report, opened as this reader: the Table it is of, and its settings. */
+export async function openReport(reportName: string, user: string) {
+  const report = await getDoc('Report', reportName, user)
+  const cfg = (report.config as { columns?: string[]; filters?: [string, string, unknown][]; group_by?: string } | null) ?? {}
+  const refTable = String(report.ref_table ?? '')
+  if (!refTable) throw new AppError('ValidationError', `${reportName} has no ref_table`)
+  return { refTable, cfg }
 }
 
 // Run a saved Report Builder report and return uniform columns+rows: a
@@ -27,15 +34,12 @@ export async function runReportRows(
   user: string,
   { allRows = false }: { allRows?: boolean } = {},
 ): Promise<ReportResult> {
-  const report = await getDoc('Report', reportName, user)
-  const cfg = (report.config as { columns?: string[]; filters?: [string, string, unknown][]; group_by?: string } | null) ?? {}
-  const refTable = String(report.ref_table ?? '')
-  if (!refTable) throw new AppError('ValidationError', `${reportName} has no ref_table`)
+  const { refTable, cfg } = await openReport(reportName, user)
   const columns = [...new Set([ROW_KEY, ...(cfg.columns ?? [])])]
   const args = { fields: columns, filters: cfg.filters ?? [], limit_page_length: PAGE }
   if (!allRows) {
     const { data } = await getList(refTable, args, user)
-    return { columns, rows: data as Record<string, unknown>[], from: refTable }
+    return { columns, rows: data as Record<string, unknown>[] }
   }
   // Paged by Row ID, each page after the last one seen: a unique key, so no
   // row is skipped or repeated, even if rows are added or removed meanwhile.
@@ -44,7 +48,7 @@ export async function runReportRows(
     const after: [string, string, unknown][] = rows.length ? [[ROW_KEY, '>', rows[rows.length - 1][ROW_KEY]]] : []
     const { data } = await getList(refTable, { ...args, filters: [...args.filters, ...after], order_by: `${ROW_KEY} asc` }, user)
     rows.push(...(data as Record<string, unknown>[]))
-    if (data.length < PAGE) return { columns, rows, from: refTable }
+    if (data.length < PAGE) return { columns, rows }
   }
 }
 

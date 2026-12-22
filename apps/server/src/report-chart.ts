@@ -1,7 +1,9 @@
 import { AppError } from './errors'
-import { ROW_KEY } from './meta'
+import { getMeta, ROW_KEY } from './meta'
 import { getDoc, saveDoc } from './document'
-import { runReportRows } from './auto-email-report'
+import { openReport, runReportRows } from './auto-email-report'
+import { groupCount } from './query'
+import { storedTable } from './views'
 
 // RPT-006: derive a { label, value }[] chart series from a saved report's rows,
 // and pin such a chart onto a Dashboard so it renders alongside its cards.
@@ -33,34 +35,51 @@ function pickFields(
   return { labelField, valueField }
 }
 
-// Run the report and shape its rows into chart points. With `group_by`, rows are
-// aggregated into per-group counts; otherwise each row becomes a bar
-// (label_field → value_field). Permissions are enforced by runReportRows. `from`
-// and `column` say which Table's Column the labels are.
+/** Counting or listing rows of `table` for a chart. A Column the Table has and this reader may not read is refused as
+ *  not theirs to see, not as unknown: the Table's own description already lists it. */
+export async function readForChart<T>(table: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!(error instanceof AppError) || !/^Unknown .+ field$/.test(error.message)) throw error
+    const has = new Set((await getMeta(await storedTable(table))).columns.map((c) => c.column_name))
+    const closed = Object.keys(error.fields ?? {}).filter((column) => has.has(column))
+    if (!closed.length) throw error
+    throw new AppError('PermissionError', `No read permission on ${closed.join(', ')} of ${table}`)
+  }
+}
+
+/** A cell as a bar's label. A day reads as a day, as a Table's own chart says it. */
+function labelOf(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().replace('T00:00:00.000Z', '')
+  return value == null ? '' : String(value)
+}
+
+// Run the report and shape its rows into chart points. With `group_by`, the
+// database counts every row the report matches, in groups, as it does for a
+// Table's own chart; otherwise each row of the report's first page becomes a
+// bar (label_field → value_field). Both read as the user. `from` and `column`
+// say which Table's Column the labels are.
 export async function runReportChart(
   spec: ReportChartSpec,
   user: string,
 ): Promise<{ data: { label: string; value: number }[]; from: string; column: string }> {
-  // A chart that counts rows counts all of them; one that draws a bar for each row draws the report's first page.
-  const { columns, rows, from } = await runReportRows(spec.report, user, { allRows: !!spec.group_by })
+  const { refTable: from, cfg } = await openReport(spec.report, user)
+  const { group_by } = spec
+  if (group_by) return { from, column: group_by, data: await readForChart(from, () => groupCount(from, group_by, cfg.filters ?? [], user)) }
 
-  if (spec.group_by) {
-    if (!columns.includes(spec.group_by))
-      throw new AppError('ValidationError', `Unknown group_by field ${spec.group_by}`)
-    const counts = new Map<string, number>()
-    for (const r of rows) {
-      const key = r[spec.group_by] == null ? '' : String(r[spec.group_by])
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-    return { from, column: spec.group_by, // largest first, then by label, as a Table's own chart is (groupCount)
-      data: [...counts].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) }
-  }
-
-  const { labelField, valueField } = pickFields(columns, rows, spec)
+  const { rows, labelField, valueField } = await readForChart(from, async () => {
+    const { columns, rows } = await runReportRows(spec.report, user)
+    const fields = pickFields(columns, rows, spec)
+    // A list leaves out a Column its reader may not read; bars without names or values would not say so.
+    for (const field of Object.values(fields)) if (rows.length && !(field in rows[0]))
+      throw new AppError('ValidationError', 'Unknown chart field', { [field]: `Unknown field ${field}` })
+    return { rows, ...fields }
+  })
   return {
     from, column: labelField,
     data: rows.map((r) => ({
-      label: r[labelField] == null ? '' : String(r[labelField]),
+      label: labelOf(r[labelField]),
       value: isNumeric(r[valueField]) ? Number(r[valueField]) : 0,
     })),
   }

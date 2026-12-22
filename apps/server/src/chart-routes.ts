@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { stampsOf } from './act-as'
 import { actorNames } from './actor-names'
 import { AppError } from './errors'
-import { getMeta } from './meta'
+import { getMeta, ROW_KEY } from './meta'
 import { groupCount } from './query'
-import { runReportChart } from './report-chart'
+import { readForChart, runReportChart } from './report-chart'
 import { rowTitles } from './row-titles'
 import { who, type Env } from './route-context'
 import { storedTable } from './views'
@@ -28,17 +29,22 @@ export async function chartBars(of: unknown, user: string): Promise<{ data: Bar[
   if (!asked.success) throw new AppError('ValidationError', 'Expected { table, group_by } or { report }')
   const spec = asked.data
   const { data, from, column } = 'table' in spec
-    ? { data: await groupCount(spec.table, spec.group_by, spec.filters as [string, string, unknown][], user), from: spec.table, column: spec.group_by }
+    ? { data: await readForChart(spec.table, () => groupCount(spec.table, spec.group_by, spec.filters as [string, string, unknown][], user)), from: spec.table, column: spec.group_by }
     : await runReportChart(spec, user)
-  const target = (await getMeta(await storedTable(from))).columns.find((c) => c.column_name === column && c.column_type === 'Reference')?.reference_table
+  // Whose records the bars are: the Table's own rows, the people its stamps name (created_by and the like), or a Reference.
+  const meta = await getMeta(await storedTable(from))
+  const target = column === ROW_KEY ? from : (stampsOf(meta) as readonly string[]).includes(column) ? 'Person'
+    : meta.columns.find((c) => c.column_name === column && c.column_type === 'Reference')?.reference_table
   if (!target) return { data }
+  // A Table without a title Column knows its rows by their ids.
+  const ownIds = column === ROW_KEY && !meta.title_column
   const ids = [...new Set(data.map((bar) => bar.label).filter(Boolean))]
   const titles = new Map((await rowTitles(user, ids.map((row_id) => ({ table: target, row_id })))).map((row) => [row.row_id, row.title]))
   // As on the rows themselves (row-people.ts): a person on a row this reader may read is named, also where the reader
   // may not open their record.
-  const names = target === 'Person' ? await actorNames(new Set(ids)) : new Map<string, string>()
+  const names = target === 'Person' ? await actorNames(ids) : undefined
   return { table: target, data: data.map(({ label: id, value }) => ({
-    label: titles.get(id) ?? names.get(id) ?? id, value, ...(titles.has(id) ? { row_id: id } : {}),
+    label: (ownIds ? id : titles.get(id)) ?? (names && id ? names.get(id) ?? 'Unknown person' : id), value, ...(titles.has(id) ? { row_id: id } : {}),
   })) }
 }
 
