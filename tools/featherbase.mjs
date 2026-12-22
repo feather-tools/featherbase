@@ -35,17 +35,23 @@ Prepare only the local platform database. No apps are built or installed.
 Repeat safely: existing data and installed apps remain. Uses DATABASE_URL from
 the environment or .env.local; default database: featherbase on local Postgres.
 Next: featherbase start`,
-  start: `featherbase start [<client>/<instance>] [--check] [--made-up-data] [--environment <section>]
+  start: `featherbase start [<client>/<instance>] [--check] [--made-up-data] [--environment <section>] [--client-folder <folder>] [--choose]
 Start Featherbase with reload. No instance name means platform only: no app builds
 or installs. Existing installed apps remain. Ctrl-C stops the API and web app.
---check verifies startup then stops. Named instances explicitly build/install their apps.
+Named instances explicitly build/install their apps; every start then checks
+that each app is installed and its page serves, and says if not.
+--check verifies startup then stops.
+From a client's own repository (its root holds instances/), no name is needed:
+its only instance, or the one chosen there before, or one you pick then (kept
+for next time; --choose picks again). --client-folder <folder> names such a
+repository from elsewhere. Its apps are built in a copy outside both repositories.
 Next: open the printed sign-in address, or run featherbase health.`,
   health: `featherbase health [--json]
 Read the same server-owned checks used by the browser; no changes or prompts.
 Exit 0 means ready to explore; exit 1 means an operational fault or required setup.
 Uses the same DATABASE_URL / .env.local selection as setup and start.
 Next: follow each finding's next action, then run featherbase health again.`,
-  reset: `featherbase reset [<client>/<instance>] [--yes]
+  reset: `featherbase reset [<client>/<instance>] [--client-folder <folder>] [--yes]
 Start clean: remove only the selected local development database and isolated
 uploads. Without --yes, describe the target and file count, change nothing and
 exit 1. Stop connected servers first; reset never kills them or runs setup.
@@ -95,13 +101,20 @@ async function main(argv) {
   if (action === 'validate') return validate(args)
   if (action === 'reset') {
     let name
-    for (const arg of args) {
+    let clientFolder
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]
       if (arg === '--yes') continue
+      if (arg === '--client-folder') {
+        clientFolder = args[++i]
+        if (!clientFolder) throw new DevError('--client-folder takes a folder. Run featherbase reset --help')
+        continue
+      }
       if (arg.startsWith('-')) throw new DevError(`Unknown option ${arg}. Run featherbase reset --help`)
       if (name) throw new DevError('Name only one instance. Run featherbase reset --help')
       name = arg
     }
-    const instance = resolveInstance(name)
+    const instance = resolveInstance(name, root, { clientFolder })
     return resetInstance(instance, instanceEnvironment(instance), args.includes('--yes'))
   }
   for (const arg of args) if (action !== 'health' || arg !== '--json') throw new DevError(`Unknown option ${arg}. Run featherbase ${action} --help`)

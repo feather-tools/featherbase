@@ -40,7 +40,8 @@ export function pointAtTarballs(pkg, appFolder, kit = '.featherbase') {
   const unpacked = []
   for (const field of ['dependencies', 'devDependencies']) {
     for (const [name, spec] of Object.entries(out[field] ?? {})) {
-      if (!spec.startsWith('file:')) continue
+      // Already a tarball of the kit: pointing an app twice changes nothing.
+      if (!spec.startsWith('file:') || spec.startsWith(`file:${kit}/`)) continue
       const target = path.posix.normalize(path.posix.join(appFolder, spec.slice('file:'.length)))
       const tarball = tarballOf.get(target)
       if (tarball) out[field][name] = `file:${kit}/${tarball}`
