@@ -8,14 +8,13 @@
 
 ## 2. Screens (after #1623 is on main)
 
-- [ ] 2.1 Failing scenario tests for the screens
-- [ ] 2.2 The star on a list row and on a record's page
-- [ ] 2.3 The Starred filter with its count
-- [ ] 2.4 The Starred page: own order by dragging, Finished, Clear Stars
-- [ ] 2.5 The sidebar's Starred row, folded or not remembered per person
-- [ ] 2.6 The star in Tickets' own rows
+- [x] 2.1 Failing scenario tests for the screens
+- [x] 2.2 The star on a list row and on a record's page
+- [x] 2.3 The Starred filter with its count
+- [x] 2.4 The Starred page: own order by dragging, Finished, Clear Stars
+- [x] 2.5 The sidebar's Starred row, folded or not remembered per person
 
 ## 3. Verify
 
-- [ ] 3.1 Typechecks, touched tests, scenarios and specs checks
-- [ ] 3.2 Independent headless verifier at 1280 px against #1650's checklist and the mockups
+- [x] 3.1 Typechecks, touched tests, scenarios and specs checks
+- [x] 3.2 Independent headless verifier at 1280 px against #1650's checklist and the mockups
