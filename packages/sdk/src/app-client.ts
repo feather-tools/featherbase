@@ -1,11 +1,14 @@
 // #1536: how an app's page talks to the platform, written once. Every app used to keep its own copy: the version
 // header, the error shape, its declared reads and actions, another app at the version the instance runs, and what
-// View as asks of a page. No imports, so a page that only needs this loads nothing else of Shop Floor.
+// View as asks of a page. It tells the UI kit how this page signs in, so the kit's components on the page are the same
+// account's (#1653); the SDK's one served module imports the kit already, for AppStart.
 //
 //   const orders = appClient('orders', version)            // version: the app's own featherbase.json
 //   const open = await orders.read<Order[]>('open_orders')
 //   await orders.act('ship', { order })
 //   const lines = await orders.table('orders.order_line').rows<Line>(['qty'], { filters: [['order', '=', order]] })
+
+import { signPageCallsAs } from '@featherbase/ui-kit'
 
 export class ApiError extends Error {
   constructor(message: string, readonly status?: number) { super(message) }
@@ -79,6 +82,8 @@ async function platformGet<T>(path: string): Promise<T> {
 
 /** The client for one app, at one version: `app@version` is what the platform checks each call against. */
 export function appClient(app: string, version: string, { storedSignIn = false }: { storedSignIn?: boolean } = {}): AppClient {
+  // The UI kit's components on this page sign in the same way (#1653).
+  signPageCallsAs({ storedSignIn })
   const headers = { 'X-Featherbase-App-Version': `${app}@${version}` } as const
   /** What every call carries. `storedSignIn` (#1561): the sign-in this browser tab stored (the Admin's own, `fc_token`)
    *  goes ahead of the cookie, as Tasker, Tickets and Equipment have always sent it, so the page stays one account's

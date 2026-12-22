@@ -3,7 +3,7 @@
 // here and the page supplies them:
 //
 //   the Admin       <PlatformProvider calls={api}>…            (its own client: its sign-in, its pinned versions)
-//   a package page  nothing: the kit's own page client is used  (pageCalls below)
+//   a package page  nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
 //
 // A component reads with usePlatformRead and writes through usePlatform; after a write it refreshes the read, and
 // every component on the page showing that read draws the new answer. Reads also refresh when the window regains focus.
@@ -22,13 +22,18 @@ export class PlatformRefusal extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
 
-/** The kit's client on a package's page, with nothing for the package to declare. It signs in by the session cookie
- *  and names every installed app at the version the instance ran when the page made its first call, the rule the
- *  Admin keeps: a Table of any app is read at the version this page was loaded with, and a page from before an
- *  upgrade is refused (409) and asked to reload, never shown data shaped for the new version. */
-export function pageClient(): PlatformCalls {
+/** The kit's client on a package's page, with nothing for the package to declare. It names every installed app at
+ *  the version the instance ran when the page made its first call, the rule the Admin keeps: a Table of any app is
+ *  read at the version this page was loaded with, and a page from before an upgrade is refused (409) and asked to
+ *  reload, never shown data shaped for the new version. It signs in as the page's own client does: by the cookie, or
+ *  with `storedSignIn` by the sign-in this tab stored ahead of it (the SDK's appClient sets it for the page). */
+export function pageClient({ storedSignIn = false }: { storedSignIn?: boolean } = {}): PlatformCalls {
   let versions: Promise<string> | undefined
-  const pinned = () => versions ??= fetch('/api/runtime_app_versions', { credentials: 'same-origin' })
+  const signIn = (): Record<string, string> => {
+    const token = storedSignIn && typeof localStorage !== 'undefined' ? localStorage.getItem('fc_token') : null
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  }
+  const pinned = () => versions ??= fetch('/api/runtime_app_versions', { credentials: 'same-origin', headers: signIn() })
     .then((response) => (response.ok ? response.json() : []) as Promise<unknown>)
     .then((list) => Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string').join(', ') : '')
     .catch(() => '')
@@ -36,7 +41,7 @@ export function pageClient(): PlatformCalls {
     const named = await pinned()
     const response = await fetch(path, {
       method, credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', ...(named ? { 'X-Featherbase-App-Version': named } : {}) },
+      headers: { 'Content-Type': 'application/json', ...signIn(), ...(named ? { 'X-Featherbase-App-Version': named } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     const answer = await response.json().catch(() => ({})) as { error?: { message?: string } }
@@ -48,15 +53,23 @@ export function pageClient(): PlatformCalls {
 
 /** One page's client, made at its first use. */
 let pageCallsMade: PlatformCalls | undefined
+let pageSignIn = { storedSignIn: false }
+/** How the page's own client signs in, so the kit's calls are the same account's. The SDK's appClient calls it; a
+ *  page has nothing to do. */
+export function signPageCallsAs(signIn: { storedSignIn: boolean }): void {
+  if (signIn.storedSignIn !== pageSignIn.storedSignIn) { pageSignIn = { ...signIn }; pageCallsMade = undefined }
+}
+const page = () => (pageCallsMade ??= pageClient(pageSignIn))
 export const pageCalls: PlatformCalls = {
-  get: (path) => (pageCallsMade ??= pageClient()).get(path),
-  post: (path, body) => (pageCallsMade ??= pageClient()).post(path, body),
-  delete: (path) => (pageCallsMade ??= pageClient()).delete(path),
+  get: (path) => page().get(path),
+  post: (path, body) => page().post(path, body),
+  delete: (path) => page().delete(path),
 }
 
 // ---- Reads that stay fresh ----
 
-interface Read { data?: unknown; error?: Error; out?: Promise<void>; seen: number; listeners: Set<() => void> }
+/** One path's read. `stale`: nobody has shown it since its last answer, so the next to show it reads again. */
+interface Read { data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; listeners: Set<() => void> }
 
 /** The reads one provider's components share: one call per path, however many components show it. */
 class Reads {
@@ -112,13 +125,14 @@ export function usePlatformRead<T>(path: string | null): { data: T | undefined; 
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}
     read.listeners.add(changed)
-    return () => { read.listeners.delete(changed) }
+    return () => { read.listeners.delete(changed); if (!read.listeners.size) read.stale = true }
   }, [read])
   // The entry is changed in place; this stamp is what React compares.
   useSyncExternalStore(subscribe, () => (read ? `${read.seen}:${read.out ? 1 : 0}` : ''))
   useEffect(() => {
     if (!read || !path) return
-    if (read.seen === 0) void reads.load(path, false)
+    // A path shown for the first time, or again after nobody showed it, is read; meanwhile the last answer shows.
+    if (read.seen === 0 || read.stale) { read.stale = false; void reads.load(path, false) }
     // Every component showing the path listens; the first one's read is shared by the rest.
     const again = () => { void reads.load(path, false) }
     window.addEventListener('focus', again)

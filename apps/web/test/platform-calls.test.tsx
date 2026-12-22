@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 test("the page client names every installed app at the version of the page's first call, once", async () => {
-  const fetch = vi.fn(async (path: string) => path === '/api/runtime_app_versions' ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({ ok: true }))
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === '/api/runtime_app_versions' ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({ ok: true }))
   vi.stubGlobal('fetch', fetch)
   const calls = pageClient()
   await calls.get('/api/tags/shelves.bin/BIN-1')
@@ -21,6 +21,19 @@ test("the page client names every installed app at the version of the page's fir
     expect((init as RequestInit).credentials).toBe('same-origin')
   }
   expect(fetch.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method)).toEqual([undefined, 'GET', 'POST', 'DELETE'])
+})
+
+test("the page client signs in as the page's own client: the tab's stored sign-in only when the page uses it", async () => {
+  const fetch = vi.fn(async (_path: string, _init?: RequestInit) => json([]))
+  vi.stubGlobal('fetch', fetch)
+  localStorage.setItem('fc_token', 'tab-token')
+  try {
+    await pageClient().get('/api/tags/shelves.bin/BIN-1')
+    await pageClient({ storedSignIn: true }).get('/api/tags/shelves.bin/BIN-1')
+  } finally { localStorage.removeItem('fc_token') }
+  const signedWith = fetch.mock.calls.filter(([path]) => path !== '/api/runtime_app_versions')
+    .map(([, init]) => (init?.headers as Record<string, string>).Authorization)
+  expect(signedWith).toEqual([undefined, 'Bearer tab-token'])
 })
 
 test("a refusal carries the platform's own words and its status", async () => {
@@ -79,5 +92,17 @@ test("the window regaining focus reads again, once for the page, so another pers
   await act(async () => { window.dispatchEvent(new Event('focus')) })
   await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent(/^$/))
   expect(screen.getByTestId('side')).toHaveTextContent(/^$/)
+  expect(tags.reads).toHaveBeenCalledTimes(2)
+})
+
+test('a read shown again after nobody showed it reads again, so a panel opened later is not stale', async () => {
+  const tags = fakeTags()
+  const page = (shown: boolean) => <PlatformProvider calls={tags.calls}>{shown && <Shown name="form" path="/api/tags/shelves.bin/BIN-1" />}</PlatformProvider>
+  const { rerender } = render(page(true))
+  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold'))
+  rerender(page(false))
+  tags.set(['cold', 'fragile'])
+  rerender(page(true))
+  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold, fragile'))
   expect(tags.reads).toHaveBeenCalledTimes(2)
 })
