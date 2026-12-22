@@ -17,7 +17,7 @@ export const activityPath = (table: string, row: string) => `/api/activity/${enc
 /** A record's comments and changes, as GET /api/activity gives them to this viewer. */
 export interface RecordActivity {
   created?: { created_by?: string; author_name?: string; created_at?: string }
-  comments: (ConversationComment & { updated_at: string })[]
+  comments: ConversationComment[]
   versions: RecordVersion[]
   follow: FollowMode
   people: ConversationPeople
@@ -36,12 +36,39 @@ export function useRecordChanged(table: string, row: string, changedAt: string |
   }, [table, row, changedAt])
 }
 
+/** What a person does with a record's comments, as the platform's calls. Every place showing comments has the new
+ *  answer when one resolves. */
+export function useCommentActions() {
+  const calls = usePlatform()
+  const changed = usePlatformChange()
+  return ({ table, row_id }: { table: string; row_id: string }) => {
+    const sent = async (call: Promise<unknown>) => {
+      // A refusal says why in the platform's words; anything else was not answered, and says no more than that.
+      await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
+      await changed(COMMENTS_TOPIC)
+    }
+    const save = (values: Record<string, unknown>) => sent(calls.post('/api/save_row', { table: 'Comment', row: values }))
+    const on = `/api/conversation/${encodeURIComponent(table)}/${encodeURIComponent(row_id)}`
+    const question = (id: string) => `/api/questions/${encodeURIComponent(id)}`
+    const find = async <T,>(query: string, more = '') => (await calls.get<{ people: T[] }>(`${on}/people?q=${encodeURIComponent(query)}${more}`)).people
+    return {
+      onComment: (comment: object) => save({ ref_table: table, ref_name: row_id, ...comment }),
+      onReply: (id: string, reply: object) => save({ ref_table: table, ref_name: row_id, reply_to: id, ...reply }),
+      onEdit: (comment: ConversationComment, edit: object) => save({ row_id: comment.row_id, updated_at: comment.updated_at, ...edit }),
+      onPassOn: (id: string, pass: object) => sent(calls.post(`${question(id)}/pass_on`, pass)),
+      onClose: (id: string) => sent(calls.post(`${question(id)}/close`)),
+      onFollow: (mode: FollowMode) => sent(calls.post(`${on}/follow`, { mode })),
+      findPeople: (query: string) => find<FoundPerson>(query),
+      findMentions: (query: string) => find<FoundMention>(query, '&for=mention'),
+    }
+  }
+}
+
 /** One record's comments and history. `changedAt`: the record's updated_at where the page has it, so a change made
  *  elsewhere on the page shows here at once. `words`: a column or value
  *  the page has its own name for. `format`: how the page writes every value, where it has its own way. */
 export function Comments({ table, row, changedAt, words: own, format }: { table: string; row: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }) {
-  const calls = usePlatform()
-  const changed = usePlatformChange()
+  const commentActions = useCommentActions()
   useRecordChanged(table, row, changedAt)
   const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC] })
   const may = usePlatformRead<{ comment?: boolean }>(rowCapabilitiesPath(table, row))
@@ -58,30 +85,14 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     : <p className="text-sm text-ink-muted">Loading…</p>
 
   const { comments, versions, created, follow, people } = activity.data
-  /** Sends a change; every place showing comments has the new answer when it resolves. */
-  const sent = async (call: Promise<unknown>) => {
-    // A refusal says why in the platform's words; anything else was not answered, and says no more than that.
-    await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
-    await changed(COMMENTS_TOPIC)
-  }
-  const save = (values: Record<string, unknown>) => sent(calls.post('/api/save_row', { table: 'Comment', row: values }))
-  const on = `/api/conversation/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
-  const question = (id: string) => `/api/questions/${encodeURIComponent(id)}`
-  const find = async <T,>(query: string, more = '') => (await calls.get<{ people: T[] }>(`${on}/people?q=${encodeURIComponent(query)}${more}`)).people
+  const { onComment, ...actions } = commentActions({ table, row_id: row })
   return (
     // a draft belongs to its record: another record starts afresh
     <Conversation key={`${table}/${row}`}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
       mayComment={open && may.data?.comment === true}
-      onComment={(comment) => save({ ref_table: table, ref_name: row, ...comment })}
-      onReply={(id, reply) => save({ ref_table: table, ref_name: row, reply_to: id, ...reply })}
-      onEdit={(id, edit) => save({ row_id: id, updated_at: comments.find((c) => c.row_id === id)!.updated_at, ...edit })}
-      onPassOn={(id, pass) => sent(calls.post(`${question(id)}/pass_on`, pass))}
-      onClose={(id) => sent(calls.post(`${question(id)}/close`))}
-      onFollow={(mode) => sent(calls.post(`${on}/follow`, { mode }))}
-      findPeople={(query) => find<FoundPerson>(query)}
-      findMentions={(query) => find<FoundMention>(query, '&for=mention')}
+      onComment={onComment} {...actions}
     />
   )
 }

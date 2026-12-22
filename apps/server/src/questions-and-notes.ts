@@ -1,9 +1,11 @@
 // #1654: what is asked, noted and decided, collected from every record its reader can open. What a reader may open is
 // decided by the same scoping a list of comments has (query.ts), so nothing here grants anything.
-import { COMMENT_COLUMNS, repliesTo, shapeComments } from './conversation'
+import { tableLabel } from './access-explanation'
+import { COMMENT_COLUMNS, peopleIn, repliesTo, shapeComments } from './conversation'
 import { sql } from './db'
 import { AppError } from './errors'
 import { ROW_KEY, getMeta } from './meta'
+import { personLabels } from './person-labels'
 import { hiddenNotesLeftOut } from './private-notes'
 import { attachedRowScopeCond, scopedWhere } from './query'
 import { readableTitles, recordKey, type RecordRef } from './record-titles'
@@ -12,11 +14,12 @@ import { isBound } from './sources/dispatch'
 
 const LISTS = ['to_me', 'asked', 'notes', 'decisions'] as const
 type List = (typeof LISTS)[number]
+type Reach = 'followed' | 'all'
 
 const MAX_PAGE = 100
 
 /** What each list holds, before asking what the reader can open. */
-function belongs(list: List, reach: 'followed' | 'all', user: string): ReturnType<typeof sql> {
+function belongs(list: List, reach: Reach, user: string): ReturnType<typeof sql> {
   switch (list) {
     case 'to_me': return sql`kind = 'Question' and asked_of = ${user} and question_state <> 'Closed'`
     case 'asked': return sql`kind = 'Question' and created_by = ${user}`
@@ -74,11 +77,18 @@ async function anywhere(which: ReturnType<typeof sql>, user: string): Promise<Fr
   return { frag: sql`${mine} and (${frag} or ${on(await opened(left, user))})` }
 }
 
+const found = (list: List, reach: Reach, which: ReturnType<typeof sql>, user: string) => (list === 'decisions' && reach === 'all' ? anywhere : concerning)(which, user)
+const counted = async ({ frag }: Fragment) => Number((await sql`select count(*)::int as n from comment where ${frag}`)[0]!.n)
+
 /** How many questions wait for this person's answer. */
-export async function waitingQuestions(user: string): Promise<number> {
-  const { frag } = await concerning(sql`kind = 'Question' and asked_of = ${user} and question_state = 'Open'`, user)
-  const [found] = await sql`select count(*)::int as n from comment where ${frag}`
-  return Number(found!.n)
+export const waitingQuestions = async (user: string) => counted(await concerning(sql`kind = 'Question' and asked_of = ${user} and question_state = 'Open'`, user))
+
+/** The number on each list's tab: of questions, only those that still want something done. */
+async function counts(reach: Reach, user: string): Promise<Record<List, number>> {
+  const [to_me, asked, notes, decisions] = await Promise.all([waitingQuestions(user),
+    concerning(sql`${belongs('asked', reach, user)} and question_state <> 'Closed'`, user).then(counted),
+    concerning(belongs('notes', reach, user), user).then(counted), found('decisions', reach, belongs('decisions', reach, user), user).then(counted)])
+  return { to_me, asked, notes, decisions }
 }
 
 export async function questionsAndNotes(input: Record<string, string>, user: string) {
@@ -89,22 +99,25 @@ export async function questionsAndNotes(input: Record<string, string>, user: str
   const limit = Math.min(MAX_PAGE, Math.max(1, Math.trunc(Number(input.limit)) || 50))
   const words = (input.q ?? '').trim()
   const matching: ReturnType<typeof sql> = words ? sql`content ilike ${`%${words.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}` : sql`true`
-  const { frag } = await (list === 'decisions' && reach === 'all' ? anywhere : concerning)(belongs(list, reach, user), user)
+  const { frag } = await found(list, reach, belongs(list, reach, user), user)
   const where = sql`${frag} and ${matching}`
-  const [rows, [count], waiting] = await Promise.all([
+  const [rows, [count], tabs] = await Promise.all([
     sql`select ${COMMENT_COLUMNS()}, comment.ref_table, comment.ref_name from comment where ${where} order by ${order(list)} limit ${limit} offset ${start}`,
     sql`select count(*)::int as n from comment where ${where}`,
-    waitingQuestions(user),
+    counts(reach, user),
   ])
   const replies = await repliesTo(rows.map((row) => String(row.row_id)), user)
   const shaped = await shapeComments([...rows, ...replies], user)
   const records = rows.map((row) => ({ table: String(row.ref_table), row_id: String(row.ref_name) }))
   const titles = await readableTitles(records, user)
+  const tables = new Map(await Promise.all([...new Set(records.map((r) => r.table))].map(async (table) => [table, tableLabel(table, (await getMeta(table)).label)] as const)))
+  const labels = await personLabels(peopleIn(shaped), user)
   return {
     total: Number(count!.n),
-    waiting,
+    counts: tabs,
+    people: Object.fromEntries(peopleIn(shaped).map((id) => [id, labels.has(id) ? { can_open: true, label: labels.get(id) } : { can_open: false }])),
     items: rows.map((row, i) => ({
-      ...shaped[i]!, record: { ...records[i]!, title: titles.get(recordKey(records[i]!)) ?? records[i]!.row_id },
+      ...shaped[i]!, record: { ...records[i]!, title: titles.get(recordKey(records[i]!)) ?? records[i]!.row_id, table_label: tables.get(records[i]!.table)! },
       replies: shaped.filter((reply) => reply.reply_to === row.row_id),
     })),
   }

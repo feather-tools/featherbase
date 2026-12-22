@@ -270,6 +270,11 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const open = mentioned.size ? await personLabels([...mentioned.values()], user) : new Map()
   const mentions = (content: string) => [...mentioned].filter(([text, id]) => open.has(id) && content.includes(text)).map(([text, id]) => ({ text, ...person(id) }))
   const names = await actorNames([...mentioned.values(), ...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
+  // #1469: who really wrote one made by a tester acting as its author.
+  const acted = rows.length ? await sql`select ref_name, tester, person from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
+  const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
+  const nameOf = (id: string) => actedNames.get(id) ?? 'Unknown person'
+  const acting = new Map(acted.map((mark) => [String(mark.ref_name), { tester: String(mark.tester), tester_name: nameOf(String(mark.tester)), person: String(mark.person), person_name: nameOf(String(mark.person)) }]))
   const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
   const looking = viewingAs() !== null && !actingAs()
   const commenter = await mayComment(user)
@@ -296,8 +301,15 @@ export async function shapeComments(rows: readonly Row[], user: string) {
         .map((pass) => ({ from: person(pass.from_person), to: person(pass.to_person), words: pass.words, at: pass.passed_at })),
     },
     may: may(row),
+    ...(acting.has(String(row.row_id)) ? { acting: acting.get(String(row.row_id)) } : {}),
   }))
 }
+
+/** Everyone these comments show, for the labels beside their names. */
+export const peopleIn = (comments: Awaited<ReturnType<typeof shapeComments>>): string[] => comments.flatMap(({ created_by, question, acting }) => [
+  String(created_by), ...(acting ? [acting.tester, acting.person] : []),
+  ...(question ? [question.with.row_id, ...question.passes.flatMap((pass) => [pass.from.row_id, pass.to.row_id])] : []),
+])
 
 /** What was replied under these comments, for the same reader. */
 export async function repliesTo(ids: string[], user: string) {

@@ -20,7 +20,7 @@ describe('questions-and-notes', () => {
     await step('Ravi looks at the questions to him', async () => { list = await collected(w.ravi, 'to_me') })
     await step('both questions are there, each naming its record, and the count is 2', async () => {
       expect(list.items.map((q) => [q.content, q.record.title])).toEqual([['Which supplier?', 'Racks'], ['Who has the key?', 'Lakeside']])
-      expect([list.total, list.waiting, await waiting(w.ravi)]).toEqual([2, 2, 2])
+      expect([list.total, list.counts.to_me, await waiting(w.ravi)]).toEqual([2, 2, 2])
     })
   })
 

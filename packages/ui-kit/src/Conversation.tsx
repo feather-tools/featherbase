@@ -28,9 +28,10 @@ export interface ConversationComment {
   created_by: string
   author_name: string
   created_at: string
-  /** #1469: written by a tester acting as the author. */
+  updated_at: string
   /** Whom an @ in the words names, as written there: only people this reader may open. */
   mentions?: (ConversationPerson & { text: string })[]
+  /** #1469: written by a tester acting as the author. */
   acting?: { tester: string; tester_name?: string; person: string; person_name?: string }
   kind: CommentKind
   /** The comment whose thread this is in; threads are one level deep. */
@@ -79,7 +80,7 @@ export interface ConversationProps {
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Answer' | 'Ask Again' }) => Promise<unknown>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
   onClose: (commentId: string) => Promise<unknown>
-  onEdit: (commentId: string, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
+  onEdit: (comment: ConversationComment, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */
   findPeople: (query: string) => Promise<FoundPerson[]>

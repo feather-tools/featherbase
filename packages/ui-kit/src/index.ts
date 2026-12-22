@@ -67,6 +67,8 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordActivity } from './Comments'
+export { commentAnchor } from './ConversationEntry'
+export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'
 export type { ChangeFormat, ChangeWords, RecordVersion } from './ConversationChanges'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
 

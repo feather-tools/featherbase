@@ -55,7 +55,7 @@ function Named({ text, mentions }: { text: string; mentions: NonNullable<Convers
 }
 
 /** The words as written, with web addresses as links; punctuation that ends a sentence is not part of the address. */
-function Words({ comment: { content: text, mentions = [] }, strong = false }: { comment: ConversationComment; strong?: boolean }) {
+export function Words({ comment: { content: text, mentions = [] }, strong = false }: { comment: ConversationComment; strong?: boolean }) {
   return (
     <p data-testid="comment-content" className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
       {text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)\]'"])/).map((part, i) => i % 2
@@ -91,7 +91,7 @@ function Replies({ replies, people }: { replies: ConversationComment[]; people: 
 
 type Question = NonNullable<ConversationComment['question']>
 
-function QuestionState({ question }: { question: Question }) {
+export function QuestionState({ question }: { question: Question }) {
   if (question.state === 'Closed') return <StatusPill tone="missing">Closed</StatusPill>
   if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
   return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
@@ -155,8 +155,8 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
       hint: `The question moves to their list. ${asker} sees who has it now. Someone who can’t open this record can’t be chosen.`,
       send: () => actions.onPassOn(id, { to: person!.row_id, words: content }), said: `Passed on to ${firstName(person?.label ?? '')}.`,
     },
-    edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(id, { content }) },
-    change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(id, { kind: newKind }) },
+    edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(comment, { content }) },
+    change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(comment, { kind: newKind }) },
     ticket: {
       label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket!(id, content),
       hint: 'The comment’s words go in as the description. The comment then shows the new ticket, and it links back here.',
@@ -189,13 +189,15 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, page, onSaid }: {
   comment: ConversationComment
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
   /** Filtered out: kept on the page unseen, so a reply being written is not lost. */
-  hidden: boolean
+  hidden?: boolean
+  /** Where its record is, for a copied link, when this is not the record's own page. */
+  page?: string
   /** A line about what was just done, or null as something new begins. */
   onSaid: (said: string | null) => void
 }) {
@@ -219,7 +221,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
   }
   async function copyLink() {
     onSaid(null)
-    if (await closing.run(() => navigator.clipboard.writeText(`${location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
+    if (await closing.run(() => navigator.clipboard.writeText(`${page ? new URL(page, location.href).href : location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
   }
   const more: MenuItem[] = [
     ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),

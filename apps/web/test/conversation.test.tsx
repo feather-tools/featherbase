@@ -331,7 +331,7 @@ describe('under any comment', () => {
     expect(box).toHaveValue('It jams.')
     await userEvent.type(box, ' Daily.')
     await press('Save')
-    expect(onEdit).toHaveBeenCalledWith('C', { content: 'It jams. Daily.' })
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ row_id: 'C' }), { content: 'It jams. Daily.' })
   })
 
   test('its writer changes its kind from More; a refusal keeps the choice', async () => {
@@ -345,7 +345,7 @@ describe('under any comment', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await press('Decision', kinds)
     await press('Save')
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith('C', { kind: 'Decision' })
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ row_id: 'C' }), { kind: 'Decision' })
     await press('Note', kinds)
     answer(new Error('This record is archived.'))
     expect(await screen.findByRole('alert')).toHaveTextContent('This record is archived.')

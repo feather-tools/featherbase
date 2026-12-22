@@ -14,7 +14,7 @@ export interface Shaped {
   question: null | { state: string; with: { row_id: string; name: string }; needed_by: string | null; overdue: boolean; passes: { from: { name: string }; to: { name: string }; words: string | null }[] }
   may: string[]
 }
-export interface Collected { total: number; waiting: number; items: (Shaped & { record: { table: string; row_id: string; title: string }; replies: Shaped[] })[] }
+export interface Collected { total: number; counts: Record<'to_me' | 'asked' | 'notes' | 'decisions', number>; people: Record<string, { can_open: boolean }>; items: (Shaped & { record: { table: string; row_id: string; title: string }; replies: Shaped[] })[] }
 
 export async function conversationWorld(admin: TestClient, createUser: CreateUserFn) {
   for (const name of [ORDER, STORE]) await makeTable(admin, { name, title_column: 'title', columns: ['title'] })

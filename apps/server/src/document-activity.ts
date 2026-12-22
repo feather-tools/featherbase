@@ -8,7 +8,7 @@ import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
 import { personLabels } from './person-labels'
-import { COMMENT_COLUMNS, followOf, shapeComments } from './conversation'
+import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
 import type { ActingMark } from './view-as-context'
 
@@ -139,9 +139,7 @@ export async function documentActivity(table: string, name: string, user: string
   const bookkeeping = new Set((await getMeta(table)).columns.filter((column) => column.hidden).map((column) => column.column_name))
   const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, versions] = await Promise.all([
-    // #1469: with who really wrote it, for a comment made by a tester acting as its author.
-    sql`select ${COMMENT_COLUMNS()}, a.tester, a.person from comment
-        left join act_as_change a on a.ref_table = 'Comment' and a.ref_name = comment.row_id and a.kind = 'created'
+    sql`select ${COMMENT_COLUMNS()} from comment
         where comment.ref_table = ${table} and comment.ref_name = ${name} and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
@@ -157,8 +155,7 @@ export async function documentActivity(table: string, name: string, user: string
     author_name: names.get(String(entry.created_by)) ?? 'Unknown person',
   })
   // #1469: a change made while acting names the tester and the person acted as.
-  const acted = [...versions.flatMap((version) => (version.data as { acting?: ActingMark } | null)?.acting ?? []),
-    ...comments.filter((comment) => comment.tester).map((comment) => ({ tester: String(comment.tester), person: String(comment.person) }))]
+  const acted = versions.flatMap((version) => (version.data as { acting?: ActingMark } | null)?.acting ?? [])
   const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
   const marks = new Map(acted.map((mark) => [mark.tester + mark.person, { tester: mark.tester, person: mark.person,
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
@@ -187,8 +184,7 @@ export async function documentActivity(table: string, name: string, user: string
   // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
   // whoever may open them; to anyone else the change says only that it was someone.
   const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
-  const shown = [...ids, ...acted.flatMap((mark) => [mark.tester, mark.person]),
-    ...shaped.flatMap((comment) => [String(comment.created_by), ...(comment.question ? [comment.question.with.row_id, ...comment.question.passes.flatMap((pass) => [pass.from.row_id, pass.to.row_id])] : [])])]
+  const shown = [...ids, ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const labels = await personLabels([...shown, ...changedPeople], user)
   const changedNames = await actorNames(changedPeople.filter((id) => labels.has(id)))
   const people = Object.fromEntries([
@@ -198,6 +194,6 @@ export async function documentActivity(table: string, name: string, user: string
   ])
   return {
     created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,
-    comments: comments.map(({ tester, person }, i) => ({ ...shaped[i], ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })),
+    comments: shaped,
   }
 }

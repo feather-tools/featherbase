@@ -55,7 +55,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -199,8 +199,8 @@ export function FormView({
   const nav = useNavigation()
   const rowNav = nav?.step.screen === 'row' && nav.step.table === table && nav.step.row === name ? nav : null
   const pathView = rowNav?.step.view
-  // #1273 (A1): a record page opens on Form.
-  const [area, setLocalArea] = useState<string>(tabOf(pathView))
+  // #1273 (A1): a record page opens on Form; #1654: at a link to one of its comments, on Activity.
+  const [area, setLocalArea] = useState<string>(() => (!pathView && location.hash.startsWith(`#${commentAnchor('')}`) ? 'Activity' : tabOf(pathView)))
   useEffect(() => { if (pathView) setLocalArea(tabOf(pathView)) }, [pathView])
   // #1273 (A3, D3): how the Links tab reads, and the group a title chip jumps to.
   const linksPref = useLinksPreference(table, rowNav?.step.linksAs)
