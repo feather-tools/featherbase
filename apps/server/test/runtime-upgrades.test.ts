@@ -14,6 +14,7 @@ import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
 import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
 import { addLogAsBefore1587, ledgerOf, otherVersion } from './step-checksums-world'
+import { checksum } from '../src/runtime-migrations'
 import { preflightRelease } from '../src/release-preflight'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
@@ -801,6 +802,31 @@ describe('An app an older platform installed upgrades', () => {
       await installedByAnOlderPlatform(admin, installed)
       expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
     } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  // #1694: a step's written form is kept only on what parseManifest returns. A real install and a real upgrade
+  // both record it, for a step with a field the parser does not know, so no copy of a step on the way loses it.
+  test('a real install and a real upgrade record each step as written, a field the parser does not know included', async ({ admin }) => {
+    const withUnknown = (manifest: { migrations: { id: string; operations: { table: Record<string, unknown> }[] }[] }) => {
+      manifest.migrations[0].operations[0].table.kept_for_later = true
+      return manifest
+    }
+    const first = withUnknown(otherVersion('0.0.2'))
+    const next = withUnknown(otherVersion('0.0.3'))
+    const installed = await packageOf(first)
+    const target = await packageOf(next)
+    const asWritten = (steps: { id: string }[]) => steps.map(step => ({ id: step.id, checksum: checksum(step), written: true }))
+    try {
+      await discoverPackages([installed])
+      await admin.post('/api/install_app', { name: 'other' })
+      expect((await sql`select migration_ledger from installed_app where name = 'other'`)[0].migration_ledger).toEqual(asWritten(first.migrations))
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: '0.0.3' })
+      expect((await sql`select migration_ledger from installed_app where name = 'other'`)[0].migration_ledger).toEqual(asWritten(next.migrations))
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
   })
 
   test('a step edited since is refused', async ({ admin }) => {
