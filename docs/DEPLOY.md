@@ -270,7 +270,7 @@ deploy.
 | --- | --- | --- |
 | Branch the service builds | `main` | `release/<client>-<instance>-prod` |
 | An app's files changed, same version and manifest | re-pinned automatically | re-pinned automatically (#1178) |
-| An app's manifest changed, same version | the deploy fails, naming the app: bump the version | the same |
+| An app's manifest changed, same version | the deploy fails, naming the app: bump the `version` in its `featherbase.json` | the same |
 | A newer app version | upgraded | upgraded |
 
 A code-only fix needs no new version anywhere; a version changes only when the
@@ -291,8 +291,10 @@ packages/**
 pnpm-lock.yaml
 tools/dev.mjs
 tools/build-instance-apps.mjs
+tools/instance-apps.mjs
 client-apps/<client>/instances/<instance>/**
-<each app path in its instance.json>/**
+client-apps/<client>/<each app its instance.json names>/**
+<each platform: app, by its path>/**
 ```
 
 ### Delivering an app fix

@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1, "platformVersion": "2026-10",
-  "name": "notebook", "title": "Notebook",
+  "name": "notebook", "version": "1.0.0", "title": "Notebook",
   "entryTable": "notebook.page",
   "tables": [
     {"name": "notebook.page", "label": "Page", "module": "Notebook", "id_pattern": "PAGE-.####", "title_column": "page_name",

@@ -73,7 +73,7 @@ describe('what it finds and checks', () => {
   })
 
   test('a version no step reaches is an error', async () => {
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const report = await validate({ paths: [root] })
     expect(messages(report.errors)).toContain('Migration history does not reach the package version')
   })
@@ -93,11 +93,54 @@ describe('instances', () => {
     expect(report.errors).toEqual([expect.objectContaining({ where: 'instances/main', message: expect.stringContaining('apps/ghost') })])
   })
 
-  test('an instance names its apps by their place in a platform checkout: the ending is enough', async () => {
-    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['client-apps/made-up/apps/shelf', 'client-apps/made-up/apps/stock'] }))
-    const report = await validate({ paths: [root] })
-    expect(report.ok).toBe(true)
+  test('an instance names its own apps by their folder in the repository, the one holding instances/', async () => {
+    const { root } = repo()
+    expect(JSON.parse(readFileSync(join(root, 'instances/main/instance.json'), 'utf8')).apps).toEqual(['apps/shelf', 'apps/stock'])
+    // Checked from inside: the entries are still read from the repository's root.
+    const report = await validate({ paths: [join(root, 'instances')] })
+    expect(report.errors).toEqual([])
     expect(report.instances[0].apps).toEqual(['shelf', 'stock'])
+  })
+
+  test('platform:<path> names an app of the platform\'s source', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['apps/shelf', 'apps/stock', 'platform:example-apps/tickets'] }))
+    const report = await validate({ paths: [join(root, 'instances')] })
+    expect(report.errors).toEqual([])
+    expect(report.instances[0].apps).toEqual(['shelf', 'stock', 'tickets'])
+  })
+
+  test('the older form, an app\'s place in a platform checkout, is an error saying what to write', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => { i.apps = ['client-apps/made_up/apps/shelf', 'example-apps/tickets'] }))
+    const report = await validate({ paths: [root] })
+    expect(report.ok).toBe(false)
+    expect(report.errors.map((e) => e.message.replace(/ \(looked in [^)]*\)/, ''))).toEqual([
+      'instance.json lists client-apps/made_up/apps/shelf, which has no featherbase.json. A folder of the repository is named from its root: write "apps/shelf"',
+      'instance.json lists example-apps/tickets, which has no featherbase.json. The platform has it: write "platform:example-apps/tickets"',
+    ])
+  })
+
+  test('a repository of its own must name itself, with a safe name', async () => {
+    const missing = repo()
+    rmSync(join(missing.root, 'featherbase-repo.json'))
+    const report = await validate({ paths: [missing.root] })
+    expect(report.errors).toEqual([{ where: 'instances/main', message: expect.stringMatching(/has no featherbase-repo.json\. Add one at its root naming the repository, as in \{ "name": "featherbase_validate_\w+" \}$/) }])
+    // Checked from inside, the repository is still the folder holding instances/.
+    expect(messages((await validate({ paths: [join(missing.root, 'instances')] })).errors)).toContain(`${missing.root} has no featherbase-repo.json`)
+    const unsafe = repo((edit) => edit('featherbase-repo.json', (r) => { r.name = 'Made Up' }))
+    expect(messages((await validate({ paths: [unsafe.root] })).errors)).toContain('names the repository "Made Up". A name is lowercase letters, digits and _, starting with a letter, at most 40 long')
+  })
+
+  test('an entry that names nothing it may is an error saying why', async () => {
+    const { root } = repo((edit) => edit('instances/main/instance.json', (i) => {
+      i.apps = ['apps/shelf', '/srv/apps/stock', '../elsewhere/stock', 'platform:example-apps/missing', 'instances']
+    }))
+    const report = await validate({ paths: [root] })
+    expect(report.errors.map((e) => [e.where, e.message.replace(/ \(.*$/, '').replace(/\. .*$/, '')])).toEqual([
+      ['instances/main', 'instance.json lists /srv/apps/stock, which is an absolute path'],
+      ['instances/main', 'instance.json lists ../elsewhere/stock, which leaves the repository\'s folder'],
+      ['instances/main', 'instance.json lists platform:example-apps/missing, which is not an app of the platform'],
+      ['instances/main', 'instance.json lists instances, which has no featherbase.json'],
+    ])
   })
 
   test('a settings file the platform would refuse is an error', async () => {
@@ -280,7 +323,7 @@ describe('what needs an owner, since a commit', () => {
 
   test('a new step that drops a column, drops a Table or alters destructively is listed; an old one is not', async () => {
     const { root, edit } = committed()
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       const [sku] = m.tables[0].columns.splice(1, 1)
       m.migrations.push({ id: 'drop_sku', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [
@@ -299,7 +342,7 @@ describe('what needs an owner, since a commit', () => {
   test('a new step that drops a Table, or alters a column destructively, is listed', async () => {
     const note = { name: 'shelf.note', label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', label: 'Body', column_type: 'Data' }] }
     const { root, edit } = committed((change) => change(SHELF, (m) => { m.tables.push(note); m.tables[0].columns[1] = { ...m.tables[0].columns[1], column_type: 'Choice', choices: 'A\nB\nC' } }))
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       m.tables.pop()
       m.tables[0].columns[1].choices = 'A\nB'
@@ -335,6 +378,20 @@ describe('what needs an owner, since a commit', () => {
     expect(report.needsOwner).toEqual([expect.objectContaining({ kind: 'access', app: 'shelf', message: expect.stringContaining('roles') })])
   })
 
+  test('an earlier manifest that states its version is read as today\'s reader reads it, an older grant form included', async () => {
+    const { root, edit } = committed((change) => change(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, can_read: true }
+    }))
+    edit(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, operations: { read: '@basic' } }
+    })
+    const report = await validate({ paths: [root], since: 'HEAD' })
+    expect(report.errors).toEqual([])
+    expect(report.needsOwner).toEqual([])
+  })
+
   test('a folder that is in no repository cannot say what changed: an error, once', async () => {
     const { root } = repo()
     const report = await validate({ paths: [root], since: 'HEAD' })
@@ -343,7 +400,7 @@ describe('what needs an owner, since a commit', () => {
 
   test('a new step that changes who may reach a Table is listed', async () => {
     const { root, edit } = committed()
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       m.migrations.push({ id: 'item_decides_scope', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [{ kind: 'markDecidesScope', table: 'shelf.item' }] })
       m.tables[0].decides_scope = true
@@ -436,7 +493,7 @@ describe('the report people read', () => {
   })
 
   test('errors are shown under the folder they are in, and the result counts them', async () => {
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const text = formatReport(await validate({ paths: [root] }))
     expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the package version/)
     expect(text).toContain('Not valid: 1 error.')
@@ -450,7 +507,7 @@ describe('the command', () => {
     expect(valid.stdout).toMatch(/✓ shelf 0\.2\.0 +validate\/apps\/shelf/)
     expect(valid.stdout).toMatch(/Valid: 2 apps, 1 instance\. \(\d+(\.\d+)?s\)\n$/)
 
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '9.9.9' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '9.9.9' }))
     const broken = await runMain(main, [root])
     expect(broken.code).toBe(1)
     expect(broken.stdout).toContain('✗')

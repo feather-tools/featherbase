@@ -8,9 +8,11 @@
 // steps that destroy data.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { INSTANCE_SETTINGS_FILE } from 'shared'
+// How instance.json names its apps: the reader local start and the image build use too.
+import { InstanceAppError, RepoNameError, repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
 import { checkSettingsFile, type InstanceSettingsFile } from './instance-settings'
 import { PLATFORM_ROLES } from './permissions'
 import { canonical } from './runtime-migrations'
@@ -87,10 +89,12 @@ const tablesOf = (manifest: Manifest) => [
   ...(manifest.datasets ?? []).flatMap((dataset) => (dataset.store === 'table' ? [copyTarget(manifest.name, dataset.name)] : [])),
 ]
 /** A manifest as it was, read as today's reader reads it (an older way of
- *  writing a grant included); as written when today's reader refuses it. */
+ *  writing a grant included); as written when today's reader refuses it.
+ *  Its version, if it states one, is not part of the manifest (#1625). */
 function earlierManifest(json: unknown): Record<string, any> | undefined {
   if (!json || typeof json !== 'object') return undefined
-  try { return parseManifest(json) } catch { return json as Record<string, any> }
+  const { version: _version, ...declared } = json as Record<string, unknown>
+  try { return parseManifest(declared) } catch { return declared as Record<string, any> }
 }
 /** A JSON file of `folder` as it was at `commit`; undefined when it was not there. */
 function before(folder: string, commit: string, file: string): unknown {
@@ -221,6 +225,17 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
 
   // 2. Each instance: its apps, its settings file, the Tables it links.
   const instances: (ValidateReport['instances'][number] & { folder: string; file?: InstanceSettingsFile })[] = []
+  // Each repository of apps holding an instance is named, once, reported at
+  // its first instance: its folder inside the platform, else its featherbase-repo.json.
+  const named = new Set<string>()
+  const nameRepository = (root: string, where: string) => {
+    if (named.has(root)) return
+    named.add(root)
+    try { repoNameOf(root, platformRoot) } catch (error) {
+      if (!(error instanceof RepoNameError)) throw error
+      errors.push({ where, message: error.message })
+    }
+  }
   for (const folder of [...new Set(found.instances)].sort()) {
     const where = name(folder)
     const fail = (message: string) => { errors.push({ where, message }) }
@@ -231,9 +246,21 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     try {
       const declared = readJson(join(folder, 'instance.json')) as { apps?: unknown }
       if (!options.instanceApps && (!Array.isArray(declared.apps) || !declared.apps.length)) fail('instance.json lists no apps')
+      const context = entryContext(folder)
+      if (!options.instanceApps) nameRepository(context.root, where)
       for (const path of options.instanceApps ?? (Array.isArray(declared.apps) ? declared.apps.map(String) : [])) {
-        const appFolder = appFolderNamed(path, [cwd, platformRoot], roots)
-        if (!appFolder) { complete = false; fail(`instance.json lists ${path}, which has no featherbase.json`); continue }
+        let appFolder: string
+        if (options.instanceApps) appFolder = path
+        else {
+          try {
+            appFolder = resolveApp(path, context).folder
+          } catch (error) {
+            if (!(error instanceof InstanceAppError)) throw error
+            complete = false
+            fail(`instance.json lists ${path}, which ${error.message}`)
+            continue
+          }
+        }
         // An app that is not valid is reported once, under its own folder.
         const declaration = await declare(appFolder)
         if (!declaration) { complete = false; continue }
@@ -329,17 +356,12 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   }
 }
 
-/** The folder of the app an instance lists. An instance names its apps by
- *  their path in a platform checkout (`client-apps/<client>/<app>`); a
- *  repository of apps alone holds the same folder under a shorter path, so the
- *  path's ending under a validated folder is enough. */
-function appFolderNamed(path: string, bases: string[], roots: string[]): string | null {
-  const parts = path.split('/').filter(Boolean)
-  const candidates = isAbsolute(path) ? [path] : [
-    ...bases.map((base) => join(base, path)),
-    ...roots.flatMap((root) => parts.map((_, skip) => join(root, ...parts.slice(skip)))),
-  ]
-  return candidates.find((folder) => existsSync(join(folder, 'featherbase.json'))) ?? null
+/** What an instance's entries are read against: its repository, the folder
+ *  holding instances/ (client-apps/<name>/ inside the platform), and the
+ *  platform's source for `platform:` entries. */
+function entryContext(instanceFolder: string) {
+  const parent = dirname(instanceFolder)
+  return { root: basename(parent) === 'instances' ? dirname(parent) : parent, platform: platformRoot }
 }
 
 // -------------------------------------------------------------------- report

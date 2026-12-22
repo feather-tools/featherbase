@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "ticketsink",
+  "version": "1.0.0",
   "title": "Ticket sink (master sync tests)",
   "entryTable": "ticketsink.ticket",
   "server": "server.mjs",

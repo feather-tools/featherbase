@@ -1,0 +1,5 @@
+{
+  "apps": [
+    "platform:example-apps/tickets"
+  ]
+}

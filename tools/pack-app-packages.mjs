@@ -88,10 +88,13 @@ export function carried(pkg, workspace) {
   return [...names].sort()
 }
 
-/** The package.json a tarball holds. `workspace`: the workspace packages' own package.json, by name. */
-export function packedManifest(pkg, workspace) {
+/** The package.json a tarball holds. `workspace`: the workspace packages' own package.json, by name.
+ *  `declared`: an app's featherbase.json, which states its version (ADR 0030 §3). */
+export function packedManifest(pkg, workspace, declared) {
   const { private: _private, devDependencies: _dev, scripts: _scripts, files: _files, featherbase: _manifest, engines: _engines, ...kept } = pkg
   if (isApp(pkg)) {
+    // npm packs nothing without a version; the app's own is the one it states.
+    kept.version = declared.version
     // Another app imports only what `exports` names, as source: nothing to install.
     delete kept.dependencies
     delete kept.peerDependencies
@@ -209,7 +212,7 @@ export function pack(output) {
           writeJson(path.join(inside, 'package.json'), { name: 'shared', version: '0.0.0', type: 'module', types: './src/index.d.ts' })
         }
       } else {
-        const manifest = packedManifest(pkg, workspace)
+        const manifest = packedManifest(pkg, workspace, isApp(pkg) ? readJson(path.join(source, pkg.featherbase ?? 'featherbase.json')) : undefined)
         copyFiles(source, stage, isApp(pkg) ? contractFiles(pkg) : walk(source).filter((file) => file !== 'package.json'))
         writeJson(path.join(stage, 'package.json'), manifest)
         carry(stage, manifest, workspace)

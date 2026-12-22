@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "shelf",
+  "version": "0.2.0",
   "title": "Shelf",
   "entryTable": "shelf.item",
   "roles": ["Shelf Clerk"],
