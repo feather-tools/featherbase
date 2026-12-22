@@ -1957,7 +1957,7 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
     throw new AppError('ValidationError', `${table} ${name} is not retired`)
   // The database's clock, as for history (#432).
   const [{ at }] = await tx<{ at: Date }[]>`select clock_timestamp() as at`
-  // The whole update trigger chain (AGENTS.md invariant 2): the pre-save
+  // The whole update trigger chain (CLAUDE.md invariant 2): the pre-save
   // hooks and scripts see the row as it will be, and may refuse it (a
   // Table whose controller refuses generic writes refuses this too). Only
   // the retirement columns are written, whatever a hook changes.

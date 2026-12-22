@@ -324,6 +324,16 @@ describe('a feature\'s secret is required while the feature is on (D7)', () => {
   })
 })
 
+describe('a whole site file (#1637)', () => {
+  test('applies its settings and environment; its packages and made-up data are not settings', async () => {
+    const result = await applyInstanceSettings({
+      packages: ['dash', 'platform:example-apps/tickets'], madeUpData: 'dash/seed.mts',
+      settings: {}, environments: { production: { settings: { 'System Settings': { app_name: 'From a site file' } } } },
+    } as unknown as InstanceSettingsFile, { by: 'Administrator', environment: 'production', dryRun: true })
+    expect(result.changes).toEqual([expect.objectContaining({ table: 'System Settings', field: 'app_name', new: 'From a site file' })])
+  })
+})
+
 describe('file references', () => {
   test('the privacy notice is read from the file the settings name', async () => {
     const notice = '# Privacy notice\n\nWe hold your name.\n'
@@ -791,7 +801,7 @@ describe('values from variables (#703)', () => {
     expect(JSON.stringify(result)).not.toContain(secretLooking)
     const [stored] = await sql`select value from single_value where table_name = 'System Settings' and field = 'app_name'`
     expect(stored.value).toBe(secretLooking)
-    await expect(saveDoc('System Settings', { app_name: 'By hand' }, 'Administrator')).rejects.toThrow(/settings file/)
+    await expect(saveDoc('System Settings', { app_name: 'By hand' }, 'Administrator')).rejects.toThrow(/set in the site file/)
     expect(JSON.stringify(await settingsDrift())).not.toContain(secretLooking)
     // Unchanged on a second apply, and a dry run shows nothing either.
     expect((await applyInstanceSettings(file('SOME_NAME'), { by: 'Administrator', env: { SOME_NAME: secretLooking } })).changes).toEqual([])
@@ -917,7 +927,7 @@ describe('Data Source rows (#703)', () => {
     const [row] = await sql`select engine, url_env, access from data_source where row_id = ${source.row_id}`
     expect(row).toMatchObject({ engine: 'postgres', url_env: 'MADE_UP_WAREHOUSE_URL', access: 'read_only' })
     const [current] = await sql`select updated_at from data_source where row_id = ${source.row_id}`
-    await expect(saveDoc('Data Source', { row_id: source.row_id, url_env: 'OTHER', updated_at: current.updated_at }, 'Administrator')).rejects.toThrow(/settings file/)
+    await expect(saveDoc('Data Source', { row_id: source.row_id, url_env: 'OTHER', updated_at: current.updated_at }, 'Administrator')).rejects.toThrow(/set in the site file/)
     expect((await applyInstanceSettings({ settings: { 'Data Source': [source] } }, { by: 'Administrator' })).changes).toEqual([])
   })
 

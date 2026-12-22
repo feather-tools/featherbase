@@ -10,10 +10,10 @@ import { showWhatNeedsAnOwner } from '../src/deploy-instance'
 import { test } from './pg-test'
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), '../../../test-apps/fixtures/validate')
-// An image: the instance's folder under client-apps, its apps where the build put them.
+// An image: the site file under client-apps, its packages where the build put them.
 const image = mkdtempSync(join(tmpdir(), 'featherbase-deploy-validate-'))
-mkdirSync(join(image, 'client-apps/made-up/instances'), { recursive: true })
-cpSync(join(fixture, 'instances/main'), join(image, 'client-apps/made-up/instances/main'), { recursive: true })
+mkdirSync(join(image, 'client-apps/made-up/sites'), { recursive: true })
+cpSync(join(fixture, 'sites/main.json'), join(image, 'client-apps/made-up/sites/main.json'))
 cpSync(join(fixture, 'apps'), join(image, 'instance-apps'), { recursive: true })
 afterAll(() => rmSync(image, { recursive: true, force: true }))
 afterEach(() => vi.unstubAllEnvs())
@@ -60,6 +60,6 @@ describe('what a deploy shows before it changes the instance', () => {
 
   test('what it cannot check never stops the deploy', async () => {
     vi.stubEnv('FEATHERBASE_APP_PATHS', 'not json')
-    expect(await shown()).toMatch(/^validate: the instance could not be checked \(.*\); the deploy goes on$/)
+    expect(await shown()).toMatch(/^validate: the site could not be checked \(.*\); the deploy goes on$/)
   })
 })

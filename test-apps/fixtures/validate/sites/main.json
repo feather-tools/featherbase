@@ -1,4 +1,5 @@
 {
+  "packages": ["apps/shelf", "apps/stock"],
   "settings": {
     "System Settings": { "app_name": "Made-up Shop" },
     "Sign In Method": [{ "row_id": "password", "kind": "password", "label": "Password", "enabled": true }],
@@ -6,6 +7,6 @@
   },
   "environments": {
     "local": {},
-    "prod": { "settings": { "System Settings": { "app_name": "Shop" } } }
+    "production": { "settings": { "System Settings": { "app_name": "Shop" } } }
   }
 }
