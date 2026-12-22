@@ -209,3 +209,23 @@ test("coming back to the window keeps what was typed and the notice, over someon
   expect(screen.getByTestId('stale-banner')).toBeInTheDocument()
   focusManager.setFocused(undefined)
 })
+
+// #1671 review, round 2: opening the Links tab drew new readers of the row, which read it again and put someone else's
+// version over what was typed. The form holds its own copy now, and takes a newer one only for its own change or Refresh.
+test("opening another tab keeps what was typed and the notice, over someone else's change", async ({ admin }) => {
+  await seed(admin)
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-links', title: 'before' })
+  bridge = bridgeRealtime()
+  const user = userEvent.setup()
+  const title = await openRow(admin, 'rt-links', 'before')
+  await waitFor(() => expect(live()).toContain(`row:${DT}:rt-links`))
+  await user.clear(title)
+  await user.type(title, 'mine')
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  await screen.findByTestId('stale-banner', {}, { timeout: 8000 })
+  await user.click(screen.getByRole('tab', { name: 'Links' }))
+  await new Promise((done) => setTimeout(done, 1000))
+  await user.click(screen.getByRole('tab', { name: 'Form' }))
+  expect(document.querySelector('[data-field=title]')).toHaveValue('mine')
+  expect(screen.getByTestId('stale-banner')).toBeInTheDocument()
+})
