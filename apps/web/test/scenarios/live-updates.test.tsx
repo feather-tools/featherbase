@@ -1,7 +1,8 @@
 // #1672: a package's page stays current. The page is the app's own small component reading a Task through the kit,
-// with `live`, beside the kit's Tags, signed in as the page's own client is (the tab's stored sign-in). In-process
-// server; the socket is the realtime bridge, carrying the server's own events. Who is told what is decided by the
-// server at each event, proven over real sockets in apps/server/test/realtime.test.ts.
+// with `live`, beside the kit's Tags; its reads are signed in as the page's own client is (the tab's stored sign-in).
+// In-process server. The socket is the realtime bridge, carrying the server's own events: it signs nothing in and
+// checks no one, so who is told what, and the socket's sign-in by the cookie, are proven over real sockets in
+// apps/server/test/realtime.test.ts.
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach } from 'vitest'

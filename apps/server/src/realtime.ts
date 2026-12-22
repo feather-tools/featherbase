@@ -6,6 +6,7 @@ import { REALTIME_MAX_FRAME_BYTES } from 'shared'
 import { needsMandatoryRowRead } from './mandatory-access'
 import { activeViewAs, whileViewAsHolds } from './view-as'
 import { sql } from './db'
+import { AppError } from './errors'
 
 // RT-001/002/003: server-side realtime over WebSockets (the local equivalent
 // of Supabase Realtime per the architecture invariants).
@@ -402,10 +403,13 @@ async function authenticate(socket: WebSocket, cookie: string | undefined): Prom
     client.channels.add(`user:${user.row_id}`)
     socket.send(JSON.stringify({ channel: 'system', event: 'ready', payload: { user: user.row_id } }))
     return client
-  } catch {
+  } catch (error) {
     // Only the token check can fail: the socket is still OPEN when the client
-    // is registered, and ws's send on an open socket never throws.
-    socket.close(4001, 'unauthorized')
+    // is registered, and ws's send on an open socket never throws. #1672: 4001
+    // tells the page to stop knocking, so it is kept for a real refusal; any
+    // other failure (the database) closes as a server error, and the page retries.
+    const refused = error instanceof AppError && error.type === 'AuthenticationError'
+    socket.close(refused ? 4001 : 1011, refused ? 'unauthorized' : 'try again')
     return null
   }
 }
