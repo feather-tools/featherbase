@@ -2212,7 +2212,8 @@ app.patch('/api/table/:table/:name', async (c) => {
   const user = c.get('user')
   const doc = (await c.req.json()) as Record<string, unknown>
   doc.row_id = name
-  const saved = await saveDoc(table, doc, user.row_id)
+  // #1702: a PATCH changes a row that is there; it never makes one.
+  const saved = await saveDoc(table, doc, user.row_id, 'update')
   publishDocEvent(table, String(saved.row_id), 'updated')
   return c.json(await rowForCaller(table, saved, user.row_id))
 })
