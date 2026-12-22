@@ -24,7 +24,6 @@ import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type Rea
 import { callerMail, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
-import { isAppsOwnTable } from './app-own-tables'
 
 const NO_SETUP: AppSetup = { title: '', settings: Object.freeze({}), secrets: Object.freeze({}), missing: { settings: [], secrets: [] }, optionalSecrets: [] }
 
@@ -380,11 +379,11 @@ const CLOSED_DOCUMENTS: RuntimeReadContext['documents'] = Object.freeze({ get: c
 const CLOSED_BASE_TABLES: RuntimeReadContext['baseTables'] = Object.freeze({ list: closedDocuments, available: closedDocuments, changedBy: closedDocuments })
 const CLOSED_PROPOSALS: RuntimeReadContext['changeProposals'] = Object.freeze({ list: closedDocuments, mayDecide: closedDocuments, mayDecideMany: closedDocuments, routeFor: closedDocuments, modeOf: closedDocuments })
 
-/** #1482: the Request Log names the row of the app's own Table that a read is about. */
-function recordNoter(app: string) {
+/** #1482: the Request Log names the row a read is about. ADR 0030: a row of any Table, another package's too. */
+function recordNoter() {
   return (table: unknown, row: unknown): void => {
-    if (typeof table !== 'string' || !isAppsOwnTable(app, table) || typeof row !== 'string' || !row)
-      throw new AppError('ValidationError', "noteRecord takes one of the app's own Tables and a row")
+    if (typeof table !== 'string' || !table || typeof row !== 'string' || !row)
+      throw new AppError('ValidationError', 'noteRecord takes a Table and a row')
     noteTarget(table, row)
   }
 }
@@ -410,7 +409,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(app), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

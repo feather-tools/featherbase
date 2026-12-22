@@ -3,7 +3,9 @@ import { test } from './pg-test'
 import { committedTest } from './pg-test-shared'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { discoverAppLibrary } from '../src/app-library'
+import { execFileSync } from 'node:child_process'
+import { appLibraryPaths, discoverAppLibrary } from '../src/app-library'
+import { discoverPackages } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { installedAppsAtStart } from '../src/release-preflight'
 import { sql } from '../src/db'
@@ -106,6 +108,39 @@ test('an explicit choice builds a trusted source app before installing it', asyn
   }
 })
 
+// #1625: a client's repository may hold its own copy of a package the
+// checkout also has (BIsquared's tickets beside example-apps/tickets). The
+// site's own path is the one used; the checkout's copy is not added beside it.
+test('a package an explicit path supplies is taken from there, not also from the checkout', async ({ admin }) => {
+  const root = await sourceRepository()
+  const own = (n: string) => resolve(root, `client-repo-${n}/other`)
+  try {
+    await discoverAppLibrary([], root)
+    await admin.post('/api/apps/prepare-install', { name: 'other' })
+    // The same name and version, other files.
+    for (const n of ['a', 'b']) {
+      await cp(resolve(root, 'example-apps/other'), own(n), { recursive: true })
+      await writeFile(resolve(own(n), 'built.mjs'), `${await readFile(resolve(own(n), 'built.mjs'), 'utf8')}\n// copy ${n}\n`)
+    }
+    expect(await appLibraryPaths([own('a')])).toEqual([own('a')])
+    // A client copy whose declaration is broken still claims its name, and shows its own error.
+    await cp(own('a'), own('bad'), { recursive: true })
+    await writeFile(resolve(own('bad'), 'featherbase.json'), JSON.stringify({ name: 'other', tables: 'not a list' }))
+    expect(await appLibraryPaths([own('bad')])).toEqual([own('bad')])
+    expect(await appLibraryPaths([`${resolve(root, 'client-repo-a')}/*`])).toEqual([`${resolve(root, 'client-repo-a')}/*`])
+    expect(await discoverPackages(await appLibraryPaths([own('a')]))).toEqual([])
+    await discoverAppLibrary([own('a')], root)
+    // With no explicit copy, the checkout's still serves it.
+    expect(await appLibraryPaths([])).toEqual([resolve(root, 'example-apps/other')])
+    // Two explicit copies of one version are still refused.
+    expect(await discoverPackages([own('a'), own('b')])).toContainEqual(expect.objectContaining({ error: 'Duplicate different artifacts for one package version' }))
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('an unavailable installed app retains its catalog details', async ({ admin }) => {
   const root = await sourceRepository()
   try {
@@ -165,6 +200,26 @@ test('simultaneous prepare requests build the app only once', async ({ admin }) 
       admin.fetch('/api/apps/prepare-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'other' }) }),
     ])
     expect(responses.map(response => response.status).sort()).toEqual([201, 409])
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// #1625: a client's package is installed with its repository, from the Apps page too.
+test('a client package prepared from the Apps page goes through its repository\'s one install', async ({ admin }) => {
+  const root = await sourceRepository()
+  try {
+    const client = resolve(root, 'client-apps/customer')
+    await mkdir(client, { recursive: true })
+    await cp(resolve(root, 'example-apps/other'), resolve(client, 'other'), { recursive: true })
+    await rm(resolve(root, 'example-apps/other'), { recursive: true })
+    // Workspaces, but no lockfile at the root: the repository's install refuses it.
+    await writeFile(resolve(client, 'package.json'), JSON.stringify({ private: true, workspaces: ['other'] }))
+    await discoverAppLibrary([], root)
+    await expectRefused(admin.post('/api/apps/prepare-install', { name: 'other' }), 417, 'build dependencies')
+    expect(await sql`select name from installed_app where name = 'other'`).toHaveLength(0)
   } finally {
     await discoverAppLibrary([], null)
     await loadInstalledApps()
@@ -288,6 +343,9 @@ test('preparing a second app preserves the running first app registration', asyn
     const path = resolve(second, file)
     await writeFile(path, (await readFile(path, 'utf8')).replaceAll('other', 'second'))
   }
+  // A client's repository is one install (#1625): its packages are workspaces, with one lockfile.
+  await writeFile(resolve(root, 'client-apps/customer/package.json'), JSON.stringify({ name: 'customer', private: true, workspaces: ['second'] }))
+  execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'], { cwd: resolve(root, 'client-apps/customer'), stdio: 'ignore' })
   const client = makeClient({ request: (path, init) => admin.fetch(String(path), { ...init, headers: { 'X-Featherbase-App-Version': 'other@0.0.1', ...init?.headers } }) }, admin.token, admin.user)
   try {
     await discoverAppLibrary([], root)

@@ -357,7 +357,7 @@ A client's apps may live in a repository of their own, its root holding what
 The name is what `<client>` is above: the first half of each site's name
 (`acme/main`), the local database (`featherbase_acme_main`), the image's place for the
 site file (`client-apps/acme/sites/main.json`, which `FEATHERBASE_INSTANCE=acme/main`
-finds) and the label of the build folder. It is lowercase letters, digits and
+finds). It is lowercase letters, digits and
 `_`, starting with a letter. `featherbase validate` refuses a repository with
 no `featherbase-repo.json` or with a name that is not one of those, and the
 image build refuses a site named for another repository.
@@ -403,20 +403,54 @@ changes nothing kept. Elsewhere, `--client-folder <folder>` names the repository
 (also for `featherbase reset`). A site the folder lacks is refused, naming
 the ones it has.
 
-The apps are not built in the client repository. Their `package.json` reaches
-platform packages by paths written from `client-apps/<client>/<app>`, their
-place in a platform checkout
-(`file:../../../packages/ui-kit`), which lead nowhere from another folder,
-and a link back into the platform does not help: Node and Vite follow it to the
-real folder. So each start copies each app to
-`~/.cache/featherbase/client-folders/<client>-<id>/<app>`, beside a
-`.featherbase/` of this checkout's packages packed as tarballs
-(`tools/pack-app-packages.mjs`), points those dependencies at the tarballs,
-installs and builds there, and serves that copy, as the client image build does.
-An app already pointed at `../.featherbase/*.tgz` installs from its own
-lockfile; one that is not is installed afresh. Install runs again only when the
-app's dependencies or the packed packages changed. Nothing is written to the
-client repository. Set `FEATHERBASE_CLIENT_BUILDS` to build elsewhere.
+### One install per repository
+
+A client's repository is one npm install (ADR 0030 §3, #1625): a root
+`package.json` whose workspaces are its packages, and one `package-lock.json`
+beside it. Start runs `npm ci` there when that lockfile changed, then builds
+each package the site lists where it is, and serves it from there. The image
+build does the same, from the same lockfile. A `client-apps/<client>/` kept in
+a platform checkout is laid out the same way.
+
+```text
+acme-apps/
+  package.json          { "private": true, "workspaces": ["board", "todo"] }
+  package-lock.json     the one lockfile
+  .featherbase/         the platform's packages at the pinned commit, committed
+  board/  todo/         a package.json each, and no lockfile of their own
+  sites/  docs/  featherbase-repo.json
+```
+
+A package's page gets React, `@featherbase/ui-kit` and `@featherbase/sdk`
+from the platform when it runs. Its build leaves them out through the SDK's
+Vite preset (`featherbasePackage()` from `@featherbase/sdk/vite`), so the
+repository holds only their types. Those come as tarballs in `.featherbase/`,
+packed from the platform's source at the commit the repository pins, and each
+package names them as `file:../.featherbase/<tarball>`:
+
+```json
+"dependencies": {
+  "@featherbase/sdk": "file:../.featherbase/featherbase-sdk.tgz",
+  "@featherbase/ui-kit": "file:../.featherbase/featherbase-ui-kit.tgz"
+}
+```
+
+When the repository moves its pinned platform commit, pack again and record
+the new tarballs in the lockfile, in the same commit as the new pin. It is
+`npm update`, naming the packed packages: `npm install` keeps the checksums
+of the old tarballs, which carry the same version. Start and the image build
+refuse a tarball the lockfile was not written for, naming the command.
+
+```bash
+cd ~/work/featherbase && git checkout <the new commit> && pnpm install
+pnpm apps:pack ~/work/acme-apps/.featherbase
+cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit
+```
+
+A repository laid out the way it was before, with a lockfile in each package
+and no root `package.json`, is refused by start and by the image build, saying
+what to change: add the root `package.json`, remove each package's
+`package-lock.json` and `node_modules`, and run `npm install` at the root.
 
 Advanced administration is grouped by purpose:
 

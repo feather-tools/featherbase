@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 import { AppError } from './errors'
-import { resolveTableName } from './meta'
+import { getMeta, resolveTableName } from './meta'
 import { createTable, deleteTable, setIdPattern, updateTable } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
 import { archiveTable, unarchiveTable } from './table-archive'
-import { assertSystemManager } from './permissions'
+import { assertPermission, assertSystemManager } from './permissions'
+import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
 
@@ -39,6 +40,15 @@ tableDefRoutes.put('/api/table_def/:name/id_pattern', async (c) => {
   if (typeof body.id_pattern !== 'string')
     throw new AppError('ValidationError', 'Expected { id_pattern }')
   return c.json(await setIdPattern(c.req.param('name'), body.id_pattern))
+})
+
+// ADR 0030 §1: the rules other packages add to this Table, for its settings page ("Rules from other
+// packages"), in the order they run. Anyone who may read the Table may see what refuses its saves.
+tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
+  const table = await resolveTableName(c.req.param('name'))
+  await getMeta(table)
+  await assertPermission(who(c), table, 'read')
+  return c.json({ table, rules: await packageRulesOn(table) })
 })
 
 // #206 (issue #197): the file-imports that have run, each rolled up from its
@@ -99,7 +109,10 @@ tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as { to?: unknown }
   if (typeof body.to !== 'string') throw new AppError('ValidationError', 'Expected { to }')
-  return c.json(await renameTable(await resolveTableName(c.req.param('name')), body.to, who(c)))
+  const from = await resolveTableName(c.req.param('name'))
+  // ADR 0030: other packages' rules name the Table by its old name, so they stop; shown, not refused.
+  const stopped = await packageRulesOn(from)
+  return c.json({ ...(await renameTable(from, body.to, who(c))), stopped_rules: stopped })
 })
 
 tableDefRoutes.put('/api/table_def/:name', async (c) => {
