@@ -523,10 +523,14 @@ function assertPackedKitCurrent(repo) {
   let sources
   try { sources = JSON.parse(fileInTarball(tarball, 'package/package.json')?.toString('utf8') ?? '{}').featherbasePlatform?.sources } catch {}
   const differs = !sources || Object.entries(sources).some(([file, digest]) => {
-    try { return createHash('sha256').update(readFileSync(join(root, file))).digest('hex') !== digest } catch { return true }
+    // Line endings aside, as the pack hashed them (pack-app-packages.mjs, textDigest).
+    try { return createHash('sha256').update(readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n')).digest('hex') !== digest } catch { return true }
   })
   if (differs) {
-    throw new DevError(`${relative(repo, tarball)} was packed from another platform version: its number and date formats differ from this platform's. Run pnpm apps:pack ${join(repo, '.featherbase')}, then npm update @featherbase/sdk @featherbase/ui-kit @featherbase/app-test-kit at ${repo}, and commit both (docs/GETTING-STARTED.md, "One install per repository")`)
+    // The pack is checked against the platform that runs: one packed at another commit records other checksums.
+    // No path of this machine's: in an image build it would be the container's.
+    const name = basename(repo)
+    throw new DevError(`${relative(repo, tarball)} was packed from another platform version: its number and date formats differ from this platform's. In a platform checkout at the commit ${name} pins, run pnpm apps:pack <${name}>/.featherbase, then npm update @featherbase/sdk @featherbase/ui-kit @featherbase/app-test-kit in ${name}, and commit both (docs/GETTING-STARTED.md, "One install per repository")`)
   }
 }
 

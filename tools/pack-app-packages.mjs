@@ -50,11 +50,8 @@ export const APP_PACKAGES = [
         // server bundle, the kit's name has code for its pure formatters only, so a number reads the same
         // on a page and in a job (#1675). Any other name there is a bundler error, not a silent stub.
         '.': { types: './src/index.d.ts', default: './src/format.mjs' },
-        './format': { types: './src/format.d.ts', default: './src/format.mjs' },
-        './icons': { types: './src/icons.d.ts' },
         './theme.css': './src/theme.css',
       },
-      entries: ['src/index.ts', 'src/icons.ts'],
       ships: ['src/theme.css'],
       // The one code file: format.ts, bundled with the one file of shared it uses (fmtInstantIST, from
       // dates.ts; shared's index would bring zod). A name from elsewhere in shared stops the pack. Each
@@ -72,11 +69,15 @@ export const APP_PACKAGES = [
   { folder: 'example-apps/tickets', tarball: 'tickets.tgz' },
 ]
 
-/** The UI kit's subpaths only the platform's own screens use: never packed. A new subpath is packed or named here. */
-export const KIT_PLATFORM_ONLY = ['./internal', './styles.css', './theme', './hierarchy', './sidebar']
+/** The UI kit's subpaths a package may not import (`featherbase validate` refuses them): never packed. ./icons
+ *  has no run-time module, and a page importing ./format would bundle its own copy; the kit's name gives both.
+ *  A component test still reaches them through the test kit. A new subpath is packed or named here. */
+export const KIT_PLATFORM_ONLY = ['./internal', './styles.css', './theme', './format', './icons', './hierarchy', './sidebar']
 
+/** A text's checksum, whatever line endings the checkout wrote (dev.mjs's check reads files the same way). */
+export const textDigest = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex')
 /** The checksum of a platform file a pack was made from. */
-export const sourceDigest = (file) => createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex')
+export const sourceDigest = (file) => textDigest(readFileSync(path.join(root, file), 'utf8'))
 
 const NOT_SHIPPED = [/(^|\/)(node_modules|dist|coverage|test|e2e)\//, /\.(stories|test)\.[cm]?[jt]sx?$/, /(^|\/)(vitest|vite)\.[^/]*config\.[cm]?[jt]s$/, /(^|\/)tsconfig[^/]*\.json$/, /(^|\/)package-lock\.json$/]
 
