@@ -60,6 +60,13 @@ describe('who a row is assigned to (#1658)', () => {
     expect(await admin.get(path(task.row))).toEqual({ assignees: [] })
   })
 
+  test('a retired to-do is no longer an assignment', async ({ admin }) => {
+    const task = await assignedTask(admin)
+    const [todo] = await sql`select row_id from todo where reference_name = ${task.row}`
+    await admin.post(`/api/table/ToDo/${todo!.row_id}:retire`, { reason: 'Assigned by mistake' })
+    expect(await admin.get(path(task.row))).toEqual({ assignees: [] })
+  })
+
   test('someone who may open the person is told so; a person with no name is "Unnamed person"', async ({ admin }) => {
     const task = await assignedTask(admin)
     const unnamed = await makePerson({ full_name: null, username: null, email: 'unnamed-asn@example.com' })

@@ -19,7 +19,7 @@ assignmentRoutes.get('/api/assignments/:table/:name', async (c) => {
   const meta = await getMeta(table)
   const todos = await sql`
     select allocated_to from todo
-    where ref_table = ${meta.view_of ?? table} and reference_name = ${name} and todo_status = 'Open' and allocated_to is not null
+    where ref_table = ${meta.view_of ?? table} and reference_name = ${name} and todo_status = 'Open' and retired_at is null and allocated_to is not null
     order by created_at, row_id`
   const ids = todos.map((t) => String(t.allocated_to))
   const [names, readable] = [await actorNames(ids), await principalNames(ids, viewer)]
