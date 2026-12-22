@@ -40,7 +40,8 @@ test('a titled list leads with the title as the link, with no Row ID', async ({ 
   const link = await screen.findByRole('link', { name: 'Globex Ltd' })
   expect(link.getAttribute('href')).toContain('/cust-1')
   expect(headers()).not.toContain('Row ID')
-  expect(headers().find((h) => h && h !== '')).toBe('Customer Name')
+  // The star (#1650) comes before it, as the checkbox does.
+  expect(headers().filter(Boolean).slice(0, 2)).toEqual(['Star', 'Customer Name'])
 })
 
 test('a blank title leads with the row id, never a blank', async ({ admin }) => {

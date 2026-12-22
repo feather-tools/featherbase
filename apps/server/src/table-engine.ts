@@ -1274,6 +1274,8 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
     await tx`delete from column_def where parent = ${meta.name}`
     // #1282 A4 (Codex adversarial round 1): its default view goes with it, never to a new Table of the same name.
     await tx`delete from table_view_default where ref_table = ${meta.name}`
+    // #1650: so do people's stars on its rows.
+    await tx`delete from starred_record where ref_table = ${meta.name}`
     await tx`delete from table_def where name = ${meta.name}`
     // #122, #1523: an installed app's ledger forgets the Table, so the app
     // stays installed without it and uninstalling acts only on what it has.

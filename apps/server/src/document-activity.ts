@@ -30,6 +30,8 @@ export const ROW_ID_HOLDERS = [
   { relation: 'notification_log', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'request_log', tableColumn: 'ref_table', nameColumn: 'ref_row' },
   { relation: 'share', tableColumn: 'share_table', nameColumn: 'share_name' },
+  // #1650: people's stars.
+  { relation: 'starred_record', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'tag_link', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'todo', tableColumn: 'ref_table', nameColumn: 'reference_name' },
   { relation: 'version', tableColumn: 'ref_table', nameColumn: 'ref_name' },
@@ -46,6 +48,12 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     where old.ref_table = ${table} and old.ref_name = ${oldId}
       and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} t
                   where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag = old.tag)`
+  // #1650: likewise a person's star left on the target id.
+  await tx`
+    delete from ${tx(`${PLATFORM_SCHEMA}.starred_record`)} old
+    where old.ref_table = ${table} and old.ref_name = ${oldId}
+      and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.starred_record`)} s
+                  where s.ref_table = ${table} and s.ref_name = ${newId} and s.person = old.person)`
   for (const { relation, tableColumn, nameColumn } of ROW_ID_HOLDERS)
     await tx`
       update ${tx(`${PLATFORM_SCHEMA}.${relation}`)} set ${tx(nameColumn)} = ${newId}
