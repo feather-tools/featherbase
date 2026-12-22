@@ -306,7 +306,7 @@ function SidebarRecentRow({
 }
 
 
-/** A remembered record, inside its row's link (AGENTS.md § UI rules: every record shown is a RecordLink).
+/** A remembered record, inside its row's link (CLAUDE.md § UI rules: every record shown is a RecordLink).
  *  The sidebar offers only rows the server still titles for this reader (#898), so the title is there. */
 function RecentRecord({ table, rowId, name }: { table: string; rowId: string; name?: string }) {
   return <RecordLink inLink table={table} rowId={rowId} name={useRowTitle(table, rowId) ?? name} />
