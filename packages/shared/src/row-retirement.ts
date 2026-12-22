@@ -5,7 +5,7 @@ export function canRetire(meta: { name: string; kind?: string | null; data_sourc
   if (!meta) return false
   return (meta.kind ?? 'table') === 'table' && !meta.data_source && !meta.system_written
     && meta.name !== 'Table' && meta.name !== 'Column'
-    // #1060: a grant ends in the permission matrix; retiring never changes who may see what.
+    // #1060: a grant ends by unticking it under Who Can Use It; retiring never changes who may see what.
     && meta.name !== 'Permission'
     // #1453: likewise a role from the org chart ends by deleting its rule; the job reads every rule row
     && meta.name !== 'Org Chart Role Rule'

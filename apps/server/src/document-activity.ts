@@ -76,8 +76,8 @@ const KINDS: Record<string, [string, string]> = {
 // #859: what a refused delete offers, on a Table whose rows can be retired.
 export const RETIRE_INSTEAD = 'Retire it instead to take it out of use and keep its history.'
 // #1060: a grant is never retired, since retiring never changes who may see
-// what. It ends in the permission matrix, which keeps its history (#1034).
-export const UNTICK_INSTEAD = 'To end the grant, untick it in the permission matrix: its history stays.'
+// what. It ends under Who Can Use It on the Table's Settings, which keeps its history (#1034).
+export const UNTICK_INSTEAD = "To end the grant, untick it under Who Can Use It in the Table's Settings: its history stays."
 
 /** What a refused delete of a row of `table` offers instead, if anything. */
 export type DeleteInstead = { advice: string; fields: Record<string, string> } | null
