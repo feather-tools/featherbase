@@ -136,16 +136,16 @@ test("choosing Featherbase in the app-name dropdown leaves the app for the Admin
   await waitFor(() => expect(left).toEqual([FEATHERBASE_ADMIN_DESTINATION.href]))
 })
 
-// #659 (owner decision, 28-Oct-2026): an app's own Tables do not open the
-// Admin. A Bar Reader reads only the app's Tables, so the bar offers no Admin.
-test("the app-name dropdown excludes Featherbase for an app-only reader", async ({ admin, createUser }) => {
+// ADR 0030 took down #659: a grant on an app's Table opens the Admin like any other.
+// A Bar Reader reads the app's Tables, so the bar offers them the Admin.
+test("the app-name dropdown offers Featherbase to a reader of the app's Tables", async ({ admin, createUser }) => {
   const bar = openAppPage(await readerOf(admin, createUser))
   await bar.findByTestId('session-user')
-  await waitFor(async () => expect(await appChoices(bar)).toEqual(['Bar proof']))
-  expect(bar.queryByTestId('open-admin')).toBeNull()
+  await waitFor(async () => expect(await appChoices(bar)).toEqual(['Bar proof', FEATHERBASE_ADMIN_DESTINATION.label]))
 })
 
-test("at phone width the Account menu offers no Open Admin to a person who only reads the app", async ({ admin, createUser }) => {
+// On an app's own page the app-name dropdown is the way to the Admin, so the Account menu offers no Open Admin.
+test("at phone width the Account menu on an app's page offers no Open Admin, even to a person who can use it", async ({ admin, createUser }) => {
   vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
     matches: q === PHONE_QUERY, media: q, onchange: null,
     addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,

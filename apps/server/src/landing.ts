@@ -17,7 +17,9 @@ import type { SessionUser } from './auth'
 import { config } from './config'
 import { ADMIN, adminAddress, matchAddress, type InstanceAddress } from './instance-addresses'
 import { mintHandoffTicket } from './oauth'
-import { getRoles, tableAccessFor } from './permissions'
+import { sql } from './db'
+import { asNameList, declaresOwnPages } from './installed-app-ledger'
+import { getRoles, isPrivileged, tableAccessFor } from './permissions'
 import { appCatalog, appEntryTable } from './runtime-packages'
 
 /** What a sign-in answer carries besides the session: a path on this address
@@ -30,8 +32,7 @@ interface Landing {
 }
 
 /** Can this person use Admin at all: manage it, or reach some Table in it
- *  that no installed app with pages of its own owns (#659: tableAccessFor's
- *  `admin` is the rule).
+ *  through a role of their own (tableAccessFor's `admin` is the rule).
  *  The same facts /api/whoami's capabilities draw the shell from. */
 export async function canUseAdmin(person: string): Promise<boolean> {
   const roles = await getRoles(person)
@@ -72,6 +73,15 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
     return { landing: appHref(here.opens) }
   }
 
+  // #659's landing, kept by ADR 0030 until modules replace it: someone whose own roles reach only a
+  // package with pages of its own goes there, handed to its address where it has one. The Admin is
+  // open to them too, when they choose it.
+  const home = await packageHome(person)
+  if (home) {
+    const entry = here && list && handOff ? list.find((e) => e.opens === home) : undefined
+    return entry ? handTo(session, here!, entry) : { landing: appHref(home) }
+  }
+
   if (await canUseAdmin(person)) return {}
 
   // The Admin address: an app that has an address, in the list's order.
@@ -79,25 +89,31 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
     for (const entry of list)
       if (entry.opens !== ADMIN && (await canOpenApp(person, entry.opens))) return handTo(session, here, entry)
 
-  // #659: no Admin and no address handed them on, but an app they can open
-  // through a role of their own is served right here (the Admin address
-  // serves every app's root, as an unlisted host does).
-  const home = await homeApp(person)
-  return home ? { landing: home } : {}
+  return {}
 }
 
-/** #659: the root of the app a person belongs in: one they can open through a
- *  role of their own, the first by title when they have several. An app open
- *  to everyone (All) is no one's in particular, so it never claims a person
- *  with no role of use. Chosen from the catalog, so the platform names no app
- *  (ADR 0011). Found on staging (10-Nov-2026): the Admin's no-access page asks
- *  this too, so a person who belongs in an app is sent there, not reported. */
-export async function homeApp(person: string): Promise<string | undefined> {
-  const { readableByOwnRole } = await tableAccessFor(person, await getRoles(person))
+/** #659: the package a person belongs in, when every grant a role of their own holds is a package's:
+ *  on one of its Tables or read-only copies, or a grant the package itself ships, for a package with
+ *  pages of its own. A Table it hands to Featherbase's pages (`records`, #1340) is Featherbase's. One
+ *  they can open through a role of their own, the first by title when they have several. A System
+ *  Manager belongs in the Admin. An app open to everyone (All) is no one's in particular, so it never
+ *  claims a person. Chosen from the catalog, so the platform names no app (ADR 0011). */
+export async function packageHome(person: string): Promise<string | undefined> {
+  if (await isPrivileged(person)) return undefined
+  const { readableByOwnRole, ownReach } = await tableAccessFor(person, await getRoles(person))
+  if (!ownReach.length) return undefined
+  const rows = (await sql`select name, tables, runtime_package, manifest from installed_app`).filter(declaresOwnPages)
+  const handed = new Set(rows.flatMap((row) => Object.keys((row.manifest as { records?: Record<string, unknown> } | null)?.records ?? {})))
+  const withPages = new Set(rows.map((row) => String(row.name)))
+  const packageTables = new Set(rows.flatMap((row) => asNameList(row.tables)))
+  // Its Tables in the ledger, its copies (owned by it, never in the ledger), and grants it made itself.
+  const packages = (grant: (typeof ownReach)[number]) => !handed.has(grant.table) && (packageTables.has(grant.table)
+    || (grant.tableApp !== null && withPages.has(grant.tableApp)) || (grant.grantApp !== null && withPages.has(grant.grantApp)))
+  if (!ownReach.every(packages)) return undefined
   const [first] = (await appCatalog(person))
     .filter((entry) => readableByOwnRole.includes(appEntryTable(entry.name) ?? ''))
     .sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name))
-  return first ? appHref(first.name) : undefined
+  return first?.name
 }
 
 const ADMIN_ROOT = '/featherbase/admin'

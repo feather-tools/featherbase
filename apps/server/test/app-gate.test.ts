@@ -68,16 +68,13 @@ describe('an app gate: discovery', () => {
     ])
   })
 
-  test('an approver that is not one of the app\'s roles is refused', async () => {
-    expect(await discoverPackages([await gated({ approvers: ['System Manager'] })])).toEqual([
-      expect.objectContaining({ error: "The app's access approvers must be its own roles: System Manager" }),
-    ])
+  // ADR 0030: approvers may be any role, the platform's or one the app does not create.
+  test('an approver that is not one of the app\'s roles is accepted', async () => {
+    expect(await discoverPackages([await gated({ approvers: ['System Manager'] })])).toEqual([])
   })
 
-  test('an app with no roles of its own has no approvers to name', async () => {
-    expect(await discoverPackages([await gated({ approvers: ['Bar Approver'] }, null)])).toEqual([
-      expect.objectContaining({ error: "The app's access approvers must be its own roles: Bar Approver" }),
-    ])
+  test('an app with no roles of its own may name approvers', async () => {
+    expect(await discoverPackages([await gated({ approvers: ['Bar Approver'] }, null)])).toEqual([])
   })
 
   test.for(['view=access', '?View=x', '?a b'])('an access page %j is refused', async (page) => {
@@ -126,6 +123,20 @@ describe('an app gate: who opens the app', () => {
     // A name that is still an address isn't shown.
     await sql`update person set full_name = 'gate-reader@example.test' where row_id = ${reader.user!}`
     expect((await waitingList(admin)).result).toEqual([expect.objectContaining({ person: reader.user, name: null })])
+  })
+
+  // ADR 0030: an approver role the app does not create works like its own: holding it is what decides.
+  test('a holder of an approver role the app does not create is mailed and lists who is waiting', async ({ admin, createUser }) => {
+    expect(await discoverPackages([await gated({ gate: 'approver', approvers: ['Store Lead'], page: '?view=access' }, ['Bar Reader', 'Bar Approver'])])).toEqual([])
+    await admin.post('/api/install_app', { name: 'barproof' })
+    const reader = await createUser({ email: 'outside-gate-reader@example.test', roles: ['Bar Reader'] })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Store Lead' } })
+    const lead = await createUser({ email: 'store-lead@example.test', roles: ['Bar Reader', 'Store Lead'] })
+    await sql`update person set email = 'store-lead@example.test' where row_id = ${lead.user!}`
+    const mailed: { to: string; body: string }[] = []
+    _setAlertSender(async (message) => { mailed.push({ to: message.to, body: message.body }) })
+    await expectStatus(await reader.fetch('/barproof/', { headers: { accept: 'text/html' } }), 403)
+    expect(mailed.find((m) => m.to === 'store-lead@example.test')?.body).toContain('/barproof/?view=access')
   })
 
   test('someone who opens the app but is not an approver lists no one', async ({ admin, createUser }) => {
