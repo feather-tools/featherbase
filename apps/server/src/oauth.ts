@@ -147,6 +147,8 @@ export function googleAuthorizeUrl(
   redirectUri: string,
   codeChallenge: string,
   hint?: { email?: string; name?: string; subject?: string; hd?: string },
+  /** #1722: the account being signed in again, asked for by name; without one, the account picker. */
+  loginHint?: string,
 ): string {
   if (clientId) {
     const p = new URLSearchParams({
@@ -155,7 +157,7 @@ export function googleAuthorizeUrl(
       response_type: 'code',
       scope: 'openid email profile',
       state,
-      prompt: 'select_account',
+      ...(loginHint ? { login_hint: loginHint } : { prompt: 'select_account' }),
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
     })

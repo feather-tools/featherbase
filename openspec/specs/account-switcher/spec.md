@@ -44,6 +44,14 @@ A held account SHALL stop working exactly when its session would: when it runs o
 - **WHEN** an administrator turns off RB while RB's account is held on Rony's browser
 - **THEN** choosing RB's account does not sign in, and RB's account shows as signed out
 
+### Requirement: A Google or Microsoft account signs in again with its provider
+Sign in on a signed-out account that uses Google or Microsoft SHALL go straight to that provider, which is asked for that account, and then to the page the person was going to. If that way in is no longer offered, the sign-in page opens.
+
+#### Scenario: A Microsoft account whose session ran out
+
+- **WHEN** Siraj chooses Sign in beside his signed-out Microsoft account
+- **THEN** Microsoft is asked to sign in that address, with no user name and password form in between
+
 ### Requirement: Sign out of one account, or all
 Signing out SHALL end the current account's session and take it off the browser's list. If other live accounts are held, the page continues as the most recently used of them. Signing out of all accounts SHALL end every session the browser holds.
 

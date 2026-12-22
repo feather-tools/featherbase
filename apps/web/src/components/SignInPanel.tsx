@@ -2,6 +2,7 @@
 // first page's form, and on the "We couldn't sign you in" card. Same methods, same order, same
 // button. A page leaves out only the way in whose form it already shows.
 import { buttonClasses } from '@featherbase/ui-kit'
+import type { BrowserAccount } from '../lib/api'
 
 export interface SignInMethod {
   key: string
@@ -12,6 +13,14 @@ export const GOOGLE_LOGIN_HREF = '/api/oauth/google/login'
 /** A failed Google sign-in tries again with Google's account picker. */
 export const GOOGLE_RETRY_HREF = '/api/oauth/google/login?prompt=select_account'
 export const MICROSOFT_LOGIN_HREF = '/api/oauth/microsoft/login'
+/** #1722: where a listed Google or Microsoft account signs in again: its provider, asked for that account.
+ *  Null for an account that signs in on a form of ours. */
+export function signInAgainHref(account: Pick<BrowserAccount, 'method_kind' | 'sign_in_id'>): string | null {
+  const kind = account.method_kind
+  if (kind !== 'google' && kind !== 'microsoft') return null
+  const href = kind === 'google' ? GOOGLE_LOGIN_HREF : MICROSOFT_LOGIN_HREF
+  return account.sign_in_id ? `${href}?login_hint=${encodeURIComponent(account.sign_in_id)}` : href
+}
 export const PASSWORD_LABEL = 'Sign in with user name and password'
 
 const BUTTON = buttonClasses({ className: 'flex w-full justify-center py-2' })
