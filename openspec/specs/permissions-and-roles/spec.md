@@ -105,22 +105,6 @@ Then the user sees "O-1" and "O-3"
 And the user does not see "O-2"
 ```
 
-### Requirement: A single row can be shared beyond its role grants
-
-A System Manager SHALL be able to share a specific row with a chosen person,
-giving them reading or editing, even if their roles alone wouldn't grant that
-on the table it belongs to.
-
-#### Scenario: Shared with someone outside the role grant
-
-```gherkin
-Given a table "Memos" with rows "M-1" and "M-2"
-And the user has no write grant on "Memos"
-When a System Manager shares "M-1" with the user for editing
-Then the user can edit "M-1"
-And the user cannot edit "M-2"
-```
-
 ### Requirement: A column can be marked sensitive
 
 A column SHALL be markable so that only roles with the deeper access it

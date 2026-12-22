@@ -128,7 +128,7 @@ export async function actorNamesOn(viewer: string, table: unknown, ids: unknown)
   const relation = stored ? await tableRelation(table).catch(() => null) : null
   if (relation && pending().length) {
     const stamps = ['created_by', 'updated_by', ...(canRetire(meta!) ? ['retired_by'] : [])]
-    const rows = await sql`select distinct s.share_name from share s
+    const rows = await sql`select distinct s.share_name from share_in_force s
       join ${sql(relation)} r on r.${sql(meta!.row_key)} = s.share_name
       where s.share_table = ${table} and (s.person = ${viewer} or s.service_account = ${viewer})
         and (${stamps.map((c, i) => sql`${i ? sql`or ` : sql``}r.${sql(c)} = any(${pending()})`)})`

@@ -31,10 +31,13 @@ interface ReadContext {
     /** #1196: matching rows, as the caller; null when they cannot be counted for them. */
     count(table: string, filters?: ListArgs['filters']): Promise<number | null>
     isReader(table: string, id: string): Promise<boolean>
+    activity(table: string, id: string): Promise<{ versions: { created_by: string; created_at: string; data: { sharing?: Sharing } }[] }>
   }
   /** #1230: instance Tables the manifest declares under baseTables.read, read as the app, only those columns. */
   baseTables?: { list(table: string, args: ListArgs & { fields: string[] }): Promise<Row[]>; available?(table: string): Promise<boolean> }
 }
+/** #1661: what the platform's history says of a share. */
+interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; may: string; ends_on: string | null }
 interface Context extends ReadContext {
   mail: {
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
@@ -1064,10 +1067,16 @@ export const reads = {
     const answer: Row = { ticket, events: await all(ctx, 'tickets.progress', progressFields, [['ticket', '=', id]]) }
     const support = capabilities(ctx).support
     const where = await place(ctx, id)
+    answer.private = !where.open
     // #925: a private ticket's assignee and raised-for person read what its raiser reads.
     if (where.open || ticket.owner === ctx.user || support || (!where.open && await ctx.documents.isReader(where.request, id))) {
       const request = await ctx.documents.get(where.request, id)
       answer.details = { ...parse(request.details_json), original: request.original }
+      // #1661: whom a private ticket was shared with, for everyone who reads its details.
+      if (!where.open) {
+        const shared = (await ctx.documents.activity(where.request, id)).versions.filter(version => version.data.sharing)
+        if (shared.length) answer.sharing = shared.map(({ created_by, created_at, data: { sharing } }) => ({ ...sharing, by: created_by, at: created_at }))
+      }
       // Whoever reads the request reads its earlier wordings, with who replaced each and when.
       const earlier = history_of(request)
       if (earlier.length) answer.originalHistory = earlier
@@ -1136,7 +1145,7 @@ export const reads = {
     // #1196: who may add a rule here, and the Tables a rule may check.
     if (involved(ctx, ticket)) answer.ruleTables = members(configured(ctx, 'linked_tables'))
     answer.names = await names(ctx, { owner: ticket.owner, assigned_to: ticket.assigned_to }, answer.events, answer.privateEvents ?? [], answer.moveHistory ?? [], answer.rules,
-      answer.verification ?? {}, answer.approval ?? {}, answer.originalHistory ?? [], personValues)
+      answer.verification ?? {}, answer.approval ?? {}, answer.originalHistory ?? [], answer.sharing ?? [], personValues)
     return { answer }
   },
 }
