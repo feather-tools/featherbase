@@ -5,15 +5,17 @@
 //
 //   pnpm dev made_up_client/tickets-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose] [--watch <app>]
 //
-// --made-up-data fills the local instance with the made-up data its instance.json
-// declares ("madeUpData": a script), and gives each app a made-up value for every
+// --made-up-data fills the local site with the made-up data its site file
+// (sites/<site>.json, tools/site-file.mjs) declares ("madeUpData": a script), and gives each app a made-up value for every
 // secret it declares, so a report can be seen with no warehouse. Local only.
 // --check stops after proving the server answers and the apps are installed.
-// --environment picks the settings file's section (default: local).
+// --environment picks the site file's environment (default: local).
 // --client-folder <folder> names a repository of apps of its own (#1538): its
 // root holds what client-apps/<name>/ holds here, the app folders and
-// instances/, and its featherbase-repo.json gives its name. Run from such a
-// repository's root, the folder is found without the option, and the instance
+// sites/, and its featherbase-repo.json gives its name. Either way the
+// repository is one install (#1625): its packages are the workspaces of its
+// root package.json, with one lockfile there, and each is built where it is. Run from such a
+// repository's root, the folder is found without the option, and the site
 // need not be named: its only one, or the one chosen there before, or one
 // asked for then and kept (--choose asks again).
 // Every start checks what --check checks, and says so; --check then stops.
@@ -25,14 +27,15 @@
 // another process would not reach a running server's in-memory caches.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
-import { dirname, join, posix, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
+import { formerLayout, readSite, SiteFileError, siteFile, sitesIn, SITES_FOLDER } from './site-file.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -40,30 +43,34 @@ const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 
 export class DevError extends Error {}
 
-/** Every `<client>/<instance>` folder under client-apps. */
+/** A repository's sites, refusing the layout before #1637 with what to change. */
+function sitesOf(repository) {
+  const former = formerLayout(repository)
+  if (former) throw new DevError(former)
+  return sitesIn(repository)
+}
+
+/** Every `<client>/<site>` under client-apps: each client-apps/<client>/sites/<site>.json.
+ *  A client still in the former layout is left out here and refused when named. */
 export function listInstances(base = root) {
   const clients = join(base, 'client-apps')
   if (!existsSync(clients)) return []
-  return readdirSync(clients, { withFileTypes: true }).filter((c) => c.isDirectory()).flatMap((c) => {
-    const folder = join(clients, c.name, 'instances')
-    return existsSync(folder)
-      ? readdirSync(folder, { withFileTypes: true })
-          .filter((i) => i.isDirectory() && existsSync(join(folder, i.name, 'instance.json')))
-          .map((i) => `${c.name}/${i.name}`)
-      : []
-  }).sort()
+  return readdirSync(clients, { withFileTypes: true }).filter((c) => c.isDirectory())
+    .flatMap((c) => sitesIn(join(clients, c.name)).map((site) => `${c.name}/${site}`)).sort()
 }
 
+const siteFileName = (name) => `${SITES_FOLDER}/${name.split('/')[1]}.json`
+
 /**
- * The apps an instance lists, each from its featherbase.json. An entry is a
+ * The packages a site lists, each from its featherbase.json. An entry is a
  * folder of the repository (`root`) or `platform:<path>`; the rules are
  * tools/instance-apps.mjs's.
  */
 function readApps(instanceName, declared, context) {
-  return declared.apps.map((path) => {
+  return declared.packages.map((path) => {
     let found
     try { found = resolveApp(path, context) } catch (error) {
-      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: instance.json lists ${path}, which ${error.message}`)
+      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: ${siteFileName(instanceName)} lists ${path}, which ${error.message}`)
       throw error
     }
     const { name, title, secrets } = JSON.parse(readFileSync(join(found.folder, 'featherbase.json'), 'utf8'))
@@ -71,16 +78,25 @@ function readApps(instanceName, declared, context) {
   })
 }
 
-function readDeclared(name, folder) {
-  const declared = JSON.parse(readFileSync(join(folder, 'instance.json'), 'utf8'))
-  if (!Array.isArray(declared.apps) || !declared.apps.length) throw new DevError(`${name}: instance.json lists no apps`)
+/** A package of the client's repository is installed with the repository (`repo`); one of the platform's, with itself. */
+function withRepository(apps, repo) {
+  return apps.map(({ own, ...app }) => (own ? { ...app, repo } : app))
+}
+
+function readDeclared(name, file) {
+  let declared
+  try { declared = readSite(file) } catch (error) {
+    if (error instanceof SiteFileError) throw new DevError(`${name}: ${siteFileName(name)} ${error.message}`)
+    throw error
+  }
+  if (!declared.packages.length) throw new DevError(`${name}: ${siteFileName(name)} lists no packages`)
   return declared
 }
 
-/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the repository or the platform. */
+/** The made-up data script a site names, named as its packages are: it gets run, so it must be a file of the repository or the platform. */
 function madeUpDataScript(name, declared, context) {
   if (declared.madeUpData === undefined) return undefined
-  const refused = (why, hint = '') => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
+  const refused = (why, hint = '') => new DevError(`${name}: ${siteFileName(name)}'s madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
   let found
   try { found = resolveEntry(declared.madeUpData, context) } catch (error) {
     if (error instanceof InstanceAppError) throw refused(error.message)
@@ -91,18 +107,16 @@ function madeUpDataScript(name, declared, context) {
   return found.folder
 }
 
-/** The instances of a repository of apps: `<instance>` folders under its instances/. */
+/** The sites of a repository of packages: its sites/<site>.json. */
 function instancesIn(clientFolder) {
-  const folder = join(clientFolder, 'instances')
-  if (!existsSync(folder)) return []
-  return readdirSync(folder, { withFileTypes: true }).filter((i) => i.isDirectory() && existsSync(join(folder, i.name, 'instance.json'))).map((i) => i.name).sort()
+  return sitesOf(clientFolder)
 }
 
 /**
- * An instance whose repository is `clientFolder`, a repository of its own,
+ * A site whose repository is `clientFolder`, a repository of its own,
  * not `<platform>/client-apps/<name>` (#1538). Its featherbase-repo.json
- * names it, and the name is the first half of the instance's: `<name>/<instance>`.
- * Its instance.json names its own apps by their folder there (`board`), and
+ * names it, and the name is the first half of the site's: `<name>/<site>`.
+ * Its site file names its own packages by their folder there (`board`), and
  * the platform's as `platform:example-apps/tickets` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
@@ -110,17 +124,16 @@ export function instanceInClientFolder(name, clientFolder, platform = root) {
   const [client, instance] = name.split('/')
   const repo = repoName(clientFolder)
   if (client !== repo)
-    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its instances are named ${repo}/<instance>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
-  const folder = join(clientFolder, 'instances', instance ?? '')
-  if (!instance || !existsSync(join(folder, 'instance.json'))) {
-    const there = instancesIn(clientFolder)
-    throw new DevError(`No instance "${name}" in ${clientFolder} (looked for instances/${instance ?? '<instance>'}/instance.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
-  }
-  const declared = readDeclared(name, folder)
+    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its sites are named ${repo}/<site>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
+  const there = instancesIn(clientFolder)
+  if (!instance || !there.includes(instance))
+    throw new DevError(`No site "${name}" in ${clientFolder} (looked for ${SITES_FOLDER}/${instance ?? '<site>'}.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
+  const file = siteFile(clientFolder, instance)
+  const declared = readDeclared(name, file)
   const context = { root: clientFolder, platform }
-  const apps = readApps(name, declared, context)
+  const apps = withRepository(readApps(name, declared, context), clientFolder)
   const madeUpData = madeUpDataScript(name, declared, context)
-  return { name, client, instance, apps, folder, clientFolder, settingsFile: join(folder, 'instance-settings.json'), madeUpData, shippedAs: join('client-apps', client, 'instances', instance) }
+  return { name, client, instance, apps, clientFolder, settingsFile: file, madeUpData }
 }
 
 /**
@@ -140,8 +153,8 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   const here = resolve(cwd)
   // A client folder kept inside the platform is the platform's own layout.
   if (!client || !instance || here === join(base, 'client-apps', client)) return undefined
-  if (existsSync(join(here, 'instances', instance, 'instance.json'))) return here
-  // The named repository, without that instance: say what it has. A
+  if (existsSync(siteFile(here, instance)) || formerLayout(here)) return here
+  // The named repository, without that site: say what it has. A
   // repository whose name cannot be read is taken to be the one meant, so
   // that start says what its featherbase-repo.json lacks.
   if (!instancesIn(here).length) return undefined
@@ -150,7 +163,7 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   return owner === undefined || owner === client ? here : undefined
 }
 
-/** The folder `featherbase start` with no name runs from, when it holds instances/: a client's repository. */
+/** The folder `featherbase start` with no name runs from, when it holds sites/: a client's repository. */
 export function clientFolderHere({ clientFolder, cwd = process.cwd(), base = root } = {}) {
   if (clientFolder) return clientFolderFor(undefined, { clientFolder, cwd, base })
   const here = resolve(cwd)
@@ -177,7 +190,7 @@ async function askOnTerminal(names) {
   if (!process.stdin.isTTY) return undefined
   const prompt = createInterface({ input: process.stdin, output: process.stderr })
   try {
-    console.error('This folder has more than one instance:')
+    console.error('This folder has more than one site:')
     names.forEach((name, i) => console.error(`  ${i + 1}. ${name}`))
     for (;;) {
       const answer = (await prompt.question(`Start which (1-${names.length})? `)).trim()
@@ -204,58 +217,45 @@ export async function chooseInstance({ clientFolder, cwd = process.cwd(), base =
   if (names.length === 1) return names[0]
   const saved = readChoices(file)[folder]
   if (!choose && names.includes(saved)) {
-    say(`Starting ${saved}, chosen for this folder before. Another: featherbase start <client>/<instance>, or --choose to choose again.`)
+    say(`Starting ${saved}, chosen for this folder before. Another: featherbase start <client>/<site>, or --choose to choose again.`)
     return saved
   }
   const picked = await ask(names)
-  if (!picked) throw new DevError(`${folder} has more than one instance: ${names.join(', ')}. Name one, as in: featherbase start ${names[0]}`)
+  if (!picked) throw new DevError(`${folder} has more than one site: ${names.join(', ')}. Name one, as in: featherbase start ${names[0]}`)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify({ ...readChoices(file), [folder]: picked }, null, 2)}\n`)
-  say(`Starting ${picked}. Kept as this folder's instance (in ${file}); --choose chooses again.`)
+  say(`Starting ${picked}. Kept as this folder's site (in ${file}); --choose chooses again.`)
   return picked
-}
-
-/** Where local start builds a client folder's apps: outside both repositories, one folder per client folder. */
-export function clientBuildsFolder(clientFolder, client, env = process.env) {
-  const cache = env.FEATHERBASE_CLIENT_BUILDS || join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'featherbase', 'client-folders')
-  return join(cache, `${client}-${createHash('sha256').update(resolve(clientFolder)).digest('hex').slice(0, 12)}`)
 }
 
 /**
  * The instance a command names: its folder, settings file and apps.
- * `options.clientFolder` / `options.cwd`: see clientFolderFor. An app of a
- * client folder is built in a copy (stageClientApp), so its `root` is there
- * and `source` is the folder it is copied from.
+ * `options.clientFolder` / `options.cwd`: see clientFolderFor. A package of
+ * the client's repository is built where it is (`root`), from the
+ * repository's one install (`repo`).
  */
 export function resolveInstance(name, base = root, options = {}) {
   if (!name) return { name: 'Featherbase', apps: [], settingsFile: undefined }
   const clientFolder = clientFolderFor(name, { ...options, base })
-  if (clientFolder) {
-    const found = instanceInClientFolder(name, clientFolder, base)
-    const builds = options.builds ?? clientBuildsFolder(clientFolder, found.client)
-    // An own app's place in a platform checkout, which its package.json's file: paths are written from.
-    const asInPlatform = (folder) => posix.join('client-apps', found.client, relative(clientFolder, folder).split(sep).join('/'))
-    const apps = found.apps.map(({ own, ...app }) => (own
-      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds, asInPlatform: asInPlatform(app.root) }
-      : app))
-    return { ...found, apps }
-  }
+  if (clientFolder) return instanceInClientFolder(name, clientFolder, base)
+  const former = formerLayout(join(base, 'client-apps', name.split('/')[0]))
+  if (former) throw new DevError(former)
   const known = listInstances(base)
-  const example = `pnpm dev ${known[0] ?? '<client>/<instance>'}`
-  if (!known.includes(name)) throw new DevError(`No instance "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose apps are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
+  const example = `pnpm dev ${known[0] ?? '<client>/<site>'}`
+  if (!known.includes(name)) throw new DevError(`No site "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose packages are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
   const [client, instance] = name.split('/')
-  const folder = join(base, 'client-apps', client, 'instances', instance)
+  const file = siteFile(join(base, 'client-apps', client), instance)
   // Its name is its folder's; a featherbase-repo.json kept there must agree.
   try { repoNameOf(join(base, 'client-apps', client), base) } catch (error) {
     if (error instanceof RepoNameError) throw new DevError(error.message)
     throw error
   }
-  const declared = readDeclared(name, folder)
+  const declared = readDeclared(name, file)
   // Inside the platform, the repository is client-apps/<name>/: entries name the same folders as from a repository of its own.
   const context = { root: join(base, 'client-apps', client), platform: base }
-  const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
+  const apps = withRepository(readApps(name, declared, context), context.root)
   const madeUpData = madeUpDataScript(name, declared, context)
-  return { name, client, instance, settingsFile: join(folder, 'instance-settings.json'), apps, madeUpData }
+  return { name, client, instance, settingsFile: file, apps, madeUpData }
 }
 
 /** --made-up-data: what must hold before anything is touched. */
@@ -263,7 +263,7 @@ export function assertMadeUpDataAllowed(command, instance) {
   if (!command.madeUpData) return
   if (command.environment !== 'local')
     throw new DevError(`--made-up-data is for the local settings only, not --environment ${command.environment}.`)
-  if (!instance.madeUpData) throw new DevError(`${instance.name} declares no made-up data ("madeUpData" in its instance.json).`)
+  if (!instance.madeUpData) throw new DevError(`${instance.name} declares no made-up data ("madeUpData" in its site file, ${siteFileName(instance.name)}).`)
 }
 
 /** A made-up value for every secret the apps declare. Always made up, even over
@@ -307,7 +307,7 @@ export function parseCommand(argv) {
       if (!out.environment) throw new DevError('--environment takes a section of the settings file, such as dev')
     } else if (args[i] === '--client-folder') {
       out.clientFolder = args[++i]
-      if (!out.clientFolder || out.clientFolder.startsWith('--')) throw new DevError('--client-folder takes the folder of a client\'s own repository, which holds instances/')
+      if (!out.clientFolder || out.clientFolder.startsWith('--')) throw new DevError('--client-folder takes the folder of a client\'s own repository, which holds sites/')
     } else if (args[i] === '--watch') {
       out.watch = args[++i]
       if (!out.watch || out.watch.startsWith('--')) throw new DevError('--watch takes one of the instance\'s apps, such as todo')
@@ -415,49 +415,155 @@ function fileDependencies(folder) {
 
 /**
  * What a build of `app` is made from (#1620): its own files (never
- * node_modules, dist or .git), its lockfile among them; each platform folder
- * its package.json names by `file:`, and theirs in turn; and `packed`, the
- * digests of the packed packages a client folder's app is pointed at. Equal
- * fingerprints build the same app, so the second build is skipped.
+ * node_modules, dist or .git), its lockfile among them; each folder or
+ * tarball its package.json names by `file:`, and theirs in turn; and, for a
+ * package of a client's repository, that repository's lockfile (#1625).
+ * Equal fingerprints build the same app, so the second build is skipped.
  */
-export function buildFingerprint(app, packed = {}) {
+export function buildFingerprint(app) {
   const hash = createHash('sha256')
   const seen = new Set()
   const add = (path) => {
     if (seen.has(path)) return
     seen.add(path)
-    hash.update(`${path === (app.source ?? app.root) ? '.' : path}\0`)
+    hash.update(`${path === app.root ? '.' : path}\0`)
     if (statSync(path).isDirectory()) {
       hashFolder(hash, path)
       for (const dependency of fileDependencies(path)) add(dependency)
     } else hash.update(readFileSync(path))
   }
-  add(app.source ?? app.root)
-  hash.update(JSON.stringify(Object.entries(packed).sort()))
+  add(app.root)
+  if (app.repo) {
+    // What the repository's packages share: every file at its root, and each
+    // workspace this one depends on by name, and theirs in turn.
+    for (const entry of readdirSync(app.repo, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
+      if (entry.isFile() && !notBuiltFrom(entry.name)) add(join(app.repo, entry.name))
+    const workspaces = workspacePackages(app.repo)
+    const follow = (folder) => {
+      let pkg = {}
+      try { pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) } catch {}
+      for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).sort()) {
+        const found = workspaces.get(name)
+        if (found && !seen.has(found)) {
+          add(found)
+          follow(found)
+        }
+      }
+    }
+    seen.add(app.root)
+    follow(app.root)
+  }
   return hash.digest('hex')
 }
 
 /** Where a build records what it was made from: inside dist, so a removed dist is rebuilt. */
 const buildMarker = (app) => join(app.root, 'dist', '.featherbase-build')
 
+const ONE_INSTALL = 'docs/GETTING-STARTED.md, "One install per repository"'
+
+const workspacesOf = (pkg) => (Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? []).filter((p) => typeof p === 'string')
+
+/** The repository's workspace packages by their package name: the folders at its root its workspaces name. */
+function workspacePackages(repo) {
+  let pkg
+  try { pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) } catch { return new Map() }
+  const patterns = workspacesOf(pkg)
+  const found = new Map()
+  for (const entry of readdirSync(repo, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !patterns.some((pattern) => workspaceMatches(pattern, entry.name))) continue
+    try { found.set(JSON.parse(readFileSync(join(repo, entry.name, 'package.json'), 'utf8')).name, join(repo, entry.name)) } catch {}
+  }
+  return found
+}
+
+/**
+ * The client repository a package folder belongs to, for a command given only
+ * the folder (tools/deliver-app.mjs): client-apps/<client>/ in the platform,
+ * else the folder above it when that lists it as a workspace. None for a
+ * package of the platform's own.
+ */
+export function repositoryOf(folder) {
+  const parent = dirname(resolve(folder))
+  if (basename(dirname(parent)) === 'client-apps') return parent
+  try {
+    if (workspacesOf(JSON.parse(readFileSync(join(parent, 'package.json'), 'utf8'))).some((pattern) => workspaceMatches(pattern, basename(folder)))) return parent
+  } catch {}
+  return undefined
+}
+
+/**
+ * Each packed package the lockfile names by a tarball must be the file it
+ * was written for. npm install keeps the old checksum when a tarball is
+ * packed again with the same version, and npm ci then installs the old one or
+ * fails; npm update records the new one.
+ */
+function assertPackedMatchLock(repo) {
+  let lock
+  try { lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8')) } catch { return }
+  const stale = []
+  for (const [key, entry] of Object.entries(lock.packages ?? {})) {
+    if (typeof entry?.resolved !== 'string' || !entry.resolved.startsWith('file:') || !entry.resolved.endsWith('.tgz') || !entry.integrity) continue
+    const file = join(repo, entry.resolved.slice('file:'.length))
+    if (!existsSync(file)) continue
+    if (`sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}` !== entry.integrity)
+      stale.push({ name: key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length), file: relative(repo, file).split(sep).join('/') })
+  }
+  if (stale.length)
+    throw new DevError(`${stale.map((s) => s.file).join(', ')} ${stale.length > 1 ? 'are not the files' : 'is not the file'} its package-lock.json was written for: run npm update ${[...new Set(stale.map((s) => s.name))].join(' ')} at ${repo}, then commit its package-lock.json (${ONE_INSTALL})`)
+}
+
+/** A pattern of package.json's workspaces, as npm reads it: `*` within a folder name, `**` across folders. */
+function workspaceMatches(pattern, folder) {
+  const clean = pattern.replace(/^\.\//, '').replace(/\/+$/, '')
+  const re = clean.split(/(\*\*|\*)/).map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')
+  return new RegExp(`^${re}$`).test(folder)
+}
+
+/**
+ * A client's repository is one install (#1625, ADR 0030 §3): a root
+ * package.json whose workspaces are its packages, and one lockfile beside it.
+ * Anything else is refused, saying what to change: the layout before, a
+ * lockfile in each package, is not read.
+ */
+export function assertOneInstall(app) {
+  const { repo } = app
+  const folder = relative(repo, app.root).split(sep).join('/')
+  const refuse = (why) => new DevError(`${why} (${ONE_INSTALL})`)
+  let pkg
+  try { pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) } catch (error) {
+    if (error.code !== 'ENOENT') throw refuse(`${join(repo, 'package.json')} could not be read: ${error.message}`)
+    const packages = readdirSync(repo, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(repo, entry.name, 'featherbase.json'))).map((entry) => entry.name).sort()
+    throw refuse(`${repo} has no package.json at its root. Its packages are installed together: add one with { "private": true, "workspaces": ${JSON.stringify(packages).replaceAll(',', ', ')} }, then run npm install there`)
+  }
+  if (!workspacesOf(pkg).some((pattern) => workspaceMatches(pattern, folder)))
+    throw refuse(`${join(repo, 'package.json')} does not list ${folder} in its workspaces: add "${folder}", then run npm install there`)
+  if (existsSync(join(app.root, 'package-lock.json')))
+    throw refuse(`${app.root} has a package-lock.json of its own. A client repository has one, at its root: remove ${folder}/package-lock.json, then run npm install at the root`)
+  if (!existsSync(join(repo, 'package-lock.json')))
+    throw refuse(`${repo} has no package-lock.json at its root: run npm install there and commit it`)
+  assertPackedMatchLock(repo)
+}
+
 /**
  * Install what changed and build the app, unless it was last built from
- * exactly what it would be built from now. The marker is removed before a
- * build and written after it, so a build that failed is never trusted.
+ * exactly what it would be built from now. A package of a client's repository
+ * is installed with the repository, at its root, once for all its packages;
+ * one of the platform's, from its own lockfile. Either is built where it is.
+ * The marker is removed before a build and written after it, so a build that
+ * failed is never trusted.
  */
-export function buildApp(app, env, { run = runTool, stage = stageClientApp, say = console.log } = {}) {
+export function buildApp(app, env, { run = runTool, say = console.log } = {}) {
   const npmEnv = npmEnvironment(env)
-  let packed
-  if (app.source) packed = stage(app, npmEnv).packed
-  else {
-    const lock = join(app.root, 'package-lock.json')
-    const installed = join(app.root, 'node_modules', '.package-lock.json')
-    // .bin too: an install killed partway leaves the marker and an empty folder.
-    if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(app.root, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
-      run('npm', ['ci', '--ignore-scripts'], { cwd: app.root, env: npmEnv })
-  }
+  if (app.repo) assertOneInstall(app)
+  const installAt = app.repo ?? app.root
+  const lock = join(installAt, 'package-lock.json')
+  const installed = join(installAt, 'node_modules', '.package-lock.json')
+  // .bin too: an install killed partway leaves the marker and an empty folder.
+  if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(installAt, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
+    run('npm', ['ci', '--ignore-scripts'], { cwd: installAt, env: npmEnv })
   const marker = buildMarker(app)
-  const wanted = buildFingerprint(app, packed)
+  const wanted = buildFingerprint(app)
   if (existsSync(marker) && readFileSync(marker, 'utf8') === wanted) {
     say(`${app.name}: unchanged since its last build, not built again`)
     return { built: false }
@@ -469,87 +575,7 @@ export function buildApp(app, env, { run = runTool, stage = stageClientApp, say 
   return { built: true }
 }
 
-/** Packing and pointing, loaded only to build a client folder's apps: an image build copies dev.mjs without them. */
-let clientBuildTools
-export async function loadClientBuildTools() {
-  clientBuildTools ??= {
-    pack: (await import('./pack-app-packages.mjs')).pack,
-    pointAtTarballs: (await import('./prove-app-builds-alone.mjs')).pointAtTarballs,
-  }
-  return clientBuildTools
-}
-
-function loadedClientBuildTools() {
-  if (!clientBuildTools) throw new DevError('A client folder\'s app is built only after loadClientBuildTools()')
-  return clientBuildTools
-}
-
-/** The packed packages, once per run for each builds folder: the same source packs to the same bytes. */
-const packedKits = new Map()
-function packedKit(kit) {
-  if (!packedKits.has(kit)) {
-    const packed = loadedClientBuildTools().pack(kit)
-    packedKits.set(kit, Object.fromEntries(packed.map(({ tarball }) => [tarball, createHash('sha256').update(readFileSync(join(kit, tarball))).digest('hex')])))
-  }
-  return packedKits.get(kit)
-}
-
-const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
-const KEPT_IN_COPY = new Set(['node_modules', 'package-lock.json', 'dist'])
-
-/**
- * A client folder's app, laid out to build as the image builds it (#1538):
- * the app's files are copied to its builds folder, beside a .featherbase/ of
- * packed platform packages (tools/pack-app-packages.mjs), and its package.json
- * names those tarballs where it named platform folders
- * (`file:../../../packages/ui-kit`, written from client-apps/<client>/<app>).
- * An app already pointed at the tarballs installs from its own lockfile; one
- * that was not has a lockfile of links into a checkout, so it is installed
- * anew. A copy, not a link: Node and Vite would follow a link back to the
- * client folder, where those relative paths lead nowhere. Nothing is written
- * to the client folder. Install runs again only when what it installs changed.
- */
-export function stageClientApp(app, env = process.env, { packKit = packedKit, npm = (args) => runTool('npm', args, { cwd: app.root, env }) } = {}) {
-  const kit = join(app.builds, '.featherbase')
-  const kitFromApp = posix.normalize(relative(app.root, kit).split(sep).join('/'))
-  const { asInPlatform } = app
-  const tarballs = packKit(kit)
-
-  mkdirSync(app.root, { recursive: true })
-  // dist stays: buildApp decides whether it is still the build of these files.
-  for (const entry of readdirSync(app.root)) if (!KEPT_IN_COPY.has(entry)) rmSync(join(app.root, entry), { recursive: true, force: true })
-  cpSync(app.source, app.root, { recursive: true, filter: (from) => !NOT_COPIED.has(relative(app.source, from).split(sep)[0]) })
-
-  const written = readFileSync(join(app.source, 'package.json'), 'utf8')
-  let pkg
-  try {
-    pkg = loadedClientBuildTools().pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
-  } catch (error) {
-    throw new DevError(`${asInPlatform}: ${error.message}`)
-  }
-  const pointed = JSON.stringify(pkg) !== JSON.stringify(JSON.parse(written))
-  writeFileSync(join(app.root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
-  const ownLock = join(app.source, 'package-lock.json')
-  const keepsLock = !pointed && existsSync(ownLock)
-  const lock = join(app.root, 'package-lock.json')
-  if (keepsLock) cpSync(ownLock, lock)
-
-  const marker = join(app.root, 'node_modules', '.featherbase-staged')
-  const wanted = createHash('sha256').update(JSON.stringify([pkg, keepsLock ? readFileSync(ownLock, 'utf8') : null, tarballs])).digest('hex')
-  if (existsSync(marker) && existsSync(join(app.root, 'node_modules', '.bin')) && readFileSync(marker, 'utf8') === wanted) return { pointed, installed: false, packed: tarballs }
-  if (keepsLock) npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
-  else {
-    // A lockfile written for other tarballs would name their old checksums.
-    rmSync(lock, { force: true })
-    npm(['install', '--ignore-scripts', '--no-audit', '--no-fund'])
-  }
-  // An app with no dependencies gets no node_modules from npm.
-  mkdirSync(dirname(marker), { recursive: true })
-  writeFileSync(marker, wanted)
-  return { pointed, installed: true, packed: tarballs }
-}
-
-/** --watch: the instance's app it names, by its name or as instance.json lists it. */
+/** --watch: the site's package it names, by its name or as its site file lists it. */
 export function watchedApp(instance, name) {
   const app = instance.apps.find((each) => each.name === name || each.path === name)
   if (!app) throw new DevError(`--watch ${name}: ${instance.name} has no such app. Name one of: ${instance.apps.map((each) => each.name).join(', ') || '(none)'}`)
@@ -568,7 +594,7 @@ const digestOf = (file) => (file && existsSync(file) && statSync(file).isFile() 
  * and is said. A build that fails leaves the last one served.
  */
 export function watchApp(app, env, { build = buildApp, say = console.log, warn = console.error, settle = 300 } = {}) {
-  const folder = app.source ?? app.root
+  const folder = app.root
   // An app with no server module has none to change.
   const server = (() => {
     try {
@@ -900,8 +926,7 @@ export async function prepareInstance(instance, env, environment = 'local') {
   const target = new URL(env.DATABASE_URL)
   step(`Preparing ${instance.name}: database ${decodeURIComponent(target.pathname.slice(1))} on ${target.hostname}:${target.port || 5432}`)
   console.log(`Uploads: ${env.FILE_STORAGE_DIR}. Legacy shared uploads are not moved or deleted; see README before reusing an existing database.`)
-  if (instance.clientFolder) console.log(`Apps from ${instance.clientFolder}, built in ${instance.apps.find((app) => app.builds)?.builds ?? '(none: every app is the platform\'s)'}`)
-  if (instance.apps.some((app) => app.source)) await loadClientBuildTools()
+  if (instance.clientFolder) console.log(`Packages from ${instance.clientFolder}, installed at its root and built where they are`)
   for (const app of instance.apps) buildApp(app, env)
   await ensureDatabase(env, instance)
   serverCommand(env, 'migrate')

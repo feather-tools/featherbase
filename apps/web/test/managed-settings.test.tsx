@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 
 type Admin = Parameters<typeof renderApp>[1]
-const HINT = 'Set in the instance settings file (instance-settings.json). Change it there, then apply the file.'
+const HINT = 'Set in the site file (sites/<site>.json). Change it there, then apply the file.'
 const GOOGLE = '/featherbase/admin/table/sign-in-method/row/google'
 const WAIT = { timeout: 8000 }
 const field = (name: string) => document.querySelector<HTMLElement>(`[data-field="${name}"]`)!
@@ -47,7 +47,7 @@ test('the Google sign-in method form locks the domains the file sets, and only t
   const hint = screen.getByTestId('managed-allowed_email_domains')
   expect(hint.textContent).toBe(HINT)
   expect(domains.getAttribute('aria-describedby')).toBeTruthy()
-  expect(within(hint).getByTestId('settings-file-name').textContent).toBe('instance-settings.json')
+  expect(within(hint).getByTestId('settings-file-name').textContent).toBe('sites/<site>.json')
   expect(field('label')).not.toBeDisabled()
   expect(screen.queryByTestId('managed-label')).not.toBeInTheDocument()
 })

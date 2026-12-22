@@ -21,6 +21,7 @@ export { RecordLink, RecordPagesProvider, type RecordPageFor } from './RecordLin
 export { StatusPill, type StatusTone } from './StatusPill'
 export { Chip, type ChipHue } from './Chip'
 export { Segmented } from './Segmented'
+export { Hint } from './PeekCard'
 
 // Toasts
 export { ToastProvider, useToast, TOAST_MS } from './Toast'

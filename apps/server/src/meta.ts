@@ -3,7 +3,7 @@ import { sql, whenTransactionEnds } from './db'
 import { serviceAccountName } from './service-account-name'
 import { AppError } from './errors'
 import { ENGINE_WRITABLE, type SourceEngine } from './sources/types'
-import { assertAppAvailable } from './app-lifecycle'
+import { assertAdoptedTableAvailable, assertAppAvailable } from './app-lifecycle'
 import { resolvedRelation } from './platform-schema'
 import type { ReadingPresentation } from 'shared'
 import { METADATA_OVERRIDE_PROPERTIES, METADATA_OVERRIDE_BOOLEAN_VALUES } from 'shared'
@@ -373,6 +373,13 @@ async function principalLabel(id: string): Promise<string> {
 
 export async function getMeta(name: string): Promise<TableMeta> {
   await assertAppAvailable(name)
+  const meta = await cachedMeta(name)
+  // A plainly named Table an app took over is that app's too: it refuses while the app is off.
+  if (!name.includes('.')) await assertAdoptedTableAvailable(meta.owner_app)
+  return meta
+}
+
+async function cachedMeta(name: string): Promise<TableMeta> {
   const cached = cache.get(name)
   if (cached) {
     metaCacheStats.hits++

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { CountChip } from './GroupChip'
-import { PeekCard } from './PeekCard'
+import { Hint, PeekCard } from './PeekCard'
 
 /**
  * The shared peek card (#1349, #1289): hovering, or focusing, a count shows its first rows and the way to all of
@@ -36,5 +36,16 @@ export const OnHover: Story = {
     const canvas = within(canvasElement)
     await userEvent.hover(canvas.getByRole('link', { name: '3 Sections' }))
     await waitFor(() => expect(canvas.getByRole('dialog', { name: 'Sections in Bayside' })).toBeInTheDocument())
+  },
+}
+
+/** A `Hint` (#1577): one sentence that explains a heading or a toggle, on hover or focus. Made-up words. */
+export const AHint: Story = {
+  name: 'A hint on a heading',
+  render: () => <Hint text="Boxes ordered and not yet received"><b className="text-sm font-semibold">On order</b></Hint>,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.hover(canvas.getByText('On order'))
+    await waitFor(() => expect(canvas.getByRole('dialog', { name: 'Boxes ordered and not yet received' })).toBeInTheDocument())
   },
 }

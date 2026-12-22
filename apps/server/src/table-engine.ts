@@ -40,6 +40,9 @@ export const RETIREMENT_COLUMNS = ['retired_at', 'retired_by', 'retired_reason']
 // Names no builder's column may take: the standard columns and the retirement ones.
 export const RESERVED_COLUMNS: readonly string[] = [...STANDARD_COLUMNS, ...RETIREMENT_COLUMNS]
 
+// #1587: a Table's list order when nothing names one (the stored defaults).
+export const DEFAULT_SORT = { sort_column: 'updated_at', sort_order: 'desc' } as const
+
 /** Whether a Table's rows can be retired (ADR 0019); one rule, in shared. */
 export { canRetire }
 
@@ -219,6 +222,12 @@ export const tableDefSchema = z.object({
   // record; search folds such a row into its Person. Kept when an update
   // leaves it out; null or empty clears it.
   person_column: z.string().nullish(),
+  // #1587: the column the Table's list is sorted by, the order, and whether a
+  // saved change keeps a history. Kept when an update leaves them out; null
+  // gives back the default (newest change first, history kept).
+  sort_column: z.string().nullish(),
+  sort_order: z.enum(['asc', 'desc']).nullish(),
+  track_changes: z.boolean().nullish(),
   // EDS-3: binding to an external Data Source. Set only at creation (BV3) —
   // updateTable never touches these. A bound Table gets no DDL and no RLS
   // (BV1): its rows live on the source.
@@ -323,6 +332,9 @@ function validateDef(def: TableDef) {
   }
   if (def.person_column && !def.columns.some((c) => c.column_name === def.person_column && c.column_type === 'Reference' && c.reference_table === 'Person'))
     errs.person_column = `${def.person_column} is not a Reference to Person on this Table`
+  if (def.sort_column && !(STANDARD_COLUMNS as readonly string[]).includes(def.sort_column)
+    && !def.columns.some((c) => c.column_name === def.sort_column && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type)))
+    errs.sort_column = `${def.sort_column} is not a column of this Table its list can be sorted by`
   if (def.correction_path) {
     const problem = correctionPathProblem(def.correction_path, def.columns.map((c) => c.column_name))
     if (problem) errs.correction_path = problem
@@ -703,6 +715,9 @@ export async function updateTable(
       ...(def.search_columns !== undefined ? { search_columns: def.search_columns?.length ? def.search_columns : null } : {}),
       ...(def.person_column !== undefined ? { person_column: def.person_column || null } : {}),
       ...(def.access_policy !== undefined ? { access_policy: def.access_policy } : {}),
+      ...(def.sort_column !== undefined ? { sort_column: def.sort_column || DEFAULT_SORT.sort_column } : {}),
+      ...(def.sort_order !== undefined ? { sort_order: def.sort_order ?? DEFAULT_SORT.sort_order } : {}),
+      ...(def.track_changes !== undefined ? { track_changes: def.track_changes ?? true } : {}),
       updated_at: new Date(),
     })} where name = ${name}`
 
@@ -1100,6 +1115,9 @@ export async function createTable(
     if (def.search_columns?.length) tableRow.search_columns = def.search_columns
     if (def.person_column) tableRow.person_column = def.person_column
     if (def.access_policy) tableRow.access_policy = def.access_policy
+    if (def.sort_column) tableRow.sort_column = def.sort_column
+    if (def.sort_order) tableRow.sort_order = def.sort_order
+    if (def.track_changes === false) tableRow.track_changes = false
     if (qualified) {
       tableRow.label = def.label ?? def.name.split('.')[1]
       tableRow.owner_app = ownerApp
@@ -1163,6 +1181,29 @@ export async function createTable(
   return getMeta(def.name)
 }
 
+/** DEL-R3: the links from Tables outside `going` that depend on `table`, which would break if it went.
+ *  DOC-006's reverse lookup, one level up: any other Table whose schema targets this one (a Reference
+ *  column or a Sub-table's row storage) blocks, even with zero data rows, since the column is the
+ *  dependency. #881: a link to a row of any Table that allows this one depends on it the same way, and so
+ *  does one that holds a link to a row of it. Deleting a Table and uninstalling an app both ask this. */
+export async function tableLinkBlockers(table: string, going: readonly string[]): Promise<{ parent: string; column_name: string }[]> {
+  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
+    select parent, column_name from column_def
+    where (reference_table = ${table} or row_table = ${table})
+      and parent not in ${sql(going)}
+    order by parent, column_name`]
+  for (const link of await anyTableLinkColumns(sql)) {
+    if (going.includes(link.parent)) continue
+    const [def] = await sql<{ choices: string | null }[]>`
+      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
+    const [held] = allowedTables(def?.choices).includes(table) ? [true] : await sql`
+      select 1 from ${sql(await storedRelation(link.parent))}
+      where ${sql(link.table_column)} = ${table} and ${sql(link.column_name)} is not null limit 1`
+    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
+  }
+  return blockers
+}
+
 // DEL-R2..R8 (docs/specs/0003-table-deletion.md): delete a Table outright —
 // definition, columns, physical table, and every live pointer at it.
 export async function deleteTable(name: string, user = 'Administrator'): Promise<void> {
@@ -1177,26 +1218,8 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
     throw new AppError('ValidationError',
       `Cannot delete ${meta.name}: the view${views.length === 1 ? '' : 's'} ${views.map((v) => v.name).join(', ')} ${views.length === 1 ? 'is' : 'are'} based on it. Delete ${views.length === 1 ? 'that view' : 'those views'} first.`)
 
-  // DEL-R3: DOC-006's reverse lookup, one level up. Any OTHER Table whose
-  // schema targets this one — a Reference column or a Sub-table's row
-  // storage — blocks, even with zero data rows: the column is the dependency.
-  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
-    select parent, column_name from column_def
-    where (reference_table = ${meta.name} or row_table = ${meta.name})
-      and parent <> ${meta.name}
-    order by parent, column_name`]
-  // #881: a link to a row of any Table that allows this one depends on it the
-  // same way, and so does one that holds a link to a row of it.
+  const blockers = await tableLinkBlockers(meta.name, [meta.name])
   const anyLinks = await anyTableLinkColumns(sql)
-  for (const link of anyLinks) {
-    if (link.parent === meta.name) continue
-    const [def] = await sql<{ choices: string | null }[]>`
-      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
-    const [held] = allowedTables(def?.choices).includes(meta.name) ? [true] : await sql`
-      select 1 from ${sql(await storedRelation(link.parent))}
-      where ${sql(link.table_column)} = ${meta.name} and ${sql(link.column_name)} is not null limit 1`
-    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
-  }
   if (blockers.length)
     throw new AppError(
       'ValidationError',

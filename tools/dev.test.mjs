@@ -1,38 +1,39 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, clientBuildsFolder, loadClientBuildTools, repoName, stageClientApp, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
+import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, repoName, repositoryOf, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
 
-function repoWith(instanceJson) {
+function repoWith(site) {
   const base = mkdtempSync(join(tmpdir(), 'dev-test-'))
-  const folder = join(base, 'client-apps', 'acme', 'instances', 'shop')
+  const folder = join(base, 'client-apps', 'acme', 'sites')
   mkdirSync(folder, { recursive: true })
   mkdirSync(join(base, 'client-apps', 'acme', 'store'), { recursive: true })
-  writeFileSync(join(folder, 'instance.json'), JSON.stringify(instanceJson))
+  writeFileSync(join(folder, 'shop.json'), JSON.stringify(site))
   writeFileSync(join(base, 'client-apps', 'acme', 'store', 'featherbase.json'), JSON.stringify({ name: 'store_app' }))
   return base
 }
 
 test('an instance declares its apps, by folder of its repository (client-apps/<name>/ here)', () => {
-  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+  const instance = resolveInstance('acme/shop', repoWith({ packages: ['store'] }))
   assert.deepEqual(instance.apps.map((a) => a.name), ['store_app'])
 })
 
 test('an app named by its place in the platform, the older form, is refused with what to write', () => {
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['client-apps/acme/store'] })), /acme\/shop: instance.json lists client-apps\/acme\/store, which has no featherbase.json .*write "store"$/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['client-apps/acme/store'] })), /acme\/shop: sites\/shop\.json lists client-apps\/acme\/store, which has no featherbase.json .*write "store"$/)
 })
 
 test('a repository inside the platform is named by its folder; a featherbase-repo.json there must agree', () => {
-  const base = repoWith({ apps: ['store'] })
+  const base = repoWith({ packages: ['store'] })
   writeFileSync(join(base, 'client-apps', 'acme', 'featherbase-repo.json'), JSON.stringify({ name: 'zeta' }))
   assert.throws(() => resolveInstance('acme/shop', base), /names the repository "zeta", but it is kept here as client-apps\/acme\//)
 })
 
 test('a named instance explicitly selects file-managed settings', () => {
-  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+  const instance = resolveInstance('acme/shop', repoWith({ packages: ['store'] }))
   assert.equal(instanceEnvironment(instance).FEATHERBASE_INSTANCE, 'acme/shop')
 })
 
@@ -59,14 +60,14 @@ test('local upload selection follows the actual Postgres port', () => {
   }
 })
 
-test('an unknown instance fails naming those that exist', () => {
-  const base = repoWith({ apps: ['store'] })
+test('an unknown site fails naming those that exist', () => {
+  const base = repoWith({ packages: ['store'] })
   assert.deepEqual(listInstances(base), ['acme/shop'])
-  assert.throws(() => resolveInstance('acme/nope', base), /No instance "acme\/nope"\. Name one of: acme\/shop/)
+  assert.throws(() => resolveInstance('acme/nope', base), /No site "acme\/nope"\. Name one of: acme\/shop/)
 })
 
 test('no instance named selects only Featherbase', () => {
-  const base = repoWith({ apps: ['store'] })
+  const base = repoWith({ packages: ['store'] })
   const instance = resolveInstance(undefined, base)
   assert.equal(instance.name, 'Featherbase')
   assert.deepEqual(instance.apps, [])
@@ -74,9 +75,9 @@ test('no instance named selects only Featherbase', () => {
 })
 
 test('an app folder without a manifest is named', () => {
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['missing'] })), /acme\/shop: instance.json lists missing, which has no featherbase.json \(looked in .*client-apps.acme.missing\)/)
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['platform:example-apps/missing'] })), /lists platform:example-apps\/missing, which is not an app of the platform/)
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['../other/store'] })), /lists \.\.\/other\/store, which leaves the repository's folder/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['missing'] })), /acme\/shop: sites\/shop\.json lists missing, which has no featherbase.json \(looked in .*client-apps.acme.missing\)/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['platform:example-apps/missing'] })), /lists platform:example-apps\/missing, which is not an app of the platform/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['../other/store'] })), /lists \.\.\/other\/store, which leaves the repository's folder/)
 })
 
 test('the command line', () => {
@@ -108,14 +109,14 @@ test('help for an unreachable Postgres fits the platform and hides the password'
 })
 
 test('an instance declares its made-up data, and only a file in this repository', () => {
-  const base = repoWith({ apps: ['store'], madeUpData: 'store/seed.mts' })
+  const base = repoWith({ packages: ['store'], madeUpData: 'store/seed.mts' })
   assert.throws(() => resolveInstance('acme/shop', base), /madeUpData names store\/seed\.mts, which is not a file/)
   writeFileSync(join(base, 'client-apps/acme/store/seed.mts'), '')
   assert.equal(resolveInstance('acme/shop', base).madeUpData, join(base, 'client-apps/acme/store/seed.mts'))
   // Named the older way, by its place in the platform: refused, with what to write.
-  writeFileSync(join(base, 'client-apps/acme/instances/shop/instance.json'), JSON.stringify({ apps: ['store'], madeUpData: 'client-apps/acme/store/seed.mts' }))
+  writeFileSync(join(base, 'client-apps/acme/sites/shop.json'), JSON.stringify({ packages: ['store'], madeUpData: 'client-apps/acme/store/seed.mts' }))
   assert.throws(() => resolveInstance('acme/shop', base), /not a file in the repository or the platform \(no file .*\)\. A folder of the repository is named from its root: write "store\/seed\.mts"$/)
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['store'], madeUpData: '../../outside.mts' })), /not a file in the repository or the platform \(leaves the repository's folder/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['store'], madeUpData: '../../outside.mts' })), /not a file in the repository or the platform \(leaves the repository's folder/)
 })
 
 test('--made-up-data is local only, and needs an instance that declares it', () => {
@@ -238,129 +239,222 @@ function clientRepo(t) {
   writeFileSync(join(platform, 'example-apps', 'tickets', 'featherbase.json'), JSON.stringify({ name: 'tickets' }))
   mkdirSync(join(repo, 'board', 'src'), { recursive: true })
   writeFileSync(join(repo, 'board', 'featherbase.json'), JSON.stringify({ name: 'board', title: 'Board', secrets: ['BOARD_KEY'] }))
-  mkdirSync(join(repo, 'instances', 'main'), { recursive: true })
-  writeFileSync(join(repo, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['board', 'platform:example-apps/tickets'] }))
+  mkdirSync(join(repo, 'sites'), { recursive: true })
+  writeFileSync(join(repo, 'sites', 'main.json'), JSON.stringify({ packages: ['board', 'platform:example-apps/tickets'] }))
   writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
-  return { dir, platform, repo, builds: join(dir, 'builds') }
+  // One install for the repository (#1625): its packages are its workspaces.
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ private: true, workspaces: ['board'] }))
+  writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3}')
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board' }))
+  return { dir, platform, repo }
 }
 
 test('run from a client\'s own repository, its instance and apps are found there', (t) => {
-  const { platform, repo, builds } = clientRepo(t)
-  const instance = resolveInstance('acme/main', platform, { cwd: repo, builds })
+  const { platform, repo } = clientRepo(t)
+  const instance = resolveInstance('acme/main', platform, { cwd: repo })
   assert.equal(instance.clientFolder, repo)
-  assert.equal(instance.settingsFile, join(repo, 'instances', 'main', 'instance-settings.json'))
+  assert.equal(instance.settingsFile, join(repo, 'sites', 'main.json'))
   const [board, tickets] = instance.apps
   assert.deepEqual([board.name, board.title, board.secrets], ['board', 'Board', ['BOARD_KEY']])
-  // Built in a copy outside the repository; served from there.
-  assert.deepEqual([board.source, board.root], [join(repo, 'board'), join(builds, 'board')])
-  assert.equal(instanceEnvironment(instance).FEATHERBASE_APP_PATHS, JSON.stringify([join(builds, 'board'), join(platform, 'example-apps', 'tickets')]))
-  // The platform's own app is built where it is.
-  assert.deepEqual([tickets.root, tickets.source], [join(platform, 'example-apps', 'tickets'), undefined])
+  // Built where it is, from the repository's one install; served from there.
+  assert.deepEqual([board.root, board.repo], [join(repo, 'board'), repo])
+  assert.equal(instanceEnvironment(instance).FEATHERBASE_APP_PATHS, JSON.stringify([join(repo, 'board'), join(platform, 'example-apps', 'tickets')]))
+  // The platform's own app is built where it is, from its own install.
+  assert.deepEqual([tickets.root, tickets.repo], [join(platform, 'example-apps', 'tickets'), undefined])
 })
 
 test('--client-folder names the repository from anywhere, relative to the current folder', (t) => {
-  const { dir, platform, repo, builds } = clientRepo(t)
-  assert.equal(resolveInstance('acme/main', platform, { cwd: dir, clientFolder: 'acme-apps', builds }).clientFolder, repo)
-  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: 'nowhere', builds }), /--client-folder nowhere: no such folder/)
+  const { dir, platform, repo } = clientRepo(t)
+  assert.equal(resolveInstance('acme/main', platform, { cwd: dir, clientFolder: 'acme-apps' }).clientFolder, repo)
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: 'nowhere' }), /--client-folder nowhere: no such folder/)
 })
 
 test('an unknown instance is named, with those the folder has', (t) => {
-  const { dir, platform, repo, builds } = clientRepo(t)
-  assert.throws(() => resolveInstance('acme/other', platform, { cwd: dir, clientFolder: repo, builds }), /No instance "acme\/other" in .*acme-apps \(looked for instances\/other\/instance.json\)\. It has: acme\/main/)
+  const { dir, platform, repo } = clientRepo(t)
+  assert.throws(() => resolveInstance('acme/other', platform, { cwd: dir, clientFolder: repo }), /No site "acme\/other" in .*acme-apps \(looked for sites\/other\.json\)\. It has: acme\/main/)
   // Run from that client's folder: what it has.
-  assert.throws(() => resolveInstance('acme/other', platform, { cwd: repo, builds }), /No instance "acme\/other" in .*It has: acme\/main/)
+  assert.throws(() => resolveInstance('acme/other', platform, { cwd: repo }), /No site "acme\/other" in .*It has: acme\/main/)
   // Another repository's name elsewhere: the platform's own instances, and how to name a repository.
-  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir, builds }), /No instance "zeta\/main"\. Name one of: \(none\).*--client-folder/)
+  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir }), /No site "zeta\/main"\. Name one of: \(none\).*--client-folder/)
   // Run from a repository that names itself otherwise: the platform's.
-  assert.throws(() => resolveInstance('zeta/other', platform, { cwd: repo, builds }), /No instance "zeta\/other"\. Name one of/)
+  assert.throws(() => resolveInstance('zeta/other', platform, { cwd: repo }), /No site "zeta\/other"\. Name one of/)
   // Named by --client-folder: the repository says what it is called.
-  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir, clientFolder: repo, builds }), /acme-apps is the repository "acme" \(its featherbase-repo.json\), not "zeta"\. Its instances are named acme\/<instance>: acme\/main/)
+  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: dir, clientFolder: repo }), /acme-apps is the repository "acme" \(its featherbase-repo.json\), not "zeta"\. Its sites are named acme\/<site>: acme\/main/)
 })
 
 test('a repository of its own must declare its name', (t) => {
-  const { dir, platform, repo, builds } = clientRepo(t)
+  const { dir, platform, repo } = clientRepo(t)
   rmSync(join(repo, 'featherbase-repo.json'))
-  assert.throws(() => resolveInstance('acme/main', platform, { cwd: repo, builds }), /acme-apps has no featherbase-repo.json\. Add one at its root naming the repository, as in \{ "name": "acme_apps" \}/)
-  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: repo, builds }), /has no featherbase-repo.json/)
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: repo }), /acme-apps has no featherbase-repo.json\. Add one at its root naming the repository, as in \{ "name": "acme_apps" \}/)
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: repo }), /has no featherbase-repo.json/)
   writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'Acme Apps' }))
   assert.throws(() => repoName(repo), /names the repository "Acme Apps"\. A name is lowercase letters, digits and _/)
 })
 
-test('a client folder kept inside the platform is the platform\'s own layout, built in place', (t) => {
+test('a client folder kept inside the platform is the platform\'s own layout, one install there too', (t) => {
   const { platform } = clientRepo(t)
   const inside = join(platform, 'client-apps', 'acme')
-  mkdirSync(join(inside, 'instances', 'main'), { recursive: true })
+  mkdirSync(join(inside, 'sites'), { recursive: true })
   mkdirSync(join(inside, 'board'))
   writeFileSync(join(inside, 'board', 'featherbase.json'), JSON.stringify({ name: 'board' }))
-  writeFileSync(join(inside, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['board'] }))
+  writeFileSync(join(inside, 'sites', 'main.json'), JSON.stringify({ packages: ['board'] }))
   const instance = resolveInstance('acme/main', platform, { cwd: inside })
   assert.equal(instance.clientFolder, undefined)
-  assert.deepEqual([instance.apps[0].root, instance.apps[0].source], [join(inside, 'board'), undefined])
+  assert.deepEqual([instance.apps[0].root, instance.apps[0].repo], [join(inside, 'board'), inside])
 })
 
-test('each client folder builds in a folder of its own', () => {
-  const env = { FEATHERBASE_CLIENT_BUILDS: '/cache' }
-  const folder = clientBuildsFolder('/work/acme-apps', 'acme', env)
-  assert.equal(dirname(folder), join('/cache'))
-  assert.match(basename(folder), /^acme-[0-9a-f]{12}$/)
-  assert.notEqual(clientBuildsFolder('/work/acme-apps', 'acme', env), clientBuildsFolder('/other/acme-apps', 'acme', env))
+test('a repository still in the layout before one file per site is told what to change, wherever it is', async (t) => {
+  const { dir, platform, repo } = clientRepo(t)
+  rmSync(join(repo, 'sites'), { recursive: true })
+  mkdirSync(join(repo, 'instances', 'main'), { recursive: true })
+  writeFileSync(join(repo, 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['board'] }))
+  const told = /keeps its sites the way it did before: a folder each under instances\/ \(main\)\. A site is now one file, sites\/<site>\.json/
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: repo }), told)
+  assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: repo }), told)
+  await assert.rejects(chooseInstance({ cwd: repo, base: platform, file: join(dir, 'chosen.json'), ask: never, say: quiet }), told)
+  // Inside the platform too, when that client's site is named.
+  const inside = join(platform, 'client-apps', 'zeta', 'instances', 'main')
+  mkdirSync(inside, { recursive: true })
+  writeFileSync(join(inside, 'instance-settings.json'), '{}')
+  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: platform }), told)
 })
 
-await loadClientBuildTools()
+test('another client still in the former layout does not stop this one, and is refused when named', () => {
+  const base = repoWith({ packages: ['store'] })
+  mkdirSync(join(base, 'client-apps', 'zeta', 'instances', 'main'), { recursive: true })
+  writeFileSync(join(base, 'client-apps', 'zeta', 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['x'] }))
+  assert.deepEqual(listInstances(base), ['acme/shop'])
+  assert.equal(resolveInstance('acme/shop', base).apps[0].name, 'store_app')
+  assert.throws(() => resolveInstance('zeta/main', base), /keeps its sites the way it did before: a folder each under instances\/ \(main\)/)
+})
 
-function stage(t, pkg, { lock } = {}) {
-  const { platform, repo, builds } = clientRepo(t)
-  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify(pkg))
-  writeFileSync(join(repo, 'board', 'src', 'main.tsx'), 'export {}')
-  mkdirSync(join(repo, 'board', 'node_modules', 'left'), { recursive: true })
-  mkdirSync(join(repo, 'board', 'dist'))
-  if (lock) writeFileSync(join(repo, 'board', 'package-lock.json'), lock)
-  const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
+test('a site file\'s mistakes are named with the site and its file', () => {
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['store'] })), /acme\/shop: sites\/shop\.json names its packages "apps": call the list "packages"/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: [] })), /acme\/shop: sites\/shop\.json lists no packages/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['store'], environments: { prod: {} } })), /acme\/shop: sites\/shop\.json names an environment "prod": it is called "production" now/)
+})
+
+/** A client repository's packages built with a recording npm: each run is [cwd, command]. */
+function repoBuild(t, { workspaces = ['board', 'todo'], lock = true } = {}) {
+  const { platform, repo } = clientRepo(t)
+  mkdirSync(join(repo, 'todo', 'src'), { recursive: true })
+  writeFileSync(join(repo, 'todo', 'featherbase.json'), JSON.stringify({ name: 'todo' }))
+  writeFileSync(join(repo, 'todo', 'package.json'), JSON.stringify({ name: '@acme/todo' }))
+  writeFileSync(join(repo, 'sites', 'main.json'), JSON.stringify({ packages: ['board', 'todo'] }))
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ private: true, workspaces }))
+  if (!lock) rmSync(join(repo, 'package-lock.json'))
   const runs = []
-  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return { 'featherbase-ui-kit.tgz': 'sum' } }
-  const run = () => stageClientApp(board, {}, { packKit, npm: (args) => { runs.push(args[0]); mkdirSync(join(board.root, 'node_modules', '.bin'), { recursive: true }) } })
-  return { board, repo, runs, run }
+  const run = (command, args, { cwd }) => {
+    runs.push([relative(repo, cwd) || '.', args.join(' ')])
+    if (args[0] === 'ci') {
+      mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true })
+      writeFileSync(join(cwd, 'node_modules', '.package-lock.json'), '{}')
+    } else {
+      mkdirSync(join(cwd, 'dist'), { recursive: true })
+      writeFileSync(join(cwd, 'dist', 'index.html'), 'built')
+    }
+  }
+  const apps = resolveInstance('acme/main', platform, { cwd: repo }).apps
+  const build = () => apps.map((app) => buildApp(app, {}, { run, say: () => {} }).built)
+  return { repo, apps, runs, build }
 }
 
-test('a client folder\'s app is copied beside the packed packages and pointed at them, its folder untouched', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../../../packages/ui-kit' } }
-  const { board, repo, runs, run } = stage(t, pkg, { lock: '{"links":"into a checkout"}' })
-  assert.deepEqual(run(), { pointed: true, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
-  assert.deepEqual(JSON.parse(readFileSync(join(board.root, 'package.json'), 'utf8')).dependencies, { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' })
-  assert.ok(existsSync(join(board.root, 'src', 'main.tsx')))
-  assert.ok(!existsSync(join(board.root, 'dist')) && !existsSync(join(board.root, 'node_modules', 'left')))
-  // Its lockfile records links into a checkout: installed anew.
-  assert.deepEqual(runs, ['install'])
-  assert.ok(!existsSync(join(board.root, 'package-lock.json')))
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'board', 'package.json'), 'utf8')), pkg)
-  assert.deepEqual(readdirSync(join(repo, 'board')).sort(), ['dist', 'featherbase.json', 'node_modules', 'package-lock.json', 'package.json', 'src'])
-  // Nothing it installs changed: no second install, and a file removed from the repository goes from the copy.
-  rmSync(join(repo, 'board', 'src', 'main.tsx'))
-  assert.deepEqual(run(), { pointed: true, installed: false, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
-  assert.deepEqual(runs, ['install'])
-  assert.ok(!existsSync(join(board.root, 'src', 'main.tsx')))
+test('a client repository is installed once, at its root, and each package is built where it is (#1625)', (t) => {
+  const { repo, runs, build } = repoBuild(t)
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(runs, [['.', 'ci --ignore-scripts'], ['board', 'run build'], ['todo', 'run build']])
+  // Nothing changed: no install, no build.
+  assert.deepEqual(build(), [false, false])
+  assert.equal(runs.length, 3)
+  // The repository's lockfile changed: installed again, and each package built again.
+  writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3,"changed":true}')
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(runs.slice(3), [['.', 'ci --ignore-scripts'], ['board', 'run build'], ['todo', 'run build']])
 })
 
-test('an app already pointed at the packed packages installs from its own lockfile', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }
-  const { board, runs, run } = stage(t, pkg, { lock: '{"lockfileVersion":3}' })
-  assert.deepEqual(run(), { pointed: false, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
-  assert.deepEqual(runs, ['ci'])
-  assert.equal(readFileSync(join(board.root, 'package-lock.json'), 'utf8'), '{"lockfileVersion":3}')
+const sha512 = (text) => `sha512-${createHash('sha512').update(text).digest('base64')}`
+
+test('a packed platform package is checked against the lockfile: a new one is refused until npm update records it', (t) => {
+  const { repo, apps, runs, build } = repoBuild(t)
+  mkdirSync(join(repo, '.featherbase'))
+  writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types one')
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }))
+  const lock = (text) => writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/@featherbase/ui-kit': { resolved: 'file:.featherbase/featherbase-ui-kit.tgz', integrity: sha512(text) } } }))
+  lock('types one')
+  assert.deepEqual(build(), [true, true])
+  const before = buildFingerprint(apps[0])
+  // Packed again at a new pin: npm install would keep the old one, so start says what records it.
+  writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types two')
+  assert.throws(build, /\.featherbase\/featherbase-ui-kit\.tgz is not the file its package-lock\.json was written for: run npm update @featherbase\/ui-kit at .*acme-apps, then commit its package-lock\.json/)
+  lock('types two')
+  assert.deepEqual(build(), [true, true])
+  assert.notEqual(buildFingerprint(apps[0]), before)
+  assert.deepEqual(runs.filter(([, command]) => command.startsWith('ci')).length, 2)
 })
 
-test('an app with no dependencies is staged, though npm makes it no node_modules', (t) => {
-  const { platform, repo, builds } = clientRepo(t)
-  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board' }))
-  const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
-  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return {} }
-  assert.deepEqual(stageClientApp(board, {}, { packKit, npm: () => {} }), { pointed: false, installed: true, packed: {} })
-  assert.ok(existsSync(join(board.root, 'node_modules', '.featherbase-staged')))
+test('a package is built again for a change two workspaces away, or in any file at the repository\'s root', (t) => {
+  const { repo, build } = repoBuild(t, { workspaces: ['board', 'todo', 'core'] })
+  mkdirSync(join(repo, 'core', 'src'), { recursive: true })
+  writeFileSync(join(repo, 'core', 'package.json'), JSON.stringify({ name: '@acme/core' }))
+  writeFileSync(join(repo, 'core', 'src', 'core.ts'), 'one')
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@acme/todo': '*' } }))
+  writeFileSync(join(repo, 'todo', 'package.json'), JSON.stringify({ name: '@acme/todo', dependencies: { '@acme/core': '*' } }))
+  build()
+  writeFileSync(join(repo, 'core', 'src', 'core.ts'), 'two')
+  assert.deepEqual(build(), [true, true])
+  writeFileSync(join(repo, 'vite.shared.ts'), 'export {}')
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(build(), [false, false])
 })
 
-test('an app depending on a platform folder that is not packed is named', (t) => {
-  const { run } = stage(t, { name: '@acme/board', dependencies: { server: 'file:../../../apps/server' } })
-  assert.throws(run, /client-apps\/acme\/board: .*depends on folders that are not packed: server/)
+test('a package is built again when a workspace it depends on, or the root it shares, changes', (t) => {
+  const { repo, build } = repoBuild(t)
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@acme/todo': '*' } }))
+  writeFileSync(join(repo, 'todo', 'src', 'shared.ts'), 'one')
+  build()
+  writeFileSync(join(repo, 'todo', 'src', 'shared.ts'), 'two')
+  assert.deepEqual(build(), [true, true])
+  writeFileSync(join(repo, 'tsconfig.base.json'), '{}')
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(build(), [false, false])
+})
+
+test('a package delivered on its own is installed with its repository', (t) => {
+  const { platform } = clientRepo(t)
+  const inside = join(platform, 'client-apps', 'acme')
+  mkdirSync(join(inside, 'board'), { recursive: true })
+  assert.equal(repositoryOf(join(inside, 'board')), inside)
+  const { repo } = clientRepo(t)
+  assert.equal(repositoryOf(join(repo, 'board')), repo)
+  assert.equal(repositoryOf(join(platform, 'example-apps', 'tickets')), undefined)
+})
+
+test('workspaces may name the packages by a pattern', (t) => {
+  const { runs, build } = repoBuild(t, { workspaces: ['*'] })
+  assert.deepEqual(build(), [true, true])
+  assert.equal(runs[0][1], 'ci --ignore-scripts')
+})
+
+test('a client repository that is not one install is refused, saying what to change', (t) => {
+  const told = (what) => new RegExp(`${what}.*docs/GETTING-STARTED\\.md, "One install per repository"`)
+  {
+    const { build } = repoBuild(t, { workspaces: ['board'] })
+    assert.throws(build, told('acme-apps/package.json does not list todo in its workspaces'))
+  }
+  {
+    const { build } = repoBuild(t, { lock: false })
+    assert.throws(build, told('acme-apps has no package-lock.json at its root: run npm install there and commit it'))
+  }
+  {
+    const { repo, build } = repoBuild(t)
+    writeFileSync(join(repo, 'todo', 'package-lock.json'), '{}')
+    assert.throws(build, told('acme-apps/todo has a package-lock.json of its own. A client repository has one, at its root: remove todo/package-lock.json, then run npm install at the root'))
+  }
+  {
+    const { repo, build } = repoBuild(t)
+    rmSync(join(repo, 'package.json'))
+    assert.throws(build, told('acme-apps has no package.json at its root. Its packages are installed together: add one with \\{ "private": true, "workspaces": \\["board", "todo"\\] \\}'))
+  }
 })
 
 // ------------------------------------------- which instance, when none is named
@@ -369,8 +463,7 @@ test('an app depending on a platform folder that is not packed is named', (t) =>
 function withInstances(t, ...instances) {
   const { platform, repo, dir } = clientRepo(t)
   for (const name of instances) {
-    mkdirSync(join(repo, 'instances', name), { recursive: true })
-    writeFileSync(join(repo, 'instances', name, 'instance.json'), JSON.stringify({ apps: ['board'] }))
+    writeFileSync(join(repo, 'sites', `${name}.json`), JSON.stringify({ packages: ['board'] }))
   }
   return { platform, repo, file: join(dir, 'config', 'chosen-instances.json') }
 }
@@ -454,38 +547,15 @@ test('a build that failed is not trusted: the next start builds again', (t) => {
   assert.deepEqual(builds, ['build', 'build'])
 })
 
-test('a client folder\'s app is built again when the packed platform packages change', (t) => {
-  const { app } = platformApp(t)
-  const builds = []
-  const client = { ...app, source: app.root }
-  let packed = { 'featherbase-ui-kit.tgz': 'one' }
-  const stage = () => ({ packed })
-  const built = () => buildApp(client, {}, { run: () => builds.push('build'), stage, say: () => {} }).built
-  assert.equal(built(), true)
-  assert.equal(built(), false)
-  packed = { 'featherbase-ui-kit.tgz': 'two' }
-  assert.equal(built(), true)
-  assert.notEqual(buildFingerprint(client, { a: '1' }), buildFingerprint(client, { a: '2' }))
-})
-
-test('a client folder\'s copy keeps its build between starts, so an unchanged app is not rebuilt', (t) => {
-  const { board, run } = stage(t, { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }, { lock: '{"lockfileVersion":3}' })
-  run()
-  mkdirSync(join(board.root, 'dist', 'client'), { recursive: true })
-  writeFileSync(join(board.root, 'dist', 'client', 'index.html'), 'built')
-  run()
-  assert.equal(readFileSync(join(board.root, 'dist', 'client', 'index.html'), 'utf8'), 'built')
-})
-
-test('--watch names one of the instance\'s apps, by name or as instance.json lists it', () => {
-  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+test('--watch names one of the site\'s packages, by name or as its site file lists it', () => {
+  const instance = resolveInstance('acme/shop', repoWith({ packages: ['store'] }))
   assert.equal(watchedApp(instance, 'store_app').name, 'store_app')
   assert.equal(watchedApp(instance, 'store').name, 'store_app')
   assert.throws(() => watchedApp(instance, 'todo'), /--watch todo: acme\/shop has no such app\. Name one of: store_app/)
 })
 
 test('the API is not restarted by an app\'s build: the apps\' folders are not watched', () => {
-  const instance = resolveInstance('acme/shop', repoWith({ apps: ['store'] }))
+  const instance = resolveInstance('acme/shop', repoWith({ packages: ['store'] }))
   const [store] = instance.apps
   assert.deepEqual(apiWatchArguments(instance), ['watch', '--exclude', `${store.root.split(sep).join('/')}/**`, 'src/index.ts'])
   assert.deepEqual(apiWatchArguments(resolveInstance(undefined)), ['watch', 'src/index.ts'])
@@ -596,7 +666,7 @@ test('with several instances, the one picked is kept for that folder, and --choo
 
 test('with several instances and no one to ask, they are named', async (t) => {
   const { platform, repo, file } = withInstances(t, 'staging')
-  await assert.rejects(chooseInstance({ cwd: repo, base: platform, file, ask: () => undefined, say: quiet }), /more than one instance: acme\/main, acme\/staging\. Name one, as in: featherbase start acme\/main/)
+  await assert.rejects(chooseInstance({ cwd: repo, base: platform, file, ask: () => undefined, say: quiet }), /more than one site: acme\/main, acme\/staging\. Name one, as in: featherbase start acme\/main/)
 })
 
 test('a repository with no featherbase-repo.json says to add one, named or not', async (t) => {

@@ -9,6 +9,7 @@ import { resolve } from 'node:path'
 import { tableSlug } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { sql } from 'server/src/db'
+import { bothInstalled, removeRulePackages } from 'server/test/package-rules-world'
 
 type Admin = Parameters<typeof renderApp>[1]
 const OLD = 'Twr SAP Plant'
@@ -133,4 +134,35 @@ test('a click outside the Rename dialog while it renames keeps it open', async (
   expect(screen.getByTestId('rename-table-dialog')).toBeInTheDocument()
   await act(async () => { renaming.release() })
   expect(await screen.findByRole('heading', { level: 1, name: NEW }, { timeout: 10_000 })).toBeInTheDocument()
+})
+
+// Review of #1632, round 1: a rename stops other packages' rules on the Table, so the dialog names them first.
+test("the rename dialog names the rules from other packages that stop running", async ({ admin }) => {
+  const user = userEvent.setup()
+  try {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    await renderApp('/featherbase/admin/table/shop-store', admin)
+    await openListMenu('Table administration')
+    await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
+    const dialog = await screen.findByTestId('rename-table-dialog')
+    const stopping = await within(dialog).findByRole('list', { name: 'Rules that stop running' })
+    expect(within(stopping).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Alpha rules: Every store needs a code',
+      'Zeta rules: Marks the trail · Keeps a store that has a code',
+    ])
+    expect(dialog).toHaveTextContent('These rules from other apps stop running under the new name')
+  } finally {
+    await removeRulePackages()
+  }
+})
+
+test('the rename dialog of a Table no package adds rules to names none', async ({ admin }) => {
+  const user = userEvent.setup()
+  await seed(admin)
+  await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
+  await openListMenu('Table administration')
+  await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
+  const dialog = await screen.findByTestId('rename-table-dialog')
+  await waitFor(() => expect(within(dialog).queryByRole('list', { name: 'Rules that stop running' })).toBeNull())
+  expect(dialog).not.toHaveTextContent('stop running')
 })

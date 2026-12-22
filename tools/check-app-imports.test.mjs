@@ -8,11 +8,11 @@ const found = (file, text) => leaks(file, text, ownerOf(file, ROOTS)).map((h) =>
 test('an app is a folder under the app folders that holds a package.json', () => {
   assert.deepEqual(appRoots([
     'example-apps/notes/package.json', 'example-apps/notes/src/a.ts', 'client-apps/acme/board/package.json',
-    'client-apps/acme/instances/board/instance.json', 'test-apps/other/package.json', 'packages/shared/package.json',
+    'client-apps/acme/sites/board.json', 'test-apps/other/package.json', 'packages/shared/package.json',
     'example-apps/notes/node_modules/x/package.json',
   ]), ['client-apps/acme/board', 'example-apps/notes', 'test-apps/other'])
   assert.equal(ownerOf('example-apps/notes/src/a.ts', ROOTS), 'example-apps/notes')
-  assert.equal(ownerOf('client-apps/acme/instances/board/instance.json', ROOTS), undefined)
+  assert.equal(ownerOf('client-apps/acme/sites/board.json', ROOTS), undefined)
 })
 
 test('imports inside the app, and packages by name, pass', () => {

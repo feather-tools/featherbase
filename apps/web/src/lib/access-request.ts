@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
-/** The server's answer: `waiting` once an admin has been told (#955); `elsewhere` when the person
- *  belongs in the app at `home`, and nobody was told; `declined` once an admin declined it (#1173). */
+/** The server's answer: `waiting` once an admin has been told (#955); `apps` when the person can open
+ *  only apps open to everyone, and nobody was told; `declined` once an admin declined it (#1173). */
 export interface AccessAnswer {
-  state: 'open' | 'waiting' | 'elsewhere' | 'apps' | 'declined'
+  state: 'open' | 'waiting' | 'apps' | 'declined'
   title: string
-  home?: string
   /** `apps`: the apps they can open, each open to everyone; nobody was told. */
   apps?: { name: string; title: string; href: string }[]
 }

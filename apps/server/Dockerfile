@@ -9,9 +9,9 @@ ARG FINAL_STAGE=${FEATHERBASE_INSTANCE:+instance-image}
 #
 #   docker build -f apps/server/Dockerfile -t featherbase-server .
 #
-# For a client instance's image, with its apps and its folder (docs/DEPLOY.md):
+# For a client site's image, with its packages and its site file (docs/DEPLOY.md):
 #
-#   docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<instance> -t my-instance .
+#   docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<site> -t my-site .
 #
 # Run the release step once per deploy BEFORE new containers serve traffic:
 #
@@ -83,8 +83,9 @@ RUN pnpm install --frozen-lockfile --filter server... --prod
 
 COPY packages/shared packages/shared
 COPY apps/server apps/server
-# How an instance.json names its apps, read by `featherbase validate` (validate.ts).
-COPY tools/instance-apps.mjs tools/
+# How a site file (sites/<site>.json) is read and names its packages: by
+# `featherbase validate`, settings:apply and the deploy (validate.ts, cli.ts).
+COPY tools/instance-apps.mjs tools/site-file.mjs tools/
 COPY --from=web-build /app/apps/web/dist apps/web/dist
 COPY --from=web-build /app/apps/web/dist-modules apps/web/dist-modules
 
@@ -98,17 +99,17 @@ EXPOSE 8000
 # from there).
 CMD ["sh", "-c", "cd apps/server && exec node --import tsx src/index.ts"]
 
-# ---- Stage 4: a client instance's apps and folder ---------------------------
-# Skipped by every build that doesn't name an instance.
+# ---- Stage 4: a client site's packages and site file -----------------------
+# Skipped by every build that doesn't name a site.
 FROM web-build AS instance-build
 ARG FEATHERBASE_INSTANCE
 WORKDIR /app
 COPY client-apps client-apps
 COPY example-apps example-apps
-COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/
+COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/site-file.mjs tools/
 RUN node tools/build-instance-apps.mjs "$FEATHERBASE_INSTANCE" /out
 
-# ---- Stage 5: a client instance's image -------------------------------------
+# ---- Stage 5: a client site's image -----------------------------------------
 FROM platform AS instance-image
 ARG FEATHERBASE_INSTANCE
 COPY --from=instance-build /out/ ./

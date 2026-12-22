@@ -10,5 +10,5 @@
       "@storybook/react-vite": ["./node_modules/@storybook/react-vite/dist/index.d.ts"]
     }
   },
-  "include": ["src", "stories", ".storybook", "../../packages/ui-kit/src/**/*.stories.tsx"]
+  "include": ["src", "stories", ".storybook", "../../packages/ui-kit/src/**/*.stories.tsx", "../../packages/sdk/src/**/*.stories.tsx"]
 }

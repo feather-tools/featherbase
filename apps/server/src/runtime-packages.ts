@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, syncAppJobs, type AppManifest } from './apps'
+import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
 import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
@@ -26,6 +26,7 @@ import { glossaryDeclaration, syncAppGlossary, validateGlossary } from './glossa
 import { sql, withTransaction, usingTransaction } from './db'
 import { logActivity } from './audit'
 import { appTableDifferences } from './app-differences'
+import { linkOptionalColumns } from './optional-links'
 import { appDeclaring, registerAppTables } from './app-own-tables'
 import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
@@ -66,7 +67,7 @@ const tabsDeclaration = z.object({
     // Visible characters only: no zero-width or direction-control marks.
     label: z.string().trim().min(1).max(APP_TAB_LABEL_MAX).regex(/^[^\p{C}]*$/u, 'a tab label is visible text').refine(label => /[^\p{Z}]/u.test(label), 'a tab label is visible text'),
     icon: z.enum(APP_TAB_ICONS),
-    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root'),
+    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root, or a page of this site, like "/tickets/"'),
   }).strict()).min(2).max(5)
     .refine(items => new Set(items.map(item => item.path)).size === items.length, 'each tab opens a path of its own'),
 }).strict()
@@ -165,6 +166,13 @@ const manifestSchema = z.object({
   // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
+  // ADR 0030 §1: rules on another package's (or the instance's) Table, declared so the Table's settings
+  // page can list them: for each such Table, what its validator checks and what its destructive guard
+  // refuses, in a line each. The server module exports the functions under the same Table names.
+  rules: z.record(z.string().min(1), z.object({
+    validate: z.string().trim().min(1).max(200).optional(),
+    guard: z.string().trim().min(1).max(200).optional(),
+  }).strict().refine(rule => rule.validate || rule.guard, 'a rule says what its validator checks, what its guard refuses, or both')).optional(),
   // #1282 (Why mode): the app explains a record of a Table on its Map, by two of
   // its reads, run as the viewer with { table, row }: `may` answers exactly true
   // when this viewer may have it explained, and `explain` answers the chain.
@@ -557,12 +565,17 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
     if (barKeys.has(control.sets)) throw new Error(`Two bar controls set ${control.sets}; each sets its own key`)
     barKeys.add(control.sets)
   }
-  // #1237: an app opens only its own rows, on its own pages.
+  // ADR 0030: a package may show a row of any Table on any page of this site; whether the person
+  // may open the row is their permissions' answer. A page on another site is never one.
   for (const [table, address] of Object.entries(manifest.recordPages ?? {})) {
-    if (!manifest.tables.some((declared) => declared.name === table))
-      throw new Error(`The app's record page for ${table} is for a Table that is not one of the app's`)
-    if (!address.startsWith(appHref(manifest.name)))
-      throw new Error(`The app's record page for ${table} is ${address}, which is not one of the app's own pages (${appHref(manifest.name)}…)`)
+    if (!isSidebarAddress(address))
+      throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
+  }
+  // ADR 0030 §1: rules are for Tables that are not the package's own; its own Tables' validators need no line.
+  for (const table of Object.keys(manifest.rules ?? {})) {
+    if (table === '*') throw new Error("The app's rules name *, every Table: a rule names the one Table it checks")
+    if (names.has(table) || table.startsWith(`${manifest.name}.`))
+      throw new Error(`The app's rules name ${table}, one of its own Tables, whose validators and guards need no rule`)
   }
   // #1282 G1–G6: each level of an area hangs from the one above it, and the first from none.
   for (const area of manifest.areas ?? []) {
@@ -601,17 +614,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   }
   if (manifest.access?.gate && !Object.hasOwn(readOperations, manifest.access.gate))
     throw new Error(`The app's gate is its read ${manifest.access.gate}, which is not one of the app's reads`)
-  const strangers = (manifest.access?.approvers ?? []).filter(role => !(manifest.roles ?? []).includes(role))
-  if (strangers.length) throw new Error(`The app's access approvers must be its own roles: ${strangers.join(', ')}`)
+  // ADR 0030: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
+  // another package's: holding the role is what decides. The opener is different: it is given to people,
+  // and a package never hands out a platform role.
   const opener = manifest.access?.grant?.opener
-  if (opener && !(manifest.roles ?? []).includes(opener)) throw new Error(`The app's access opener must be one of its own roles: ${opener}`)
-  const sidebarStrangers = (manifest.sidebar?.sections ?? []).flatMap(section => section.items.flatMap(item => item.roles ?? []))
-    .filter(role => !(manifest.roles ?? []).includes(role))
-  if (sidebarStrangers.length) throw new Error(`A sidebar row may be for the app's own roles only: ${[...new Set(sidebarStrangers)].join(', ')}`)
-  if (manifest.viewAs && !(manifest.roles ?? []).includes(manifest.viewAs.role))
-    throw new Error(`The app's View as role must be one of its own roles: ${manifest.viewAs.role}`)
-  if (manifest.viewAs?.actRole && (manifest.viewAs.actRole === manifest.viewAs.role || !(manifest.roles ?? []).includes(manifest.viewAs.actRole)))
-    throw new Error(`The app's Act as role must be another of its own roles: ${manifest.viewAs.actRole}`)
+  if (opener && PLATFORM_ROLES.includes(opener)) throw new Error(`The app's access opener is given to people, so it cannot be the platform role ${opener}`)
+  if (manifest.viewAs?.actRole && manifest.viewAs.actRole === manifest.viewAs.role)
+    throw new Error(`The app's Act as role must be another role than its View as role: ${manifest.viewAs.actRole}`)
   const unknownActing = (manifest.actAsActions ?? []).filter(action => !Object.hasOwn(actionOperations, action))
   if (unknownActing.length) throw new Error(`An action open to acting must be one of the app's actions: ${unknownActing.join(', ')}`)
   if (manifest.people?.describe && !Object.hasOwn(readOperations, manifest.people.describe))
@@ -631,16 +640,10 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const role of manifest.orgChartRoles ?? [])
     if (!(manifest.roles ?? []).includes(role) || PLATFORM_ROLES.includes(role))
       throw new Error(`orgChartRoles names ${role}, which is not one of the app's own roles`)
-  for (const declaration of [manifest.actions, manifest.reads]) {
-    if (!declaration) continue
-    if (!manifest.server) throw new Error('Declared operations require a server module')
-    // #1523: another app's Table (app.name) is reached as the person acting, under their own permissions;
-    // a platform Table needs a permission the app declares as well.
-    for (const table of declaration.tables) {
-      if (!names.has(table) && !table.includes('.') && !manifest.permissions.some(permission => permission.table === table))
-        throw new Error('Platform action Tables require declared permissions')
-    }
-  }
+  // #1523, ADR 0030: any Table an operation names, the platform's or another package's, is reached as the
+  // person acting, under their own permissions. The package declares no permission for it.
+  for (const declaration of [manifest.actions, manifest.reads])
+    if (declaration && !manifest.server) throw new Error('Declared operations require a server module')
 }
 
 // One app directory, validated and loaded: its manifest, fingerprint and
@@ -656,6 +659,8 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     await contained(clientRoot, 'index.html')
   }
   const doc_events: AppManifest['doc_events'] = {}
+  // ADR 0030 §1: the Tables whose hooks here are rules on another's Table, run after the Table's own.
+  const ruleTables = new Set<string>()
   let handlers = new Map<string, RuntimeActionHandler>()
   let readHandlers = new Map<string, RuntimeReadHandler>()
   let resolvers = new Map<string, AppScopeResolver>()
@@ -679,9 +684,22 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     authorizers = namedFunctions(module.authorizers, allOperations.flatMap(o => o.authorization.kind === 'product' ? [o.authorization.name] : []))
     providers = namedFunctions(module.scopeProviders, provider ? [provider.name] : [])
     jobHandlers = namedFunctions(module.jobs, (manifest.jobs ?? []).map(job => job.name))
+    // ADR 0030 §1: a validator or guard on a Table that is not the package's own is a rule, declared in `rules`.
+    const rules = manifest.rules ?? {}
+    const declaredRule = (kind: 'validate' | 'guard', table: string) => {
+      if (names.has(table)) return false
+      if (!rules[table]?.[kind]) throw new Error(`The app's ${kind === 'validate' ? 'validator' : 'destructive guard'} on ${table} is a rule on a Table that is not its own: declare it in rules, saying what it ${kind === 'validate' ? 'checks' : 'refuses'}`)
+      return true
+    }
+    for (const [table, kind] of Object.entries(rules).flatMap(([table, rule]) => [...(rule.validate ? [[table, 'validate'] as const] : []), ...(rule.guard ? [[table, 'guard'] as const] : [])]))
+      if (typeof (kind === 'validate' ? module.validators : module.destructiveGuards)?.[table] !== 'function')
+        throw new Error(`The app's rules say it ${kind === 'validate' ? 'validates' : 'guards'} ${table}, but its server module exports no ${kind === 'validate' ? 'validator' : 'destructive guard'} for it`)
+    // Every refusal a rule causes names its package.
+    const refusal = (rule: boolean, message: string) => rule ? `Rule from ${manifest.title}: ${message}` : message
     for (const [table, validator] of Object.entries(module.validators ?? {})) {
-      if (!names.has(table) || typeof validator !== 'function')
-        throw new Error('Validators must target owned Tables')
+      if (typeof validator !== 'function') throw new Error('Validators must be functions')
+      const rule = declaredRule('validate', table)
+      if (rule) ruleTables.add(table)
       doc_events[table] = { before_validate: (ctx) => usingTransaction(ctx.tx, async () => {
         // #1418: a validator reads the app's read-only copies too (the current load), never writes them.
         const access = callerDocuments(manifest.name, [...names], ctx.user, appCopyTables(manifest.name))
@@ -695,7 +713,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
             documents: Object.freeze({ get: access.documents.get, list: access.documents.list, members: access.documents.members }),
             reject(message, fields) {
               // #1468: the refusal is traced in the Request Log (who, the Table, the row, this message), not in a log line.
-              throw new AppError('ValidationError', message, fields)
+              throw new AppError('ValidationError', refusal(rule, message), fields)
             },
           })
         } finally { await access.close(); await base.close() }
@@ -704,12 +722,13 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     // Destructive operations do not run save validation. Opt in separately
     // without changing existing validators or pre-row lock acquisition.
     for (const [table, guard] of Object.entries(module.destructiveGuards ?? {})) {
-      if (!names.has(table) || typeof guard !== 'function')
-        throw new Error('Destructive guards must target owned Tables')
+      if (typeof guard !== 'function') throw new Error('Destructive guards must be functions')
+      const rule = declaredRule('guard', table)
+      if (rule) ruleTables.add(table)
       for (const event of ['on_trash', 'before_rename'] as const) {
         (doc_events[table] ??= {})[event] = (ctx) => (guard as DestructiveGuard)({
           row: ctx.row, user: ctx.user, isNew: false,
-          reject(message, fields) { throw new AppError('ValidationError', message, fields) },
+          reject(message, fields) { throw new AppError('ValidationError', refusal(rule, message), fields) },
         })
       }
     }
@@ -721,7 +740,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
   const setup = () => loadAppSetup(manifest.name, manifest)
   // #1505: the engine creates the Tables; their declared rows are written after (app-reference-rows.ts).
   const app: AppManifest = { name: manifest.name, tables: manifest.tables.map(({ rows: _rows, seeded_columns: _seeded, ...table }) => table),
-    roles: manifest.roles, permissions: manifest.permissions, doc_events, runtime_package: true,
+    roles: manifest.roles, permissions: manifest.permissions, doc_events, rule_tables: [...ruleTables], runtime_package: true,
     scheduler_events: bindAppJobs({ app: manifest.name, jobs: manifest.jobs ?? [], handlers: jobHandlers, setup, datasets: manifest.datasets ?? [], baseTables: manifest.baseTables }),
     runtime_identity: { version: pkg.version, digest, ledger: migrationLedger(manifest.migrations) },
     runtime_manifest: { ...manifest, packageName: pkg.name, packageVersion: pkg.version } }
@@ -961,15 +980,14 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
     checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string }[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
-  // any of the app's Tables). Only a role the instance does not have yet: it
-  // starts with no holders. A
-  // same-named role already there is refused rather than merged, and checked
-  // again when the upgrade is applied. A platform role is never new.
+  // any of the app's Tables), and starts with no holders. #1589: a role of
+  // that name the instance already has is used as it is, as install does: its
+  // grants are added, it is not the app's creation (uninstall leaves it), and
+  // the preview says so. A platform role is never new.
   const priorRoles = new Set(prior.manifest.roles ?? [])
-  const newRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
-  const taken = newRoles.length ? await sql`select row_id from role where row_id in ${sql(newRoles)} order by row_id` : []
-  if (taken.length)
-    refuse(`The role ${taken.map(row => String(row.row_id)).join(', ')} already exists on this instance; this version declares it as new. Rename or remove that role, then upgrade`)
+  const declaredRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
+  const usedRoles = declaredRoles.length ? (await sql`select row_id from role where row_id in ${sql(declaredRoles)} order by row_id`).map(row => String(row.row_id)) : []
+  const newRoles = declaredRoles.filter(role => !usedRoles.includes(role))
   const kept = new Set(target.manifest.permissions.map(canonical))
   const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now))).map(g => g.prior)
   const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)))
@@ -980,7 +998,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
     currentArtifact: prior.digest, targetArtifact: target.digest, enabled: row.enabled,
     migrations: pending.map(m => ({ id: m.id, checksum: checksum(m), operations: m.operations })),
     tables: [...new Set(operations.flatMap(op => op.kind === 'renameTable' ? [op.from, op.to] : [typeof op.table === 'string' ? op.table : op.table.name]))],
-    roles: newRoles.map(role => ({ create: role })),
+    roles: [...newRoles.map(role => ({ create: role })), ...usedRoles.map(role => ({ use: role }))],
     // #1453: roles the org chart may give: listed so an upgrade never adds one unseen (each still needs its rule)
     orgChartRoles: {
       added: (target.manifest.orgChartRoles ?? []).filter(role => !(prior.manifest.orgChartRoles ?? []).includes(role)),
@@ -1004,7 +1022,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const adoption: Adoption[] = []
   const losses = preview ? await countLosses(name, pending, { ownsClient: typeof target.manifest.client === 'string',
     rows: { version: target.version, target: target.manifest.tables, prior: prior.manifest.tables }, adopted: adoption }) : []
-  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, jobs,
+  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, usedRoles, jobs,
     plan: { ...plan, planId: checksum(plan), losses: losses.map(describeLoss), adoption } }
 }
 
@@ -1086,13 +1104,16 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         // Counts only, never values: what each destructive step removed.
         for (const loss of losses)
           await logActivity(actor, `app_data_removed ${name}@${version}: ${describeLoss(loss)}`.slice(0, 140))
-        if (prepared.granted.length || prepared.newRoles.length) {
+        if (prepared.granted.length || prepared.newRoles.length || prepared.usedRoles.length) {
           const created = await provisionGrants({ name, roles: prepared.target.manifest.roles, runtime_package: true }, prepared.granted)
-          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)} where name = ${name}`
+          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)},
+            waiting_grants = waiting_grants || ${sql.json(created.waiting as never)} where name = ${name}`
           for (const role of created.roles)
             await logActivity(actor, `app_role_added ${name}@${version}: ${role}`.slice(0, 140))
+          for (const role of prepared.usedRoles)
+            await logActivity(actor, `app_role_used ${name}@${version}: ${role}, already on this instance`.slice(0, 140))
           for (const p of prepared.granted)
-            await logActivity(actor, `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
+            await logActivity(actor, created.waiting.includes(p) ? waitingLine(name, version, p) : `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
         }
         // #1453: roles this version first declares the org chart gives are turned on (ships on), as its preview said
         if (prepared.plan.orgChartRoles.added.length)
@@ -1107,6 +1128,10 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         await syncDeclaredRows(name, version, prepared.target.manifest.tables,
           { prior: prepared.prior.manifest.tables, operations: prepared.pending.flatMap(m => m.operations), actor })
         await applyJobPlan(name, version, prepared.jobs, prepared.prior.manifest.jobs ?? [], actor)
+        // #1587: a Table this version adds may be the one another app's optional link waits for.
+        await linkOptionalColumns(actor)
+        // #1589: and the one another app's waiting grants wait for.
+        await applyWaitingGrants(actor)
       })))
     } catch (error) {
       invalidateMeta()

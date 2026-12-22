@@ -117,8 +117,6 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { manifest.actions = actions; delete manifest.server } },
     { name: 'reads have no server', error: 'Declared operations require a server module',
       change: ({ manifest }) => { manifest.reads = { ...actions, version: 1 }; delete manifest.server } },
-    { name: 'platform action Table lacks a permission', error: 'Platform action Tables require declared permissions',
-      change: ({ manifest }) => { manifest.actions = { ...actions, tables: ['Comment'] } } },
     { name: 'absolute server path', error: 'Package paths must be relative',
       change: ({ root, manifest }) => { manifest.server = resolve(root, 'server.mjs') } },
     { name: 'escaping server path', error: 'Package path escapes its declared root',
@@ -144,13 +142,13 @@ describe('Rejected runtime artifacts never become applications', () => {
         files.manifest.actions = actions
         await serverExports('export const actions = { different() {} }')(files)
       } },
-    { name: 'validator targets a foreign Table', error: 'Validators must target owned Tables',
+    { name: 'validator on a Table not its own is not declared in rules', error: "The app's validator on someone.task is a rule on a Table that is not its own: declare it in rules, saying what it checks",
       change: serverExports("export const validators = { 'someone.task'() {} }") },
-    { name: 'validator is not callable', error: 'Validators must target owned Tables',
+    { name: 'validator is not callable', error: 'Validators must be functions',
       change: serverExports("export const validators = { 'other.task': 37 }") },
-    { name: 'destructive guard targets a foreign Table', error: 'Destructive guards must target owned Tables',
+    { name: 'destructive guard on a Table not its own is not declared in rules', error: "The app's destructive guard on someone.task is a rule on a Table that is not its own: declare it in rules, saying what it refuses",
       change: serverExports("export const destructiveGuards = { 'someone.task'() {} }") },
-    { name: 'destructive guard is not callable', error: 'Destructive guards must target owned Tables',
+    { name: 'destructive guard is not callable', error: 'Destructive guards must be functions',
       change: serverExports("export const destructiveGuards = { 'other.task': 37 }") },
   ]
 
@@ -988,6 +986,20 @@ describe('An app declares its phone tabs', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
+  // ADR 0030: a tab may open a page of this site outside the app: another package's, or the Admin.
+  test('a tab starting with / opens that page of this site as it is', async ({ admin }) => {
+    const directory = await otherWith({ tabs: { version: 1, items: [
+      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'inbox', path: '/tickets/' },
+    ] } })
+    try {
+      expect(await discoverPackages([directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
+      expect((await admin.get<{ tabs: unknown[] }[]>('/api/app_catalog'))[0].tabs).toEqual([
+        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'inbox', href: '/tickets/' },
+      ])
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   test('#737 command destinations follow available app roots and declared tabs', async ({ admin, createUser }) => {
     const directory = await otherWith({ tabs: TABS })
     try {
@@ -1084,13 +1096,23 @@ describe('An app declares its phone tabs', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
-  test('#1385 slice 5: a declared sidebar row may name only the app\'s own roles', async () => {
+  // ADR 0030: a sidebar row may be for any role, the platform's or another package's; holding it decides who sees it.
+  test('#1385 slice 5: a declared sidebar row for a role the app does not create shows only to its holders', async ({ admin, createUser }) => {
     const directory = await otherWith({
-      roles: ['Other Lead'],
-      sidebar: { version: 1, sections: [{ id: 'pages', items: [{ label: 'Board', address: '#board', icon: 'people', roles: ['System Manager'] }] }] },
+      sidebar: { version: 1, sections: [{ id: 'pages', items: [
+        { label: 'Today', address: '#today', icon: 'home' },
+        { label: 'Store Board', address: '#board', icon: 'people', roles: ['Store Lead'] },
+      ] }] },
     })
     try {
-      expect(JSON.stringify(await discoverPackages([directory]))).toMatch(/own roles/)
+      expect(await discoverPackages([directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
+      type Catalog = { name: string; sidebar?: { items: { label: string }[] }[] }[]
+      const rows = async (as: { get: <T>(path: string) => Promise<T> }) =>
+        (await as.get<Catalog>('/api/app_catalog')).find((app) => app.name === 'other')?.sidebar?.[0]?.items.map((item) => item.label)
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Store Lead' } })
+      expect(await rows(await createUser({ roles: [] }))).toEqual(['Today'])
+      expect(await rows(await createUser({ roles: ['Store Lead'] }))).toEqual(['Today', 'Store Board'])
     } finally { await rm(directory, { recursive: true, force: true }); await discoverPackages([]) }
   })
 
@@ -1117,7 +1139,8 @@ describe('An app declares its phone tabs', () => {
       ['an invisible label', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', label: '\u200b' })] }],
       ['a label with a direction override', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', label: 'Tab\u202e' })] }],
       ['an extra field', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', badge: 3 })] }],
-      ...['/admin', '../admin', 'a/../../admin', 'https://elsewhere.example', '//elsewhere.example', 'a?b', 'a#b', 'A', 'a//b', 'a/', '/', 'a\nb', 'a\\b', '%2e%2e', 'a b', 'javascript:alert(1)'].map(
+      // ADR 0030: '/admin' and '/' are pages of this site, so they are tabs now; another site never is.
+      ...['../admin', 'a/../../admin', 'https://elsewhere.example', '//elsewhere.example', '/\\elsewhere.example', 'a?b', 'a#b', 'A', 'a//b', 'a/', 'a\nb', 'a\\b', '%2e%2e', 'a b', '/a b', 'javascript:alert(1)'].map(
         (path): [string, unknown] => [`the path ${path}`, { version: 1, items: [item({ path: 'ok' }), item({ path })] }]),
     ]
     for (const [what, tabs] of refused) {

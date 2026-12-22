@@ -122,16 +122,17 @@ describe('opening something without access is the request', () => {
 
   // Found on production staging (10-Nov-2026): a person who belongs in an app was sent to the Admin
   // first, and its no-access page emailed every System Manager. Their app is where they go instead.
-  test("someone with an app of their own role isn't waiting for Featherbase: no request, no mail, and their app named", async ({ admin, createUser }) => {
+  // ADR 0030: a grant of their own on a package's Table opens the Admin, so they can open Featherbase.
+  test("someone with a role of their own on a package's Table can open Featherbase: no request, no mail", async ({ admin, createUser }) => {
     await managers()
     await installOther(admin)
     await otherReaderRole(admin)
     const reader = await createUser({ email: 'other.reader@example.com', roles: [OTHER_READER] })
-    expect(await (await ask(reader, 'featherbase')).json()).toEqual({ state: 'elsewhere', title: 'Featherbase', home: '/other/' })
+    expect(await (await ask(reader, 'featherbase')).json()).toEqual({ state: 'open', title: 'Featherbase' })
     expect([(await list(admin)).total, (await mailsTo('manager.one@example.com')).length]).toEqual([0, 0])
   })
 
-  // Someone whose only apps are open to everyone (#659: none of them is theirs) isn't waiting for
+  // Someone whose only apps are open to everyone (a grant to All earns no Admin) isn't waiting for
   // Featherbase either: they are shown those apps, and nobody is told.
   test('someone who can open only apps open to everyone gets those apps listed, and no request', async ({ admin, createUser }) => {
     await managers()
