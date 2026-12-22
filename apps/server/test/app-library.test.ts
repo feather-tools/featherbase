@@ -3,7 +3,8 @@ import { test } from './pg-test'
 import { committedTest } from './pg-test-shared'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { discoverAppLibrary } from '../src/app-library'
+import { appLibraryPaths, discoverAppLibrary } from '../src/app-library'
+import { discoverPackages } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { installedAppsAtStart } from '../src/release-preflight'
 import { sql } from '../src/db'
@@ -99,6 +100,35 @@ test('an explicit choice builds a trusted source app before installing it', asyn
     expect(await admin.post('/api/apps/prepare-install', { name: 'other' })).toMatchObject({ name: 'other', installed: true })
     expect(await admin.get('/api/apps')).toMatchObject({ catalog: [expect.objectContaining({ name: 'other', installed: true, active: true, preparation: { state: 'ready' } })] })
     expect(await sql`select name from installed_app where name = 'other'`).toHaveLength(1)
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// #1625: a client's repository may hold its own copy of a package the
+// checkout also has (BIsquared's tickets beside example-apps/tickets). The
+// site's own path is the one used; the checkout's copy is not added beside it.
+test('a package an explicit path supplies is taken from there, not also from the checkout', async ({ admin }) => {
+  const root = await sourceRepository()
+  const own = (n: string) => resolve(root, `client-repo-${n}/other`)
+  try {
+    await discoverAppLibrary([], root)
+    await admin.post('/api/apps/prepare-install', { name: 'other' })
+    // The same name and version, other files.
+    for (const n of ['a', 'b']) {
+      await cp(resolve(root, 'example-apps/other'), own(n), { recursive: true })
+      await writeFile(resolve(own(n), 'built.mjs'), `${await readFile(resolve(own(n), 'built.mjs'), 'utf8')}\n// copy ${n}\n`)
+    }
+    expect(await appLibraryPaths([own('a')])).toEqual([own('a')])
+    expect(await appLibraryPaths([`${resolve(root, 'client-repo-a')}/*`])).toEqual([`${resolve(root, 'client-repo-a')}/*`])
+    expect(await discoverPackages(await appLibraryPaths([own('a')]))).toEqual([])
+    await discoverAppLibrary([own('a')], root)
+    // With no explicit copy, the checkout's still serves it.
+    expect(await appLibraryPaths([])).toEqual([resolve(root, 'example-apps/other')])
+    // Two explicit copies of one version are still refused.
+    expect(await discoverPackages([own('a'), own('b')])).toContainEqual(expect.objectContaining({ error: 'Duplicate different artifacts for one package version' }))
   } finally {
     await discoverAppLibrary([], null)
     await loadInstalledApps()
