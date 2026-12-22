@@ -19,9 +19,9 @@ async function appPackage(name: string, version: string, manifest: Record<string
   const directory = await mkdtemp(resolve('test/.waiting-grant-'))
   dirs.push(directory)
   const tables = manifest.tables as { name: string }[]
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@waiting-grant-proof/${name}`, version, files: ['featherbase.json'] }))
+  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@waiting-grant-proof/${name}`, files: ['featherbase.json'] }))
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: name, entryTable: tables[0].name, permissions: [], ...manifest,
+    manifestVersion: 1, platformVersion: '2026-10', name, version, title: name, entryTable: tables[0].name, permissions: [], ...manifest,
   }))
   return directory
 }
