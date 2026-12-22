@@ -13,3 +13,9 @@ The list is read from a route that opens the record as the caller, with every ch
 Each file in the answer carries whether the caller may remove it, decided by the check the removal itself runs. The page offers removal only where it is true.
 
 *Rejected: offering removal to whoever may change the record.* Removing a file needs the right to delete files today, and widening that is the owner's to decide.
+
+### A file kept in a column the reader can't see is left out
+
+A record can hold a file in one of its own columns, and a role may be kept from reading that column. The list leaves such a file out for that reader, as the record does.
+
+*Rejected: listing every file on the record.* It would undo a restriction someone set on that column, and nobody asked for that.

@@ -2117,7 +2117,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()

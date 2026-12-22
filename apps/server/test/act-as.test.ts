@@ -141,7 +141,7 @@ describe('Act as: a change runs as the person, and is marked', () => {
     const source = await make(meena, 'source')
     await start(priya, meena.user)
     // The row offers the person's own changes, but none that goes by a route closed to acting.
-    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false })
+    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false, upload: false })
     const moved = await answer(send(priya, 'POST', '/api/app_actions/actionproof/transform', { idempotencyKey: 'k1', payload: { source: 'source', updatedAt: source.updated_at } }))
     expect(moved).toEqual([200, ''])
     expect((await changes()).map((c) => [c.ref_table, c.kind, c.tester, c.person])).toEqual([

@@ -4,7 +4,7 @@
 
 ### Requirement: Everyone who can open a record sees its files
 
-Whoever can open a record SHALL see the files on it and open them, without any access to files in general. Someone who can't open the record SHALL be able to neither list its files nor open a private one, even with its address.
+Whoever can open a record SHALL see the files on it and open them, without any access to files in general. Someone who can't open the record SHALL be able to neither list its files nor open a private one, even with its address. A file kept in one of the record's fields that the user may not read SHALL be left out of the list.
 
 #### Scenario: A reader of the record sees its files
 

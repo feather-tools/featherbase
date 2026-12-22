@@ -109,4 +109,28 @@ describe("a record's files", () => {
       expect(opened.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`)
     }
   })
+
+  test('leave out the one kept in a column the reader may not read', async ({ admin, createUser }) => {
+    await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', columns: [
+      { column_name: 'customer', column_type: 'Data' }, { column_name: 'payslip', column_type: 'Attach', tier: 'restricted' },
+    ] })
+    await order(admin, 'O-1')
+    await attach(admin, 'O-1', 'receipt.txt')
+    const { file_url } = (await (await attach(admin, 'O-1', 'payslip.txt')).json()) as { file_url: string }
+    const url = `/api/table/${encodeURIComponent(TABLE)}/O-1`
+    await admin.fetch(url, { method: 'PATCH', body: JSON.stringify({ payslip: file_url, updated_at: (await admin.get<{ updated_at: string }>(url)).updated_at }) })
+    const reader = await createUserWithRole(admin, createUser, { role: 'Rf Reader', table: TABLE, tier: 'basic', can_read: true })
+    expect(await reader.get(url)).not.toHaveProperty('payslip')
+    expect((await filesOf(reader, 'O-1')).map((f) => f.file_name)).toEqual(['receipt.txt'])
+    expect((await filesOf(admin, 'O-1')).map((f) => f.file_name)).toEqual(['receipt.txt', 'payslip.txt'])
+  })
+
+  test('are the same through a view of its Table', async ({ admin }) => {
+    await orders(admin)
+    await order(admin, 'O-1')
+    await attach(admin, 'O-1', 'receipt.txt')
+    await admin.post('/api/table_def', { name: 'Rf Kumar Orders', kind: 'view', view_of: TABLE, view_filters: [['customer', '=', 'Kumar Stores']] })
+    const { files } = await admin.get<{ files: Listed[] }>('/api/files/Rf%20Kumar%20Orders/O-1')
+    expect(files.map((f) => f.file_name)).toEqual(['receipt.txt'])
+  })
 })
