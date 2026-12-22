@@ -234,6 +234,13 @@ describe('Browse a table\'s rows: child rows and counts follow what the caller m
     expect(seen.total).toBe(0)
   })
 
+  test('a filter whose value is an object is refused as a bad request', async ({ admin }) => {
+    await setup(admin)
+    await expectApiError(admin.get(listPath({ filters: JSON.stringify([['qty', '=', { toString: 1 }]]) })), {
+      status: 400, type: 'BadRequestError', message: expect.stringContaining("qty's filter value"),
+    })
+  })
+
   test('an aggregate whose filters are not JSON is refused', async ({ admin }) => {
     await setup(admin)
     await expectApiError(admin.get(`/api/table/${encodeURIComponent(DT)}:aggregate?filters=not-json`), {
