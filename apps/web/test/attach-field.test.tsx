@@ -1,4 +1,5 @@
-// UI-023: Attach and Attach Image fields — upload, preview, saving, clearing.
+// UI-023: Attach and Attach Image fields — upload, preview, saving, clearing. A file put in a record's file column is
+// private (#1728, Siraj: "Yes, private"), unless its column says its files are public.
 // Moved from the Playwright attach-field spec (#1080). The upload goes through
 // the real in-process server; only whether the browser can decode the image
 // it previews (naturalWidth) stays a browser question.
@@ -45,7 +46,7 @@ test('UI-023: an uploaded image previews from its file URL and leaves the form u
   await open(admin)
   pick('photo', pickedFile('avatar.png', 'png bytes', 'image/png'))
   const preview = await screen.findByTestId('attach-preview-photo')
-  expect(preview.getAttribute('src')).toMatch(/^\/files\/[0-9a-f]{16}_avatar\.png$/)
+  expect(preview.getAttribute('src')).toMatch(/^\/private\/files\/[0-9a-f]{16}_avatar\.png$/)
   expect(screen.getByTestId('form-status')).toHaveTextContent('Not saved')
 })
 
@@ -69,8 +70,8 @@ test('UI-023: saving stores both file URLs, and the reopened form shows them', a
   await userEvent.click(screen.getByTestId('form-save'))
   await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Saved'))
   const row = await stored(admin)
-  expect(row.photo).toMatch(/^\/files\//)
-  expect(row.doc_file).toMatch(/^\/files\//)
+  expect(row.photo).toMatch(/^\/private\/files\//)
+  expect(row.doc_file).toMatch(/^\/private\/files\//)
 
   cleanup()
   await renderApp(PATH, admin)
@@ -93,5 +94,14 @@ test('UI-023: clearing an image and saving empties only that value', async ({ ad
   expect(screen.getByTestId('attach-btn-photo')).toBeInTheDocument()
   await userEvent.click(screen.getByTestId('form-save'))
   await waitFor(async () => expect((await stored(admin)).photo).toBeNull())
-  expect((await stored(admin)).doc_file).toMatch(/^\/files\//)
+  expect((await stored(admin)).doc_file).toMatch(/^\/private\/files\//)
+})
+
+test("#1728: a column whose files are public, such as a glossary term's picture, still uploads a public file", async ({ admin }) => {
+  const term = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Glossary Term', row: { term: 'Gate', definition: 'Where people come in' } })
+  await useNodeMultipart()
+  await renderApp(`/featherbase/admin/table/glossary-term/row/${encodeURIComponent(term.row_id)}`, admin)
+  await screen.findByTestId('attach-btn-picture', {}, { timeout: 8000 })
+  pick('picture', pickedFile('gate.png', 'png bytes', 'image/png'))
+  expect((await screen.findByTestId('attach-preview-picture')).getAttribute('src')).toMatch(/^\/files\/[0-9a-f]{16}_gate\.png$/)
 })
