@@ -2,7 +2,7 @@
 
 ### Requirement: Values print as text
 
-A value in a row SHALL print as the Admin shows it: an amount with its currency at the currency precision, a decimal at the float precision, a day as DD-Mon-YYYY, an instant on India's clock and a choice by its label. This holds in the plain layout, in a sub-table and wherever a print format or letterhead names a column. A template SHALL get the value as stored by naming `raw.` and the column. A value is always text; even when it looks like markup, it never becomes part of the page, on the print page or in a downloaded PDF.
+A value in a row SHALL print as the Admin shows it, in the plain layout, a sub-table, a print format or a letterhead; an instant prints on India's clock. A template SHALL get the value as stored by naming `raw.` and the column. A value is always text: even when it looks like markup, it never becomes part of the page or the PDF.
 
 #### Scenario: A customer name with markup in it
 
