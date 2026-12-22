@@ -756,6 +756,12 @@ pnpm --filter server cli settings:apply --file "$F" --environment dev --dry-run
 pnpm --filter server cli settings:export --file "$F"   # its settings from a running environment, the rest kept
 ```
 
+An export writes the running environment's values as the site file's `settings`
+and keeps its packages, environments and made-up data. What an environment sets
+still wins over the exported value, and the export says which environments it
+kept. The privacy notice goes to the file the site file already names, else to
+`docs/<site>-privacy-notice.md`, so two sites in one repository never share one by accident.
+
 A workflow can apply it with a System Manager service account's token (`POST /api/instance-settings/apply`, same body
 fields, the whole site file as `file`: its packages are left alone). An apply is one transaction: any problem lists every problem and
 changes nothing; `--dry-run` / `"dry_run": true` writes nothing.

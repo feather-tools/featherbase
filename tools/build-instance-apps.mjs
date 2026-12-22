@@ -22,7 +22,7 @@
 // which then needs its install. Either way, the site file is read by
 // tools/site-file.mjs and its entries by tools/instance-apps.mjs, as local
 // start and `featherbase validate` read them.
-import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildApp, DevError, instanceInClientFolder, resolveInstance } from './dev.mjs'
@@ -50,7 +50,12 @@ export function copySite(instance, output) {
   const file = instance.settingsFile
   const shipped = join(output, 'client-apps', instance.client)
   const where = `${SITES_FOLDER}/${instance.instance}.json`
-  const copy = (from) => cpSync(from, join(shipped, relative(filesRoot(file), from)))
+  // A file's contents, never a link: a link's target is a path on the machine that built it.
+  const copy = (from) => {
+    const to = join(shipped, relative(filesRoot(file), from))
+    mkdirSync(dirname(to), { recursive: true })
+    copyFileSync(from, to)
+  }
   copy(file)
   for (const name of referencedFileNames(readSite(file))) {
     let from

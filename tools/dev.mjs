@@ -48,12 +48,13 @@ function sitesOf(repository) {
   return sitesIn(repository)
 }
 
-/** Every `<client>/<site>` under client-apps: each client-apps/<client>/sites/<site>.json. */
+/** Every `<client>/<site>` under client-apps: each client-apps/<client>/sites/<site>.json.
+ *  A client still in the former layout is left out here and refused when named. */
 export function listInstances(base = root) {
   const clients = join(base, 'client-apps')
   if (!existsSync(clients)) return []
   return readdirSync(clients, { withFileTypes: true }).filter((c) => c.isDirectory())
-    .flatMap((c) => sitesOf(join(clients, c.name)).map((site) => `${c.name}/${site}`)).sort()
+    .flatMap((c) => sitesIn(join(clients, c.name)).map((site) => `${c.name}/${site}`)).sort()
 }
 
 const siteFileName = (name) => `${SITES_FOLDER}/${name.split('/')[1]}.json`
@@ -245,6 +246,8 @@ export function resolveInstance(name, base = root, options = {}) {
       : app))
     return { ...found, apps }
   }
+  const former = formerLayout(join(base, 'client-apps', name.split('/')[0]))
+  if (former) throw new DevError(former)
   const known = listInstances(base)
   const example = `pnpm dev ${known[0] ?? '<client>/<site>'}`
   if (!known.includes(name)) throw new DevError(`No site "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose packages are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)

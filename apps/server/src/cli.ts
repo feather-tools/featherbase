@@ -74,7 +74,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { format } from 'node:util'
 // One file per site (#1637): the reader local start and the image build use too.
-import { filesRoot, readSite, referencedFile, referencedFileNames, SiteFileError, siteSettings } from '../../../tools/site-file.mjs'
+import { filesRoot, formerLayout, readSite, referencedFile, referencedFileNames, SiteFileError, siteSettings } from '../../../tools/site-file.mjs'
 import { sql } from './db'
 import { processIO, type CommandIO } from './command-io'
 import { createTable } from './table-engine'
@@ -433,11 +433,15 @@ async function cmdSettingsApply(io: CommandIO, flags: Record<string, string | st
   for (const key of ['environment', 'revision', 'run'] as const)
     if (flags[key] !== undefined && typeof flags[key] !== 'string') throw new Error(`--${key} takes a value`)
   const { readFile } = await import('node:fs/promises')
+  const path = await import('node:path')
   try {
     JSON.parse(await readFile(file, 'utf8'))
   } catch (err) {
     throw new Error(`cannot read ${file} as JSON: ${(err as Error).message}`)
   }
+  // The layout before site files is never read (#1637): say what to change.
+  if (path.basename(file) === 'instance-settings.json')
+    throw new Error(formerLayout(path.dirname(path.dirname(path.dirname(path.resolve(file))))) ?? `${file} is a settings file of the layout before site files: apply sites/<site>.json`)
   // Its packages were read when the site was built; an apply takes its settings.
   const settings = siteSettings(siteFileStep(file, () => readSite(file)))
   const { applyInstanceSettings } = await import('./instance-settings')
@@ -456,6 +460,7 @@ async function cmdSettingsApply(io: CommandIO, flags: Record<string, string | st
 }
 
 async function cmdSettingsExport(io: CommandIO, flags: Record<string, string | string[] | boolean>) {
+  if (flags.dir !== undefined) throw new Error('--dir is gone: settings:export --file sites/<site>.json writes the settings into a site file')
   if (flags.file !== undefined && typeof flags.file !== 'string') throw new Error('--file takes a site file, as in sites/<site>.json')
   const { exportInstanceSettings } = await import('./instance-settings')
   const { file, withheld } = await exportInstanceSettings()
@@ -474,7 +479,11 @@ async function cmdSettingsExport(io: CommandIO, flags: Record<string, string | s
   await mkdir(path.dirname(target), { recursive: true })
   const system = file.settings['System Settings'] as Record<string, unknown> | undefined
   if (typeof system?.privacy_notice === 'string') {
-    const notice = path.join(filesRoot(target), 'docs', 'privacy-notice.md')
+    // The file the site already names, else one of its own: two sites may share a docs/.
+    const named = (site?.settings['System Settings'] as Record<string, unknown> | undefined)?.privacy_notice as { file?: unknown } | undefined
+    const notice = typeof named?.file === 'string'
+      ? siteFileStep(target, () => referencedFile(target, named.file as string))
+      : path.join(filesRoot(target), 'docs', `${path.basename(target, '.json')}-privacy-notice.md`)
     await mkdir(path.dirname(notice), { recursive: true })
     await writeFile(notice, system.privacy_notice)
     system.privacy_notice = { file: path.relative(path.dirname(path.resolve(target)), notice).split(path.sep).join('/') }
@@ -482,6 +491,8 @@ async function cmdSettingsExport(io: CommandIO, flags: Record<string, string | s
   const written = site ? { ...(site.packages.length ? { packages: site.packages } : {}), settings: file.settings, ...(site.environments ? { environments: site.environments } : {}), ...(site.madeUpData ? { madeUpData: site.madeUpData } : {}) } : file
   await writeFile(target, `${JSON.stringify(written, null, 2)}\n`)
   io.out(`settings:export: wrote the settings of ${target}`)
+  const kept = Object.keys(site?.environments ?? {})
+  if (kept.length) io.err(`settings:export: kept ${target}'s environments (${kept.join(', ')}): a value they set still wins over the exported one`)
 }
 
 async function cmdSettingsVariables(io: CommandIO, positional: string[], flags: Record<string, string | string[] | boolean>) {

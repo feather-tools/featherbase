@@ -307,11 +307,20 @@ test('a repository still in the layout before one file per site is told what to 
   assert.throws(() => resolveInstance('acme/main', platform, { cwd: repo, builds }), told)
   assert.throws(() => resolveInstance('acme/main', platform, { cwd: dir, clientFolder: repo, builds }), told)
   await assert.rejects(chooseInstance({ cwd: repo, base: platform, file: join(dir, 'chosen.json'), ask: never, say: quiet }), told)
-  // Inside the platform too, and listing the platform's sites says it.
+  // Inside the platform too, when that client's site is named.
   const inside = join(platform, 'client-apps', 'zeta', 'instances', 'main')
   mkdirSync(inside, { recursive: true })
   writeFileSync(join(inside, 'instance-settings.json'), '{}')
-  assert.throws(() => listInstances(platform), told)
+  assert.throws(() => resolveInstance('zeta/main', platform, { cwd: platform, builds }), told)
+})
+
+test('another client still in the former layout does not stop this one, and is refused when named', () => {
+  const base = repoWith({ packages: ['store'] })
+  mkdirSync(join(base, 'client-apps', 'zeta', 'instances', 'main'), { recursive: true })
+  writeFileSync(join(base, 'client-apps', 'zeta', 'instances', 'main', 'instance.json'), JSON.stringify({ apps: ['x'] }))
+  assert.deepEqual(listInstances(base), ['acme/shop'])
+  assert.equal(resolveInstance('acme/shop', base).apps[0].name, 'store_app')
+  assert.throws(() => resolveInstance('zeta/main', base), /keeps its sites the way it did before: a folder each under instances\/ \(main\)/)
 })
 
 test('a site file\'s mistakes are named with the site and its file', () => {

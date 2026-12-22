@@ -16,7 +16,7 @@
 // `settings:apply` / `settings:export` all read it here. The packages are read
 // when the site is built; the settings when it is applied, as before. How a
 // package is named is tools/instance-apps.mjs's.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 /** Where a repository keeps its sites. */
@@ -91,12 +91,17 @@ export function filesRoot(file) {
   return basename(folder) === SITES_FOLDER ? dirname(folder) : folder
 }
 
-/** Where a { "file": name } value of `file` is, refused outside filesRoot. */
+/** Where a { "file": name } value of `file` is, refused outside filesRoot (a link
+ *  is followed first) and refused when it is not a file. A file not there yet
+ *  is returned, for the caller to say so. */
 export function referencedFile(file, name) {
   const root = filesRoot(file)
   const full = resolve(dirname(resolve(file)), name)
-  const inside = relative(root, full)
+  // Links followed: the deepest part of the path that exists, then the rest as written.
+  const real = (path) => (existsSync(path) ? realpathSync(path) : join(real(dirname(path)), basename(path)))
+  const inside = relative(real(root), real(full))
   if (isAbsolute(name) || inside.startsWith('..') || isAbsolute(inside)) throw new SiteFileError(`names ${name}, which is outside its repository (${root})`)
+  if (existsSync(full) && !statSync(full).isFile()) throw new SiteFileError(`names ${name}, which is not a file`)
   return full
 }
 

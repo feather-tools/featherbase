@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -79,4 +79,15 @@ test('the files a site file names are found wherever its settings name them', ()
   const site = { settings: { 'System Settings': { privacy_notice: { file: '../docs/notice.md' }, company_name: 'Acme' } }, environments: { dev: { settings: { 'Sign In Method': [{ row_id: 'g', help: { file: '../docs/help.md' } }] } } } }
   assert.deepEqual(referencedFileNames(site), ['../docs/notice.md', '../docs/help.md'])
   assert.deepEqual(referencedFileNames({ settings: { x: { file: 'a', other: 1 } } }), [])
+})
+
+test('a file named through a link out of the repository, or a folder, is refused', (t) => {
+  const outside = repository(t, { 'secret.md': 'not yours' })
+  const root = repository(t, { 'sites/dash.json': {}, 'docs/real.md': 'notice' })
+  symlinkSync(join(outside, 'secret.md'), join(root, 'docs', 'link.md'))
+  const file = siteFile(root, 'dash')
+  assert.throws(() => referencedFile(file, '../docs/link.md'), refused(/names \.\.\/docs\/link\.md, which is outside its repository/))
+  assert.throws(() => referencedFile(file, '..'), refused(/names \.\., which is not a file/))
+  assert.throws(() => referencedFile(file, '../docs'), refused(/names \.\.\/docs, which is not a file/))
+  assert.equal(referencedFile(file, '../docs/real.md'), join(root, 'docs', 'real.md'))
 })
