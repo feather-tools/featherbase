@@ -6,7 +6,7 @@
 //
 // #1665: the UI kit's, so the Admin's list and the list a package's page places show the same columns in the same
 // order. The types are what a list reads of a Table's description; the Admin's TableMeta has this shape.
-import type { TableViewSettings } from 'shared'
+import type { ListStatus, TableViewSettings } from 'shared'
 
 /** Column types that hold no value of their own. */
 export const NO_COLUMN_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
@@ -241,4 +241,18 @@ function unlabelledWords(table: string): string {
   if (dot < 0) return table
   const words = table.slice(dot + 1).replace(/_/g, ' ').trim()
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : table
+}
+
+/** #1282 A4: whether this person sees another list than one who never changed anything does: what Reset to the Table's
+ *  Default would undo. Columns are compared as shown, so a choice that changes nothing is no difference. */
+export function listDiffers(meta: ListTableMeta, td: TableViewSettings, view: {
+  arrangement: ColumnArrangement; shownSort: ListSort | null; compact: boolean; status: ListStatus; narrowOpen: boolean
+}): boolean {
+  const defaults = listDefaultsWith(meta, td)
+  const visible = (arrangement: ColumnArrangement) =>
+    dataColumns(meta).map((c) => c.column_name).filter((c) => isShown(c, defaults, arrangement)).join('\u0000')
+  return visible(view.arrangement) !== visible({})
+    || JSON.stringify(view.shownSort) !== JSON.stringify(td.sort ?? null)
+    || view.compact !== (td.compact ?? false)
+    || view.status !== 'active' || view.narrowOpen
 }

@@ -60,6 +60,9 @@ function answerRows(path: string) {
 let own: Record<string, unknown> | null = null
 let refuseRows: PlatformRefusal | null = null
 let refuseTotal = false
+/** The Table's saved views, as the platform keeps them, and its default view. */
+let views: { row_id: string; label: string; filters: unknown[]; shared: boolean; mine: boolean; layout?: string }[] = []
+let tableDefault: { settings: Record<string, unknown> } | null = null
 let meta: typeof META = META
 /** The Tables linking to a Table, as the platform lists them for this person. */
 let backlinks: { table: string; column: string; via: null }[] = []
@@ -85,7 +88,10 @@ function renderList() {
     if (path === `/api/table/${TABLE}:meta`) return meta as T
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
-    if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
+    if (path === `/api/table_view_default/${TABLE}`) return { default: tableDefault } as T
+    if (path === '/api/whoami') return { row_id: 'asha' } as T
+    if (path === '/api/user_settings/__navigation') return { settings: null } as T
+    if (path.startsWith('/api/saved_views?')) return { views: [...views] } as T
     if (path.endsWith(':backlinks')) return { backlinks: path === `/api/table/${TABLE}:backlinks` ? backlinks : [], holders: [] } as T
     if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
     if (path.startsWith(`/api/table/${TABLE}:narrow?`)) return answerNarrow(path) as T
@@ -101,7 +107,14 @@ function renderList() {
     }
     throw new PlatformRefusal(`No answer for ${path}`, 404)
   })
-  const post = vi.fn(async <T,>(path: string): Promise<T> => {
+  const post = vi.fn(async <T,>(path: string, body?: unknown): Promise<T> => {
+    if (path === '/api/saved_views') { views.push({ row_id: `v${views.length + 1}`, shared: false, mine: true, ...(body as { label: string; filters: unknown[] }) }); return {} as T }
+    if (path === `/api/user_settings/${TABLE}/reset`) {
+      const { filters, ...cleared } = own ?? {}
+      void cleared
+      own = filters ? { filters } : null
+      return {} as T
+    }
     if (path === '/api/row_titles') return { titles } as T
     if (path === '/api/dashboard/count') return { count: 1 } as T
     if (path === '/api/dashboard/chart') return { data: [{ label: 'SUP-1', value: 1 }] } as T
@@ -127,6 +140,9 @@ beforeEach(() => {
   own = null
   refuseRows = null
   refuseTotal = false
+  views = []
+  tableDefault = null
+  localStorage.clear()
   meta = META
   titles = []
   backlinks = []
@@ -653,6 +669,56 @@ test("the window's focus reads the rows again, not every linked Table's descript
   await waitFor(() => expect(get.mock.calls.some(([path]) => path.startsWith(`/api/table/${TABLE}?`))).toBe(true))
   expect(get.mock.calls.map(([path]) => path).filter((path) => /:(meta|backlinks)$/.test(path))).toEqual([])
 })
+
+const TOP = [['shelf', '=', 'Top']]
+
+test('a saved view shows above the list, and opening it puts its filters in place of the ones on', async () => {
+  views = [{ row_id: 'v1', label: 'Top shelf', filters: TOP, shared: false, mine: true, layout: 'split' }]
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent(JSON.stringify([['quantity', '>', 20]]))}`)
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('5 total'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Top shelf' }))
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+  expect(address().get('list.filters')).toBe(JSON.stringify(TOP))
+  expect(screen.getByRole('button', { name: 'Top shelf' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Save View…, under Views, names the filters on now and saves them as a view', async () => {
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent(JSON.stringify(TOP))}`)
+  const { post } = renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save View…' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'View name' }), 'Top shelf')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('button', { name: 'Top shelf' })).toBeInTheDocument()
+  // No layout: this list has one, so the Admin opens the view as the person reads the Table there.
+  expect(post).toHaveBeenCalledWith('/api/saved_views', { table: TABLE, label: 'Top shelf', filters: TOP })
+})
+
+test('with no filters on, there is no view to save', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  expect(screen.queryByRole('button', { name: 'Save View…' })).not.toBeInTheDocument()
+})
+
+test("Reset to the Table's Default takes the person's own choices off, and is offered only where there are some", async () => {
+  own = { hiddenCols: ['shelf'], compact: true, filters: TOP }
+  history.replaceState(null, '', '/pantry/?list.sort=item_name+asc')
+  const { post } = renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+  expect(screen.queryByTestId('col-shelf')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  await userEvent.click(screen.getByRole('button', { name: "Reset to the Table's Default" }))
+  expect(await screen.findByTestId('col-shelf')).toBeInTheDocument()
+  expect(post).toHaveBeenCalledWith(`/api/user_settings/${TABLE}/reset`, {})
+  expect(address().get('list.sort')).toBeNull()
+  expect(address().get('list.filters')).toBe(JSON.stringify(TOP))
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  expect(screen.queryByRole('button', { name: "Reset to the Table's Default" })).not.toBeInTheDocument()
+})
+
 
 test("a page that turns to another Table shows that Table's list as the person left it, with nothing of the first's", async () => {
   own = { compact: true }

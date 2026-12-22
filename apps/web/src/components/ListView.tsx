@@ -9,7 +9,7 @@ import { TreeOfAll } from './RelationTree'
 import { rowCapabilitiesQuery } from '../lib/row-capabilities'
 import { NO_COLUMN_TYPES, isArchived, isRowsReadOnly, isSystemWritten, isView, tableLabel, useMeta } from '../lib/meta'
 import { SaveAsView, ViewBanner } from './TableViews'
-import { dataColumns, isShown, listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
+import { listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
 import { describeView, listDefaultsWith, tableViewDefaultQuery, viewAsDefault } from '../lib/table-view-default'
 import { TableDefaultDialog } from './TableDefaultDialog'
 import { layoutSavesSettled } from '../lib/list-layout'
@@ -36,8 +36,7 @@ import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { SavedViewsBar } from './SavedViewsBar'
-import { ListTotal, QuickFilterBeside, ViewsMenu, useFitToWindow, useQuickFilter } from '@featherbase/ui-kit'
+import { ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, ViewsMenu, listDiffers, useFitToWindow, useQuickFilter } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -557,15 +556,10 @@ export function ListView({
   const builtInLayout: ListLayout = meta.data?.queue ? 'split' : 'panel'
   const ownLinks = (ownSettings.data?.settings?.links ?? {}) as { as?: 'sections' | 'tree'; fields?: boolean }
   const shownLinks = { as: ownLinks.as ?? td.links?.as ?? 'sections', fields: ownLinks.fields ?? td.links?.fields ?? true }
-  const visible = (defaults: Set<string>, arr: ColumnArrangement) =>
-    (meta.data ? dataColumns(meta.data) : []).map((c) => c.column_name).filter((c) => isShown(c, defaults, arr)).join('\u0000')
   const viewDiffers = Boolean(meta.data) && (
     (!phoneWidth && Boolean(layout) && layout !== (td.layout ?? builtInLayout))
-    || visible(listDefaults, arrangement) !== visible(listDefaults, {})
-    || JSON.stringify(shownSort) !== JSON.stringify(td.sort ?? null)
-    || compact !== (td.compact ?? false)
     || shownLinks.as !== (td.links?.as ?? 'sections') || shownLinks.fields !== (td.links?.fields ?? true)
-    || status !== 'active' || narrowOpen)
+    || listDiffers(meta.data!, td, { arrangement, shownSort, compact, status, narrowOpen }))
   // On a phone the saved layout is the person's own desktop choice, else the default's: never the phone's Table.
   const ownLayout = ownSettings.data?.settings?.layout
   const savedLayout = phoneWidth
@@ -899,17 +893,10 @@ export function ListView({
             </button>
           )}
           {onFiltersChange && filters.length > 0 && (
-            <button
-              type="button"
-              className={menuItemClasses()}
-              data-testid="save-view-open"
-              onClick={() => {
-                close()
-                setNamingView(true)
-              }}
-            >
-              Save View…
-            </button>
+            <SaveViewItem onSelect={() => {
+              close()
+              setNamingView(true)
+            }} />
           )}
           {/* #1021: keep the list's filters as a view links can name. #1623 checklist 10: under Views, not More. */}
           {canSaveAsView && <SaveAsView table={table} filters={filters} />}
@@ -971,10 +958,7 @@ export function ListView({
               </button>
             )}
             {viewDiffers && (
-              <button type="button" className={menuItemClasses()} data-testid="reset-table-default"
-                onClick={() => { close(); void resetView() }}>
-                Reset to the Table's Default
-              </button>
+              <ResetViewItem onSelect={() => { close(); void resetView() }} />
             )}
             </div>
           )}
