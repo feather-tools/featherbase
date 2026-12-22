@@ -46,7 +46,8 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
     }
   }
 
-  if (!offered && assignees?.length === 0) return null
+  // Drawn once there is something to show: names, the box, or that the names could not be read.
+  if (!offered && !assignees?.length && !read.error) return null
 
   return (
     <div className={cardClasses('p-4')} data-testid="assignments-panel">
