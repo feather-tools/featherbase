@@ -72,7 +72,7 @@ test('+ Attach opens the file picker', async ({ admin }) => {
   const rowId = await seedRow(admin, 'enable_files')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('attachments-panel')
-  const picker = within(panel).getByTestId('attach-file-input')
+  const picker = await within(panel).findByTestId('attach-file-input')
   let opened = 0
   picker.addEventListener('click', () => opened++)
   await user.click(within(panel).getByTestId('attach-file'))
@@ -93,6 +93,7 @@ test('removing an attachment someone else already removed says so', async ({ adm
   await admin.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`)
   await user.click(remove)
   expect(await within(panel).findByTestId('attach-error')).toHaveTextContent(/not found/i)
+  await waitFor(() => expect(within(panel).queryByText('gone.txt')).not.toBeInTheDocument())
 })
 
 test('a comment on a row deleted meanwhile is refused and the draft is kept', async ({ admin }) => {

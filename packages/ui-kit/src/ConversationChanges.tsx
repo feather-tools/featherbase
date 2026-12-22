@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { SharingEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { RecordLink } from './RecordLink'
@@ -19,6 +20,7 @@ export interface RecordVersion {
     import_run?: string
     resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown }
     retirement?: { action: 'retired' | 'reactivated'; reason?: string }
+    sharing?: SharingEntry & { person_name: string }
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -55,11 +57,20 @@ function Value({ column, value, format, people, none = '∅' }: { column: string
   return <span className={format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'}>{format.value(column, value)}</span>
 }
 
+/** #1661: "shared this with Suresh, to view, until 31-Dec-2026". */
+function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_name: string }; people: ConversationPeople }) {
+  const person = <RecordLink table="Person" rowId={sharing.person} name={sharing.person_name} canOpen={people[sharing.person]?.can_open ?? false} />
+  if (sharing.action === 'stopped') return <>took this back from {person}</>
+  const what = `${sharing.may === 'edit' ? 'to edit' : 'to view'}${sharing.ends_on ? `, until ${fmtDate(sharing.ends_on)}` : ''}`
+  return sharing.action === 'shared' ? <>shared this with {person}, {what}</> : <>changed the share with {person}: {what}</>
+}
+
 function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): { words: ReactNode; details?: ReactNode } {
-  const { changed = [], created, import_run, resolution, retirement, undo } = version.data ?? {}
+  const { changed = [], created, import_run, resolution, retirement, sharing, undo } = version.data ?? {}
   const value = (column: string, v: unknown, none?: string) => <Value column={column} value={v} format={format} people={people} none={none} />
   const what = undo ? 'undid what was changed while acting'
     : retirement ? `${retirement.action} this`
+    : sharing ? <SharingWords sharing={sharing} people={people} />
     : resolution ? (resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value')
     : import_run ? 'imported this' : created ? 'created this' : null
   const list = [

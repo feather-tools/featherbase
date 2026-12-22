@@ -2,11 +2,11 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
-  "version": "0.2.28",
+  "version": "0.2.29",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
   "icon": "inbox",
-  "recordPages": {"tickets.ticket": "/tickets/?ticket={row}"},
+  "recordPages": {"tickets.ticket": "/tickets/?ticket={row}", "tickets.request": "/tickets/?ticket={row}"},
   "accent": "green",
   "server": "dist/server.mjs",
   "client": "dist/client",
@@ -164,7 +164,8 @@
     {"id": "declared_sidebar", "fromVersion": "0.2.24", "toVersion": "0.2.25", "operations": []},
     {"id": "raiser_assignee_moves", "fromVersion": "0.2.25", "toVersion": "0.2.26", "operations": [{"kind": "addColumn", "table": "tickets.ticket", "column": {"column_name": "moves", "label": "Its moves in history (JSON)", "column_type": "Text", "hidden": true}}]},
     {"id": "stars", "fromVersion": "0.2.26", "toVersion": "0.2.27", "operations": []},
-    {"id": "ticket_comments", "fromVersion": "0.2.27", "toVersion": "0.2.28", "operations": []}
+    {"id": "share_a_ticket", "fromVersion": "0.2.27", "toVersion": "0.2.28", "operations": []},
+    {"id": "ticket_comments", "fromVersion": "0.2.28", "toVersion": "0.2.29", "operations": []}
   ],
   "baseTables": {"read": {"Data Quality Row": ["ticket", "affected_table", "affected_row", "fixed_on", "note"]}},
   "permissions": [
