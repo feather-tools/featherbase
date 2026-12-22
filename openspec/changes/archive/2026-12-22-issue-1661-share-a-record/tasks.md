@@ -18,5 +18,5 @@
 ## 3. Check
 
 - [x] 3.1 Typechecks, touched tests, scenario and spec checks
-- [ ] 3.2 An independent headless check of the issue's numbered list, on a package's page and in the Admin
-- [ ] 3.3 An independent review of who can read what
+- [x] 3.2 An independent headless check of the issue's numbered list, on a package's page and in the Admin
+- [x] 3.3 An independent review of who can read what
