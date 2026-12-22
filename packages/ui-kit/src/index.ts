@@ -53,8 +53,13 @@ export { PathBar, RecentPaths, type PathStep } from './PathBar'
 export { TreeOutline, type TreeNode } from './TreeOutline'
 export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedArea } from './AreaPicker'
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
+export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPicker'
+export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
+export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
+export { Calendar } from './Calendar'
+export { Timeline } from './Timeline'
 export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
 export { FindingCard, type FindingTone } from './FindingCard'
 // Still changing: the table look, with the list view redesign (#1623).
@@ -69,6 +74,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 
 // The shared sidebar

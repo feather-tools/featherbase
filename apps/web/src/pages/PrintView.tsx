@@ -5,7 +5,7 @@ import { api, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { useSettings } from '../lib/settings'
 import { metaQuery, NO_COLUMN_TYPES, type ColumnDef, type TableMeta, useMeta } from '../lib/meta'
-import { buttonClasses, inputClasses } from '@featherbase/ui-kit'
+import { RecordLink, RecordPdf, buttonClasses, inputClasses } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 
@@ -133,7 +133,8 @@ export function PrintView({
         <div>
           <h1 className="text-2xl font-semibold">{table}</h1>
           <p className="text-sm text-ink-muted" data-testid="print-docname">
-            {name}
+            {/* #1227: the record as a link to it, in the words the page printed before: its id (an invoice's number) */}
+            <RecordLink table={table} rowId={name} name={name} />
           </p>
         </div>
         <div className="flex items-center gap-2 print:hidden">
@@ -175,6 +176,11 @@ export function PrintView({
           <button onClick={() => window.print()} className={buttonClasses()} data-testid="print-button">
             Print
           </button>
+          {/* #1662: the same PDF a package's page offers, of the page shown here: its format and letterhead, or the
+              plain layout and none when this person can't read the formats. Offered once both lists are known. */}
+          {!formats.isLoading && !letterHeads.isLoading && (
+            <RecordPdf table={table} row={name} format={active?.row_id ?? 'standard'} letterHead={activeLetterHead?.row_id ?? 'none'} />
+          )}
         </div>
       </div>
 

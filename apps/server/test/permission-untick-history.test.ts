@@ -4,7 +4,7 @@ import { test } from './pg-test'
 import { sql } from '../src/db'
 import { expectStatus } from './fixtures'
 
-// #1034: unticking a grant in the permission matrix ends the access even when
+// #1034: unticking a grant under Who Can Use It ends the access even when
 // the grant has history, and the history outlives it. Before this, an edited
 // grant refused with "it has 2 history entries" and the person kept the access.
 const DT = 'Untick Doc'
