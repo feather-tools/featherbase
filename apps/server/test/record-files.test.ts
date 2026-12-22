@@ -7,7 +7,9 @@ import { test } from './pg-test'
 import { createUserWithRole, expectStatus, grantRole } from './fixtures'
 import { config } from '../src/config'
 import { parseInstanceAddresses } from '../src/instance-addresses'
-import { deleteStored } from '../src/storage'
+import { sql } from '../src/db'
+import { deleteStored, saveUpload } from '../src/storage'
+import { WORK, actAsWorld, send } from './act-as-app'
 
 const TABLE = 'Rf Order'
 const at = (row: string) => `/api/files/${encodeURIComponent(TABLE)}/${row}`
@@ -132,5 +134,16 @@ describe("a record's files", () => {
     await admin.post('/api/table_def', { name: 'Rf Kumar Orders', kind: 'view', view_of: TABLE, view_filters: [['customer', '=', 'Kumar Stores']] })
     const { files } = await admin.get<{ files: Listed[] }>('/api/files/Rf%20Kumar%20Orders/O-1')
     expect(files.map((f) => f.file_name)).toEqual(['receipt.txt'])
+  })
+
+  // A link in a page names no app version, and a file is content, not a shape the page must know.
+  test("open by a plain link on a record of an app that has had a migration", async ({ admin, createUser }) => {
+    const { meena } = await actAsWorld(admin, createUser)
+    await send(meena, 'POST', '/api/save_row', { table: WORK, row: { row_id: 'm-1', title: 'Count the shelf' } })
+    const { file_url } = await saveUpload(Buffer.from('the content'), 'a.txt', true)
+    onTestFinished(() => deleteStored(file_url).catch(() => {}))
+    await sql`insert into file ${sql({ row_id: 'rf-m1', file_name: 'a.txt', mime_type: 'text/plain', file_url, ref_table: WORK, ref_name: 'm-1', is_private: true })}`
+    await expectStatus(await admin.fetch(`/api/table/${WORK}/m-1`), 409)
+    await expectStatus(await admin.fetch(file_url), 200)
   })
 })
