@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
-import { choiceLabel, isEmptyFor, pickFirstMessage, tableHref, SITE_FILE } from 'shared'
+import { choiceLabel, isEmptyFor, pickFirstMessage, prettifyLabel, tableHref, SITE_FILE } from 'shared'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 import type { ColumnDef, TableMeta } from '../lib/meta'
@@ -101,7 +101,7 @@ export function FieldControl({
   const waitsId = `${controlId}-waits`
   const waitsNote = waiting && needed ? (
     <p id={waitsId} className="mt-1 text-xs text-ink-subtle" data-testid={`waits-${field.column_name}`}>
-      {t(pickFirstMessage(needed.label ?? needed.column_name))}
+      {t(pickFirstMessage(needed.label || prettifyLabel(needed.column_name)))}
     </p>
   ) : null
   const managedId = `${controlId}-managed`
