@@ -1,108 +1,219 @@
 // #1653: how a UI kit component gets the platform's data, on its own: the page client a package's page uses with
-// nothing declared, and the reads every component on a page shares. Made-up paths and words.
+// nothing declared, and the reads every place in a window shares. Made-up paths and words.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, PlatformRefusal, pageClient, usePlatformRead, type PlatformCalls } from '@featherbase/ui-kit'
+import {
+  PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageClient, signPageCallsAs, usePlatformChange, usePlatformRead,
+  type PlatformCalls,
+} from '@featherbase/ui-kit'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.removeItem('fc_token'); signPageCallsAs({ storedSignIn: false }) })
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const VERSIONS = '/api/runtime_app_versions'
 
-test("the page client names every installed app at the version of the page's first call, once", async () => {
-  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === '/api/runtime_app_versions' ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({ ok: true }))
+// ---- the page client ----
+
+test("the page client names every installed app at the version of the page's first call, once, on every kind of call", async () => {
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({ ok: true }))
   vi.stubGlobal('fetch', fetch)
   const calls = pageClient()
   await calls.get('/api/tags/shelves.bin/BIN-1')
   await calls.post('/api/tags', { table: 'shelves.bin', row_id: 'BIN-1', tag: 'cold' })
+  await calls.patch('/api/board/shelves.bin', { moved: 'BIN-1' })
+  await calls.put('/api/board/shelves.bin', { lanes: [] })
   await calls.delete('/api/tags/shelves.bin/BIN-1/cold')
-  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/runtime_app_versions', '/api/tags/shelves.bin/BIN-1', '/api/tags', '/api/tags/shelves.bin/BIN-1/cold'])
+  const form = new FormData(); form.append('file', new Blob(['x']), 'x.txt')
+  await calls.upload(form)
+  expect(fetch.mock.calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
+    `GET ${VERSIONS}`, 'GET /api/tags/shelves.bin/BIN-1', 'POST /api/tags', 'PATCH /api/board/shelves.bin', 'PUT /api/board/shelves.bin',
+    'DELETE /api/tags/shelves.bin/BIN-1/cold', 'POST /api/upload_file',
+  ])
   for (const [, init] of fetch.mock.calls.slice(1)) {
-    expect((init as RequestInit).headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@2.0.0, orders@1.4.0' })
-    expect((init as RequestInit).credentials).toBe('same-origin')
+    expect(init?.headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@2.0.0, orders@1.4.0' })
+    expect(init?.credentials).toBe('same-origin')
   }
-  expect(fetch.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method)).toEqual([undefined, 'GET', 'POST', 'DELETE'])
+  // a file goes as it is, with the browser's own content type
+  const upload = fetch.mock.calls.at(-1)![1]!
+  expect(upload.body).toBe(form)
+  expect(upload.headers).not.toHaveProperty('Content-Type')
+})
+
+test("when the versions can't be read the call fails, nothing is sent without them, and the next call asks again", async () => {
+  let versionsUp = false
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS
+    ? (versionsUp ? json(['shelves@2.0.0']) : json({ error: { message: 'Service unavailable' } }, 503))
+    : json({ tags: [] }))
+  vi.stubGlobal('fetch', fetch)
+  const calls = pageClient()
+  await expect(calls.get('/api/tags/shelves.bin/BIN-1')).rejects.toMatchObject({ status: 503 })
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([VERSIONS])
+  versionsUp = true
+  await calls.get('/api/tags/shelves.bin/BIN-1')
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([VERSIONS, VERSIONS, '/api/tags/shelves.bin/BIN-1'])
+  expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@2.0.0' })
+})
+
+test("a refusal carries the platform's own words, its status, its type and the words for each field", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([])
+    : json({ error: { type: 'ValidationError', message: 'Check the highlighted fields', fields: { quantity: 'Must be at least 1' } } }, 417)))
+  const refused = await pageClient().post('/api/save_row', {}).catch((error: unknown) => error)
+  expect(refused).toBeInstanceOf(PlatformRefusal)
+  expect(refused).toMatchObject({ message: 'Check the highlighted fields', status: 417, type: 'ValidationError', fields: { quantity: 'Must be at least 1' } })
+})
+
+/** location.reload, which jsdom can't do, watched. */
+function watchReloads() {
+  const reload = vi.fn()
+  vi.stubGlobal('location', { ...window.location, reload })
+  return reload
+}
+
+test('the page reloads when View as has ended, as the Admin does, so it never shows two people', async () => {
+  const reload = watchReloads()
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : json({ error: { type: 'ConflictError', message: 'View as has ended. Reload to see your own view' } }, 409)))
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toMatchObject({ status: 409 })
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('another tab changing the signed-in account reloads the page; another key does not', () => {
+  const reload = watchReloads()
+  window.dispatchEvent(new StorageEvent('storage', { key: 'theme', oldValue: 'light', newValue: 'dark' }))
+  expect(reload).not.toHaveBeenCalled()
+  window.dispatchEvent(new StorageEvent('storage', { key: 'fc_token', oldValue: 'meena', newValue: 'priya' }))
+  expect(reload).toHaveBeenCalledTimes(1)
 })
 
 test("the page client signs in as the page's own client: the tab's stored sign-in only when the page uses it", async () => {
   const fetch = vi.fn(async (_path: string, _init?: RequestInit) => json([]))
   vi.stubGlobal('fetch', fetch)
   localStorage.setItem('fc_token', 'tab-token')
-  try {
-    await pageClient().get('/api/tags/shelves.bin/BIN-1')
-    await pageClient({ storedSignIn: true }).get('/api/tags/shelves.bin/BIN-1')
-  } finally { localStorage.removeItem('fc_token') }
-  const signedWith = fetch.mock.calls.filter(([path]) => path !== '/api/runtime_app_versions')
-    .map(([, init]) => (init?.headers as Record<string, string>).Authorization)
+  await pageClient().get('/api/tags/shelves.bin/BIN-1')
+  await pageClient({ storedSignIn: true }).get('/api/tags/shelves.bin/BIN-1')
+  const signedWith = fetch.mock.calls.filter(([path]) => path !== VERSIONS).map(([, init]) => (init?.headers as Record<string, string>).Authorization)
   expect(signedWith).toEqual([undefined, 'Bearer tab-token'])
 })
 
-test("a refusal carries the platform's own words and its status", async () => {
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/runtime_app_versions' ? json([]) : json({ error: { message: 'App shelves was upgraded. Reload its current client' } }, 409)))
-  const refused = await pageClient().get('/api/tags/shelves.bin/BIN-1').catch((error: unknown) => error)
-  expect(refused).toBeInstanceOf(PlatformRefusal)
-  expect(refused).toMatchObject({ message: 'App shelves was upgraded. Reload its current client', status: 409 })
-})
+// ---- reads that stay fresh ----
 
-/** A client whose tags answer from a list the test changes, counting each read. */
-function fakeTags() {
-  let tags = ['cold']
+/** A client whose answers the test sets per path, counting each read. */
+function fakeServer(answers: Record<string, unknown>) {
   const reads = vi.fn()
   const calls: PlatformCalls = {
-    get: async <T,>(path: string) => { reads(path); return { tags: [...tags] } as T },
-    post: async <T,>() => ({}) as T,
-    delete: async <T,>() => ({}) as T,
+    get: async <T,>(path: string) => { reads(path); return structuredClone(answers[path]) as T },
+    post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
+    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
   }
-  return { calls, reads, set: (next: string[]) => { tags = next } }
+  return { calls, reads, answers }
 }
 
-function Shown({ name, path }: { name: string; path: string }) {
-  const read = usePlatformRead<{ tags: string[] }>(path)
-  return <p data-testid={name}>{read.loading && !read.data ? '…' : read.data?.tags.join(', ')}</p>
+const THREAD = '/api/comments/shelves.bin/BIN-1'
+const COUNT = '/api/comment_counts'
+function Thread({ name = 'thread' }: { name?: string }) {
+  const read = usePlatformRead<string[]>(THREAD, { topics: ['comments'] })
+  return <p data-testid={name}>{read.data?.join(', ')}</p>
 }
-function Refresher({ path }: { path: string }) {
-  const read = usePlatformRead<{ tags: string[] }>(path)
-  return <button onClick={() => void read.refresh()}>Refresh</button>
+function Count({ name = 'count' }: { name?: string }) {
+  const read = usePlatformRead<number>(COUNT, { topics: ['comments'] })
+  return <p data-testid={name}>{read.data}</p>
+}
+function Answer({ topics = ['comments'] }: { topics?: string[] }) {
+  const changed = usePlatformChange()
+  return <button onClick={() => void changed(...topics)}>Answer</button>
 }
 
-test('every component showing one read shares one call, and a refresh after a write redraws them all', async () => {
-  const tags = fakeTags()
-  render(<PlatformProvider calls={tags.calls}>
-    <Shown name="form" path="/api/tags/shelves.bin/BIN-1" />
-    <Shown name="side" path="/api/tags/shelves.bin/BIN-1" />
-    <Refresher path="/api/tags/shelves.bin/BIN-1" />
-  </PlatformProvider>)
-  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold'))
-  expect(screen.getByTestId('side')).toHaveTextContent('cold')
-  expect(tags.reads).toHaveBeenCalledTimes(1)
-  tags.set(['cold', 'fragile'])
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold, fragile'))
-  expect(screen.getByTestId('side')).toHaveTextContent('cold, fragile')
-  expect(tags.reads).toHaveBeenCalledTimes(2)
+test('every component showing one read shares one call, across providers of one client, and a change redraws them all', async () => {
+  const server = fakeServer({ [THREAD]: ['Is BIN-1 cold?'] })
+  // The Admin wraps each moved component in its own provider; they still share one store.
+  render(<>
+    <PlatformProvider calls={server.calls}><Thread name="form" /></PlatformProvider>
+    <PlatformProvider calls={server.calls}><Thread name="side" /></PlatformProvider>
+    <PlatformProvider calls={server.calls}><Answer /></PlatformProvider>
+  </>)
+  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('Is BIN-1 cold?'))
+  expect(screen.getByTestId('side')).toHaveTextContent('Is BIN-1 cold?')
+  expect(server.reads).toHaveBeenCalledTimes(1)
+  server.answers[THREAD] = ['Is BIN-1 cold?', 'Yes, 4°']
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('Yes, 4°'))
+  expect(screen.getByTestId('side')).toHaveTextContent('Yes, 4°')
+  expect(server.reads).toHaveBeenCalledTimes(2)
+})
+
+test('a change of a topic redraws every read about it: the panel, the page and the count, even through another client', async () => {
+  const page = fakeServer({ [THREAD]: ['Is BIN-1 cold?'], [COUNT]: 1 })
+  // the platform's bar: its own copy of the kit, through the Admin's client
+  const bar = fakeServer({ [COUNT]: 1 })
+  render(<>
+    <PlatformProvider calls={page.calls}><Thread /><Count name="page-count" /><Answer /></PlatformProvider>
+    <PlatformProvider calls={bar.calls}><Count name="bar-count" /></PlatformProvider>
+  </>)
+  await waitFor(() => expect(screen.getByTestId('bar-count')).toHaveTextContent('1'))
+  page.answers[THREAD] = ['Is BIN-1 cold?', 'Yes, 4°']; page.answers[COUNT] = 2; bar.answers[COUNT] = 2
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent('Yes, 4°'))
+  await waitFor(() => expect(screen.getByTestId('page-count')).toHaveTextContent('2'))
+  await waitFor(() => expect(screen.getByTestId('bar-count')).toHaveTextContent('2'))
+})
+
+test('a screen keeping the same data elsewhere hears each change', () => {
+  const heard = vi.fn()
+  const stop = onPlatformChange(heard)
+  const server = fakeServer({})
+  render(<PlatformProvider calls={server.calls}><Answer topics={['comments', 'questions']} /></PlatformProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+  stop()
+  expect(heard).toHaveBeenCalledWith(['comments', 'questions'])
+})
+
+test('a read nobody shows when it changes is read again when shown, never left with the old answer', async () => {
+  const server = fakeServer({ [THREAD]: ['Is BIN-1 cold?'] })
+  const page = (shown: boolean) => <PlatformProvider calls={server.calls}>{shown && <Thread />}<Answer /></PlatformProvider>
+  const { rerender } = render(page(true))
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent('Is BIN-1 cold?'))
+  rerender(page(false))
+  server.answers[THREAD] = ['Is BIN-1 cold?', 'Yes, 4°']
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+  expect(server.reads).toHaveBeenCalledTimes(1)
+  rerender(page(true))
+  // the last answer shows at once, then the new one
+  expect(screen.getByTestId('thread')).toHaveTextContent('Is BIN-1 cold?')
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent('Yes, 4°'))
+  expect(server.reads).toHaveBeenCalledTimes(2)
 })
 
 test("the window regaining focus reads again, once for the page, so another person's change shows", async () => {
-  const tags = fakeTags()
-  render(<PlatformProvider calls={tags.calls}>
-    <Shown name="form" path="/api/tags/shelves.bin/BIN-1" />
-    <Shown name="side" path="/api/tags/shelves.bin/BIN-1" />
-  </PlatformProvider>)
-  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold'))
-  tags.set([])
+  const server = fakeServer({ [THREAD]: ['Is BIN-1 cold?'] })
+  render(<PlatformProvider calls={server.calls}><Thread name="form" /><Thread name="side" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('Is BIN-1 cold?'))
+  server.answers[THREAD] = []
   await act(async () => { window.dispatchEvent(new Event('focus')) })
   await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent(/^$/))
   expect(screen.getByTestId('side')).toHaveTextContent(/^$/)
-  expect(tags.reads).toHaveBeenCalledTimes(2)
+  expect(server.reads).toHaveBeenCalledTimes(2)
 })
 
-test('a read shown again after nobody showed it reads again, so a panel opened later is not stale', async () => {
-  const tags = fakeTags()
-  const page = (shown: boolean) => <PlatformProvider calls={tags.calls}>{shown && <Shown name="form" path="/api/tags/shelves.bin/BIN-1" />}</PlatformProvider>
-  const { rerender } = render(page(true))
-  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold'))
-  rerender(page(false))
-  tags.set(['cold', 'fragile'])
-  rerender(page(true))
-  await waitFor(() => expect(screen.getByTestId('form')).toHaveTextContent('cold, fragile'))
-  expect(tags.reads).toHaveBeenCalledTimes(2)
+test("when the person changes, every answer held is dropped and what is shown is read again as the new one", async () => {
+  const server = fakeServer({ [THREAD]: ["Meena's note"] })
+  render(<PlatformProvider calls={server.calls}><Thread /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent("Meena's note"))
+  server.answers[THREAD] = ["Priya's note"]
+  act(() => forgetPlatformReads())
+  expect(screen.getByTestId('thread')).not.toHaveTextContent("Meena's note")
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note"))
+})
+
+test("on a package's page, the SDK changing how the page signs in drops what was read by the cookie", async () => {
+  localStorage.setItem('fc_token', 'priya-token')
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === VERSIONS) return json([])
+    const signedIn = (init?.headers as Record<string, string>).Authorization
+    return json(signedIn ? ["Priya's note"] : ["Meena's note"])
+  }))
+  // no provider: the kit's own page client, by the cookie until the SDK says otherwise
+  render(<Thread />)
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent("Meena's note"))
+  act(() => signPageCallsAs({ storedSignIn: true }))
+  expect(screen.getByTestId('thread')).not.toHaveTextContent("Meena's note")
+  await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note"))
 })
