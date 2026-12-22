@@ -34,7 +34,7 @@ rules:
     - Keep it short and say why in terms of what users get.
     - List the capabilities (New, then Modified) in the order a person meets them in the user journey.
     - Must use grill-me skill - one decision per question, showing the text it will write into the artifact (paraphrased is fine), with the alternatives
-    # - Must use adversarial-authoring skill - only with the human's consent (AGENTS.md § Review guidelines)
+    # - Must use adversarial-authoring skill - only with the human's consent (CLAUDE.md § Review guidelines)
     # - Must use glossary skill
   design:
     - Holds only design decisions. A decision has a real alternative a good engineer might pick, and picking wrong is costly (data shape, an API contract, security, or hard to undo once shipped). The spec restated goes nowhere; plain implementation goes in tasks; agreed UI details go in the issue's UI checklist. Each decision names the alternative rejected and why.

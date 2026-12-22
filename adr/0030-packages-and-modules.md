@@ -91,9 +91,9 @@ switchable rule keeps what the objection protected.
 ### 2. Permissions live in Featherbase roles
 
 The aim (owner, 22-Dec-2026): "move all sorts of permission ideas, role-based access control,
-role-level filtering, all of that into the platform, and every app should use this." So when a
-package shows another Table's rows, the person's own permission decides, and a package that relied
-on the platform's reads ships the grants its people need. Business Roles belong to the platform.
+role-level filtering, all of that into the platform, and every app should use this." Business Roles
+belong to the platform. How a package reads another Table's rows for a person is still open with the
+owner, and gets its own ADR.
 
 What a person may read or change is decided by their roles, as for any Table. A package is not
 forced to declare permissions in `featherbase.json`. A package may still ship default roles and
