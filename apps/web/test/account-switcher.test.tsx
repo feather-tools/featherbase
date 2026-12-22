@@ -8,10 +8,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Sql } from 'postgres'
 import { issueSession } from 'server/src/auth'
-import { configureDelegated } from 'server/test/identity-fixtures'
+import { configureDelegated, configureGoogle } from 'server/test/identity-fixtures'
+import { configureMicrosoft } from 'server/test/microsoft-mock'
 import { test, expect, renderApp } from './pg-test'
 import { browserAccounts, getToken } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
+import { takeLoginNext } from '../src/pages/Login'
 import { lastUsedText } from '../src/components/AccountChooser'
 
 const anonymous = { user: null, token: null } as never
@@ -54,6 +56,17 @@ async function signInHere(person: string) {
 async function person(db: Sql, name: string, email: string) {
   const [row] = await db`insert into person (row_id, full_name, email, enabled) values (${`psn_${name.toLowerCase().replace(/\W/g, '')}`}, ${name}, ${email}, true) returning row_id`
   return String(row.row_id)
+}
+
+/** An account signed in with Microsoft or Google on this browser, whose session has ended. */
+async function endedProviderAccount(db: Sql, method: 'microsoft' | 'google', email: string) {
+  const siraj = await person(db, 'Siraj Made-up', email)
+  await db`insert into sign_in_identity (id, person_id, method, subject, email, linked_by) values ('idn-1722', ${siraj}, ${method}, 'sub-1722', ${email}, 'Administrator')`
+  const token = (await issueSession(siraj, { method, identity: 'idn-1722' })).token
+  jar.set('sid', { value: token, path: '/' })
+  await fetch('/api/accounts', { method: 'POST' })
+  jar.delete('sid')
+  await db`update person set enabled = false where row_id = ${siraj}`
 }
 
 describe('#1255: the sign-in page lists the accounts on this browser', () => {
@@ -134,6 +147,29 @@ describe('#1255: the sign-in page lists the accounts on this browser', () => {
     expect(within(row).getByTestId('account-way-in')).toHaveTextContent('StyleHR · EMP0412')
     await userEvent.click(within(row).getByRole('button', { name: /Sign in/ }))
     expect(await screen.findByText(/Signing in as/)).toHaveTextContent('Signing in as EMP0412')
+  })
+
+  // #1722: the password form is no use to them, and a password manager writes in its empty box.
+  test.for([['microsoft', configureMicrosoft], ['google', configureGoogle]] as const)('an ended %s account goes straight back to its provider, named, and keeps the page asked for', async ([method, configure], { db }) => {
+    await configure({ client_id: 'test-client-id' })
+    await endedProviderAccount(db as Sql, method, 'siraj+made-up@example.test')
+    const load = vi.spyOn(pageLoad, 'assign').mockImplementation(() => {})
+    await renderApp('/featherbase/login?next=%2Ffeatherbase%2Faccount%2Fsign-in-methods', anonymous)
+    await userEvent.click(within(await screen.findByTestId('account-choice')).getByRole('button', { name: 'Sign in' }))
+    expect(load).toHaveBeenCalledExactlyOnceWith(`/api/oauth/${method}/login?login_hint=siraj%2Bmade-up%40example.test`)
+    expect(screen.queryByTestId('login-form')).not.toBeInTheDocument()
+    expect(takeLoginNext()).toBe('/featherbase/account/sign-in-methods')
+  })
+
+  test('an ended Microsoft account opens the sign-in page when Microsoft is no longer offered', async ({ db }) => {
+    await configureMicrosoft({ client_id: 'test-client-id' })
+    await endedProviderAccount(db as Sql, 'microsoft', 'siraj.made-up@example.test')
+    await (db as Sql)`update sign_in_method set enabled = false where kind = 'microsoft'`
+    const load = vi.spyOn(pageLoad, 'assign').mockImplementation(() => {})
+    await renderApp('/featherbase/login', anonymous)
+    await userEvent.click(within(await screen.findByTestId('account-choice')).getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument()
+    expect(load).not.toHaveBeenCalled()
   })
 
   test('Remove an account from this list ends its session and drops it', async ({ db }) => {
@@ -365,5 +401,16 @@ describe('#1255: when the list itself cannot be read', () => {
     const ended = await within(await screen.findByTestId('account-switcher')).findByRole('menuitem', { name: /Signed out: the account was turned off/ })
     await userEvent.click(ended)
     expect(load).toHaveBeenCalledWith('/featherbase/login?add=1')
+  })
+  test('an ended Microsoft account in the menu goes straight back to Microsoft, then to this page', async ({ admin, db }) => {
+    await configureMicrosoft({ client_id: 'test-client-id' })
+    await endedProviderAccount(db as Sql, 'microsoft', 'siraj.made-up@example.test')
+    jar.set('sid', { value: admin.token!, path: '/' })
+    await fetch('/api/accounts', { method: 'POST' })
+    const load = vi.spyOn(pageLoad, 'assign').mockImplementation(() => {})
+    await renderApp('/featherbase/admin', admin)
+    await userEvent.click(await screen.findByTestId('session-user'))
+    await userEvent.click(await within(await screen.findByTestId('account-switcher')).findByRole('menuitem', { name: /Siraj Made-up/ }))
+    expect(load).toHaveBeenCalledExactlyOnceWith('/api/oauth/microsoft/login?login_hint=siraj.made-up%40example.test')
   })
 })
