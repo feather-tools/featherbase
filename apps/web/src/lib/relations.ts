@@ -4,6 +4,7 @@ import type { Connection } from './connections'
 import { dataColumns } from './list-view-columns'
 import { linkRowsTable, metaQuery, tableLabel, type TableMeta } from './meta'
 import { rowTitleQuery } from './row-titles'
+import { OPAQUE_ID, UNSEEN_ROW } from 'shared'
 
 // #910 D3: what the drill pane, the map and the tree show about one row,
 // composed from reads the server already scopes by permission — the row
@@ -121,7 +122,6 @@ export function groupRowsQuery(connection: Pick<Connection, 'table' | 'filters'>
 
 // Ids the platform makes up: content hashes, plain counters, opaque person
 // ids and numbered series ("PL-.####").
-const OPAQUE_ID = /^(psn|svc)_[a-z2-7]{20}$/
 function generatedIds(pattern: string): boolean {
   return pattern === 'hash' || pattern === 'integer' || pattern.startsWith('opaque:') || /\.#+$/.test(pattern)
 }
@@ -158,8 +158,6 @@ export function useRowName(table: string | undefined, rowId: string | undefined)
   return useRowNames(table && rowId ? [{ table, row_id: rowId }] : [])[0] ?? { state: 'loading' }
 }
 
-/** What a step, a pane or a tree line says for a row the viewer cannot read. */
-export const UNSEEN_ROW = 'A row you cannot see'
 
 /** A row as a filter names it, in a chip and on the path bar: its title alone
  *  (#792, #1276: "Site: Bayside"), or the neutral words. */

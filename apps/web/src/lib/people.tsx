@@ -1,5 +1,5 @@
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query'
-import { SYSTEM_ACTOR_LABELS } from 'shared'
+import { OPAQUE_ID, SYSTEM_ACTOR_LABELS } from 'shared'
 import { RecordLink } from '@featherbase/ui-kit'
 import { api } from './api'
 import { useCapabilities } from './session'
@@ -8,10 +8,9 @@ import { useCapabilities } from './session'
 // it where a name exists. Names are fetched in batches — every name asked
 // for in the same tick goes in one POST /api/people/names.
 
-const OPAQUE = /^(psn|svc)_[a-z2-7]{20}$/
 
 export function isOpaqueId(id: string): boolean {
-  return OPAQUE.test(id)
+  return OPAQUE_ID.test(id)
 }
 
 let queued: Map<string, ((name: string | null) => void)[]> | null = null
