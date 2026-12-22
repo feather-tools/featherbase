@@ -756,9 +756,26 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
 // validated, and a version shipped twice with different files dropped as a
 // conflict (Codex round 1 on #643: the release guard must agree with boot).
 // Registers nothing.
+/** A folder the loader refused, and the app and version it declares where its featherbase.json still reads. */
+export interface LoadFailure { path: string; error: string; name?: string; version?: string }
+async function declaredIn(directory: string): Promise<{ name?: string; version?: string }> {
+  try {
+    const { name, version } = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8')) as Record<string, unknown>
+    return { ...(typeof name === 'string' ? { name } : {}), ...(typeof version === 'string' ? { version } : {}) }
+  } catch {
+    return {}
+  }
+}
+
+/** Jeyarama's rehearsal of #1694: the folders on `paths` declaring app `name` that the loader refused, with its reason,
+ *  so a release says why an app can't be served instead of calling it not shipped. */
+export async function refusedFolders(paths: string[], name: string): Promise<LoadFailure[]> {
+  return (await loadArtifacts(paths)).failures.filter(failure => failure.name === name)
+}
+
 async function loadArtifacts(paths: string[]) {
   const loaded = new Map<string, RuntimePackage>()
-  const failures: { path: string; error: string }[] = []
+  const failures: LoadFailure[] = []
   const duplicates = new Set<string>()
   // `<folder>/*` is every folder in it: an image can set this variable once
   // though the apps it holds depend on the instance it was built for (#703).
@@ -798,7 +815,7 @@ async function loadArtifacts(paths: string[]) {
       }
       loaded.set(key, pkg)
     } catch (error) {
-      failures.push({ path: directory, error: errorMessage(error) })
+      failures.push({ path: directory, error: errorMessage(error), ...(await declaredIn(directory)) })
     }
   }
   return { loaded, failures }
