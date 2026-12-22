@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An app such as Tasker is built and delivered on its own, separately from
+An app such as Tickets is built and delivered on its own, separately from
 Featherbase itself. Installing it, opening it, upgrading it, and turning it
 off keeps its data safe, keeps it out of every other app's way, and never
 requires rebuilding Featherbase. Featherbase only installs apps that have
@@ -18,8 +18,8 @@ access to, SHALL NOT appear in anyone's app catalog.
 
 #### Scenario: Only the accessible apps show up
 
-- **WHEN** an admin installs Tasker and gives a colleague access to it
-- **THEN** the colleague sees Tasker in their app catalog and can open it
+- **WHEN** an admin installs an app and gives a colleague access to it
+- **THEN** the colleague sees the app in their app catalog and can open it
 - **AND** someone without access does not see it there
 
 ### Requirement: Disabling keeps the data safe
@@ -30,16 +30,16 @@ it holds untouched.
 
 #### Scenario: A stale tab can't sneak a write through
 
-- **WHEN** an admin disables Tasker while a colleague still has it open, and
+- **WHEN** an admin disables an app while a colleague still has it open, and
   that colleague tries to save a change
 - **THEN** the save is refused
-- **AND** every row Tasker held before is still there afterward
+- **AND** every row the app held before is still there afterward
 
 #### Scenario: A turned-off app can't be opened
 
-- **WHEN** an admin turns Tasker off and a colleague then opens its address
+- **WHEN** an admin turns an app off and a colleague then opens its address
 - **THEN** they are told it is unavailable and that its data is kept
-- **AND** Tasker is no longer in their app catalog
+- **AND** the app is no longer in their app catalog
 
 ### Requirement: Re-enabling needs the app's code in place
 
@@ -49,9 +49,9 @@ and its data SHALL stay intact and untouched until it's restored.
 
 #### Scenario: Code goes missing and comes back
 
-- **WHEN** Tasker's code is unavailable during a restart and is restored on
+- **WHEN** an app's code is unavailable during a restart and is restored on
   the next one
-- **THEN** Tasker stays unavailable in between
+- **THEN** the app stays unavailable in between
 - **AND** once restored, its work is exactly as it was, with nothing run twice
 
 ### Requirement: Removing an app isn't offered yet
@@ -91,9 +91,9 @@ previous version — until the admin explicitly activates the new one.
 
 #### Scenario: Existing rows survive, extra fields start empty
 
-- **WHEN** Tasker is upgraded to a version that adds an optional project
-  description
-- **THEN** every existing project keeps its data
+- **WHEN** an app is upgraded to a version that adds an optional description
+  to one of its tables
+- **THEN** every existing row of that table keeps its data
 - **AND** the new description starts empty until someone fills it in
 
 #### Scenario: Turning it on is a separate, explicit step
@@ -186,12 +186,6 @@ policies SHALL require a new package version and ordinary preview, upgrade and
 activation; stored artifacts SHALL NOT be rewritten or automatically upgraded.
 Pending/obsolete clients SHALL retain existing fail-closed identity behavior.
 
-#### Scenario: tasker_policy_upgrade_preserves_work
-- **WHEN** exact Tasker 2.0.0 is upgraded to a new artifact with explicit Table
-  policies through a code-only cumulative migration and activated
-- **THEN** existing work and retry identities remain intact and actions execute
-  under current Table permissions, without imposing store roles on Tasker
-
 #### Scenario: historical_artifact_is_not_relabelled
 - **WHEN** a policy is inserted into an installed artifact without a new version
 - **THEN** identity verification rejects it rather than trusting edited code
@@ -233,10 +227,10 @@ only to administrators. An ordinary member sees only the apps they may open.
 
 #### Scenario: A member can't turn an app off
 
-- **WHEN** an ordinary member tries to turn Tasker off or preview an upgrade
+- **WHEN** an ordinary member tries to turn an app off or preview an upgrade
   of it
 - **THEN** it is refused
-- **AND** Tasker stays on
+- **AND** the app stays on
 
 ### Requirement: Access an app grants lasts only while it is on
 
@@ -246,10 +240,10 @@ withdraw that access, unless another app that is still on grants the same.
 
 #### Scenario: Turning off the only app that grants it
 
-- **WHEN** Tasker is the only app letting members read comments and an admin
-  turns Tasker off
+- **WHEN** an app is the only app letting members read comments and an admin
+  turns it off
 - **THEN** members can no longer read comments
-- **AND** turning Tasker back on gives that access back
+- **AND** turning the app back on gives that access back
 
 ### Requirement: Changing an app waits for work already under way
 
@@ -552,10 +546,10 @@ Then the platform destination is named "Featherbase"
 #### Scenario: An installed app preserves the platform name
 
 ```gherkin
-Given the user is a System Manager with Tasker installed
-When the user inspects the destination switcher while using Tasker
+Given the user is a System Manager with Tickets installed
+When the user inspects the destination switcher while using Tickets
 Then the platform destination is named "Featherbase"
-And Tasker retains its own app name
+And Tickets retains its own app name
 ```
 
 ### Requirement: An app owns its screen under the shared top bar
@@ -565,26 +559,26 @@ An app SHALL own its address, document, state, content and styling outside share
 #### Scenario: A missing piece stays missing
 
 ```gherkin
-Given the user is using Tasker
-When a piece of Tasker's content cannot load
+Given the user is using Tickets
+When a piece of Tickets' content cannot load
 Then that piece is shown as missing
-And neither Tasker's home nor Featherbase replaces it
+And neither Tickets' home nor Featherbase replaces it
 ```
 
 #### Scenario: Signing in returns to the app that was opened
 
 ```gherkin
 Given the user is signed out
-When the user opens a nested Tasker address with a selected task and signs in
-Then the same address and selected task survive refreshing the page
+When the user opens a nested Tickets address with a selected ticket and signs in
+Then the same address and selected ticket survive refreshing the page
 ```
 
 #### Scenario: An app can be delivered without rebuilding core
 
 ```gherkin
-Given Featherbase has been built without Tasker's client files
-When built Tasker is installed
-Then Tasker opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
+Given Featherbase has been built without Tickets' client files
+When built Tickets is installed
+Then Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
 ```
 
 ### Requirement: An app's page follows the person's theme
@@ -646,9 +640,9 @@ Then they are the dark theme's green
 #### Scenario: An app that names no accent keeps Featherbase's
 
 ```gherkin
-Given Tasker names no accent
-When the user opens Tasker
-Then Tasker's selected view in the shared navigation is Featherbase's own blue
+Given an app names no accent
+When the user opens that app
+Then the app's selected view in the shared navigation is Featherbase's own blue
 ```
 
 #### Scenario: An accent Featherbase does not provide is refused

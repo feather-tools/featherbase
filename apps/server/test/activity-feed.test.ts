@@ -3,6 +3,7 @@ import { test } from './pg-test'
 import { issueSession } from '../src/auth'
 import { logActivity } from '../src/audit'
 import { sql } from '../src/db'
+import { installApp, registerApp, uninstallApp } from '../src/apps'
 import { expectStatus } from './fixtures'
 
 // #101 Phase 4: /api/activity_feed — 'mine' is the caller's raw trail;
@@ -116,6 +117,35 @@ describe('#101: GET /api/activity_feed', () => {
     })}`
     const team = await admin.get<{ items: Array<Record<string, unknown>> }>('/api/activity_feed?scope=team&limit=1')
     expect(team.items).toEqual([expect.objectContaining({ kind: 'change', sub: 'Feed Rowless DT', label: '', path: '' })])
+  })
+
+  test("'team' leaves out changes to a protected Table of an app that is turned off", async ({ admin }) => {
+    // The disabled app's Table cannot be read, so whether a change to its rows
+    // may be shown cannot be judged: none is shown.
+    const name = 'feedoff'
+    registerApp({ name, roles: ['Feed Off Member'], tables: [{
+      name: `${name}.secret`, label: 'Secret', module: name, id_pattern: 'prompt',
+      access_policy: { version: 1, roles: ['Feed Off Member'] },
+      columns: [{ column_name: 'title', column_type: 'Data' }],
+    }] })
+    await installApp(name)
+    try {
+      const [{ latest }] = await sql`select greatest(
+        (select max(created_at) from version),
+        (select max(created_at) from activity_log)
+      ) as latest`
+      const at = new Date(new Date(latest ?? Date.now()).getTime() + 1000)
+      await sql`insert into version ${sql({
+        row_id: 'feed-off-secret', created_by: 'Administrator', updated_by: 'Administrator', created_at: at, updated_at: at,
+        submission_status: 'draft', ref_table: `${name}.secret`, ref_name: 'SECRET-1', data: '{}',
+      })}`
+      await sql`update installed_app set enabled = false where name = ${name}`
+      const team = await admin.get<{ items: Array<Record<string, unknown>> }>('/api/activity_feed?scope=team&limit=100')
+      expect(team.items.filter((i) => i.sub === `${name}.secret`)).toEqual([])
+    } finally {
+      await sql`update installed_app set enabled = true where name = ${name}`
+      await uninstallApp(name)
+    }
   })
 
   test("'team' is refused without System Manager", async ({ admin, api }) => {

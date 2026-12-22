@@ -24,7 +24,7 @@ context: |
   .copier-answers.yml.
 
   Project: Featherbase is a metadata-driven low-code app platform (TypeScript
-  monorepo: apps/server, apps/web, runtime apps such as Tasker). Specs are read
+  monorepo: apps/server, apps/web, runtime apps such as Tickets). Specs are read
   by product people and new contributors, not just programmers.
 
 # Per-artifact rules. They apply to every change. A line that applies to one mode only says so

@@ -19,7 +19,6 @@ import { overrideVariable } from 'server/src/env'
 import { drainJobs, loadJobs } from 'server/src/jobs'
 import { runMain } from 'server/test/command-io'
 import { scenarioFor } from 'server/test/scenario'
-import { admitTasker } from 'server/test/tasker-client'
 import { OFFER_SETUP_KEY } from '../../src/pages/FirstRunSetup'
 import { test, expect, renderApp, onScreen, screenSession, byTestId } from '../pg-test'
 
@@ -76,11 +75,9 @@ async function health(admin: Client) {
   return r
 }
 
-async function install(admin: Client, name: 'tasker' | 'dash') {
-  await discoverAppLibrary([resolve(REPO, name === 'tasker' ? 'example-apps/tasker' : 'test-apps/fixtures/client-dash-stand-in')])
+async function install(admin: Client, name: 'tickets' | 'dash') {
+  await discoverAppLibrary([resolve(REPO, name === 'tickets' ? 'example-apps/tickets' : 'test-apps/fixtures/client-dash-stand-in')])
   await admin.post('/api/install_app', { name })
-  // Installing grants nobody access to private work: the scenario's System Manager is admitted.
-  if (name === 'tasker') await admitTasker(admin)
 }
 
 /** The last run of the platform's own health job failed. */
@@ -131,7 +128,7 @@ async function signIn(next?: string) {
 async function noInstalledApps(admin: Client) {
   expect((await admin.get<{ installed: unknown[] }>('/api/apps')).installed).toEqual([])
   expect(await sql`select table_name from information_schema.tables where table_schema = 'featherbase'
-    and (table_name like 'tasker.%' or table_name like 'dash.%')`).toHaveLength(0)
+    and (table_name like 'tickets.%' or table_name like 'dash.%')`).toHaveLength(0)
 }
 
 async function configurationFinding(r: Report, key: string) {
@@ -278,7 +275,7 @@ describe('instance-health', () => {
   scenario('Setup can be resumed', async ({ admin }, step) => {
     await step('the user has deferred optional first-time setup', async () => {
       await fresh()
-      await install(admin, 'tasker')
+      await install(admin, 'tickets')
       await skip(admin)
     })
     await step('the user returns to the setup guide', () => welcome(admin))
@@ -325,12 +322,12 @@ describe('instance-health', () => {
   })
 
   scenario('A deep link is not taken over', async ({ admin }, step) => {
-    const destination = '/tasker/'
+    const destination = '/tickets/'
     let view!: Rendered
     let navigations: string[] = []
     await step('the user is the first administrator with setup unfinished', () => fresh())
     await step('the user signs in to follow a saved app link', async () => {
-      await install(admin, 'tasker')
+      await install(admin, 'tickets')
       // jsdom reports a full page load it cannot make; the browser makes it.
       navigations = []
       const error = console.error

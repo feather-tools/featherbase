@@ -895,8 +895,8 @@ export interface DeclaredVersion { version: string; manifest: z.infer<typeof man
 
 /** #1465: what an upgrade checks on the two declarations alone, with no database: the version moves forward, the
  *  installed migration ledger is the start of the target's, the pending steps replay the installed Tables into the
- *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; CI runs
- *  it from each Jeyarama app's released version to the branch's (runtime-upgrade-chain.test.ts). */
+ *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; a client's
+ *  repository runs it in CI from each of its apps' released version to the branch's. */
 export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string }[]) {
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
   const history = target.manifest.migrations

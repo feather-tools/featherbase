@@ -21,12 +21,6 @@ const HOME = 'packages/shop-floor/src/styles.css'
 
 /** Hand-set alignment still there on 02-Dec-2026, when column kinds arrived. Lower a count when a file converts. */
 const ALLOWED: Record<string, number> = {
-  'client-apps/jeyarama/dash/src/my-store-page.tsx': 4,
-  'client-apps/jeyarama/equipment/src/style.css': 2,
-  // the category head's store map: a matrix of coloured cells under store codes, not a table of values
-  'client-apps/jeyarama/forecasting/src/categoryHead/categoryHead.css': 2,
-  // the line panel's small tables (Price Bands, how it was built): numbers right, the first column left
-  'client-apps/jeyarama/forecasting/src/shared/forecasting.css': 2,
   // The Grid (#1282) is a matrix of steppable pills under tilted names, not a table of values.
   'packages/shop-floor/src/Grid.tsx': 2,
 }

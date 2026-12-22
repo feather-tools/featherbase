@@ -667,7 +667,7 @@ proposal is the job's manager or a Master Data Editor, D5.)*
 `section_change` request Table, `request_section_change` and `decide_section_change`
 actions, Section Editor and Section Reviewer roles, a reviewer page and a reviewer
 bound to #462's delegated role, was never built and is dropped. This section
-describes what shipped, in `client-apps/jeyarama/dash/src/my-sections.ts` (#975).)*
+describes what shipped, in Dash's `src/my-sections.ts`, now in the client's repository (#975).)*
 
 - **Your sections.** A person sees each of their current jobs: the store, the
   manager the job reports to, the job's section with its floor, and the subcategories
