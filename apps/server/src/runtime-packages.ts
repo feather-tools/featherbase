@@ -479,15 +479,18 @@ function matchesInstalled(pkg: RuntimePackage, row: Record<string, unknown>) {
   return sameManifest(pkg, row)
 }
 
-// An app's directory: its npm identity and its parsed manifest.
+// An app's directory: its npm name, its version (from featherbase.json, ADR
+// 0030 §3) and its parsed manifest, which is stored without the version.
 export async function readPackageDeclaration(directory: string) {
   const root = await realpath(directory)
-  const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
-  if (typeof pkg.name !== 'string' || typeof pkg.version !== 'string')
-    throw new Error('Expected npm package name and version')
-  packageVersion.parse(pkg.version)
-  const manifestPath = await contained(root, pkg.featherbase ?? 'featherbase.json')
-  const manifest = manifestSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')))
+  const npm = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+  if (typeof npm.name !== 'string') throw new Error('Expected npm package name')
+  if ('version' in npm) throw new Error('The version lives in featherbase.json ("version"); remove "version" from package.json')
+  const manifestPath = await contained(root, npm.featherbase ?? 'featherbase.json')
+  const { version, ...declared } = JSON.parse(await readFile(manifestPath, 'utf8'))
+  if (typeof version !== 'string') throw new Error('Expected "version" in featherbase.json')
+  const pkg = { ...npm, version: packageVersion.parse(version) }
+  const manifest = manifestSchema.parse(declared)
   if (!SUPPORTED_PLATFORM_VERSIONS.includes(manifest.platformVersion))
     throw new Error(`App ${manifest.name} was built for platform version ${manifest.platformVersion}; this Featherbase supports ${SUPPORTED_PLATFORM_VERSIONS.join(', ')}`)
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))

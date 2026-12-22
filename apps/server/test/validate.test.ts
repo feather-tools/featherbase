@@ -3,7 +3,7 @@
 // Every test works on a copy of the made-up repository in
 // test-apps/fixtures/validate. No test here touches the database.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,7 +73,7 @@ describe('what it finds and checks', () => {
   })
 
   test('a version no step reaches is an error', async () => {
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const report = await validate({ paths: [root] })
     expect(messages(report.errors)).toContain('Migration history does not reach the package version')
   })
@@ -325,7 +325,7 @@ describe('what needs an owner, since a commit', () => {
 
   test('a new step that drops a column, drops a Table or alters destructively is listed; an old one is not', async () => {
     const { root, edit } = committed()
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       const [sku] = m.tables[0].columns.splice(1, 1)
       m.migrations.push({ id: 'drop_sku', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [
@@ -344,7 +344,7 @@ describe('what needs an owner, since a commit', () => {
   test('a new step that drops a Table, or alters a column destructively, is listed', async () => {
     const note = { name: 'shelf.note', label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', label: 'Body', column_type: 'Data' }] }
     const { root, edit } = committed((change) => change(SHELF, (m) => { m.tables.push(note); m.tables[0].columns[1] = { ...m.tables[0].columns[1], column_type: 'Choice', choices: 'A\nB\nC' } }))
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       m.tables.pop()
       m.tables[0].columns[1].choices = 'A\nB'
@@ -380,6 +380,20 @@ describe('what needs an owner, since a commit', () => {
     expect(report.needsOwner).toEqual([expect.objectContaining({ kind: 'access', app: 'shelf', message: expect.stringContaining('roles') })])
   })
 
+  test('an earlier manifest that states its version is read as today\'s reader reads it, an older grant form included', async () => {
+    const { root, edit } = committed((change) => change(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, can_read: true }
+    }))
+    edit(SHELF, (m) => {
+      const { table, role } = m.permissions[0]
+      m.permissions[0] = { table, role, operations: { read: '@basic' } }
+    })
+    const report = await validate({ paths: [root], since: 'HEAD' })
+    expect(report.errors).toEqual([])
+    expect(report.needsOwner).toEqual([])
+  })
+
   test('a folder that is in no repository cannot say what changed: an error, once', async () => {
     const { root } = repo()
     const report = await validate({ paths: [root], since: 'HEAD' })
@@ -388,7 +402,7 @@ describe('what needs an owner, since a commit', () => {
 
   test('a new step that changes who may reach a Table is listed', async () => {
     const { root, edit } = committed()
-    edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' })
+    edit(SHELF, (m) => { m.version = '0.3.0' })
     edit(SHELF, (m) => {
       m.migrations.push({ id: 'item_decides_scope', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [{ kind: 'markDecidesScope', table: 'shelf.item' }] })
       m.tables[0].decides_scope = true
@@ -481,7 +495,7 @@ describe('the report people read', () => {
   })
 
   test('errors are shown under the folder they are in, and the result counts them', async () => {
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '0.3.0' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const text = formatReport(await validate({ paths: [root] }))
     expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the package version/)
     expect(text).toContain('Not valid: 1 error.')
@@ -495,7 +509,7 @@ describe('the command', () => {
     expect(valid.stdout).toMatch(/✓ shelf 0\.2\.0 +validate\/apps\/shelf/)
     expect(valid.stdout).toMatch(/Valid: 2 apps, 1 instance\. \(\d+(\.\d+)?s\)\n$/)
 
-    const { root } = repo((edit) => edit('apps/shelf/package.json', (p) => { p.version = '9.9.9' }))
+    const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '9.9.9' }))
     const broken = await runMain(main, [root])
     expect(broken.code).toBe(1)
     expect(broken.stdout).toContain('✗')
@@ -513,5 +527,59 @@ describe('the command', () => {
   test('an option it does not know, or --since with no commit, exits 2 and says why', async () => {
     expect(await runMain(main, ['--frobnicate'])).toEqual({ code: 2, stdout: '', stderr: 'Featherbase: Unknown option --frobnicate. Run featherbase validate --help\n' })
     expect(await runMain(main, ['--since'])).toEqual({ code: 2, stdout: '', stderr: 'Featherbase: --since takes a commit, like --since origin/main\n' })
+  })
+})
+
+// ADR 0030 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
+// so it may use only the names those two export. Everything else of the platform's UI is private.
+describe("the platform's UI and SDK", () => {
+  const withSource = (files: Record<string, string>) => {
+    const made = repo()
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(made.root, 'apps/shelf', file)), { recursive: true })
+      writeFileSync(join(made.root, 'apps/shelf', file), text)
+    }
+    return made.root
+  }
+
+  test('a package importing only the exported names is valid', async () => {
+    const root = withSource({
+      'src/App.tsx': `import { Button, PageHeader, useSidebarRows, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'vite.config.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
+    })
+    expect((await validate({ paths: [root] })).errors).toEqual([])
+  })
+
+  test("a name the UI kit keeps private is refused, with the file, the line and where the promise is written", async () => {
+    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, DrillPane, type GridColumn } from '@featherbase/ui-kit'\n` })
+    const report = await validate({ paths: [root] })
+    expect(report.ok).toBe(false)
+    expect(report.errors).toEqual([{
+      where: 'apps/shelf',
+      message: 'src/App.tsx:2 imports DrillPane, GridColumn from @featherbase/ui-kit, which does not export them. Only the names in packages/ui-kit/src/index.ts are the platform\'s promise; ask for one there',
+    }])
+  })
+
+  test("the platform's private entry, another platform package, a namespace import and the old names are refused", async () => {
+    const root = withSource({
+      'src/a.ts': `import { DrillPane } from '@featherbase/ui-kit/internal'\n`,
+      'src/b.ts': `import * as kit from '@featherbase/ui-kit'\n`,
+      'src/c.ts': `import { RecordLink } from '@featherbase/shop-floor'\nexport { rowHref } from '@featherbase/app-sdk'\n`,
+      'src/d.ts': `const theme = await import('@featherbase/ui-kit/theme')\n`,
+      'src/e.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.ts:1 imports @featherbase/ui-kit/internal: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/b.ts:1 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
+      'src/c.ts:1 imports @featherbase/shop-floor, which is gone: use @featherbase/ui-kit',
+      'src/c.ts:2 imports @featherbase/app-sdk, which is gone: use @featherbase/sdk',
+      'src/d.ts:1 imports @featherbase/ui-kit/theme: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/e.ts:1 imports @featherbase/sdk/vite: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+    ])
+  })
+
+  test('what a package installed or built is not read', async () => {
+    const root = withSource({ 'node_modules/x/index.js': `import { DrillPane } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{DrillPane}from"@featherbase/ui-kit"` })
+    expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 })

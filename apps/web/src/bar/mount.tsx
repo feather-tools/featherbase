@@ -8,7 +8,7 @@ import { warmFrame } from '../lib/frame-memory'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
 import { paintSavedTheme } from '../lib/theme'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
-import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/shop-floor/theme'
+import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
 
@@ -21,7 +21,7 @@ import { shadowCss } from './style'
 // - styles live in the shadow root, and the theme is painted on the bar's own
 //   root, never on the app's <html data-theme>; the app is told the painted
 //   theme as `data-featherbase-theme` on its root and the
-//   `featherbase:theme-change` event (@featherbase/shop-floor/theme, #668);
+//   `featherbase:theme-change` event (@featherbase/ui-kit/theme, #668);
 // - the bar's router is a private one in memory: it never reads or rewrites
 //   the app's address or history state. Its only route is the bar, so every
 //   navigation from the bar (Sign-in methods, Log out, Open Admin) leaves the

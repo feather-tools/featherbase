@@ -9,7 +9,7 @@ import { PrincipalLink, usePrincipalNameState } from '../lib/people'
 import { useCapabilities } from '../lib/session'
 import { useChangeFormat } from '../lib/change-format'
 import { ACCOUNT_ACT_AS_SESSIONS_PATH } from 'shared'
-import { ActingBy as SharedActingBy, Notice, RecordLink, TOP_LAYER_COVER, buttonClasses, cardClasses, fmtCount, fmtInstant, useTopLayerCover } from '@featherbase/shop-floor'
+import { ActingBy as SharedActingBy, Notice, RecordLink, TOP_LAYER_COVER, buttonClasses, cardClasses, fmtCount, fmtInstant, useTopLayerCover } from '@featherbase/ui-kit/internal'
 
 /** Who really made a change that reads as someone else's. Names come with it where the server sends them. */
 export interface ActingMark {

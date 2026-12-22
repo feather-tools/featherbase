@@ -37,8 +37,8 @@ export async function removeScopedFolders() { for (const folder of folders.splic
 export async function writeApp(more: Record<string, unknown> = {}) {
   const dir = await mkdtemp(resolve('test/.scoped-proof-'))
   folders.push(dir)
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, version: '1.0.0', type: 'module' }))
-  await writeFile(join(dir, 'featherbase.json'), JSON.stringify(manifest(more)))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, type: 'module' }))
+  await writeFile(join(dir, 'featherbase.json'), JSON.stringify({ ...manifest(more), version: '1.0.0' }))
   return dir
 }
 

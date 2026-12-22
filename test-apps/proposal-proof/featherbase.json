@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "proposalproof",
+  "version": "1.0.0",
   "title": "Change proposal proof",
   "entryTable": "proposalproof.entry",
   "server": "server.mjs",

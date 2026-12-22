@@ -1,5 +1,5 @@
 import { DEFAULT_ID_PATTERN, columnNamingPattern, namingColumn } from 'shared'
-import { inputClasses } from '@featherbase/shop-floor'
+import { inputClasses } from '@featherbase/ui-kit/internal'
 // NAM-001: edit a Table's id_pattern — the rule that names new rows. The
 // kinds mirror resolveRowId() in apps/server/src/document.ts; a series is split
 // here into a prefix and a digit count so nobody has to type ".###".

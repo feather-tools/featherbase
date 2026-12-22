@@ -257,9 +257,8 @@ export const scopeProviders = {
     try {
       await cp(provider, upgraded, { recursive: true })
       const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
-      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         migrations: [{ id: 'code_only', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-place-roster', version: '1.1.0', type: 'module' }))
       expect(await discoverPackages([consumer, upgraded])).toEqual([])
       await admin.post('/api/install_app', { name: 'scopeproof' })
       await admin.post('/api/install_app', { name: 'placeroster' })
@@ -667,9 +666,8 @@ describe('one scope provider per instance', () => {
       const { scopeProvider: _declared, ...withoutProvider } = manifest
       await writeFile(resolve(v1, 'featherbase.json'), JSON.stringify(withoutProvider))
       await writeFile(resolve(v1, 'server.mjs'), (await readFile(resolve(provider, 'server.mjs'), 'utf8')).replace('export const scopeProviders =', 'const unused ='))
-      await writeFile(resolve(v11, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(v11, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         migrations: [{ id: 'provides_scope', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(v11, 'package.json'), JSON.stringify({ name: 'featherbase-place-roster', version: '1.1.0', type: 'module' }))
       await withSecondProvider(other => fn(v1, v11, other))
     } finally {
       for (const directory of [v1, v11]) await rm(directory, { recursive: true, force: true })

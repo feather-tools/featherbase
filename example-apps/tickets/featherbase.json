@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
+  "version": "0.2.26",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
   "icon": "inbox",

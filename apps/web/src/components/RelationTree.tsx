@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
-import { Button, TreeOutline, type TreeNode } from '@featherbase/shop-floor'
+import { Button, TreeOutline, type TreeNode } from '@featherbase/ui-kit/internal'
 import { api } from '../lib/api'
 import { connectionsQuery, type Connection, type Filter } from '../lib/connections'
 import { listFields, titleListColumn, viewColumns } from '../lib/list-view-columns'

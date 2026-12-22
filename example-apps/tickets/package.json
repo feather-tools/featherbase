@@ -1,6 +1,5 @@
 {
   "name": "tickets",
-  "version": "0.2.26",
   "private": true,
   "type": "module",
   "featherbase": "featherbase.json",
@@ -15,7 +14,8 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@featherbase/shop-floor": "file:../../packages/shop-floor"
+    "@featherbase/sdk": "file:../../packages/sdk",
+    "@featherbase/ui-kit": "file:../../packages/ui-kit"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

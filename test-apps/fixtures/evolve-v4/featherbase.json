@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "evolve",
+  "version": "0.4.0",
   "title": "Schema evolution proof",
   "entryTable": "evolve.item",
   "roles": ["Evolve Clerk"],

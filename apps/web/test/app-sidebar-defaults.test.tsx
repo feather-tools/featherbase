@@ -18,7 +18,7 @@ import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
-import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 

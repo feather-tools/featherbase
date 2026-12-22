@@ -22,9 +22,9 @@ import {
   Breadcrumbs,
   ContentTabs,
   SearchableList,
-} from '@featherbase/shop-floor'
-import { fmtCount, fmtINR, fmtPct } from '@featherbase/shop-floor'
-import { ChartColumn, ExternalLink, House, ListChecks, Moon, Plus, Sun, UserRound } from '@featherbase/shop-floor'
+} from '@featherbase/ui-kit/internal'
+import { fmtCount, fmtINR, fmtPct } from '@featherbase/ui-kit/internal'
+import { ChartColumn, ExternalLink, House, ListChecks, Moon, Plus, Sun, UserRound } from '@featherbase/ui-kit/internal'
 
 import { ChipsDemo, DrillPaneDemo, FieldGridDemo, PathBarDemo, TreeDemo, ViewToggleDemo } from './RelationalExamples'
 
@@ -58,7 +58,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-base font-semibold text-ink">{title}</h2>
-      {EXAMPLES[title].files.map((file) => <code key={file} className="text-xs text-ink-subtle">packages/shop-floor/src/{file}.tsx</code>)}
+      {EXAMPLES[title].files.map((file) => <code key={file} className="text-xs text-ink-subtle">packages/ui-kit/src/{file}.tsx</code>)}
       {children}
     </section>
   )

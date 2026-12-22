@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { PanePlaceValue } from '@featherbase/shop-floor'
+import type { PanePlaceValue } from '@featherbase/ui-kit/internal'
 import { NAVIGATION_SETTINGS } from 'shared'
 import { api, getToken } from './api'
 import { decodeRecent, encodePath, rememberWalk, type NavPath } from './nav-path'

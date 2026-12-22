@@ -1,6 +1,6 @@
 // The component gallery (#380) and its relational demos (#910) as stories,
 // the same components and data, so each gallery example has a story. The
-// kit's own stories (packages/shop-floor/src/*.stories.tsx) show each
+// kit's own stories (packages/ui-kit/src/*.stories.tsx) show each
 // component's states one by one; these show the gallery's combined demos.
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'

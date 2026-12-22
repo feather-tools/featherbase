@@ -5,9 +5,9 @@ import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { GROUP_TONE, ROW_IDLE, ROW_SELECTED, RailFold, RailMenuItem, SIDEBAR_HEADING, useSidebarRail } from './SidebarRail'
 import { sourceWords } from '../lib/sidebar-rail'
 import { useQuery } from '@tanstack/react-query'
-import { Cable, Database, Plus, useRecordHref } from '@featherbase/shop-floor'
+import { Cable, Database, Plus, useRecordHref } from '@featherbase/ui-kit/internal'
 import { api } from '../lib/api'
-import { touchRowClasses } from '@featherbase/shop-floor'
+import { touchRowClasses } from '@featherbase/ui-kit/internal'
 
 interface SourceRow { row_id: string; engine: string; databases: { name: string }[] | null }
 

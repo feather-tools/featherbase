@@ -32,11 +32,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export function copyShipped(appRoot, output) {
   const pkg = JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8'))
   const manifestFile = pkg.featherbase ?? 'featherbase.json'
-  const { name } = JSON.parse(readFileSync(join(appRoot, manifestFile), 'utf8'))
-  const target = join(output, 'instance-apps', `${name}-${pkg.version}`)
+  const { name, version } = JSON.parse(readFileSync(join(appRoot, manifestFile), 'utf8'))
+  const target = join(output, 'instance-apps', `${name}-${version}`)
   for (const file of ['package.json', manifestFile, 'dist'])
     cpSync(join(appRoot, file), join(target, file), { recursive: true })
-  return { name, version: pkg.version, target }
+  return { name, version, target }
 }
 
 // Shared with local start, which finds a client folder the same way.

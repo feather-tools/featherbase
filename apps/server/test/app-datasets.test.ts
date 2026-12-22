@@ -187,8 +187,7 @@ async function upgradeSales(admin: TestClient, installed: string, change: Record
   const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
   manifest.datasets[0] = { ...manifest.datasets[0], ...change }
   manifest.migrations = [{ id: 'sales_guard', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }]
-  await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify(manifest))
-  await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-dataset-proof', version: '1.1.0', type: 'module' }))
+  await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0' }))
   expect(await discoverPackages([installed, upgraded, provider])).toEqual([])
   const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'datasetproof', version: '1.1.0' })
   await admin.post('/api/upgrade_app', { name: 'datasetproof', version: '1.1.0', planId: plan.planId })
@@ -1170,10 +1169,9 @@ describe('the refresh job', () => {
     try {
       await cp(fixture, upgraded, { recursive: true })
       const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
-      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         datasets: manifest.datasets.filter((d: { name: string }) => d.name !== 'accounts'),
         migrations: [{ id: 'drop_accounts', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-dataset-proof', version: '1.1.0', type: 'module' }))
       await recordMiss('datasetproof.accounts')
       expect(await discoverPackages([fixture, upgraded, provider])).toEqual([])
       const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'datasetproof', version: '1.1.0' })
@@ -1519,9 +1517,7 @@ describe('an unscoped dataset', () => {
       const { filters: _filters, ...sales } = manifest.datasets[0]
       manifest.datasets[0] = { ...sales, unscoped: true }
       manifest.migrations = [{ id: 'unscoped_sales', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
-      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify(manifest))
-      const pkg = JSON.parse(await readFile(resolve(copy, 'package.json'), 'utf8'))
-      await writeFile(resolve(copy, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
       expect(await discoverPackages([fixture, provider])).toEqual([])
       await admin.post('/api/install_app', { name: 'datasetproof' })
       expect(await discoverPackages([fixture, provider, copy])).toEqual([])

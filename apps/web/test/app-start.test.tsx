@@ -1,8 +1,8 @@
-// How an app's page opens, written once (Forecasting's #1419 and #1454, now Shop Floor's AppStart): its first reads,
+// How an app's page opens, written once (Forecasting's #1419 and #1454, now the SDK's AppStart): its first reads,
 // then its screen, or one of four things said plainly. The app here is a made-up one, "orders".
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { AppStart } from '@featherbase/shop-floor'
+import { AppStart } from '@featherbase/sdk'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 

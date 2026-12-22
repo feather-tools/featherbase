@@ -178,9 +178,9 @@ async function writeApp(opts: { name?: string; version?: string; jobs: Job[]; mi
   dirs.push(dir)
   const name = opts.name ?? APP
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, version: opts.version ?? '1.0.0', type: 'module' }))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, type: 'module' }))
   await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
+    manifestVersion: 1, platformVersion: '2026-10', name, version: opts.version ?? '1.0.0', title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
     tables: [{ name: `${name}.note`, label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
     jobs: opts.jobs, migrations: opts.migrations ?? [], ...(opts.settings ? { settings: opts.settings } : {}), ...opts.extra,
   }))

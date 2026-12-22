@@ -12,7 +12,7 @@ import {
   unlinkedSourceTable,
 } from './FormArrangement'
 import { GlossaryHelp } from './GlossaryHelp'
-import { inputClasses, labelClasses } from '@featherbase/shop-floor'
+import { inputClasses, labelClasses } from '@featherbase/ui-kit/internal'
 import type { Row } from './form-row'
 import { LinkControl, anyTableFilters } from './LinkControl'
 import { AttachControl } from './AttachControl'
