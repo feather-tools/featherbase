@@ -84,12 +84,12 @@ function uploadForm({ file, name, table, row, private: isPrivate = true }: Platf
 
 /** PlatformCalls from a client whose upload takes the form itself and whose download answers with the response it was
  *  not refused (the Admin's `api`). Make it once, at module load: the kit keeps one store of answers per calls object. */
+/** `client` is called through at each call, never copied, so whatever stands in for one of its methods later (a
+ *  test's hold on a read) is what the kit calls. `listen`: the page's socket, if it has one (#1672). */
 export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download' | 'listen'> & {
   upload<T>(form: FormData): Promise<T>
   download(path: string): Promise<Response>
-  listen?: PlatformCalls['listen']
-}): PlatformCalls {
-  const { listen } = client
+}, listen?: PlatformCalls['listen']): PlatformCalls {
   return {
     ...(listen ? { listen: (channels: string[], heard: (event: RealtimeEvent) => void) => listen(channels, heard) } : {}),
     get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
