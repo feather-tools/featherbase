@@ -954,6 +954,23 @@ interface SaveOptions {
   managedValues?: RowValues
 }
 
+/**
+ * #1728: a file chosen on a record not yet saved was uploaded for its Table only, so as a private file it opens for
+ * whoever may read that File row. The save that creates the record ties it to the record, in the same change, so it
+ * opens for whoever may open the record: only a file this record's own file columns point to, that this person
+ * uploaded for this Table, and that no row holds yet. A loose upload, someone else's, or one for another Table stays
+ * as it is, and a refused save ties nothing.
+ */
+async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, user: string) {
+  const urls = meta.columns
+    .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image')
+    .map((column) => row[column.column_name])
+    .filter((value): value is string => typeof value === 'string' && value !== '')
+  if (!urls.length) return
+  await tx`update file set ref_name = ${String(row[meta.row_key])}
+    where file_url in ${tx(urls)} and ref_table = ${meta.name} and ref_name is null and created_by = ${user}`
+}
+
 function assertStoredFileUrl(meta: TableMeta, row: RowValues, allowed: unknown) {
   if (meta.name === 'File' && String(row.file_url ?? '') !== String(allowed ?? ''))
     throw new AppError('ValidationError', 'file_url is managed by uploads and cannot be assigned or changed')
@@ -1141,6 +1158,7 @@ async function writeDoc(
         await saveChildren(stx, meta, rowId, input, user, writeTiers, 'create', user, !opts.skipPermissions)
       const accessChanges = await accessChildChanges(stx, meta, String(rowId), finalChildInputs, accessBefore)
       await recordVersion(stx, meta, String(rowId), inserted[0] as RowValues, inserted[0] as RowValues, user, accessChanges, true)
+      await tieChosenFiles(stx, meta, inserted[0] as RowValues, user)
       ctx.row = { ...(inserted[0] as RowValues) }
       await runHooks('after_insert', ctx)
       await runHooks('after_save', ctx)
