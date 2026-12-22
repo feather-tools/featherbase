@@ -190,12 +190,13 @@ interface ColumnFieldProps {
 /** One field of a Table, as the Admin's form draws it: named by its Table and column. A column the Table doesn't have,
  *  or that this person may not read, draws nothing. */
 export function ColumnField({ table, column: name, value, onChange, error, row, className, private: isPrivate }: ColumnFieldProps) {
-  const meta = usePlatformRead<{ columns?: KitColumn[] }>(`/api/table/${encodeURIComponent(table)}:meta`)
+  const meta = usePlatformRead<{ columns?: KitColumn[]; readable_columns?: string[] }>(`/api/table/${encodeURIComponent(table)}:meta`)
   // SET-004: how the instance writes dates and amounts; anyone signed in may read it.
   const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DISPLAY_DEFAULTS
   const id = `${useId()}-${name}`
   const column = meta.data?.columns?.find((c) => c.column_name === name)
-  if (!column) return null
+  // The meta lists every column, and apart from them the ones this person may read.
+  if (!column || (meta.data?.readable_columns && !meta.data.readable_columns.includes(name))) return null
   const labelId = `${id}-label`
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
