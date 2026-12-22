@@ -8,9 +8,8 @@ import { useI18n } from '../lib/i18n'
 import { useSettings } from '../lib/settings'
 import {
   AddFilterRow, FilterChips as KitFilterChips, FilterWords as KitFilterWords, ListSearch, RecordLink, StandardFilters as KitStandardFilters,
-  filterValueLabel, hasFieldBoxes, heldByBoxes, searchColumn, type FilterWording,
+  filterValueLabel, hasFieldBoxes, heldByBoxes, parseChain, searchColumn, type FilterWording,
 } from '@featherbase/ui-kit'
-import { parseChain } from '../lib/linked-filters'
 import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
 
 export type { Filter }

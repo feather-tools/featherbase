@@ -72,7 +72,7 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any package's page
-export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, listDefaultsWith, listFields, listLeader, listOrder, readableLinks, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'
@@ -92,3 +92,12 @@ export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, 
 
 // The theme
 export { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, THEMES, followBarTheme, followDevice, paintOnto, paintTheme, paintedChoice, type Theme } from './theme'
+// #1665: Linked to… chains and Quick Filter's lists, read and built as the Admin's list does.
+export {
+  chainDepth, chainFilter, chainTables, chainText, choiceCountQuery, fitsDepth, linkDepth, linkFilter, linkKey, linkOptions, parseChain,
+  stepFilters, type Backlink, type ChainStep, type Filter, type Link, type LinkOption,
+} from './linked-filters'
+export {
+  MAX_NARROW_LISTS, QUICK_FILTER, narrowLists, pickFilter, readPick, setPick, splitPicks, togglePick,
+  type MetaOf, type NarrowList, type NarrowStep, type Picked,
+} from './narrow'

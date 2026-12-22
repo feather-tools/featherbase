@@ -3,9 +3,8 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { Sentence, cx, fmtCount, useRecordHref, type SentencePart } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { useBacklinks } from '../lib/connections'
-import { parseChain, type Filter } from '../lib/linked-filters'
 import { metaQuery, useMeta, type TableMeta } from '../lib/meta'
-import { QUICK_FILTER, narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from '../lib/narrow'
+import { QUICK_FILTER, narrowLists, parseChain, pickFilter, splitPicks, togglePick, type Filter, type MetaOf, type NarrowList, type Picked } from '@featherbase/ui-kit'
 import { filterRowName, useRowNames } from '../lib/relations'
 import { NOT_A_LOGIN } from 'shared'
 import { searchColumn } from './ListFilters'
@@ -16,7 +15,7 @@ import { useChainCountTip } from './LinkedFilter'
 // beside every list, one list of values per table the list's rows reach. Every
 // click narrows the list and updates every list's counts at once: picked green,
 // still possible plain, ruled out grey at 0, kept and sorted below. A tick is
-// the list's Linked to filter (lib/narrow.ts), so the address, saved views and
+// the list's Linked to filter (the UI kit's narrow.ts), so the address, saved views and
 // the chips keep working.
 
 const enc = encodeURIComponent

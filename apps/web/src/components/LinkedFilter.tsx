@@ -6,7 +6,7 @@ import { useBacklinks } from '../lib/connections'
 import {
   chainDepth, chainFilter, chainTables, chainText, choiceCountQuery, linkDepth, linkFilter, linkOptions, parseChain, stepFilters,
   type ChainStep, type Filter, type LinkOption,
-} from '../lib/linked-filters'
+} from '@featherbase/ui-kit'
 import { linkRowsTable, metaQuery, tableLabel, useMeta, useTableLabel, type TableMeta } from '../lib/meta'
 import { filterRowName, groupOrder, rowNameText, useRowName, useRowNames } from '../lib/relations'
 import { NOT_A_LOGIN } from 'shared'

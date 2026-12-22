@@ -4,7 +4,7 @@ import type { ListFilter } from 'shared'
 import { linkRowsTable, metaQuery, tableLabel, type TableMeta } from './meta'
 import { stepKind, stepRefs, type NavStep } from './nav-path'
 import { filterRowName, rowNameText, useRowNames, type RowName } from './relations'
-import { chainTables, chainText, parseChain } from './linked-filters'
+import { chainTables, chainText, parseChain } from '@featherbase/ui-kit'
 
 // #910 checklist 11: each step of the path is named for whoever is looking —
 // the list's Table, a filter's column and value, a row's name — through the

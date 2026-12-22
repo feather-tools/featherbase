@@ -23,6 +23,8 @@ export interface ListColumnDef {
   table_column?: string | null
   choices: string | null
   choice_labels?: Record<string, string> | null
+  /** On a Sub-table column, the Table its rows are of. */
+  row_table?: string | null
   hidden: boolean
   in_list_view: boolean
 }
@@ -35,7 +37,11 @@ export interface ListTableMeta<C extends ListColumnDef = ListColumnDef> {
   id_pattern: string
   sort_column: string
   sort_order: string
+  /** A sub-table's rows are held by rows of another Table. */
+  kind?: string
   data_source?: string | null
+  /** On a connected Table, its source's engine: only a PostgreSQL source follows links. */
+  source_engine?: string | null
   external_modified?: string | null
   /** Column names the caller may read; served per request beside cached metadata. */
   readable_columns?: string[]
@@ -213,4 +219,26 @@ export function listOrder(meta: ListTableMeta | undefined, own: ListSort | null 
   const boundNoRevision = Boolean(meta.data_source && !meta.external_modified)
   const column = boundNoRevision && meta.sort_column === 'updated_at' ? '' : (meta.sort_column ?? '')
   return { shownSort, orderBy: `${column || (boundNoRevision ? 'row_id' : 'updated_at')} ${meta.sort_order || 'desc'}` }
+}
+
+/** #1021: the Table a link's values are rows of: a view's base, since a
+ *  link to a view stores and opens base rows. */
+export function linkRowsTable(column: { reference_table?: string | null; reference_base?: string | null }): string | null {
+  return column.reference_base ?? column.reference_table ?? null
+}
+
+/** #1237: a Table as people read it, its label ("Ticket"), never its internal
+ *  name ("tickets.ticket") unless it has no label. The name while the label loads. */
+export function tableLabel(table: string, meta: Pick<ListTableMeta, 'label'> | undefined): string {
+  return meta?.label?.trim() || unlabelledWords(table)
+}
+
+/** admin-lists 10: an app's Table stored with no label (installed before
+ *  labels were kept) reads as its own part in words, "tasker.discussion" as
+ *  "Discussion", never the internal name; any other Table is its name. */
+function unlabelledWords(table: string): string {
+  const dot = table.indexOf('.')
+  if (dot < 0) return table
+  const words = table.slice(dot + 1).replace(/_/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : table
 }
