@@ -2,6 +2,11 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 import { act, cleanup, configure } from '@testing-library/react'
 import { unmountPages } from './page-roots'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
+
+// #1703: these tests draw the Admin's screens, as its entry (src/main.tsx) does: a record link opens in the Admin its
+// viewer is using. A test of a package's page says otherwise (record-link-package-page.test.tsx).
+thisPageIsTheAdmin()
 
 // Records every root a page makes for itself (test/page-roots.ts).
 vi.mock('react-dom/client', async (importOriginal) => {

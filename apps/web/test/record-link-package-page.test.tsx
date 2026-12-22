@@ -3,19 +3,24 @@
 // text, never a link to "Your apps … ask your administrator". The viewer is asked once per page, never per link.
 // These render the kit alone, as a package's page does. Every record is made up.
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { RecordLink, RecordPagesProvider } from '@featherbase/ui-kit'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { RecordLink, RecordPagesProvider, forgetPlatformReads, thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import { rowHref } from 'shared'
+
+// a package's page, not the Admin
+beforeAll(() => thisPageIsTheAdmin(false))
 
 function serve({ admin }: { admin: boolean }) {
   const asked: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     asked.push(String(url))
+    // the page's own client names the app versions it speaks first, once per page
+    if (String(url).includes('/api/runtime_app_versions')) return new Response('[]', { status: 200 })
     return new Response(JSON.stringify(String(url).includes('/api/whoami') ? { capabilities: { admin } } : {}), { status: 200 })
   }))
   return asked
 }
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetPlatformReads() })
 const jobPage = (table: string, row: string) => (table === 'planner.job' ? `/planner/jobs/${row}` : undefined)
 
 describe('a record on a package page', () => {

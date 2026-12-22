@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { rowHref } from 'shared'
 import { cx } from './cx'
+import { usePlatformRead } from './platform'
 
 // The navigation rule (owner, 16-Nov-2026, #1227): "everything that is a record
 // in FB has to be presented as a link". Every Featherbase record shown on any
@@ -19,6 +20,19 @@ const RecordPages = createContext<RecordPageFor>(() => undefined)
 export function RecordPagesProvider({ pageFor, children }: { pageFor: RecordPageFor; children: ReactNode }) {
   const outer = useContext(RecordPages)
   return <RecordPages.Provider value={(table, rowId) => pageFor(table, rowId) ?? outer(table, rowId)}>{children}</RecordPages.Provider>
+}
+
+// #1703: a record that opens in the Admin is a link only for someone who can use the Admin, the test the Starred list
+// uses (#1688); for anyone else on a package's page it is plain text, never a link to "Your apps". The Admin says once
+// that it is the Admin, so its own links ask nothing; a package's page, and the bar on it, ask /api/whoami once, shared
+// by every link.
+let inTheAdmin = false
+/** The Admin's entry calls this once: every record link there opens in the Admin its viewer is using. The platform's
+ *  bar on a package's page never does, though it shares the Admin's client. */
+export function thisPageIsTheAdmin(yes = true): void { inTheAdmin = yes }
+function useMayUseAdmin(ask: boolean): boolean {
+  const me = usePlatformRead<{ capabilities?: { admin?: boolean } }>(ask && !inTheAdmin ? '/api/whoami' : null)
+  return inTheAdmin || me.data?.capabilities?.admin === true
 }
 
 /** Where a record opens: an app's own page for it, else its Featherbase record. */
@@ -67,7 +81,8 @@ export function useCanOpen(table: string, ask = true): boolean {
  * - `inLink` draws the same words inside a row that is itself the link to
  *   this record (a search result): a link may not hold another.
  * - `href` names the destination outright; otherwise an app's page for the
- *   Table (RecordPagesProvider), else the Featherbase record.
+ *   Table (RecordPagesProvider), else the Featherbase record in the Admin,
+ *   which is a link only for a viewer who can use the Admin (#1703).
  * - `onNavigate` lets a single-page screen open it in place; modified clicks
  *   (new tab, new window) stay the browser's.
  */
@@ -87,9 +102,12 @@ export function RecordLink({
   className?: string
 }) {
   const asked = useCanOpen(table, given === 'ask')
-  const canOpen = given === 'ask' ? asked : given
-  const fallback = useRecordHref(table, rowId)
-  const to = href ?? fallback
+  const page = useContext(RecordPages)(table, rowId)
+  const inAdmin = href === undefined && page === undefined
+  const mayRead = given === 'ask' ? asked : given
+  const mayUseAdmin = useMayUseAdmin(inAdmin && given !== false)
+  const canOpen = mayRead && (!inAdmin || mayUseAdmin)
+  const to = href ?? page ?? rowHref(table, rowId)
   const label = name?.trim() || 'Unnamed record'
   const words = (
     <>
