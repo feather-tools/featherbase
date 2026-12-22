@@ -5,6 +5,7 @@
   "version": "0.0.1",
   "title": "Planner",
   "server": "server.mjs",
+  "client": "client",
   "entryTable": "planner.job",
   "roles": ["Planner"],
   "tables": [{
