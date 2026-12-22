@@ -169,11 +169,11 @@ export class AppNotRunningError extends AppError {
   constructor(message: string) { super('PermissionError', message) }
 }
 
-export async function assertAppAvailable(name: string, exactClientIdentity = false): Promise<void> {
-  if (!name.includes('.')) return
-  const owner = name.split('.')[0]
-  if (scope.getStore()?.provisioning === owner) return
+/** The installed app `owner`, refused unless it is switched on, activated and running here. With
+ *  `uninstalledOk`, an owner with no installation passes: there is nothing to switch off. */
+async function switchedOn(owner: string, uninstalledOk = false) {
   const [installed] = await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`
+  if (!installed && uninstalledOk) return undefined
   if (!installed?.enabled || installed.activation_pending)
     throw new AppError('PermissionError', `App ${owner} is disabled or unavailable`)
   // #912: installed or enabled by another process while this one ran: start
@@ -182,6 +182,34 @@ export async function assertAppAvailable(name: string, exactClientIdentity = fal
     const apps = await import('./apps')
     if (!(await apps.activateInstalledApp(owner))) throw new AppNotRunningError(await apps.whyAppNotRunning(owner))
   }
+  return installed
+}
+
+/** ADR 0030: whether `app`'s rules on another's Table run in this save or delete, read from its
+ *  installation as an app's own Tables are (#912): on, and started here if another process switched
+ *  it on; or switched off, or not installed, and resting. One that is on but cannot run here refuses. */
+export async function ruleAppRuns(app: string): Promise<boolean> {
+  if (scope.getStore()?.provisioning === app) return true
+  try {
+    return (await switchedOn(app, true)) !== undefined
+  } catch (error) {
+    if (error instanceof AppNotRunningError || !(error instanceof AppError) || error.type !== 'PermissionError') throw error
+    return false
+  }
+}
+
+/** ADR 0030 (row 22's gap): a plainly named Table an app took over (#1524) refuses while that app is
+ *  switched off, as its prefixed Tables do. No page-version check: the Table is read from every page. */
+export async function assertAdoptedTableAvailable(owner: string | null | undefined): Promise<void> {
+  if (!owner || scope.getStore()?.provisioning === owner) return
+  await switchedOn(owner, true)
+}
+
+export async function assertAppAvailable(name: string, exactClientIdentity = false): Promise<void> {
+  if (!name.includes('.')) return
+  const owner = name.split('.')[0]
+  if (scope.getStore()?.provisioning === owner) return
+  const installed = (await switchedOn(owner))!
   const snapshot = clientVersion.getStore()
   // An agent's call speaks the version installed now, so it passes both checks.
   if (snapshot === INSTALLED) return

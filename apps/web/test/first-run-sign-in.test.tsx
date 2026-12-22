@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { sql } from 'server/src/db'
 import { setUserPassword } from 'server/src/auth'
 import { test, expect, renderApp } from './pg-test'
-import { openSidebarNew } from './list-menus'
+import { openSettings } from './list-menus'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -46,7 +46,8 @@ test('signing in, the Administrator can defer the welcome guide and resume it, a
   await waitFor(() => expect(screen.queryByTestId('welcome-setup')).not.toBeInTheDocument())
   expect(screen.queryByTestId('health-banner')).not.toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('link', { name: 'Welcome' }))
+  // #1623: Welcome is on Settings.
+  await userEvent.click((await openSettings()).getByRole('link', { name: 'Welcome' }))
   const again = await screen.findByTestId('welcome-setup')
   await userEvent.click(within(again).getByRole('link', { name: 'Set up administrators' }))
   const setup = await screen.findByTestId('first-run-setup')
@@ -80,7 +81,7 @@ test('once a System Manager has an address, signing in goes straight to the Admi
   })
   await renderApp('/featherbase/login', anonymous)
   await signInAsAdministrator()
-  await openSidebarNew({ timeout: 8000 })
+  await openSettings({ timeout: 8000 })
   expect(await screen.findByTestId('import-data-link', {}, { timeout: 8000 })).toBeInTheDocument()
   await waitFor(() => expect(answered).toBeGreaterThan(0))
   await waitFor(() => expect(screen.getByTestId('welcome-link')).toBeInTheDocument())

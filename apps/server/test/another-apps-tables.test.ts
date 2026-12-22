@@ -9,7 +9,8 @@ import { sql } from '../src/db'
 import { discoverPackages } from '../src/runtime-packages'
 import { callerDocuments } from '../src/runtime-actions'
 import { baseTablesReader } from '../src/change-proposals'
-import { grantRole } from './fixtures'
+import { grantRole, makeTable } from './fixtures'
+import { tableRelation } from '../src/table-engine'
 import type { TestClient } from 'feather-testing-postgres'
 
 const scenario = scenarioFor(test, 'transactional-runtime-actions')
@@ -58,6 +59,22 @@ describe("an action works with another app's Table as the person acting", () => 
       expect(await sql`select quantity from other.task where row_id = 'task-1'`).toEqual([{ quantity: 3 }])
     })
   })
+})
+
+// ADR 0030: an instance's own Table needs no permission declared by the app either; the person's grants decide.
+test("an action creates a row of an instance Table the app declares no permission for, only for a person who may", async ({ admin, createUser }) => {
+  await makeTable(admin, { name: 'Shop Note', columns: ['body'] })
+  const create = async (person: string) => {
+    const access = callerDocuments('borrower', ['Shop Note'], person)
+    try { await access.documents.create('Shop Note', { body: 'Restock the top shelf' }) }
+    finally { await access.close() }
+  }
+  const stranger = (await createUser({ roles: [] })).user!
+  await expect(create(stranger)).rejects.toMatchObject({ type: 'PermissionError' })
+  await grantRole(admin, { role: 'Note Writer', table: 'Shop Note', can_read: true, can_create: true })
+  const writer = (await createUser({ roles: ['Note Writer'] })).user!
+  await create(writer)
+  expect(await sql`select body, created_by from ${sql(await tableRelation('Shop Note'))}`).toEqual([{ body: 'Restock the top shelf', created_by: writer }])
 })
 
 // #1523: a base Table an administrator links may be another app's; the app reads it as itself, declared columns only.

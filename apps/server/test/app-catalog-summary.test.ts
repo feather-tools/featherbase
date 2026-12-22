@@ -65,12 +65,17 @@ describe("#1237: an app's own page for one of its rows", () => {
     }
   })
 
-  test("a page for a Table that is not the app's own is refused", async () => {
-    expect(await findChanged((manifest) => ({ ...manifest, recordPages: { Person: '/tickets/?person={row}' } }))).toMatch(/not one of the app's/)
+  // ADR 0030: a package may open a row of any Table, on any page of this site. Opening the row is the reader's permissions' call.
+  test("a page for a Table that is not the app's own is accepted", async () => {
+    expect(await findChanged((manifest) => ({ ...manifest, recordPages: { Person: '/tickets/?person={row}' } }))).toBe('[]')
   })
 
-  test("a page outside the app's own address is refused", async () => {
-    expect(await findChanged((manifest) => ({ ...manifest, recordPages: { 'tickets.ticket': '/dash/?ticket={row}' } }))).toMatch(/not one of the app's own pages/)
+  test("a page at another package's address is accepted", async () => {
+    expect(await findChanged((manifest) => ({ ...manifest, recordPages: { 'tickets.ticket': '/dash/?ticket={row}' } }))).toBe('[]')
+  })
+
+  test('a page on another site is refused', async () => {
+    expect(await findChanged((manifest) => ({ ...manifest, recordPages: { 'tickets.ticket': '//evil.example/{row}' } }))).toMatch(/not a page of this site/)
   })
 
   test('a page with no place for the row is refused', async () => {

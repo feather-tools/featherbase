@@ -156,6 +156,12 @@ _Avoid_: Workspace, dashboard, module page
 The Admin's global search and command palette.
 _Avoid_: Awesomebar, omnibox, quick search
 
+**Quick Filter**:
+The panel beside a list that holds one short list of values per column. Clicking
+a value narrows the list to its rows. It opens from the Quick Filter button in the
+filter row, and each person's list opens with it as they last left it on that Table.
+_Avoid_: Click To Narrow, Narrow By
+
 **Glossary**:
 The words an instance's Apps use and what they mean, readable by everyone
 signed in. An App ships its terms; an instance adds its own and may reword an

@@ -6,6 +6,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { sql } from 'server/src/db'
 import { test, expect, renderApp } from './pg-test'
+import { openSettings } from './list-menus'
+import { SETTINGS_PATH } from '../src/pages/Settings'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -37,15 +39,16 @@ test('item 1: the Administrator is told on Instance health, where the sign-in of
 
 test('items 3, 4: the setup screen has no banner, and "Not now" brings it back', async ({ admin }) => {
   await noManagerEmails()
-  await renderApp(SETUP, admin)
+  // #1623: the way in is on Settings while setup is needed, so the check has answered before the screen opens.
+  await renderApp(SETTINGS_PATH, admin)
+  await userEvent.click(await screen.findByTestId('setup-administrators-link'))
   const setup = await screen.findByTestId('first-run-setup')
-  await screen.findByTestId('setup-administrators-link')
   expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument()
   await userEvent.click(within(setup).getByRole('button', { name: 'Not now' }))
   expect(await screen.findByTestId('setup-banner')).toBeInTheDocument()
 })
 
-test('items 5, 13: inviting someone ends the banner and the sidebar link without a reload', async ({ admin }) => {
+test('items 5, 13: inviting someone ends the banner and the Settings link without a reload', async ({ admin }) => {
   await noManagerEmails()
   await renderApp('/featherbase/admin/all-tables', admin)
   await userEvent.click(within(await screen.findByTestId('setup-banner')).getByRole('link', { name: 'Set up administrators' }))
@@ -56,11 +59,14 @@ test('items 5, 13: inviting someone ends the banner and the sidebar link without
   await screen.findAllByTestId('setup-result')
   await userEvent.click(screen.getByRole('button', { name: 'Continue to Admin' }))
   await waitFor(() => expect(screen.queryByTestId('first-run-setup')).not.toBeInTheDocument())
-  await waitFor(() => expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument())
-  expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument()
+  // The setup check is read again: the banner goes without a reload.
+  await waitFor(() => expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument())
+  await openSettings()
+  await waitFor(() => expect(screen.getByTestId('welcome-link')).toBeInTheDocument())
+  expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument()
 })
 
-test('items 6, 11: another System Manager gets no banner or sidebar link, and the card sends them to the Person table', async ({ createUser }) => {
+test('items 6, 11: another System Manager gets no banner or Settings link, and the card sends them to the Person table', async ({ createUser }) => {
   await noManagerEmails()
   const manager = await createUser({ email: undefined, roles: ['System Manager'] })
   await sql`update person set email = null where row_id = ${manager.user}`
@@ -70,10 +76,12 @@ test('items 6, 11: another System Manager gets no banner or sidebar link, and th
   expect(link).toHaveTextContent('Open the Person table')
   expect(link.getAttribute('href')).toMatch(/\/featherbase\/admin\/table\/person$/)
   expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument()
+  await openSettings()
+  await waitFor(() => expect(screen.getByTestId('welcome-link')).toBeInTheDocument())
   expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument()
 })
 
-test('items 8, 10, 13: the Administrator gets the setup screen from the card and the sidebar, and no fault banner', async ({ admin }) => {
+test('items 8, 10, 13: the Administrator gets the setup screen from the card and Settings, and no fault banner', async ({ admin }) => {
   await noManagerEmails()
   await sql`update scheduled_job set enabled = false`
   await renderApp('/featherbase/admin/instance-health', admin)
@@ -81,9 +89,10 @@ test('items 8, 10, 13: the Administrator gets the setup screen from the card and
   const link = within(card).getByTestId('health-check-action')
   expect(link).toHaveTextContent('Set up administrators')
   expect(link).toHaveAttribute('href', SETUP)
-  expect(within(screen.getByTestId('admin-sidebar')).getByTestId('setup-administrators-link')).toHaveAttribute('href', SETUP)
   await screen.findByTestId('setup-banner')
   expect(screen.queryByTestId('health-banner')).not.toBeInTheDocument()
+  await openSettings()
+  expect(await screen.findByTestId('setup-administrators-link')).toHaveAttribute('href', SETUP)
 })
 
 test('items 12, 13: a passing check shows no banner and no way into setup beyond Welcome', async ({ admin, createUser }) => {
@@ -92,8 +101,9 @@ test('items 12, 13: a passing check shows no banner and no way into setup beyond
   const card = await screen.findByTestId('health-check-system-manager-email')
   expect(within(card).getByTestId('health-state')).toHaveTextContent('Passing')
   expect(within(card).queryByTestId('health-check-action')).not.toBeInTheDocument()
-  expect(screen.getByTestId('welcome-link')).toBeInTheDocument()
   expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument()
+  await openSettings()
+  expect(await screen.findByTestId('welcome-link')).toBeInTheDocument()
   expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument()
 })
 
@@ -113,6 +123,8 @@ test('item 5: saving an email on a Person form ends the banner on that page, wit
   await userEvent.type(await screen.findByLabelText('Email'), 'keeper@example.com')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument())
+  await openSettings()
+  await waitFor(() => expect(screen.getByTestId('welcome-link')).toBeInTheDocument())
   expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument()
 })
 
@@ -125,8 +137,9 @@ test('moving to a page asks for the checks once, however many parts of the shell
     if (url.includes('/api/instance-health')) asked += 1
     return real(input, init)
   })
-  await renderApp('/featherbase/admin/all-tables', admin)
+  await renderApp(SETTINGS_PATH, admin)
   await screen.findByTestId('setup-banner')
+  await screen.findByTestId('jobs-link')
   await new Promise((r) => setTimeout(r, 200))
   asked = 0
   await userEvent.click(screen.getByTestId('jobs-link'))

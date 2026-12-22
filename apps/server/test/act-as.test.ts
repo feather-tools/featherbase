@@ -26,11 +26,15 @@ const giveRole = (person: string, role: string) => sql`insert into has_role (row
 
 describe('Act as: what an app declares', () => {
   test.for([
-    [(m: Record<string, any>) => { m.viewAs.actRole = 'System Manager' }, "The app's Act as role must be another of its own roles: System Manager"],
-    [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another of its own roles: ${VIEWER}`],
+    // ADR 0030: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
+    [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another role than its View as role: ${VIEWER}`],
     [(m: Record<string, any>) => { m.actAsActions = ['transform', 'give_everything'] }, "An action open to acting must be one of the app's actions: give_everything"],
   ] as const)('a wrong declaration is refused (%#)', async ([change, error]) => {
     expect(await discoverPackages([await actAsApp(change)])).toEqual([expect.objectContaining({ error })])
+  })
+
+  test('an Act as role the app does not create is accepted', async () => {
+    expect(await discoverPackages([await actAsApp((m: Record<string, any>) => { m.viewAs.actRole = 'Store Auditor' })])).toEqual([])
   })
 })
 

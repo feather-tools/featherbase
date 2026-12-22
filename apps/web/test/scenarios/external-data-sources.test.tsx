@@ -23,6 +23,7 @@ import { EXPLORE_FLOOR, EXPLORE_STORE, dropExploreSource, exploreSource } from '
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { sourceWords } from '../../src/lib/sidebar-rail'
+import { openSettings } from '../list-menus'
 
 const scenario = scenarioFor(test, 'external-data-sources')
 const WAIT = { timeout: 15_000 }
@@ -211,14 +212,16 @@ async function openConnect(admin: TestClient) {
 }
 const connectResult = () => screen.getByTestId('connect-result').textContent ?? ''
 // #1248: the sidebar shows a source's and a database's stored name in words ("sales" reads "Sales").
-const sourceBlock = (source: string) => within(screen.getByTestId('sidebar-group-sources')).getAllByTestId('sidebar-source')
+const sourceBlock = (source: string) => within(screen.getByTestId('settings-group-sources')).getAllByTestId('sidebar-source')
   .find((block) => within(block).queryAllByTestId('sidebar-source-link').some((link) => link.textContent === sourceWords(source)))
 async function openAdmin(as: TestClient) {
   await visit('/featherbase/admin', as)
   await screen.findByTestId('sidebar-group-data', {}, WAIT)
 }
+/** #1623: the sources and their databases are listed on Settings. */
 async function databasesUnder(source: string) {
-  await screen.findByTestId('sidebar-group-sources', {}, WAIT)
+  await openSettings(WAIT)
+  await screen.findByTestId('settings-group-sources', {}, WAIT)
   const block = await waitFor(() => { const b = sourceBlock(source); expect(b).toBeDefined(); return b! }, WAIT)
   return within(block).getAllByTestId('sidebar-source-database').map((d) => d.textContent)
 }
@@ -394,8 +397,10 @@ describe('external-data-sources', () => {
       clerk = await reader(admin, createUser, ['Import Log'])
       await openAdmin(clerk)
     })
-    await step("the sidebar lists no data source, and opening the source's browser is refused", async () => {
-      expect(screen.queryByTestId('sidebar-group-sources')).toBeNull()
+    await step("Settings lists no data source, and opening the source's browser is refused", async () => {
+      await openSettings(WAIT)
+      await screen.findByTestId('settings-group-access', {}, WAIT)
+      expect(screen.queryByTestId('settings-group-sources')).toBeNull()
       await openBrowser(source, clerk)
       await screen.findByTestId('table-page', {}, WAIT)
       expect(await screen.findByTestId('source-refused', {}, WAIT)).toBeVisible()
@@ -634,7 +639,7 @@ describe('external-data-sources', () => {
   scenario('The source and its two databases are listed', async ({ admin }, step) => {
     let source = ''
     await step('a MotherDuck source reading the databases "sales" and "stock"', async () => { source = await givenSource(admin, ['sales', 'stock']) })
-    await step('the user looks at the sidebar', () => openAdmin(admin))
+    await step('the user opens Settings', async () => { await openAdmin(admin); await openSettings(WAIT) })
     await step('it shows the source with "sales" and "stock" under it', async () => {
       await waitFor(async () => expect(await databasesUnder(source)).toEqual(['Sales', 'Stock']), WAIT)
     })

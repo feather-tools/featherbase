@@ -269,10 +269,12 @@ describe('references between apps', () => {
 })
 
 describe('what loading an app checks of its declaration alone', () => {
-  test('a record page for a Table that is not the app\'s own is an error', async () => {
+  // ADR 0030: a record page may be for another package's Table; only a page on another site is an error.
+  test('a record page for a Table that is not the app\'s own is fine; one on another site is an error', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.recordPages = { 'stock.bin': '/shelf/?item={row}' } }))
-    const report = await validate({ paths: [root] })
-    expect(report.errors).toEqual([{ where: 'apps/shelf', message: "The app's record page for stock.bin is for a Table that is not one of the app's" }])
+    expect((await validate({ paths: [root] })).errors).toEqual([])
+    const { root: elsewhere } = repo((edit) => edit(SHELF, (m) => { m.recordPages = { 'stock.bin': '//elsewhere.example/{row}' } }))
+    expect((await validate({ paths: [elsewhere] })).errors).toEqual([{ where: 'apps/shelf', message: "The app's record page for stock.bin is //elsewhere.example/{row}, which is not a page of this site" }])
   })
 
   test('an org chart role that is not the app\'s own is an error', async () => {

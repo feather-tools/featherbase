@@ -9,6 +9,7 @@ import { describe } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderSession, byTestId, type Session } from '../pg-test'
+import { chooseStatus } from '../list-menus'
 
 const scenario = scenarioFor(test, 'row-retirement')
 const PLANTS = 'Retirement Plant'
@@ -41,8 +42,8 @@ async function openList(admin: TestClient): Promise<{ session: Session }> {
   cleanup()
   const { session } = await renderSession(listPath, admin, { session: WAIT })
   await session.until('the list has rows', () => screen.queryByTestId('list-rows'))
-  // #1282 A4: Show Retired is offered once the person's saved list settings are here.
-  await session.until('the list has its settings', () => !screen.queryByRole<HTMLInputElement>('checkbox', { name: 'Show Retired' })?.disabled)
+  // #1282 A4: Status is offered once the person's saved list settings are here.
+  await session.until('the list has its settings', () => screen.queryByTestId('list-view')?.getAttribute('data-settings') === 'loaded')
   return { session }
 }
 
@@ -95,7 +96,7 @@ describe('row-retirement', () => {
     await step('"Sample plant" is retired because "Not a real location"', () => retire(admin, 'Sample plant', 'Not a real location'))
     await step('the user opens the list of plants and asks to see retired rows', async () => {
       const { session } = await openList(admin)
-      await session.check('Show Retired')
+      await chooseStatus('All')
     })
     await step('the list shows "Riverside" and "Sample plant"', async () =>
       expect((await shownPlants(2)).sort()).toEqual(['Riverside', 'Sample plant']))

@@ -38,15 +38,16 @@ export const FEATHERBASE_ADMIN_DESTINATION = {
 // ships its own artwork into the bar.
 export const APP_TAB_ICONS = ['home', 'report', 'target', 'list', 'checklist', 'calendar', 'inbox', 'person'] as const
 export type AppTabIcon = (typeof APP_TAB_ICONS)[number]
-/** One tab as an app declares it: `path` is under the app's own root, '' for the root itself. */
+/** One tab as an app declares it: `path` is under the app's own root ('' for the root itself), or, starting
+ *  with `/`, any page of this site, another package's included (ADR 0030). */
 export interface AppTab { label: string; icon: AppTabIcon; path: string }
 /** One tab as the bar draws it. */
 export interface AppTabLink { label: string; icon: AppTabIcon; href: string }
-/** A tab's path: lower-case segments under the app's root, never a way out of it. */
-export const APP_TAB_PATH = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/
+/** A tab's path: lower-case segments under the app's root, or a path on this site; never another site's. */
+export const APP_TAB_PATH = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*|\/(?![/\\])[^\s]*)?$/
 export const APP_TAB_LABEL_MAX = 12
 export function appTabLinks(root: string, tabs: readonly AppTab[]): AppTabLink[] {
-  return tabs.map(({ label, icon, path }) => ({ label, icon, href: path ? `${root.replace(/\/$/, '')}/${path}` : root }))
+  return tabs.map(({ label, icon, path }) => ({ label, icon, href: path.startsWith('/') ? path : path ? `${root.replace(/\/$/, '')}/${path}` : root }))
 }
 
 // #489: the person's own account pages live outside the Admin screens, so
@@ -78,6 +79,8 @@ export const ADMIN_PAGES: readonly { slug: string; title: string; manage?: true;
   { slug: 'instance-health', title: 'Instance Health', manage: true },
   { slug: 'jobs', title: 'Jobs', manage: true, unrecorded: true },
   { slug: 'all-tables', title: 'All tables', unrecorded: true },
+  // #1623: the Admin's tools, gathered from the sidebar; a hub like All tables, so not a recent of its own.
+  { slug: 'settings', title: 'Settings', unrecorded: true },
   { slug: 'import', title: 'Import Data', manage: true, unrecorded: true },
   { slug: 'setup', title: 'Welcome', manage: true, unrecorded: true },
   { slug: 'setup/person', title: 'Set up administrators', administrator: true, unrecorded: true },
@@ -95,7 +98,7 @@ export function adminPageNeedsManage(slug: string): boolean {
  *  (home, builders, browsers) — never logged as a Table's list. */
 // `explore` only redirects to a filtered list since Explore retired (#1276).
 export const ADMIN_UNRECORDED_ROOTS = [
-  'new-table', 'import', 'jobs', 'setup', 'all-tables', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
+  'new-table', 'import', 'jobs', 'setup', 'all-tables', 'settings', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
 ] as const
 
 /** Admin first segments whose second segment names the page (`/dashboard/Sales`). */

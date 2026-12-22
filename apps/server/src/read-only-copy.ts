@@ -72,13 +72,11 @@ export function declaredCopy(target: string): Declared | undefined {
 /** Checked when an app's files are loaded: a new-load job is one the app declares. */
 export function validateAppCopies(app: string, manifest: { datasets?: readonly DatasetDeclaration[]; jobs?: readonly { name: string }[]; tables?: readonly { name: string }[]; roles?: readonly string[] }): void {
   const jobs = new Set((manifest.jobs ?? []).map((job) => job.name))
-  const roles = new Set(manifest.roles ?? [])
   const tables = new Set((manifest.tables ?? []).map((table) => table.name))
   for (const dataset of manifest.datasets ?? []) {
     if (dataset.onNewLoad && !jobs.has(dataset.onNewLoad))
       throw new Error(`Dataset ${dataset.name} tells the job ${dataset.onNewLoad} about new loads, which the app does not declare in its jobs`)
-    for (const role of dataset.loadRoles ?? [])
-      if (!roles.has(role)) throw new Error(`Dataset ${dataset.name} lets ${role} load it, which is not one of the app's roles`)
+    // ADR 0030: any role may load a dataset, the platform's or another package's: holding it decides.
     if (dataset.store === 'table' && tables.has(copyTarget(app, dataset.name)))
       throw new Error(`Dataset ${dataset.name} is a read-only copy, so the app cannot also declare a Table ${copyTarget(app, dataset.name)}`)
   }

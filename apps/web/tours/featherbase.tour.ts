@@ -65,11 +65,14 @@ async function openTable(page: Page, label: string): Promise<void> {
   await expect(page.getByTestId('list-view')).toBeVisible()
 }
 
-async function openColumns(page: Page): Promise<void> {
-  // #1242 (admin-lists 2): Table administration is a group in the list's More menu.
+/** Open one column in its pane on Table Settings, reached from the list's More menu (#1623). */
+async function openColumn(page: Page, column: string) {
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('group', { name: 'Table administration' }).getByRole('link', { name: 'Edit columns' }).click()
-  await expect(page.getByTestId('column-editor')).toBeVisible()
+  await page.getByTestId('open-table-settings').click()
+  await page.getByTestId(`column-open-${column}`).click()
+  const pane = page.getByRole('complementary')
+  await expect(pane.getByTestId('column-pane')).toBeVisible()
+  return pane
 }
 
 async function filterEquals(page: Page, column: string, value: string): Promise<void> {
@@ -220,9 +223,9 @@ tour('Featherbase: from a spreadsheet to an app you can navigate', async ({ stor
   await s.chapter('Make links read as what they are', limit(20_000), async () => {
     await s.step('An asset is shown by its item, not its tag', async () => {
       await openTable(page(), 'Assets')
-      await openColumns(page())
-      await page().getByRole('radio', { name: 'Title: Item' }).click()
-      await expect(page().getByTestId('ce-saved')).toContainText('is now the title')
+      const pane = await openColumn(page(), 'item')
+      await pane.getByRole('checkbox', { name: 'Names Each Row' }).click()
+      await expect(pane.getByRole('checkbox', { name: 'Names Each Row' })).toBeChecked()
     })
     await s.step('The tree around T Nagar now reads like the shop floor', async () => {
       await openTable(page(), 'Stores')
@@ -286,12 +289,11 @@ tour('Featherbase: from a spreadsheet to an app you can navigate', async ({ stor
   await s.chapter('Tidy the columns', limit(20_000), async () => {
     await s.step('Section is called Department at these stores', async () => {
       await openTable(page(), 'Store Assets')
-      await openColumns(page())
-      const row = page().getByTestId('ce-row-section')
+      const row = await openColumn(page(), 'section')
       await row.getByRole('button', { name: 'Rename section' }).click()
       await row.getByLabel('New name for section').fill('department')
       await row.getByRole('button', { name: 'Rename', exact: true }).click()
-      await expect(page().getByTestId('ce-row-department')).toBeVisible()
+      await expect(page().getByTestId('column-open-department')).toBeVisible()
     })
   })
   await s.gap('change a column\'s type after import', 1071, 'A column\'s type is fixed once the Table exists; only text-to-link and back can change.')
@@ -315,8 +317,7 @@ tour('Featherbase: from a spreadsheet to an app you can navigate', async ({ stor
 
   await s.chapter('Link every asset to its store', limit(30_000), async () => {
     await s.step('Turning Store into a link to Stores is refused, and the refusal names the odd spelling', async () => {
-      await openColumns(page())
-      const row = page().getByTestId('ce-row-store')
+      const row = await openColumn(page(), 'store')
       await row.getByRole('button', { name: /Turn .* into a link/ }).click()
       await row.getByLabel('Table store links to').selectOption('Stores')
       await page().getByTestId('ce-link-go-store').click()
@@ -327,12 +328,11 @@ tour('Featherbase: from a spreadsheet to an app you can navigate', async ({ stor
       await replaceEverywhere(page(), 'store', 'T. Nagar', 'T Nagar')
     })
     await s.step('Now every asset links to its store', async () => {
-      await openColumns(page())
-      const row = page().getByTestId('ce-row-store')
+      const row = await openColumn(page(), 'store')
       await row.getByRole('button', { name: /Turn .* into a link/ }).click()
       await row.getByLabel('Table store links to').selectOption('Stores')
       await page().getByTestId('ce-link-go-store').click()
-      await expect(page().getByTestId('ce-saved')).toBeVisible()
+      await expect(page().getByTestId('column-pane-saved')).toBeVisible()
     })
   }, 'A link only takes values that name a real store.')
 

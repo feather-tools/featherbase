@@ -406,6 +406,19 @@ export async function boundFetchDoc(meta: TableMeta, name: string): Promise<Sour
   return row ? mapRowOut(bind, row) : null
 }
 
+/** boundFetchDoc for many rows in one read of the source. */
+export async function boundFetchRows(meta: TableMeta, names: string[]): Promise<SourceRow[]> {
+  const { bind, driver } = await boundContext(meta)
+  const { rows } = await driver.getList(bind, {
+    filters: [{ column: bind.pk, op: 'in', value: names }],
+    columns: [...new Set([bind.pk, ...(bind.modified ? [bind.modified] : []), ...bind.columns.map((c) => c.source_column)])],
+    order: { column: bind.pk, dir: 'asc' },
+    limit: names.length,
+    offset: 0,
+  })
+  return rows.map((row) => mapRowOut(bind, row))
+}
+
 // Write-side gate: hard driver capability plus the source's access mode
 // (spec EDS-7: reject writes on read-only sources server-side).
 //

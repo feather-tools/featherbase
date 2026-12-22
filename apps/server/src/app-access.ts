@@ -5,7 +5,7 @@ import { sql, withTransaction } from './db'
 import { AppNotRunningError, appOperation, assertAppAvailable } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap } from './permissions'
-import { getMeta } from './meta'
+import { getMeta, type TableMeta } from './meta'
 import { tableRelation, type TableDef } from './table-engine'
 import { AppError } from './errors'
 import { ArchivedTableError } from './system-written'
@@ -76,23 +76,28 @@ export interface DeclaredAppOperation {
   scopeProvider?: () => Promise<ScopeProviderBinding | undefined>
 }
 
-// Validation uses the artifact's owned Table definitions, before they exist in DB.
+// Validation uses the artifact's own Table definitions, before they exist in DB. ADR 0030: a dimension or
+// fact Table may be any package's or the platform's; one the package does not declare is checked when an
+// operation reads it (localTable below), since another package's upgrade may have reshaped it since.
 export function validateOperationFacts(operation: AppOperationDeclaration, tables: TableDef[]) {
-  const owned = (table: string) => {
+  const declared = (table: string) => {
     const def = tables.find(t => t.name === table)
-    if (!def || def.system || def.data_source || (def.kind && def.kind !== 'table')) throw new Error('Authorization dimensions and facts require owned local Tables')
+    if (def && (def.system || def.data_source || (def.kind && def.kind !== 'table'))) throw new Error('Authorization dimensions and facts require local Tables')
     return def
   }
-  if (operation.policy.kind === 'stores') owned(operation.policy.storeTable)
+  if (operation.policy.kind === 'stores') declared(operation.policy.storeTable)
   for (const source of [('scope' in operation && operation.scope.kind === 'resolver') ? operation.scope : undefined,
     operation.authorization.kind === 'product' ? operation.authorization : undefined]) {
     for (const declaration of source?.facts ?? []) {
-      const table = owned(declaration.table)
-      for (const column of declaration.columns)
-        if (!table.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
+      const table = declared(declaration.table)
+      for (const column of table ? declaration.columns : [])
+        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
     }
   }
 }
+
+/** A dimension or fact Table as it stands now: a local Table, whoever owns it. */
+const localTable = (meta: TableMeta) => !meta.system && !meta.data_source && meta.kind === 'table'
 
 class AccessRefusal extends AppError {
   constructor(readonly reason: string) { super('PermissionError', 'Application access refused') }
@@ -153,7 +158,7 @@ async function currentAccess(request: AccessRequest, declaration: AppOperationDe
   if (policy.kind === 'table') return new Set()
   if (policy.kind === 'stores') {
     const dimension = await getMeta(policy.storeTable).catch(() => refuseAppAccess('configuration'))
-    if (dimension.owner_app !== app || dimension.system || dimension.data_source || dimension.kind !== 'table') refuseAppAccess('configuration')
+    if (!localTable(dimension)) refuseAppAccess('configuration')
   }
   const roles = await getRoles(user)
   if (!(kind === 'action' ? policy.actionRoles : policy.readRoles).some(role => roles.includes(role))) refuseAppAccess('role')
@@ -165,7 +170,7 @@ function subset(requested: readonly string[], allowed: Set<string>) {
 
 // A separate capability from documents: only declared authorization columns,
 // under locks that survive callback completion until the outer transaction ends.
-async function withFacts<T>(app: string, declarations: AppFactDeclaration[], fn: (facts: AppScopeFacts) => Promise<T>): Promise<T> {
+async function withFacts<T>(declarations: AppFactDeclaration[], fn: (facts: AppScopeFacts) => Promise<T>): Promise<T> {
   let open = true
   let pending: Promise<unknown> | undefined
   let failed = false
@@ -175,7 +180,8 @@ async function withFacts<T>(app: string, declarations: AppFactDeclaration[], fn:
       const declaration = declarations.find(d => d.table === table)
       if (!declaration || typeof rowId !== 'string' || !rowId) refuseAppAccess('facts')
       const meta = await getMeta(table)
-      if (meta.owner_app !== app || meta.system || meta.data_source || meta.kind !== 'table') refuseAppAccess('facts')
+      if (!localTable(meta) || declaration.columns.some(column => !meta.columns.some(c => c.column_name === column
+        && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)))) refuseAppAccess('facts')
       const [row] = await sql`select ${sql([...new Set([meta.row_key, ...declaration.columns])])}
         from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
       if (!row) refuseAppAccess()
@@ -279,7 +285,7 @@ export function withAppAuthorization<T>(request: AccessRequest,
           try {
             let resolved = { storeCodes: requested ?? [] } as { storeCodes: readonly string[]; productScope?: unknown }
             if ('scope' in declaration && declaration.scope.kind === 'resolver') {
-              resolved = await withFacts(request.app, declaration.scope.facts, async facts =>
+              resolved = await withFacts(declaration.scope.facts, async facts =>
                 resolver!(Object.freeze({ user: request.user, payload, requestedStoreCodes: requested, facts, reject: () => refuseAppAccess('scope') })))
             }
             const storeCodes = policy.kind === 'stores' ? codes(resolved?.storeCodes) : []
@@ -295,7 +301,7 @@ export function withAppAuthorization<T>(request: AccessRequest,
           ...(places ? { places } : {}) })
         if (declaration.authorization.kind === 'product') {
           if (request.kind === 'action' && metadata.productScope === undefined) refuseAppAccess('product')
-          const approved = await withFacts(request.app, declaration.authorization.facts, async facts =>
+          const approved = await withFacts(declaration.authorization.facts, async facts =>
             authorizer!(Object.freeze({ authorization, payload, facts, reject: () => refuseAppAccess('product') })))
             .catch(() => refuseAppAccess('product'))
           if (approved !== true) refuseAppAccess('product')
