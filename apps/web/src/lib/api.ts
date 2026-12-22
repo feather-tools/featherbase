@@ -10,6 +10,8 @@ import { pageLoad } from './page-load'
 
 const TOKEN_KEY = 'fc_token'
 const USER_KEY = 'fc_user'
+/** This page's session was refused by the server, so the sign-in page is told it ended; until someone signs in. */
+let sessionEnded = false
 let runtimeSnapshot: { token: string; versions: Promise<string[]> } | undefined
 // These requests establish/end credentials or serve public content. A saved
 // expired bearer must not insert a protected request in front of them.
@@ -73,6 +75,7 @@ export function clearSession() {
 // one-time handoff code for exactly this pair.
 export function setSession(token: string, user: SessionUser) {
   runtimeSnapshot = undefined
+  sessionEnded = false
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
   // #1653: the UI kit's components hold their answers apart; a new person must not see the last one's. After the
@@ -134,15 +137,19 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   if (res.status === 401 && getToken() === token) {
     // With no session left there is none to end; ending it again would have the kit's parts read again, and be refused
     // again, without end.
-    if (token) clearSession()
+    if (token) {
+      sessionEnded = true
+      clearSession()
+    }
     // Already on the login screen there is nothing to redirect to — a hard
     // reload here just destroys in-flight state (a stale query 401ing during
     // the logout transition, #101 review).
     if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && window.location.pathname !== '/featherbase/login') {
       const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
       // A session that existed and was refused has ended (a disabled account,
-      // an upgrade that re-keyed every account): the sign-in page says so.
-      window.location.href = `${loginHref(next)}${token ? '&ended=1' : ''}`
+      // an upgrade that re-keyed every account): the sign-in page says so,
+      // whichever of the page's requests is refused last.
+      window.location.href = `${loginHref(next)}${sessionEnded ? '&ended=1' : ''}`
     }
   }
   return res

@@ -30,6 +30,9 @@ interface SavedViewRow {
   layout?: ListLayout
 }
 
+/** Whether the platform refused a read as not this person's to have; a read that merely failed keeps its last answer. */
+const refusedAs = (error: unknown, ...statuses: number[]): boolean => statuses.includes((error as { status?: number } | undefined)?.status ?? 0)
+
 /** The saved views of a Table as chips above its list, and the form that saves the filters on now as one. */
 export function SavedViewsBar({
   table,
@@ -53,7 +56,7 @@ export function SavedViewsBar({
   const changed = usePlatformChange()
   // Whose habit the offer to save counts. Nothing shows once the sign-in has ended.
   const me = usePlatformRead<{ row_id: string }>('/api/whoami')
-  const signedOut = Boolean(me.error)
+  const signedOut = refusedAs(me.error, 401)
   const user = signedOut ? undefined : me.data?.row_id
   const [nudgeGone, setNudgeGone] = useState(false)
   const [applyCount, setApplyCount] = useState(0)
@@ -63,6 +66,8 @@ export function SavedViewsBar({
   const [saveError, setSaveError] = useState('')
 
   const [refusal, setRefusal] = useState('')
+  // One star saved at a time, whichever view it is on: the stars are saved as one list.
+  const [starring, setStarring] = useState(false)
 
   const views = usePlatformRead<{ views: SavedViewRow[] }>(`/api/saved_views?table=${encodeURIComponent(table)}`, { topics: [SAVED_VIEWS_TOPIC] })
 
@@ -85,6 +90,7 @@ export function SavedViewsBar({
     setNaming(false)
     setNudgeName('')
     setSaveError('')
+    setRefusal('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [table, sig, draftOf])
 
@@ -122,17 +128,18 @@ export function SavedViewsBar({
   }, [table, sig, user])
 
   if (signedOut) return null
-  const list = views.error ? [] : views.data?.views ?? []
+  const list = refusedAs(views.error, 401, 403) ? [] : views.data?.views ?? []
 
   /** Changes a view; a refusal is shown in the platform's words. */
   async function change(call: Promise<unknown>) {
     setRefusal('')
     try {
       await call
-      await changed(SAVED_VIEWS_TOPIC)
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Couldn't change this view. Try again.")
     }
+    // After a refusal too: the view may have changed or gone elsewhere.
+    await changed(SAVED_VIEWS_TOPIC)
   }
 
   const matching = list.find((v) => JSON.stringify(v.filters) === sig)
@@ -220,7 +227,7 @@ export function SavedViewsBar({
                 {/* #1229: someone else's shared view goes in the sidebar once starred;
                     the person's own views are always there. */}
                 <Writes>
-                {!v.mine && v.shared && <ViewStar view={v} stored={navigation} />}
+                {!v.mine && v.shared && <ViewStar view={v} stored={navigation} saving={starring} onSaving={setStarring} />}
                 {v.mine && active && (
                   <button
                     type="button"
@@ -300,10 +307,15 @@ export function SavedViewsBar({
 }
 
 /** #1229: someone else's shared view goes in the person's sidebar once starred; their own views are always there. */
-function ViewStar({ view, stored }: { view: SavedViewRow; stored: { data: NavigationSettings | undefined; error: Error | undefined } }) {
+function ViewStar({ view, stored, saving, onSaving }: {
+  view: SavedViewRow
+  stored: { data: NavigationSettings | undefined; error: Error | undefined }
+  /** A star of the bar is being saved: this one waits, or it would save a list without that one. */
+  saving: boolean
+  onSaving: (saving: boolean) => void
+}) {
   const calls = usePlatform()
   const changed = usePlatformChange()
-  const [saving, setSaving] = useState(false)
   // A star changes only once the person's settings have been read: before that, or after a failed read, the stars they
   // have are unknown and a save would overwrite them.
   const known = stored.data !== undefined && !stored.error
@@ -311,7 +323,7 @@ function ViewStar({ view, stored }: { view: SavedViewRow; stored: { data: Naviga
   const stars = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
   const starred = stars.includes(view.row_id)
   async function toggle() {
-    setSaving(true)
+    onSaving(true)
     try {
       // The server merges this into the person's other choices.
       await calls.put(NAVIGATION, { starredViews: starred ? stars.filter((id) => id !== view.row_id) : [...stars, view.row_id] })
@@ -319,7 +331,7 @@ function ViewStar({ view, stored }: { view: SavedViewRow; stored: { data: Naviga
       /* the star stays as the server has it, read again below */
     }
     await changed(NAVIGATION, SAVED_VIEWS_TOPIC)
-    setSaving(false)
+    onSaving(false)
   }
   return (
     <button
