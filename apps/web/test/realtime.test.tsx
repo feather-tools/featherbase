@@ -7,6 +7,7 @@ import { tableSlug } from 'shared'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
+import { focusManager } from '@tanstack/react-query'
 import { test, expect, renderApp } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
 
@@ -110,6 +111,8 @@ test('RT-002: the page that saved shows no refresh banner for its own save', asy
     expect(await screen.findByTestId('form-banner')).toHaveTextContent('Saved')
     // The update did go out on the row's channel; the page ignores its own.
     await waitFor(() => expect(events).toContain('updated'))
+    // long enough for the row's re-read after its event to have landed (#1671)
+    await new Promise((done) => setTimeout(done, 1000))
     expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
   } finally {
     unlisten()
@@ -185,19 +188,24 @@ test('RT-003: an @mention shows the mentioned person an unread count with no rel
   expect(badge.textContent).toMatch(/[1-9]/)
 })
 
-test("a save over someone else's change is refused, keeps what was typed and shows the notice", async ({ admin }) => {
+// #1671 review: the form's own query read the row again when the window came back into focus, and took someone else's
+// version over what was typed, without a question.
+test("coming back to the window keeps what was typed and the notice, over someone else's change", async ({ admin }) => {
   await seed(admin)
-  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-late', title: 'before' })
-  // No socket, so only the refused save can tell the page. Last in the file: the Admin's one socket is left on the
-  // stand-in that never connects, and a later test's bridge would never be dialled.
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-focus', title: 'before' })
+  bridge = bridgeRealtime()
   const user = userEvent.setup()
-  const title = await openRow(admin, 'rt-late', 'before')
-  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  const title = await openRow(admin, 'rt-focus', 'before')
+  await waitFor(() => expect(live()).toContain(`row:${DT}:rt-focus`))
   await user.clear(title)
   await user.type(title, 'mine')
-  expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
-  await user.click(screen.getByTestId('form-save'))
-  expect(await screen.findByTestId('stale-banner', {}, { timeout: 8000 })).toHaveTextContent('This record was changed in another session.')
-  expect(title).toHaveValue('mine')
-  expect(screen.queryByText(/has been modified after you loaded it/)).toBeNull()
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  await screen.findByTestId('stale-banner', {}, { timeout: 8000 })
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  window.dispatchEvent(new Event('focus'))
+  await new Promise((done) => setTimeout(done, 1000))
+  expect(document.querySelector('[data-field=title]')).toHaveValue('mine')
+  expect(screen.getByTestId('stale-banner')).toBeInTheDocument()
+  focusManager.setFocused(undefined)
 })

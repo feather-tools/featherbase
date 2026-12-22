@@ -95,6 +95,7 @@ test('A save that arrives too late is refused: the other person\'s change stands
 
   // #1671: refused over their change, the form says so with the record's notice, not the server's words.
   expect(await screen.findByTestId('stale-banner')).toHaveTextContent('This record was changed in another session.')
+  expect(screen.queryByText(/has been modified after you loaded it/)).toBeNull()
   expect(field('title')).toHaveValue('mine')
   expect(screen.getByTestId('form-status')).toHaveTextContent('Not saved')
   expect(await titleOf(admin, row.row_id)).toBe('theirs')

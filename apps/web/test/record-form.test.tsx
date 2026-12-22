@@ -15,7 +15,8 @@ function server({ held = false, refuse }: { held?: boolean; refuse?: { status: n
   const saves: unknown[] = []
   const answers: Array<() => void> = []
   const calls: PlatformCalls = {
-    get: <T,>() => new Promise<T>((resolve) => { reads.push(resolve as (row: unknown) => void) }),
+    // an Error given as the answer fails the read
+    get: <T,>() => new Promise<T>((resolve, reject) => { reads.push((row) => (row instanceof Error ? reject(row) : resolve(row as T))) }),
     post: async <T,>(_path: string, body?: unknown) => {
       saves.push(body)
       if (held) await new Promise<void>((resolve) => answers.push(resolve))
@@ -122,4 +123,18 @@ test('Refresh with unsaved edits asks first; keeping them keeps what was typed',
   fireEvent.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
   await act(async () => { reads[2]?.({ row_id: 'BIN-1', label: 'Dry', updated_at: at(2) }) })
   expect(screen.getByLabelText('Label')).toHaveValue('Dry')
+})
+
+test("Refresh whose read fails keeps what was typed and the notice", async () => {
+  const { calls, reads } = server()
+  render(<PlatformProvider calls={calls}><BinForm /></PlatformProvider>)
+  await act(async () => { reads[0]({ row_id: 'BIN-1', label: 'Cold', updated_at: at(1) }) })
+  fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Frozen' } })
+  act(() => { window.dispatchEvent(new Event('focus')) })
+  await act(async () => { reads[1]({ row_id: 'BIN-1', label: 'Dry', updated_at: at(2) }) })
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
+  await act(async () => { reads[2](new Error('offline')) })
+  expect(screen.getByLabelText('Label')).toHaveValue('Frozen')
+  expect(screen.getByText('This record was changed in another session.')).toBeInTheDocument()
 })
