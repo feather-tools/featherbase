@@ -22,7 +22,8 @@ function save(blob: Blob, name: string) {
   link.href = href
   link.download = name
   link.click()
-  setTimeout(() => URL.revokeObjectURL(href), 0)
+  // A browser may start the download after the click returns (Safari does): the address stays a minute.
+  setTimeout(() => URL.revokeObjectURL(href), 60_000)
 }
 
 export function RecordPdf({ table, row, format, letterHead }: { table: string; row: string; format?: string; letterHead?: string }) {
