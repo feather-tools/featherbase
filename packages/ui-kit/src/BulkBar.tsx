@@ -116,6 +116,10 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
     const opener = deleteButton.current
     return () => opener?.focus()
   }, [confirming])
+  // Tells `send` once the bar has let the rows go that it is done with, or is gone itself.
+  const drawn = useRef<(() => void) | null>(null)
+  useEffect(() => { drawn.current?.(); drawn.current = null })
+  useEffect(() => () => drawn.current?.(), [])
   // What was asked and said is about the rows picked then.
   const none = selected.size === 0
   useEffect(() => {
@@ -143,7 +147,8 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
       const kept = new Set(failed.map((f) => f.row_id))
       const read = () => Promise.all([onChanged?.({ deleted, ids: ids.filter((id) => !kept.has(id)) }), change(`list:${table}`)])
       const done = (deleted ? result.deleted : result.changed) ?? 0
-      // The rows done with are no longer picked before the list is read again, so nothing more is asked about them.
+      // The rows done with are no longer picked before the list is read again: asking what may be done to a row just
+      // deleted would only be refused.
       onSelect(kept)
       setConfirming(false)
       if (failed.length) setSaid({
@@ -151,6 +156,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
         refused: failed.map((f) => ({ row: row(f.row_id), why: words(f) })),
         lasting: true,
       })
+      await new Promise<void>((resolve) => { drawn.current = resolve })
       await read()
     } catch (error) {
       const refusal = refusedWhole(error, deleted, row)

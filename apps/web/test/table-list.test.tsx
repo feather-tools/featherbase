@@ -831,3 +831,16 @@ test('a read of the list that fails lets no picked row go: they are back with th
   fireEvent.focus(window)
   expect(await screen.findByTestId('bulk-count')).toHaveTextContent('2 selected')
 })
+
+test('nothing more is asked about the rows a delete is done with', async () => {
+  const { get, post } = await twoPicked()
+  post.mockImplementation(async <T,>() => ({ deleted: 2 }) as T)
+  const before = rowReads(get)
+  const asked = () => get.mock.calls.filter(([path]) => path.endsWith(':capabilities')).length
+  const askedBefore = asked()
+  await userEvent.click(screen.getByTestId('bulk-delete'))
+  await userEvent.click(screen.getByTestId('bulk-delete-confirm'))
+  await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
+  await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
+  expect(asked()).toBe(askedBefore)
+})
