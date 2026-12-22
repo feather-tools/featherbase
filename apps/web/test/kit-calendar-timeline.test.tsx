@@ -72,6 +72,7 @@ function client({
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 const cell = (d: number) => screen.findByTestId(`cal-cell-${day(d)}`)
+const onDay = (d: number) => waitFor(async () => expect(within(await cell(d)).getByText('Paint the fence')).toBeInTheDocument())
 const eventOf = (id: string) => document.querySelector(`[data-event="${id}"]`) as HTMLElement
 
 function dragEvent(id: string, to: number) {
@@ -189,4 +190,82 @@ test("a row's name on the timeline opens its record where the page opens records
   const row = await screen.findByTestId('gantt-row-J-1')
   expect(within(row).getByRole('link', { name: 'Paint the fence' })).toHaveAttribute('href', '/planner/jobs/J-1')
   expect((await barOf('J-1')).closest('[data-writes]')).not.toBeNull()
+})
+
+/** A fake that keeps each row's change time as the server does: a save as of an older one is refused. */
+function live(rows: (Row & { updated_at: string })[]) {
+  const patch = vi.fn(async (path: string, body: Record<string, unknown>) => {
+    const row = rows.find((r) => path.endsWith(`/${r.row_id}`))!
+    if (body.updated_at !== row.updated_at) throw new PlatformRefusal('Someone else changed this Job', 409, 'TimestampMismatchError')
+    const { updated_at: _, ...changes } = body
+    Object.assign(row, changes, { updated_at: '2026-12-22 11:00:00' })
+    return row
+  })
+  const calls: PlatformCalls = {
+    get: async <T,>(path: string) => {
+      if (path.endsWith(':meta')) return META as T
+      if (!path.includes('?')) return { ...rows.find((r) => path.endsWith(`/${r.row_id}`)) } as T
+      const columns = JSON.parse(new URL(path, 'http://x').searchParams.get('writable') ?? '[]') as string[]
+      return { data: rows.map((r) => ({ ...r })), writable: Object.fromEntries(columns.map((c) => [c, rows.map((r) => r.row_id)])) } as T
+    },
+    post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+  }
+  return { patch, pages: (children: React.ReactNode) => <PlatformProvider calls={calls}>{children}</PlatformProvider> }
+}
+
+test('a move refused because the row changed elsewhere redraws the event on its real day, keeps the words, and the next move saves', async () => {
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', starts_on: day(3), ends_on: day(5), updated_at: '2026-12-22 09:00:00' }]
+  const { pages, patch } = live(rows)
+  render(pages(<Calendar table="planner.job" />))
+  await onDay(3)
+  Object.assign(rows[0], { starts_on: day(7), updated_at: '2026-12-22 10:00:00' })
+  dragEvent('J-1', 10)
+  expect(await screen.findByTestId('calendar-error')).toHaveTextContent('Someone else changed this Job')
+  await onDay(7)
+  expect(screen.getByTestId('calendar-error')).toHaveTextContent('Someone else changed this Job')
+  dragEvent('J-1', 10)
+  await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/table/planner.job/J-1', { starts_on: day(10), updated_at: '2026-12-22 10:00:00' }))
+  await onDay(10)
+})
+
+test('a stretch refused because the row changed elsewhere redraws the bar as it really is, and the next stretch saves', async () => {
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', starts_on: day(3), ends_on: day(5), updated_at: '2026-12-22 09:00:00' }]
+  const { pages, patch } = live(rows)
+  render(pages(<Timeline table="planner.job" />))
+  await barOf('J-1')
+  Object.assign(rows[0], { ends_on: day(6), updated_at: '2026-12-22 10:00:00' })
+  const stretch = () => {
+    fireEvent.pointerDown(screen.getByTestId('gantt-resize-J-1'), { clientX: 0 })
+    fireEvent.pointerMove(screen.getByTestId('gantt-view'), { clientX: 80 })
+    fireEvent.pointerUp(screen.getByTestId('gantt-view'))
+  }
+  stretch()
+  expect(await screen.findByTestId('gantt-error')).toHaveTextContent('Someone else changed this Job')
+  await waitFor(async () => expect(await barOf('J-1')).toHaveAttribute('data-end', day(6)))
+  stretch()
+  await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/table/planner.job/J-1', { ends_on: day(8), updated_at: '2026-12-22 10:00:00' }))
+})
+
+const META3 = { ...META, columns: [...META.columns, { column_name: 'invoiced_on', column_type: 'Date' }] }
+
+test("a calendar told to follow a date column this person can't read says it has none, rather than following another", async () => {
+  const { pages } = client({ meta: { ...META3, readable_columns: ['title', 'starts_on', 'invoiced_on'] } })
+  render(pages(<Calendar table="planner.job" dateColumn="ends_on" />))
+  expect(await screen.findByTestId('calendar-no-date')).toBeInTheDocument()
+})
+
+test("a timeline told to end on a column this person can't read says it needs two, rather than ending on another", async () => {
+  const { pages } = client({ meta: { ...META3, readable_columns: ['title', 'starts_on', 'invoiced_on'] } })
+  render(pages(<Timeline table="planner.job" startColumn="starts_on" endColumn="ends_on" />))
+  expect(await screen.findByTestId('gantt-no-dates')).toBeInTheDocument()
+})
+
+test('a timeline told only its end column starts on another one', async () => {
+  const { pages, reads } = client()
+  render(pages(<Timeline table="planner.job" endColumn="starts_on" />))
+  await barOf('J-1')
+  const query = new URL(reads.find((path) => path.startsWith('/api/table/planner.job?'))!, 'http://x').searchParams
+  expect(query.get('order_by')).toBe('ends_on')
+  expect(JSON.parse(query.get('writable')!)).toEqual(['starts_on'])
 })
