@@ -88,7 +88,7 @@ the token's label.
 
 Four invariants hold everywhere: everything derives from Table metadata; all
 reads and writes go through the server; one generic list view and form view
-render every Table; platform, apps and instances are separate layers.
+render every Table; platform, apps and sites are separate layers.
 
 ```bash
 ./init.sh                         # install, migrate and smoke-test a dev stack
@@ -305,7 +305,7 @@ Concretely:
 
 **The trade-offs.** Featherbase's UI is generic on purpose: one list view and one
 form view for everything. A bespoke page belongs in an app, built with the
-shared components in [`packages/shop-floor`](packages/shop-floor). It's
+shared components in [`packages/ui-kit`](packages/ui-kit). It's
 pre-release, and you run it yourself. If you need a one-off marketing site or
 a consumer app, an AI app builder is the better tool.
 
@@ -346,7 +346,7 @@ Open the address it prints (normally http://localhost:5173/featherbase/login) an
 sign in as `Administrator` / `admin`. That default exists in **development only**.
 Then try **Import Data** with any spreadsheet you have.
 
-Windows, troubleshooting, resetting, named client instances and installing the
+Windows, troubleshooting, resetting, named client sites and installing the
 example apps are in the **[setup guide](docs/GETTING-STARTED.md)**. To deploy to a
 server, see [DEPLOY.md](docs/DEPLOY.md).
 
@@ -365,7 +365,7 @@ flowchart TB
 |---|---|
 | `apps/server` | Hono API: Table engine, auth, permissions, jobs, printing, imports; `/mcp` for agents |
 | `apps/web` | React UI: the one list view and form view, admin, import wizard |
-| `packages/shop-floor` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/shop-floor/look-kit)) |
+| `packages/ui-kit` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/ui-kit/look-kit)) |
 | `packages/shared` | Contracts and types shared by server and web |
 | `example-apps` · `client-apps` | Apps shipped with the platform · apps built for one client |
 | `openspec/specs` | What the system promises: the sole authority on behaviour |

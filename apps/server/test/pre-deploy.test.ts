@@ -56,7 +56,7 @@ describe('the deploy config runs one pre-deploy command', () => {
 
 describe('pre-deploy for a client instance', () => {
   it('refuses a development server before the release changes anything', async () => {
-    vi.stubEnv('FEATHERBASE_INSTANCE', 'example/tickets')
+    vi.stubEnv('FEATHERBASE_INSTANCE', 'made_up_client/tickets-only')
     vi.stubEnv('FEATHERBASE_ENV', 'development')
     const r = await runMain(main, [])
     expect(r.code).toBe(1)
@@ -64,19 +64,19 @@ describe('pre-deploy for a client instance', () => {
     expect(r.stdout).not.toContain('preflight:')
   })
 
-  it('refuses an image that holds no such instance before the release changes anything', async () => {
+  it('refuses an image that holds no such site before the release changes anything', async () => {
     vi.stubEnv('FEATHERBASE_INSTANCE', 'acme/not_here')
     vi.stubEnv('FEATHERBASE_ENV', 'staging')
     const r = await runMain(main, [])
     expect(r.code).toBe(1)
-    expect(r.stderr).toContain('holds no instance "acme/not_here"')
+    expect(r.stderr).toContain('holds no site "acme/not_here"')
     expect(r.stdout).not.toContain('preflight:')
   })
 })
 
 describe('pre-deploy for a client instance, past the release', () => {
   it('a problem in the instance step fails the deploy', async () => {
-    vi.stubEnv('FEATHERBASE_INSTANCE', 'example/tickets')
+    vi.stubEnv('FEATHERBASE_INSTANCE', 'made_up_client/tickets-only')
     vi.stubEnv('FEATHERBASE_ENV', 'staging')
     vi.stubEnv('FEATHERBASE_APP_PATHS', '[]')
     const r = await runMain(main, [])

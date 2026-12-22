@@ -102,7 +102,7 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 
 | What | Where |
 |---|---|
-| Setup, commands, source map | `README.md` (one instance: `pnpm dev example/tickets`; boot and smoke-test: `./init.sh`) |
+| Setup, commands, source map | `README.md` (one site: `pnpm dev made_up_client/tickets-only`; boot and smoke-test: `./init.sh`) |
 | Behaviour: what the system promises | `openspec/specs/`, the sole authority |
 | Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
 | Words and the words they retire | `CONTEXT.md` |
@@ -110,9 +110,9 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 | Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
 | Issues, ratings and labels | the `issue-workflow` skill; `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
 | Apps shipped with the platform (Tickets); packages the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
-| What an app may use from the platform | `@featherbase/shop-floor` (UI) and `@featherbase/app-sdk` (every name listed in `packages/app-sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`). Packed for another repository by `pnpm apps:pack <folder>` ([ADR 0029](adr/0029-apps-depend-on-named-packages-packed-at-a-commit.md)) |
-| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<instance>`. This repository keeps only `client-apps/example/`, the instance `example/tickets` |
-| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the instance `example/tickets`, never a client's folder |
+| What an app may use from the platform | `@featherbase/ui-kit` (the names in `packages/ui-kit/src/index.ts`) and `@featherbase/sdk` (the names in `packages/sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`); `featherbase validate` refuses any other name. A page gets both, and React, from the platform at run time: its build uses the preset `@featherbase/sdk/vite`, and the server writes the import map ([ADR 0030](adr/0030-packages-and-modules.md) §4). Another repository typechecks against their types only, packed by `pnpm apps:pack <folder>` |
+| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<site>`, each site one file, `sites/<site>.json` ([ADR 0031](adr/0031-one-file-per-site.md)). This repository keeps only `client-apps/made_up_client/`, the site `made_up_client/tickets-only` |
+| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the site `made_up_client/tickets-only`, never a client's folder |
 
 Don't add a document when a spec, test, ADR or PR body can carry it. A claim
 about the code that no check can verify drifts; don't write it down as fact.
@@ -126,9 +126,14 @@ about the code that no check can verify drifts; don't write it down as fact.
 3. **The Admin UI is generic**: one list view and one form view render every
    Table.
 4. **No Frappe wire shapes.** They were removed on purpose.
-5. **Platform, apps and instances are separate layers.** Where each lives is
+5. **Platform, apps and sites are separate layers.** Where each lives is
    [ADR 0014](adr/0014-one-repo-for-platform-and-apps.md). Checks enforce
    the boundaries.
+6. **Packages are trusted, not sandboxed.** A wall between packages stays only
+   if it stops two packages breaking each other on install or upgrade. Who may
+   read or change what is decided by the person's roles, never by which
+   package asks. Don't add a wall that only keeps one package from another's
+   data, screens or roles ([ADR 0030](adr/0030-packages-and-modules.md)).
 
 ### Design principles
 
@@ -240,7 +245,7 @@ backlog is excluded unless the owner opts it in.
 - **Every Featherbase record shown on any screen is a RecordLink. A plain-text
   record name is a bug.** The owner's navigation rule (16-Nov-2026, #1227):
   "everything that is a record in FB has to be presented as a link". Use
-  `RecordLink` from `@featherbase/shop-floor`, in the Admin, the account pages
+  `RecordLink` from `@featherbase/ui-kit`, in the Admin, the account pages
   and every app. It takes the record's name, its identity line (#1216) and
   whether the viewer may open it. Plain text is drawn only when the viewer may
   not open the record. An app maps its own Tables to its own pages with
@@ -257,7 +262,7 @@ backlog is excluded unless the owner opts it in.
   or `<featherbase-sidebar>` in an app) are the platform's. An app supplies
   only its nav items and page content, and gives the sidebar an `auto` column.
 - **Every prototype or mockup of a Featherbase screen is drawn with the look
-  kit** (#1408): `packages/shop-floor/look-kit/`. Start from its `README.md` and
+  kit** (#1408): `packages/ui-kit/look-kit/`. Start from its `README.md` and
   copy `starter.html`. The kit is plain HTML in the shared components' look, so
   the screen agreed with users is the screen that gets built. A prototype with
   its own colours, sidebar or control styles is not ready to be agreed. What

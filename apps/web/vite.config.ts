@@ -124,6 +124,8 @@ export default defineConfig({
       '/api': api,
       [APP_ROOT_PATTERN]: api,
       [LEGACY_HUMAN_ROOT_PATTERN]: api,
+      // ADR 0030 §4: the platform's modules, which the API serves to a package's page.
+      '/featherbase/modules': api,
       '/files': api,
       '/private/files': api,
       // The dev-preview sign-in link. In production one container answers

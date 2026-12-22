@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Gallery } from '../src/gallery/Gallery'
 import { ChipsDemo, DrillPaneDemo, PathBarDemo, TreeDemo } from '../src/gallery/RelationalExamples'
-import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/shop-floor'
+import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit/internal'
 
 describe('ViewToggle', () => {
   test('marks the chosen view as pressed and reports a change', async () => {
@@ -731,12 +731,12 @@ describe('TreeOutline', () => {
 
 describe('UI Lab', () => {
   test.each([
-    ['drill pane', 'Drill pane', 'packages/shop-floor/src/DrillPane.tsx'],
-    ['tree', 'Tree outline', 'packages/shop-floor/src/TreeOutline.tsx'],
-    ['path', 'Path bar', 'packages/shop-floor/src/PathBar.tsx'],
-    ['go there', 'Link and group chips', 'packages/shop-floor/src/LinkChip.tsx'],
-    ['empty fields', 'Field grid', 'packages/shop-floor/src/FieldGrid.tsx'],
-    ['compact', 'Table or compact', 'packages/shop-floor/src/ViewToggle.tsx'],
+    ['drill pane', 'Drill pane', 'packages/ui-kit/src/DrillPane.tsx'],
+    ['tree', 'Tree outline', 'packages/ui-kit/src/TreeOutline.tsx'],
+    ['path', 'Path bar', 'packages/ui-kit/src/PathBar.tsx'],
+    ['go there', 'Link and group chips', 'packages/ui-kit/src/LinkChip.tsx'],
+    ['empty fields', 'Field grid', 'packages/ui-kit/src/FieldGrid.tsx'],
+    ['compact', 'Table or compact', 'packages/ui-kit/src/ViewToggle.tsx'],
   ])('searching "%s" finds the %s example', async (query, title, file) => {
     const user = userEvent.setup()
     render(<Gallery />)

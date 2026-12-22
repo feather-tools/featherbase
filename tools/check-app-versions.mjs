@@ -46,10 +46,10 @@ function run(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
-function versionAt(commit, packageJson, cwd) {
+function versionAt(commit, manifest, cwd) {
   let text
   try {
-    text = run(['show', `${commit}:${packageJson}`], cwd)
+    text = run(['show', `${commit}:${manifest}`], cwd)
   } catch {
     return undefined
   }
@@ -64,12 +64,11 @@ export function findProblems({ main, head, cwd }) {
   for (const file of files) {
     if (!file.endsWith('/featherbase.json')) continue
     const app = dirname(file)
-    const packageJson = `${app}/package.json`
-    if (!files.has(packageJson)) continue
+    if (!files.has(`${app}/package.json`)) continue
     const problem = versionProblem({
-      head: versionAt(head, packageJson, cwd),
-      fork: versionAt(fork, packageJson, cwd),
-      main: versionAt(main, packageJson, cwd),
+      head: versionAt(head, file, cwd),
+      fork: versionAt(fork, file, cwd),
+      main: versionAt(main, file, cwd),
     })
     if (problem) problems.push(`${app}: ${problem}`)
   }

@@ -6,7 +6,7 @@ import { api, getSessionUser } from '../lib/api'
 import { describeFilters, recentActions, type RecentEntry } from '../lib/recents'
 import { RowTitle } from '../lib/row-titles'
 import { useI18n } from '../lib/i18n'
-import { touchRowClasses } from '@featherbase/shop-floor'
+import { touchRowClasses } from '@featherbase/ui-kit/internal'
 import { FilterWords, type Filter } from './ListFilters'
 
 // #101 Phase 2: recall placed where the repeat work happens — this user's

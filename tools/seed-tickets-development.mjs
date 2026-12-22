@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 // The version header the server expects from Tickets' own client.
-const { version } = JSON.parse(readFileSync(new URL('../example-apps/tickets/package.json', import.meta.url), 'utf8'))
+const { version } = JSON.parse(readFileSync(new URL('../example-apps/tickets/featherbase.json', import.meta.url), 'utf8'))
 
 // Explicit walkthrough setup, never called by installation or ordinary startup.
 export async function seedTickets({ baseUrl, password = 'admin', expectedEnvironment = 'development' }) {

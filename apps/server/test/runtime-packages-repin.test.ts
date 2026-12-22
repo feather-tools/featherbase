@@ -10,7 +10,6 @@ import '../src/index'
 // Under test/ (gitignored scratch), since the loader's import resolves there.
 const folder = mkdtempSync(join(import.meta.dirname, '.repin-'))
 const manifestFile = join(folder, 'featherbase.json')
-const packageFile = join(folder, 'package.json')
 let name: string
 
 beforeAll(async () => {
@@ -43,10 +42,10 @@ test('what happens when an installed app\'s folder changes', async () => {
   await discoverPackages([folder])
   expect(await repinToFolder(name, true)).toBe('different')
 
-  const pkg = JSON.parse(readFileSync(packageFile, 'utf8'))
-  writeFileSync(packageFile, JSON.stringify({ ...pkg, version: '99.0.0' }))
+  const declared = JSON.parse(readFileSync(manifestFile, 'utf8'))
+  writeFileSync(manifestFile, JSON.stringify({ ...declared, version: '99.0.0' }))
   await discoverPackages([folder])
   expect(await repinToFolder(name, true)).toBe('different')
   const [row] = await sql`select package_version from installed_app where name = ${name}`
-  expect(row.package_version).toBe(pkg.version)
+  expect(row.package_version).toBe(declared.version)
 })

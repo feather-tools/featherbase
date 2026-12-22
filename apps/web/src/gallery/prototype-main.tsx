@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { ToastProvider } from '@featherbase/shop-floor'
+import { ToastProvider } from '@featherbase/ui-kit/internal'
 import { setSession } from '../lib/api'
 import { paintSavedTheme } from '../lib/theme'
 import { createPrototypeRouter } from './PrototypeApp'

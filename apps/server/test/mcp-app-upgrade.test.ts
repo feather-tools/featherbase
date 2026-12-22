@@ -19,12 +19,11 @@ async function upgradedPackage() {
   const directory = await mkdtemp(resolve('test/.upgrade-'))
   await cp(SOURCE, directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
   const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
   manifest.tables[0].columns.push(column)
-  manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+  manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
     operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+  manifest.version = '2.0.0'
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
   return directory
 }

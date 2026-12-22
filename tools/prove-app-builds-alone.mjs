@@ -10,9 +10,9 @@
  * folder itself). The packed packages go in its .featherbase/ folder.
  *
  * In a temporary folder, outside any checkout:
- *   1. the committed platform source is laid out with no git and nothing
- *      installed, as a download of one commit is, and packed there
- *      (tools/pack-app-packages.mjs);
+ *   1. the platform's packages are packed from this checkout, which is installed:
+ *      the UI kit and the SDK as types only, written by its TypeScript
+ *      (tools/pack-app-packages.mjs, ADR 0030 §4);
  *   2. the committed app (or its --repo) is copied to a folder of its own, and each dependency
  *      it has on a platform folder is pointed at the packed tarball instead;
  *   3. the app is installed, typechecked, built and tested with npm;
@@ -40,7 +40,8 @@ export function pointAtTarballs(pkg, appFolder, kit = '.featherbase') {
   const unpacked = []
   for (const field of ['dependencies', 'devDependencies']) {
     for (const [name, spec] of Object.entries(out[field] ?? {})) {
-      if (!spec.startsWith('file:')) continue
+      // Already a tarball of the kit: pointing an app twice changes nothing.
+      if (!spec.startsWith('file:') || spec.startsWith(`file:${kit}/`)) continue
       const target = path.posix.normalize(path.posix.join(appFolder, spec.slice('file:'.length)))
       const tarball = tarballOf.get(target)
       if (tarball) out[field][name] = `file:${kit}/${tarball}`
@@ -76,16 +77,13 @@ function main(argv) {
   if (dirty) console.warn(`!! uncommitted changes are not part of this proof:\n${dirty}`)
 
   const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'featherbase-alone-')))
-  const platform = path.join(work, 'platform-source')
   const outside = path.join(work, path.basename(repo))
   const app = path.join(outside, path.relative(repo, appFolder))
   const kit = path.posix.join(path.posix.relative(appFolder, repo) || '.', '.featherbase')
   try {
-    archive(commit, platform)
     archive(`${commit}:${repo}`, outside)
-    run('node', [path.join(platform, 'tools/pack-app-packages.mjs'), path.join(outside, '.featherbase')], work)
-    // The source tree has done its job; from here the app has only the tarballs.
-    rmSync(platform, { recursive: true, force: true })
+    // The types-only packages need the platform's installed TypeScript (ADR 0030 §4): packed from this checkout.
+    run('node', [path.join(root, 'tools/pack-app-packages.mjs'), path.join(outside, '.featherbase')], work)
 
     const pkgFile = path.join(app, 'package.json')
     const pkg = pointAtTarballs(JSON.parse(readFileSync(pkgFile, 'utf8')), appFolder, kit)

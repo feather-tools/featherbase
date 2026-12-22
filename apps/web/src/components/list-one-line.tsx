@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { ChevronRight } from '@featherbase/shop-floor'
+import { ChevronRight } from '@featherbase/ui-kit/internal'
 
 // #1015: a list row is one line. A value's own width sets its column's, up to
 // a maximum, and past that it is clipped; hovering it shows the rest.

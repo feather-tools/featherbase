@@ -1,0 +1,219 @@
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+/* The tokens, on their own so a package's Tailwind can reference them without this file's sources (ADR 0030 §4). */
+@import './theme.css';
+
+/* Shop Floor's own class names, wherever the package sits: a workspace folder, or
+   node_modules, which the scanner skips unless it is named. An app names only its
+   own folder. */
+@source './';
+@source '../hierarchy';
+@source not './**/*.stories.tsx';
+
+/* recipe() (components/ui/cx.ts) keeps the 16px text and 48px control height on
+   touch screens and moves a call site's size override under `pointer-fine:`.
+   Those class names are built at runtime, so the scanner never sees them: list
+   every size a call site can pass. test/pointer-fine-css.test.ts fails when
+   src/ uses a size that is missing here. */
+@source inline("pointer-fine:text-{xs,sm,base,lg,xl,2xl,3xl,4xl,5xl,6xl,7xl,8xl,9xl,control}");
+@source inline("pointer-fine:{min-h,size}-{0,px,full,screen,fit,auto,control,touch,{1..24},0.5,1.5,2.5,3.5}");
+@source inline("pointer-fine:min-h-{[26px],[34px],[44px],[70vh]}");
+
+@media (pointer: coarse) {
+  :root {
+    --spacing-control: 3rem;
+    --spacing-control-x: 1rem;
+    --text-control: 1rem;
+  }
+}
+
+/* #380 4.5: on a touch screen a checkbox or radio is a 20px box, and the label
+   around it is at least the control size, so the label is the thumb-sized
+   target. In the base layer, so a screen's own display or size classes still
+   win; a box with no label around it gets one at the call site. */
+@layer base {
+  /* #1501: a header lines up with its values. Browsers centre a th; here it starts where text does, and a
+     number column's header and cells are right-aligned together by their column kind (TableLook.tsx). */
+  th {
+    text-align: start;
+  }
+  @media (pointer: coarse) {
+    input:is([type='checkbox'], [type='radio']) {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+    label:has(> input:is([type='checkbox'], [type='radio'])) {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--spacing-control);
+      min-width: var(--spacing-control);
+    }
+  }
+}
+
+/* #380 4.4: while a phone tab bar is drawn (TabBar, fixed to the bottom), the
+   page keeps room for it, so it never covers the last row. */
+@media (width < 40rem) {
+  body:has([data-tab-bar]) {
+    padding-bottom: calc(var(--spacing-touch) + 2px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Dark mode: the same roles, re-valued, on screen only, so a page printed in
+   dark mode comes out as dark ink on white paper. */
+@media screen {
+  [data-theme='dark'] {
+    --color-canvas: #0b1220;
+    --color-surface: #131c2e;
+    --color-subtle: #18233a;
+    --color-fill: #1f2a40;
+    --color-fill-hover: #28354f;
+    --color-hover: #1a2846;
+    --color-raised: #222d45;
+    --color-tag: #24304a;
+    --color-tag-ink: #c3cddb;
+    --color-narrow-fill: #18233a;
+    --color-count-bar: #3b5cb0;
+    --color-picked-bar: #22c55e;
+    --color-ruled-out-ink: #94a3b8;
+    --color-ruled-out-bar: #2b3650;
+    --color-border: #24314a;
+    --color-border-control: #66768e;
+    --color-ink: #f1f5f9;
+    --color-ink-muted: #a8b3c4;
+    --color-ink-subtle: #94a3b8;
+
+    --color-action: #60a5fa;
+    --color-action-hover: #93c5fd;
+    --color-action-ink: #0b1220;
+    --color-action-tint: #16264a;
+    --color-focus: #93c5fd;
+
+    --color-negative: #f87171;
+    --color-negative-tint: #3a1717;
+    --color-caution: #fbbf24;
+    --color-caution-tint: #3a2a0c;
+    --color-positive: #4ade80;
+    --color-positive-tint: #0f2e1c;
+    --color-opportunity: #c084fc;
+    --color-opportunity-tint: #2c1844;
+    --color-missing: #94a3b8;
+    --color-missing-tint: #1c2740;
+
+    --color-series-1: #60a5fa;
+    --color-series-2: #2dd4bf;
+    --color-series-3: #f472b6;
+    --color-series-4: #cbd5e1;
+    --color-series-5: #e0a96d;
+    --color-part-adjust: #6b7280;
+
+    --color-group-blue: #60a5fa;
+    --color-group-teal: #2dd4bf;
+    --color-group-rose: #f472b6;
+    --color-group-amber: #fbbf24;
+    --color-group-violet: #a78bfa;
+    --color-group-green: #4ade80;
+    --color-group-indigo: #818cf8;
+    --color-group-slate: #94a3b8;
+
+    --color-chip-blue: #1c2d52;
+    --color-chip-blue-ink: #93c5fd;
+    --color-chip-teal: #113936;
+    --color-chip-teal-ink: #5eead4;
+    --color-chip-violet: #2a2352;
+    --color-chip-violet-ink: #c4b5fd;
+    --color-chip-pink: #3b1a33;
+    --color-chip-pink-ink: #f9a8d4;
+    --color-chip-orange: #3d2414;
+    --color-chip-orange-ink: #fdba74;
+    --color-chip-lime: #24330f;
+    --color-chip-lime-ink: #bef264;
+    --color-chip-cyan: #0f3340;
+    --color-chip-cyan-ink: #67e8f9;
+    --color-chip-yellow: #352d0c;
+    --color-chip-yellow-ink: #fde047;
+    --color-chip-green: #12331f;
+    --color-chip-green-ink: #86efac;
+    --color-chip-green-dot: #4ade80;
+    --color-chip-amber: #3a2a0c;
+    --color-chip-amber-ink: #fcd34d;
+    --color-chip-amber-dot: #fbbf24;
+    --color-chip-grey: #242f45;
+    --color-chip-grey-ink: #cbd5e1;
+    --color-chip-grey-dot: #94a3b8;
+    --color-chip-red: #3a1717;
+    --color-chip-red-ink: #fca5a5;
+
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-raised: 0 12px 32px rgb(0 0 0 / 0.5);
+    --shadow-pressed: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* #941 (ADR 0019): an app's accent, named in its manifest and written by the
+   server as data-featherbase-accent on the app's document (and by the bar and
+   the sidebar on their own roots, beside their painted data-theme). An accent
+   re-values only the action and focus tokens; the meaning colours stay. Blue,
+   the default, is the tokens above and has no block. The dark block names
+   both attributes and comes last, so it wins over the plain dark block. */
+[data-featherbase-accent='green'] {
+  --color-action: #1f6b4f;
+  --color-action-hover: #17533d;
+  --color-action-ink: #ffffff;
+  --color-action-tint: #ecf5f0;
+  --color-focus: #1f6b4f;
+}
+@media screen {
+  [data-featherbase-accent='green'][data-theme='dark'] {
+    --color-action: #5fcf9c;
+    --color-action-hover: #8fe0bb;
+    --color-action-ink: #0b1220;
+    --color-action-tint: #123829;
+    --color-focus: #8fe0bb;
+  }
+}
+
+:root {
+  color-scheme: light;
+}
+@media screen {
+  [data-theme='dark'] {
+    color-scheme: dark;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* #941: on an app's page the shared top bar sits in the flow above the app's
+   root, so the root takes what is left of the window, not all of it; a page
+   sized to the window then never scrolls by the bar's height. */
+featherbase-bar ~ #root {
+  height: calc(100% - var(--featherbase-bar-height, 0px));
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Slim, unobtrusive scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-control) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-border-control);
+  border-radius: 8px;
+}
+

@@ -20,7 +20,7 @@ const INSTANCE_NAME = /^[a-z0-9_-]+\/[a-z0-9_-]+$/
 /** The settings file's section for each hosted environment: each hosted
  *  environment applies its own section, so one can differ from another (#1278:
  *  dev runs without the Microsoft secret that staging and production have). */
-const SECTIONS: Record<string, string> = { dev: 'dev', staging: 'staging', production: 'prod' }
+const SECTIONS: Record<string, string> = { dev: 'dev', staging: 'staging', production: 'production' }
 
 export function settingsSection(environment = currentEnvironment()): string {
   const section = SECTIONS[environment]
@@ -29,13 +29,14 @@ export function settingsSection(environment = currentEnvironment()): string {
   return section
 }
 
-/** The folder this image holds for the instance, and its settings file. */
+/** The site file this image holds for the site (#1637): client-apps/<client>/sites/<site>.json. */
 export function instanceFolder(instance: string, root = REPO_ROOT) {
-  const folder = INSTANCE_NAME.test(instance) ? join(root, 'client-apps', instance.split('/')[0], 'instances', instance.split('/')[1]) : ''
-  const settingsFile = join(folder, 'instance-settings.json')
-  if (!folder || !existsSync(settingsFile))
-    throw new Error(`This image holds no instance "${instance}". Build it with the build argument FEATHERBASE_INSTANCE=${instance}, naming a folder under client-apps/<client>/instances/.`)
-  return { folder, settingsFile }
+  const [client, site] = instance.split('/')
+  const shipped = `client-apps/${client}/sites/${site}.json`
+  const settingsFile = INSTANCE_NAME.test(instance) ? join(root, shipped) : ''
+  if (!settingsFile || !existsSync(settingsFile))
+    throw new Error(`This image holds no site "${instance}"${settingsFile ? ` (no ${shipped})` : ''}. Build it with the build argument FEATHERBASE_INSTANCE=${instance}, naming a site file <client>/sites/<site>.json.`)
+  return { settingsFile }
 }
 
 /** A hosted instance follows its apps' files under the same version and
@@ -50,7 +51,7 @@ export function unshippedRefusal(name: string, version: string, reason: 'files' 
     return `App ${name} version ${version}: its manifest (featherbase.json) changed, but its version did not. Bump the version, with a migration from ${version}, and deploy again.`
   if (reason === 'files')
     return `App ${name} version ${version}: its files changed, but its version did not, and this server does not follow app files. Deploy it as dev, staging or production, or bump the version.`
-  return `App ${name} version ${version} is installed and enabled, but this release does not ship it or a newer version. Add the app to the instance's instance.json, or disable it before releasing.`
+  return `App ${name} version ${version} is installed and enabled, but this release does not ship it or a newer version. Add it to the site file's "packages" (sites/<site>.json), or disable it before releasing.`
 }
 
 /** Re-pin every installed, enabled app whose files changed under the same
@@ -86,7 +87,7 @@ async function installOrUpgradeApps(io: CommandIO) {
   const failures = await discoverPackages(JSON.parse(readVariable('FEATHERBASE_APP_PATHS') ?? '[]') as string[])
   if (failures.length) throw new Error(failures.map((f) => `The app at ${f.path} was rejected: ${f.error}`).join('\n'))
   const shipped = availableRuntimeVersions()
-  if (!shipped.length) throw new Error('This image ships no app. Check FEATHERBASE_APP_PATHS and instance.json.')
+  if (!shipped.length) throw new Error('This image ships no app. Check FEATHERBASE_APP_PATHS and the site file\'s "packages".')
   for (const name of [...new Set(shipped.map((app) => app.name))]) {
     const [row] = await sql`select enabled, package_version, activation_pending from installed_app where name = ${name}`
     if (!row) {
@@ -128,7 +129,7 @@ async function installOrUpgradeApps(io: CommandIO) {
 export async function showWhatNeedsAnOwner(instance: string, io: CommandIO,
   opts: { root?: string; installed?: Map<string, unknown> } = {}): Promise<void> {
   try {
-    const { folder } = instanceFolder(instance, opts.root)
+    const { settingsFile } = instanceFolder(instance, opts.root)
     const { readdirSync } = await import('node:fs')
     // `<folder>/*` is every app folder in it, as boot discovery takes it.
     const apps = (JSON.parse(readVariable('FEATHERBASE_APP_PATHS') ?? '[]') as string[]).flatMap((path) => path.endsWith('/*')
@@ -137,7 +138,7 @@ export async function showWhatNeedsAnOwner(instance: string, io: CommandIO,
     const installed = opts.installed ?? new Map((await sql`select name, manifest from installed_app where runtime_package`).map((row) => [String(row.name), row.manifest as unknown]))
     const { ownerLines, validate } = await import('./validate')
     const report = await validate({
-      paths: [folder, ...apps], cwd: opts.root ?? REPO_ROOT, instanceApps: apps,
+      paths: [settingsFile, ...apps], cwd: opts.root ?? REPO_ROOT, instanceApps: apps,
       earlier: { label: 'what is installed', manifest: (app) => installed.get(app) },
     })
     for (const error of report.errors) io.out(`validate: ${error.where}: ${error.message}`)
@@ -145,7 +146,7 @@ export async function showWhatNeedsAnOwner(instance: string, io: CommandIO,
     io.out(`validate: this deploy changes ${report.needsOwner.length === 1 ? 'one thing that needs' : `${report.needsOwner.length} things that need`} an owner (shown, not refused):`)
     for (const line of ownerLines(report)) io.out(line)
   } catch (err) {
-    io.out(`validate: the instance could not be checked (${err instanceof Error ? err.message : String(err)}); the deploy goes on`)
+    io.out(`validate: the site could not be checked (${err instanceof Error ? err.message : String(err)}); the deploy goes on`)
   }
 }
 

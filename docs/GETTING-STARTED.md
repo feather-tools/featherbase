@@ -58,8 +58,7 @@ Set-Content .env.local "DATABASE_URL=postgres://postgres:YOUR_PASSWORD@127.0.0.1
 ```
 
 URL-encode symbols in the password (`@` becomes `%40`, `#` becomes `%23`).
-Keep credentials out of Git. These instructions are not a claim of testing on
-a personal Windows machine; CI verifies the command surface separately.
+Keep credentials out of Git. These Windows instructions are not tested: no CI job runs on Windows.
 
 **Start clean:** stop Featherbase, preview with `featherbase reset`, then run
 `featherbase reset --yes; if ($LASTEXITCODE -eq 0) { featherbase setup }` in PowerShell.
@@ -143,7 +142,7 @@ to any action.
 
 Before inventing a control, browse `/gallery.html` on the development server.
 Search by name/purpose; each working specimen names its source. Import shared
-controls from `@featherbase/shop-floor` (`packages/shop-floor/src`), with `src/index.css` and the native
+controls from `@featherbase/ui-kit` (`packages/ui-kit/src`), with `src/index.css` and the native
 query/router/theme providers. `TabBar` is phone navigation; `ContentTabs` is
 full-content section navigation. `Breadcrumbs` accepts context-preserving links.
 `SearchableList` searches an entire supplied collection, not a loaded page of
@@ -190,25 +189,25 @@ variables win; blank values use defaults. Default database: `featherbase` on
 Setup, start and reset are local-development operations, not production deployment.
 Health can inspect the environment selected by the operator without mutating it.
 
-### Check apps and instances without a database
+### Check apps and sites without a database
 
 `featherbase validate [path…] [--since <commit>] [--json]` checks every app
-(`package.json` + `featherbase.json`) and instance (`instance.json`) under the
+(`package.json` + `featherbase.json`, which states the app's `version`) and site (`sites/<site>.json`) under the
 paths from their files alone: no database, no browser, no app code. Each app is
 read as install reads it, so its upgrade steps replay to its declaration; each
-instance's apps, settings file and linked Tables are checked. `--since` also
+site's packages, settings and linked Tables are checked. `--since` also
 lists what changed since that commit and needs an owner: grants, steps that
 destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
 ### Reset only the selected local instance
 
-`featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `example/tickets` defaults to
-`fb_example_tickets`. An explicit `DATABASE_URL` overrides either default.
+`featherbase reset [<client>/<site>] [--yes]` uses the same database selection
+as start: no name defaults to `featherbase`; `made_up_client/tickets-only` defaults to
+`featherbase_made_up_client_tickets-only`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
-For a named instance, use `featherbase start <client>/<instance>` afterwards to
+For a named instance, use `featherbase start <client>/<site>` afterwards to
 prepare and install its declared apps again.
 
 Reset requires a loopback database URL without query options, a development
@@ -247,24 +246,177 @@ reports that no setup ran. Keep the printed path when diagnosing that failure.
 | Windows paths too long | Enable Git long paths and clone into a short folder such as `C:\work`. |
 | Health reports a fault | Follow that check's next action, then rerun health. |
 
-### Explicit opt-in: a named client instance
+### Explicit opt-in: a named client site
 
 The development shortcut `pnpm dev` also starts only Featherbase. To build,
-install and configure the apps of a named instance, name it explicitly:
+install and configure the apps of a named site, name it explicitly:
 
 ```bash
-featherbase start example/tickets
+featherbase start made_up_client/tickets-only
 ```
 
-The `pnpm dev example/tickets` shortcut does the same. Named instances live at
-`client-apps/<client>/instances/<instance>/instance.json`. This repository holds
-only `example/tickets`; a client's own instances live in the client's repository.
-They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
-it. Their declared apps are built/installed and their settings file is applied.
-`--environment dev` selects a different settings section; `--made-up-data`, for an
-instance whose `instance.json` declares a `madeUpData` script, is local-only and
+The `pnpm dev made_up_client/tickets-only` shortcut does the same. A named site
+is one file, `client-apps/<client>/sites/<site>.json` (below). This repository holds
+only `made_up_client/tickets-only`; a client's own sites live in the client's repository.
+Its `packages` name each app the way a repository of its own does (below): a
+folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
+an app of the platform's source, as in `"platform:example-apps/tickets"`.
+Here `<client>` is the repository's name: the folder's, with no
+`featherbase-repo.json` needed. They default to database
+`featherbase_<client>_<site>`, unless `DATABASE_URL` overrides it. A
+database left under the name it had before, `fb_<client>_<site>`, is
+renamed on the next start or setup, its uploads folder with it (rename it back
+to undo). If it is in use, start stops and prints the `ALTER DATABASE` to run
+once it is free. Its packages are built/installed and its settings are applied,
+with its `local` environment on top.
+`--environment dev` applies a different environment's; `--made-up-data`, for a
+site whose file declares a `madeUpData` script, is local-only and
 substitutes made-up app secrets. It never connects to a warehouse.
-`--check` proves startup and stops, for either base or named instances.
+Every start of a named site checks that each of its apps is installed and
+active and that its page serves (or, for an app Administrator is not admitted
+to, that it sends them to the "not available" page), and says so in its last
+lines. A failed check is printed but leaves the servers running, to look into it.
+`--check` runs the same check and then stops, for either base or named sites:
+exit 0 means it passed.
+
+### One file per site
+
+A site is what people visit: its packages and its settings, in one file
+([ADR 0031](../adr/0031-one-file-per-site.md)). It runs as several
+environments (`local`, `dev`, `staging`, `production`), each with its own
+address and database:
+
+```json
+{
+  "packages": ["dash", "platform:example-apps/tickets"],
+  "settings": { "System Settings": { "privacy_notice": { "file": "../docs/privacy-notice.md" } } },
+  "environments": {
+    "local": { "settings": {} },
+    "dev": { "settings": {} },
+    "staging": { "settings": {} },
+    "production": { "settings": {} }
+  },
+  "madeUpData": "dash/scripts/seed-made-up.mts"
+}
+```
+
+`settings` applies everywhere; an environment lists only what differs. A secret
+is never in the file: name its variable, `{ "env": "NAME" }`. A `{ "file": … }`
+value is read from beside the site file, anywhere in its repository, so the
+privacy notice and the site's setup notes live in the repository's `docs/`.
+
+A repository in the layout before this one, a folder per site under
+`instances/` with `instance.json` and `instance-settings.json`, is refused by
+every command, naming what to change. To move one, for each
+`instances/<site>/` write `sites/<site>.json`:
+
+1. `"packages"`: the list `instance.json` called `"apps"`.
+2. `"settings"` and `"environments"`: those of `instance-settings.json`, with
+   `"prod"` renamed `"production"`.
+3. `"madeUpData"`, if `instance.json` had one.
+4. Move `instance.md` and the privacy notice into `docs/`, point the notice's
+   `{ "file": … }` at `../docs/<its name>`, and remove `instances/`.
+
+Then run `featherbase validate` from the repository's root.
+
+### Working on one app
+
+A start builds an app only when what it is built from changed since its last
+build: its own files (not `node_modules` or `dist`), its lockfile, the platform
+folders its `package.json` names by `file:`, and, for a client's own app, the
+platform packages packed for it. An app that did not change says "unchanged
+since its last build, not built again". Every listed app is still installed:
+the site is one database, and an app that is not installed refuses its
+Tables. Remove an app's `dist` to have it built anyway.
+
+To see your edits as you make them, name the app you are working on:
+
+```bash
+featherbase start --watch todo
+```
+
+Start then keeps running and rebuilds that app each time you save one of its
+files; refresh the page to see the change. Nothing restarts: the server reads
+an app's page from its build on every request, and a rebuild keeps the app's
+version, so the open page is not refused as stale. A build that fails is
+printed and the page keeps the last one. A change to the app's server code is
+built too, but the server loaded that code once: start again to load it, as
+start says. `--watch` takes the app's name or its entry in the site file,
+and does not go with `--check`.
+
+### A client whose apps are in a repository of their own
+
+A client's apps may live in a repository of their own, its root holding what
+`client-apps/<client>/` holds here: one folder per app, `sites/`, and a
+`featherbase-repo.json` that gives the repository its name:
+
+```json
+{ "name": "acme" }
+```
+
+The name is what `<client>` is above: the first half of each site's name
+(`acme/main`), the local database (`featherbase_acme_main`), the image's place for the
+site file (`client-apps/acme/sites/main.json`, which `FEATHERBASE_INSTANCE=acme/main`
+finds) and the label of the build folder. It is lowercase letters, digits and
+`_`, starting with a letter. `featherbase validate` refuses a repository with
+no `featherbase-repo.json` or with a name that is not one of those, and the
+image build refuses a site named for another repository.
+
+Its site file's `packages` names each app by its folder in that repository, and an
+app of the platform with `platform:`:
+
+```json
+{ "packages": ["company-assets", "tickets", "platform:example-apps/tickets"] }
+```
+
+A path is read from the repository's root, the folder holding `sites/`.
+An absolute path, a path that leaves the repository (`../…`), a `platform:`
+path with no app there, and a folder with no `featherbase.json` are refused,
+naming the entry. `madeUpData` names its script the same way. Local start, the
+image build and `featherbase validate` all read the site file with
+`tools/site-file.mjs` and its entries with `tools/instance-apps.mjs`.
+
+Entries once named each app by its place in a platform checkout
+(`client-apps/<client>/<app>`, `example-apps/tickets`). That form is no longer
+read: such an entry is refused with the form to write instead (`"<app>"`, or
+`"platform:example-apps/tickets"`).
+
+Run `featherbase start` from that repository's root, using this checkout's
+command:
+
+```bash
+cd ~/work/acme-apps
+node ~/work/featherbase/tools/featherbase.mjs start            # its only site
+node ~/work/featherbase/tools/featherbase.mjs start acme/main  # or name one
+```
+
+(`featherbase start` works the same once the command is on your path, for
+example after `pnpm link --global` in this checkout. A client repository can
+then add `"start": "featherbase start"` to its `package.json`.)
+
+With no name, start takes the repository's only site, named from its
+`featherbase-repo.json`. With more than one,
+it asks which, keeps the answer for that folder in
+`~/.config/featherbase/chosen-instances.json` and starts it; the next start uses
+it without asking. `--choose` asks again; naming a site always wins and
+changes nothing kept. Elsewhere, `--client-folder <folder>` names the repository
+(also for `featherbase reset`). A site the folder lacks is refused, naming
+the ones it has.
+
+The apps are not built in the client repository. Their `package.json` reaches
+platform packages by paths written from `client-apps/<client>/<app>`, their
+place in a platform checkout
+(`file:../../../packages/ui-kit`), which lead nowhere from another folder,
+and a link back into the platform does not help: Node and Vite follow it to the
+real folder. So each start copies each app to
+`~/.cache/featherbase/client-folders/<client>-<id>/<app>`, beside a
+`.featherbase/` of this checkout's packages packed as tarballs
+(`tools/pack-app-packages.mjs`), points those dependencies at the tarballs,
+installs and builds there, and serves that copy, as the client image build does.
+An app already pointed at `../.featherbase/*.tgz` installs from its own
+lockfile; one that is not is installed afresh. Install runs again only when the
+app's dependencies or the packed packages changed. Nothing is written to the
+client repository. Set `FEATHERBASE_CLIENT_BUILDS` to build elsewhere.
 
 Advanced administration is grouped by purpose:
 

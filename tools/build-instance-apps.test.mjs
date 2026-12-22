@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { copyShipped, instanceInClientFolder } from './build-instance-apps.mjs'
+import { copyShipped, copySite, instanceInClientFolder } from './build-instance-apps.mjs'
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'instance-apps-'))
@@ -15,8 +15,8 @@ test('an image holds only what an app ships, in a folder per version', (t) => {
   const dir = scratch(t)
   const app = join(dir, 'app')
   mkdirSync(join(app, 'dist'), { recursive: true })
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: '@x/board', version: '1.2.3' }))
-  writeFileSync(join(app, 'featherbase.json'), JSON.stringify({ name: 'board' }))
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: '@x/board' }))
+  writeFileSync(join(app, 'featherbase.json'), JSON.stringify({ name: 'board', version: '1.2.3' }))
   writeFileSync(join(app, 'dist/server.mjs'), '')
   writeFileSync(join(app, 'README.md'), 'not shipped')
   mkdirSync(join(app, 'src'))
@@ -37,18 +37,42 @@ test('in a client\'s own repository, its apps are found there and the platform\'
     mkdirSync(app, { recursive: true })
     writeFileSync(join(app, 'featherbase.json'), JSON.stringify({ name: app.split('/').at(-1) }))
   }
-  mkdirSync(join(repo, 'instances/main'), { recursive: true })
-  writeFileSync(join(repo, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board', 'example-apps/tickets'] }))
+  mkdirSync(join(repo, 'sites'), { recursive: true })
+  writeFileSync(join(repo, 'sites/main.json'), JSON.stringify({ packages: ['board', 'platform:example-apps/tickets'] }))
+  writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   const instance = instanceInClientFolder('acme/main', repo, platform)
   assert.deepEqual(instance.apps.map((app) => [app.name, app.root]), [['board', join(repo, 'board')], ['tickets', join(platform, 'example-apps/tickets')]])
-  assert.equal(instance.folder, join(repo, 'instances/main'))
-  assert.equal(instance.shippedAs, join('client-apps', 'acme', 'instances', 'main'))
+  assert.equal(instance.settingsFile, join(repo, 'sites/main.json'))
+  // The image is built for the name the repository declares, not another.
+  assert.throws(() => instanceInClientFolder('zeta/main', repo, platform), /is the repository "acme" \(its featherbase-repo.json\), not "zeta"/)
 })
 
-test('an instance or an app that is not there is named', (t) => {
+test('a site or a package that is not there is named', (t) => {
   const dir = scratch(t)
-  mkdirSync(join(dir, 'instances/main'), { recursive: true })
-  writeFileSync(join(dir, 'instances/main/instance.json'), JSON.stringify({ apps: ['client-apps/acme/board'] }))
-  assert.throws(() => instanceInClientFolder('acme/other', dir, dir), /No instance "acme\/other" in/)
-  assert.throws(() => instanceInClientFolder('acme/main', dir, dir), /lists client-apps\/acme\/board, which has no featherbase.json/)
+  mkdirSync(join(dir, 'sites'), { recursive: true })
+  writeFileSync(join(dir, 'sites/main.json'), JSON.stringify({ packages: ['board'] }))
+  writeFileSync(join(dir, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
+  assert.throws(() => instanceInClientFolder('acme/other', dir, dir), /No site "acme\/other" in .*\(looked for sites\/other\.json\)\. It has: acme\/main/)
+  assert.throws(() => instanceInClientFolder('acme/main', dir, dir), /acme\/main: sites\/main\.json lists board, which has no featherbase.json/)
+})
+
+test('an image holds the site file where the deploy reads it, and each file it names beside it', (t) => {
+  const dir = scratch(t)
+  const repo = join(dir, 'acme-apps')
+  mkdirSync(join(repo, 'sites'), { recursive: true })
+  mkdirSync(join(repo, 'docs'), { recursive: true })
+  const site = { packages: ['board'], settings: { 'System Settings': { privacy_notice: { file: '../docs/privacy-notice.md' } } } }
+  writeFileSync(join(repo, 'sites/main.json'), JSON.stringify(site))
+  writeFileSync(join(repo, 'sites/other.json'), JSON.stringify({ packages: ['board'] }))
+  writeFileSync(join(repo, 'docs/privacy-notice.md'), 'We keep your name.')
+  writeFileSync(join(repo, 'docs/setup.md'), 'not shipped')
+  const out = join(dir, 'out')
+  copySite({ client: 'acme', instance: 'main', settingsFile: join(repo, 'sites/main.json') }, out)
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'client-apps/acme/sites/main.json'), 'utf8')), site)
+  assert.equal(readFileSync(join(out, 'client-apps/acme/docs/privacy-notice.md'), 'utf8'), 'We keep your name.')
+  assert.ok(!existsSync(join(out, 'client-apps/acme/sites/other.json')))
+  assert.ok(!existsSync(join(out, 'client-apps/acme/docs/setup.md')))
+  // A file it names that is not there stops the build, not the deploy.
+  writeFileSync(join(repo, 'sites/main.json'), JSON.stringify({ packages: ['board'], settings: { 'System Settings': { privacy_notice: { file: '../docs/gone.md' } } } }))
+  assert.throws(() => copySite({ client: 'acme', instance: 'main', settingsFile: join(repo, 'sites/main.json') }, join(dir, 'out2')), /sites\/main\.json names \.\.\/docs\/gone\.md, which does not exist/)
 })

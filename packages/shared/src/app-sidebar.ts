@@ -1,6 +1,6 @@
 // #1385 (slice 4): an app's own sections in the shared sidebar. The app gives
 // data, never markup: its manifest's `sidebar` declares the sections that never
-// change, and one runtime call (`setSidebarRows`, @featherbase/shop-floor/sidebar)
+// change, and one runtime call (`setSidebarRows`, @featherbase/ui-kit/sidebar)
 // gives the rows that do (Dash's reports per role, Tasker's counts). The
 // platform's frame draws both, beside its own defaults, the same way it draws
 // the Admin's Modules and Data.

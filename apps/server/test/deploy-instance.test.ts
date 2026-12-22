@@ -22,9 +22,8 @@ const scenario = scenarioFor(test, 'running-an-instance')
 // Under test/ (gitignored scratch), since the loader's import resolves there.
 const root = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
 const apps = join(root, 'instance-apps')
-const instanceDir = join(root, 'client-apps/acme/instances/board')
+const sitesDir = join(root, 'client-apps/acme/sites')
 const app = join(apps, 'other-current')
-const packageFile = join(app, 'package.json')
 const manifestFile = join(app, 'featherbase.json')
 let name: string
 let version: string
@@ -53,13 +52,14 @@ let originalAppName: Record<string, unknown> | undefined
 
 beforeAll(async () => {
   ;[originalAppName] = await sql`select * from single_value where table_name = 'System Settings' and field = 'app_name'`
-  mkdirSync(instanceDir, { recursive: true })
-  writeFileSync(join(instanceDir, 'instance-settings.json'), JSON.stringify({
+  mkdirSync(sitesDir, { recursive: true })
+  writeFileSync(join(sitesDir, 'board.json'), JSON.stringify({
+    packages: ['other'],
     settings: {},
     environments: {
       dev: { settings: { 'System Settings': { app_name: 'Board on dev' } } },
       staging: { settings: { 'System Settings': { app_name: 'Board on staging' } } },
-      prod: { settings: { 'System Settings': { app_name: 'Board on prod' } } },
+      production: { settings: { 'System Settings': { app_name: 'Board on production' } } },
     },
   }))
 })
@@ -69,7 +69,7 @@ beforeEach(() => {
   mkdirSync(apps, { recursive: true })
   cpSync(resolve(import.meta.dirname, '../../../test-apps/other'), app, { recursive: true })
   name = readJson(manifestFile).name
-  version = readJson(packageFile).version
+  version = readJson(manifestFile).version
   vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([`${apps}/*`]))
 })
 
@@ -91,17 +91,17 @@ afterAll(() => {
 })
 
 describe('which instance and which section', () => {
-  it('dev applies dev, staging applies staging, production applies prod, and nothing else is hosted', () => {
+  it('dev applies dev, staging applies staging, production applies production, and nothing else is hosted', () => {
     expect(settingsSection('dev')).toBe('dev')
     expect(settingsSection('staging')).toBe('staging')
-    expect(settingsSection('production')).toBe('prod')
+    expect(settingsSection('production')).toBe('production')
     expect(() => settingsSection('development')).toThrow(/pnpm dev/)
   })
 
   it('refuses an instance this image was not built for, or a name that is not one', () => {
-    expect(instanceFolder('acme/board', root).settingsFile).toBe(join(instanceDir, 'instance-settings.json'))
-    expect(() => instanceFolder('acme/other', root)).toThrow(/holds no instance "acme\/other"/)
-    expect(() => instanceFolder('../../etc', root)).toThrow(/holds no instance/)
+    expect(instanceFolder('acme/board', root).settingsFile).toBe(join(sitesDir, 'board.json'))
+    expect(() => instanceFolder('acme/other', root)).toThrow(/holds no site "acme\/other" \(no client-apps\/acme\/sites\/other\.json\)/)
+    expect(() => instanceFolder('../../etc', root)).toThrow(/holds no site/)
   })
 
   it('a dev, staging or production server on its own database follows files', () => {
@@ -165,9 +165,9 @@ describe('a fresh deploy', () => {
     const out = captureIO()
     const bad = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
     try {
-      mkdirSync(join(bad, 'client-apps/acme/instances/board'), { recursive: true })
-      writeFileSync(join(bad, 'client-apps/acme/instances/board/instance-settings.json'), JSON.stringify({
-        settings: {}, environments: { dev: { settings: { 'System Settings': { app_name: { env: 'NOT_SET_ANYWHERE' } } } } },
+      mkdirSync(join(bad, 'client-apps/acme/sites'), { recursive: true })
+      writeFileSync(join(bad, 'client-apps/acme/sites/board.json'), JSON.stringify({
+        packages: ['other'], settings: {}, environments: { dev: { settings: { 'System Settings': { app_name: { env: 'NOT_SET_ANYWHERE' } } } } },
       }))
       await expect(deployInstance('acme/board', out.io, { root: bad })).rejects.toThrow(/settings file was not applied/)
       expect(out.stderr()).toContain('NOT_SET_ANYWHERE')
@@ -294,9 +294,9 @@ describe('on production', () => {
     })
   })
 
-  test('applies the prod section', async () => {
+  test('applies the production section', async () => {
     await pretendTo('production')
-    expect(await deploy()).toContain('Board on prod')
+    expect(await deploy()).toContain('Board on production')
   })
 })
 
@@ -306,17 +306,16 @@ describe('a newer version in the image', () => {
     await deploy()
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: '99.0.0' }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest, migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: '99.0.0', operations: [] }],
+      ...manifest, version: '99.0.0', migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: '99.0.0', operations: [] }],
     }))
     const before = await digest()
     const bad = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
     try {
-      mkdirSync(join(bad, 'client-apps/acme/instances/board'), { recursive: true })
-      writeFileSync(join(bad, 'client-apps/acme/instances/board/instance-settings.json'), JSON.stringify({
-        settings: {}, environments: { dev: { settings: { 'System Settings': { app_name: { env: 'NOT_SET_ANYWHERE' } } } } },
+      mkdirSync(join(bad, 'client-apps/acme/sites'), { recursive: true })
+      writeFileSync(join(bad, 'client-apps/acme/sites/board.json'), JSON.stringify({
+        packages: ['other'], settings: {}, environments: { dev: { settings: { 'System Settings': { app_name: { env: 'NOT_SET_ANYWHERE' } } } } },
       }))
       await expect(deployInstance('acme/board', captureIO().io, { root: bad })).rejects.toThrow(/settings file was not applied/)
     } finally {
@@ -333,10 +332,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     expect(await deploy()).toContain(`upgraded ${name} from ${version} to ${nextVersion}`)
@@ -355,10 +353,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest, roles: [...(manifest.roles ?? []), 'Task Auditor'],
+      ...manifest, version: nextVersion, roles: [...(manifest.roles ?? []), 'Task Auditor'],
       permissions: [...(manifest.permissions ?? []), { table: `${name}.task`, role: 'Task Auditor', operations: { read: '*' } }],
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
@@ -381,10 +378,9 @@ describe('a newer version in the image', () => {
     cpSync(app, next, { recursive: true })
     rmSync(app, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(join(next, 'package.json')), version: nextVersion }))
     const manifest = readJson(join(next, 'featherbase.json'))
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     expect(await assertInstalledAppsShipped({ followFiles: false })).toContain(`${name} ${version} is upgraded by this release`)
@@ -403,10 +399,9 @@ describe('a newer version in the image', () => {
     const next = join(apps, 'other-next')
     cpSync(app, next, { recursive: true })
     const nextVersion = '99.0.0'
-    writeFileSync(join(next, 'package.json'), JSON.stringify({ ...readJson(packageFile), version: nextVersion }))
     const manifest = readJson(manifestFile)
     writeFileSync(join(next, 'featherbase.json'), JSON.stringify({
-      ...manifest,
+      ...manifest, version: nextVersion,
       migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion, operations: [] }],
     }))
     const said = await deploy()
@@ -464,9 +459,9 @@ describe('a live server working while the deploy runs (#943)', () => {
     const [before] = await sql`select enabled, now() as at from scheduled_job where row_id = 'check_sla'`
     await sql`update scheduled_job set enabled = false where row_id = 'check_sla'`
     const live = mkdtempSync(join(import.meta.dirname, '.deploy-instance-'))
-    mkdirSync(join(live, 'client-apps/acme/instances/board'), { recursive: true })
-    writeFileSync(join(live, 'client-apps/acme/instances/board/instance-settings.json'), JSON.stringify({
-      settings: {}, environments: { dev: { settings: { 'Scheduled Job': [{ row_id: 'check_sla', enabled: true }] } } },
+    mkdirSync(join(live, 'client-apps/acme/sites'), { recursive: true })
+    writeFileSync(join(live, 'client-apps/acme/sites/board.json'), JSON.stringify({
+      packages: ['other'], settings: {}, environments: { dev: { settings: { 'Scheduled Job': [{ row_id: 'check_sla', enabled: true }] } } },
     }))
     // The live server's job runner: the shared lifecycle lock (296, 1, as in
     // app-lifecycle.ts), then its run recorded on the job's row.

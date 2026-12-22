@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "shelves",
+  "version": "1.0.0",
   "title": "Shelves",
   "entryTable": "shelves.assignment",
   "tables": [
