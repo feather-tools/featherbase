@@ -226,7 +226,7 @@ describe('Edit request sits in its own form with Cancel beside Save (#1233)', ()
   test('Edit request chosen the moment the ticket shows stays open', async ({ admin, createUser }) => {
     const t = new Tickets(admin, createUser)
     await t.complaint()
-    const { session } = await openTickets(t.people.Support!)
+    // Watching before the page opens: the ticket may be drawn as soon as the queue answers, picked as its first row.
     const chosen = new Promise<void>(resolve => {
       const watch = new MutationObserver(() => {
         const group = document.querySelector('[role=group][aria-label="Actions on this ticket"]')
@@ -238,6 +238,7 @@ describe('Edit request sits in its own form with Cancel beside Save (#1233)', ()
       })
       watch.observe(document.body, { childList: true, subtree: true })
     })
+    const { session } = await openTickets(t.people.Support!)
     await selectTicket(session, t.ticket.row_id)
     await chosen
     expect(document.getElementById('action-edit')).not.toBeNull()
