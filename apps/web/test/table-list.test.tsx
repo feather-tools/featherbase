@@ -256,28 +256,56 @@ test('a linked row the platform does not name is plain words, never its id', asy
   expect(screen.getByTestId('list-rows')).not.toHaveTextContent('SUP-2')
 })
 
-test('remembered filters the list has no box for are said, with how many', async () => {
+test('a remembered filter the list has no box for shows as a chip', async () => {
   own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
   renderList()
   await rowsShown(['Item 24'])
-  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+  expect(screen.getAllByTestId('filter-chip').map((chip) => chip.textContent)).toEqual(['Quantity > 20✕'])
 })
 
-test('Clear takes off the filters the list has no box for, and keeps the rest', async () => {
+test("a chip's ✕ takes its filter off, and keeps the rest", async () => {
   own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
   renderList()
   await rowsShown(['Item 24'])
-  await userEvent.click(screen.getByTestId('list-more-filters-clear'))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Quantity filter' }))
   await waitFor(() => expect(JSON.parse(address().get('list.filters')!)).toEqual([['shelf', '=', 'Top']]))
-  expect(screen.queryByTestId('list-more-filters')).not.toBeInTheDocument()
 })
 
-test('a link filter counts among the filters the list has no box for', async () => {
-  meta = { ...WITH_SUPPLIER, columns: WITH_SUPPLIER.columns.map((c) => (c.column_name === 'supplier' ? { ...c, in_list_view: true } : c)) }
+test('Clear All Filters takes every filter off', async () => {
+  own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  await userEvent.click(screen.getByTestId('filter-clear-all'))
+  await waitFor(() => expect(JSON.parse(address().get('list.filters')!)).toEqual([]))
+})
+
+test('Add filter narrows the list by the filter it makes', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'quantity')
+  await userEvent.selectOptions(screen.getByTestId('filter-op'), '>')
+  await userEvent.type(screen.getByTestId('filter-value'), '23')
+  await userEvent.click(screen.getByTestId('filter-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 25', 'Item 24']))
+  expect(screen.getByTestId('filter-chip')).toHaveTextContent('Quantity > 23')
+})
+
+test("a chip names the linked row it filters by, as a link to it", async () => {
+  meta = { ...WITH_SUPPLIER, columns: WITH_SUPPLIER.columns.map((c) => (c.column_name === 'supplier' ? { ...c, in_list_view: false } : c)) }
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
   own = { filters: [['supplier', '=', 'SUP-1']] }
   renderList()
   await rowsShown(['Item 25'])
-  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+  const link = await within(screen.getByTestId('filter-chip')).findByRole('link', { name: 'Hillside Farm' })
+  expect(link).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+})
+
+test('a filter its field box shows has no chip', async () => {
+  own = { filters: [['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  expect(screen.queryByTestId('filter-chip')).not.toBeInTheDocument()
 })
 
 test('a page the address names as no whole number is written back as the page shown', async () => {
