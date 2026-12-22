@@ -237,6 +237,8 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .ticket-kicker { display: block; font-variant-numeric: tabular-nums; }
 .ticket-title-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin: 4px 0 14px; }
 .ticket-title-row h2 { margin: 0; font-size: 22px; line-height: 1.3; }
+.ticket-title-row h2 { flex: 1; }
+.share-ticket { flex: none; }
 .ticket-title-row .pill { flex: none; margin-top: 4px; padding: 3px 12px; font-size: 13px; }
 .ticket-facts { gap: 10px 24px; }
 .ticket-facts dd { font-size: 14px; font-weight: 500; }

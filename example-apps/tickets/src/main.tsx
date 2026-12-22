@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { THEME_CHANGE_EVENT, paintTheme, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
+import { THEME_CHANGE_EVENT, paintTheme, signPageCallsAs, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -17,6 +17,7 @@ import {
   type Detail,
   type RecordData,
 } from './api'
+import { version } from '../featherbase.json'
 import './style.css'
 import { configuredTypes, connectionNames, kindLabel, kinds, learnNames, learnTypes, person, short, stateLabel } from './ticket-words'
 import { StatePill, isDone, tone } from './ticket-state'
@@ -431,6 +432,7 @@ function App() {
                 mutate={mutate}
                 busy={busy || detailLoading}
                 open={(id) => { setSelected(id); setNotice('') }}
+                refresh={() => setReload((n) => n + 1)}
               />
             ) : (
               <div className="empty detail-empty">
@@ -461,4 +463,6 @@ window.addEventListener(THEME_CHANGE_EVENT, (event) => {
   const theme = (event as CustomEvent<{ theme: 'light' | 'dark' }>).detail?.theme
   if (theme === 'light' || theme === 'dark') paintTheme(theme)
 })
+// The kit's own calls (sharing) go as this page's do: the same sign-in, the same version.
+signPageCallsAs({ storedSignIn: true, app: `tickets@${version}` })
 createRoot(document.getElementById('root')!).render(<App />)

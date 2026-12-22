@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { RecordLink } from '@featherbase/ui-kit'
+import { Notice, RecordLink, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {
@@ -475,12 +475,37 @@ function Reword({ original, mutate, busy, close }: { original: string; mutate: M
     </form>
   )
 }
+/** #1661: a ticket's sharing, as the platform's history has it. */
+interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; ends_on: string | null; by: string; at: string }
+const SHARING_WORDS = { shared: 'Shared with', changed: 'Share changed for', stopped: 'Share taken back from' }
+const shareWords = (ticket: Ticket): ShareWords => ({
+  noun: 'Ticket', made: 'raised it', others: 'everyone in Tickets Support',
+  named: (id) => (id === ticket.assigned_to ? 'assigned to it' : 'raised for them'),
+  caution: (name) => `This ticket is private. ${name} will read its details, comments and files. Support’s internal notes stay hidden.`,
+})
+function SharingHistory({ entries }: { entries: Sharing[] }) {
+  return (
+    <div className="timeline">
+      {entries.map((entry, i) => (
+        <div className="event" key={i}>
+          <span className="privacy">Everyone who can read the details</span>
+          <h4>
+            {SHARING_WORDS[entry.action]} <RecordLink table="Person" rowId={entry.person} name={entry.person_name} canOpen="ask" />
+            {entry.action !== 'stopped' && entry.ends_on && `, until ${fmtDate(entry.ends_on)}`}
+          </h4>
+          <small><RecordLink table="Person" rowId={entry.by} name={person(entry.by)} canOpen="ask" /> · {time(entry.at)}</small>
+        </div>
+      ))}
+    </div>
+  )
+}
 export function CaseFile({
   detail,
   session,
   mutate,
   busy,
   open,
+  refresh,
 }: {
   detail: Detail
   session: Session
@@ -488,6 +513,8 @@ export function CaseFile({
   busy: boolean
   /** Opens another ticket in place (#1397: a parent or a sub-ticket). */
   open: (id: string) => void
+  /** Reads the ticket again, after its sharing changed. */
+  refresh: () => void
 }) {
   const [tab, setTab] = useState('Request'),
     [editing, setEditing] = useState(false)
@@ -505,6 +532,7 @@ export function CaseFile({
     setDraft(structured ?? {})
     setEditing(false)
   }, [ticket.updated_at, ticket.row_id])
+  const sharing = (detail.sharing ?? []) as Sharing[]
   const state = ticket.ticket_state.toLowerCase().replace(/ /g, '_')
   const configured = configuredTypes[ticket.kind]
   const access = ticket.kind === 'access',
@@ -580,6 +608,8 @@ export function CaseFile({
         <div className="ticket-title-row">
           <h2>{ticket.title}</h2>
           <StatePill ticket={ticket} />
+          {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
+          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} viewOnly words={shareWords(ticket)} onChange={refresh} /></div>}
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">
@@ -701,6 +731,7 @@ export function CaseFile({
           }}
         />
       </header>
+      {detail.private === true && <SharedWithYou table="tickets.request" row={ticket.row_id} />}
       <div className="tabs" role="tablist" aria-label="Ticket detail">
         {['Request', 'Workflow', 'Evidence', 'Activity'].map((name) => (
           <button
@@ -729,7 +760,7 @@ export function CaseFile({
                     <span className="privacy-hint">
                       {configured?.details_visible_to === 'everyone'
                         ? 'Shown to everyone who can see the ticket'
-                        : 'Private · requester and support'}
+                        : 'Private · requester, assignee, support and people it is shared with'}
                     </span>
                   </div>
                   <p className="request-body">
@@ -851,13 +882,10 @@ export function CaseFile({
                 )}
               </>
             ) : (
-              <div className="empty">
-                <h3>Shared summary only</h3>
-                <p>
-                  The original message and request details are visible only to
-                  the requester and authorized support.
-                </p>
-              </div>
+              <Notice>
+                This ticket’s details are private. Only the person who raised it, the person it is assigned to, support, and people it is
+                shared with can read them.
+              </Notice>
             )}
             <SubTicketsCard children={children} open={open} />
             <CoveredRowsCard covered={detail.coveredRows as Covered | undefined} setup={detail.coveredRowsSetup as string | undefined} />
@@ -1174,6 +1202,12 @@ export function CaseFile({
               <>
                 <div className="section-label">Ticket history</div>
                 <History events={detail.privateEvents} privacy="Everyone who can see this ticket" />
+              </>
+            )}
+            {sharing.length > 0 && (
+              <>
+                <div className="section-label">Sharing</div>
+                <SharingHistory entries={sharing} />
               </>
             )}
             {/* #1492: a private ticket's starts, resolutions, reopenings and hand-overs, for its raiser and assignee. */}
