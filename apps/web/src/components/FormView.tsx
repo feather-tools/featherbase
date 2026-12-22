@@ -246,11 +246,19 @@ export function FormView({
   // own save (or retire) needs no muting, and a colleague's change just after it is told.
   // #1671: the version of the row the form shows and saves over. Other parts of the page read the same row, and any of
   // them may read it again (a tab opening, the window coming back into focus); someone else's newer version waits
-  // behind the notice until Refresh. A newer one is taken while the page's own save or action is out.
+  // behind the notice until Refresh. The page's own save or action takes the newest itself, once it has succeeded and
+  // the row is read again: never while it is out, when what was read may be someone else's and the save refused.
   const [held, setHeld] = useState<Row | undefined>(undefined)
-  const takes = !!doc.data && doc.data !== held && (!held || saving || ownChange || !newerThan(doc.data, held))
+  const takes = !!doc.data && doc.data !== held && (!held || !newerThan(doc.data, held))
   if (takes) setHeld(doc.data)
   const shown = takes ? doc.data : held
+  /** Takes the row as last read, straight from the cache. False when that read failed and brought nothing in. */
+  const takeNewest = () => {
+    if (queryClient.getQueryState(['doc', table, name])?.status === 'error') return false
+    const newest = queryClient.getQueryData<Row>(['doc', table, name])
+    if (newest) setHeld(newest)
+    return true
+  }
   const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : shown })
   const staleNotice = !saving && !ownChange && (changedElsewhere || refusedStale)
 
@@ -312,6 +320,8 @@ export function FormView({
   // is nothing to compare.
   const unsaved = dirty && appliedBaseline.current === baseline
     && !(isNew && JSON.stringify(values) === JSON.stringify(prefill ?? {}))
+  const unsavedNow = useRef(false)
+  unsavedNow.current = unsaved
   // Only a different page unmounts the form: a tab or the side pane keeps it.
   const leaveGuard = useBlocker({
     shouldBlockFn: ({ current, next }) => unsaved && !leavingOnPurpose.current && current.pathname !== next.pathname,
@@ -410,6 +420,7 @@ export function FormView({
         `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:${action}`,
       )
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       if (action === 'amend') {
         navigate({ to: '/featherbase/admin/table/$table/row/$name', params: { table, name: String(res.row_id) }, search: { prefill: undefined } })
@@ -510,6 +521,7 @@ export function FormView({
         ? await api.post<Row>(`/api/table/${encodeURIComponent(table)}`, payload)
         : await api.post<Row>('/api/save_row', { table, row: payload })
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      if (!isNew) takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       await queryClient.invalidateQueries({ queryKey: ['activity', table, name] })
       // #1257: a Person's email change cancels their invites on the server; the
@@ -628,7 +640,9 @@ export function FormView({
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">
           {/* person-identities: the one platform Table whose rows sign in. */}
-          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at} />
+          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at}
+            // what is typed in the details is kept: the change then waits behind the notice
+            onRowChanged={() => { if (!unsavedNow.current) takeNewest() }} />
           <PersonIdentifiers person={name} replacedBy={(values.replaced_by as string | null | undefined) ?? null} />
           {/* #628: what this person can see, and why. */}
           <RouterLink to="/featherbase/account/access/$person" params={{ person: name }} className="text-sm text-action hover:underline" data-testid="person-access-explanation">
@@ -733,7 +747,7 @@ export function FormView({
               Browse &amp; Reflect
             </RouterLink>
           )}
-          {!isNew && <WorkflowActions table={table} name={name} onChanging={setOwnChange} />}
+          {!isNew && <WorkflowActions table={table} name={name} onChanging={setOwnChange} onChanged={takeNewest} />}
           {submittable && (
             <span
               data-testid="status-badge"
@@ -813,6 +827,7 @@ export function FormView({
                 setOwnChange(true)
                 try {
                   await reactivateRow()
+                  takeNewest()
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
@@ -1044,6 +1059,7 @@ export function FormView({
           name={name}
           // The person's own retire is not someone else's change (RT-002).
           onSubmit={() => setOwnChange(true)}
+          onRetired={takeNewest}
           onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
@@ -1107,10 +1123,7 @@ export function FormView({
           await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
           // a failed read brought nothing in: the notice stays. The newest is taken as it is, since a read that
           // finds what another part of the page already read gives back the same row and draws nothing new.
-          if (queryClient.getQueryState(['doc', table, name])?.status === 'error') return
-          const newest = queryClient.getQueryData<Row>(['doc', table, name])
-          if (newest) setHeld(newest)
-          setRefusedStale(false)
+          if (takeNewest()) setRefusedStale(false)
         }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">

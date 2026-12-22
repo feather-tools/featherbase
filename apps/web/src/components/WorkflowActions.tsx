@@ -12,7 +12,11 @@ interface WorkflowStatus {
 // WF-002: current workflow state + transition buttons for the roles the
 // user holds. Server enforces the transition, so these buttons are just a
 // convenience over the :apply_workflow_action row action.
-export function WorkflowActions({ table, name, onChanging }: { table: string; name: string; onChanging?: (out: boolean) => void }) {
+export function WorkflowActions({ table, name, onChanging, onChanged }: {
+  table: string; name: string; onChanging?: (out: boolean) => void
+  /** Once the step was taken and the row is read again. */
+  onChanged?: () => void
+}) {
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,6 +43,7 @@ export function WorkflowActions({ table, name, onChanging }: { table: string; na
       )
       await queryClient.invalidateQueries({ queryKey: ['workflow', table, name] })
       await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
+      onChanged?.()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Transition failed')
