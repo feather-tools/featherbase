@@ -4,7 +4,7 @@
 // the apply itself (actor `instance-settings`) and the break-glass CLI (actor
 // `cli`), each recognised only while that operation runs (system-actor.ts),
 // never by a name a caller can send.
-import { INSTANCE_SETTINGS_FILE, INSTANCE_SETTINGS_TABLES } from 'shared'
+import { INSTANCE_SETTINGS_TABLES, SITE_FILE } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
 import type { TableMeta } from './meta'
@@ -176,8 +176,8 @@ function lockedError(meta: Pick<TableMeta, 'name' | 'columns'>, rowId: string, f
   const [verb, subject, object] = names.length === 1 ? ['is', 'it', 'it'] : ['are', 'they', 'them']
   return new AppError(
     'PermissionError',
-    `${list} on ${where} ${verb} set in the instance settings file (${INSTANCE_SETTINGS_FILE}), so ${subject} cannot be changed here. Change ${object} in the file, then apply the file.`,
-    Object.fromEntries(fields.map((f) => [f, 'set in the instance settings file'])),
+    `${list} on ${where} ${verb} set in the site file (${SITE_FILE}), so ${subject} cannot be changed here. Change ${object} in the file, then apply the file.`,
+    Object.fromEntries(fields.map((f) => [f, 'set in the site file'])),
   )
 }
 

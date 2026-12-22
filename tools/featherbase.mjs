@@ -22,8 +22,8 @@ const help = {
   health  Report readiness, optional setup and operational faults.
           featherbase health [--json]
   reset   Start clean: preview deletion; --yes confirms it.
-          featherbase reset [<client>/<instance>] [--yes]
-  validate  Check apps and instances from their files: no database.
+          featherbase reset [<client>/<site>] [--yes]
+  validate  Check apps and sites from their files: no database.
           featherbase validate [path…] [--since <commit>] [--json]
 
 Start here: setup, then start, then sign in as Administrator / admin (local development only).
@@ -35,14 +35,15 @@ Prepare only the local platform database. No apps are built or installed.
 Repeat safely: existing data and installed apps remain. Uses DATABASE_URL from
 the environment or .env.local; default database: featherbase on local Postgres.
 Next: featherbase start`,
-  start: `featherbase start [<client>/<instance>] [--check] [--made-up-data] [--environment <section>] [--client-folder <folder>] [--choose]
-Start Featherbase with reload. No instance name means platform only: no app builds
+  start: `featherbase start [<client>/<site>] [--check] [--made-up-data] [--environment <name>] [--client-folder <folder>] [--choose]
+Start Featherbase with reload. No site name means platform only: no app builds
 or installs. Existing installed apps remain. Ctrl-C stops the API and web app.
-Named instances explicitly build/install their apps; every start then checks
-that each app is installed and its page serves, and says if not.
---check verifies startup then stops.
-From a client's own repository (its root holds instances/), no name is needed:
-its only instance, or the one chosen there before, or one you pick then (kept
+A named site (its file, sites/<site>.json) builds/installs its packages; every
+start then checks that each is installed and its page serves, and says if not.
+--check verifies startup then stops. --environment picks which of the site
+file's environments to apply (default: local).
+From a client's own repository (its root holds sites/), no name is needed:
+its only site, or the one chosen there before, or one you pick then (kept
 for next time; --choose picks again). --client-folder <folder> names such a
 repository from elsewhere. Its apps are built in a copy outside both repositories.
 Next: open the printed sign-in address, or run featherbase health.`,
@@ -51,7 +52,7 @@ Read the same server-owned checks used by the browser; no changes or prompts.
 Exit 0 means ready to explore; exit 1 means an operational fault or required setup.
 Uses the same DATABASE_URL / .env.local selection as setup and start.
 Next: follow each finding's next action, then run featherbase health again.`,
-  reset: `featherbase reset [<client>/<instance>] [--client-folder <folder>] [--yes]
+  reset: `featherbase reset [<client>/<site>] [--client-folder <folder>] [--yes]
 Start clean: remove only the selected local development database and isolated
 uploads. Without --yes, describe the target and file count, change nothing and
 exit 1. Stop connected servers first; reset never kills them or runs setup.
@@ -59,10 +60,10 @@ Refuses remote targets, non-development database stamps and custom/shared storag
 Legacy shared uploads are never deleted. Uses setup/start's DATABASE_URL selection.
 Next: featherbase setup`,
   validate: `featherbase validate [path…] [--since <commit>] [--json]
-Check every app (package.json + featherbase.json) and instance (instance.json)
+Check every app (package.json + featherbase.json) and site (sites/<site>.json)
 under the paths, from their files alone: no database, no browser, no app code.
 Each app is read as install reads it, so its upgrade steps replay to its
-declaration. Each instance's apps, settings file and linked Tables are checked,
+declaration. Each site's packages, settings and linked Tables are checked,
 and what one app says of another. What the files cannot settle is listed.
 Not checked, because it needs the app built: the handlers its server module
 exports, that module's platform version, and its client folder.
@@ -111,7 +112,7 @@ async function main(argv) {
         continue
       }
       if (arg.startsWith('-')) throw new DevError(`Unknown option ${arg}. Run featherbase reset --help`)
-      if (name) throw new DevError('Name only one instance. Run featherbase reset --help')
+      if (name) throw new DevError('Name only one site. Run featherbase reset --help')
       name = arg
     }
     const instance = resolveInstance(name, root, { clientFolder })

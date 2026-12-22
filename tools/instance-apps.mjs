@@ -1,18 +1,18 @@
-// How an instance.json names its apps, and what a repository of apps is
-// called, read the same way by local start (tools/dev.mjs), the image build
+// How a site file (sites/<site>.json, tools/site-file.mjs) names its
+// packages, and what a repository of packages is called, read the same way by local start (tools/dev.mjs), the image build
 // (tools/build-instance-apps.mjs) and `featherbase validate`
 // (apps/server/src/validate.ts). Plain Node, no dependencies: an image build
 // copies this file alone beside dev.mjs.
 //
-// A repository of apps is the folder that holds instances/: a repository of
-// its own, or client-apps/<name>/ inside the platform. An instance.json entry
-// is one of:
+// A repository of packages is the folder that holds sites/: a repository of
+// its own, or client-apps/<name>/ inside the platform. An entry of a site
+// file's "packages" is one of:
 //
 //   "todo"                          a folder of that repository
 //   "platform:example-apps/tickets"  an app in the platform's source
 //
 // The repository's name picks the local database (featherbase_<name>_<instance>), the
-// image's folder for the instance (client-apps/<name>/instances/<instance>)
+// image's folder for the site file (client-apps/<name>/sites/<site>.json)
 // and the label of local start's build folder. A repository of its own
 // declares it in featherbase-repo.json at its root: { "name": "bisquared" }.
 // Inside the platform the name is the folder's, client-apps/<name>/.
@@ -71,8 +71,8 @@ export function repoNameOf(folder, platform) {
 }
 
 /**
- * Where one instance.json entry points. `root` is the repository's folder (the
- * one holding instances/), `platform` the platform's source.
+ * Where one entry of a site file's "packages" points. `root` is the repository's
+ * folder (the one holding sites/), `platform` the platform's source.
  *
  * Returns `{ entry, folder, own }`: `own` when the folder is the repository's.
  * Throws InstanceAppError for an entry that names nothing it may: an absolute

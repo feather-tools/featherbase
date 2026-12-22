@@ -88,7 +88,7 @@ the token's label.
 
 Four invariants hold everywhere: everything derives from Table metadata; all
 reads and writes go through the server; one generic list view and form view
-render every Table; platform, apps and instances are separate layers.
+render every Table; platform, apps and sites are separate layers.
 
 ```bash
 ./init.sh                         # install, migrate and smoke-test a dev stack
@@ -346,7 +346,7 @@ Open the address it prints (normally http://localhost:5173/featherbase/login) an
 sign in as `Administrator` / `admin`. That default exists in **development only**.
 Then try **Import Data** with any spreadsheet you have.
 
-Windows, troubleshooting, resetting, named client instances and installing the
+Windows, troubleshooting, resetting, named client sites and installing the
 example apps are in the **[setup guide](docs/GETTING-STARTED.md)**. To deploy to a
 server, see [DEPLOY.md](docs/DEPLOY.md).
 

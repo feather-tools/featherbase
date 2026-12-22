@@ -859,7 +859,7 @@ describe('the instance settings file sets a job\'s cadence', () => {
     expect(await row(SWEEP)).toMatchObject({ cadence: 'every 4 hours', enabled: false })
     expect(await admin.get(`/api/instance-settings/managed/Scheduled%20Job/${SWEEP}`)).toMatchObject({ fields: ['cadence', 'enabled'] })
     await expectApiError(admin.post('/api/save_row', { table: 'Scheduled Job', row: { row_id: SWEEP, cadence: 'hourly', updated_at: (await row(SWEEP)).updated_at } }),
-      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the instance settings file') })
+      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the site file') })
   })
 
   test('a cadence that is not on the list is refused and nothing changes', async ({ admin: _admin }) => {
