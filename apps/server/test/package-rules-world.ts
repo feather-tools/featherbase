@@ -14,7 +14,7 @@ export async function removeRulePackages() {
 
 /** A package `name` with a Table of its own, whose server module is `server` and whose manifest adds `extra`. */
 export async function rulePackage(name: string, server: string, extra: Record<string, unknown>) {
-  const dir = await mkdtemp(resolve(`test/.rules-${name}-`))
+  const dir = await mkdtemp(resolve(import.meta.dirname, `.rules-${name}-`))
   dirs.push(dir)
   await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: `@rules-proof/${name}`, type: 'module' }))
   await writeFile(resolve(dir, 'featherbase.json'), JSON.stringify({

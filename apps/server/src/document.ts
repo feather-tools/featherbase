@@ -1699,7 +1699,7 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: { expectUpdatedAt?: string | null } = {}) {
   return appOperation(() => deleteDocImpl(table, name, user, opts))
 }
-// #1034: the permission matrix ends a grant even when the grant has history.
+// #1034: unticking a grant under Who Can Use It ends it even when the grant has history.
 // Clearing the old flag was an update, which history never blocked, and access
 // must not outlast the decision to end it. So everything on the row stays,
 // with one more entry saying who ended it and what it was. No other delete,
