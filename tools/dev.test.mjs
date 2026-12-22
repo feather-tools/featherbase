@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, repoName, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
+import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, repoName, repositoryOf, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
 
 function repoWith(site) {
   const base = mkdtempSync(join(tmpdir(), 'dev-test-'))
@@ -371,16 +372,46 @@ test('a client repository is installed once, at its root, and each package is bu
   assert.deepEqual(runs.slice(3), [['.', 'ci --ignore-scripts'], ['board', 'run build'], ['todo', 'run build']])
 })
 
-test('a package is built again when a packed platform package it names changes', (t) => {
-  const { repo, apps, build } = repoBuild(t)
+const sha512 = (text) => `sha512-${createHash('sha512').update(text).digest('base64')}`
+
+test('a packed platform package is checked against the lockfile: a new one is refused until npm update records it', (t) => {
+  const { repo, apps, runs, build } = repoBuild(t)
   mkdirSync(join(repo, '.featherbase'))
   writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types one')
   writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }))
-  build()
+  const lock = (text) => writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/@featherbase/ui-kit': { resolved: 'file:.featherbase/featherbase-ui-kit.tgz', integrity: sha512(text) } } }))
+  lock('types one')
+  assert.deepEqual(build(), [true, true])
   const before = buildFingerprint(apps[0])
+  // Packed again at a new pin: npm install would keep the old one, so start says what records it.
   writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types two')
+  assert.throws(build, /\.featherbase\/featherbase-ui-kit\.tgz is not the file its package-lock\.json was written for: run npm update @featherbase\/ui-kit at .*acme-apps, then commit its package-lock\.json/)
+  lock('types two')
+  assert.deepEqual(build(), [true, true])
   assert.notEqual(buildFingerprint(apps[0]), before)
-  assert.deepEqual(build(), [true, false])
+  assert.deepEqual(runs.filter(([, command]) => command.startsWith('ci')).length, 2)
+})
+
+test('a package is built again when a workspace it depends on, or the root it shares, changes', (t) => {
+  const { repo, build } = repoBuild(t)
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@acme/todo': '*' } }))
+  writeFileSync(join(repo, 'todo', 'src', 'shared.ts'), 'one')
+  build()
+  writeFileSync(join(repo, 'todo', 'src', 'shared.ts'), 'two')
+  assert.deepEqual(build(), [true, true])
+  writeFileSync(join(repo, 'tsconfig.base.json'), '{}')
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(build(), [false, false])
+})
+
+test('a package delivered on its own is installed with its repository', (t) => {
+  const { platform } = clientRepo(t)
+  const inside = join(platform, 'client-apps', 'acme')
+  mkdirSync(join(inside, 'board'), { recursive: true })
+  assert.equal(repositoryOf(join(inside, 'board')), inside)
+  const { repo } = clientRepo(t)
+  assert.equal(repositoryOf(join(repo, 'board')), repo)
+  assert.equal(repositoryOf(join(platform, 'example-apps', 'tickets')), undefined)
 })
 
 test('workspaces may name the packages by a pattern', (t) => {

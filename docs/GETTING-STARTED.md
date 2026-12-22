@@ -435,13 +435,16 @@ package names them as `file:../.featherbase/<tarball>`:
 }
 ```
 
-When the repository moves its pinned platform commit, pack again and install,
-in the same commit as the new pin:
+When the repository moves its pinned platform commit, pack again and record
+the new tarballs in the lockfile, in the same commit as the new pin. It is
+`npm update`, naming the packed packages: `npm install` keeps the checksums
+of the old tarballs, which carry the same version. Start and the image build
+refuse a tarball the lockfile was not written for, naming the command.
 
 ```bash
 cd ~/work/featherbase && git checkout <the new commit> && pnpm install
 pnpm apps:pack ~/work/acme-apps/.featherbase
-cd ~/work/acme-apps && npm install
+cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit
 ```
 
 A repository laid out the way it was before, with a lockfile in each package

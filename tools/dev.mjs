@@ -32,7 +32,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
-import { dirname, join, posix, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
 import { formerLayout, readSite, SiteFileError, siteFile, sitesIn, SITES_FOLDER } from './site-file.mjs'
@@ -433,8 +433,18 @@ export function buildFingerprint(app) {
     } else hash.update(readFileSync(path))
   }
   add(app.root)
-  const lock = app.repo && join(app.repo, 'package-lock.json')
-  if (lock && existsSync(lock)) add(lock)
+  if (app.repo) {
+    // What the repository's packages share: its root files, and each workspace this one depends on by name.
+    for (const entry of readdirSync(app.repo).sort())
+      if (entry === 'package.json' || entry === 'package-lock.json' || /^tsconfig.*\.json$/.test(entry)) add(join(app.repo, entry))
+    const workspaces = workspacePackages(app.repo)
+    let pkg = {}
+    try { pkg = JSON.parse(readFileSync(join(app.root, 'package.json'), 'utf8')) } catch {}
+    for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).sort()) {
+      const folder = workspaces.get(name)
+      if (folder && folder !== app.root) add(folder)
+    }
+  }
   return hash.digest('hex')
 }
 
@@ -442,6 +452,57 @@ export function buildFingerprint(app) {
 const buildMarker = (app) => join(app.root, 'dist', '.featherbase-build')
 
 const ONE_INSTALL = 'docs/GETTING-STARTED.md, "One install per repository"'
+
+const workspacesOf = (pkg) => (Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? []).filter((p) => typeof p === 'string')
+
+/** The repository's workspace packages by their package name: the folders at its root its workspaces name. */
+function workspacePackages(repo) {
+  let pkg
+  try { pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) } catch { return new Map() }
+  const patterns = workspacesOf(pkg)
+  const found = new Map()
+  for (const entry of readdirSync(repo, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !patterns.some((pattern) => workspaceMatches(pattern, entry.name))) continue
+    try { found.set(JSON.parse(readFileSync(join(repo, entry.name, 'package.json'), 'utf8')).name, join(repo, entry.name)) } catch {}
+  }
+  return found
+}
+
+/**
+ * The client repository a package folder belongs to, for a command given only
+ * the folder (tools/deliver-app.mjs): client-apps/<client>/ in the platform,
+ * else the folder above it when that lists it as a workspace. None for a
+ * package of the platform's own.
+ */
+export function repositoryOf(folder) {
+  const parent = dirname(resolve(folder))
+  if (basename(dirname(parent)) === 'client-apps') return parent
+  try {
+    if (workspacesOf(JSON.parse(readFileSync(join(parent, 'package.json'), 'utf8'))).some((pattern) => workspaceMatches(pattern, basename(folder)))) return parent
+  } catch {}
+  return undefined
+}
+
+/**
+ * Each packed package the lockfile names by a tarball must be the file it
+ * was written for. npm install keeps the old checksum when a tarball is
+ * packed again with the same version, and npm ci then installs the old one or
+ * fails; npm update records the new one.
+ */
+function assertPackedMatchLock(repo) {
+  let lock
+  try { lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8')) } catch { return }
+  const stale = []
+  for (const [key, entry] of Object.entries(lock.packages ?? {})) {
+    if (typeof entry?.resolved !== 'string' || !entry.resolved.startsWith('file:') || !entry.resolved.endsWith('.tgz') || !entry.integrity) continue
+    const file = join(repo, entry.resolved.slice('file:'.length))
+    if (!existsSync(file)) continue
+    if (`sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}` !== entry.integrity)
+      stale.push({ name: key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length), file: relative(repo, file).split(sep).join('/') })
+  }
+  if (stale.length)
+    throw new DevError(`${stale.map((s) => s.file).join(', ')} ${stale.length > 1 ? 'are not the files' : 'is not the file'} its package-lock.json was written for: run npm update ${[...new Set(stale.map((s) => s.name))].join(' ')} at ${repo}, then commit its package-lock.json (${ONE_INSTALL})`)
+}
 
 /** A pattern of package.json's workspaces, as npm reads it: `*` within a folder name, `**` across folders. */
 function workspaceMatches(pattern, folder) {
@@ -467,13 +528,13 @@ export function assertOneInstall(app) {
       .filter((entry) => entry.isDirectory() && existsSync(join(repo, entry.name, 'featherbase.json'))).map((entry) => entry.name).sort()
     throw refuse(`${repo} has no package.json at its root. Its packages are installed together: add one with { "private": true, "workspaces": ${JSON.stringify(packages).replaceAll(',', ', ')} }, then run npm install there`)
   }
-  const workspaces = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? []
-  if (!workspaces.some((pattern) => typeof pattern === 'string' && workspaceMatches(pattern, folder)))
+  if (!workspacesOf(pkg).some((pattern) => workspaceMatches(pattern, folder)))
     throw refuse(`${join(repo, 'package.json')} does not list ${folder} in its workspaces: add "${folder}", then run npm install there`)
   if (existsSync(join(app.root, 'package-lock.json')))
     throw refuse(`${app.root} has a package-lock.json of its own. A client repository has one, at its root: remove ${folder}/package-lock.json, then run npm install at the root`)
   if (!existsSync(join(repo, 'package-lock.json')))
     throw refuse(`${repo} has no package-lock.json at its root: run npm install there and commit it`)
+  assertPackedMatchLock(repo)
 }
 
 /**
