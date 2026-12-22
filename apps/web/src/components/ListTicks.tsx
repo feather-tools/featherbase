@@ -156,12 +156,16 @@ export function ChoiceCell({ row, column, plain }: { row: Row; column: ListColum
     // The chip the list draws for this value, with a chevron; the select lies over it, clear, so a click on the chip
     // opens the browser's own list. The chip follows what is on screen: grey while it saves, then the new colour.
     <span className="relative inline-flex max-w-full rounded-full align-middle has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-focus">
-      {value ? (
-        <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
-          after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
-      ) : (
-        <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving ? 'Saving…' : <span className="sr-only">None</span>}{chevron}</span>
-      )}
+      {/* The face reads as the plain cell does, under the same test id; the options stay in the select. */}
+      <span className="contents" data-testid={`cell-${column.column_name}`}>
+        {value ? (
+          <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
+            after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
+        ) : (
+          <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving && 'Saving…'}{chevron}</span>
+        )}
+      </span>
+      {!value && !saving && <span className="sr-only">None</span>}
     <select
       aria-label={`${column.label} of ${shownTitle(title)}`}
       aria-busy={ticks.isSaving(row) || undefined}

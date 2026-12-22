@@ -65,7 +65,8 @@ test('On a phone each row is a card: its title opens the row, its status is in w
     'href',
     expect.stringMatching(/^\/featherbase\/admin\/table\/lp-cards\/row\/.+/),
   )
-  expect(within(first).getByText('Open')).toBeInTheDocument()
+  // What the card shows, not the labels of the status picker laid clear over it.
+  expect(within(first).getByText('Open', { ignore: 'script, style, option' })).toBeInTheDocument()
   // A figure carries its column's label beside it, as the table's header would.
   const rank = within(first).getByText('Rank')
   expect(rank.tagName).toBe('DT')

@@ -107,7 +107,7 @@ test('a pick the server refuses goes back, with the reason and a link to the row
   const helper = await createUser({ email: 'helper@example.com', roles: ['Lc Reader'] })
   const share = await admin.post<{ row_id: string }>('/api/table/Share', { share_table: CHORE, share_name: 'a', person: helper.user, read: true, write: true })
   await open(helper)
-  expect(await screen.findByTestId('cell-status')).toHaveTextContent('Done')
+  await waitFor(() => expect(screen.getAllByTestId('cell-status').map((c) => c.textContent)).toContain('Done'))
   // Their share ends while they have the list open.
   await admin.fetch(`/api/table/Share/${enc(share.row_id)}`, { method: 'DELETE' })
   fireEvent.change(await pick('Buy milk'), { target: { value: 'Done' } })
