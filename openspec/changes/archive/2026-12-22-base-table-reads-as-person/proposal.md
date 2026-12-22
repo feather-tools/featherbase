@@ -6,7 +6,7 @@ ADR 0030 says a person's roles decide what they may read or change, whichever pa
 
 - A base-Table read, in an app's reads and actions and in a validator, runs as the person: it returns only the rows and columns they may read, and a Table they may not read reads as nothing. `available()` says no for such a Table.
 - `changedBy` lists only rows the person may read.
-- The `linked_tables` setting and the app's declaration still decide what an app may ask for; the person's permissions now decide what comes back.
+- A read for a person needs no `linked_tables` line: their permissions decide what comes back. Jobs and proposals still need the Table linked. The app's declaration still limits the columns.
 - Jobs keep reading as the app: a job has no person.
 - Tickets shows a ticket's covered rows only to someone who may read Data Quality Row, and tells support that both a linked Table and a read grant are needed.
 
