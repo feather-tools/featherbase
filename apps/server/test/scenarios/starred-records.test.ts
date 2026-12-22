@@ -32,7 +32,13 @@ const star = (as: TestClient, row_id: string, table = TASK) => as.put('/api/star
 const stars = async (as: TestClient) => (await as.get<{ stars: Star[] }>('/api/stars')).stars
 const listed = async (as: TestClient) => (await stars(as)).filter((s) => !s.finished).map((s) => s.title)
 const finished = async (as: TestClient) => (await stars(as)).filter((s) => s.finished).map((s) => s.title)
-const status = (admin: TestClient, id: string, value: string) => patchDoc(admin, `/api/table/${encodeURIComponent(TASK)}/${id}`, { status: value })
+/** Saves a change over the row as it is now. */
+async function change(admin: TestClient, table: string, id: string, values: Record<string, unknown>) {
+  const path = `/api/table/${encodeURIComponent(table)}/${id}`
+  const { updated_at } = await admin.get<{ updated_at: string }>(path)
+  await patchDoc(admin, path, { ...values, updated_at })
+}
+const status = (admin: TestClient, id: string, value: string) => change(admin, TASK, id, { status: value })
 
 describe('starred-records', () => {
   scenario('Star a task', async ({ admin, createUser }, step) => {
@@ -102,7 +108,7 @@ describe('starred-records', () => {
       await star(user, 'E-1', ERRAND)
       expect(await listed(user)).toEqual(['Call the electrician'])
     })
-    await step('its done box is ticked', () => patchDoc(admin, `/api/table/${encodeURIComponent(ERRAND)}/E-1`, { done: true }))
+    await step('its done box is ticked', () => change(admin, ERRAND, 'E-1', { done: true }))
     await step(/in the finished group and no longer in the list/, async () => {
       expect(await finished(user)).toEqual(['Call the electrician'])
       expect(await listed(user)).toEqual([])
