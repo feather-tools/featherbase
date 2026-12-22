@@ -42,13 +42,13 @@ describe('the writing box', () => {
     ['Decision', 'What was decided?', 'Record Decision'],
   ] as const)('writes a %s, then is empty and plain again', async (kind, box, button) => {
     const { onComment } = draw()
-    const kinds = within(screen.getByRole('group', { name: 'Kind' }))
-    await userEvent.click(kinds.getByRole('button', { name: kind }))
+    const kinds = () => within(screen.getByRole('group', { name: 'Kind' }))
+    await userEvent.click(kinds().getByRole('button', { name: kind }))
     await userEvent.type(screen.getByRole('textbox', { name: box }), ' We agreed ')
     await userEvent.click(writing().getAllByRole('button', { name: button }).at(-1)!)
     expect(onComment).toHaveBeenCalledExactlyOnceWith({ kind, content: 'We agreed' })
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Write a comment. Use @ to name someone.' })).toHaveValue(''))
-    expect(kinds.getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true')
+    expect(kinds().getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('only a note can be kept to oneself, and changing the kind keeps the words', async () => {
@@ -96,12 +96,12 @@ describe('the writing box', () => {
     const who = screen.getByRole('combobox', { name: 'Who Is It For?' })
     await userEvent.click(who)
     await screen.findByRole('option', { name: /Arun/ })
-    await userEvent.keyboard('{ArrowUp}{ArrowDown}')
+    await userEvent.keyboard('{ArrowUp}')
     expect(who).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: /Meena/ }).id)
     await userEvent.keyboard('{ArrowUp}{Enter}')
     expect(who).toHaveValue('Arun Das · Head Office')
     await userEvent.keyboard('{ArrowDown}')
-    expect(await screen.findAllByRole('option')).toHaveLength(2)
+    expect(await within(await screen.findByRole('listbox')).findAllByRole('option')).toHaveLength(2)
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('listbox')).toBeNull()
     await userEvent.keyboard('x')

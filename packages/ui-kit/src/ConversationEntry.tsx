@@ -1,0 +1,239 @@
+import { useRef, useState } from 'react'
+import { Button } from './Button'
+import { cardClasses } from './Card'
+import { Chip, statusHue, tagClasses, type ChipHue } from './Chip'
+import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
+import { MenuButton, PersonField, TextArea, filledIn, firstName, useCall, when, type FoundPerson, type MenuItem } from './ConversationParts'
+import { cx } from './cx'
+import { Field, TextInput } from './Field'
+import { fmtDate } from './format'
+import { Notice } from './Notice'
+import { ActingBy, PersonLabel } from './PersonLabel'
+import { RecordLink } from './RecordLink'
+import { StatusPill } from './StatusPill'
+
+// One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
+
+const KIND_HUE: Partial<Record<ConversationComment['kind'], ChipHue>> = { Question: 'violet', Note: 'teal', Decision: 'blue' }
+
+/** The id a copied link opens at. */
+export const commentAnchor = (id: string) => `comment-${id}`
+
+/** A person's name alone, for a line about what they did. */
+export function PersonLink({ person, people }: { person: ConversationPerson; people: ConversationPeople }) {
+  return <RecordLink table="Person" rowId={person.row_id} name={person.name} canOpen={people[person.row_id]?.can_open ?? true} />
+}
+
+/** A person with who they are beside the name, where the page knows it. */
+function Who({ person, people, acting }: { person: ConversationPerson; people: ConversationPeople; acting?: ConversationComment['acting'] }) {
+  const known = people[person.row_id]
+  const canOpen = (id: string) => people[id]?.can_open ?? true
+  return (
+    <span className="text-sm">
+      <PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={canOpen(person.row_id)} layout="inline" className="[container-type:normal]" />
+      {acting && <ActingBy tester={{ id: acting.tester, name: acting.tester_name ?? 'Unknown person', can_open: canOpen(acting.tester) }} person={person.name} />}
+    </span>
+  )
+}
+
+/** The words as written, with web addresses as links; punctuation that ends a sentence is not part of the address. */
+function Words({ text, strong = false }: { text: string; strong?: boolean }) {
+  return (
+    <p className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
+      {text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)\]'"])/).map((part, i) => i % 2
+        ? <a key={i} href={part} target="_blank" rel="noreferrer" className="rounded-control text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">{part}</a>
+        : part)}
+    </p>
+  )
+}
+
+function Head({ comment, people }: { comment: ConversationComment; people: ConversationPeople }) {
+  const hue = KIND_HUE[comment.kind]
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {hue && <Chip hue={hue}>{comment.kind}</Chip>}
+      {comment.reply_as === 'Answer' && <Chip hue="green">Answer</Chip>}
+      <Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} />
+      <span className="text-xs text-ink-muted">{when(comment.created_at)}</span>
+      {comment.only_me && <span className={tagClasses()}>Only you</span>}
+    </div>
+  )
+}
+
+function Replies({ replies, people }: { replies: ConversationComment[]; people: ConversationPeople }) {
+  return (
+    <div className="flex flex-col gap-3 pt-2 pl-6">
+      {replies.map((reply) => (
+        <div key={reply.row_id} className="flex flex-col gap-2"><Head comment={reply} people={people} /><Words text={reply.content} /></div>
+      ))}
+    </div>
+  )
+}
+
+type Question = NonNullable<ConversationComment['question']>
+
+function QuestionState({ question }: { question: Question }) {
+  if (question.state === 'Closed') return <StatusPill tone="missing">Closed</StatusPill>
+  if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
+  return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
+}
+
+function QuestionLine({ question, people }: { question: Question; people: ConversationPeople }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-muted">
+        <QuestionState question={question} />
+        For <Who person={question.with} people={people} />
+        {question.needed_by && <span>· needed by {fmtDate(question.needed_by)}</span>}
+      </div>
+      {question.passes.map((pass) => (
+        <p key={pass.at} className="text-xs text-ink-muted">
+          <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, {when(pass.at)}
+          {pass.words && <>: “{pass.words}”</>}
+        </p>
+      ))}
+    </>
+  )
+}
+
+type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'ticket'
+type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople'>
+
+/** The small form under a comment. What is typed stays until the call goes through or the person cancels. */
+function EntryForm({ kind, comment, actions, onDone, onCancel }: {
+  kind: FormKind
+  comment: ConversationComment
+  actions: Actions
+  /** It went through; `said` tells the person what follows from it. */
+  onDone: (said?: string) => void
+  onCancel: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const { busy, refusal, run } = useCall()
+  const [text, setText] = useState(kind === 'edit' ? comment.content : kind === 'ticket' ? comment.content.split(/[.?\n]/)[0]! : '')
+  const [person, setPerson] = useState<FoundPerson | null>(null)
+  const asker = firstName(comment.author_name)
+  const id = comment.row_id
+  const content = text.trim()
+
+  const FORMS: Record<FormKind, { label: string; hint?: string; button: string; send: () => Promise<unknown>; said?: string }> = {
+    reply: { label: 'Your Reply', button: 'Reply', send: () => actions.onReply(id, { content }) },
+    answer: {
+      label: 'Your Answer', hint: `${asker} is told, and closes the question once satisfied.`, button: 'Answer',
+      send: () => actions.onReply(id, { content, reply_as: 'Answer' }), said: `Answered. ${asker} can now close it or ask again.`,
+    },
+    ask_again: {
+      label: 'What Is Still Missing?', hint: `The question opens again for ${firstName(comment.question?.with.name ?? '')}.`, button: 'Ask Again',
+      send: () => actions.onReply(id, { content, reply_as: 'Ask Again' }),
+    },
+    pass_on: {
+      label: 'A Word For Them (Optional)', button: 'Pass On',
+      hint: `The question moves to their list. ${asker} sees who has it now. Someone who can’t open this record can’t be chosen.`,
+      send: () => actions.onPassOn(id, { to: person!.row_id, words: content }), said: `Passed on to ${firstName(person?.label ?? '')}.`,
+    },
+    edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(id, { content }) },
+    ticket: {
+      label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket!(id, content),
+      hint: 'The comment’s words go in as the description. The comment then shows the new ticket, and it links back here.',
+    },
+  }
+  const form = FORMS[kind]
+  async function save() {
+    if (!filledIn(box.current) || (!content && kind !== 'pass_on')) return
+    if (await run(form.send)) onDone(form.said)
+  }
+  const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' }
+  return (
+    <div ref={box} className="flex flex-col gap-2">
+      {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
+      <Field label={form.label} hint={form.hint}>
+        {kind === 'ticket'
+          ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
+          : <TextArea {...field} onChange={(event) => setText(event.target.value)} />}
+      </Field>
+      {refusal && <Notice tone="negative">{refusal}</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" loading={busy} onClick={save}>{form.button}</Button>
+        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+export function ConversationEntry({ comment, replies, people, actions, hidden, onSaid }: {
+  comment: ConversationComment
+  replies: ConversationComment[]
+  people: ConversationPeople
+  actions: Actions
+  /** Filtered out: kept on the page unseen, so a reply being written is not lost. */
+  hidden: boolean
+  /** A line about what was just done, or null as something new begins. */
+  onSaid: (said: string | null) => void
+}) {
+  const [form, setForm] = useState<FormKind | null>(null)
+  const [threadOpen, setThreadOpen] = useState(false)
+  const closing = useCall()
+  const { question, may } = comment
+  const answers = replies.filter((r) => r.reply_as === 'Answer')
+  const rest = replies.filter((r) => r.reply_as !== 'Answer')
+
+  const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
+  function done(said?: string) {
+    if (form === 'reply' || form === 'ask_again') setThreadOpen(true)
+    setForm(null)
+    onSaid(said ?? null)
+  }
+  async function close() {
+    onSaid(null)
+    if (await closing.run(() => actions.onClose(comment.row_id))) onSaid('Question closed.')
+  }
+  async function copyLink() {
+    onSaid(null)
+    if (await closing.run(() => navigator.clipboard.writeText(`${location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
+  }
+  const more: MenuItem[] = [
+    ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', onPick: () => start('ticket') }] : []),
+    { label: 'Copy Link', onPick: copyLink },
+    ...(may.includes('edit') ? [{ label: 'Edit', onPick: () => start('edit') }] : []),
+  ]
+  // A quiet button's words, not its unseen edge, line up with the text above.
+  const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }
+  return (
+    <article id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
+      className={cx('flex flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
+      <Head comment={comment} people={people} />
+      <Words text={comment.content} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />
+      {question && <QuestionLine question={question} people={people} />}
+      {answers.length > 0 && <Replies replies={answers} people={people} />}
+      {comment.became?.map((record) => (
+        <p key={record.row_id} className="text-sm text-ink-muted">
+          Became <RecordLink table={record.table} rowId={record.row_id} name={record.name} detail={record.row_id} />
+          {record.status && <>{' '}<Chip hue={statusHue(record.status) ?? 'grey'}>{record.status}</Chip></>}
+        </p>
+      ))}
+      {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
+      {form
+        ? <EntryForm key={form} kind={form} comment={comment} actions={actions} onDone={done} onCancel={() => setForm(null)} />
+        : (
+          <div className="flex flex-wrap items-center gap-1">
+            {rest.length > 0 && (
+              <Button {...quiet} onClick={() => setThreadOpen(!threadOpen)}>
+                {threadOpen ? 'Hide' : 'Show'} {rest.length} {rest.length === 1 ? 'Reply' : 'Replies'}
+              </Button>
+            )}
+            {/* Only the person it is with may pass it on, so for them answering is the main thing to do. */}
+            {may.includes('answer') && <Button {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('answer')}>Answer</Button>}
+            {may.includes('pass_on') && <Button disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
+            {may.includes('close') && <Button variant="primary" loading={closing.busy} onClick={close}>Close Question</Button>}
+            {may.includes('ask_again') && <Button disabled={closing.busy} onClick={() => start('ask_again')}>Ask Again</Button>}
+            {question?.state === 'Answered' && !may.includes('close') && !may.includes('ask_again') && (
+              <span className="text-xs text-ink-muted">Waiting for {firstName(comment.author_name)} to close it</span>
+            )}
+            {may.includes('reply') && <Button {...quiet} onClick={() => start('reply')}>Reply</Button>}
+            <MenuButton label="More" variant="quiet" className="first:-ml-3" items={more} busy={closing.busy} />
+          </div>
+        )}
+      {!form && closing.refusal && <Notice tone="negative">{closing.refusal}</Notice>}
+    </article>
+  )
+}
