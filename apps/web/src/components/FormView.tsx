@@ -1158,7 +1158,7 @@ export function FormView({
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
               <Tags table={table} name={name} readOnly={!m.enable_tags || !access.data?.tag} />
-              <Attachments table={table} name={name} readOnly={!m.enable_files} canUpload={Boolean(access.data?.upload)} />
+              <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>
         </div> },

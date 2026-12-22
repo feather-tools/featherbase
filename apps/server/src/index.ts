@@ -123,6 +123,7 @@ import { starRoutes } from './star-routes'
 import { shareRoutes } from './share-routes'
 import { readsRow } from './runtime-mail'
 import { chartRoutes } from './chart-routes'
+import { fileRoutes } from './file-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -1461,6 +1462,7 @@ app.route('/', starRoutes)
 app.route('/', shareRoutes)
 app.route('/', chartRoutes)
 app.route('/', assignmentRoutes)
+app.route('/', fileRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }

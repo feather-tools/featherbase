@@ -141,7 +141,7 @@ describe('Act as: a change runs as the person, and is marked', () => {
     const source = await make(meena, 'source')
     await start(priya, meena.user)
     // The row offers the person's own changes, but none that goes by a route closed to acting.
-    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false })
+    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false, upload: false })
     const moved = await answer(send(priya, 'POST', '/api/app_actions/actionproof/transform', { idempotencyKey: 'k1', payload: { source: 'source', updatedAt: source.updated_at } }))
     expect(moved).toEqual([200, ''])
     expect((await changes()).map((c) => [c.ref_table, c.kind, c.tester, c.person])).toEqual([
@@ -234,6 +234,12 @@ describe('Act as: what stays closed', () => {
     expect(await sql`select acting, act_session from view_as_session`).toEqual([{ acting: false, act_session: null }])
     // The screens offer nothing, as before.
     expect(new Set(Object.values(await ravi.get<Record<string, boolean>>(`/api/table/${WORK}/meena-1:capabilities`)))).toEqual(new Set([false]))
+    // A record's files open for the person viewed, and the one they may remove is not offered for removal (#1657).
+    await grantRole(admin, { role: 'All', table: 'File', can_read: true, can_delete: true })
+    await sql`insert into file ${sql({ row_id: 'aa-shelf', file_name: 'shelf.txt', file_url: '/private/files/aa-shelf.txt', ref_table: WORK, ref_name: 'meena-1' })}`
+    const files = async (who: typeof ravi) => (await who.get<{ files: Record<string, unknown>[] }>(`/api/files/${WORK}/meena-1`)).files
+    expect(await files(meena)).toMatchObject([{ file_name: 'shelf.txt', may_remove: true }])
+    expect(await files(ravi)).toMatchObject([{ file_name: 'shelf.txt', may_remove: false }])
   })
 })
 

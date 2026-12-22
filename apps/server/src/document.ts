@@ -2145,7 +2145,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
@@ -2275,8 +2275,9 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       await assertRowNotManaged(sql, meta, name, user)
     })
     const retirable = canRetire(meta)
+    const write = await maySaveRow(meta, name, row, user)
     return {
-      write: await maySaveRow(meta, name, row, user),
+      write,
       retire: retirable && row.retired_at == null && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),
@@ -2288,7 +2289,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       assign: await createIn('ToDo'),
       tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
-      upload: await createIn('File'),
+      upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
   })
 }
