@@ -1,4 +1,4 @@
-import { APP_ACCENT_ATTRIBUTE } from '@featherbase/shop-floor/theme'
+import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
 import { offerPickerSlot } from '../lib/sidebar-collapsed'

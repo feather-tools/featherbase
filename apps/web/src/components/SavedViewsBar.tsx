@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, getSessionUser } from '../lib/api'
 import { refreshSavedViews, useNavigationSettings } from '../lib/nav-settings'
-import { buttonClasses, inputClasses } from '@featherbase/shop-floor'
+import { buttonClasses, inputClasses } from '@featherbase/ui-kit/internal'
 import type { Filter } from './ListFilters'
 
 // #101 Phase 6: saved views + the proactive nudge. A saved view is a named,

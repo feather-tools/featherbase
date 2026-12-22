@@ -5,7 +5,7 @@
 // get neither. The real bar over the fixture app is in app-page-bar.test.tsx.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-type Paint = typeof import('@featherbase/shop-floor/theme')
+type Paint = typeof import('@featherbase/ui-kit/theme')
 
 let deviceDark = false
 let deviceListeners: (() => void)[] = []
@@ -20,7 +20,7 @@ function flipDevice(dark: boolean) {
 /** A fresh copy of the painting module, as each page load has. */
 async function freshPaint(): Promise<Paint> {
   vi.resetModules()
-  return import('@featherbase/shop-floor/theme')
+  return import('@featherbase/ui-kit/theme')
 }
 
 /** The bar's own root, as the bar's mount gives it. */

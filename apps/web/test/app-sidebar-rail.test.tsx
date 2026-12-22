@@ -10,7 +10,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { api, setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
-import { readSidebarRows, setSidebarRows, type SidebarRows } from '@featherbase/shop-floor/sidebar'
+import { readSidebarRows, setSidebarRows, type SidebarRows } from '@featherbase/ui-kit/sidebar'
 import { SIDEBAR_ROWS_GLOBAL } from 'shared'
 import { test, expect } from './pg-test'
 

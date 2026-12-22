@@ -2,7 +2,7 @@
 /**
  * CI check: an app reaches nothing outside its own folder by a relative path
  * (#1538). What it uses from the platform, or from another app, it names as a
- * package: @featherbase/shop-floor, @featherbase/app-sdk, tickets
+ * package: @featherbase/ui-kit, @featherbase/sdk, tickets
  * (tools/pack-app-packages.mjs lists them). That is what lets an app be built
  * in a repository of its own.
  *
@@ -162,7 +162,7 @@ function main() {
     }
     console.error('\nAn app names what it uses from the platform or another app as a package')
     console.error(`(${APP_PACKAGES.map((p) => p.folder).join(', ')}). If the name it needs is missing, add it to`)
-    console.error('packages/app-sdk/src/index.ts or to the owning package\'s exports. Do not raise a count.')
+    console.error('packages/sdk/src/index.ts or to the owning package\'s exports. Do not raise a count.')
     process.exit(1)
   }
   console.log(`check-app-imports: ${read} files in ${roots.length} apps; ${total} recorded reference(s) in ${Object.keys(counts).length} test-harness file(s) still leave their app`)

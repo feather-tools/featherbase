@@ -142,7 +142,7 @@ to any action.
 
 Before inventing a control, browse `/gallery.html` on the development server.
 Search by name/purpose; each working specimen names its source. Import shared
-controls from `@featherbase/shop-floor` (`packages/shop-floor/src`), with `src/index.css` and the native
+controls from `@featherbase/ui-kit` (`packages/ui-kit/src`), with `src/index.css` and the native
 query/router/theme providers. `TabBar` is phone navigation; `ContentTabs` is
 full-content section navigation. `Breadcrumbs` accepts context-preserving links.
 `SearchableList` searches an entire supplied collection, not a loaded page of
@@ -365,7 +365,7 @@ the ones it has.
 The apps are not built in the client repository. Their `package.json` reaches
 platform packages by paths written from `client-apps/<client>/<app>`, their
 place in a platform checkout
-(`file:../../../packages/shop-floor`), which lead nowhere from another folder,
+(`file:../../../packages/ui-kit`), which lead nowhere from another folder,
 and a link back into the platform does not help: Node and Vite follow it to the
 real folder. So each start copies each app to
 `~/.cache/featherbase/client-folders/<client>-<id>/<app>`, beside a

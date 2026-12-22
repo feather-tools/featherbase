@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { TableViewDefault, TableViewSettings } from 'shared'
-import { buttonClasses, cardClasses, touchLinkClasses, useToast } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses, touchLinkClasses, useToast } from '@featherbase/ui-kit/internal'
 import { api } from '../lib/api'
 
 // #1282 A4 (UI owner): "Make This the Table's Default…" opens this short confirm. It names, in words, each

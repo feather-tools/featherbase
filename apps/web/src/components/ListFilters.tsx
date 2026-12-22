@@ -7,7 +7,7 @@ import { NO_COLUMN_TYPES, type ColumnDef, type TableMeta } from '../lib/meta'
 import { NOT_A_LOGIN } from '../lib/not-a-login'
 import { useI18n } from '../lib/i18n'
 import { formatValue, useSettings, type Settings } from '../lib/settings'
-import { FilterChip, RecordLink, SearchInput, buttonClasses, inputClasses, pillClasses } from '@featherbase/shop-floor'
+import { FilterChip, RecordLink, SearchInput, buttonClasses, inputClasses, pillClasses } from '@featherbase/ui-kit/internal'
 import { parseChain } from '../lib/linked-filters'
 import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card, EmptyState, Notice, fmtAgo, fmtDate, timelineDayKey } from '@featherbase/shop-floor'
+import { Button, Card, EmptyState, Notice, fmtAgo, fmtDate, timelineDayKey } from '@featherbase/ui-kit/internal'
 import { api } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { usePageTitle } from '../lib/page-title'

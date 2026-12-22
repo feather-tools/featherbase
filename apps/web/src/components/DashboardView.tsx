@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError } from '../lib/api'
 import { CannotShow } from './CannotShow'
-import { cardClasses } from '@featherbase/shop-floor'
-import { fmtAsStored, fmtCount } from '@featherbase/shop-floor'
+import { cardClasses } from '@featherbase/ui-kit/internal'
+import { fmtAsStored, fmtCount } from '@featherbase/ui-kit/internal'
 
 // UI-026: renders a saved Dashboard — number cards and bar charts computed on
 // demand from live data through the permission-scoped dashboard endpoints.

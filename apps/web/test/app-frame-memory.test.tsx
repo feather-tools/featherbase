@@ -9,7 +9,7 @@ import { mountBar } from '../src/bar/mount'
 import { rememberRows, rememberedRows, warmFrame } from '../src/lib/frame-memory'
 import { QueryClient } from '@tanstack/react-query'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
-import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 import { SIDEBAR_ROWS_GLOBAL } from 'shared'
 import { test, expect } from './pg-test'
 

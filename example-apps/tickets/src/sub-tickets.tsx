@@ -1,6 +1,6 @@
 // #1397: a ticket may sit under a parent ticket, one level deep. The parent's page lists
 // its sub-tickets; each sub-ticket names its parent. Every ticket is a link that opens it here.
-import { RecordLink } from '@featherbase/shop-floor'
+import { RecordLink } from '@featherbase/ui-kit'
 import type { Ticket } from './api'
 import { StatePill, isDone } from './ticket-state'
 import { short } from './ticket-words'

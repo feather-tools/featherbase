@@ -4,8 +4,8 @@ import { ApiError, api } from '../lib/api'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { useIsSystemManager } from '../lib/session'
 import { useMeta } from '../lib/meta'
-import { buttonClasses, cardClasses } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses } from '@featherbase/ui-kit/internal'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 
 // Spec 0005 (RVT-J1): revert the run just imported. Rehearse first — a dry
 // run's counts before anything commits — then the real revert; rows edited

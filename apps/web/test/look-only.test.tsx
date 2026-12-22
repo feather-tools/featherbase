@@ -3,7 +3,7 @@
 // something, says the page is for viewing only, and offers Act as to a tester who may act. Every person is made up.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { LookOnly, RecordLink, Writes, actAs, forgetViewing, loadViewing, viewingOf } from '@featherbase/shop-floor'
+import { LookOnly, RecordLink, Writes, actAs, forgetViewing, loadViewing, viewingOf } from '@featherbase/ui-kit/internal'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetViewing() })
 

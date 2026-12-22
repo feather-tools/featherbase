@@ -37,5 +37,5 @@ retires.
 - `apps/web`: `lib/linked-filters.ts`, `components/LinkedFilter.tsx`, `ListFilters.tsx`,
   `ListRows.tsx`, `ListView.tsx`, `lib/nav-path.ts`, `router.tsx`, `AdminLayout.tsx`; Explore's page,
   steps and split button are deleted.
-- `packages/shop-floor`: `LinkActions`. `packages/shared`: Explore leaves the admin page catalog.
+- `packages/ui-kit`: `LinkActions`. `packages/shared`: Explore leaves the admin page catalog.
 - The active change `issue-910-relational-navigation` no longer modifies Explore's requirement.

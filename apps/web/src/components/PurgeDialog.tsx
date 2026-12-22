@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { canRetire } from 'shared'
-import { Notice, buttonClasses, fmtCount, inputClasses, labelClasses, raisedClasses } from '@featherbase/shop-floor'
+import { Notice, buttonClasses, fmtCount, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit/internal'
 import { ApiError, api } from '../lib/api'
 import { useMeta } from '../lib/meta'
 

@@ -4,9 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { adminPageTitle, tableHref } from 'shared'
 import { api, getSessionUser } from '../lib/api'
 import { usePageTitle } from '../lib/page-title'
-import { fmtInstantIST } from '@featherbase/shop-floor'
-import { Button, Card, Notice, Skeleton, StatusPill, buttonClasses, cx, type StatusTone } from '@featherbase/shop-floor'
-import { ChevronRight } from '@featherbase/shop-floor'
+import { fmtInstantIST } from '@featherbase/ui-kit/internal'
+import { Button, Card, Notice, Skeleton, StatusPill, buttonClasses, cx, type StatusTone } from '@featherbase/ui-kit/internal'
+import { ChevronRight } from '@featherbase/ui-kit/internal'
 
 // Instance health (#465, design D8; spec instance-health). One page listing
 // every check with its state, why it matters, how to fix it and its history,

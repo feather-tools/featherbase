@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_PACKAGES, carried, contractFiles, packedManifest, shipsFile, WORKSPACE } from './pack-app-packages.mjs'
+import { APP_PACKAGES, carried, contractFiles, importedPackages, packedManifest, shipsFile, typesManifest, WORKSPACE } from './pack-app-packages.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./pack-app-packages.mjs', import.meta.url))
 const root = path.resolve(path.dirname(SCRIPT), '..')
@@ -13,30 +13,34 @@ const shared = { name: 'shared', type: 'module', main: 'src/index.ts', dependenc
 const server = { name: 'server', type: 'module', dependencies: { hono: '^4', shared: 'workspace:*' }, devDependencies: { vitest: '^5' } }
 const workspace = { shared, server }
 
-test('the packages an app may depend on are Shop Floor, the app SDK, the test kit and the Tickets contract', () => {
+test('the packages an app may depend on are the UI kit, the SDK, the test kit and the Tickets contract', () => {
   assert.deepEqual(APP_PACKAGES.map((p) => [p.folder, p.tarball]), [
-    ['packages/shop-floor', 'featherbase-shop-floor.tgz'],
-    ['packages/app-sdk', 'featherbase-app-sdk.tgz'],
+    ['packages/ui-kit', 'featherbase-ui-kit.tgz'],
+    ['packages/sdk', 'featherbase-sdk.tgz'],
     ['packages/app-test-kit', 'featherbase-app-test-kit.tgz'],
     ['example-apps/tickets', 'tickets.tgz'],
   ])
 })
 
-test('a platform package is packed public, with `shared` carried inside it and shared\'s own dependencies added', () => {
-  const packed = packedManifest({
-    name: '@featherbase/shop-floor', version: '0.1.0', private: true, type: 'module',
-    exports: { '.': './src/index.ts' },
-    peerDependencies: { react: '^19.0.0' },
-    dependencies: { 'lucide-react': '1.50.0', shared: 'workspace:*' },
-    devDependencies: { '@types/react': '^19.0.0' },
-  }, workspace)
-  assert.deepEqual(packed, {
-    name: '@featherbase/shop-floor', version: '0.1.0', type: 'module',
-    exports: { '.': './src/index.ts' },
-    peerDependencies: { react: '^19.0.0' },
+test('the UI kit and the SDK ship types only (ADR 0030 §4): no source, and only the exports a package may use', () => {
+  const [kit, sdk] = APP_PACKAGES
+  assert.deepEqual(kit.types.exports, { '.': { types: './src/index.d.ts' }, './theme.css': './src/theme.css' })
+  assert.deepEqual(sdk.types.exports, { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } })
+  assert.ok(!APP_PACKAGES.slice(2).some((p) => p.types), 'the test kit and Tickets ship source')
+})
+
+test("a types-only package lists what its types import, at the platform's versions, and carries `shared`", () => {
+  const pkg = { name: '@featherbase/ui-kit', version: '0.1.0', private: true, type: 'module', dependencies: { 'lucide-react': '1.50.0', '@fontsource-variable/inter': '5.3.0', shared: 'workspace:*' }, peerDependencies: { react: '^19.0.0', tailwindcss: '^4.0.0' } }
+  const types = { exports: { '.': { types: './src/index.d.ts' } }, ships: [] }
+  assert.deepEqual(typesManifest(pkg, types, ['lucide-react', 'react', 'shared', 'zod'], workspace), {
+    name: '@featherbase/ui-kit', version: '0.1.0', type: 'module',
+    types: './src/index.d.ts', exports: { '.': { types: './src/index.d.ts' } },
     dependencies: { 'lucide-react': '1.50.0', shared: '*', zod: '^4.6.7' },
     bundleDependencies: ['shared'],
+    peerDependencies: { react: '^19.0.0' },
   })
+  assert.throws(() => typesManifest(pkg, types, ['left-pad'], workspace), /import left-pad/)
+  assert.deepEqual(importedPackages([`import { type ReactNode } from 'react';\nimport type { z } from "zod";\nexport { x } from './x';\ntype T = import('@scope/name/sub').T`]), ['@scope/name', 'react', 'zod'])
 })
 
 test('a package that does not use `shared` carries nothing extra', () => {
@@ -85,12 +89,17 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     const pack = (dir) => { execFileSync('node', [SCRIPT, path.join(out, dir)], { cwd: root, stdio: 'pipe' }); return path.join(out, dir) }
     const first = pack('a')
     const second = pack('b')
-    assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-sdk.tgz', 'featherbase-app-test-kit.tgz', 'featherbase-shop-floor.tgz', 'tickets.tgz'])
+    assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-test-kit.tgz', 'featherbase-sdk.tgz', 'featherbase-ui-kit.tgz', 'tickets.tgz'])
     for (const name of readdirSync(first)) assert.ok(readFileSync(path.join(first, name)).equals(readFileSync(path.join(second, name))), `${name} differs between two runs`)
-    const listed = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-shop-floor.tgz')], { encoding: 'utf8' }).split('\n')
-    assert.ok(listed.includes('package/src/index.ts'))
-    assert.ok(listed.includes('package/node_modules/shared/src/index.ts'), 'shared is carried inside')
-    assert.ok(!listed.some((f) => /\.stories\.|\.test\./.test(f)), 'no stories or tests')
+    for (const [tarball, own] of [['featherbase-ui-kit.tgz', ['package/src/theme.css']], ['featherbase-sdk.tgz', ['package/vite.mjs', 'package/vite.d.mts']]]) {
+      const listed = execFileSync('tar', ['-tzf', path.join(first, tarball)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+      assert.ok(listed.includes('package/src/index.d.ts'), `${tarball}: its types`)
+      assert.ok(listed.includes('package/node_modules/shared/src/index.d.ts'), `${tarball}: shared's types are carried inside`)
+      // ADR 0030 §4: a client repository holds no platform runtime code, only types (and the preset its build runs).
+      assert.deepEqual(listed.filter((f) => !f.endsWith('.d.ts')).sort(), ['package/node_modules/shared/package.json', 'package/package.json', ...own].sort(), tarball)
+    }
+    const kitTypes = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-ui-kit.tgz')], { encoding: 'utf8' })
+    assert.ok(!kitTypes.includes('internal.d.ts') && !kitTypes.includes('DrillPane'), "the UI kit's private parts are not in its types")
     const kit = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-app-test-kit.tgz')], { encoding: 'utf8' }).split('\n')
     for (const f of ['package/vitest.mjs', 'package/node_modules/server/src/index.ts', 'package/node_modules/server/test/pg-test-shared.ts', 'package/node_modules/shared/src/index.ts']) assert.ok(kit.includes(f), f)
     assert.ok(kit.some((f) => f.startsWith('package/node_modules/server/migrations/')), 'migrations')

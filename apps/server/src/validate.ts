@@ -19,6 +19,7 @@ import { canonical } from './runtime-migrations'
 import { checkDeclaration, parseManifest, readPackageDeclaration } from './runtime-packages'
 import { copyTarget } from './read-only-copy'
 import { errorMessage } from './errors'
+import { packageImportProblems } from './package-imports'
 
 type Declaration = Awaited<ReturnType<typeof readPackageDeclaration>>
 type Manifest = Declaration['manifest']
@@ -219,6 +220,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   for (const folder of [...new Set(found.apps)].sort()) {
     const declaration = await declare(folder)
     if (declaration) apps.push({ folder, manifest: declaration.manifest, version: declaration.pkg.version })
+    for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
   }
 
   // 2. Each instance: its apps, its settings file, the Tables it links.

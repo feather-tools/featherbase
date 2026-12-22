@@ -502,7 +502,7 @@ const KEPT_IN_COPY = new Set(['node_modules', 'package-lock.json', 'dist'])
  * the app's files are copied to its builds folder, beside a .featherbase/ of
  * packed platform packages (tools/pack-app-packages.mjs), and its package.json
  * names those tarballs where it named platform folders
- * (`file:../../../packages/shop-floor`, written from client-apps/<client>/<app>).
+ * (`file:../../../packages/ui-kit`, written from client-apps/<client>/<app>).
  * An app already pointed at the tarballs installs from its own lockfile; one
  * that was not has a lockfile of links into a checkout, so it is installed
  * anew. A copy, not a link: Node and Vite would follow a link back to the
@@ -942,6 +942,7 @@ export async function main(argv) {
   await prepareInstance(instance, env, command.environment)
 
   step('Starting the API and the web app')
+  runTool('pnpm', ['--filter', 'web', 'build:modules'], { cwd: root, env }) // ADR 0030 §4: the modules packages' pages import (the dev-tooling stream wires --watch)
   const server = join(root, 'apps/server')
   const web = join(root, 'apps/web')
   const children = [

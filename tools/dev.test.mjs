@@ -317,16 +317,16 @@ function stage(t, pkg, { lock } = {}) {
   if (lock) writeFileSync(join(repo, 'board', 'package-lock.json'), lock)
   const [board] = resolveInstance('acme/main', platform, { cwd: repo, builds }).apps
   const runs = []
-  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return { 'featherbase-shop-floor.tgz': 'sum' } }
+  const packKit = (kit) => { mkdirSync(kit, { recursive: true }); return { 'featherbase-ui-kit.tgz': 'sum' } }
   const run = () => stageClientApp(board, {}, { packKit, npm: (args) => { runs.push(args[0]); mkdirSync(join(board.root, 'node_modules', '.bin'), { recursive: true }) } })
   return { board, repo, runs, run }
 }
 
 test('a client folder\'s app is copied beside the packed packages and pointed at them, its folder untouched', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/shop-floor': 'file:../../../packages/shop-floor' } }
+  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../../../packages/ui-kit' } }
   const { board, repo, runs, run } = stage(t, pkg, { lock: '{"links":"into a checkout"}' })
-  assert.deepEqual(run(), { pointed: true, installed: true, packed: { 'featherbase-shop-floor.tgz': 'sum' } })
-  assert.deepEqual(JSON.parse(readFileSync(join(board.root, 'package.json'), 'utf8')).dependencies, { '@featherbase/shop-floor': 'file:../.featherbase/featherbase-shop-floor.tgz' })
+  assert.deepEqual(run(), { pointed: true, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
+  assert.deepEqual(JSON.parse(readFileSync(join(board.root, 'package.json'), 'utf8')).dependencies, { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' })
   assert.ok(existsSync(join(board.root, 'src', 'main.tsx')))
   assert.ok(!existsSync(join(board.root, 'dist')) && !existsSync(join(board.root, 'node_modules', 'left')))
   // Its lockfile records links into a checkout: installed anew.
@@ -336,15 +336,15 @@ test('a client folder\'s app is copied beside the packed packages and pointed at
   assert.deepEqual(readdirSync(join(repo, 'board')).sort(), ['dist', 'featherbase.json', 'node_modules', 'package-lock.json', 'package.json', 'src'])
   // Nothing it installs changed: no second install, and a file removed from the repository goes from the copy.
   rmSync(join(repo, 'board', 'src', 'main.tsx'))
-  assert.deepEqual(run(), { pointed: true, installed: false, packed: { 'featherbase-shop-floor.tgz': 'sum' } })
+  assert.deepEqual(run(), { pointed: true, installed: false, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
   assert.deepEqual(runs, ['install'])
   assert.ok(!existsSync(join(board.root, 'src', 'main.tsx')))
 })
 
 test('an app already pointed at the packed packages installs from its own lockfile', (t) => {
-  const pkg = { name: '@acme/board', dependencies: { '@featherbase/shop-floor': 'file:../.featherbase/featherbase-shop-floor.tgz' } }
+  const pkg = { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }
   const { board, runs, run } = stage(t, pkg, { lock: '{"lockfileVersion":3}' })
-  assert.deepEqual(run(), { pointed: false, installed: true, packed: { 'featherbase-shop-floor.tgz': 'sum' } })
+  assert.deepEqual(run(), { pointed: false, installed: true, packed: { 'featherbase-ui-kit.tgz': 'sum' } })
   assert.deepEqual(runs, ['ci'])
   assert.equal(readFileSync(join(board.root, 'package-lock.json'), 'utf8'), '{"lockfileVersion":3}')
 })
@@ -458,18 +458,18 @@ test('a client folder\'s app is built again when the packed platform packages ch
   const { app } = platformApp(t)
   const builds = []
   const client = { ...app, source: app.root }
-  let packed = { 'featherbase-shop-floor.tgz': 'one' }
+  let packed = { 'featherbase-ui-kit.tgz': 'one' }
   const stage = () => ({ packed })
   const built = () => buildApp(client, {}, { run: () => builds.push('build'), stage, say: () => {} }).built
   assert.equal(built(), true)
   assert.equal(built(), false)
-  packed = { 'featherbase-shop-floor.tgz': 'two' }
+  packed = { 'featherbase-ui-kit.tgz': 'two' }
   assert.equal(built(), true)
   assert.notEqual(buildFingerprint(client, { a: '1' }), buildFingerprint(client, { a: '2' }))
 })
 
 test('a client folder\'s copy keeps its build between starts, so an unchanged app is not rebuilt', (t) => {
-  const { board, run } = stage(t, { name: '@acme/board', dependencies: { '@featherbase/shop-floor': 'file:../.featherbase/featherbase-shop-floor.tgz' } }, { lock: '{"lockfileVersion":3}' })
+  const { board, run } = stage(t, { name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }, { lock: '{"lockfileVersion":3}' })
   run()
   mkdirSync(join(board.root, 'dist', 'client'), { recursive: true })
   writeFileSync(join(board.root, 'dist', 'client', 'index.html'), 'built')
