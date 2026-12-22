@@ -75,6 +75,14 @@ async function savedAndShownInTheAdmin(as: TestClient, column: string, name: str
   await waitFor(() => expect(document.querySelector<HTMLInputElement>(`[data-field=${column}]`)).toHaveValue(name), LONG)
 }
 
+/** A role that may read people's names and nothing else of them, as a directory reader would hold. */
+async function mayReadNames(admin: TestClient) {
+  const person = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Name Reader' } })
+  await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Name Reader', operation: 'read', column_rule: 'listed',
+    columns: [{ target_column: person.columns.find((c) => c.column_name === 'full_name')!.row_id }] } })
+}
+
 async function theApp(admin: TestClient) {
   expect(await discoverPackages([VISITS])).toEqual([])
   await admin.post('/api/install_app', { name: 'visits' })
@@ -105,12 +113,31 @@ scenario('A visit\'s lead is picked by name on the app\'s page', async ({ admin,
     await createUser({ email: 'asha@example.test', fullName: 'Asha Rao' })
     await createUser({ email: 'ben@example.test', fullName: 'Ben Ortiz' })
   })
-  await step('a visit planner on the app\'s page for the visit "VIS-1"', async () => {
-    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner'] })
-    await onThePage(planner)
+  await step('a visit planner who may read people\'s names', async () => {
+    await mayReadNames(admin)
+    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner', 'Name Reader'] })
   })
+  await step('the visit planner on the app\'s page for the visit "VIS-1"', () => onThePage(planner))
   await step('the visit planner types "Asha" into the lead picker', () => typeInto(1, 'Asha'))
   await step('the visit planner is offered "Asha Rao" by name', () => waitFor(() => expect(offered()).toEqual(['Asha Rao']), LONG))
   await step('the visit planner picks "Asha Rao" and saves the visit', () => { fireEvent.mouseDown(screen.getByText('Asha Rao')) })
   await step('the visit\'s lead is "Asha Rao" in the Admin', () => savedAndShownInTheAdmin(planner, 'lead', 'Asha Rao'))
+}, 90_000)
+
+scenario('Someone who may not look people up is told so', async ({ admin, createUser }, step) => {
+  let planner: TestClient
+  await step('the people "Asha Rao" and "Ben Ortiz"', async () => {
+    await theApp(admin)
+    await createUser({ email: 'asha@example.test', fullName: 'Asha Rao' })
+    await createUser({ email: 'ben@example.test', fullName: 'Ben Ortiz' })
+  })
+  await step('a visit planner who may not read people', async () => {
+    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner'] })
+  })
+  await step('the visit planner on the app\'s page for the visit "VIS-1"', () => onThePage(planner))
+  await step('the visit planner types "Asha" into the lead picker', () => typeInto(1, 'Asha'))
+  await step('the visit planner is told they can\'t look people up here', async () => {
+    expect(await screen.findByRole('alert', {}, LONG)).toHaveTextContent("You can't look people up here.")
+  })
+  await step('no one is offered', () => { expect(offered()).toEqual([]) })
 }, 90_000)

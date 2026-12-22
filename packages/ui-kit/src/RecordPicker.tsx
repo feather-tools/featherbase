@@ -102,12 +102,15 @@ export interface RecordPickerProps {
   ends?: ReactNode
   /** The page's own way to make a new row, at the end of the list. */
   createNew?: ReactNode
+  /** What the list says when nothing was found, when the search was refused, and when it failed. A search refused or
+   *  failed with no words given offers nothing, as the Admin does. */
+  words?: { none?: string; refused?: string; failed?: string }
 }
 
 export function RecordPicker({
   table: target, rowsTable: base, value, onChange, name, label, placeholder, className = inputClasses(), inputProps = {},
   forFilter = false, pickOnly = false, floating = false, filters: extraFilters = [], exclude = [], anyTable = false,
-  valueLabel: givenLabel, unseen: givenUnseen, ends, createNew,
+  valueLabel: givenLabel, unseen: givenUnseen, ends, createNew, words = {},
 }: RecordPickerProps) {
   const calls = usePlatform()
   const rowsTable = base ?? target
@@ -142,6 +145,8 @@ export function RecordPicker({
   const [query, setQuery] = useState<string | null>(null) // null = not searching
   const [open, setOpen] = useState(false)
   const [options, setOptions] = useState<{ value: string; label: string }[]>([])
+  // Why the last search offered nothing, when it was refused or failed and the page has words for it.
+  const [trouble, setTrouble] = useState<string | null>(null)
   // The chosen row, read as this person: its title names it, and a refusal means they can't read it.
   const chosen = usePlatformRead<Record<string, unknown>>(
     !picker.peopleSearch && value && rowsTable ? `${tablePath(rowsTable)}/${encodeURIComponent(String(value))}` : null,
@@ -236,6 +241,7 @@ export function RecordPicker({
           const res = await calls.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)
           if (version !== searchVersion.current) return
           setOptions(res.people.filter((p) => !left.has(p.row_id)).map((p) => ({ value: p.row_id, label: p.label })))
+          setTrouble(null)
           openList()
           return
         }
@@ -251,12 +257,18 @@ export function RecordPicker({
         if (version !== searchVersion.current) return
         setOptions(res.data.filter((r) => !left.has(r.row_id))
           .map((r) => ({ value: r.row_id, label: label ? String(r[label] ?? '') || r.row_id : r.row_id })))
+        setTrouble(null)
         openList()
-      } catch {
+      } catch (err) {
         if (version !== searchVersion.current) return
         setOptions([])
-        // A Table this person may not read lists nothing, not even an empty list.
-        if (openedToWait.current) setOpen(false)
+        // A refusal says why in the platform's words; anything else was not answered.
+        const said = (err as { status?: number }).status ? words.refused : words.failed
+        setTrouble(said ?? null)
+        // Where the page has words for it, the list says them; otherwise a Table this person may not read lists
+        // nothing, not even an empty list.
+        if (said) openList()
+        else if (openedToWait.current) setOpen(false)
       } finally {
         if (version === searchVersion.current) openedToWait.current = false
       }
@@ -415,8 +427,11 @@ export function RecordPicker({
           {!titleSettled && (
             <p className="px-3 py-1.5 text-sm text-ink-subtle" data-testid="link-options-loading">Loading…</p>
           )}
-          {titleSettled && !options.length && (
-            <p className="px-3 py-1.5 text-sm text-ink-subtle">No matches</p>
+          {titleSettled && trouble && (
+            <p role="alert" className="px-3 py-1.5 text-sm text-negative">{trouble}</p>
+          )}
+          {titleSettled && !trouble && !options.length && (
+            <p className="px-3 py-1.5 text-sm text-ink-subtle">{words.none ?? 'No matches'}</p>
           )}
           {!forFilter && !pickOnly && createNew}
         </div>
@@ -427,7 +442,9 @@ export function RecordPicker({
 
 /** The one picker for a person (#1670): found by name, @username, address or employee code through the people search,
  *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any package's page. */
-export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', ...props }:
+export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
-  return <RecordPicker table="Person" name={name} label={label} placeholder={placeholder} {...props} />
+  // Someone who may not look people up is told so, rather than shown an empty list.
+  const said = { refused: "You can't look people up here.", failed: 'People could not be read.', ...words }
+  return <RecordPicker table="Person" name={name} label={label} placeholder={placeholder} words={said} {...props} />
 }

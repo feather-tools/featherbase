@@ -23,9 +23,21 @@ The platform SHALL have one person picker, used in the Admin and on any package'
 
 ```gherkin
 Given the people "Asha Rao" and "Ben Ortiz"
-And a visit planner on the app's page for the visit "VIS-1"
+And a visit planner who may read people's names
+And the visit planner on the app's page for the visit "VIS-1"
 When the visit planner types "Asha" into the lead picker
 Then the visit planner is offered "Asha Rao" by name
 When the visit planner picks "Asha Rao" and saves the visit
 Then the visit's lead is "Asha Rao" in the Admin
+```
+
+#### Scenario: Someone who may not look people up is told so
+
+```gherkin
+Given the people "Asha Rao" and "Ben Ortiz"
+And a visit planner who may not read people
+And the visit planner on the app's page for the visit "VIS-1"
+When the visit planner types "Asha" into the lead picker
+Then the visit planner is told they can't look people up here
+And no one is offered
 ```
