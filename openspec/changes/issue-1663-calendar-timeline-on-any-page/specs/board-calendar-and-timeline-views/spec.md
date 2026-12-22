@@ -2,7 +2,7 @@
 
 ### Requirement: A package's page shows a calendar and a timeline as the Admin does
 
-A package's page SHALL be able to show the rows of any Table the person can read on a calendar and on a timeline, with the platform's own components, naming only the Table and, if it wants, the date columns and filters on the rows. It SHALL declare nothing to do it. What they show and the changes made there SHALL be the same as on the Admin's calendar and timeline. Only someone who may change a row's date SHALL be able to move its event or stretch its bar, and a refused change SHALL go back and show the server's reason.
+A package's page SHALL be able to show the rows of any Table the person can read on a calendar and on a timeline, with the platform's own components, naming only the Table and, if it wants, the date columns and filters on the rows. It SHALL declare nothing to do it. What they show and the changes made there SHALL be the same as on the Admin's calendar and timeline.
 
 #### Scenario: An event moved on a package's page shows moved in the Admin, and the other way round
 
@@ -21,6 +21,10 @@ Given a Job of the app "planner" from the 3rd to the 5th of this month
 When a planner stretches the Job's bar to end on the 8th on the app's page
 Then the Admin's timeline shows the Job from the 3rd to the 8th
 ```
+
+### Requirement: Only someone who may change a row's date can move its event or stretch its bar
+
+An event or a bar SHALL be draggable only when the server says the person may change that date. A change SHALL be saved with the person's own rights, and a refused change SHALL go back and show the server's reason.
 
 #### Scenario: Someone who may only read can't move an event
 
