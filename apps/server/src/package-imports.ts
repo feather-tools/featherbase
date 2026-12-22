@@ -62,6 +62,8 @@ const SKIPPED = new Set(['node_modules', 'dist', 'build', 'coverage'])
 // import * as X from '…'; import '…'; import('…')
 const STATIC = /\b(?:import|export)\s+(type\s+)?([\w$]+\s*,\s*)?(\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)?\s*(?:from\s+)?(['"])(@featherbase\/[^'"]+)\4/g
 const DYNAMIC = /\bimport\(\s*(['"])(@featherbase\/[^'"]+)\1\s*\)/g
+const DESTRUCTURED = /\{([^{}]*)\}\s*=\s*(?:await\s+)?$/
+const MEMBER = /^\s*\.\s*([\w$]+)/
 
 /** Every import of a @featherbase/* package in one file's source, with the names it takes. A namespace
  *  or default import takes '*' or 'default'. */
@@ -79,7 +81,13 @@ export function platformImports(file: string, source: string): PlatformImport[] 
     else if (clause) names.push('default')
     found.push({ file, line: lineOf(match.index!), specifier: specifier!, names })
   }
-  for (const match of source.matchAll(DYNAMIC)) found.push({ file, line: lineOf(match.index!), specifier: match[2]!, names: ['*'] })
+  for (const match of source.matchAll(DYNAMIC)) {
+    // `const { a, b: c } = await import('…')` takes a and b; `import('…').A` (a type) takes A.
+    const before = DESTRUCTURED.exec(source.slice(Math.max(0, match.index! - 400), match.index!))
+    const after = MEMBER.exec(source.slice(match.index! + match[0].length))
+    const names = before ? before[1]!.split(',').map((item) => item.split(/[:=]/)[0]!.trim()).filter(Boolean) : after ? [after[1]!] : ['*']
+    found.push({ file, line: lineOf(match.index!), specifier: match[2]!, names })
+  }
   return found
 }
 
