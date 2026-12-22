@@ -1,8 +1,8 @@
 // #1653: the UI kit's components in the Admin. They read through the Admin's own client with no provider (lib/api.ts
 // names it for the kit), and what they hold is dropped when someone signs in or out. Made-up paths and words.
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { usePlatformRead } from '@featherbase/ui-kit'
+import { usePlatform, usePlatformRead, type PlatformFile } from '@featherbase/ui-kit'
 import { clearSession, setSession } from '../src/lib/api'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearSession() })
@@ -51,4 +51,35 @@ test('signing out drops what the person read', async () => {
   await waitFor(() => expect(screen.getByTestId('note')).toHaveTextContent("Meena's note"))
   act(() => clearSession())
   expect(screen.getByTestId('note')).not.toHaveTextContent("Meena's note")
+})
+
+function Download({ got }: { got: (file: PlatformFile | Error) => void }) {
+  const calls = usePlatform()
+  return <button onClick={() => { calls.download('/api/print/shelves.bin/BIN-1').then(got, got) }}>PDF</button>
+}
+
+test("a kit component in the Admin fetches a file through the Admin's client: its sign-in, versions and the file's name", async () => {
+  const calls = vi.fn(async (path: string, _init?: RequestInit) => path === '/api/runtime_app_versions' ? json(['shelves@2.0.0'])
+    : new Response('%PDF-1.7', { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="BIN-1.pdf"' } }))
+  vi.stubGlobal('fetch', calls)
+  setSession('meena-token', { row_id: 'meena', full_name: 'Meena' } as Parameters<typeof setSession>[1])
+  const got = vi.fn()
+  render(<Download got={got} />)
+  fireEvent.click(screen.getByRole('button', { name: 'PDF' }))
+  await waitFor(() => expect(got).toHaveBeenCalled())
+  const file = got.mock.calls[0][0] as PlatformFile
+  expect([file.name, await file.blob.text()]).toEqual(['BIN-1.pdf', '%PDF-1.7'])
+  const headers = new Headers(calls.mock.calls.at(-1)![1]?.headers)
+  expect([headers.get('authorization'), headers.get('x-featherbase-app-version')]).toEqual(['Bearer meena-token', 'shelves@2.0.0'])
+})
+
+test("a file the Admin's client is refused rejects with the platform's words and status", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/runtime_app_versions' ? json([])
+    : new Response(JSON.stringify({ error: { message: 'Not permitted to read shelves.bin', type: 'PermissionError' } }), { status: 403 })))
+  setSession('meena-token', { row_id: 'meena', full_name: 'Meena' } as Parameters<typeof setSession>[1])
+  const got = vi.fn()
+  render(<Download got={got} />)
+  fireEvent.click(screen.getByRole('button', { name: 'PDF' }))
+  await waitFor(() => expect(got).toHaveBeenCalled())
+  expect(got.mock.calls[0][0]).toMatchObject({ status: 403, message: 'Not permitted to read shelves.bin' })
 })
