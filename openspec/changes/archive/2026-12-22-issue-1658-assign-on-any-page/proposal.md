@@ -20,4 +20,4 @@ Only the Admin can assign a record to someone (#1658, part of #1653). A package'
 
 - UI kit: `Assignments.tsx`, in the public list.
 - Admin: `components/Assignments.tsx` becomes a thin wrapper. FormView is unchanged.
-- Server: one new read, in a route file of its own. Assigning is unchanged. No migration.
+- Server: one new read, in a route file of its own. The rule for assigning is unchanged; the notification now names the assigner instead of showing their id. No migration.
