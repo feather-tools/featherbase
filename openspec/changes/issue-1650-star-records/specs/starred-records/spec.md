@@ -34,9 +34,9 @@ When the user stars it from its row
 Then its row and its own page both show it as starred
 ```
 
-### Requirement: A list keeps its order and can show only starred rows
+### Requirement: Starring a row does not move it
 
-Starring a row SHALL NOT move it. The user SHALL be able to narrow any table's list to the rows they starred, and see how many there are.
+A list SHALL keep its order when the user stars a row in it.
 
 #### Scenario: A starred row stays where it was
 
@@ -46,12 +46,17 @@ When the user stars "Call the electrician"
 Then it is still second in the list
 ```
 
+### Requirement: Show only the starred rows
+
+The user SHALL be able to narrow any table's list to the rows they starred, and see how many there are. A link to that list shows each person their own starred rows.
+
 #### Scenario: Show only the starred tasks
 
 ```gherkin
 Given a list of tasks where the user has starred only "Call the electrician"
 When the user narrows the list to starred rows
 Then the list shows only "Call the electrician"
+And the list says that 1 row is starred
 ```
 
 ### Requirement: One page holds every starred record
@@ -124,6 +129,14 @@ When the user opens their starred records
 Then "Anna Nagar" is in the list, not in the finished group
 ```
 
+#### Scenario: A store is retired
+
+```gherkin
+Given the user has starred the store "Anna Nagar", which has no status
+When the store is retired
+Then "Anna Nagar" is in the finished group and no longer in the list
+```
+
 ### Requirement: Clear the stars of finished records
 
 The user SHALL be able to take the star off every finished record at once. Records still in the list keep theirs.
@@ -138,15 +151,14 @@ Then only "Order the paint" is still starred
 
 ### Requirement: Starred records are one step away
 
-The user SHALL reach their starred records from the sidebar of every page, with their number. They start folded, and once the user unfolds them they stay unfolded for that user. With nothing starred, the sidebar does not mention stars.
+The user SHALL reach their starred records from the sidebar of every page, with the number still to do. Finished ones are neither counted nor listed there. With nothing starred, the sidebar does not mention stars.
 
-#### Scenario: Unfolded stays unfolded
+#### Scenario: Only what is still to do is counted
 
 ```gherkin
-Given the user has starred the task "Call the electrician"
-And has unfolded the starred records in the sidebar
-When the user signs out and signs in again
-Then "Call the electrician" is listed in the sidebar
+Given the user has starred "Call the electrician", which is Done, and "Order the paint", which is Open
+When the user looks at the sidebar
+Then it says 1 record is starred
 ```
 
 #### Scenario: Nothing starred
@@ -157,9 +169,22 @@ When the user looks at the sidebar
 Then it does not mention stars
 ```
 
+### Requirement: The sidebar remembers whether starred records are unfolded
+
+The user's starred records SHALL start folded in the sidebar. Once the user unfolds them, they stay unfolded for that user.
+
+#### Scenario: Unfolded stays unfolded
+
+```gherkin
+Given the user has starred the task "Call the electrician"
+And has unfolded the starred records in the sidebar
+When the user signs out and signs in again
+Then "Call the electrician" is listed in the sidebar
+```
+
 ### Requirement: Stars are private
 
-A star SHALL be seen only by the person who made it. Nobody else is told that a record was starred, or by whom.
+A star SHALL be private to the person who made it. The one exception is someone allowed to view Featherbase as that person, who sees what they see.
 
 #### Scenario: A colleague sees no star
 
@@ -171,7 +196,7 @@ Then the user has no starred records
 
 ### Requirement: A star never opens a closed record
 
-A starred record the user may no longer open SHALL NOT be shown, not even its name or that it is there. The star returns if the user may open the record again. A record the user can't open can't be starred, and the refusal does not say whether it exists.
+A starred record the user may no longer open SHALL NOT be shown, not even its name or that it is there. The star returns if the user may open the record again.
 
 #### Scenario: Access to tasks is taken away
 
@@ -188,6 +213,10 @@ Given the user's starred task "Call the electrician" is closed to them
 When the user may read tasks again
 Then "Call the electrician" is among the user's starred records
 ```
+
+### Requirement: A closed record can't be starred
+
+The user SHALL be refused when they star a record they may not open, in words that do not say whether it exists.
 
 #### Scenario: Star a task the user can't open
 
