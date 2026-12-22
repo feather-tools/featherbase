@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
-import { choiceLabel, tableHref, SITE_FILE } from 'shared'
+import { tableHref, SITE_FILE } from 'shared'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 import type { ColumnDef, TableMeta } from '../lib/meta'
@@ -12,10 +12,9 @@ import {
   unlinkedSourceTable,
 } from './FormArrangement'
 import { GlossaryHelp } from './GlossaryHelp'
-import { inputClasses, labelClasses } from '@featherbase/ui-kit'
+import { ColumnControl, inputClasses, labelClasses } from '@featherbase/ui-kit'
 import type { Row } from './form-row'
 import { LinkControl, anyTableFilters } from './LinkControl'
-import { AttachControl } from './AttachControl'
 import { ChildGrid } from './ChildGrid'
 
 export function FieldControl({
@@ -132,92 +131,6 @@ export function FieldControl({
     return wrap(<input type="text" readOnly value={formatValue(field.column_type, value, settings)} className={base} {...common} />)
 
   switch (field.column_type) {
-    case 'Check':
-      return wrap(
-        // On a touch screen the label around the box (no text of its own, so
-        // the field's name is unchanged) is the thumb-sized target (index.css).
-        <label className="inline-flex cursor-pointer items-center">
-          <input
-            type="checkbox"
-            checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-            className="size-4 pointer-coarse:size-5"
-            {...common}
-          />
-        </label>,
-      )
-    case 'Choice':
-      return wrap(
-        <select
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={base}
-          {...common}
-        >
-          <option value="" />
-          {(field.choices ?? '')
-            .split('\n')
-            .filter(Boolean)
-            .map((o) => (
-              <option key={o} value={o}>
-                {choiceLabel(o, field.choice_labels, t)}
-              </option>
-            ))}
-        </select>,
-      )
-    case 'Date':
-      return wrap(
-        <input
-          type="date"
-          value={value ? String(value).slice(0, 10) : ''}
-          onChange={(e) => onChange(e.target.value || null)}
-          className={base}
-          {...common}
-        />,
-      )
-    case 'Datetime':
-      return wrap(
-        <input
-          type="datetime-local"
-          value={value ? toLocalDatetime(String(value)) : ''}
-          onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)}
-          className={base}
-          {...common}
-        />,
-      )
-    case 'Int':
-    case 'Float':
-    case 'Currency':
-      return wrap(
-        <input
-          type="number"
-          value={value == null ? '' : String(value)}
-          onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
-          className={base}
-          {...common}
-        />,
-      )
-    case 'Text':
-    case 'Long Text':
-      return wrap(
-        <textarea
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          rows={4}
-          className={base}
-          {...common}
-        />,
-      )
-    case 'JSON':
-      return wrap(
-        <textarea
-          value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
-          onChange={(e) => onChange(e.target.value)}
-          rows={4}
-          className={inputClasses('font-mono')}
-          {...common}
-        />,
-      )
     case 'Sub-table':
       return wrap(
         <ChildGrid
@@ -268,26 +181,20 @@ export function FieldControl({
         />,
       )
     }
-    case 'Attach':
-    case 'Attach Image':
+    default:
+      // The kit's control for the column's kind (#1670), as on any package's page. The Admin's uploads stay public, as
+      // they were: the server's default when the form names neither.
       return wrap(
-        <AttachControl
-          field={field}
+        <ColumnControl
+          table={meta.name}
+          column={field}
           value={value}
           onChange={onChange}
-          common={common}
-          refTable={meta.name}
-          refName={typeof values.row_id === 'string' ? values.row_id : undefined}
-        />,
-      )
-    default:
-      return wrap(
-        <input
-          type="text"
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value || null)}
+          row={typeof values.row_id === 'string' ? values.row_id : undefined}
+          inputProps={common}
           className={base}
-          {...common}
+          translate={t}
+          private={false}
         />,
       )
   }
@@ -306,13 +213,6 @@ function withFileName(text: string): React.ReactNode {
           part,
         ],
   )
-}
-
-function toLocalDatetime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 // #923: the roles System Settings gives everyone who signs in are held by this
