@@ -12,6 +12,8 @@ import { Conversation, type ConversationComment, type ConversationPeople, type C
  * - It fetches nothing: the page gives the comments, the changes in words, and what to call. A refused call shows its
  *   words where the person pressed, and keeps what they typed.
  * - `may` on each comment is the server's word on what the viewer may do, and the only thing that decides the buttons.
+ * - `mayComment` is its word on whether there is a box to write in. What changes something is in `<Writes>`: while
+ *   viewing as someone the server offers next to nothing, and what still shows explains itself.
  * - `people` adds who each person is beside the name, and draws whoever the viewer may not open as plain text.
  * - "Turn Into A Ticket" is offered only where the page gives `onMakeTicket`.
  * - The agreed design is in `docs/design/mockups/comments/`. Not yet exported from the kit. Made-up people.
@@ -62,7 +64,7 @@ const calls = {
   onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled,
   findPeople: async (query: string) => FOUND.filter((p) => p.label.toLowerCase().includes(query.toLowerCase())),
 }
-const empty: ConversationProps = { comments: [], changes: [], follow: 'Following', people, ...calls }
+const empty: ConversationProps = { comments: [], changes: [], follow: 'Following', mayComment: true, people, ...calls }
 
 export const Everything: Story = {
   args: {
@@ -96,6 +98,12 @@ export const ThreadOpen: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Show 3 Replies' }))
     await expect(c.getByText('Got it, thank you.')).toBeVisible()
   },
+}
+
+/** The server says this viewer may read here and not write. */
+export const OnlyReading: Story = {
+  args: { ...empty, mayComment: false },
+  play: async ({ canvasElement }) => { await expect(within(canvasElement).queryByRole('region', { name: 'Write' })).toBeNull() },
 }
 
 export const NothingYet: Story = { args: { ...empty, follow: 'Only When Named' } }

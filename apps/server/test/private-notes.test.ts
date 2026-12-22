@@ -5,7 +5,7 @@ import { sql } from '../src/db'
 import { countDocs } from '../src/query'
 import { evaluateWebhooks } from '../src/webhooks'
 import { actAsWorld, removeActAsApps, start } from './act-as-app'
-import { collected, conversationWorld, say, seen, toldOf } from './conversation-world'
+import { READER, activity, ask, collected, conversationWorld, say, seen, toldOf } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: a note kept "only me" is its writer's alone. Every way of reading a comment, or what hangs on one, is tried
@@ -97,4 +97,27 @@ describe('a note kept to its writer', () => {
     await start(priya, meena.user)
     await expectRefused(say(priya, { table: 'Shelf Count', row_id }, 'x', { kind: 'Note', only_me: true }), 403, 'acting as someone')
   })
+})
+
+// #1222: while viewing as someone, nothing is offered on any Table.
+test('someone only viewing as a person is offered nothing, sees no private note and changes nothing', async ({ admin, createUser }) => {
+  const { ravi, meena, arun } = await actAsWorld(admin, createUser)
+  await makeTable(admin, { name: 'Shelf Count', columns: ['note'] })
+  await grantRole(admin, { role: 'All', table: 'Shelf Count', can_read: true, can_create: true })
+  await grantRole(admin, { role: 'All', table: 'Comment', can_read: true, can_create: true })
+  const record = { table: 'Shelf Count', row_id: (await meena.post<{ row_id: string }>('/api/save_row', { table: 'Shelf Count', row: { note: 'Aisle 4' } })).row_id }
+  await say(meena, record, SECRET, { kind: 'Note', only_me: true })
+  await ask(arun, record, meena, 'Is it counted?')
+  await start(ravi, meena.user)
+  const shown = await activity(ravi, record)
+  expect(shown.may_comment).toBe(false)
+  expect(shown.comments.map((c) => [c.content, c.may])).toEqual([['Is it counted?', []]])
+  await expectRefused(say(ravi, record, 'x'), 403)
+})
+
+test('someone who may read a record and not comment is told so', async ({ admin, createUser }) => {
+  const { racks } = await conversationWorld(admin, createUser)
+  const reader = await createUser({ email: 'only-reads-1654@example.test', roles: [READER] })
+  expect((await activity(admin, racks)).may_comment).toBe(true)
+  expect((await activity(reader, racks)).may_comment).toBe(false)
 })

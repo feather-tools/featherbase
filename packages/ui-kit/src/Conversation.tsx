@@ -6,6 +6,7 @@ import { ConversationEntry, PersonLink, commentAnchor } from './ConversationEntr
 import { MenuButton, PersonField, TextArea, filledIn, useCall, when, type FoundPerson } from './ConversationParts'
 import { Field, Select, TextInput } from './Field'
 import { ChevronDown } from './icons'
+import { Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { Segmented } from './Segmented'
 
@@ -58,6 +59,8 @@ export interface ConversationProps {
   comments: ConversationComment[]
   changes: ConversationChange[]
   follow: FollowMode
+  /** The server's word on whether the viewer may write here; without it there is no box to write in. */
+  mayComment: boolean
   people?: ConversationPeople
   onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; only_me?: boolean }) => Promise<unknown>
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Answer' | 'Ask Again' }) => Promise<unknown>
@@ -135,7 +138,7 @@ const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
 type Shown = 'Everything' | 'Questions' | 'Notes' | 'Decisions' | 'Changes'
 const SHOWN: Record<Shown, CommentKind | 'Change' | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
 
-export function Conversation({ comments, changes, follow, people = {}, onComment, onFollow, findPeople, ...actions }: ConversationProps) {
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, ...actions }: ConversationProps) {
   const title = useId()
   const [show, setShow] = useState<Shown>('Everything')
   const [said, setSaid] = useState<string | null>(null)
@@ -162,8 +165,8 @@ export function Conversation({ comments, changes, follow, people = {}, onComment
     <section aria-labelledby={title} className="flex max-w-4xl flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
-        <MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
-          items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} />
+        <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
+          items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} /></Writes>
       </div>
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
       <Segmented label="Show" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
@@ -175,7 +178,7 @@ export function Conversation({ comments, changes, follow, people = {}, onComment
           </p>
         ))}
       {!lines.some((line) => inView(line.kind)) && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
-      <Composer key={posted} onComment={onComment} findPeople={findPeople} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} />
+      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
       {said && <Notice tone="positive">{said}</Notice>}
     </section>
   )

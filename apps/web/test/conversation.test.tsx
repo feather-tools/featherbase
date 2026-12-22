@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { Conversation, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
+import { LookOnly } from '@featherbase/ui-kit/internal'
 
 const KAVITHA = { row_id: 'psn_kavitha', name: 'Kavitha Ram' }
 const PRIYA = { row_id: 'psn_priya', name: 'Priya Raman' }
@@ -21,7 +22,7 @@ const open = { state: 'Open' as const, with: KAVITHA, needed_by: '2026-12-24', o
 
 function draw(more: Partial<ConversationProps> = {}) {
   const props: ConversationProps = {
-    comments: [], changes: [], follow: 'Only When Named',
+    comments: [], changes: [], follow: 'Only When Named', mayComment: true,
     onComment: vi.fn(async () => {}), onReply: vi.fn(async () => {}), onPassOn: vi.fn(async () => {}), onClose: vi.fn(async () => {}),
     onEdit: vi.fn(async () => {}), onFollow: vi.fn(async () => {}),
     findPeople: vi.fn(async (query: string) => [ARUN, MEENA].filter((p) => p.name.toLowerCase().includes(query.toLowerCase())).map((p) => ({ row_id: p.row_id, label: `${p.name} · Head Office` }))),
@@ -437,4 +438,38 @@ describe('following', () => {
     await userEvent.click(screen.getByRole('heading', { name: 'Comments And History' }))
     expect(screen.queryByRole('menu')).toBeNull()
   })
+})
+
+test('someone who may not write here gets no box to write in', () => {
+  draw({ mayComment: false })
+  expect(screen.queryByRole('region', { name: 'Write' })).toBeNull()
+})
+
+test('while only viewing as someone, whatever changes something explains itself, and the rest works', async () => {
+  const props = draw({
+    comments: [
+      said('q', PRIYA, 'Can we?', { kind: 'Question', question: open, may: ['reply', 'answer', 'pass_on', 'edit'] }),
+      said('r', ARUN, 'Got it', { reply_to: 'q', may: [] }),
+    ],
+    onMakeTicket: vi.fn(async () => {}),
+  })
+  render(<LookOnly viewing={{ lookOnly: true, mayAct: false, name: 'Kavitha' }} />)
+  const explained = async (name: string, inside?: HTMLElement) => {
+    await press(name, inside)
+    fireEvent.click(within(await screen.findByTestId('look-only-window')).getAllByRole('button').at(-1)!)
+    await waitFor(() => expect(screen.queryByTestId('look-only-window')).toBeNull())
+  }
+  const question = entry('Question by Priya Raman')
+  for (const name of ['Answer', 'Pass On', 'Reply']) await explained(name, question)
+  await explained('Follow')
+  await explained('Comment', screen.getByRole('region', { name: 'Write' }).querySelector<HTMLElement>(':scope > :last-child')!)
+  await press('More', question)
+  for (const item of ['Turn Into A Ticket', 'Edit']) {
+    fireEvent.click(screen.getByRole('menuitem', { name: item }))
+    fireEvent.click(within(await screen.findByTestId('look-only-window')).getAllByRole('button').at(-1)!)
+  }
+  await press('Show 1 Reply', question)
+  expect(screen.getByText('Got it')).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: /Your/ })).toBeNull()
+  for (const call of [props.onComment, props.onReply, props.onPassOn, props.onFollow, props.onEdit]) expect(call).not.toHaveBeenCalled()
 })

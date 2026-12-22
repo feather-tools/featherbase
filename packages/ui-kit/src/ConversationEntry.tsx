@@ -7,6 +7,7 @@ import { MenuButton, PersonField, TextArea, filledIn, firstName, useCall, when, 
 import { cx } from './cx'
 import { Field, TextInput } from './Field'
 import { fmtDate } from './format'
+import { WRITE_ATTRIBUTE, Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
 import { RecordLink } from './RecordLink'
@@ -203,12 +204,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
     if (await closing.run(() => navigator.clipboard.writeText(`${location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
   }
   const more: MenuItem[] = [
-    ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', onPick: () => start('ticket') }] : []),
+    ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
-    ...(may.includes('edit') ? [{ label: 'Edit', onPick: () => start('edit') }] : []),
+    ...(may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
     // A note only its writer sees keeps its kind: any other would be seen by everyone.
-    ...(may.includes('edit') && comment.kind !== 'Question' && !comment.only_me ? [{ label: 'Change Its Kind', onPick: () => start('change_kind') }] : []),
+    ...(may.includes('edit') && comment.kind !== 'Question' && !comment.only_me ? [{ label: 'Change Its Kind', writes: true, onPick: () => start('change_kind') }] : []),
   ]
+  // What only looks (Show Replies, Copy Link) works while viewing as someone; the rest explains instead.
+  const writes = { [WRITE_ATTRIBUTE]: '' }
   // A quiet button's words, not its unseen edge, line up with the text above.
   const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }
   return (
@@ -226,7 +229,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
       ))}
       {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
       {form
-        ? <EntryForm key={form} kind={form} comment={comment} actions={actions} onDone={done} onCancel={() => setForm(null)} />
+        ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} onDone={done} onCancel={() => setForm(null)} /></Writes>
         : (
           <div className="flex flex-wrap items-center gap-1">
             {rest.length > 0 && (
@@ -235,14 +238,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
               </Button>
             )}
             {/* Only the person it is with may pass it on, so for them answering is the main thing to do. */}
-            {may.includes('answer') && <Button {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('answer')}>Answer</Button>}
-            {may.includes('pass_on') && <Button disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
-            {may.includes('close') && <Button variant="primary" loading={closing.busy} onClick={close}>Close Question</Button>}
-            {may.includes('ask_again') && <Button disabled={closing.busy} onClick={() => start('ask_again')}>Ask Again</Button>}
+            {may.includes('answer') && <Button {...writes} {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('answer')}>Answer</Button>}
+            {may.includes('pass_on') && <Button {...writes} disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
+            {may.includes('close') && <Button {...writes} variant="primary" loading={closing.busy} onClick={close}>Close Question</Button>}
+            {may.includes('ask_again') && <Button {...writes} disabled={closing.busy} onClick={() => start('ask_again')}>Ask Again</Button>}
             {question?.state === 'Answered' && !may.includes('close') && !may.includes('ask_again') && (
               <span className="text-xs text-ink-muted">Waiting for {firstName(comment.author_name)} to close it</span>
             )}
-            {may.includes('reply') && <Button {...quiet} onClick={() => start('reply')}>Reply</Button>}
+            {may.includes('reply') && <Button {...writes} {...quiet} onClick={() => start('reply')}>Reply</Button>}
             <MenuButton label="More" variant="quiet" className="first:-ml-3" items={more} busy={closing.busy} />
           </div>
         )}

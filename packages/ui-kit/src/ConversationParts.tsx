@@ -4,6 +4,7 @@ import { raisedClasses } from './Card'
 import { cx } from './cx'
 import { Field, inputClasses } from './Field'
 import { fmtClockTime, fmtDate, timelineDayKey } from './format'
+import { WRITE_ATTRIBUTE } from './LookOnly'
 import { menuClasses, menuItemClasses } from './Menu'
 
 // The small pieces of the comments and history panel (Conversation.tsx, #1654).
@@ -55,6 +56,8 @@ export interface MenuItem {
   hint?: string
   /** For a choice among several: whether it is the present one. */
   checked?: boolean
+  /** It changes something, so while viewing as someone it explains instead. */
+  writes?: boolean
   onPick: () => void
 }
 
@@ -100,6 +103,7 @@ export function MenuButton({ label, icon, items, align = 'left', variant = 'seco
           className={menuClasses(cx('absolute top-full z-20 mt-1', align === 'right' ? 'right-0' : 'left-0'))}>
           {items.map((item) => (
             <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
+              {...(item.writes && { [WRITE_ATTRIBUTE]: '' })}
               className={menuItemClasses({ className: item.hint ? 'py-1.5' : undefined })}
               onClick={() => { shut(); item.onPick() }}>
               {item.hint

@@ -30,7 +30,7 @@ const recordOf = (comment: Row): Record_ => ({ table: String(comment.ref_table),
 const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING) }
 const overdue = () => sql`(question_state = 'Open' and needed_by < (now() at time zone 'Asia/Kolkata')::date)`
 
-const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
+export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
 
 /** Someone a question can be with: a working account that can open the record and comment on it. */
 async function canBeAsked(person: string, record: Record_): Promise<boolean> {
@@ -237,15 +237,16 @@ export async function peopleToAsk(record: Record_, q: string, user: string) {
 export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.kind, comment.reply_to, comment.reply_as,
   comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, ${overdue()} as overdue`
 
-/** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. */
+/** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. While
+ *  only viewing as someone that is nothing, as for every Table (#1222). */
 export async function shapeComments(rows: readonly Row[], user: string) {
   const questions = rows.filter((row) => row.kind === 'Question').map((row) => String(row.row_id))
   const passes = questions.length ? await sql`select comment, from_person, to_person, words, passed_at from question_pass where comment = any(${questions}) order by id` : []
   const names = await actorNames([...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
   const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
   const looking = viewingAs() !== null && !actingAs()
-  const commenter = !looking && await mayComment(user)
-  const editor = !looking && await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
+  const commenter = await mayComment(user)
+  const editor = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
   const may = (row: Row) => {
     const mine = String(row.created_by) === user
     const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()

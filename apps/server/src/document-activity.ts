@@ -7,7 +7,7 @@ import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
-import { COMMENT_COLUMNS, followOf, shapeComments } from './conversation'
+import { COMMENT_COLUMNS, followOf, mayComment, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
 import type { ActingMark } from './view-as-context'
 
@@ -174,7 +174,7 @@ export async function documentActivity(table: string, name: string, user: string
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
   const shaped = await shapeComments(comments, user)
   return {
-    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user),
+    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), may_comment: await mayComment(user),
     comments: comments.map(({ tester, person }, i) => ({ ...shaped[i], ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })),
   }
 }

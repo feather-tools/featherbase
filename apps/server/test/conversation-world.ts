@@ -43,7 +43,7 @@ export const passOn = (who: TestClient, question: string, to: TestClient, words?
 export const close = (who: TestClient, question: string) => who.post(`/api/questions/${question}/close`, {})
 export const follow = (who: TestClient, record: Place, mode: string) => who.post(`/api/conversation/${at(record)}/follow`, { mode })
 
-export const activity = (who: TestClient, record: Place) => who.get<{ comments: Shaped[]; follow: string }>(`/api/activity/${at(record)}`)
+export const activity = (who: TestClient, record: Place) => who.get<{ comments: Shaped[]; follow: string; may_comment: boolean }>(`/api/activity/${at(record)}`)
 export const seen = async (who: TestClient, record: Place) => (await activity(who, record)).comments
 export const one = async (who: TestClient, record: Place, content: string) => (await seen(who, record)).find((c) => c.content === content)
 export const collected = (who: TestClient, list: string, more: Record<string, string> = {}) => who.get<Collected>(`/api/questions_and_notes?${new URLSearchParams({ list, ...more })}`)
