@@ -1,10 +1,14 @@
 // #1648: client repositories inherit the platform's shared Claude skills with each platform version.
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { editedSharedSkills, SharedSkillsError, skillsRepositoryFor, syncSharedSkills, SKILLS_RECORD } from './shared-skills.mjs'
+import { assertSharedSkillsUnedited, editedSharedSkills, SHARED_SKILLS, SharedSkillsError, skillsRepositoryFor, syncSharedSkills, SKILLS_RECORD } from './shared-skills.mjs'
+
+const platformRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** A platform whose .claude/skills/ links a made-up skill in from .agents/skills/, as the real ones are, and a client repository. */
 function setup(t) {
@@ -106,4 +110,63 @@ test('the skills go to the repository whose .featherbase/ is packed, and nowhere
   assert.equal(skillsRepositoryFor('/work/acme-apps/.featherbase'), '/work/acme-apps')
   assert.equal(skillsRepositoryFor('/work/acme-apps/.featherbase/'), '/work/acme-apps')
   assert.equal(skillsRepositoryFor('/tmp/packed'), undefined)
+})
+
+test('every shared skill is a folder of the platform with a SKILL.md', () => {
+  assert.ok(SHARED_SKILLS.length > 0)
+  for (const name of SHARED_SKILLS) {
+    const folder = join(platformRoot, '.claude', 'skills', name)
+    assert.ok(statSync(folder).isDirectory(), `${name} is a folder`)
+    assert.ok(statSync(join(folder, 'SKILL.md')).isFile(), `${name} has a SKILL.md`)
+  }
+})
+
+test('a skill name that is not a plain folder name is refused, and nothing outside .claude/skills is deleted', (t) => {
+  const { repo, sync } = setup(t)
+  sync()
+  mkdirSync(join(repo, 'src'))
+  writeFileSync(join(repo, 'src', 'keep.ts'), 'keep')
+  const record = JSON.parse(readFileSync(join(repo, '.featherbase', SKILLS_RECORD), 'utf8'))
+  record.skills['../../src'] = { files: { 'keep.ts': '0'.repeat(64) } }
+  writeFileSync(join(repo, '.featherbase', SKILLS_RECORD), JSON.stringify(record))
+  assert.throws(() => sync(), refused(/names a skill "\.\.\/\.\.\/src", which is not a folder name/))
+  assert.throws(() => assertSharedSkillsUnedited(repo), refused(/not a folder name/))
+  assert.throws(() => sync(['../escape']), refused(/names a skill "\.\.\/escape", which is not a folder name/))
+  assert.equal(readFileSync(join(repo, 'src', 'keep.ts'), 'utf8'), 'keep')
+})
+
+test('a record that cannot be read, as after a merge conflict, says how out, and packing rebuilds it when the skills are the platform\'s', (t) => {
+  const { repo, sync, skill, record } = setup(t)
+  sync()
+  writeFileSync(join(repo, '.featherbase', SKILLS_RECORD), '<<<<<<< ours\n{}\n=======\n{}\n>>>>>>> theirs\n')
+  assert.throws(() => assertSharedSkillsUnedited(repo), refused(/shared-skills\.json could not be read.*resolve the conflict in it, or run pnpm apps:pack .*\.featherbase again: it is written anew when the skills are as the platform has them/s))
+  assert.deepEqual(sync(), { copied: ['made-up-skill'], removed: [] })
+  assert.deepEqual(Object.keys(record().skills), ['made-up-skill'])
+  // Edited by hand as well: packing cannot tell, so it refuses.
+  writeFileSync(join(repo, '.featherbase', SKILLS_RECORD), 'not json')
+  writeFileSync(skill('made-up-skill', 'SKILL.md'), 'changed here')
+  assert.throws(() => sync(), refused(/could not be read.*differs from the platform's/s))
+})
+
+test('a file keeps its mode, so a script stays runnable', (t) => {
+  const { real, sync, skill } = setup(t)
+  writeFileSync(join(real, 'run.sh'), '#!/bin/sh\n')
+  chmodSync(join(real, 'run.sh'), 0o755)
+  sync()
+  assert.equal(statSync(skill('made-up-skill', 'run.sh')).mode & 0o777, 0o755)
+})
+
+test('apps:pack checks the skills before it packs: a refusal changes nothing', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'shared-skills-pack-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const own = join(dir, '.claude', 'skills', SHARED_SKILLS[0])
+  mkdirSync(own, { recursive: true })
+  writeFileSync(join(own, 'SKILL.md'), 'the repository\'s own')
+  mkdirSync(join(dir, '.featherbase'))
+  writeFileSync(join(dir, '.featherbase', 'featherbase-sdk.tgz'), 'the old tarball')
+  const run = spawnSync(process.execPath, [join(platformRoot, 'tools', 'pack-app-packages.mjs'), join(dir, '.featherbase')], { encoding: 'utf8' })
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /is the repository's own/)
+  assert.deepEqual(readdirSync(join(dir, '.featherbase')), ['featherbase-sdk.tgz'])
+  assert.equal(readFileSync(join(dir, '.featherbase', 'featherbase-sdk.tgz'), 'utf8'), 'the old tarball')
 })
