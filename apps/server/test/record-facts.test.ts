@@ -340,10 +340,12 @@ describe('Record facts: their reads are never run raw', () => {
 // Verifier round 1 (blocker 2): an app with pages of its own hands the Tables it names in `records` to Featherbase's
 // own pages, so someone granted one of them reaches Featherbase for it, as before they reached the app's page.
 describe("Record facts: an app's records are Featherbase's pages", () => {
-  test('someone who may read a Table the app names in records may use Featherbase; one it does not name is still the app\'s', async ({ admin, createUser }) => {
+  // ADR 0030 withdrew #659: any app Table a person may read counts towards Featherbase, named in records or not.
+  test('someone who may read any of the app\'s Tables may use Featherbase; someone with no grant may not', async ({ admin, createUser }) => {
     await install(admin, { [SECRET]: {} })
     const [reader, describer] = await people(createUser)
-    expect([await canUseAdmin(reader.user!), await canUseAdmin(describer.user!)]).toEqual([false, true])
+    const stranger = await createUser({ email: 'facts-stranger@example.test', roles: [] })
+    expect([await canUseAdmin(reader.user!), await canUseAdmin(describer.user!), await canUseAdmin(stranger.user!)]).toEqual([true, true, false])
   })
 
   // Verifier round 2: such a Table is reached from its module's home page, not only by its address.

@@ -1181,6 +1181,29 @@ export async function createTable(
   return getMeta(def.name)
 }
 
+/** DEL-R3: the links from Tables outside `going` that depend on `table`, which would break if it went.
+ *  DOC-006's reverse lookup, one level up: any other Table whose schema targets this one (a Reference
+ *  column or a Sub-table's row storage) blocks, even with zero data rows, since the column is the
+ *  dependency. #881: a link to a row of any Table that allows this one depends on it the same way, and so
+ *  does one that holds a link to a row of it. Deleting a Table and uninstalling an app both ask this. */
+export async function tableLinkBlockers(table: string, going: readonly string[]): Promise<{ parent: string; column_name: string }[]> {
+  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
+    select parent, column_name from column_def
+    where (reference_table = ${table} or row_table = ${table})
+      and parent not in ${sql(going)}
+    order by parent, column_name`]
+  for (const link of await anyTableLinkColumns(sql)) {
+    if (going.includes(link.parent)) continue
+    const [def] = await sql<{ choices: string | null }[]>`
+      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
+    const [held] = allowedTables(def?.choices).includes(table) ? [true] : await sql`
+      select 1 from ${sql(await storedRelation(link.parent))}
+      where ${sql(link.table_column)} = ${table} and ${sql(link.column_name)} is not null limit 1`
+    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
+  }
+  return blockers
+}
+
 // DEL-R2..R8 (docs/specs/0003-table-deletion.md): delete a Table outright —
 // definition, columns, physical table, and every live pointer at it.
 export async function deleteTable(name: string, user = 'Administrator'): Promise<void> {
@@ -1195,26 +1218,8 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
     throw new AppError('ValidationError',
       `Cannot delete ${meta.name}: the view${views.length === 1 ? '' : 's'} ${views.map((v) => v.name).join(', ')} ${views.length === 1 ? 'is' : 'are'} based on it. Delete ${views.length === 1 ? 'that view' : 'those views'} first.`)
 
-  // DEL-R3: DOC-006's reverse lookup, one level up. Any OTHER Table whose
-  // schema targets this one — a Reference column or a Sub-table's row
-  // storage — blocks, even with zero data rows: the column is the dependency.
-  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
-    select parent, column_name from column_def
-    where (reference_table = ${meta.name} or row_table = ${meta.name})
-      and parent <> ${meta.name}
-    order by parent, column_name`]
-  // #881: a link to a row of any Table that allows this one depends on it the
-  // same way, and so does one that holds a link to a row of it.
+  const blockers = await tableLinkBlockers(meta.name, [meta.name])
   const anyLinks = await anyTableLinkColumns(sql)
-  for (const link of anyLinks) {
-    if (link.parent === meta.name) continue
-    const [def] = await sql<{ choices: string | null }[]>`
-      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
-    const [held] = allowedTables(def?.choices).includes(meta.name) ? [true] : await sql`
-      select 1 from ${sql(await storedRelation(link.parent))}
-      where ${sql(link.table_column)} = ${meta.name} and ${sql(link.column_name)} is not null limit 1`
-    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
-  }
   if (blockers.length)
     throw new AppError(
       'ValidationError',
