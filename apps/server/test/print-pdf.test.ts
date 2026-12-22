@@ -6,7 +6,7 @@ import { createTable } from '../src/table-engine'
 import { saveDoc } from '../src/document'
 import { invalidateMeta } from '../src/meta'
 import { test } from './pg-test'
-import { expectStatus } from './fixtures'
+import { createUserWithRole, expectStatus } from './fixtures'
 
 const require = createRequire(import.meta.url)
 const { PDFParse } = require('pdf-parse') as {
@@ -97,6 +97,31 @@ describe('Print a row', () => {
     const parser = new PDFParse({ data: new Uint8Array(pdf) })
     expect((await parser.getText()).text).toContain('Umbrella Corp')
   }, 30_000)
+
+  // #1662: the PDF a package's page downloads is this one; it holds only the columns the reader may read.
+  test("a reader's PDF in the Table's default format leaves out a column they may not read", async ({ admin, createUser }) => {
+    await createTable({ name: 'Pdf Task', id_pattern: 'prompt', columns: [
+      { column_name: 'quantity', column_type: 'Int' },
+      { column_name: 'cost', column_type: 'Currency', tier: 'restricted' },
+    ] })
+    await saveDoc('Pdf Task', { row_id: 'task-1', quantity: 7, cost: 4200 }, 'Administrator')
+    await saveDoc('Print Format', { row_id: 'Pdf Task Slip', ref_table: 'Pdf Task', is_default: true,
+      template: '<h2>Task slip</h2><p>Quantity {{ quantity }}</p><p>Cost {{ cost }}</p>' }, 'Administrator')
+    const reader = await createUserWithRole(admin, createUser, { role: 'Pdf Task Reader', table: 'Pdf Task', tier: 'basic', can_read: true })
+    const text = async (as: typeof admin) => {
+      const res = await as.fetch(`/api/print/${encodeURIComponent('Pdf Task')}/task-1`)
+      await expectStatus(res, 200)
+      const pdf = Buffer.from(await res.arrayBuffer())
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
+      return (await new PDFParse({ data: new Uint8Array(pdf) }).getText()).text
+    }
+    const read = await text(reader)
+    expect(read).toContain('Task slip')
+    expect(read).toContain('Quantity 7')
+    // The cost in neither its stored nor its printed form (#1707: ₹4,200.00).
+    expect(read).not.toMatch(/4,?200/)
+    expect(await text(admin)).toContain('Cost ₹4,200.00')
+  }, 60_000)
 
   test('a row the user cannot open cannot be printed either', async ({ admin, createUser }) => {
     await setup()
