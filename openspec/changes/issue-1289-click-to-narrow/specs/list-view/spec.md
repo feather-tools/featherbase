@@ -2,7 +2,7 @@
 
 ### Requirement: Click To Narrow beside every list
 
-Every list whose filters the person can change SHALL show a Click To Narrow panel left of its rows,
+Every list whose filters the person can change SHALL offer a Click To Narrow panel left of its rows,
 with one list of values for each table its rows reach by links (up to three, each table once,
 nearest first), its own rows (unless it is a link table), the far side of each link table pointing
 at it, and each Choice column. Each list SHALL be named by its table or column only, with
@@ -55,18 +55,12 @@ about eight rows that scrolls, never a longer page. A list of more than 12 value
 - **WHEN** the user types "Kiosk" in "Find in Section"
 - **THEN** only the sections matching it show, with the picked ones
 
-### Requirement: The panel hides, and opens as a sheet on a phone
+### Requirement: The panel opens as a sheet on a phone
 
-The panel SHALL hide and show from the list's tools, remembered per person and Table. On a phone it
-SHALL open as a Narrow By sheet from the filter row.
+On a phone the panel SHALL open as a Narrow By sheet from the filter row. On a desktop it opens on
+demand, as "Narrow By opens on demand" in #1623's change says.
 
-#### Scenario: Hidden stays hidden
+#### Scenario: Narrow By on a phone
 
-- **WHEN** the user hides Click To Narrow and opens the list again
-- **THEN** the panel stays hidden
-
-#### Scenario: Reset shows it again
-
-- **GIVEN** the user hid Click To Narrow on a list
-- **WHEN** they reset to the Table's default
-- **THEN** the panel shows again, as Show Retired turns off
+- **WHEN** the user taps Narrow By on a list on a phone
+- **THEN** the panel opens as a sheet over the list

@@ -1,0 +1,225 @@
+# List View
+
+## MODIFIED Requirements
+
+### Requirement: A list's controls leave the room to its rows
+
+The list's search, its filter boxes, Status, its Add filter button, Narrow By and
+Views SHALL share one line where they fit; no control on it is an unlabelled icon. The row for building a filter SHALL stay closed until
+the person asks for it, and filters already applied SHALL still show and be
+removable while it is closed. The row count SHALL read on the title's line. On a
+desktop window of 1280×800 the first row SHALL start within the top two fifths,
+not counting a notice across the window's top that lasts until the instance is set up.
+
+#### Scenario: Opening a list
+
+- **WHEN** a person opens a list with no filters
+- **THEN** the Add filter button shows and the row for building a filter does not
+
+#### Scenario: A filter already applied
+
+- **WHEN** a person opens a list whose address carries a filter
+- **THEN** the filter shows as a chip they can remove, with the row for building one still closed
+
+### Requirement: A list can be read in three views
+
+A Table's list SHALL offer three views, chosen under Layout in the list's Views menu, by name: Table, where a row opens the record's own page; List And Record, where cards stand on the left and the open record beside them; and Table With Panel, where the table stays whole and the open record slides over its right side. List And Record and Table With Panel SHALL show the same record panel.
+
+#### Scenario: Reading a record beside the list
+
+```gherkin
+Given the user opens the Job Assignment list
+When the user switches it to List And Record and chooses Anitha's card
+Then Anitha's record shows beside the cards
+And the cards stay where they were
+```
+
+#### Scenario: The panel over the table
+
+```gherkin
+Given the user opens the Job Assignment list in Table With Panel
+When the user chooses Anitha's row and presses the down arrow
+Then the next row's record shows in the panel
+And pressing Escape closes the panel with that row still marked
+```
+
+### Requirement: Showing retired rows and grouping are remembered
+
+On a Table whose rows can be retired, the list SHALL offer Status: Active, Retired or All, Active by default (#1623). The Status chosen and a board's grouping SHALL be remembered for that person on that Table. Under Retired or All, each retired row
+SHALL be marked Retired (#1282 A4).
+
+#### Scenario: Retired rows still show next time
+
+- **GIVEN** the user chose All under Status in the list of "Section Mapping"
+- **WHEN** the user reopens that list
+- **THEN** retired rows show and Status reads All
+
+```gherkin
+Given the user chose All under Status in the list of "Section Mapping"
+When the user reopens that list
+Then retired rows show and Status reads All
+```
+
+### Requirement: A list's rows are Comfortable or Compact
+
+A list SHALL show its rows Comfortable by default, and the user SHALL be able to switch them to Compact Rows under Rows in the list's Views menu:
+shorter rows with smaller text. Compact Rows SHALL keep every column the list shows. The choice SHALL be
+remembered for that user on that table.
+
+#### Scenario: Compact keeps the columns
+
+- **WHEN** the user switches the list of sites to Compact Rows
+- **THEN** the rows are shorter and every column of the list still shows
+
+#### Scenario: The sites list stays compact
+
+```gherkin
+Given the user switched the list of sites to its compact layout
+When the user signs in again and opens the list of sites
+Then Enchakkal shows in Compact Rows with every column
+And the list of plants still shows all its columns
+```
+
+### Requirement: Tick a yes/no column in the list
+
+Every yes/no column a list shows, such as "Done", SHALL be drawn as a round tick on every row ticked only on rows where it is yes, and never as the square box that picks rows (#1623). One click SHALL change it and save at once, without opening or selecting the row.
+
+#### Scenario: Complete a task and reopen it
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the unfinished task "Buy milk" and the finished task "Send the invoice"
+When the user ticks "Buy milk"
+Then "Buy milk" is done, and still done when the list is opened again
+When the user unticks "Buy milk"
+Then "Buy milk" is no longer done
+```
+
+#### Scenario: Every task shows its tick
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the finished task "Send the invoice", the unfinished task "Buy milk" and the task "Book the van" where "Done" was never set
+When the user opens the list
+Then every task shows a tick, and only "Send the invoice" is ticked
+```
+
+#### Scenario: Ticking leaves the row closed and unselected
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the unfinished task "Buy milk"
+When the user ticks "Buy milk"
+Then the user is still on the list, with no task open and none selected
+```
+
+### Requirement: A tick the user may not change is greyed
+
+Where the user may not change a row, or that column of it, its tick SHALL still show whether it is yes or no, but SHALL be greyed and not answer to a click.
+
+#### Scenario: Only the user's own tasks can be ticked
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the user may read every task but change only the ones they added
+And the user's own task "Buy milk" and a colleague's task "Call the plumber"
+When the user opens the list
+Then the user can tick "Buy milk"
+And the tick of "Call the plumber" is greyed
+```
+
+### Requirement: A refused tick goes back and says why
+
+When a tick can't be saved, it SHALL go back to what it was, and the list SHALL say why and show the row as it now is. A change someone else made first is never overwritten.
+
+#### Scenario: A colleague changed the task first
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the user has the list open with the unfinished task "Call the plumber"
+When a colleague renames it to "Call the plumber before noon" and the user then ticks it
+Then the task is still unfinished, and the list says someone else changed it first
+And the list shows "Call the plumber before noon"
+```
+
+## ADDED Requirements
+
+### Requirement: A list's title stands alone
+
+A list SHALL show no breadcrumb above its title, and its create button SHALL read "New", whatever the Table is called (#1623).
+
+#### Scenario: The Task list
+
+```gherkin
+Given the table "Task" in the module "Tasks"
+When the user opens its list
+Then the title reads "Task" with no "Tasks / Task" above it
+And the create button reads "New"
+```
+
+### Requirement: Views holds how the list is drawn
+
+The list SHALL offer one Views menu holding the layout, the row height, the columns shown, the other ways to see the Table (Report, and Kanban, Calendar, Gantt and Checklist where the Table allows them), saving the view and the Table's default. Tree Of All SHALL be offered only on a Table that links to another Table or that another Table links to (#1623).
+
+#### Scenario: A flat Table has no tree
+
+```gherkin
+Given the table "Task" with no links to or from another Table
+When the user opens Views on its list
+Then it offers Table, List And Record and Table With Panel, Comfortable and Compact Rows, and Choose Columns
+And it does not offer Tree Of All
+```
+
+#### Scenario: A linked Table has its tree
+
+```gherkin
+Given the table "Store" that the table "Section" links to
+When the user opens Views on the list of stores
+Then it offers Tree Of All
+```
+
+### Requirement: Narrow By opens on demand
+
+The Narrow By panel (Click To Narrow) SHALL be closed whenever a list opens, and SHALL open from the labelled Narrow By button beside Views (#1623). Opening it on one visit SHALL NOT open it on the next.
+
+#### Scenario: Closed each time
+
+```gherkin
+Given the user opened Narrow By on the list of sections
+When the user opens the list of sections again
+Then Narrow By is closed and its button reads "Narrow By"
+```
+
+### Requirement: Table design lives on Table Settings
+
+A Table's design SHALL be changed on its Table Settings page, not from the list (#1623). The list's More SHALL hold only list actions (Import, Import Conflicts, Find By Code) and, for whoever may change the Table's design, one link to Table Settings. Table Settings SHALL group Columns, Naming, Who Can Use It, Make Another Table From It (Merge Into, New View) and Rename, Archive Or Delete, each action under the condition it had in More, and leave out a group with nothing this person may do.
+
+#### Scenario: A manager finds the design on Table Settings
+
+```gherkin
+Given a System Manager on the list of "Task"
+When the user opens More
+Then it offers Import and Table Settings, and not Edit Columns, Permissions or Delete Table
+When the user chooses Table Settings
+Then the page "Task Settings" offers Edit Columns, Change Naming, Edit Permissions, Rename, Archive and Delete Table
+```
+
+#### Scenario: A reader has no Table Settings
+
+```gherkin
+Given the user can only read the table "Task"
+When the user opens More on its list
+Then it does not offer Table Settings
+```
+
+### Requirement: One page needs no page controls
+
+The list SHALL show its range and Prev and Next only when its rows run to more than one page (#1623).
+
+#### Scenario: Five tasks
+
+```gherkin
+Given the table "Task" with five tasks
+When the user opens its list
+Then it shows no "1–5 of 5" and no Prev or Next
+```
