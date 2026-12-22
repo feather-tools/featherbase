@@ -37,6 +37,7 @@ export { PageHeader } from './PageHeader'
 export { FilterChip } from './FilterChip'
 export { ContentTabs } from './ContentTabs'
 export { SearchableList } from './SearchableList'
+export { Files, filesPath } from './Files'
 export { Segmented } from './Segmented'
 export { ViewToggle, type ViewMode } from './ViewToggle'
 export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type PanePlaceValue, type ResolvedPanePlace } from './PanePlace'
@@ -67,7 +68,6 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
-export { Files, filesPath } from './Files'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar
