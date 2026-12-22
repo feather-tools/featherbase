@@ -252,13 +252,15 @@ describe("a Table's rows, from an app's page", () => {
     expect(await lines.row('L1')).toEqual({ row_id: 'L1', qty: 2 })
   })
 
-  it('saves a row and retires one, saying why', async () => {
+  it('saves a row, retires one, saying why, and puts it back in use', async () => {
     serve(() => ({ status: 200, body: { row_id: 'L1' } }))
     expect(await lines.save({ qty: 3 })).toEqual({ row_id: 'L1' })
     await lines.retire('L 1', 'Entered twice')
+    await lines.reactivate('L 1')
     expect(calls.map(c => [c.method, c.path, c.body])).toEqual([
       ['POST', '/api/save_row', { table: 'orders.order line', row: { qty: 3 } }],
-      ['POST', '/api/table/orders.order%20line/L%201:retire', { reason: 'Entered twice' }]])
+      ['POST', '/api/table/orders.order%20line/L%201:retire', { reason: 'Entered twice' }],
+      ['POST', '/api/table/orders.order%20line/L%201:reactivate', {}]])
     expect(calls[0].headers).toMatchObject({ 'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'orders@1.2.0' })
   })
 

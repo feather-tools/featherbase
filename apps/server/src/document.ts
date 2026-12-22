@@ -2244,6 +2244,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
         await assertDocPermission(user, table, action, String(row.created_by))
         await assertUserPermissions(user, meta, row)
       }
+      await assertRowNotManaged(sql, meta, name, user)
     })
     const retirable = canRetire(meta)
     return {

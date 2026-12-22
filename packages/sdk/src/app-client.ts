@@ -54,6 +54,8 @@ export interface AppTable {
   save(row: Record<string, unknown>): Promise<Record<string, unknown>>
   /** Retires a row (#859): it stays, named wherever it was used, and is no longer offered. Says why. */
   retire(rowId: string, reason: string): Promise<Record<string, unknown>>
+  /** Puts a retired row back in use (#1660); it needs the right to edit the row. */
+  reactivate(rowId: string): Promise<Record<string, unknown>>
   /** Who is named on rows (#1498): for each row, each of `columns` (created_by, or a Link to Person) as the platform
    *  labels them. Rows or columns the viewer may not read are left out. */
   people<Person = unknown>(rows: string[], columns: string[]): Promise<RowPeople<Person>>
@@ -130,6 +132,7 @@ export function appClient(app: string, version: string, { storedSignIn = false }
       },
       save: row => platform('/api/save_row', { table: name, row }),
       retire: (rowId, reason) => platform(`${at}/${encodeURIComponent(rowId)}:retire`, { reason }),
+      reactivate: rowId => platform(`${at}/${encodeURIComponent(rowId)}:reactivate`, {}),
       async people<Person>(rows: string[], columns: string[]) {
         const out: RowPeople<Person> = {}
         for (let i = 0; i < rows.length; i += PAGE) Object.assign(out, await platform<RowPeople<Person>>('/api/row_people', { table: name, rows: rows.slice(i, i + PAGE), columns }))
