@@ -19,4 +19,4 @@
 - [x] 4.3 The panel on a package's page, Tickets first, without Tickets' internal notes.
 - [x] 4.4 The Questions And Notes page and its folded sidebar row (after #1623 and #1650).
 - [x] 4.5 Turn a comment into a ticket, offered only where Tickets is installed.
-- [ ] 4.6 The promises about these screens are added to the specs, and an independent verifier checks the real screens against the agreed mockup.
+- [x] 4.6 The promises about these screens are added to the specs, and an independent verifier checks the real screens against the agreed mockup.
