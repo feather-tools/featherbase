@@ -1,10 +1,11 @@
-// #1230: a data quality ticket lists the Data Quality Rows it covers, to everyone who can see the
-// ticket, read as a declared base Table; beyond the spec's scenarios (test/scenarios/).
+// #1230: a data quality ticket lists the Data Quality Rows it covers, read as a declared base Table;
+// beyond the spec's scenarios (test/scenarios/). #1634: the read runs as the viewer, so the list shows
+// only to someone who may read Data Quality Row.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { test as pgTest } from './pg-test'
-import { expectStatus } from './fixtures'
+import { expectStatus, grantRole } from './fixtures'
 import { sql } from '../src/db'
 import { loadInstalledApps } from '../src/apps'
 import { discoverPackages } from '../src/runtime-packages'
@@ -16,10 +17,27 @@ const world = async (admin: ConstructorParameters<typeof Tickets>[0], createUser
   await x.world({ link })
   return x
 }
+/** Read on Data Quality Row for everyone signed in (All), who all see the ticket. */
+const everyoneReads = (admin: Parameters<typeof grantRole>[0]) => grantRole(admin, { role: 'All', table: 'Data Quality Row', can_read: true })
 
 describe('a ticket lists the rows it covers (#1230)', () => {
-  test('the raiser, the assignee and any other reader see the same rows: open first, then fixed', async ({ admin, createUser }) => {
+  test('without read on Data Quality Row nobody gets the list, and support is told how to show it', async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
+    for (const actor of ['Anjali', 'Bala', 'Colleague']) expect(await x.covered(actor), actor).toBeUndefined()
+    expect((await x.t.open('Bala')).coveredRowsSetup).toMatch(/read on Data Quality Row/)
+    expect((await x.t.open('Anjali')).coveredRowsSetup).toBeUndefined()
+  })
+
+  test('support alone may read Data Quality Row: support sees the rows, the raiser and others still get no list', async ({ admin, createUser }) => {
+    const x = await world(admin, createUser)
+    await x.grantRows()
+    expect(await x.covered('Bala')).toMatchObject({ total: 3, fixed: 1 })
+    for (const actor of ['Anjali', 'Colleague']) expect(await x.covered(actor), actor).toBeUndefined()
+  })
+
+  test('with read on Data Quality Row for everyone, the raiser, the assignee and any other reader see the same rows: open first, then fixed', async ({ admin, createUser }) => {
+    const x = await world(admin, createUser)
+    await everyoneReads(admin)
     for (const actor of ['Anjali', 'Bala', 'Colleague']) {
       const covered = await x.covered(actor)
       expect(covered, actor).toMatchObject({ total: 3, fixed: 1 })
@@ -33,6 +51,7 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test("another ticket's rows, and columns the page does not show, are never sent", async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
+    await everyoneReads(admin)
     const text = JSON.stringify(await x.t.open('Colleague'))
     expect(text).not.toContain('OTHER-TICKET-ROW-1230')
     expect(text).not.toContain('FIXER-SECRET-1230')
@@ -41,21 +60,20 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test('a row links only for a viewer who may read it as themself, and only when it exists', async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
+    await everyoneReads(admin)
     const links = async (actor: string) => (await x.covered(actor))!.rows.map(r => [r.row, r.link])
     // Bala (Tickets support) reads Section; the Merchandise Assignment line names no row of a linked Table.
     expect(await links('Bala')).toEqual([['Every buyer row with no person', false], [x.sections['North Grocery'], true], [x.sections['South Fashion'], true]])
     for (const actor of ['Anjali', 'Colleague']) expect((await links(actor)).every(([, link]) => link === false), actor).toBe(true)
   })
 
-  test("each line names its Data Quality Row record only to a viewer who may open it", async ({ admin, createUser }) => {
+  test("each line names its Data Quality Row record to a viewer who may read it, and no one else gets a line", async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
-    // Nobody holds a grant on Data Quality Row yet: Tickets still lists the rows, and no line names its record.
-    for (const actor of ['Anjali', 'Bala']) expect((await x.covered(actor))!.rows.every(r => r.record === null), actor).toBe(true)
     await x.grantRows()
     const records = (await x.covered('Bala'))!.rows.map(r => r.record)
     expect(records.every(id => typeof id === 'string' && id.length > 0)).toBe(true)
     expect(new Set(records).size).toBe(3)
-    expect((await x.covered('Anjali'))!.rows.every(r => r.record === null)).toBe(true)
+    expect(await x.covered('Anjali')).toBeUndefined()
   })
 
   test('someone who may not see the ticket is refused, and gets no rows', async ({ admin, createUser }) => {
@@ -101,6 +119,7 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test('a ticket with no rows has no list', async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
+    await x.grantRows()
     await x.transitions.types.submit({ urgency: 'Later', source_system: x.transitions.types.systems.SAP })
     expect(await x.covered('Anjali')).toBeUndefined()
     expect((await x.t.open('Bala')).coveredRowsSetup).toBeUndefined()

@@ -4,6 +4,7 @@
 import { describe, expect } from 'vitest'
 import { test as pgTest } from '../pg-test'
 import { scenarioFor } from '../scenario'
+import { grantRole } from '../fixtures'
 import { BUYER_BLANK, type Covered, pinning, TicketCoveredRows, TicketRules, Tickets } from '../tickets-world'
 
 const test = pgTest.extend(pinning)
@@ -117,6 +118,7 @@ describe('tickets-data-quality-rules: the rows a ticket covers', () => {
   scenario('Everyone who can see the ticket sees the rows it covers', async ({ admin, createUser }, step) => {
     const x = new TicketCoveredRows(new Tickets(admin, createUser))
     await step("Anjali's Data Quality Issue covers 3 rows, one fixed on 07-Nov-2026", () => x.world())
+    await step('everyone signed in may read Data Quality Row', () => grantRole(admin, { role: 'All', table: 'Data Quality Row', can_read: true }))
     const seen: Record<string, Covered | undefined> = {}
     await step('Anjali, Bala or Colleague opens the ticket', async () => {
       for (const actor of ['Anjali', 'Bala', 'Colleague']) seen[actor] = await x.covered(actor)

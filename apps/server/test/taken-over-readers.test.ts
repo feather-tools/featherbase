@@ -10,6 +10,7 @@ import { makeClient, type TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { scenarioFor } from './scenario'
 import { sql } from '../src/db'
+import { grantRole } from './fixtures'
 import { discoverPackages } from '../src/runtime-packages'
 import { READER, placementReadByProposalproof } from './placement-reader'
 import { resolvePersonScope, type ScopeProviderBinding } from '../src/person-scope'
@@ -42,9 +43,12 @@ describe('other apps keep reading a Table an app takes over', () => {
   scenario('A base-Table read answers the same after another app takes the Table over', async ({ admin, createUser }, step) => {
     let before: unknown[] = []
     let person!: TestClient
-    await step('a hand-made Placement Table with one row, which an installed app reads as a linked base Table', async () => {
+    await step('a hand-made Placement Table with one row, which an installed app reads as a linked base Table for someone who may read it', async () => {
       await placementReadByProposalproof(admin)
-      person = await createUser({ email: 'placement-reader@example.test' })
+      // #1634: a base-Table read runs as the person, so their own grant on Placement decides it.
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Placement Reader' } })
+      await grantRole(admin, { table: 'Placement', role: 'Placement Reader', can_read: true })
+      person = await createUser({ email: 'placement-reader@example.test', roles: ['Placement Reader'] })
       // The app opens only to someone with a working way in.
       await sql`update person set password_hash = 'made-up' where row_id = ${person.user!}`
       before = await readPlacement(person)
