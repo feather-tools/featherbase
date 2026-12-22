@@ -37,15 +37,15 @@ The owner may be in a hurry. The page opens with a two-minute summary, and every
    - the three agreed blocks: the problem, the final output, and done when, each criterion marked met, partly met or not yet;
    - before and after pictures (in the brief: the before and a mockup of the after);
    - the big decisions, one line each, linking to their cards;
-   - the one piece of code that matters (the contract a caller writes), in a `<pre>`;
+   - with the code part only: the one piece of code that matters (the contract a caller writes), in a `<pre>`;
    - the three tests that matter most, each named with what it proves from the user's side;
    - what is still open with the owner, and the weakest spots.
 3. **The problem and the requirement**: start from the problem, before any implementation. Pictures of the current state, then the asks in the owner's own words, numbered.
 4. **Background: from problem to code**: what to know and agree on before the design. A deep background for beginners (say it can be skipped), then a narrow background directly relevant to the change. Explore the surrounding code broadly for this. Then the **intuition**: the essence of the change with concrete toy data, figures and diagrams.
 5. **The decisions**: see below.
 6. **Before and after, on screen**: real screenshots of the running app, taken headless, each with a caption that says what to notice. For a change to how something feels (a transition, a load), film a few frames and show the telling one. In the brief: mockups.
-7. **The code**: a high-level walkthrough of the changes, grouped and ordered as a story. In the brief: an outline, meaning the interface a caller sees and which modules change.
-8. **Is the code well made** (verdict 2 of 2; explainer only).
+7. **The code** (only with the code part, see SKILL.md): a high-level walkthrough of the changes, grouped and ordered as a story. In the brief: an outline, meaning the interface a caller sees and which modules change.
+8. **Is the code well made** (verdict 2 of 2; explainer only). Without the code part: two or three plain sentences saying whether it is easy to change and where it is weak.
 9. **Verification and test quality**. In the brief: the planned tests, each named at the interface with what it proves from the user's side.
 10. **Critical review** (explainer only).
 11. **Status, and did we build what was asked** (verdict 1 of 2; explainer only).
@@ -65,7 +65,7 @@ Fold the full detail under the grid ("Full options, pros and cons, why, and how 
 - which was chosen and why;
 - how it was checked (name the tests and say what each one does from the user's side);
 - what would make us revisit it;
-- "Designed twice?": whether the alternatives were actually designed, or only listed. For the biggest decision, sketch at least one alternative interface in code, and compare the two by how much they give the caller for how little the caller must learn.
+- "Designed twice?": whether the alternatives were actually designed, or only listed. For the biggest decision, sketch at least one alternative interface in code (shown only with the code part), and compare the two by how much they give the caller for how little the caller must learn.
 
 In the brief, the card carries a recommendation instead of a verdict, and the "how it was checked" line names the planned test.
 
@@ -79,6 +79,8 @@ Keep this verdict apart from verdict 2, because well-made code can still build t
 - Then the status line: where the work is and what comes next, anything waiting on the owner, and answers to questions they asked during the work.
 
 ## Verdict 2: is the code well made
+
+Always make this judgement. Show the detail below only with the code part; otherwise give its result in two or three plain sentences.
 
 Judge the code before and after the change:
 - **Deep vs shallow modules** (Ousterhout, *A Philosophy of Software Design*). Judge depth by leverage, not line counts: how much behaviour a caller gets for how little it must learn.

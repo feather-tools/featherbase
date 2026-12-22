@@ -13,7 +13,7 @@ One page per change, for a reader who will own it.
 |---|---|---|
 | When | After the change is built | Before any code, then finished after the build |
 | For | A fix, or a change contained in one area | Work where the owner's input could change the design: data models, naming, architecture, permissions, business rules, new screens |
-| Page | Background, intuition, code, quiz | Also the problem, done-when, decision cards, before and after, verdicts |
+| Page | Background, intuition, what changes for people, quiz | Also the problem, done-when, decision cards, before and after, verdicts |
 
 - Use small without asking.
 - When the owner asks for a change that fits big, recommend it in one line with the reason, and let them decide. If they say no, build the change and explain it in small mode at the end.
@@ -23,14 +23,22 @@ For big mode, read [big-changes.md](big-changes.md) before you start and follow 
 
 ## Small mode
 
-The page has four sections:
+The page has four sections, and no code:
 
 - **Background.** Explain the existing system this change touches; explore the surrounding code broadly for this. We don't know how much the reader knows, so give a deep background for beginners (say it can be skipped), then a narrow one directly relevant to the change.
 - **Intuition.** The essence of the change, not the full details. Use concrete examples with toy data, and figures and diagrams liberally.
-- **Code.** A high-level walkthrough of the changes, grouped and ordered as a story.
+- **What changes for people.** What someone will see or do differently, what stays the same, how it was checked, and anything to watch out for.
 - **Quiz.** See below.
 
 Make it one long page with section headers and a table of contents.
+
+## Code is left out unless the reader wants it (both modes)
+
+Most readers need what a change does and why, not how the code does it. So by default the page has no code walkthrough, no code snippets, and no file or function names outside a link to the PR.
+
+- **Suggest it when it matters.** If understanding the code is important for this change, say so when you hand over the page, in one line with the reason: "Want the code walkthrough too? The new rule sits in one place that every save passes through." Good reasons: the reader will maintain this code, a pattern others will copy, or a trade-off only the code shows.
+- **Suggest it only to a developer** who has the time and interest. If you don't know whether they are one, ask in the same line. Offer once; a no, or no answer, means leave it out.
+- **On a yes, or when they ask for it up front**, add a section **Code** to the same page: a high-level walkthrough of the changes, grouped and ordered as a story.
 
 ## Where the page goes (both modes)
 
@@ -41,7 +49,7 @@ Make it one long page with section headers and a table of contents.
 
 ## Quiz (both modes)
 
-Five multiple-choice questions on this change. Medium difficulty: the reader has to understand the substance to answer them, and there are no gotchas. When the reader clicks an answer, say whether it was right and why. The goal is to help them check that they have actually understood.
+Five multiple-choice questions on this change. Medium difficulty: the reader has to understand the substance to answer them, and there are no gotchas. Ask about behaviour and reasons; ask about code only when the page has the code section. When the reader clicks an answer, say whether it was right and why. The goal is to help them check that they have actually understood.
 
 ## Writing (both modes)
 
@@ -55,6 +63,6 @@ Five multiple-choice questions on this change. Medium difficulty: the reader has
 - One self-contained HTML file with its CSS and JavaScript inside. No tabs for the top-level structure. Basic responsive styling, so it can be read on a phone.
 - Pick a small number of diagram families and reuse them. Two useful kinds: a very simplified version of the screen the user sees, and a system diagram showing data moving between components, with example data.
 - No ASCII diagrams. Use simple HTML for diagrams, and HTML lists for lists of things.
-- Always use `<pre>` for code blocks. A custom styled div **must** have `white-space: pre-wrap`, or the browser collapses the newlines. Scan every code block for this before saving.
+- When the page has code, always use `<pre>` for it. A custom styled div **must** have `white-space: pre-wrap`, or the browser collapses the newlines. Scan every code block for this before saving.
 - Use callouts for key concepts, definitions and important edge cases.
 - Before showing it, render the page headless at desktop and phone width: no page errors, no sideways scroll, and the quiz answers when clicked.

@@ -180,7 +180,8 @@ work that shapes the design, recommend **big**: the page starts before any code
 as a brief. It turns the owner's problem into the problem, the final output and
 the done-when checks, and writes them into the issue and its OpenSpec change. It
 is the front door to those, not a second plan, and the same page becomes the
-hand-off at the end. Pages go in `~/explanations/`.
+hand-off at the end. Pages go in `~/explanations/`. They leave the code
+out unless the reader is a developer who wants it.
 
 1. **Orient.** Read the issue and its OpenSpec change, `git log --oneline -20`
    and the relevant specs. Don't re-derive what an ADR already decided.
