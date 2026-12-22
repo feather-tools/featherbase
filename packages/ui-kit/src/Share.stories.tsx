@@ -23,7 +23,7 @@ function platform(first: RecordShares): PlatformCalls {
         may: asked.may, ends_on: asked.ends_on, shared_by: 'E-9', shared_by_name: 'Lakshmi Varadan', shared_at: at, may_change: true }] }
       return answer({ id: asked.person })
     },
-    patch: () => answer({ ok: true }), put: () => answer(null), upload: () => answer(null),
+    patch: () => answer({ ok: true }), put: () => answer(null), upload: () => answer(null), download: () => answer(null),
     delete: (path) => { now = { ...now, shares: now.shares.filter((s) => !path.endsWith(s.id)) }; return answer({ ok: true }) },
   }
 }
