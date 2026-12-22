@@ -20,11 +20,9 @@ const HAND_BUILT = /table\/\$table\/row\/\$name|rowHref\(/g
 
 /** The hand-built record links on 16-Nov-2026, when RecordLink arrived. */
 const ALLOWED: Record<string, number> = {
-  'apps/web/src/components/CalendarView.tsx': 1,
   'apps/web/src/components/ChangeRecord.tsx': 1,
   'apps/web/src/components/CopySchedule.tsx': 1,
   'apps/web/src/components/FormView.tsx': 3,
-  'apps/web/src/components/GanttView.tsx': 1,
   'apps/web/src/components/HomePageView.tsx': 1,
   'apps/web/src/components/ImportConflicts.tsx': 1,
   'apps/web/src/components/LinkControl.tsx': 1,
