@@ -5,7 +5,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { grantRole, makeTable } from './fixtures'
-import { baseTablesReader } from '../src/change-proposals'
+import { baseTablesReader, proposalsWriter } from '../src/change-proposals'
 
 const declared = { read: { 'Shop Shelf': ['label'] }, propose: {} } as never
 
@@ -56,5 +56,14 @@ describe('a base-Table read for a person', () => {
     const job = (linked: string[]) => baseTablesReader('someapp', declared, linked).helper
     await expect(job([]).list('Shop Shelf', { fields: ['label'] })).rejects.toThrow("Table Shop Shelf is not listed in this app's linked Tables setting")
     expect(await job(['Shop Shelf']).list('Shop Shelf', { fields: ['label'] })).toHaveLength(2)
+  })
+
+  test('a proposal, even for a person, still uses a Table only once the instance links it', async ({ admin, createUser }) => {
+    const [first] = await shelves(admin)
+    await grantRole(admin, { role: 'Shelf Reader', table: 'Shop Shelf', can_read: true })
+    const reader = await createUser({ email: 'shelf.proposer@example.test', roles: ['Shelf Reader'] })
+    const writer = (linked: string[]) => proposalsWriter('someapp', declared, linked, reader.user!, 'Shop Shelf').helper
+    await expect(writer([]).lockRow('Shop Shelf', first!)).rejects.toThrow("Table Shop Shelf is not listed in this app's linked Tables setting")
+    await expect(writer(['Shop Shelf']).lockRow('Shop Shelf', first!)).resolves.toBeUndefined()
   })
 })
