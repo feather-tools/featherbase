@@ -577,6 +577,23 @@ describe("the platform's UI and SDK", () => {
     ])
   })
 
+  test('a dynamic import is checked by the names it takes, in code and in a type', async () => {
+    const root = withSource({
+      'src/a.test.tsx': [
+        `const { readSidebarRows, mergeSidebarSections: merge } = await import('@featherbase/ui-kit')`,
+        `let sections: import('@featherbase/ui-kit').SidebarSection[] = []`,
+        `const { OldRows } = await import('@featherbase/ui-kit')`,
+        `let old: import('@featherbase/ui-kit').OldSection`,
+        `const kit = await import('@featherbase/ui-kit')`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.test.tsx:3 imports OldRows from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:4 imports OldSection from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:5 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
+    ])
+  })
+
   test('what a package installed or built is not read', async () => {
     const root = withSource({ 'node_modules/x/index.js': `import { OldPicker } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{OldPicker}from"@featherbase/ui-kit"` })
     expect((await validate({ paths: [root] })).errors).toEqual([])
