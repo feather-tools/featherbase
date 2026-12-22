@@ -21,16 +21,13 @@
     <div class="fb-status">Left: the real screen today, 1280 px. Right: the mockup, drawn with the look kit. Open each after-*.html to try it; ?state= picks the state.</div>
   </header>
 
-  <section class="fb-card"><header class="fb-card-header"><h2 class="fb-card-title">Choices Made Here That You Have Not Seen Yet</h2></header>
+  <section class="fb-card"><header class="fb-card-header"><h2 class="fb-card-title">Agreed By Siraj, 22-Dec-2026</h2></header>
     <div class="fb-card-body">
-      <ol class="fb-text">
-        <li>A. <strong>Columns moves into Views</strong> as "Choose Columns…", so the filter row fits on one line at 1280 px.</li>
-        <li>B. <strong>Narrow By is a labelled button</strong>, closed by default. Once a person opens it on a Table it stays open for them there, as now.</li>
-        <li>C. <strong>Table Settings has one door</strong>: the last item in More, under "For This Table's Managers".</li>
-        <li>D. <strong>Settings is a page</strong> of four groups. The sidebar keeps Modules, Recently Opened, Saved Views and All Tables; Settings sits at its foot with the Waiting For Access count. Data Sources move under Settings too.</li>
-        <li>E. <strong>A tick that is not saved goes back</strong>, and a red notice above the table names the row and why: someone changed it after the list loaded (the row reloads), or the server refused.</li>
-        <li>F. <strong>Someone who may not change a row</strong> sees its Check cells as greyed boxes: still a tick, not tickable.</li>
-      </ol>
+      <ul class="fb-text">
+        <li>A, C, D, E, F as drawn: Columns in Views; Table Settings only from More; one Settings page of four groups; a notice above the list for an unsaved tick; a greyed tick for someone who may not change the row.</li>
+        <li><strong>B changed:</strong> Narrow By is closed every time a list opens. Nothing about it is remembered.</li>
+        <li><strong>Ticks changed:</strong> every yes/no column is a round tick (Abdullah's RoundTick, #1621). The square box only picks rows for bulk actions.</li>
+      </ul>
     </div>
   </section>
 
@@ -47,7 +44,7 @@
   <div class="pair"><img src="before/2-more-menu.png" alt="Before: More with Table administration"><img src="shots/more.png" alt="After: More"></div>
 
   <h2 class="fb-section-title">4. Ticking A Check Cell In Place</h2>
-  <p class="fb-text">One click saves that one cell (one save_row, with the row's updated_at). While it saves, the box is greyed with "Saving…". If someone changed the row first, or the server refuses, the box goes back and a notice says why.</p>
+  <p class="fb-text">Every yes/no column is a round tick. One click saves that one cell, with the row's version. While it saves, the box is greyed with "Saving…". If someone changed the row first, or the server refuses, the box goes back and a notice says why.</p>
   <div class="pair"><img src="shots/saving.png" alt="Saving a tick"><img src="shots/conflict.png" alt="A tick not saved: changed by someone else"></div>
   <div class="pair"><img src="shots/refused.png" alt="A tick not saved: refused"><img src="shots/viewer.png" alt="A viewer who may not change rows"></div>
 

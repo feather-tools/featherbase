@@ -102,7 +102,7 @@
       ${view.selected.size ? bulkBar() : ''}
       ${state === 'narrow' ? `<div class="with-narrow">${narrowPanel()}${table()}</div>` : table()}
       ${pager()}
-      <p class="fb-small"><span class="fb-tag">not in the kit</span> menu items (drawn as plain links) and checkboxes (the browser's own, as the app draws them today)</p>`
+      <p class="fb-small"><span class="fb-tag">not in the kit</span> menu items (drawn as plain links); the square row box (the browser's own, as the app draws it today); the round tick, which is the platform's RoundTick component (green filled when ticked), drawn here with the circle-check icon</p>`
   }
 
   // 1, 4, 5: no breadcrumb; "New", not "New Task"; More holds list actions and the one door to Table Settings.
@@ -176,7 +176,7 @@
             <span class="fb-label-text" id="rows-label">Rows</span>
             <div class="fb-segmented" role="group" aria-labelledby="rows-label">
               <button type="button" aria-pressed="true">Comfortable</button>
-              <button type="button" aria-pressed="false">Compact</button>
+              <button type="button" aria-pressed="false">Compact Rows</button>
             </div>
           </div>
           <a href="#columns" class="fb-link fb-text">Choose Columns…</a>
@@ -227,7 +227,7 @@
           <td class="pick"><input type="checkbox" aria-label="Select ${esc(r.title)}" ${view.selected.has(r.row_id) ? 'checked' : ''}></td>
           <th scope="row">${recordLink('Task', r.row_id, r.row_id)} ${r.retired ? '<span class="fb-pill fb-pill--missing">Retired</span>' : ''}</th>
           <td>${esc(r.title)}</td>
-          <td><input type="checkbox" aria-label="Done: ${esc(r.title)}" ${done ? 'checked' : ''} ${busy || !canWrite ? 'disabled' : ''}>${busy ? ' <span class="fb-small fb-muted">Saving…</span>' : ''}</td>
+          <td><span role="checkbox" aria-checked="${done}" aria-disabled="${busy || !canWrite}" aria-label="Done: ${esc(r.title)}" class="fb-icon fb-icon--20 fb-icon--circle-check ${!canWrite ? 'fb-subtle' : done ? 'fb-positive' : 'fb-subtle'}"></span>${busy ? ' <span class="fb-small fb-muted">Saving…</span>' : ''}</td>
           <td>${fbLook.date(r.due_on)}</td>
           <td><span class="fb-chip fb-chip--compact fb-chip--${stateChip[r.state]}">${esc(r.state)}</span></td>
           <td>${personLink(r.owner)}</td>
