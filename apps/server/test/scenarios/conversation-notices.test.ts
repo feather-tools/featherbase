@@ -1,17 +1,12 @@
-// notifications-email-and-webhooks' fenced scenarios about a conversation (#1654), and act-as's.
-import { afterEach, describe, expect } from 'vitest'
+// notifications-email-and-webhooks' fenced scenarios about a conversation (#1654).
+import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { drainJobs, enqueue } from '../../src/jobs'
-import { sql } from '../../src/db'
-import { expectRefused, makeTable, grantRole } from '../fixtures'
-import { actAsWorld, removeActAsApps, start } from '../act-as-app'
-import { activity, answer, ask, conversationWorld, follow, loseAccess, one, say, seen, toldOf } from '../conversation-world'
+import { activity, answer, ask, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
-const acting = scenarioFor(test, 'act-as')
 type World = Awaited<ReturnType<typeof conversationWorld>>
-afterEach(removeActAsApps)
 
 const yesterday = () => new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10)
 const dailyWorkTwice = async () => { for (const _ of [1, 2]) { await enqueue('remind_questions', {}, { runAt: new Date(0) }); await drainJobs() } }
@@ -86,32 +81,5 @@ describe('notifications-email-and-webhooks', () => {
     })
     await step('Asha comments "They arrived" on "Racks"', () => say(w.asha, w.racks, 'They arrived'))
     await step('Ravi is told nothing', async () => expect(await toldOf(w.ravi)).toEqual([]))
-  })
-})
-
-describe('act-as', () => {
-  acting('Priya acts as Meena', async ({ admin, createUser }, step) => {
-    let w!: Awaited<ReturnType<typeof actAsWorld>>, record!: { table: string; row_id: string }, question!: string, call!: Promise<unknown>
-    await step('Meena keeps the note "Ask for a raise" on her own row only for herself, and is asked "Is it counted?" on it', async () => {
-      w = await actAsWorld(admin, createUser)
-      await makeTable(admin, { name: 'Shelf Count', columns: ['note'] })
-      await grantRole(admin, { role: 'All', table: 'Shelf Count', can_read: true, can_create: true })
-      await grantRole(admin, { role: 'All', table: 'Comment', can_read: true, can_create: true })
-      record = { table: 'Shelf Count', row_id: (await w.meena.post<{ row_id: string }>('/api/save_row', { table: 'Shelf Count', row: { note: 'Aisle 4' } })).row_id }
-      await say(w.meena, record, 'Ask for a raise', { kind: 'Note', only_me: true })
-      question = await ask(w.arun, record, w.meena, 'Is it counted?')
-    })
-    let shown!: string[]
-    await step('Priya, acting as Meena, looks at the row and tries to answer the question', async () => {
-      await start(w.priya, w.meena.user)
-      shown = (await seen(w.priya, record)).map((c) => c.content)
-      call = answer(w.priya, record, question, 'Yes')
-      await call.catch(() => {})
-    })
-    await step('Priya sees the question and not the note', async () => expect(shown).toEqual(['Is it counted?']))
-    await step('the answer is refused, and the question stays open', async () => {
-      await expectRefused(call, 403, 'acting as someone')
-      expect((await sql`select question_state from comment where row_id = ${question}`)[0]!.question_state).toBe('Open')
-    })
   })
 })

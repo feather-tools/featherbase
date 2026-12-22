@@ -1,7 +1,11 @@
-import { describe, expect } from 'vitest'
+import { afterAll, describe, expect } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from './pg-test'
-import { expectRefused, patchDoc } from './fixtures'
+import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
+import { invalidateSources } from '../src/sources/registry'
 import { answer, ask, close, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
@@ -149,4 +153,29 @@ test('renaming a record keeps its conversation and who follows it', async ({ adm
   await sql`insert into conversation_follow (ref_table, ref_name, person, mode) values (${w.racks.table}, 'left-behind', ${w.asha.user!}, 'Following')`
   await repointRowActivity(sql, w.racks.table, w.racks.row_id, 'left-behind')
   expect((await sql`select ref_name, mode from conversation_follow where person = ${w.asha.user!}`).map((r) => ({ ...r }))).toEqual([{ ref_name: 'left-behind', mode: 'Muted' }])
+})
+
+// A record kept in a connected database has no row here to scope a list by, so where someone's rows are narrowed
+// these lists open each record instead.
+describe('on a record kept in a connected database', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'fb-conv-'))
+  afterAll(() => { invalidateSources(); rmSync(dir, { recursive: true, force: true }) })
+
+  test('a question reaches someone who may open that record, and no longer once they may not', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    writeFileSync(path.join(dir, 'conv_branch.csv'), 'code,city\nB1,Lakeside\nB2,Hill Road\n')
+    invalidateSources()
+    await admin.post('/api/table/Data%20Source', { row_id: 'conv-fixture', engine: 'csv-folder', root_path: dir, access: 'read_only' })
+    const { created } = await admin.post<{ created: { name: string }[] }>('/api/table/Data%20Source/conv-fixture:reflect', { tables: ['conv_branch.csv'] })
+    const table = created[0]!.name
+    await grantRole(admin, { role: 'Conv Reader', table, can_read: true })
+    const rows = (await admin.get<{ data: { row_id: string }[] }>(`/api/table/${encodeURIComponent(table)}`)).data.map((r) => r.row_id)
+    const [first, second] = rows as [string, string]
+    await ask(w.asha, { table, row_id: first }, w.ravi, 'Open on Sunday?')
+    await ask(w.asha, { table, row_id: second }, w.ravi, 'Who has the key?')
+    expect(await waiting(w.ravi)).toBe(2)
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: w.ravi.user, allow_table: table, for_value: first } })
+    expect((await collected(w.ravi, 'to_me')).items.map((q) => q.content)).toEqual(['Open on Sunday?'])
+    expect(await waiting(w.ravi)).toBe(1)
+  })
 })

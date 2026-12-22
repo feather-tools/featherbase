@@ -82,8 +82,8 @@
     { "id": "C1c", "parent": "C1", "replies_to": "C1b", "record": "FT-00041", "kind": "plain", "by": "PR-1007", "at": "2026-12-21 12:20", "text": "Got it, thank you." },
     { "id": "Q1", "record": "FT-00041", "kind": "question", "by": "PR-1002", "at": "2026-12-21 10:10", "text": "Is this printer still under warranty?", "for": "FN-3001", "due": "2026-12-23", "state": "answered" },
     { "id": "Q1a", "parent": "Q1", "answer": true, "record": "FT-00041", "kind": "plain", "by": "FN-3001", "at": "2026-12-21 15:30", "text": "Yes, until 31-Mar-2027. The bill is in this ticket's files." },
-    { "id": "N1", "record": "FT-00041", "kind": "note", "by": "IT-2003", "at": "2026-12-21 16:00", "text": "How to clear this jam, with pictures: https://example.com/clear-a-roller-jam\nService desk: 1800-000-000, quote the serial number on the back.", "seen": "all" },
-    { "id": "I1", "record": "FT-00041", "kind": "plain", "by": "IT-2003", "at": "2026-12-21 16:20", "text": "The roller is worn. Not telling the floor yet, until the service desk confirms the date.", "seen": "support" },
+    { "id": "N1", "record": "FT-00041", "kind": "note", "by": "IT-2003", "at": "2026-12-21 16:00", "text": "How to clear this jam, with pictures: https://example.com/clear-a-roller-jam\nService centre: 1800-000-000, quote the serial number on the back.", "seen": "all" },
+    { "id": "I1", "record": "FT-00041", "kind": "plain", "by": "IT-2003", "at": "2026-12-21 16:20", "text": "The roller is worn. Not telling the floor yet, until the service centre confirms the date.", "seen": "support" },
     { "id": "D1", "record": "FT-00041", "kind": "decision", "by": "PR-1002", "at": "2026-12-22 09:15", "text": "We replace the roller, not the printer, as long as it costs under ₹5,000." },
     { "id": "Q2", "record": "FT-00041", "kind": "question", "by": "PR-1007", "at": "2026-12-22 09:30", "text": "Can the planners use the floor 1 printer for the month-end reports?", "for": "PR-1002", "due": "2026-12-24", "state": "open" },
     { "id": "S1", "record": "1501", "kind": "plain", "by": "PR-1007", "at": "2026-12-20 17:10", "text": "The light over the side entrance has been out for a week. It needs an electrician." },
@@ -262,7 +262,7 @@
       <div class="fb-segmented" role="group" aria-label="Kind" data-name="kind">
         ${[['plain', 'Comment'], ['question', 'Question'], ['note', 'Note'], ['decision', 'Decision']].map(([v, l]) => `<button type="button" aria-pressed="${k === v}" data-value="${v}">${l}</button>`).join('')}
       </div>
-      <textarea class="fb-input" id="write" aria-label="${words[0]}" placeholder="${words[0]}" data-draft="write">${draft('write', shot && k === 'question' ? 'When can the service desk come?' : '')}</textarea>
+      <textarea class="fb-input" id="write" aria-label="${words[0]}" placeholder="${words[0]}" data-draft="write">${draft('write', shot && k === 'question' ? 'When can the service centre come?' : '')}</textarea>
       ${k === 'question' ? `<div class="ask-fields">${personPick('ask-for', rec, 'Who Is It For?', view.drafts['ask-for'] || 'IT-2003')}
         <div><label class="fb-label" for="ask-due">Needed By (Optional)</label><input class="fb-input" type="date" id="ask-due" data-draft="ask-due" value="${draft('ask-due', shot ? '2026-12-23' : '')}"></div></div>
         <p class="fb-hint">They are told now. If there is a date and nobody has answered by then, both of you get a reminder.</p>` : ''}
