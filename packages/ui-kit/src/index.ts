@@ -63,6 +63,10 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 
+// How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
+
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
 

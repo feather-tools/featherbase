@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
+import { gunzipSync } from 'node:zlib'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path'
@@ -498,6 +499,42 @@ export function repositoryOf(folder) {
  * packed again with the same version, and npm ci then installs the old one or
  * fails; npm update records the new one.
  */
+/** One file out of a .tgz, or undefined: the tar format's 512-byte headers, as npm writes them. */
+function fileInTarball(tarball, wanted) {
+  const tar = gunzipSync(readFileSync(tarball))
+  for (let at = 0; at + 512 <= tar.length;) {
+    const header = tar.subarray(at, at + 512)
+    const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '')
+    if (!name) return undefined
+    const size = parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/s, '').trim() || '0', 8)
+    if (name === wanted) return tar.subarray(at + 512, at + 512 + size)
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return undefined
+}
+
+/**
+ * The UI kit's one code file in a client repository, its formatters (#1675), is the platform's own: a
+ * pack made from other source files would show a number differently in a server bundle than on a page.
+ * Each file the pack records is compared with this platform's; any difference is refused.
+ */
+function assertPackedKitCurrent(repo) {
+  const tarball = join(repo, '.featherbase', 'featherbase-ui-kit.tgz')
+  if (!existsSync(tarball)) return
+  let sources
+  try { sources = JSON.parse(fileInTarball(tarball, 'package/package.json')?.toString('utf8') ?? '{}').featherbasePlatform?.sources } catch {}
+  const differs = !sources || Object.entries(sources).some(([file, digest]) => {
+    // Line endings aside, as the pack hashed them (pack-app-packages.mjs, textDigest).
+    try { return createHash('sha256').update(readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n')).digest('hex') !== digest } catch { return true }
+  })
+  if (differs) {
+    // The pack is checked against the platform that runs: one packed at another commit records other checksums.
+    // No path of this machine's: in an image build it would be the container's.
+    const name = basename(repo)
+    throw new DevError(`${relative(repo, tarball)} was packed from another platform version: its number and date formats differ from this platform's. In a platform checkout at the commit ${name} pins, run pnpm apps:pack <${name}>/.featherbase, then npm update @featherbase/sdk @featherbase/ui-kit @featherbase/app-test-kit in ${name}, and commit both (docs/GETTING-STARTED.md, "One install per repository")`)
+  }
+}
+
 function assertPackedMatchLock(repo) {
   let lock
   try { lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8')) } catch { return }
@@ -544,6 +581,7 @@ export function assertOneInstall(app) {
   if (!existsSync(join(repo, 'package-lock.json')))
     throw refuse(`${repo} has no package-lock.json at its root: run npm install there and commit it`)
   assertPackedMatchLock(repo)
+  assertPackedKitCurrent(repo)
   // The skills it inherited with the packed packages are the platform's to change (#1648).
   try { assertSharedSkillsUnedited(repo) } catch (error) {
     if (error instanceof SharedSkillsError) throw new DevError(error.message)

@@ -219,6 +219,22 @@ export function stepShows(step: NavStep): string {
   return JSON.stringify([row, step.filters ?? []])
 }
 
+// #1678 (owner's choice B): where the person has been, for the path row. Steps that only filter one list, or
+// one record in its pane (or open another of its groups, or another layout), are one place; each filter is
+// still a step, so the browser's Back undoes it. `first` names the place, `last` is where it was left.
+export interface PathPlace { first: number; last: number }
+const placeOf = (step: NavStep) => JSON.stringify([step.screen, step.table, step.row ?? null, step.pane?.table ?? null, step.pane?.row ?? null])
+
+export function pathPlaces(path: NavPath): PathPlace[] {
+  const places: PathPlace[] = []
+  path.steps.forEach((step, i) => {
+    const before = places[places.length - 1]
+    if (before && placeOf(path.steps[before.last]) === placeOf(step)) before.last = i
+    else places.push({ first: i, last: i })
+  })
+  return places
+}
+
 // ---------- moving along the path ----------
 
 export function push(path: NavPath, step: NavStep): NavPath {
