@@ -10,6 +10,7 @@ import { PlatformProvider, TableList, forgetOpens, pageCalls, signPageCallsAs } 
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
@@ -29,9 +30,31 @@ afterEach(async () => {
   await loadInstalledApps()
 })
 
-/** The names the list shows, in order: each row's first cell. */
+/** The names the list shows, in order: each row's first cell's record link (a retired row's badge stands beside it). */
 const names = (list: HTMLElement) =>
-  within(within(list).getByTestId('list-rows')).queryAllByRole('row').map((row) => row.querySelector('td[class*="sticky"]')?.textContent?.trim())
+  within(within(list).getByTestId('list-rows')).queryAllByRole('row').map((row) => {
+    const cell = row.querySelector('td[class*="sticky"]')
+    return (cell?.querySelector('[data-row]') ?? cell)?.textContent?.trim()
+  })
+
+/** The pantry app installed, its items saved, and a user who reads them through a role of their own. */
+async function pantry(admin: TestClient, createUser: CreateUserFn, items: (readonly [string, string, number])[]) {
+  expect(await discoverPackages([PANTRY])).toEqual([])
+  await admin.post('/api/install_app', { name: 'pantry' })
+  for (const [item_name, shelf, quantity] of items) await admin.post('/api/save_row', { table: TABLE, row: { item_name, shelf, quantity } })
+  await grantRole(admin, { role: 'Pantry Reader', table: TABLE, can_read: true })
+  return createUser({ email: 'the.user@example.com', roles: ['Pantry Reader'] })
+}
+
+/** The app's page, at its own address, signed in as its own client is (here, the tab's stored sign-in). pageCalls is
+ *  named: this test process also loads the Admin's client module, which makes the Admin's the default. */
+async function openPage(user: TestClient): Promise<HTMLElement> {
+  history.replaceState(null, '', '/pantry/stock')
+  localStorage.setItem('fc_token', user.token!)
+  signPageCallsAs({ storedSignIn: true })
+  render(<PlatformProvider calls={pageCalls}><TableList table={TABLE} /></PlatformProvider>)
+  return screen.findByTestId('table-list', {}, LONG)
+}
 
 scenario("A package's page lists what the Admin lists", async ({ admin, createUser }, step) => {
   let user = admin
@@ -80,5 +103,56 @@ scenario("A package's page lists what the Admin lists", async ({ admin, createUs
     await renderApp(`${tableHref(TABLE)}?filters=${encodeURIComponent(JSON.stringify([['shelf', '=', 'Top']]))}`, user)
     const list = await screen.findByTestId('list-view', {}, LONG)
     await waitFor(() => expect(names(list)).toEqual(['Beans', 'Apricots']), LONG)
+  })
+}, 90_000)
+
+scenario("A package's list shows a filter it has no box for as a chip", async ({ admin, createUser }, step) => {
+  let user = admin
+  let list!: HTMLElement
+  await step('the items "Apricots", "Beans" and "Cumin" with the quantities 5, 2 and 1', async () => {
+    user = await pantry(admin, createUser, [['Beans', 'Top', 2], ['Apricots', 'Top', 5], ['Cumin', 'Bottom', 1]])
+  })
+  await step('the user adds the filter "Quantity > 1" on the app\'s page with Add filter', async () => {
+    list = await openPage(user)
+    await waitFor(() => expect(names(list)).toHaveLength(3), LONG)
+    await userEvent.click(within(list).getByTestId('filter-toggle'))
+    await userEvent.selectOptions(within(list).getByTestId('filter-field'), 'quantity')
+    await userEvent.selectOptions(within(list).getByTestId('filter-op'), '>')
+    await userEvent.type(within(list).getByTestId('filter-value'), '1')
+    await userEvent.click(within(list).getByTestId('filter-add'))
+  })
+  await step('the app\'s page lists "Apricots" and "Beans"', async () => {
+    await waitFor(() => expect(names(list)!.sort()).toEqual(['Apricots', 'Beans']), LONG)
+  })
+  await step('the filter shows as the chip "Quantity > 1"', async () => {
+    expect(within(list).getByTestId('filter-chip')).toHaveTextContent('Quantity > 1')
+  })
+  await step('its ✕ takes it off, and the app\'s page lists all three items again', async () => {
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove Quantity filter' }))
+    await waitFor(() => expect(names(list)).toHaveLength(3), LONG)
+    expect(within(list).queryByTestId('filter-chip')).not.toBeInTheDocument()
+  })
+}, 90_000)
+
+scenario("A package's list shows its retired items under Status Retired", async ({ admin, createUser }, step) => {
+  let user = admin
+  let list!: HTMLElement
+  await step('the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired', async () => {
+    user = await pantry(admin, createUser, [['Beans', 'Top', 2], ['Apricots', 'Top', 5], ['Cumin', 'Bottom', 1]])
+    const rows = await admin.get<{ data: { row_id: string; item_name: string }[] }>(
+      `/api/table/${encodeURIComponent(TABLE)}?fields=${encodeURIComponent(JSON.stringify(['row_id', 'item_name']))}`)
+    const cumin = rows.data.find((r) => r.item_name === 'Cumin')!
+    await admin.post(`/api/table/${encodeURIComponent(TABLE)}/${encodeURIComponent(cumin.row_id)}:retire`, { reason: 'No longer stocked' })
+  })
+  await step("the user opens the app's page", async () => {
+    list = await openPage(user)
+  })
+  await step('the app\'s page lists "Apricots" and "Beans"', async () => {
+    await waitFor(() => expect(names(list)!.sort()).toEqual(['Apricots', 'Beans']), LONG)
+  })
+  await step('under the Status "Retired" it lists only "Cumin", marked Retired', async () => {
+    await userEvent.click(within(within(list).getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+    await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)
+    expect(within(within(list).getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent('Retired')
   })
 }, 90_000)
