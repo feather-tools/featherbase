@@ -86,7 +86,8 @@ describe("a package's rules on another's Table", () => {
       expect.objectContaining({ app: 'alpha', title: 'Alpha rules', validate: 'Every store needs a code' }),
       expect.objectContaining({ app: 'zeta', title: 'Zeta rules', validate: 'Marks the trail', guard: 'Keeps a store that has a code' }),
     ]])
-    expect((await admin.post<{ trail: string | null }>('/api/save_row', { table: 'Shop Outlet', row: { trail: '' } })).trail).toBe('')
+    // Neither rule runs: alpha would refuse a store with no code, and zeta would mark the trail.
+    expect((await admin.post<{ trail: string | null }>('/api/save_row', { table: 'Shop Outlet', row: { trail: '' } })).trail).toBeNull()
     expect((await admin.get<{ rules: unknown[] }>(`/api/table_def/${encodeURIComponent('Shop Outlet')}/rules`)).rules).toEqual([])
   })
 
