@@ -237,7 +237,6 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .ticket-kicker { display: block; font-variant-numeric: tabular-nums; }
 .ticket-title-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin: 4px 0 14px; }
 .ticket-title-row h2 { margin: 0; font-size: 22px; line-height: 1.3; }
-.ticket-title-row h2 { flex: 1; }
 .share-ticket { flex: none; }
 .ticket-title-row .pill { flex: none; margin-top: 4px; padding: 3px 12px; font-size: 13px; }
 .ticket-facts { gap: 10px 24px; }
@@ -371,3 +370,11 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .move-text { display: grid; gap: 2px; }
 .move-name { color: var(--color-ink); font-weight: 600; }
 .move-text small { color: var(--color-ink-muted); font-size: 12px; font-weight: 400; }
+
+/* #1683: a person's star, to the left of the ticket's row and beside its title. It is the kit's button, so the
+   kit's look comes back over Tickets' own buttons. */
+.ticket-star button, .ticket-star button:hover:not(:disabled) { padding: revert-layer; border: 0; border-radius: revert-layer; background: transparent; color: revert-layer; }
+.ticket-row { position: relative; }
+.ticket-row > .ticket-star { position: absolute; top: 14px; left: 14px; }
+.ticket-row > .ticket { padding-left: 42px; }
+.ticket-title-row .ticket-star { flex: none; margin: 6px auto 0 0; }

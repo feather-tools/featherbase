@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { Notice, RecordLink, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
+import { Notice, RecordLink, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {
@@ -607,6 +607,7 @@ export function CaseFile({
         {/* #1233: the title, with its state beside it where the eye lands first. */}
         <div className="ticket-title-row">
           <h2>{ticket.title}</h2>
+          <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} size="title" /></span>
           <StatePill ticket={ticket} />
           {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
           {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} viewOnly words={shareWords(ticket)} onChange={refresh} /></div>}
