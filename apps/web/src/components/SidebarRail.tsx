@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { cx, type LucideIcon, raisedClasses } from '@featherbase/ui-kit/internal'
+import { cx, type LucideIcon, raisedClasses } from '@featherbase/ui-kit'
 import { railMark, railMenuPlace } from '../lib/sidebar-rail'
 
 // #1248: the Admin sidebar's icon rail. Whether the sidebar is collapsed (md+)

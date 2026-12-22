@@ -447,6 +447,17 @@ pnpm apps:pack ~/work/acme-apps/.featherbase
 cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit
 ```
 
+The same `apps:pack` brings the platform's **shared Claude skills** of that
+version (#1648), `explain-diff` first: each skill `tools/shared-skills.mjs` lists is copied, as
+plain files, into the repository's `.claude/skills/<name>/`, and
+`.featherbase/shared-skills.json` records the platform commit and each file's
+checksum. Commit them with the tarballs; whoever pulls has the skills, cloud
+sessions too. A shared skill is changed only in Featherbase: start and the
+image build refuse one edited by hand, naming the file. The repository's own
+skills are never touched. A folder of its own with a shared skill's name is
+refused, not overwritten, and a skill the platform stops sharing is removed
+when it was not edited.
+
 A repository laid out the way it was before, with a lockfile in each package
 and no root `package.json`, is refused by start and by the image build, saying
 what to change: add the root `package.json`, remove each package's

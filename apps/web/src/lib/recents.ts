@@ -1,7 +1,7 @@
 // Per-user warm history cache, reconciled with the server on app load.
 
 import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, choiceLabel, pageHref } from 'shared'
-import { fmtDate } from '@featherbase/ui-kit/internal'
+import { fmtDate } from '@featherbase/ui-kit'
 import { viewedPerson } from './viewing-as'
 import type { ColumnDef } from './meta'
 

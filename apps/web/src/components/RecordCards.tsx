@@ -3,7 +3,7 @@ import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { Settings } from '../lib/settings'
 import { usePrincipalLabels } from '../lib/people'
 import { ListCell, cell, isPrincipalTable } from './ListRows'
-import { cx } from '@featherbase/ui-kit/internal'
+import { cx } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 

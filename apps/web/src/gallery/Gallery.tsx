@@ -22,9 +22,9 @@ import {
   Breadcrumbs,
   ContentTabs,
   SearchableList,
-} from '@featherbase/ui-kit/internal'
-import { fmtCount, fmtINR, fmtPct } from '@featherbase/ui-kit/internal'
-import { ChartColumn, ExternalLink, House, ListChecks, Moon, Plus, Sun, UserRound } from '@featherbase/ui-kit/internal'
+} from '@featherbase/ui-kit'
+import { fmtCount, fmtINR, fmtPct } from '@featherbase/ui-kit'
+import { ChartColumn, ExternalLink, House, ListChecks, Moon, Plus, Sun, UserRound } from '@featherbase/ui-kit'
 
 import { ChipsDemo, DrillPaneDemo, FieldGridDemo, PathBarDemo, TreeDemo, ViewToggleDemo } from './RelationalExamples'
 

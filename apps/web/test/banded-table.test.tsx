@@ -4,7 +4,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
-import { BandedTable, type BandedColumn, type BandedGroup } from '@featherbase/ui-kit/internal'
+import { BandedTable, type BandedColumn, type BandedGroup } from '@featherbase/ui-kit'
 
 interface Line { id: string; item: string; sold: number; returned: number; suggested: number }
 const LINES: Line[] = [

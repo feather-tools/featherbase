@@ -5,8 +5,8 @@ import { ApiError, api, listResource } from '../lib/api'
 import { NO_COLUMN_TYPES, type TableMeta } from '../lib/meta'
 import type { ParsedSheet } from '../lib/parse-file'
 import type { ImportTarget, MappableColumn, SheetPlan } from '../lib/import-plan'
-import { inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { inputClasses, raisedClasses } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 
 // Named UI-side import thresholds (packages/shared/src/import.ts) — suggestion bets. (IMPORT_CHUNK
 // lives with the import-run module now.)

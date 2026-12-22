@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { ChildList, PagePart, PagePartName, PageTableBand, PageTableColumn, PathRef } from 'shared'
-import { BandedTable, Button, cx, Field, fmtCount, Notice, PageHeader, RecordLink, Segmented, Skeleton, TextInput, type BandedColumn } from '@featherbase/ui-kit/internal'
+import { BandedTable, Button, cx, Field, fmtCount, Notice, PageHeader, RecordLink, Segmented, Skeleton, TextInput, type BandedColumn } from '@featherbase/ui-kit'
 import { usePageTitle } from '../lib/page-title'
 import { useCanReadTable } from '../lib/session'
 import { asTyped, readPath, resolveValue, type Row } from './grammar'

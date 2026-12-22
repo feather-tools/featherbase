@@ -109,16 +109,16 @@ package's version moves into its `featherbase.json`. Migrations stay per package
 **Two tiers:**
 - **Tier 1, no screen code.** Most packages draw nothing themselves. The platform's own screens
   (list, form, checklist, board) render them from `featherbase.json`.
-- **Tier 2, a custom screen.** A package with its own screen borrows a small, named set of the
-  platform's pieces.
+- **Tier 2, a custom screen.** A package with its own screen borrows the platform's pieces, the
+  same ones the platform's own screens are built from.
 
 **Two packages, by name:**
-- **`@featherbase/ui-kit`**: the screen building blocks. It starts with what packages use today:
-  - Button, TextInput, Select, Card, PageHeader, Notice, EmptyState and DataList;
-  - RecordLink, StatusPill, Chip, SearchInput, Field and Segmented;
-  - toasts, the format helpers, the sidebar and the theme.
-  Everything else in today's Shop Floor stays private to the platform, so it can be fixed and
-  reshaped. The set grows only on purpose.
+- **`@featherbase/ui-kit`**: the screen building blocks, all of them: today's Shop Floor whole,
+  with its icons, format helpers, sidebar and theme. There is one list, `src/index.ts`, and every
+  name in it is public; there are no private components (owner, 22-Dec-2026). Packages already
+  borrow far more than a short list would hold: Dash uses the grid, the area picker, the field
+  grid, the sentence and the skeleton. A part that is still changing says so in a comment beside
+  its export.
 - **`@featherbase/sdk`**: everything else a package uses from the platform. That covers the API
   client, start-up and sign-in (today's `app-client` and `AppStart`), plus everything in today's
   `@featherbase/app-sdk` (page addresses, the shapes the platform checks, the server module's
@@ -129,7 +129,7 @@ package's version moves into its `featherbase.json`. Migrations stay per package
 - A package's build leaves `@featherbase/ui-kit`, `@featherbase/sdk`, `react` and `react-dom` out
   (Vite `external`), through a preset the platform provides.
 - When the server serves a package's `index.html`, it injects an import map. The map points those
-  four names at modules the platform serves, and the page loads the platform's stylesheet once.
+  names at modules the platform serves, and the page loads the platform's stylesheet once.
 - There is one copy, shared with the platform's own screens. A UI fix reaches every package at the
   next deploy, with no rebuild and nothing published to npm. The relative paths
   (`file:../../../packages/shop-floor`, the stylesheet's `@source` into the platform) go.
@@ -140,14 +140,14 @@ package's version moves into its `featherbase.json`. Migrations stay per package
 2. **Types only, at build time.** A package needs `.d.ts` files to typecheck. The platform produces
    types only, for the pinned commit. A client repository holds no platform runtime code.
 3. **The surface is enforced.** `featherbase validate` refuses an import of a name the two packages
-   don't export, so no package comes to depend on private parts.
+   don't export, so a package depends only on what the platform serves.
 4. **Stylesheets.** The platform's stylesheet loads once, in a layer below the package's. A
    package's own Tailwind scans only its own source.
 5. **Caching.** The import map's addresses carry the platform's version, so one page never mixes
    old and new modules.
-6. **Changing an exposed name is a breaking change.** It is made in three steps: add the new name
-   beside the old and mark the old one deprecated; move every package in the client repositories;
-   then remove the old name.
+6. **A rename is made outright.** The platform renames or removes a name in one change, with no
+   deprecated alias. A client repository is pinned to a platform commit, so nothing breaks until
+   it moves the pin; when it does, `featherbase validate` names each import to fix.
 7. **Dev and tests.** The platform's dev server serves the same modules (it fits `featherbase start
    --watch`, #1620). A client repository's component tests import the real modules built from the
    pinned commit.
@@ -176,8 +176,8 @@ For the UI:
 
 - Most packages lose code: no permissions to declare, no own-only workarounds, and no screen at all
   when the platform's screens fit (tier 1).
-- The platform's exposed UI is a promise. It is kept small, and changed only in the three steps
-  above.
+- The whole UI kit is public, so a package may lean on any part of it. A rename reaches a client
+  only when it moves its pin, and `featherbase validate` lists what to change.
 - A package can depend on another package's Tables and add rules to them. Review has to read
   `featherbase.json` for that, and the Table's settings page shows it to administrators.
 - The words change everywhere: package, module, section. The rename is its own stream of work,
