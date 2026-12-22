@@ -208,7 +208,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
         body="Take a filter off, or clear them all."
         action={<Button onClick={() => changeFilters([])} data-testid="list-empty-clear">Clear All Filters</Button>}
       />
-    ) : <EmptyState title="No rows" />
+    ) : <EmptyState title="No rows" body={undefined} />
 
   return (
     <div data-testid="table-list">
