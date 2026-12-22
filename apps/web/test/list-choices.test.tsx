@@ -34,6 +34,43 @@ test('the choices read under their labels, and a required column offers no blank
   expect([...(await pick('Buy milk')).options].map((o) => [o.value, o.text])).toEqual([['Open', 'Open'], ['WIP', 'In progress'], ['Done', 'Done']])
 })
 
+test('a status that may be changed keeps its coloured chip, which follows the pick: grey while saving, then the new colour', async ({ admin }) => {
+  await seed(admin)
+  await open(admin)
+  const chip = async (title: string) => (await pick(title)).parentElement!.querySelector('[data-chip]')
+  // Open is live (green), Done is finished (grey), as the plain cell draws them.
+  expect(await chip('Buy milk')).toHaveAttribute('data-chip', 'green')
+  expect(await chip('Buy milk')).toHaveTextContent('Open')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const real = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (init?.method === 'PATCH') await held
+    return real(input, init)
+  })
+  fireEvent.change(await pick('Buy milk'), { target: { value: 'WIP' } })
+  await waitFor(async () => expect(await chip('Buy milk')).toHaveTextContent('Saving…'))
+  expect(await chip('Buy milk')).toHaveAttribute('data-chip', 'grey')
+  release()
+  await waitFor(async () => expect(await chip('Buy milk')).not.toHaveTextContent('Saving…'))
+  expect(await chip('Buy milk')).toHaveTextContent('WIP')
+  expect((await chip('Buy milk'))!.getAttribute('data-chip')).not.toMatch(/^(green|grey)$/)
+})
+
+test('a refused pick puts the old colour back', async ({ admin }) => {
+  await seed(admin)
+  await open(admin)
+  const real = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (init?.method === 'PATCH') throw new TypeError('Failed to fetch')
+    return real(input, init)
+  })
+  fireEvent.change(await pick('Buy milk'), { target: { value: 'Done' } })
+  await screen.findByTestId('tick-refused')
+  await waitFor(async () => expect((await pick('Buy milk')).parentElement!.querySelector('[data-chip]')).toHaveAttribute('data-chip', 'green'))
+  expect(await pick('Buy milk')).toHaveValue('Open')
+})
+
 test('an arrow key opens the list instead of saving; a pick saves once, and a pick while it saves does nothing', async ({ admin }) => {
   await seed(admin)
   await open(admin)
