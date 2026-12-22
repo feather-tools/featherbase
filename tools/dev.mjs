@@ -3,7 +3,7 @@
 // explicitly builds/installs its apps. Needs Node, pnpm and local Postgres;
 // safe to repeat. ./init.sh remains the separate boot-and-smoke path.
 //
-//   pnpm dev made_up_client/tickets-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose]
+//   pnpm dev made_up_client/tickets-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose] [--watch <app>]
 //
 // --made-up-data fills the local instance with the made-up data its instance.json
 // declares ("madeUpData": a script), and gives each app a made-up value for every
@@ -17,12 +17,15 @@
 // need not be named: its only one, or the one chosen there before, or one
 // asked for then and kept (--choose asks again).
 // Every start checks what --check checks, and says so; --check then stops.
+// An app is built only when what it is built from changed since its last
+// build (#1620). --watch <app> keeps start running and rebuilds that app on
+// each save: refresh the page to see it, with no restart.
 //
 // Database work happens before the servers start: an install or an apply from
 // another process would not reach a running server's in-memory caches.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -293,7 +296,7 @@ export function localStatus({ instance, checks, madeUpOutput }) {
 
 /** Flags and the instance name. */
 export function parseCommand(argv) {
-  const out = { instance: undefined, check: false, madeUpData: false, environment: 'local', clientFolder: undefined, choose: false }
+  const out = { instance: undefined, check: false, madeUpData: false, environment: 'local', clientFolder: undefined, choose: false, watch: undefined }
   const args = argv.filter((a) => a !== '--')
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--check') out.check = true
@@ -305,10 +308,14 @@ export function parseCommand(argv) {
     } else if (args[i] === '--client-folder') {
       out.clientFolder = args[++i]
       if (!out.clientFolder || out.clientFolder.startsWith('--')) throw new DevError('--client-folder takes the folder of a client\'s own repository, which holds instances/')
+    } else if (args[i] === '--watch') {
+      out.watch = args[++i]
+      if (!out.watch || out.watch.startsWith('--')) throw new DevError('--watch takes one of the instance\'s apps, such as todo')
     } else if (args[i].startsWith('--')) throw new DevError(`Unknown option ${args[i]}`)
     else if (out.instance) throw new DevError(`Name one instance, not "${out.instance}" and "${args[i]}"`)
     else out.instance = args[i]
   }
+  if (out.watch && out.check) throw new DevError('--watch keeps start running to rebuild an app; --check stops it. Use one.')
   return out
 }
 
@@ -382,19 +389,84 @@ function npmEnvironment(env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !/^npm_config_/i.test(key)))
 }
 
-export function buildApp(app, env) {
-  const npmEnv = npmEnvironment(env)
-  if (app.source) {
-    stageClientApp(app, npmEnv)
-    runTool('npm', ['run', 'build'], { cwd: app.root, env: npmEnv })
-    return
+/** What a build never reads, though it sits in the app's folder. */
+const NOT_BUILT_FROM = new Set(['node_modules', 'dist', '.git', '.DS_Store'])
+const notBuiltFrom = (name) => NOT_BUILT_FROM.has(name) || name.endsWith('.tsbuildinfo')
+
+function hashFolder(hash, folder, under = '') {
+  for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (notBuiltFrom(entry.name)) continue
+    const path = join(folder, entry.name)
+    const name = posix.join(under, entry.name)
+    if (entry.isDirectory()) hashFolder(hash, path, name)
+    else if (entry.isFile()) hash.update(`${name}\0`).update(readFileSync(path)).update('\0')
   }
-  const lock = join(app.root, 'package-lock.json')
-  const installed = join(app.root, 'node_modules', '.package-lock.json')
-  // .bin too: an install killed partway leaves the marker and an empty folder.
-  if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(app.root, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
-    runTool('npm', ['ci', '--ignore-scripts'], { cwd: app.root, env: npmEnv })
-  runTool('npm', ['run', 'build'], { cwd: app.root, env: npmEnv })
+}
+
+/** The folders and files a package.json names by `file:`, as they resolve from its folder. */
+function fileDependencies(folder) {
+  let pkg
+  try { pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) } catch { return [] }
+  return Object.values({ ...pkg.dependencies, ...pkg.devDependencies })
+    .filter((spec) => typeof spec === 'string' && spec.startsWith('file:'))
+    .map((spec) => resolve(folder, spec.slice('file:'.length)))
+    .filter((path) => existsSync(path))
+}
+
+/**
+ * What a build of `app` is made from (#1620): its own files (never
+ * node_modules, dist or .git), its lockfile among them; each platform folder
+ * its package.json names by `file:`, and theirs in turn; and `packed`, the
+ * digests of the packed packages a client folder's app is pointed at. Equal
+ * fingerprints build the same app, so the second build is skipped.
+ */
+export function buildFingerprint(app, packed = {}) {
+  const hash = createHash('sha256')
+  const seen = new Set()
+  const add = (path) => {
+    if (seen.has(path)) return
+    seen.add(path)
+    hash.update(`${path === (app.source ?? app.root) ? '.' : path}\0`)
+    if (statSync(path).isDirectory()) {
+      hashFolder(hash, path)
+      for (const dependency of fileDependencies(path)) add(dependency)
+    } else hash.update(readFileSync(path))
+  }
+  add(app.source ?? app.root)
+  hash.update(JSON.stringify(Object.entries(packed).sort()))
+  return hash.digest('hex')
+}
+
+/** Where a build records what it was made from: inside dist, so a removed dist is rebuilt. */
+const buildMarker = (app) => join(app.root, 'dist', '.featherbase-build')
+
+/**
+ * Install what changed and build the app, unless it was last built from
+ * exactly what it would be built from now. The marker is removed before a
+ * build and written after it, so a build that failed is never trusted.
+ */
+export function buildApp(app, env, { run = runTool, stage = stageClientApp, say = console.log } = {}) {
+  const npmEnv = npmEnvironment(env)
+  let packed
+  if (app.source) packed = stage(app, npmEnv).packed
+  else {
+    const lock = join(app.root, 'package-lock.json')
+    const installed = join(app.root, 'node_modules', '.package-lock.json')
+    // .bin too: an install killed partway leaves the marker and an empty folder.
+    if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(app.root, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
+      run('npm', ['ci', '--ignore-scripts'], { cwd: app.root, env: npmEnv })
+  }
+  const marker = buildMarker(app)
+  const wanted = buildFingerprint(app, packed)
+  if (existsSync(marker) && readFileSync(marker, 'utf8') === wanted) {
+    say(`${app.name}: unchanged since its last build, not built again`)
+    return { built: false }
+  }
+  rmSync(marker, { force: true })
+  run('npm', ['run', 'build'], { cwd: app.root, env: npmEnv })
+  mkdirSync(dirname(marker), { recursive: true })
+  writeFileSync(marker, wanted)
+  return { built: true }
 }
 
 /** Packing and pointing, loaded only to build a client folder's apps: an image build copies dev.mjs without them. */
@@ -423,6 +495,7 @@ function packedKit(kit) {
 }
 
 const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
+const KEPT_IN_COPY = new Set(['node_modules', 'package-lock.json', 'dist'])
 
 /**
  * A client folder's app, laid out to build as the image builds it (#1538):
@@ -443,7 +516,8 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   const tarballs = packKit(kit)
 
   mkdirSync(app.root, { recursive: true })
-  for (const entry of readdirSync(app.root)) if (entry !== 'node_modules' && entry !== 'package-lock.json') rmSync(join(app.root, entry), { recursive: true, force: true })
+  // dist stays: buildApp decides whether it is still the build of these files.
+  for (const entry of readdirSync(app.root)) if (!KEPT_IN_COPY.has(entry)) rmSync(join(app.root, entry), { recursive: true, force: true })
   cpSync(app.source, app.root, { recursive: true, filter: (from) => !NOT_COPIED.has(relative(app.source, from).split(sep)[0]) })
 
   const written = readFileSync(join(app.source, 'package.json'), 'utf8')
@@ -462,7 +536,7 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
 
   const marker = join(app.root, 'node_modules', '.featherbase-staged')
   const wanted = createHash('sha256').update(JSON.stringify([pkg, keepsLock ? readFileSync(ownLock, 'utf8') : null, tarballs])).digest('hex')
-  if (existsSync(marker) && existsSync(join(app.root, 'node_modules', '.bin')) && readFileSync(marker, 'utf8') === wanted) return { pointed, installed: false }
+  if (existsSync(marker) && existsSync(join(app.root, 'node_modules', '.bin')) && readFileSync(marker, 'utf8') === wanted) return { pointed, installed: false, packed: tarballs }
   if (keepsLock) npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
   else {
     // A lockfile written for other tarballs would name their old checksums.
@@ -472,7 +546,74 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   // An app with no dependencies gets no node_modules from npm.
   mkdirSync(dirname(marker), { recursive: true })
   writeFileSync(marker, wanted)
-  return { pointed, installed: true }
+  return { pointed, installed: true, packed: tarballs }
+}
+
+/** --watch: the instance's app it names, by its name or as instance.json lists it. */
+export function watchedApp(instance, name) {
+  const app = instance.apps.find((each) => each.name === name || each.path === name)
+  if (!app) throw new DevError(`--watch ${name}: ${instance.name} has no such app. Name one of: ${instance.apps.map((each) => each.name).join(', ') || '(none)'}`)
+  return app
+}
+
+const digestOf = (file) => (file && existsSync(file) && statSync(file).isFile() ? createHash('sha256').update(readFileSync(file)).digest('hex') : '')
+
+/**
+ * Rebuild `app` each time a file of its folder is saved (#1620): saves that
+ * come together make one build, and a save during a build makes one more
+ * after it. The server reads an app's page and assets from its dist on every
+ * request, with no cache, so a refresh shows the new build; the page's version
+ * is the app's, which a build does not change, so no page is refused as
+ * stale. Its server module is loaded once, so a change there needs a restart,
+ * and is said. A build that fails leaves the last one served.
+ */
+export function watchApp(app, env, { build = buildApp, say = console.log, warn = console.error, settle = 300 } = {}) {
+  const folder = app.source ?? app.root
+  // An app with no server module has none to change.
+  const server = (() => {
+    try {
+      const declared = JSON.parse(readFileSync(join(folder, 'featherbase.json'), 'utf8')).server
+      return typeof declared === 'string' && declared ? join(app.root, declared) : ''
+    } catch { return '' }
+  })()
+  let timer
+  // Nothing here may throw: it runs on a timer, and an error there would stop
+  // this process and leave the servers it started running.
+  const rebuild = () => {
+    timer = undefined
+    try {
+      const before = digestOf(server)
+      if (!build(app, env, { say: () => {} }).built) return
+      say(`==> ${app.name} rebuilt: refresh the page to see it.`)
+      if (digestOf(server) !== before) say(`    Its server code changed too: stop and start again to load it.`)
+    } catch (error) {
+      warn(`!! ${app.name} did not build: ${error.message}. The page shows its last build; save again to retry.`)
+    }
+  }
+  const changed = (under) => (_event, file) => {
+    if (file && posix.join(under, String(file).split(sep).join('/')).split('/').some(notBuiltFrom)) return
+    clearTimeout(timer)
+    timer = setTimeout(rebuild, settle)
+  }
+  // The folder itself, then each folder in it a build reads, so node_modules
+  // is never watched (on Linux each watched folder costs an inotify watch).
+  // A watch that cannot start, or fails later, is said: start keeps serving.
+  const watchers = []
+  try {
+    watchers.push(watch(folder, changed('')))
+    for (const entry of readdirSync(folder, { withFileTypes: true }))
+      if (entry.isDirectory() && !notBuiltFrom(entry.name)) watchers.push(watch(join(folder, entry.name), { recursive: true }, changed(entry.name)))
+  } catch (error) {
+    for (const watcher of watchers) watcher.close()
+    warn(`!! Cannot watch ${folder}: ${error.message}. ${app.name} is served as built; start again to rebuild it.`)
+    return () => {}
+  }
+  for (const watcher of watchers) watcher.on('error', (error) => warn(`!! Watching ${folder} failed: ${error.message}. Start again to rebuild ${app.name}.`))
+  say(`Watching ${folder}: each save rebuilds ${app.name}.`)
+  return () => {
+    clearTimeout(timer)
+    for (const watcher of watchers) watcher.close()
+  }
 }
 
 /** A named instance's local database: featherbase_<repository>_<instance>. */
@@ -770,12 +911,23 @@ export async function prepareInstance(instance, env, environment = 'local') {
   console.log('Next: featherbase start (or pnpm featherbase start from the checkout)')
 }
 
+/**
+ * tsx watch restarts the API on a change to any file it loaded, an app's
+ * built server module among them. An app's build is not a reason to restart:
+ * the API loads that module once, and a restart while a page is open would
+ * drop what it was doing. So the apps' folders are not watched (#1620).
+ */
+export function apiWatchArguments(instance) {
+  return ['watch', ...instance.apps.flatMap((app) => ['--exclude', `${app.root.split(sep).join('/')}/**`]), 'src/index.ts']
+}
+
 export async function main(argv) {
   const command = parseCommand(argv)
   if (command.choose && command.instance) throw new DevError(`--choose picks among a folder's instances; you named ${command.instance}`)
   command.instance ??= await chooseInstance({ clientFolder: command.clientFolder, choose: command.choose })
   const instance = resolveInstance(command.instance, root, { clientFolder: command.clientFolder })
   assertMadeUpDataAllowed(command, instance)
+  const watched = command.watch && watchedApp(instance, command.watch)
   // Never add the development sign-in provider to health or hosted operations.
   const env = { ...instanceEnvironment(instance), ALLOW_MOCK_OAUTH: '1' }
   if (command.madeUpData) Object.assign(env, madeUpSecrets(instance.apps))
@@ -793,13 +945,15 @@ export async function main(argv) {
   const server = join(root, 'apps/server')
   const web = join(root, 'apps/web')
   const children = [
-    startChild('API', join(server, 'node_modules/tsx/dist/cli.mjs'), ['watch', 'src/index.ts'], server, env),
+    startChild('API', join(server, 'node_modules/tsx/dist/cli.mjs'), apiWatchArguments(instance), server, env),
     startChild('web', join(web, 'node_modules/vite/bin/vite.js'), [], web, env),
   ]
   let stopping = false
+  let stopWatching = () => {}
   const stop = (code) => {
     if (stopping) return
     stopping = true
+    stopWatching()
     // The web app first: it is what asks the API, and the page --check just
     // fetched can leave it transforming. Nothing is left running when this exits.
     const [api, webApp] = children
@@ -847,6 +1001,10 @@ export async function main(argv) {
   for (const app of instance.apps) console.log(`    ${app.name === first ? 'Open:    ' : 'Also:    '} http://localhost:${env.WEB_PORT}/${app.name}/`)
   if (checks.length) console.log(`\n${localStatus({ instance, checks, madeUpOutput }).map((line) => (line ? `    ${line}` : '')).join('\n')}`)
   else if (madeUpOutput) console.log(`\n${madeUpOutput.trim()}`)
+  if (watched && !stopping) {
+    console.log('')
+    stopWatching = watchApp(watched, env)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
