@@ -18,7 +18,9 @@ import { Indicator, isSourceColumn } from './Indicator'
 import { cellText, type DisplaySettings } from './display-values'
 import { EmptyState } from './EmptyState'
 import { fmtCount } from './format'
+import { ChevronDown } from './icons'
 import { listDefaultsWith, listFields, listOrder, viewColumns, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { AddFilterRow, FilterChips } from './ListFilterChips'
 import { ListSearch, StandardFilters, heldByBoxes } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 import { ListPager } from './ListPager'
@@ -121,6 +123,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   const tableDefault = usePlatformRead<{ default: { settings?: TableViewSettings } | null }>(`/api/table_view_default/${at}`)
   const address = useListAddress(name)
   const [unsaved, setUnsaved] = useState(false)
+  const [addFilterOpen, setAddFilterOpen] = useState(false)
   const saves = useRef(Promise.resolve())
 
   // The person's own settings, and the Table's default, decide the first view: the rows wait for both.
@@ -194,10 +197,8 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   if (meta.error) return <p className="text-sm text-negative" data-testid="list-error">{meta.error.message}</p>
   if (!meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   const label = meta.data.label?.trim() || table
-  // Filters the list has no box for (a remembered "Quantity > 3", a link, a "Linked to…" from the Admin) still narrow
-  // it: they are said, with a way to take them off, never left unseen.
+  // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
   const held = filters ? heldByBoxes(meta.data, filters, { linkBoxes: false }) : new Set<number>()
-  const unseen = (filters ?? []).filter((_, i) => !held.has(i))
   const settings = display.data
   const words = (column: ListColumn, row: Record<string, unknown>): string => {
     const value = row[column.column_name]
@@ -254,16 +255,21 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
             <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} />
           </>
         )}
-        {unseen.length > 0 && (
-          <span className="flex items-center gap-2 pb-1 text-[13px] text-ink-muted" data-testid="list-more-filters">
-            {fmtCount(unseen.length)} more {unseen.length === 1 ? 'filter narrows' : 'filters narrow'} this list
-            <Button onClick={() => changeFilters(filters!.filter((_, i) => held.has(i)))} data-testid="list-more-filters-clear">
-              Clear {unseen.length === 1 ? 'It' : 'Them'}
+        {filters !== null && (
+          <>
+            <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
+              Add filter
+              <ChevronDown aria-hidden data-chevron size={18} />
             </Button>
-          </span>
+            {/* #1289: the active filters as big chips, in this same row. */}
+            <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} flow />
+          </>
         )}
         <span className="ml-auto pb-2 text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
       </div>
+      {filters !== null && addFilterOpen && (
+        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} />
+      )}
       <div className="featherbase-scroll overflow-auto" data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>
           <thead className="sticky top-0 z-[2]">
