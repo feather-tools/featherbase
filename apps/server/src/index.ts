@@ -38,7 +38,7 @@ import { hold, rosterFirstSignIn } from './roster-first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
-import { assertPermission, assertSystemManager, countingShares, getRoles, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -2106,10 +2106,12 @@ app.get('/api/table/:table', async (c) => {
     const meta = await getMeta(table)
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
-    await assertPermission(user.row_id, stored, 'read')
+    // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
+    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
+    if (!byShare) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable = await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)

@@ -3,6 +3,7 @@ import { recordStatus, rowDisplayTitle, type RecordStatus } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
 import { scopedWhere } from './query'
+import { getDoc } from './document'
 import { principalNames } from './people-directory'
 import { getMeta, ROW_KEY, type TableMeta } from './meta'
 import { boundGetList, isBound } from './sources/dispatch'
@@ -82,6 +83,29 @@ export async function rowTitles(user: string, refs: readonly RowRef[], opts: { t
         ...(stored.retired_at != null ? { retired: true as const } : {}),
         ...(opts.withStatus ? recordStatus(readable.columns, row) : {}) })
     }
+  }
+  out.push(...(await sharedTitles(user, refs.filter((r) => !out.some((t) => t.table === r.table && t.row_id === r.row_id)), opts)))
+  return out
+}
+
+/** #1661: the rows a list leaves out though this person opens them, through a share still in force. Each is opened
+ *  as its page opens it, so whatever closes the page closes the title. */
+async function sharedTitles(user: string, refs: readonly RowRef[], opts: { titleColumnOnly?: boolean; withStatus?: boolean }): Promise<RowTitle[]> {
+  if (!refs.length) return []
+  const shares = await sql`
+    select share_table, share_name from share_in_force
+    where (person = ${user} or service_account = ${user}) and read = true and share_name in ${sql([...new Set(refs.map((r) => r.row_id))])}`
+  const out: RowTitle[] = []
+  for (const { table, row_id } of refs.filter((r) => shares.some((s) => s.share_table === r.table && s.share_name === r.row_id))) {
+    const row = await getDoc(table, row_id, user).catch((err: unknown) => (err instanceof AppError ? null : Promise.reject(err)))
+    if (!row) continue
+    const meta = await getMeta(table)
+    const column = meta.columns.find((c) => c.column_name === meta.title_column)
+    if (opts.titleColumnOnly && !column) continue
+    const principal = column?.column_type === 'Reference' && ['Person', 'Service Account'].includes(String(column.reference_table)) ? String(row[column.column_name] ?? '') : ''
+    const named = principal ? { ...row, [column!.column_name]: (await principalNames([principal], user))[principal] ?? 'Unnamed person' } : row
+    out.push({ table, row_id, title: rowDisplayTitle(meta, named, row_id),
+      ...(row.retired_at != null ? { retired: true as const } : {}), ...(opts.withStatus ? recordStatus(meta.columns, row) : {}) })
   }
   return out
 }

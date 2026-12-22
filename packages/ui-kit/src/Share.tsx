@@ -105,7 +105,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
     if (!picked) return
     const name = picked.label.split(' · ')[0]!
     if (await change(() => calls.post('/api/shares', { table, row_id: row, person: picked.row_id, may: mayEdit ? level : 'view', ends_on: until || null }),
-      `Shared with ${name}. A notification with the link is on its way.`)) { setPicked(null); setLevel('view'); setUntil('') }
+      `Shared with ${name}. They are notified; send them this page’s address so they can open it.`)) { setPicked(null); setLevel('view'); setUntil('') }
   }
 
   return (
@@ -122,7 +122,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
           <div className="flex flex-col gap-4">
             {words.caution && <Notice tone="caution">{words.caution(picked.label.split(' · ')[0]!)}</Notice>}
             <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={picked.row_id} name={picked.label} canOpen={opensPeople} /></div>
+              <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={picked.row_id} name={picked.label} canOpen={opensPeople} className="w-full" /></div>
               {mayEdit ? <Segmented label="What they may do" options={LEVELS} value={level} onChange={setLevel} /> : <span className={tagClasses()}>{LEVEL.view}</span>}
               <button type="button" aria-label="Choose someone else" onClick={() => setPicked(null)} className={iconButtonClasses()}><X aria-hidden size={18} /></button>
             </div>
@@ -143,7 +143,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
             {data.shares.map((s) => (
               <li key={s.id} data-testid="share-row">
                 <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={s.person} name={s.name} label={s.label} canOpen={opensPeople} /></div>
+                  <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={s.person} name={s.name} label={s.label} canOpen={opensPeople} className="w-full" /></div>
                   {mayEdit ? <Segmented label={`What ${s.name} may do`} options={LEVELS} value={s.may}
                     onChange={(next) => { if (!busy && next !== s.may) void change(() => calls.patch(`/api/shares/${encodeURIComponent(s.id)}`, { may: next }), next === 'edit' ? `${s.name} may edit this ${noun.toLowerCase()}.` : `${s.name} can view this ${noun.toLowerCase()}, not change it.`) }} />
                     : <span className={tagClasses()}>{LEVEL[s.may]}</span>}

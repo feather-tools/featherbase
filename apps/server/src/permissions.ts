@@ -226,6 +226,15 @@ export async function isSharedWith(
   return Boolean(row)
 }
 
+/** #1661: does this person reach some row of the Table through a share still in force? They may then be told how
+ *  the Table is laid out, without which no page can draw the row. It says nothing about its other rows. */
+export async function hasSharedRow(user: string, table: string): Promise<boolean> {
+  const [row] = await sql`
+    select 1 from share_in_force where share_table = ${table} and read = true
+      and (person = ${user} or service_account = ${user}) limit 1`
+  return Boolean(row)
+}
+
 // For operations on a specific existing row: own-rows-scoped grants
 // require created_by to match.
 export async function assertDocPermission(

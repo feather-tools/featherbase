@@ -732,7 +732,7 @@ export function CaseFile({
           }}
         />
       </header>
-      {detail.private === true && <SharedWithYou table="tickets.request" row={ticket.row_id} />}
+      {detail.private === true && <SharedWithYou table="tickets.request" row={ticket.row_id} className="shared-with-you" />}
       <div className="tabs" role="tablist" aria-label="Ticket detail">
         {['Request', 'Workflow', 'Evidence', 'Activity'].map((name) => (
           <button
@@ -883,7 +883,7 @@ export function CaseFile({
                 )}
               </>
             ) : (
-              <Notice>
+              <Notice className="private-notice">
                 This ticket’s details are private. Only the person who raised it, the person it is assigned to, support, and people it is
                 shared with can read them.
               </Notice>

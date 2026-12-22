@@ -62,6 +62,32 @@ describe('record sharing: giving', () => {
     await expectRefused(guest.delete(`/api/shares/${id}`), 404)
   })
 
+  test('a share tells its person how the record is laid out, so its page can be drawn, and only while it lasts', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    const layout = () => guest.fetch(`${NOTE.url}:meta`)
+    expect((await layout()).status).toBe(403)
+    const { id } = await give(editor, guest.user)
+    const meta = await (await layout()).json() as { readable_columns: string[]; creatable_columns: string[] }
+    expect(meta.readable_columns).toEqual(expect.arrayContaining(['title', 'body']))
+    expect(meta.creatable_columns).toEqual([])
+    await editor.delete(`/api/shares/${id}`)
+    expect((await layout()).status).toBe(403)
+  })
+
+  test('someone it was shared with reads its title and can star it, until the share is taken back', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    await admin.post(NOTE.url, { row_id: 'N-2', title: 'Second' })
+    const titles = async () => (await guest.post<{ titles: { row_id: string; title: string }[] }>('/api/row_titles',
+      { rows: ['N-1', 'N-2'].map((row_id) => ({ table: NOTE.name, row_id })) })).titles.map((t) => [t.row_id, t.title])
+    const { id } = await give(editor, guest.user)
+    expect(await titles()).toEqual([['N-1', 'First']])
+    expect((await guest.fetch('/api/stars', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ table: NOTE.name, row_id: 'N-1' }) })).status).toBe(200)
+    expect(JSON.stringify(await guest.get('/api/stars'))).toContain('First')
+    await editor.delete(`/api/shares/${id}`)
+    expect(await titles()).toEqual([])
+    expect(JSON.stringify(await guest.get('/api/stars'))).not.toContain('First')
+  })
+
   test('access data and settings are never shared', async ({ admin, createUser }) => {
     const { guest } = await world(admin, createUser)
     for (const [table, row_id] of [['Role', 'Note Viewer'], ['Table', NOTE.name]] as const) {

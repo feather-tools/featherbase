@@ -33,3 +33,7 @@ A private file normally opens through a link that works for a few minutes withou
 ### D6. Sharing is written in the record's own history
 
 Each share, change and take-back is an entry in the record's history, beside its edits. An app reads it with the rest of the history, so Tickets shows it without keeping a second copy. Rejected: an entry in Tickets' own log, because the platform gives the share and an app's log could miss one.
+
+### D7. A share also tells how the record is laid out
+
+A record's page is drawn from its Table's description: the columns, their labels and choices, never another row. That description was given only to people whose role reads the Table, so the person a record was shared with could be given it and still see an empty page. Someone who holds a share in force on the Table now gets the description, and loses it with the share. Rejected: sending the description inside the record itself, because every page and app already asks for it in one place.
