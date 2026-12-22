@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { RecordLink } from '@featherbase/ui-kit'
+import { Comments, RecordLink } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {
@@ -868,6 +868,9 @@ export function CaseFile({
               <h3>Public Progress</h3>
               <p>{ticket.public_update || 'No public update yet.'}</p>
             </section>
+            {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
+                ticket. Internal notes stay on the Activity tab, for support. */}
+            <Comments table="tickets.ticket" row={ticket.row_id} />
           </>
         )}
         {tab === 'Workflow' && (
