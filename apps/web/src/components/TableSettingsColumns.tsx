@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
-import { DrillPane, PaneSection, RecordLink, RoundTick, buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { DrillPane, PaneSection, RecordLink, RoundTick, buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, type ColumnDef, type TableMeta } from '../lib/meta'
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'

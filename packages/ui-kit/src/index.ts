@@ -1,33 +1,71 @@
-// @featherbase/ui-kit (ADR 0030 §4): the screen building blocks a package's own screen may borrow.
+// @featherbase/ui-kit (ADR 0030 §4): the platform's screen building blocks, for the platform's own
+// screens and for every package's. There is one list, this file, and every name in it is public.
 //
-// Only what is named here is a promise. A package's page gets these at run time, from the platform
-// (the import map the server writes into its index.html), so a fix reaches every package at the
-// next deploy. Everything else in this folder is the platform's own (`./internal`), free to change.
+// A package's page gets the kit at run time from the platform (the import map the server writes
+// into its index.html), so a fix reaches every package at the next deploy. `featherbase validate`
+// refuses an import of a name this file does not export (apps/server/src/package-imports.ts reads it,
+// following `export *`).
 //
-// The set grows only on purpose. Changing or removing a name here is a breaking change, made in
-// three steps: add the new name beside the old one and mark the old one deprecated; move every
-// package in the client repositories; then remove the old name. `featherbase validate` refuses an
-// import of a name this file does not list (apps/server/src/package-imports.ts reads it).
+// A rename or removal is made outright: when a client moves its pin to a new platform commit,
+// `featherbase validate` names each import to fix. A part that is still changing says so in a
+// comment beside its export.
 
-// Controls and blocks
-export { Button } from './Button'
-export { TextInput, Select, SearchInput, Field } from './Field'
-export { Card } from './Card'
-export { PageHeader } from './PageHeader'
-export { Notice } from './Notice'
+export { Button, buttonClasses, iconButtonClasses, touchLinkClasses, touchRowClasses, touchTargetClasses } from './Button'
+export { Card, cardClasses, panelClasses, raisedClasses } from './Card'
+export { menuClasses, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from './Menu'
+export { CATEGORY_HUES, Chip, chipClasses, chipHue, statusHue, tagClasses, type ChipHue } from './Chip'
+export { cx, recipe } from './cx'
 export { EmptyState } from './EmptyState'
-export { DataList, type DataColumn } from './DataList'
-export { RecordLink, RecordPagesProvider, type RecordPageFor } from './RecordLink'
-export { StatusPill, type StatusTone } from './StatusPill'
-export { Chip, type ChipHue } from './Chip'
+export { ProblemPage, type ProblemKind } from './ProblemPage'
+export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, TextInput } from './Field'
+export { Notice } from './Notice'
+export { Skeleton } from './Skeleton'
+export { pillClasses, StatusPill, type StatusTone } from './StatusPill'
+export { TOAST_MS, ToastProvider, useToast } from './Toast'
+export { DataCards, DataList, NARROW_QUERY, type DataColumn } from './DataList'
+export { achievementTone, Headline } from './Headline'
+export { TabBar, type TabBarItem } from './TabBar'
+export { useMediaQuery } from './useMediaQuery'
+
+export * from './icons'
+export * from './format'
+export * from '../hierarchy'
+export { Breadcrumbs } from './Breadcrumbs'
+export { PageHeader } from './PageHeader'
+export { FilterChip } from './FilterChip'
+export { ContentTabs } from './ContentTabs'
+export { SearchableList } from './SearchableList'
 export { Segmented } from './Segmented'
-export { Hint } from './PeekCard'
+export { ViewToggle, type ViewMode } from './ViewToggle'
+export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type PanePlaceValue, type ResolvedPanePlace } from './PanePlace'
+export { KindTag, LinkActions, LinkChip, nameAndCode, smallActionClasses } from './LinkChip'
+export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
+export { ActingBy, PersonLabel, RowPersonLabel } from './PersonLabel'
+export { CountChip, GroupChip, NoneFold } from './GroupChip'
+export { Hint, PeekCard } from './PeekCard'
+export { FieldGrid, type FieldGridField, type FieldGridGroup } from './FieldGrid'
+export { DrillPane, PaneSection } from './DrillPane'
+export { PathBar, RecentPaths, type PathStep } from './PathBar'
+export { TreeOutline, type TreeNode } from './TreeOutline'
+export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedArea } from './AreaPicker'
+export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
+export { Sentence, sentenceText, type SentencePart } from './Sentence'
+export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
+export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
+export { FindingCard, type FindingTone } from './FindingCard'
+// Still changing: the table look, with the list view redesign (#1623).
+export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fmtColumn, headCellClasses, isNumberKind, kindOfColumnType, kindOfValues, RowDensityContext, TABLE_CLASSES, useRowDensity, type ColumnKind, type RowDensity } from './TableLook'
+export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
+export { PartsBar, partsText, type Part } from './PartsBar'
+export { ChipButton, ChoiceChip } from './ChipButton'
+export { RoundTick } from './RoundTick'
+export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
+// Still changing: the filter bar, with the list view redesign (#1623).
+export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 
-// Toasts
-export { ToastProvider, useToast, TOAST_MS } from './Toast'
-
-// Format helpers
-export { countedLabel, fmtAgo, fmtAsStored, fmtClockTime, fmtCount, fmtCurrency, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtExact, fmtINR, fmtInstant, fmtMonthYear, fmtNumber, fmtPct, fmtShowing, fmtTimelineDay, timelineDayKey } from './format'
+// How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'

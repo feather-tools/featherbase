@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 import {
   cellClasses, DataList, deltaClasses, fmtColumn, headCellClasses, kindOfColumnType, kindOfValues,
   type ColumnKind, type DataColumn,
-} from '@featherbase/ui-kit/internal'
+} from '@featherbase/ui-kit'
 import { columnAlignments } from './table-alignment'
 
 const KINDS: ColumnKind[] = ['money', 'count', 'percent', 'delta', 'text', 'person', 'status', 'date']

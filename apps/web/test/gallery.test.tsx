@@ -10,7 +10,7 @@ import { Gallery } from '../src/gallery/Gallery'
 import { initialLabRows } from '../src/gallery/fixtures'
 import { PrototypeLibrary } from '../src/gallery/PrototypeLibrary'
 import { useState } from 'react'
-import { Breadcrumbs, ContentTabs, SearchableList, TextInput } from '@featherbase/ui-kit/internal'
+import { Breadcrumbs, ContentTabs, SearchableList, TextInput } from '@featherbase/ui-kit'
 
 afterEach(() => {
   delete document.documentElement.dataset.theme

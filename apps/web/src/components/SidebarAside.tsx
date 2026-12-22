@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { ChevronsLeft, ChevronsRight, touchRowClasses, useMediaQuery } from '@featherbase/ui-kit/internal'
+import { ChevronsLeft, ChevronsRight, touchRowClasses, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 import { RAIL_ROW, ROW_IDLE, SidebarRailContext } from './SidebarRail'
 import { attachRailTips } from '../lib/sidebar-rail'

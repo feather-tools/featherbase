@@ -463,15 +463,13 @@ describe('relational-navigation', () => {
   scenario('A colleague opens the supermarket step', async ({ admin, createUser }, step) => {
     let link = ''
     let view!: View
+    // #1678: the link is the browser's address; the path bar has no Copy link.
     await step('the user copied the link of the step showing Enchakkal Supermarket', async () => {
       await seedOrganisation(admin)
-      await walkThroughKerala(admin)
-      const writeText = vi.fn().mockResolvedValue(undefined)
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
-      await waitFor(() => expect(writeText).toHaveBeenCalledOnce())
-      link = String(writeText.mock.calls[0]![0])
-      expect(link).toMatch(/^https?:\/\//)
+      const walked = await walkThroughKerala(admin)
+      const at = location(walked)
+      link = new URL(at.pathname + at.searchStr, window.location.origin).href
+      expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
     })
     await step('a colleague who can read sites and plants opens that link', async () => {
       // Kerala names the filter, so the colleague reads regions too.

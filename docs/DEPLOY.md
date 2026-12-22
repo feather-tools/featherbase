@@ -294,6 +294,7 @@ pnpm-lock.yaml
 tools/dev.mjs
 tools/build-instance-apps.mjs
 tools/instance-apps.mjs
+tools/shared-skills.mjs
 tools/site-file.mjs
 client-apps/<client>/sites/<site>.json
 client-apps/<client>/docs/**
