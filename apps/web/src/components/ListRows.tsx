@@ -14,12 +14,13 @@ import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
 import { OneLine } from './list-one-line'
 import { ActingBy, useRowActingMark } from './ActAs'
-import { Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit/internal'
-import { ArrowDown, ArrowUp } from '@featherbase/ui-kit/internal'
+import { Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
+import { ArrowDown, ArrowUp } from '@featherbase/ui-kit'
 import { RetiredBadge } from './RowRetirement'
-import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit/internal'
+import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit'
 import { Indicator } from './Indicator'
 import { TickCell } from './ListTicks'
+import { RowStar } from './RowStar'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
 
 /** #1224: the columns that record who acted on a row. */
@@ -66,9 +67,12 @@ export function ListRow({
   titleOpensPane,
   factColumns = [],
   facts,
+  starTable,
 }: {
   row: Record<string, unknown>
   table: string
+  /** #1650: the Table whose records these are: a view's rows are its base Table's. */
+  starTable: string
   columns: ListColumn[]
   settings: Settings
   // What the row's checkbox names it (#514): the row's display title.
@@ -147,8 +151,9 @@ export function ListRow({
             </label>
           </td>
         )}
+        <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
         {columns.map((col, i) => (
-          <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, first: i === 0 && !selectable && !expandable, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
+          <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
             {/* A tick is never clipped: its target reaches past the circle. */}
             {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
@@ -166,7 +171,7 @@ export function ListRow({
       {expanded && (
         <tr data-testid="expanded-row">
           <td
-            colSpan={columns.length + factColumns.length + 2 + (selectable ? 1 : 0)}
+            colSpan={columns.length + factColumns.length + 3 + (selectable ? 1 : 0)}
             className="rounded-lg bg-subtle py-3 pl-10 pr-4"
           >
             <InlineChildren table={table} name={String(row.row_id)} childFields={childFields} />

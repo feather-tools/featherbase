@@ -1,4 +1,4 @@
-import { columnAlignClasses, kindOfValues } from '@featherbase/ui-kit/internal'
+import { columnAlignClasses, kindOfValues } from '@featherbase/ui-kit'
 import { excelRow, isBlankRow, type ParsedSheet } from '../lib/parse-file'
 
 // Named import threshold (packages/shared/src/import.ts): preview cap — enough to spot trouble, cheap to render. Failed

@@ -43,6 +43,7 @@ import { RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
 import { OpenInApp } from './OpenInApp'
 import { RecordNav } from './RecordNav'
+import { RecordStar } from './RowStar'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
 import { LinkSaveContext } from './LinkTickList'
@@ -54,7 +55,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -659,7 +660,8 @@ export function FormView({
       <ArchivedBanner table={table} meta={meta.data} canUnarchive={false} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-full">
-          <h1 className="text-xl font-semibold text-ink">
+          <div className="flex items-end gap-3">
+          <h1 className="min-w-0 text-xl font-semibold text-ink">
             {/* The row's title (title column, or a readable stand-in from its
                 values) — the same one Home and the activity feed show. #1348 board 3: the
                 Table is a muted kicker above it; read aloud, the heading is still "Site: Bayside". The colon is
@@ -669,6 +671,11 @@ export function FormView({
             {isNew ? 'New' : <RowTitle table={table} rowId={name} />}
             <GlossaryHelp table={table} className="ml-1" />
           </h1>
+          {/* #1650: this person's star, beside the title. A settings Table has one row and no list to pick it from. */}
+          {!isNew && meta.data && meta.data.kind !== 'settings' && (
+            <span className="flex h-7 items-center"><RecordStar table={meta.data.view_of ?? table} rowId={name} /></span>
+          )}
+          </div>
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}

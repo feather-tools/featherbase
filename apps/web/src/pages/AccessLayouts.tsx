@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { tableHref } from 'shared'
-import { Card, RecordLink, Segmented, fmtInstantIST } from '@featherbase/ui-kit/internal'
+import { Card, RecordLink, Segmented, fmtInstantIST } from '@featherbase/ui-kit'
 import { ActorName, isOpaqueId } from '../lib/people'
 
 // #1224 (Siraj: "everything that is a record in FB has to be presented as a

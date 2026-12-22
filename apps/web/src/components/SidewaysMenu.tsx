@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/ui-kit/internal'
+import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
+import { useTableStars } from '../lib/stars'
 import { replace as replaceStep, type NavPath, type NavStep } from '../lib/nav-path'
 import type { AddressNavigation } from '../lib/navigation'
 import { groupOrder } from '../lib/relations'
@@ -29,6 +30,8 @@ export interface Siblings {
   rowId: string
   /** The order the rows were seen in: a group's own (as the Map and the pane list it); a list's default, none. */
   orderBy?: string
+  /** #1650: the list showed only the rows this person starred. */
+  starred?: true
   /** The step that shows `row` in this one's place. */
   stepFor: (row: string) => NavStep
 }
@@ -50,10 +53,10 @@ export function listSiblings(path: NavPath): Siblings | null {
   const here = path.steps[path.at]
   if (!here) return null
   if (here.screen === 'list' && here.pane && here.pane.table === here.table && !here.pane.group)
-    return { table: here.table, filters: here.filters ?? [], rowId: here.pane.row, stepFor: (row) => ({ ...here, pane: { table: here.table, row } }) }
+    return { table: here.table, filters: here.filters ?? [], starred: here.starred, rowId: here.pane.row, stepFor: (row) => ({ ...here, pane: { table: here.table, row } }) }
   const before = path.steps[path.at - 1]
   if (here.screen === 'row' && !here.pane && before?.screen === 'list' && before.table === here.table)
-    return { table: here.table, filters: before.filters ?? [], rowId: here.row!, stepFor: (row) => ({ ...here, row }) }
+    return { table: here.table, filters: before.filters ?? [], starred: before.starred, rowId: here.row!, stepFor: (row) => ({ ...here, row }) }
   return null
 }
 
@@ -68,6 +71,7 @@ function useSiblings(path: NavPath): Siblings | null {
   const listMeta = useMeta(fromList?.table ?? '', Boolean(fromList))
   const own = useQuery({ ...userSettingsQuery(fromList?.table ?? ''), enabled: Boolean(fromList) })
   const td = useQuery({ ...tableViewDefaultQuery(fromList?.table ?? ''), enabled: Boolean(fromList) })
+  const stars = useTableStars(listMeta.data?.view_of ?? fromList?.table ?? '', Boolean(fromList?.starred))
   const here = path.steps[path.at]
   const record = fromList ? null : shownRecord(here)
   const came = fromList ? null : shownRecord(path.steps[path.at - 1])
@@ -80,9 +84,10 @@ function useSiblings(path: NavPath): Siblings | null {
   })
   if (fromList) {
     // Until the list's order is known, there is no place in it to say.
-    if (!listMeta.data || own.isPending || td.isPending) return null
+    if (!listMeta.data || own.isPending || td.isPending || (fromList.starred && !stars.ready)) return null
+    const filters = fromList.starred ? [['row_id', 'in', stars.ids] as ListFilter, ...fromList.filters] : fromList.filters
     const sort = (own.data?.settings?.sort ?? null) as ListSort | null
-    return { ...fromList, orderBy: listOrder(listMeta.data, sort, td.data?.settings.sort).orderBy }
+    return { ...fromList, filters, orderBy: listOrder(listMeta.data, sort, td.data?.settings.sort).orderBy }
   }
   if (!record || !came || !meta.data || !doc.data || (came.table === record.table && came.row === record.row)) return null
   const links = meta.data.columns.filter((c) => c.column_type === 'Reference' && c.reference_table === came.table && doc.data[c.column_name] === came.row)

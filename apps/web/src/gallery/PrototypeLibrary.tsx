@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { parseFilters, tableHref } from 'shared'
-import { Breadcrumbs, ContentTabs, DataList, SearchableList, TextInput, buttonClasses } from '@featherbase/ui-kit/internal'
+import { Breadcrumbs, ContentTabs, DataList, SearchableList, TextInput, buttonClasses } from '@featherbase/ui-kit'
 import { Gallery } from './Gallery'
 import { SearchableTableExample } from './PrototypeApp'
 

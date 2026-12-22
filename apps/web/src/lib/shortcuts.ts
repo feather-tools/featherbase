@@ -9,7 +9,7 @@ import {
   type ShortcutLearning,
   type TipDue,
 } from 'shared'
-import { fmtDay } from '@featherbase/ui-kit/internal'
+import { fmtDay } from '@featherbase/ui-kit'
 import { api, getSessionUser, getToken } from './api'
 
 // #1251: the one list of keyboard shortcuts every page adds to, and the

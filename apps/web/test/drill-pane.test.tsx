@@ -318,11 +318,17 @@ test('a pane on a row the viewer cannot read offers no way to the row', async ({
 })
 
 // The spec's "Back to the site from its supermarket": the step named after
-// the row keeps the filter, as if the list was narrowed first.
-test('Filter from the pane puts the filter on the path before the row it was read from', async ({ admin }) => {
+// the row keeps the filter, as if the list was narrowed first. #1678: the
+// list's filter is part of the list's place, which opens as it was left.
+test('Filter from the pane puts the filter on the list before the row it was read from', async ({ admin }) => {
   const { pane: site } = await openEnchakkal(admin)
   fireEvent.click(await within(site).findByRole('button', { name: 'Filter' }))
-  await waitFor(() => expect(pathSteps().map((s) => s.textContent)).toEqual([SITE, 'Region: Kerala', 'Enchakkal · ENK']))
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+  // The places by name (the ▾ beside the current one has none).
+  expect(pathSteps().map((s) => s.textContent).filter(Boolean)).toEqual([SITE, 'Enchakkal · ENK'])
+  fireEvent.click(pathSteps()[0])
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: /^Enchakkal/ })).not.toBeInTheDocument())
+  expect(screen.getAllByTestId('row-check')).toHaveLength(2)
 })
 
 // Checklist 21: a list line goes to the pane from the keyboard.
@@ -351,21 +357,25 @@ test("after Filter from the pane, the browser's back button lands on the filter'
   const history = (view.router as unknown as { history: { length: number; back: () => void } }).history
   const before = history.length
   fireEvent.click(await within(site).findByRole('button', { name: 'Filter' }))
-  await waitFor(() => expect(pathSteps().map((s) => s.textContent)).toEqual([SITE, 'Region: Kerala', 'Enchakkal · ENK']))
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
   expect(history.length).toBe(before + 1)
   history.back()
-  await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { current: 'step' })).toHaveTextContent('Region: Kerala'))
-  expect(pathSteps().map((s) => s.textContent)).toEqual([SITE, 'Region: Kerala', 'Enchakkal · ENK'])
+  // #1678 point 4: the list, filtered, in the place named by the list.
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: /^Enchakkal/ })).not.toBeInTheDocument())
+  expect(screen.getAllByTestId('row-check')).toHaveLength(2)
+  expect(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { current: 'step' })).toHaveTextContent(SITE)
+  expect(pathSteps().map((s) => s.textContent)).toEqual([SITE, 'Enchakkal · ENK'])
 })
 
-test('a filter added while a row is in the pane is named on the path by the filter', async ({ admin }) => {
+// #1678: a filter added while a row is in the pane adds no place to the path; the pane stays.
+test('a filter added while a row is in the pane adds no place to the path', async ({ admin }) => {
   await openEnchakkal(admin)
-  const before = pathSteps().length
+  const before = pathSteps().map((s) => s.textContent)
   fireEvent.focus(screen.getByTestId('std-filter-region'))
   const options = await screen.findByTestId('link-options-region')
   fireEvent.mouseDown((await within(options).findAllByTestId('link-option')).find((o) => o.textContent === 'Kerala')!)
-  await waitFor(() => expect(pathSteps()).toHaveLength(before + 1))
-  expect(within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button', { current: 'step' })).toHaveTextContent('Region: Kerala')
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+  expect(pathSteps().map((s) => s.textContent)).toEqual(before)
   expect(await pane('Enchakkal')).toBeInTheDocument()
 })
 

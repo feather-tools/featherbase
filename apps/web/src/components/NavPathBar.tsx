@@ -1,16 +1,19 @@
 import { useEffect } from 'react'
-import { PathBar, RecentPaths } from '@featherbase/ui-kit/internal'
-import { encodePath, type NavPath } from '../lib/nav-path'
+import { PathBar, RecentPaths } from '@featherbase/ui-kit'
+import { encodePath, pathPlaces, type NavPath } from '../lib/nav-path'
 import { usePageNavigation } from '../lib/navigation'
 import { useNavigationSettings } from '../lib/nav-settings'
 import { useCompactWalkLabels, useStepLabels } from '../lib/step-labels'
 import { SidewaysMenu, WalkControl, useWalk, useWalkKeys } from './SidewaysMenu'
 
-// #910 checklist 11–14: the path bar of a list or row page. Its steps are
-// named per viewer; Back, Forward and each step move along the path (each a
-// browser history entry); Copy link copies this step's address; Recent paths
-// offers the person's last ten walks, remembered in their settings (and in the
-// sidebar's Recently Opened, #1288).
+// #910 checklist 11–14: the path bar of a list or row page. Its places are
+// named per viewer; Back, Forward and each place move along the path (each a
+// browser history entry); Recent paths offers the person's last ten walks,
+// remembered in their settings (and in the sidebar's Recently Opened, #1288).
+// #1678 (owner's choice B): it shows the places the person has been, so steps
+// that only filter one list are one place, and a list only filtered shows no
+// bar; the browser's Back still undoes each filter. No Copy link: the address
+// has the link.
 
 export function NavPathBar() {
   // Drawn only by the list and row pages, inside their walk's provider.
@@ -29,18 +32,21 @@ export function NavPathBar() {
     if (settings.ready) settings.remember(path)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, settings.ready])
-  // #1013: one step is no path, and would only repeat the page's own heading.
+  const places = pathPlaces(path)
+  // #1013: one place is no path, and would only repeat the page's own heading (and, #1678, its filter chips).
   // #1288: remembered walks are reopened from the sidebar's Recently Opened, so nothing shows here.
-  if (path.steps.length < 2) return null
+  if (places.length < 2) return null
+  // A place is named by its first step and opened where it was left; the current one is where the person is.
+  const here = places.findIndex((p) => p.first <= path.at && path.at <= p.last)
+  const open = (i: number) => nav.go(i === here ? path.at : places[i].last)
   return (
     <div className="mb-3">
       <PathBar
-        steps={path.steps.map((_, i) => ({ key: String(i), label: labels[i] }))}
-        current={path.at}
-        onStep={nav.go}
-        onBack={() => nav.go(path.at - 1)}
-        onForward={() => nav.go(path.at + 1)}
-        onCopyLink={() => navigator.clipboard.writeText(new URL(nav.href(path), window.location.origin).href)}
+        steps={places.map((p) => ({ key: String(p.first), label: labels[p.first] }))}
+        current={here}
+        onStep={open}
+        onBack={() => open(here - 1)}
+        onForward={() => open(here + 1)}
         recent={<RecentWalks paths={settings.recent} onPick={nav.open} />}
         // #1282 I1: the other rows of the list the last step came from, on the last step only.
         // #1343 W1: then "‹ 3 of 12 ›" to walk them.

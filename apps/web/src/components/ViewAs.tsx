@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { setViewedPerson, viewedPerson } from '../lib/viewing-as'
 import { ActSessionChanges, ExitActAs, actSessionQuery, countOf, namesOf, EarlierActSessions } from './ActAs'
-import { Card, EmptyState, Eye, History, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit/internal'
+import { Card, EmptyState, Eye, History, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
 
 export interface ViewAsPerson {
   person: string

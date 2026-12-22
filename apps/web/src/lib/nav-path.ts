@@ -57,6 +57,8 @@ export interface NavStep {
   compact?: boolean
   // #1259: a saved view's own view, kept while the walk goes on from it
   layout?: ListLayout
+  // #1650: the list shows only the rows this person starred; a link shows each person their own
+  starred?: true
 }
 
 export interface NavPath {
@@ -151,7 +153,7 @@ function readPane(v: unknown): NavPane | null {
   return pane
 }
 
-const STEP_KEYS = ['screen', 'table', 'row', 'filters', 'pane', 'view', 'linksAs', 'expanded', 'place', 'compact', 'layout'] as const
+const STEP_KEYS = ['screen', 'table', 'row', 'filters', 'pane', 'view', 'linksAs', 'expanded', 'place', 'compact', 'layout', 'starred'] as const
 
 // A valid step, rebuilt in a fixed key order (so equal steps encode the
 // same), or null.
@@ -203,6 +205,10 @@ function readStep(v: unknown): NavStep | null {
     if (!oneOf(v.layout, LIST_LAYOUTS)) return null
     step.layout = v.layout
   }
+  if (v.starred !== undefined) {
+    if (v.starred !== true) return null
+    step.starred = true
+  }
   return step
 }
 
@@ -217,6 +223,22 @@ const sameStep = (a: NavStep, b: NavStep) => JSON.stringify(normalise(a)) === JS
 export function stepShows(step: NavStep): string {
   const row = step.pane ? [step.pane.table, step.pane.row] : step.screen === 'row' ? [step.table, step.row] : [step.table]
   return JSON.stringify([row, step.filters ?? []])
+}
+
+// #1678 (owner's choice B): where the person has been, for the path row. Steps that only filter one list, or
+// one record in its pane (or open another of its groups, or another layout), are one place; each filter is
+// still a step, so the browser's Back undoes it. `first` names the place, `last` is where it was left.
+export interface PathPlace { first: number; last: number }
+const placeOf = (step: NavStep) => JSON.stringify([step.screen, step.table, step.row ?? null, step.pane?.table ?? null, step.pane?.row ?? null])
+
+export function pathPlaces(path: NavPath): PathPlace[] {
+  const places: PathPlace[] = []
+  path.steps.forEach((step, i) => {
+    const before = places[places.length - 1]
+    if (before && placeOf(path.steps[before.last]) === placeOf(step)) before.last = i
+    else places.push({ first: i, last: i })
+  })
+  return places
 }
 
 // ---------- moving along the path ----------

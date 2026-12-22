@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { PanePlaceValue } from '@featherbase/ui-kit/internal'
+import type { PanePlaceValue } from '@featherbase/ui-kit'
 import { NAVIGATION_SETTINGS } from 'shared'
 import { api, getToken } from './api'
 import { decodeRecent, encodePath, rememberWalk, type NavPath } from './nav-path'
@@ -19,6 +19,8 @@ interface Stored {
   recentPathTimes?: Record<string, unknown>
   /** #1229: others' shared saved views this person put in their sidebar. */
   starredViews?: string[]
+  /** #1650: whether the starred records are unfolded in the sidebar. */
+  starredOpen?: boolean
 }
 
 /** The Admin sidebar's saved views (GET /api/saved_views/sidebar), under the
@@ -90,6 +92,8 @@ export function useNavigationSettings() {
       // The sidebar's list reads the stars on the server: ask again once saved.
       void settingsWrite.then(() => refreshSavedViews(queryClient))
     },
+    starredOpen: settings.starredOpen === true,
+    setStarredOpen: (starredOpen: boolean) => save({ starredOpen }),
     ready: !stored.isPending,
     panePlace: PLACES.includes(settings.panePlace as PanePlaceValue) ? settings.panePlace! : 'auto',
     setPanePlace: (panePlace: PanePlaceValue) => save({ panePlace }),

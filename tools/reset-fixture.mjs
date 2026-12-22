@@ -14,6 +14,15 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const serverRequire = createRequire(join(root, 'apps/server/package.json'))
 const { default: postgres } = serverRequire('postgres')
 
+/** A tools file and every tools file it imports, theirs in turn: what the copy needs to run. */
+export function toolsNeeded(file, seen = new Set()) {
+  if (!seen.has(file)) {
+    seen.add(file)
+    for (const [, , local] of readFileSync(join(root, 'tools', file), 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)(['"])\.\/([\w.-]+\.mjs)\1/g)) toolsNeeded(local, seen)
+  }
+  return seen
+}
+
 export async function resetFixture() {
   const url = new URL(process.env.DATABASE_URL || 'postgres://postgres:postgres@127.0.0.1:5432/postgres')
   assertLocal({ DATABASE_URL: url.toString() })
@@ -27,7 +36,7 @@ export async function resetFixture() {
   const clients = []
   const env = { ...process.env, NODE_ENV: 'development', FEATHERBASE_ENV: 'development', FILE_STORAGE_DIR: '', DATABASE_URL: urls[0] }
   for (const folder of ['tools', 'apps/server/node_modules', 'client-apps/acme/sites', 'client-apps/acme/shop']) mkdirSync(join(base, folder), { recursive: true })
-  for (const file of ['dev.mjs', 'featherbase.mjs', 'instance-apps.mjs', 'site-file.mjs']) copyFileSync(join(root, 'tools', file), join(base, 'tools', file))
+  for (const file of toolsNeeded('featherbase.mjs')) copyFileSync(join(root, 'tools', file), join(base, 'tools', file))
   copyFileSync(join(root, 'apps/server/package.json'), join(base, 'apps/server/package.json'))
   // Resolve the real package (whose entry is src/index.js), not a workspace
   // node_modules tree with pnpm links whose layout differs on Windows.

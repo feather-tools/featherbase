@@ -14,15 +14,16 @@ import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { ActionDisclosure } from '../components/ActionDisclosure'
 import { TopBar } from '../components/TopBar'
 import { SidebarRecall, SidebarSavedViews } from '../components/SidebarDefaults'
+import { SidebarStarred } from '../components/SidebarStarred'
 import { metaQuery, type TableMeta } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
 import { SETTINGS_PATH, useWaitingCount } from './Settings'
 import { NoAccessPage, Waiting } from './RestrictedShell'
 import { HealthBanner, SetupBanner } from './InstanceHealth'
 import { useSetupOffer } from './FirstRunSetup'
-import { StatusPill } from '@featherbase/ui-kit/internal'
-import { Cable, Search, Settings, Eye, LogIn, Table, type LucideIcon } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { StatusPill } from '@featherbase/ui-kit'
+import { Cable, Search, Settings, Eye, LogIn, Table, type LucideIcon } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 import { ADMIN_HOME_SHORTCUT_DEF, NEW_ROW_SHORTCUT_DEF, noteShortcutUse, useShortcut } from '../lib/shortcuts'
 
 
@@ -260,6 +261,8 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
             <SidebarSections links="router" sections={[modules]} />
             {homePages.isLoading && <p className="px-4 py-1 text-xs text-ink-subtle">Loading…</p>}
           </nav>
+          {/* #1650: the person's starred records, one step away. */}
+          <SidebarStarred />
           {/* #101 Phase 2: recall without a keystroke — the same per-user
               buffer the command bar reads. */}
           <SidebarRecall />

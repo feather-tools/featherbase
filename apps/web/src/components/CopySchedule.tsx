@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { COPY_CADENCES } from 'shared'
 import { ApiError, api } from '../lib/api'
-import { Button, Notice, Select } from '@featherbase/ui-kit/internal'
+import { Button, Notice, Select } from '@featherbase/ui-kit'
 
 interface Schedule { row_id: string; cadence: string; enabled: boolean; last_outcome: string | null; last_result: string | null }
 

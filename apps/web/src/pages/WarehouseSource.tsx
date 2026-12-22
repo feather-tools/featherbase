@@ -6,7 +6,7 @@ import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { type WarehouseSource as Source } from '../lib/warehouse'
-import { Breadcrumbs, DataList, SearchableList, Skeleton, buttonClasses, cardClasses } from '@featherbase/ui-kit/internal'
+import { Breadcrumbs, DataList, SearchableList, Skeleton, buttonClasses, cardClasses } from '@featherbase/ui-kit'
 import { FormView } from '../components/FormView'
 
 export default function WarehouseSource({ name }: { name: string }) {

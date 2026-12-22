@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { buttonClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { tableSlug } from 'shared'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { renameTableInRecents } from '../lib/recents'

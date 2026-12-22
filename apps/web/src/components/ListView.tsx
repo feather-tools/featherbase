@@ -22,12 +22,12 @@ import { formatValue, useSettings } from '../lib/settings'
 import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
-import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit/internal'
-import { ChevronDown } from '@featherbase/ui-kit/internal'
+import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
+import { ChevronDown, Star } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
-import { fmtCount, fmtINR, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit/internal'
+import { fmtCount, fmtINR, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
 import { failureMessage } from '../lib/import-run'
 import { ImportConflicts } from './ImportConflicts'
 import { ActionDisclosure } from './ActionDisclosure'
@@ -46,6 +46,7 @@ import { RecentStrip } from './RecentStrip'
 import { ListTicksContext, TickRefused, tickRequest, useListTicks } from './ListTicks'
 import { LinkCellFilter, ListRow, NAME_CLIP, PhoneList, cell, columnKind } from './ListRows'
 import { usePageTitle } from '../lib/page-title'
+import { useTableStars } from '../lib/stars'
 import { summableColumn } from '../lib/column-kinds'
 
 const PAGE = 20
@@ -244,7 +245,18 @@ export function ListView({
   const canPurge = isSystemManager && tableCanPurge(meta.data)
   const withRetired = retirable && status !== 'active'
   // The filters the page applies and the person never sees as chips: the page's own, and Retired's.
-  const pageFilters: Filter[] = [...(baseFilters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  // #1650: this person's stars on the Table's rows, and whether the list shows only those (kept in the walk's step).
+  const starTable = meta.data?.view_of ?? table
+  const stars = useTableStars(starTable)
+  const starredOnly = nav?.step.starred === true
+  const starFilters: Filter[] = starredOnly ? [['row_id', 'in', stars.ids]] : []
+  function showStarred(on: boolean) {
+    if (!nav) return
+    const { starred: _, ...rest } = nav.step
+    nav.replace(on ? { ...rest, starred: true } : rest)
+  }
+  const ownFilters: Filter[] = [...(baseFilters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  const pageFilters: Filter[] = [...ownFilters, ...starFilters]
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   const settingsWrite = useRef(Promise.resolve())
@@ -276,7 +288,9 @@ export function ListView({
     return () => opener?.focus()
   }, [confirmingBulkDelete])
   const filterKey = JSON.stringify([pageFilters, filters])
-  useEffect(() => setStart(0), [filterKey])
+  // #1650: taking a star off changes which rows a starred list has, not what was asked for, so its page stays.
+  const askedKey = JSON.stringify([ownFilters, starredOnly, filters])
+  useEffect(() => setStart(0), [askedKey])
   useEffect(() => setSelected(new Set()), [filterKey, start, table])
   // #100 pattern 5 (Access subdatasheets): rows of tables with Sub-table
   // columns expand their child rows inline via a chevron.
@@ -391,7 +405,7 @@ export function ListView({
     queryKey: ['list', table, columns.map((c) => c.column_name), orderBy, start, filterKey, withRetired, ticked],
     // #1282 A4: the rows wait for this person's settings and the Table's default, so they load once, in the
     // order and columns the person will see.
-    enabled: Boolean(meta.data) && settingsLoaded && !viewDefault.isPending,
+    enabled: Boolean(meta.data) && settingsLoaded && !viewDefault.isPending && (!starredOnly || stars.ready),
     placeholderData: keepPreviousData,
     queryFn: () =>
       listResource(table, {
@@ -408,7 +422,7 @@ export function ListView({
   useEffect(() => {
     if (!list.data || list.isError) return
     rememberListPlace(table, {
-      filters, orderBy, withRetired, start,
+      filters: [...starFilters, ...filters], orderBy, withRetired, start,
       ids: list.data.data.map((r) => String(r.row_id)),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -536,6 +550,12 @@ export function ListView({
       title="No Rows Match These Filters"
       body="Take a filter off, or clear them all."
       action={<Button onClick={() => onFiltersChange([], { replace: true })} data-testid="list-empty-clear">Clear All Filters</Button>}
+    />
+  ) : starredOnly ? (
+    <EmptyState
+      title="No Starred Rows"
+      body="Star a row and it shows here."
+      action={<Button onClick={() => showStarred(false)}>Show All Rows</Button>}
     />
   ) : empty ?? (
     // #1242 (admin-lists 9): an empty Table shows the way forward (TLC-J1.2):
@@ -898,6 +918,13 @@ export function ListView({
               }} />
           </div>
         )}
+        {nav && meta.data && (
+          <Button aria-pressed={starredOnly} onClick={() => showStarred(!starredOnly)} data-testid="starred-filter"
+            className={`whitespace-nowrap ${starredOnly ? 'bg-action-tint text-action' : ''}`}
+            icon={<Star aria-hidden size={16} className={starredOnly ? 'fill-current' : undefined} />}>
+            Starred<StarredCount table={table} ids={stars.ids} filters={ownFilters} withRetired={withRetired} refreshedAt={list.dataUpdatedAt} />
+          </Button>
+        )}
         {onFiltersChange && meta.data && (
           <>
             <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
@@ -1196,7 +1223,7 @@ export function ListView({
           <div className="flex w-[330px] shrink-0 flex-col rounded-xl bg-surface p-1.5 shadow-sm" ref={setTableScroll}>
             {rows.length ? (
               <ActingMarksContext.Provider value={actingMarks}>
-                <RecordCards table={table} titleColumn={meta.data?.title_column} rows={rows} columns={columns} settings={settings}
+                <RecordCards table={table} starTable={starTable} titleColumn={meta.data?.title_column} rows={rows} columns={columns} settings={settings}
                   open={paneRow} onOpen={(row) => openPane?.({ table, row })} />
               </ActingMarksContext.Provider>
             ) : <p className="px-3 py-6 text-center text-sm text-ink-subtle">{noRows}</p>}
@@ -1245,8 +1272,9 @@ export function ListView({
                   </label>
                 </th>
               )}
+              <th className={headCellClasses({ first: !expandable && isRowsReadOnly(meta.data), className: 'w-6 pr-0' })}><span className="sr-only">Star</span></th>
               {columns.map((col, i) => (
-                <th key={col.column_name} className={headCellClasses({ kind: columnKind(col), first: i === 0 && !expandable && isRowsReadOnly(meta.data), className: `p-0 ${i === 0 ? 'sticky left-0 z-[3]' : ''}` })}>
+                <th key={col.column_name} className={headCellClasses({ kind: columnKind(col), className: `p-0 ${i === 0 ? 'sticky left-0 z-[3]' : ''}` })}>
                   <button
                     className={`flex h-9 w-full items-center px-3 font-medium text-ink-subtle hover:text-ink ${columnJustifyClasses(columnKind(col))}`}
                     data-testid={`col-${col.column_name}`}
@@ -1276,6 +1304,7 @@ export function ListView({
                 key={String(row.row_id)}
                 row={row}
                 table={table}
+                starTable={starTable}
                 columns={columns}
                 settings={settings}
                 title={meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)}
@@ -1297,7 +1326,7 @@ export function ListView({
               <tr>
                 <td
                   colSpan={
-                    columns.length + 1 + factColumns.length +
+                    columns.length + 2 + factColumns.length +
                     (expandable ? 1 : 0) +
                     (isRowsReadOnly(meta.data) ? 0 : 1)
                   }
@@ -1365,6 +1394,26 @@ export function ListView({
       )}
     </div>
   )
+}
+
+/** #1650: how many starred rows this list can show: a view, or the Active rows, may hold fewer than the person starred. */
+function StarredCount({ table, ids, filters, withRetired, refreshedAt }: {
+  table: string
+  ids: string[]
+  filters: Filter[]
+  withRetired: boolean
+  /** When the list's rows last arrived: a row retired or finished since may have left it. */
+  refreshedAt: number
+}) {
+  const asked: Filter[] = [...filters, ['row_id', 'in', ids]]
+  const count = useQuery({
+    queryKey: ['starred-count', table, JSON.stringify(asked), withRetired, refreshedAt],
+    enabled: ids.length > 0 && refreshedAt > 0,
+    placeholderData: keepPreviousData,
+    retry: false,
+    queryFn: () => listResource(table, { filters: asked, fields: ['row_id'], with_retired: withRetired, limit_page_length: 1 }).then((r) => r.total),
+  })
+  return ids.length > 0 && count.data ? <> {fmtCount(count.data)}</> : null
 }
 
 /** #1276: the exact total of one column over a list's filters, from the server's

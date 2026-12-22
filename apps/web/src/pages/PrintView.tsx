@@ -4,7 +4,7 @@ import { choiceLabel } from 'shared'
 import { api, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { NO_COLUMN_TYPES, useMeta, type ColumnDef, type TableMeta } from '../lib/meta'
-import { buttonClasses, inputClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, inputClasses } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 

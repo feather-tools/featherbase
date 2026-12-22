@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref, type ListFilter } from 'shared'
-import { GroupChip, NoneFold } from '@featherbase/ui-kit/internal'
+import { GroupChip, NoneFold } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
 import { useNavigation } from '../lib/navigation'

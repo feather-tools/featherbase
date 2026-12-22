@@ -9,7 +9,7 @@ state intact.
 
 ### Requirement: Change applications from the shared navigation
 
-The user SHALL change between accessible applications and Featherbase through the existing application-name dropdown in every application, Tickets and Dash among them, without a separate administration control or duplicate platform link. Unavailable applications and destinations the user cannot access SHALL NOT be offered.
+The user SHALL change between accessible applications and Featherbase through the existing application-name dropdown in every application, Tickets and Dash among them, without a separate administration control or duplicate platform link. Unavailable applications and destinations the user cannot access SHALL NOT be offered. Signing in SHALL still take Dash's reader to Dash.
 
 #### Scenario: Featherbase is a destination alongside the applications
 
@@ -23,10 +23,26 @@ And no separate administration control is offered on Tickets
 #### Scenario: A reader sees only accessible destinations
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user opens the application choices in Dash
-Then Tickets and Dash are offered
-But Featherbase is not offered
+Then Dash, Featherbase and Tickets are offered
+```
+
+#### Scenario: Someone with no grant of their own is offered only Tickets
+
+```gherkin
+Given the user holds no grant of their own
+When the user opens the application choices in Tickets
+Then only Tickets is offered
+```
+
+#### Scenario: Dash's reader lands in Dash
+
+```gherkin
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+When the user signs in
+Then Dash opens
+And Featherbase lists only the tables their roles reach
 ```
 
 ### Requirement: Applications share app-focused navigation
@@ -36,7 +52,7 @@ Every application SHALL use one app-focused sidebar with Featherbase's shared na
 #### Scenario: Tickets keeps its ticket views
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 And the user has raised a ticket titled Count the blue shirts
 When the user opens My Requests through the shared navigation
 Then the ticket Count the blue shirts is shown
@@ -46,7 +62,7 @@ And the shared navigation identifies My Requests as current
 #### Scenario: Dash keeps the selected store
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 And the user has selected Lakeside in Dash
 When the user opens the report through the shared navigation
 Then Lakeside remains selected
@@ -60,7 +76,7 @@ Featherbase Admin, the account pages and every app SHALL share one chrome, the s
 #### Scenario: The sidebar collapses the same way in every application
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user presses Ctrl+B in Tickets
 Then Tickets' navigation shows only its icons
 When the user opens Dash
@@ -72,7 +88,7 @@ Then Dash's navigation is shown in full
 #### Scenario: Typing keeps the shortcut for the field
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user presses Ctrl+B while typing in Tickets' search
 Then Tickets' navigation stays shown
 ```
@@ -80,8 +96,18 @@ Then Tickets' navigation stays shown
 #### Scenario: The account pages carry the application switcher
 
 ```gherkin
-Given the user can open Tickets and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user opens Sign-in methods from Dash's account menu
+Then the application name shows Featherbase
+And Tickets and Dash are offered beside it
+```
+
+#### Scenario: The account pages on Dash's own address
+
+```gherkin
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+And Dash has an address of its own
+When the user opens Sign-in methods from Dash's account menu on that address
 Then the application name shows Dash
 And Tickets is offered beside it
 ```
