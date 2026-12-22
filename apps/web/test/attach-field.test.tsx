@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'
 import { pickedFile, useNodeMultipart } from './node-multipart'
+import { grantRole } from 'server/test/fixtures'
 
 type Admin = Parameters<typeof renderApp>[1]
 const DT = 'Ui Attach Dt'
@@ -104,4 +105,23 @@ test("#1728: a column whose files are public, such as a glossary term's picture,
   await screen.findByTestId('attach-btn-picture', {}, { timeout: 8000 })
   pick('picture', pickedFile('gate.png', 'png bytes', 'image/png'))
   expect((await screen.findByTestId('attach-preview-picture')).getAttribute('src')).toMatch(/^\/files\/[0-9a-f]{16}_gate\.png$/)
+})
+
+test('#1728: someone who may only read the record opens its files from the form, by the name they were given', async ({ admin, createUser }) => {
+  await seed(admin)
+  await useNodeMultipart()
+  await open(admin)
+  pick('photo', pickedFile('avatar.png', 'png bytes', 'image/png'))
+  await screen.findByTestId('attach-preview-photo')
+  await userEvent.click(screen.getByTestId('form-save'))
+  await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Saved'))
+  const { photo } = await stored(admin)
+  await grantRole(admin, { role: 'Attach Reader', table: DT, can_read: true })
+  const reader = await createUser({ email: 'attach-reader@example.test', roles: ['Attach Reader'] })
+
+  cleanup()
+  await renderApp(PATH, reader)
+  const link = await screen.findByRole('link', { name: 'avatar.png' }, { timeout: 8000 })
+  expect(link).toHaveAttribute('href', photo!)
+  expect((await reader.fetch(photo!)).status).toBe(200)
 })
