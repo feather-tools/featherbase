@@ -44,7 +44,8 @@ export function Calendar({
   const [view, setView] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
   const dates = readableColumnsOf(meta.data, 'Date')
-  const field = dateColumn && dates.some((column) => column.column_name === dateColumn) ? dateColumn : dates[0]?.column_name
+  // A column the page names is followed only where this person can read it: never quietly another one.
+  const field = dateColumn ? (dates.some((column) => column.column_name === dateColumn) ? dateColumn : undefined) : dates[0]?.column_name
   const titleColumn = titleColumnOf(meta.data)
   // The Table's own path is the topic: a move here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
@@ -76,7 +77,9 @@ export function Calendar({
     setError(null)
     const refused = await saveAsShown(calls, table, row, { [field!]: to }, 'Move failed')
     if (refused) setError(refused)
-    else await changed(tablePath(table))
+    // Read the rows again either way, the words staying on screen: after a refusal, a row changed elsewhere shows where
+    // it really is, with the change time a second try needs, and a deleted one goes.
+    await changed(tablePath(table))
   }
 
   function drop(e: React.PointerEvent) {

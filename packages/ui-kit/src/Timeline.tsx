@@ -48,8 +48,11 @@ export function Timeline({
   const [resize, setResize] = useState<{ bar: Bar; startX: number; end: number } | null>(null)
 
   const dates = readableColumnsOf(meta.data, 'Date').map((column) => column.column_name)
-  const startField = startColumn && dates.includes(startColumn) ? startColumn : dates[0]
-  const endField = endColumn && dates.includes(endColumn) ? endColumn : dates.find((column) => column !== startField)
+  // A column the page names is used only where this person can read it, never quietly swapped for another; one it
+  // leaves out is the first other Date column, so a bar never starts and ends on the same one.
+  const named = (column: string | undefined) => (column && dates.includes(column) ? column : undefined)
+  const startField = startColumn ? named(startColumn) : dates.find((column) => column !== endColumn)
+  const endField = endColumn ? named(endColumn) : dates.find((column) => column !== startField)
   const titleColumn = titleColumnOf(meta.data)
   // The Table's own path is the topic: a change here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
@@ -61,7 +64,7 @@ export function Timeline({
 
   if (meta.loading && !meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.error) return <p role="alert" className="text-sm text-negative">This Table could not be read.</p>
-  if (!startField || !endField)
+  if (!startField || !endField || startField === endField)
     return <p className="text-sm text-ink-muted" data-testid="gantt-no-dates">This Table needs two Date columns (start and end) for a timeline.</p>
 
   const movable = changeable(rows.data, endField)
@@ -87,7 +90,9 @@ export function Timeline({
     setError(null)
     const refused = await saveAsShown(calls, table, bar.row, { [endField!]: fromDayNum(end) }, 'Resize failed')
     if (refused) setError(refused)
-    else await changed(tablePath(table))
+    // Read the rows again either way, the words staying on screen: after a refusal, a row changed elsewhere shows where
+    // it really is, with the change time a second try needs, and a deleted one goes.
+    await changed(tablePath(table))
   }
 
   function onPointerMove(e: React.PointerEvent) {
