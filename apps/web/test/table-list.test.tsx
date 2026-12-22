@@ -44,6 +44,9 @@ function answerRows(path: string) {
     : op === 'like'
     ? String(r[c]).toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase())
     : op === '>' ? Number(r[c]) > Number(v)
+    : op === 'in' ? (v as unknown as unknown[]).includes(r[c])
+    // a link to a picked row of another Table
+    : op === 'related' ? ((v as unknown as { filters: [string, string, string[]][] }).filters[0]?.[2] ?? [r[c]]).includes(String(r[c]))
     : String(r[c]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
@@ -57,8 +60,22 @@ function answerRows(path: string) {
 let own: Record<string, unknown> | null = null
 let refuseRows: PlatformRefusal | null = null
 let meta: typeof META = META
+/** The Tables linking to a Table, as the platform lists them for this person. */
+let backlinks: { table: string; column: string; via: null }[] = []
 /** The names the platform gives linked rows: only those the person may read. */
 let titles: { table: string; row_id: string; title: string }[] = []
+
+/** Quick Filter's counts: each list's values, under the filters asked with it. */
+function answerNarrow(path: string) {
+  const q = new URL(path, 'http://x').searchParams
+  const lists = JSON.parse(q.get('lists')!) as { path: { column: string }[]; pick?: [string, string, string[]] }[]
+  const count = (rows: Record<string, unknown>[], column: string) => {
+    const by = new Map<string | null, number>()
+    for (const row of rows) by.set((row[column] ?? null) as string | null, (by.get((row[column] ?? null) as string | null) ?? 0) + 1)
+    return [...by].map(([value, n]) => ({ value, count: n })).sort((a, b) => b.count - a.count)
+  }
+  return { lists: lists.map((l) => ({ values: count(ROWS, l.path[0].column) })) }
+}
 
 function renderList() {
   const put = vi.fn(async <T,>() => ({}) as T)
@@ -67,20 +84,33 @@ function renderList() {
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
     if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
+    if (path.endsWith(':backlinks')) return { backlinks: path === `/api/table/${TABLE}:backlinks` ? backlinks : [], holders: [] } as T
     if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
+    if (path.startsWith(`/api/table/${TABLE}:narrow?`)) return answerNarrow(path) as T
+    if (path.startsWith(`/api/table/${TABLE}:aggregate?`)) {
+      const all = answerRows(path.replace(':aggregate', '') + '&limit_page_length=1000').data
+      const sum = new URL(path, 'http://x').searchParams.get('sum')!
+      return { count: all.length, sum: String(all.reduce((n, row) => n + Number(row[sum] ?? 0), 0)) } as T
+    }
     if (path.startsWith(`/api/table/${TABLE}?`)) {
       if (refuseRows) throw refuseRows
       return answerRows(path) as T
     }
     throw new PlatformRefusal(`No answer for ${path}`, 404)
   })
+  const post = vi.fn(async <T,>(path: string): Promise<T> => {
+    if (path === '/api/row_titles') return { titles } as T
+    if (path === '/api/dashboard/count') return { count: 1 } as T
+    if (path === '/api/dashboard/chart') return { data: [{ label: 'SUP-1', value: 1 }] } as T
+    return {} as T
+  })
   const calls: PlatformCalls = {
     get: get as PlatformCalls['get'], put: put as PlatformCalls['put'],
-    post: async <T,>() => ({ titles }) as T, patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
+    post: post as PlatformCalls['post'], patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
-  return { get, put }
+  return { get, put, post }
 }
 
 /** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
@@ -93,6 +123,7 @@ beforeEach(() => {
   refuseRows = null
   meta = META
   titles = []
+  backlinks = []
   history.replaceState(null, '', '/pantry/?shelfView=wide')
   forgetOpens()
   // The platform's own list of the Tables this person may open (RecordLink asks it once a page).
@@ -434,4 +465,119 @@ test("Add filter picks a link column's row in the platform's picker", async () =
   fireEvent.mouseDown(await within(list).findByText('Riverbank Mill'))
   await userEvent.click(screen.getByTestId('filter-add'))
   await waitFor(() => expect(names()).toEqual(['Item 24']))
+})
+
+// ---- Quick Filter, Linked to…, Views and the total: the Admin's parts, on a package's page ----
+
+const quickFilter = () => screen.findByTestId('narrow-panel')
+const openQuickFilter = async () => { await userEvent.click(await screen.findByTestId('narrow-toggle')); return quickFilter() }
+const openViews = async () => userEvent.click(screen.getByRole('button', { name: 'Views' }))
+
+test('Quick Filter starts closed, and opens from its button', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.queryByTestId('narrow-panel')).not.toBeInTheDocument()
+  const panel = await openQuickFilter()
+  expect(await within(panel).findByRole('button', { name: 'Top 12' })).toBeInTheDocument()
+})
+
+test("a value picked in Quick Filter narrows the list, and shows as the list's own chip", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(await within(await openQuickFilter()).findByRole('button', { name: 'Top 12' }))
+  await rowsShown(['Item 24', 'Item 22'])
+  expect(JSON.parse(address().get('list.filters')!)).toEqual([['shelf', 'in', ['Top']]])
+  expect(screen.getByTestId('filter-chip')).toHaveTextContent('Shelf: Top')
+})
+
+test('picks in Quick Filter narrow in place: Back leaves the list rather than undoing one pick', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  const steps = history.length
+  await userEvent.click(await within(await openQuickFilter()).findByRole('button', { name: 'Top 12' }))
+  await rowsShown(['Item 24', 'Item 22'])
+  expect(history.length).toBe(steps)
+})
+
+test('Quick Filter opens as the person last left it, and is saved as the Admin saves it', async () => {
+  own = { narrowOpen: true }
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await quickFilter()
+  await userEvent.click(screen.getByTestId('narrow-toggle'))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { narrowOpen: false }))
+  expect(screen.queryByTestId('narrow-panel')).not.toBeInTheDocument()
+})
+
+test('a linked row picked in Quick Filter is named by its chip, as a link to it', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  own = { narrowOpen: true }
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(await within(await quickFilter()).findByRole('button', { name: 'Hillside Farm 1' }))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  expect(await within(screen.getByTestId('filter-chip')).findByRole('link', { name: 'Hillside Farm' })).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+})
+
+test('Add filter offers Linked to…, which keeps the rows linked to the ones picked', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }, { table: 'pantry.supplier', row_id: 'SUP-2', title: 'Riverbank Mill' }]
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await screen.findByRole('option', { name: 'Linked to…' })
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'Linked to…')
+  await screen.findByRole('option', { name: 'pantry.supplier' }).catch(() => null)
+  await waitFor(() => expect(within(screen.getByTestId('linked-table')).getAllByRole('option').length).toBeGreaterThan(1))
+  await userEvent.selectOptions(screen.getByTestId('linked-table'), within(screen.getByTestId('linked-table')).getAllByRole('option')[1])
+  await userEvent.click(await screen.findByRole('checkbox', { name: /Hillside Farm/ }))
+  await userEvent.click(screen.getByTestId('linked-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  expect(await screen.findByText(/^Linked to .*: Hillside Farm$/)).toBeInTheDocument()
+  // Added: the Add filter row closes, as in the Admin.
+  expect(screen.queryByTestId('filter-field')).not.toBeInTheDocument()
+})
+
+test('Choose Columns, under Views, switches a column on for the person, as the Admin saves it', async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await openViews()
+  await userEvent.click(screen.getByTestId('list-columns'))
+  await userEvent.click(screen.getByTestId('list-col-toggle-note'))
+  await waitFor(() => expect(screen.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean)).toEqual(['Item name', 'Shelf', 'Quantity', 'Note']))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { shownCols: ['note'], hiddenCols: [] }))
+})
+
+test('Compact Rows, under Views, draws the rows close together and is saved for the person', async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  const cell = () => screen.getByTestId('list-rows').querySelector('td')!
+  expect(cell().className).toMatch(/\bh-11\b/)
+  await openViews()
+  await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
+  expect(cell().className).toMatch(/\bh-8\b/)
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { compact: true }))
+})
+
+test('a bare open draws the rows as the person last chose', async () => {
+  own = { compact: true }
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.getByTestId('list-rows').querySelector('td')!.className).toMatch(/\bh-8\b/)
+})
+
+test("the list's total adds up every row its filters keep, not the page shown", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(await screen.findByTestId('list-sum')).toHaveTextContent('Σ Quantity: 325')
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 156'))
+})
+
+test('no total while retired rows show, as in the Admin', async () => {
+  own = { status: 'all' }
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+  expect(screen.queryByTestId('list-sum')).not.toBeInTheDocument()
 })
