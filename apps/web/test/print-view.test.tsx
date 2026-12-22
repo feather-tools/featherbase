@@ -1,6 +1,7 @@
 import { tableSlug } from 'shared'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
@@ -240,3 +241,23 @@ test('columns and a Sub-table stored with no label print under their column name
   expect(await screen.findByTestId('print-field-customer', {}, { timeout: 8000 })).toHaveTextContent('customerAcme')
   expect(screen.getByTestId('print-table-lines')).toHaveTextContent(/^lines/)
 })
+
+test('the print page downloads its PDF with the kit\'s button, carrying the letterhead chosen there (#1662)', async ({ admin }) => {
+  await setup(admin)
+  const user = userEvent.setup()
+  const saved: Array<{ name: string; type: string }> = []
+  let blob: Blob | undefined
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:pdf' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, type: blob!.type }) })
+  const asked = vi.spyOn(globalThis, 'fetch')
+  await renderApp(printUrl(), admin)
+  await screen.findByTestId('letter-head-header')
+  await user.selectOptions(screen.getByTestId('letter-head-picker'), 'Pv Branch')
+  await user.click(screen.getByRole('button', { name: 'Download PDF' }))
+  await waitFor(() => expect(saved).toEqual([{ name: 'pv-1.pdf', type: 'application/pdf' }]), { timeout: 30_000 })
+  expect(asked.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/api/print/'))).toEqual([
+    `/api/print/${encodeURIComponent(DT)}/pv-1?letter_head=Pv+Branch`,
+  ])
+  vi.restoreAllMocks()
+}, 60_000)
