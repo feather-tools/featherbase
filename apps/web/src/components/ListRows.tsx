@@ -41,7 +41,7 @@ import { cellText as cell } from '@featherbase/ui-kit'
 
 export { cell }
 
-import { NAME_CLIP } from '@featherbase/ui-kit'
+import { NAME_CLIP, SelectRow } from '@featherbase/ui-kit'
 
 export { NAME_CLIP }
 
@@ -138,15 +138,7 @@ export function ListRow({
         )}
         {selectable && (
           <td className={cellClasses({ density, first: !expandable })}>
-            <label className="cursor-pointer">
-              <input
-                type="checkbox"
-                aria-label={`Select ${shownTitle(title)}`}
-                data-testid="row-check"
-                checked={selected}
-                onChange={onToggleSelect}
-              />
-            </label>
+            <SelectRow title={shownTitle(title)} selected={selected} onToggle={onToggleSelect} />
           </td>
         )}
         <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
@@ -402,7 +394,7 @@ export function PhoneList({
   columns: ListColumn[]
   settings: Settings
   selectable: boolean
-  selected: Set<string>
+  selected: ReadonlySet<string>
   onToggleRow: (name: string) => void
   onSelectPage: (all: boolean) => void
   sort: { field: string; dir: 'asc' | 'desc' } | null

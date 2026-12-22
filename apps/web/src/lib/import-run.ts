@@ -7,6 +7,7 @@
 // source rows; parse-file's excelRow turns those into Excel numbers at
 // display time.
 import { splitForSend, type CoercedRow } from 'shared'
+import { failureMessage } from '@featherbase/ui-kit'
 import { api } from './api'
 
 // Named import threshold (packages/shared/src/import.ts): rows per :import call; log rows are per part. Previously
@@ -16,17 +17,6 @@ const IMPORT_CHUNK = 500
 export interface ImportFailure {
   sourceIndex: number
   message: string
-}
-
-/** What a refused row says (#416): the server's message plus, when it names
- *  them, each refused column and why — "Invalid values for X" alone does not
- *  tell anyone which cell to fix. */
-export function failureMessage(
-  f: { message: string; fields?: Record<string, string> },
-  columnLabel: (column: string) => string = (c) => c,
-): string {
-  const parts = Object.entries(f.fields ?? {}).map(([column, why]) => `${columnLabel(column)}: ${why}`)
-  return parts.length ? `${f.message} — ${parts.join('; ')}` : f.message
 }
 
 // UPS-R1's optional upsert arguments, as the server expects them.

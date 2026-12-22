@@ -76,11 +76,11 @@ test('a bulk delete on a connected Table tries every row and keeps the failed on
   const rows = await screen.findByTestId('list-rows', {}, { timeout: 8000 })
   await waitFor(() => expect(within(rows).getAllByTestId('row-check')).toHaveLength(3))
   for (const check of within(rows).getAllByTestId('row-check')) fireEvent.click(check)
-  // Gone from the source meanwhile: that row alone fails.
+  // Gone from the source meanwhile: that row alone fails, named as the list names it.
   await cli.unsafe('delete from web_srf.shelf where id = 2')
   fireEvent.click(await screen.findByTestId('bulk-delete'))
   fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
-  expect(await screen.findByTestId('bulk-error')).toHaveTextContent('2 of 3 deleted. 2: Srf Partial 2 not found')
+  expect(await screen.findByTestId('bulk-error')).toHaveTextContent('2 of 3 deleted. A2: Srf Partial 2 not found')
   expect(screen.getByTestId('bulk-count')).toHaveTextContent('1 selected')
   expect(await cli`select id from web_srf.shelf`).toHaveLength(0)
 })
