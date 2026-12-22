@@ -4,7 +4,7 @@
 // real events reach the rendered page through realtime-bridge.ts; the change
 // comes from another client of the same server, as a second session's would.
 import { tableSlug } from 'shared'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { focusManager } from '@tanstack/react-query'
@@ -255,25 +255,29 @@ test("a save refused over someone else's change keeps what was typed, though the
   expect(await admin.get(`/api/table/${enc(DT)}/rt-refused`)).toMatchObject({ title: 'theirs' })
 })
 
-test("the page's own submit, retire and reactivate show the record as it is now, with no notice", async ({ admin }) => {
+/** No notice shows, once the row's re-read after its event has had time to land. */
+async function noNotice() {
+  await new Promise((done) => setTimeout(done, 1000))
+  expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
+}
+
+test("the page's own submit shows the record as it is now, with no notice", async ({ admin }) => {
   await admin.post('/api/table_def', { name: 'Rt Order', id_pattern: 'prompt', is_submittable: true, columns: [{ column_name: 'title', column_type: 'Data' }] })
   await admin.post('/api/table/Rt%20Order', { row_id: 'rt-order', title: 'Two chairs' })
-  await seed(admin)
-  await admin.post(`/api/table/${enc(DT)}`, { row_id: 'rt-shed', title: 'Shed' })
   bridge = bridgeRealtime()
   const user = userEvent.setup()
-  const noNotice = async () => {
-    // long enough for the row's re-read after its event to have landed
-    await new Promise((done) => setTimeout(done, 1000))
-    expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
-  }
   await renderApp(`/featherbase/admin/table/${enc(tableSlug('Rt Order'))}/row/rt-order`, admin)
   await waitFor(() => expect(live()).toContain('row:Rt Order:rt-order'), { timeout: 8000 })
   await user.click(await screen.findByTestId('form-submit'))
   await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Submitted'))
   await noNotice()
-  cleanup()
+})
 
+test("the page's own retire and reactivate show the record as it is now, with no notice", async ({ admin }) => {
+  await seed(admin)
+  await admin.post(`/api/table/${enc(DT)}`, { row_id: 'rt-shed', title: 'Shed' })
+  bridge = bridgeRealtime()
+  const user = userEvent.setup()
   await openRow(admin, 'rt-shed', 'Shed')
   await waitFor(() => expect(live()).toContain(`row:${DT}:rt-shed`))
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
@@ -286,4 +290,4 @@ test("the page's own submit, retire and reactivate show the record as it is now,
   await user.click(await screen.findByTestId('form-reactivate'))
   await waitFor(() => expect(screen.queryByTestId('retired-notice')).toBeNull())
   await noNotice()
-}, 60_000)
+}, 30_000)

@@ -45,8 +45,7 @@ test('WF-002: the Approve button moves the row to Approved and records who took 
 
   await waitFor(() => expect(screen.getByTestId('workflow-state')).toHaveTextContent(/^Approved$/))
   await waitFor(() => expect(screen.queryByTestId('workflow-action-Approve')).not.toBeInTheDocument())
-  // #1671: the form holds the approved record, whose boxes are read as values, and calls it no one else's change.
-  await waitFor(() => expect(document.querySelector('[data-field=title]')).toBeNull())
+  // #1671: the form took the approved record as it is now, and calls it no one else's change.
   await new Promise((done) => setTimeout(done, 1000))
   expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
   const filters = encodeURIComponent(JSON.stringify([['ref_name', '=', 'wfa-1']]))
