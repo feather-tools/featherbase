@@ -49,7 +49,7 @@ describe("an app's own reads and actions", () => {
     expect(refused).toBeInstanceOf(ApiError)
     expect(refused).toMatchObject({ message: 'Check the order', status: 417, type: 'ValidationError', fields })
     expect(await orders.table('orders.order').save({ quantity: 0 }).catch(e => e)).toMatchObject({ status: 417, type: 'ValidationError', fields })
-    const plain = await orders.read('open_orders').catch(e => e)
+    const plain = await orders.read('open_orders').catch(e => e) as ApiError
     expect(plain).toMatchObject({ message: 'Orders is not open to you.', status: 403, type: 'PermissionError' })
     expect(plain.fields).toBeUndefined()
   })
