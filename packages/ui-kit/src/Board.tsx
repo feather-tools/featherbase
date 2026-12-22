@@ -83,7 +83,9 @@ export function Board({
     setError(null)
     const refused = await saveAsShown(calls, table, row, { [field!]: to }, 'Move failed')
     if (refused) setError(refused)
-    else await changed(tablePath(table))
+    // Read the rows again either way, the words staying on screen: after a refusal, a row changed elsewhere shows where
+    // it really is, with the change time a second try needs, and a deleted one goes.
+    await changed(tablePath(table))
   }
 
   function drop(e: React.PointerEvent) {
