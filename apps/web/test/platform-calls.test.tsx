@@ -270,6 +270,23 @@ test('an answer sent before a change and arriving after it is never drawn over t
   expect(screen.getByTestId('thread')).toHaveTextContent('Yes, 4°')
 })
 
+test('a change is answered only when the newest answer is drawn, though another change overtook its read', async () => {
+  const server = slowServer()
+  const answered: string[] = []
+  function Two() {
+    const changed = usePlatformChange()
+    return <>{['first', 'second'].map((name) => <button key={name} onClick={() => void changed('comments').then(() => answered.push(name))}>{name}</button>)}</>
+  }
+  render(<PlatformProvider calls={server.calls}><Thread /><Two /></PlatformProvider>)
+  await act(async () => { server.waiting[0](['Is BIN-1 cold?']) })
+  fireEvent.click(screen.getByRole('button', { name: 'first' }))
+  fireEvent.click(screen.getByRole('button', { name: 'second' }))
+  await act(async () => { server.waiting[1](['Is BIN-1 cold?']) })
+  expect(answered).toEqual([])
+  await act(async () => { server.waiting[2](['Is BIN-1 cold?', 'Yes, 4°']) })
+  expect(answered.sort()).toEqual(['first', 'second'])
+})
+
 test("a read still on its way when the person changes is never drawn: only the new person's answer is", async () => {
   const server = slowServer()
   const page = () => <PlatformProvider calls={server.calls}><Thread /></PlatformProvider>
