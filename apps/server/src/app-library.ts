@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
@@ -57,8 +57,13 @@ async function namesSupplied(paths: string[]) {
     : [path]))).flat()
   const names = new Set<string>()
   for (const folder of folders) {
-    try { names.add((await readPackageDeclaration(folder)).manifest.name) } catch {
-      // Not a package: discovery reports it.
+    // Only the name: a package whose declaration is broken still claims it, and discovery shows its own error.
+    try {
+      const pkg = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8').catch(() => '{}'))
+      const manifest = JSON.parse(await readFile(resolve(folder, typeof pkg.featherbase === 'string' ? pkg.featherbase : 'featherbase.json'), 'utf8'))
+      if (typeof manifest.name === 'string') names.add(manifest.name)
+    } catch {
+      // No featherbase.json to read a name from: discovery reports it.
     }
   }
   return names
@@ -157,7 +162,8 @@ export async function prepareAndInstallApp(name: string) {
     const builder = pathToFileURL(resolve(checkout, 'tools/dev.mjs')).href
     await new Promise<void>((done, reject) => {
       const child = spawn(process.execPath, ['--input-type=module', '-e',
-        `import {buildApp} from ${JSON.stringify(builder)}; import {env,argv} from 'node:process'; buildApp({root:argv[1]},env)`, source.root],
+        // A client's package is installed with its repository (#1625), as deliver-app.mjs does.
+        `import {buildApp,repositoryOf} from ${JSON.stringify(builder)}; import {env,argv} from 'node:process'; buildApp({root:argv[1],repo:repositoryOf(argv[1])},env)`, source.root],
       { env: childEnvironment({}, [
         'PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'COMSPEC', 'PATHEXT',
         'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'CI',

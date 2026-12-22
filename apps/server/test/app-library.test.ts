@@ -3,6 +3,7 @@ import { test } from './pg-test'
 import { committedTest } from './pg-test-shared'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { appLibraryPaths, discoverAppLibrary } from '../src/app-library'
 import { discoverPackages } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
@@ -342,6 +343,9 @@ test('preparing a second app preserves the running first app registration', asyn
     const path = resolve(second, file)
     await writeFile(path, (await readFile(path, 'utf8')).replaceAll('other', 'second'))
   }
+  // A client's repository is one install (#1625): its packages are workspaces, with one lockfile.
+  await writeFile(resolve(root, 'client-apps/customer/package.json'), JSON.stringify({ name: 'customer', private: true, workspaces: ['second'] }))
+  execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'], { cwd: resolve(root, 'client-apps/customer'), stdio: 'ignore' })
   const client = makeClient({ request: (path, init) => admin.fetch(String(path), { ...init, headers: { 'X-Featherbase-App-Version': 'other@0.0.1', ...init?.headers } }) }, admin.token, admin.user)
   try {
     await discoverAppLibrary([], root)

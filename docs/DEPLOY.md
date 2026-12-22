@@ -297,6 +297,10 @@ tools/instance-apps.mjs
 tools/site-file.mjs
 client-apps/<client>/sites/<site>.json
 client-apps/<client>/docs/**
+client-apps/<client>/package.json
+client-apps/<client>/package-lock.json
+client-apps/<client>/tsconfig*.json
+client-apps/<client>/.featherbase/**
 client-apps/<client>/<each package its site file names>/**
 <each platform: app, by its path>/**
 ```
