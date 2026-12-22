@@ -142,7 +142,7 @@ test("the rename dialog names the rules from other packages that stop running", 
   try {
     await bothInstalled(admin, ['alpha', 'zeta'])
     await renderApp('/featherbase/admin/table/shop-store', admin)
-    await openListMenu('Table administration')
+    await openListMenu('Table Settings')
     await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
     const dialog = await screen.findByTestId('rename-table-dialog')
     const stopping = await within(dialog).findByRole('list', { name: 'Rules that stop running' })
@@ -160,7 +160,7 @@ test('the rename dialog of a Table no package adds rules to names none', async (
   const user = userEvent.setup()
   await seed(admin)
   await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const dialog = await screen.findByTestId('rename-table-dialog')
   await waitFor(() => expect(within(dialog).queryByRole('list', { name: 'Rules that stop running' })).toBeNull())

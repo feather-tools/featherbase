@@ -201,7 +201,7 @@ And another user opening the list of tasks finds it closed
 
 ### Requirement: Table design lives on Table Settings
 
-A Table's design SHALL be changed on its Table Settings page, reached from one link in the list's More for whoever may change it (#1623). The page SHALL be full-width lists in order: Columns, Who Can Use It, Rules From Other Packages and This Table (Name, Row IDs, Views, Merge, Archive, Delete). Each list SHALL have a heading with its count and at most one action on its right. Each action keeps the condition it had in More; a list or line with nothing this person may do is left out.
+A Table's design SHALL be changed on its Table Settings page, reached from one link in the list's More for whoever may change it (#1623). The page SHALL be full-width lists in order: Columns, Who Can Use It and This Table (Name, Row IDs, Views, Merge, Archive, Delete). Each list SHALL have a heading with its count and at most one action on its right. Each action keeps the condition it had in More; a list or line with nothing this person may do is left out.
 
 #### Scenario: A manager finds the design on Table Settings
 

@@ -552,7 +552,8 @@ export function ListView({
             className={buttonClasses({ variant: 'primary' })}
             data-testid="list-empty-new"
           >
-            New {titleWords(label)}
+            {/* #1623 checklist 5: New, as in the header. */}
+            New
           </Link>
           {caps?.manage && (
             <Link to="/featherbase/admin/import" search={{ table }} className={buttonClasses()} data-testid="list-empty-import">
@@ -733,7 +734,7 @@ export function ListView({
   // design lives, for whoever may change it (the conditions the Table administration group had).
   const canSaveAsView = isSystemManager && meta.data?.kind === 'table' && !meta.data.data_source && !isSystemWritten(meta.data) && !isArchived(meta.data)
   const hasListActions = table === 'Person' || Boolean(!isRowsReadOnly(meta.data) && caps?.manage)
-    || Boolean(meta.data?.kind === 'table' && !meta.data.data_source && !isSystemWritten(meta.data)) || canSaveAsView
+    || Boolean(meta.data?.kind === 'table' && !meta.data.data_source && !isSystemWritten(meta.data))
   const hasTableSettings = Boolean(canShapeColumns || caps?.manage || isSystemManager)
   return (
     // #1282 A4: marks when this person's saved list settings have arrived; changes before then are not kept.
@@ -799,8 +800,6 @@ export function ListView({
             {table === 'Person' && <Link to="/featherbase/admin/find-person" className={menuItemClasses()} data-testid="open-find-person">Find by code</Link>}
             {!isRowsReadOnly(meta.data) && caps?.manage && <Link to="/featherbase/admin/import" search={{ table }} className={menuItemClasses()} data-testid="open-import">Import</Link>}
             {meta.data?.kind === 'table' && !meta.data.data_source && !isSystemWritten(meta.data) && <button type="button" className={menuItemClasses()} aria-expanded={conflictsOpen} aria-controls="import-conflicts" onClick={() => setConflictsOpen((open) => !open)}>Import conflicts</button>}
-            {/* #1021: keep the list's filters as a view links can name. */}
-            {canSaveAsView && <SaveAsView table={table} filters={filters} />}
           </div>}
           {hasTableSettings && <Link to="/featherbase/admin/table/$table/settings" params={{ table }} className={menuItemClasses()} data-testid="open-table-settings">Table Settings</Link>}
           </ActionDisclosure>}
@@ -967,6 +966,8 @@ export function ListView({
               Save View…
             </button>
           )}
+          {/* #1021: keep the list's filters as a view links can name. #1623 checklist 10: under Views, not More. */}
+          {canSaveAsView && <SaveAsView table={table} filters={filters} />}
           <Link
             to="/featherbase/admin/table/$table/view/report"
             params={{ table }}
