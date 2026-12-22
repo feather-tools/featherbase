@@ -120,7 +120,7 @@ async function principalName(id: string): Promise<string> {
 }
 
 const APPLY_FIX =
-  'Apply the instance\'s settings file: run the apply workflow in the instance repository, or run `cli settings:apply --file instance-settings.json --environment <name>` on this server. docs/DEPLOY.md, "Instance settings".'
+  'Apply the site file\'s settings: run the apply workflow in the client\'s repository, or run `cli settings:apply --file sites/<site>.json --environment <name>` on this server. docs/DEPLOY.md, "Instance settings".'
 
 async function settingsApplied(): Promise<HealthCheck> {
   const apply = await lastApply()

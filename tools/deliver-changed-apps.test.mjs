@@ -15,5 +15,5 @@ test('an app whose code changed is delivered; one whose manifest changed waits f
 })
 
 test('instance folders, the platform and anything that is not an app are left out', () => {
-  assert.deepEqual(changedApps(['client-apps/acme/instances/board/instance.json', 'apps/server/src/x.ts', 'example-apps/notes.md', 'client-apps/acme/CLAUDE.md'], isApp), [])
+  assert.deepEqual(changedApps(['client-apps/acme/sites/board.json', 'apps/server/src/x.ts', 'example-apps/notes.md', 'client-apps/acme/CLAUDE.md'], isApp), [])
 })

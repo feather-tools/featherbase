@@ -498,7 +498,7 @@ test('a client folder\'s copy keeps its build between starts, so an unchanged ap
   assert.equal(readFileSync(join(board.root, 'dist', 'client', 'index.html'), 'utf8'), 'built')
 })
 
-test('--watch names one of the instance\'s apps, by name or as instance.json lists it', () => {
+test('--watch names one of the site\'s packages, by name or as its site file lists it', () => {
   const instance = resolveInstance('acme/shop', repoWith({ packages: ['store'] }))
   assert.equal(watchedApp(instance, 'store_app').name, 'store_app')
   assert.equal(watchedApp(instance, 'store').name, 'store_app')

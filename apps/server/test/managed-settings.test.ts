@@ -4,7 +4,7 @@
 // (`cli`). Nothing is locked before the first apply.
 import postgres from 'postgres'
 import { describe, expect } from 'vitest'
-import { INSTANCE_SETTINGS_FILE, INSTANCE_SETTINGS_TABLES, MANAGED_FIELD_HINT } from 'shared'
+import { INSTANCE_SETTINGS_TABLES, MANAGED_FIELD_HINT, SITE_FILE } from 'shared'
 import { test } from './pg-test'
 import { sql } from '../src/db'
 import { config } from '../src/config'
@@ -18,7 +18,7 @@ import { applySeedPack } from '../src/seed-packs'
 import { CORE_PEOPLE_REVIEW_JSON } from '../src/person-identifiers'
 
 const DOMAINS = 'example.com,example.org'
-const LOCKED = { status: 403, type: 'PermissionError', message: expect.stringContaining(`is set in the instance settings file (${INSTANCE_SETTINGS_FILE})`) }
+const LOCKED = { status: 403, type: 'PermissionError', message: expect.stringContaining(`is set in the site file (${SITE_FILE})`) }
 
 const FILE = {
   settings: {
@@ -103,14 +103,14 @@ describe('Admin saves of a locked field are refused (D5)', () => {
   test('the message names the field and says where it is changed', async ({ admin }) => {
     await apply()
     const err = await expectApiError(admin.post('/api/save_row', { table: 'System Settings', row: { app_name: 'Drifted' } }), LOCKED)
-    expect(err.message).toContain(`App Name on System Settings is set in the instance settings file (${INSTANCE_SETTINGS_FILE}), so it cannot be changed here. Change it in the file, then apply the file.`)
+    expect(err.message).toContain(`App Name on System Settings is set in the site file (${SITE_FILE}), so it cannot be changed here. Change it in the file, then apply the file.`)
     expect(err.fields).toEqual({ app_name: 'set in the instance settings file' })
   })
 
   test('a save that changes several locked fields names them all', async ({ admin }) => {
     await apply({ settings: { 'System Settings': { app_name: 'Locked Name', session_hours: 24, time_zone: 'Asia/Kolkata' } } })
     const err = await expectApiError(admin.post('/api/save_row', { table: 'System Settings', row: { app_name: 'Drifted', session_hours: 12, time_zone: 'UTC' } }), { status: 403 })
-    expect(err.message).toContain('App Name, Session Hours and Time Zone on System Settings are set in the instance settings file')
+    expect(err.message).toContain('App Name, Session Hours and Time Zone on System Settings are set in the site file')
     expect(err.message).toContain('so they cannot be changed here')
   })
 
@@ -206,7 +206,7 @@ describe('a seed pack leaves a locked field alone (Codex adversarial)', () => {
   })
 })
 
-const LOCKED_ROW = { type: 'PermissionError', message: expect.stringContaining(INSTANCE_SETTINGS_FILE) }
+const LOCKED_ROW = { type: 'PermissionError', message: expect.stringContaining(SITE_FILE) }
 
 describe('the apply and the break-glass CLI still change a locked field (D5)', () => {
   test('a later apply changes a locked field', async () => {
@@ -295,7 +295,7 @@ describe('a workflow step cannot rewrite a locked field', () => {
     const { applyWorkflowAction } = await import('../src/workflow')
     await expect(applyWorkflowAction('Scheduled Job', 'disable_leavers', 'Switch on', 'Administrator')).rejects.toMatchObject({
       type: 'PermissionError',
-      message: expect.stringContaining(INSTANCE_SETTINGS_FILE),
+      message: expect.stringContaining(SITE_FILE),
     })
     const [job] = await sql`select enabled from scheduled_job where row_id = 'disable_leavers'`
     expect(job.enabled).toBe(false)

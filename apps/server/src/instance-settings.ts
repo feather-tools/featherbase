@@ -99,10 +99,14 @@ export async function managedScope(): Promise<ScopeEntry[]> {
 const rowSchema = z.object({ row_id: z.string().min(1) }).catchall(z.unknown())
 const settingsBlock = z.record(z.string(), z.union([z.array(rowSchema), z.record(z.string(), z.unknown())]))
 
+// The settings file is a site file (#1637, tools/site-file.mjs): its packages
+// and made-up data are read when the site is built, and an apply leaves them.
 const instanceSettingsFileSchema = z
   .object({
+    packages: z.array(z.string()).optional(),
     settings: settingsBlock,
     environments: z.record(z.string(), z.object({ settings: settingsBlock.optional() }).strict()).optional(),
+    madeUpData: z.string().optional(),
   })
   .strict()
 
