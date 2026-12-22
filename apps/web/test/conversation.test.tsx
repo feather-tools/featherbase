@@ -111,6 +111,22 @@ describe('the writing box', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  test('an answer for an older name does not replace the newer one', async () => {
+    const answers: Record<string, (people: { row_id: string; label: string }[]) => void> = {}
+    draw({ findPeople: (query) => new Promise((resolve) => { answers[query] = resolve }) })
+    await press('Question')
+    const who = screen.getByRole('combobox', { name: 'Who Is It For?' })
+    await userEvent.type(who, 'a')
+    await waitFor(() => expect(answers.a).toBeDefined())
+    await userEvent.type(who, 'r')
+    await waitFor(() => expect(answers.ar).toBeDefined())
+    answers.ar!([{ row_id: 'psn_arun', label: 'Arun Das' }])
+    await screen.findByRole('option', { name: 'Arun Das' })
+    answers.a!([{ row_id: 'psn_meena', label: 'Meena Joseph' }])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('option', { name: 'Meena Joseph' })).toBeNull()
+  })
+
   test('says why the people could not be looked up', async () => {
     draw({ findPeople: refuse('You are signed out.') })
     await press('Question')

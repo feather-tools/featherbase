@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
+import { panelClasses } from './Card'
 import { Conversation, type ConversationComment, type ConversationPeople, type ConversationProps } from './Conversation'
 
 /**
@@ -20,6 +21,8 @@ const meta = {
   component: Conversation,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
+  // On a page's white panel, where the grey blocks stand out as they do for people.
+  decorators: [(Story) => <div className={panelClasses()} style={{ padding: '1.75rem' }}><Story /></div>],
 } satisfies Meta<typeof Conversation>
 export default meta
 type Story = StoryObj<typeof meta>
