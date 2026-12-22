@@ -78,6 +78,10 @@ export async function moveStar(person: string, body: unknown): Promise<void> {
   const asked = parse(moveSchema, body, '{ table, row_id, above: { table, row_id } | null }')
   const ref = await stored(asked)
   const above = asked.above && await stored(asked.above)
+  // A star on a record closed to the person is as good as none, so the answer never says the record is there.
+  const refs = above ? [ref, above] : [ref]
+  const readable = await rowTitles(person, refs)
+  if (!refs.every((r) => readable.some(same(r)))) throw new AppError('NotFoundError', 'Not starred')
   await sql.begin(async (t) => {
     const tx = t as unknown as typeof sql
     await lockOrder(tx, person)

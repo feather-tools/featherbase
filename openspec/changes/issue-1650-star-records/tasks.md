@@ -4,7 +4,7 @@
 - [x] 1.2 Migration 0194, the platform lists that name every table, and the star routes in their own file
 - [x] 1.3 Stars follow a renamed row or Table and go with a deleted one
 - [x] 1.4 Finished words shared by the server and the status chips
-- [ ] 1.5 Live check over HTTP, and an independent review of who can see a star
+- [x] 1.5 Live check over HTTP, and an independent review of who can see a star
 
 ## 2. Screens (after #1623 is on main)
 

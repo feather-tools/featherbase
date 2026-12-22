@@ -1872,6 +1872,8 @@ async function deleteBoundDoc(
       'ConflictError',
       `${meta.name} ${name} has been modified after you loaded it`,
     )
+  // #1650: its stars live here, and go with it.
+  await sql`delete from starred_record where ref_table = ${meta.name} and ref_name = ${name}`
 }
 
 // #859 (ADR 0019): retire a row, taking it out of use without deleting it,

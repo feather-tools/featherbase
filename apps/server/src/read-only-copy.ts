@@ -201,6 +201,7 @@ export async function removeCopy(target: string): Promise<void> {
   await sql`delete from featherbase.table_copy where target_table = ${target}`
   await sql`delete from column_def where parent = ${target}`
   await sql`delete from table_def where name = ${target}`
+  await sql`delete from starred_record where ref_table = ${target}`
   invalidateMeta(target)
 }
 

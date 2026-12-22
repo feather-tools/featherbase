@@ -11,7 +11,7 @@ export interface RecordStatus {
   finished: boolean
 }
 
-const STATUS_NAMES = [/(^|_)status$/, /(^|_)state$/]
+const STATUS_NAMES = [/^status$/, /_status$/, /^state$/, /_state$/]
 
 /**
  * A record's status, found from its columns so that no Table has to declare
