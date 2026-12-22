@@ -59,11 +59,11 @@ function labelOf(value: unknown): string {
 // database counts every row the report matches, in groups, as it does for a
 // Table's own chart; otherwise each row of the report's first page becomes a
 // bar (label_field → value_field). Both read as the user. `from` and `column`
-// say which Table's Column the labels are.
+// say which Table's Column the labels are; a bar that is one row has its `row_id`.
 export async function runReportChart(
   spec: ReportChartSpec,
   user: string,
-): Promise<{ data: { label: string; value: number }[]; from: string; column: string }> {
+): Promise<{ data: { label: string; value: number; row_id?: string }[]; from: string; column: string }> {
   const { refTable: from, cfg } = await openReport(spec.report, user)
   const { group_by } = spec
   if (group_by) return { from, column: group_by, data: await readForChart(from, () => groupCount(from, group_by, cfg.filters ?? [], user)) }
@@ -81,6 +81,7 @@ export async function runReportChart(
     data: rows.map((r) => ({
       label: labelOf(r[labelField]),
       value: isNumeric(r[valueField]) ? Number(r[valueField]) : 0,
+      row_id: String(r[ROW_KEY]),
     })),
   }
 }

@@ -95,7 +95,7 @@ describe('RPT-005: script reports', () => {
     })
     expect(await admin.get(`/api/table/Report/${encodeURIComponent(report)}`)).toEqual(before)
     const chart = await admin.get<{ data: { label: string; value: number }[] }>(`/api/chart?of=${encodeURIComponent(JSON.stringify({ report }))}`)
-    expect(chart.data).toContainEqual({ label: 'Administrator', value: 0 })
+    expect(chart.data).toContainEqual({ label: 'Administrator', value: 0, row_id: 'Administrator' })
   })
 
   test('refuses a script report without a registered script name', async ({ admin }) => {

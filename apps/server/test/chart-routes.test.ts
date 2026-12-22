@@ -72,7 +72,8 @@ describe('GET /api/chart', () => {
     await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', title: 'Paint', day: '2026-12-22', minutes: 5 } })
     expect((await chart(admin, { report: 'Crt jobs', group_by: 'day' })).data).toEqual([{ label: '2026-12-22', value: 1 }])
     await admin.post('/api/save_row', { table: 'Report', row: { row_id: 'Crt days', ref_table: JOB, report_type: 'Report Builder', config: { columns: ['day', 'minutes'] } } })
-    expect((await chart(admin, { report: 'Crt days' })).data).toEqual([{ label: '2026-12-22', value: 5 }])
+    // one bar a row: it opens the row
+    expect(await chart(admin, { report: 'Crt days' })).toEqual({ table: JOB, data: [{ label: '2026-12-22', value: 5, row_id: 'J-1' }] })
   })
 
   test('bars for who created a row name the person, and bars for the rows themselves open them', async ({ admin, createUser }) => {
@@ -97,6 +98,10 @@ describe('GET /api/chart', () => {
     const reader = await createUser({ roles: ['Crt Reader'] })
     for (const spec of [{ table: JOB, group_by: 'grade' }, { report: 'Crt jobs', group_by: 'grade' }, { report: 'Crt jobs' }, { table: JOB, group_by: 'title', filters: [['grade', '=', 'A']] }])
       await expectApiError(chart(reader, spec), { status: 403, type: 'PermissionError' })
+    const count = (filters: unknown[]) => reader.get(`/api/number?of=${encodeURIComponent(JSON.stringify({ table: JOB, filters }))}`)
+    expect(await count([['title', '=', 'Paint']])).toEqual({ count: 1 })
+    await expectApiError(count([['grade', '=', 'A']]), { status: 403, type: 'PermissionError' })
+    await expectApiError(count([['nope', '=', 'A']]), { status: 417, type: 'ValidationError' })
     await expectApiError(chart(reader, { table: JOB, group_by: 'nope' }), { status: 417, type: 'ValidationError' })
   })
 
@@ -110,6 +115,7 @@ describe('GET /api/chart', () => {
 
   test('a chart that says nothing to draw, or is not JSON, is refused in words', async ({ admin }) => {
     await expectApiError(admin.get('/api/chart'), { status: 417, type: 'ValidationError' })
+    await expectApiError(admin.get('/api/number'), { status: 417, type: 'ValidationError' })
     await expectApiError(admin.get('/api/chart?of=%7B'), { status: 417, type: 'ValidationError' })
     await expectApiError(chart(admin, { table: JOB }), { status: 417, type: 'ValidationError' })
   })

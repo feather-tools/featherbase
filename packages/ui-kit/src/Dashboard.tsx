@@ -24,8 +24,7 @@ export const CHARTS_TOPIC = 'charts'
 const FRESH = { topics: [CHARTS_TOPIC] }
 
 const chartPath = ({ label: _label, ...of }: ChartSpec) => `/api/chart?of=${encodeURIComponent(JSON.stringify(of))}`
-const numberPath = ({ table, filters = [] }: NumberSpec) =>
-  `/api/table/${encodeURIComponent(table)}:count?filters=${encodeURIComponent(JSON.stringify(filters))}`
+const numberPath = ({ table, filters }: NumberSpec) => `/api/number?of=${encodeURIComponent(JSON.stringify({ table, filters }))}`
 
 /** One read of numbers. An answer already shown stays when a later read merely fails (a dropped connection as the window
  *  regains focus); a refusal takes it away. */

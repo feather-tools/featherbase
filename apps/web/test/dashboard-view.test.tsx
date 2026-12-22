@@ -96,7 +96,7 @@ test('a card and a chart the network drops show a dash and say they failed to lo
     cards: [{ label: 'All Tasks', table: T }],
     charts: [{ label: 'By Status', table: T, group_by: 'stage' }],
   } } })
-  dropNetwork((url) => url.startsWith('/api/chart') || url.includes(':count'))
+  dropNetwork((url) => url.startsWith('/api/chart') || url.startsWith('/api/number'))
   await renderApp(`/featherbase/admin/dashboard/${encodeURIComponent(DASH)}`, admin)
   await waitFor(() => expect(screen.getByTestId('card-value-All Tasks').textContent?.trim()).toBe('—'), { timeout: 8000 })
   expect(await screen.findByText('This chart couldn’t be read.', { exact: false })).toBeInTheDocument()
