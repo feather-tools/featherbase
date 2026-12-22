@@ -44,12 +44,12 @@ test('a package that does not use `shared` carries nothing extra', () => {
   assert.deepEqual(packed, { name: 'x', version: '1.0.0', dependencies: { a: '1' } })
 })
 
-test('an app is packed as its contract only: its exports, no dependencies, no scripts', () => {
+test('an app is packed as its contract only: its exports, no dependencies, no scripts, at the version its featherbase.json states', () => {
   const packed = packedManifest({
-    name: 'tickets', version: '0.2.26', private: true, type: 'module', featherbase: 'featherbase.json', files: ['dist'],
+    name: 'tickets', private: true, type: 'module', featherbase: 'featherbase.json', files: ['dist'],
     exports: { './report-feedback': './src/report-feedback.ts' },
     scripts: { build: 'vite build' }, dependencies: { react: '^19' }, devDependencies: { vite: '^8' },
-  }, workspace)
+  }, workspace, { name: 'tickets', version: '0.2.26' })
   assert.deepEqual(packed, {
     name: 'tickets', version: '0.2.26', type: 'module',
     exports: { './report-feedback': './src/report-feedback.ts' },

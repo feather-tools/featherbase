@@ -68,9 +68,7 @@ const serialized = (value: unknown) => JSON.stringify(value)
 describe('Tickets independently installed product contract (#810)', () => {
   test('the separately chosen package exists with the approved identity', async () => {
     const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-    const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
-    expect(manifest).toMatchObject({ name: 'tickets', entryTable: 'tickets.ticket' })
-    expect(pkg.version).toBe('0.2.26')
+    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.26', entryTable: 'tickets.ticket' })
   })
 
   test('app-free discovery has no tickets; explicit install has no samples or fake integrations', async ({ admin, createUser }) => {

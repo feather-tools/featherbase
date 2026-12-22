@@ -192,7 +192,7 @@ Health can inspect the environment selected by the operator without mutating it.
 ### Check apps and instances without a database
 
 `featherbase validate [path…] [--since <commit>] [--json]` checks every app
-(`package.json` + `featherbase.json`) and instance (`instance.json`) under the
+(`package.json` + `featherbase.json`, which states the app's `version`) and instance (`instance.json`) under the
 paths from their files alone: no database, no browser, no app code. Each app is
 read as install reads it, so its upgrade steps replay to its declaration; each
 instance's apps, settings file and linked Tables are checked. `--since` also

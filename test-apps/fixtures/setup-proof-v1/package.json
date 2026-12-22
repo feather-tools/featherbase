@@ -1,1 +1,1 @@
-{"name":"featherbase-setup-proof","version":"1.0.0","type":"module","files":["featherbase.json","server.mjs"]}
+{"name":"featherbase-setup-proof","type":"module","files":["featherbase.json","server.mjs"]}

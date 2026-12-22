@@ -15,7 +15,7 @@ import { tablesBefore } from './tickets-world'
 
 // #963: a System Manager corrects who raised a ticket; nothing else can.
 const directory = resolve('../..', 'example-apps/tickets')
-const { version } = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as { version: string }
+const { version } = JSON.parse(readFileSync(resolve(directory, 'featherbase.json'), 'utf8')) as { version: string }
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
   ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${version}` },
 }) }, client.token, client.user)
@@ -279,7 +279,7 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
       // The earlier version has no rule Table: not listed, read, granted or migrated to.
       const RULES = 'tickets.data_quality_rule'
       const { baseTables: _base, ...before } = manifest
-      const earlier = { ...before, migrations: manifest.migrations.filter((m: any) => !later.includes(m)),
+      const earlier = { ...before, version: step.fromVersion, migrations: manifest.migrations.filter((m: any) => !later.includes(m)),
         tables: tablesBefore(manifest.tables.filter((t: any) => t.name !== RULES), later), permissions: manifest.permissions.filter((p: any) => p.table !== RULES),
         actions: { ...manifest.actions, tables: manifest.actions.tables.filter((t: string) => t !== RULES) },
         reads: { ...manifest.reads, tables: manifest.reads.tables.filter((t: string) => t !== RULES) } }
@@ -292,7 +292,6 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
         'export const validators = without(current.validators)',
         'export const destructiveGuards = without(current.destructiveGuards)',
       ].join('\n'))
-      await writeFile(resolve(prior, 'package.json'), JSON.stringify({ ...JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8')), version: step.fromVersion }))
       await discoverPackages([prior])
       await admin.post('/api/install_app', { name: 'tickets' })
       await discoverPackages([prior, directory])

@@ -16,7 +16,7 @@ import { config } from '../src/config'
 // #1001: assigning a ticket emails the person assigned, once, after the save
 // commits. A load through `create` sends nothing.
 const directory = resolve('../..', 'example-apps/tickets')
-const { version } = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as { version: string }
+const { version } = JSON.parse(readFileSync(resolve(directory, 'featherbase.json'), 'utf8')) as { version: string }
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
   ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${version}` },
 }) }, client.token, client.user)

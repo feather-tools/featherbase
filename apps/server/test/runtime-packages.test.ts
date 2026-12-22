@@ -57,10 +57,12 @@ describe('Rejected runtime artifacts never become applications', () => {
     await writeFile(resolve(root, 'server.mjs'), `export const platformVersion = '2026-10'\n${body}\n`)
   }
   const rejected: Rejection[] = [
-    ...['name', 'version'].map((field): Rejection => ({
-      name: `npm identity lacks ${field}`, error: 'Expected npm package name and version',
-      change: ({ npm }) => { delete npm[field] },
-    })),
+    { name: 'npm identity lacks name', error: 'Expected npm package name',
+      change: ({ npm }) => { delete npm.name } },
+    { name: 'featherbase.json lacks version', error: 'Expected "version" in featherbase.json',
+      change: ({ manifest }) => { delete manifest.version } },
+    { name: 'package.json still states the version', error: 'The version lives in featherbase.json ("version"); remove "version" from package.json',
+      change: ({ npm }) => { npm.version = '0.0.1' } },
     { name: 'absolute manifest path', error: 'Package paths must be relative',
       change: ({ root, npm }) => { npm.featherbase = resolve(root, 'featherbase.json') } },
     { name: 'manifest path points at its root', error: 'Package path escapes its declared root',
@@ -241,6 +243,19 @@ describe('Rejected runtime artifacts never become applications', () => {
 })
 
 describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
+  test('the stored declaration carries the version as packageVersion, not as the manifest\'s own version', async ({ admin }) => {
+    const directory = await mkdtemp(resolve('test/.runtime-stored-'))
+    try {
+      await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+      expect(await discoverPackages([directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
+      const [row] = await sql`select manifest, package_version from installed_app where name = 'other'`
+      expect(row.package_version).toBe('0.0.1')
+      expect(row.manifest).toMatchObject({ name: 'other', packageVersion: '0.0.1' })
+      expect(row.manifest).not.toHaveProperty('version')
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   test('shipped upgrades choose 1.10 over 1.9 regardless of artifact discovery order', async ({ admin }) => {
     const directory = await mkdtemp(resolve('test/.runtime-newest-'))
     try {
@@ -256,10 +271,8 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       }))
       for (const [index, root] of roots.entries()) {
         await cp(installed, root, { recursive: true })
-        const npm = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
         const manifest = JSON.parse(await readFile(resolve(root, 'featherbase.json'), 'utf8'))
-        await writeFile(resolve(root, 'package.json'), JSON.stringify({ ...npm, version: versions[index] }))
-        await writeFile(resolve(root, 'featherbase.json'), JSON.stringify({ ...manifest, migrations: migrations.slice(0, index + 1) }))
+        await writeFile(resolve(root, 'featherbase.json'), JSON.stringify({ ...manifest, version: versions[index], migrations: migrations.slice(0, index + 1) }))
       }
       const rows = await sql`select name, package_version, migration_ledger from installed_app where name = 'other'`
       // #1340: with the Tables the app hands to Featherbase's pages, none here.
@@ -698,11 +711,11 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
     try {
       for (const to of [installed, next])
         await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
-      const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
+      const { version: from } = JSON.parse(await readFile(resolve(installed, 'featherbase.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
       await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
-      await editJson(resolve(next, 'package.json'), p => { p.version = to })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.version = to })
 
       expect(await discoverPackages([installed])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
@@ -741,11 +754,11 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
     try {
       for (const to of [installed, next])
         await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
-      const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
+      const { version: from } = JSON.parse(await readFile(resolve(installed, 'featherbase.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
       await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
-      await editJson(resolve(next, 'package.json'), p => { p.version = to })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.version = to })
       expect(await discoverPackages([installed])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
       await sql`delete from permission where owner_app = 'other' and role = 'All' and ref_table = 'Person'`
@@ -767,11 +780,11 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
     try {
       for (const to of [installed, next])
         await cp(currentOther, to, { recursive: true, filter: file => !file.split('/').includes('node_modules') })
-      const { version: from } = JSON.parse(await readFile(resolve(installed, 'package.json'), 'utf8')) as { version: string }
+      const { version: from } = JSON.parse(await readFile(resolve(installed, 'featherbase.json'), 'utf8')) as { version: string }
       const to = '99.0.0'
       await editJson(resolve(installed, 'featherbase.json'), m => { m.permissions.push({ table: 'Person', role: 'All', operations: { read: '*' } }) })
       await editJson(resolve(next, 'featherbase.json'), m => { m.migrations = [...(m.migrations ?? []), { id: 'withdraw_person_read_probe', fromVersion: from, toVersion: to, operations: [] }] })
-      await editJson(resolve(next, 'package.json'), p => { p.version = to })
+      await editJson(resolve(next, 'featherbase.json'), m => { m.version = to })
       expect(await discoverPackages([installed])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
       const [base] = await sql`select row_id from permission where owner_app = 'other' and role = 'All' and ref_table = 'Person' and operation = 'read'`

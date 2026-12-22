@@ -21,7 +21,7 @@ async function sourceRepository(build = `node -e "require('fs').copyFileSync('se
   const file = resolve(source, 'featherbase.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...manifest, server: 'built.mjs', secrets: ['CATALOG_TEST_SECRET'] }))
-  await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'catalog-test', version: '0.0.1', type: 'module', scripts: { build } }))
+  await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'catalog-test', type: 'module', scripts: { build } }))
   return root
 }
 
@@ -400,12 +400,12 @@ copyFileSync('server.mjs', 'built.mjs')
   }
 })
 
-for (const edit of ['permissions', 'package version']) test(`a changed ${edit} after catalog discovery refuses before building`, async ({ admin }) => {
+for (const edit of ['permissions', 'version']) test(`a changed ${edit} after catalog discovery refuses before building`, async ({ admin }) => {
   const root = await sourceRepository()
   const source = resolve(root, 'example-apps/other')
   try {
     await discoverAppLibrary([], root)
-    const file = resolve(source, edit === 'permissions' ? 'featherbase.json' : 'package.json')
+    const file = resolve(source, 'featherbase.json')
     const declaration = JSON.parse(await readFile(file, 'utf8'))
     if (edit === 'permissions') declaration.permissions[0].can_write = true
     else declaration.version = '0.0.2'

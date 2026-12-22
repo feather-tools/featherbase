@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "plumproof",
+  "version": "1.0.0",
   "title": "Plum proof",
   "accent": "plum",
   "entryTable": "plumproof.note",

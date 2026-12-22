@@ -40,12 +40,10 @@ test.for([
   try {
     await cp(source, target, { recursive: true })
     const manifest = JSON.parse(await readFile(resolve(target, 'featherbase.json'), 'utf8'))
-    const pkg = JSON.parse(await readFile(resolve(target, 'package.json'), 'utf8'))
     manifest.roles = declared ? [role] : []
     manifest.permissions = [{ table: 'other.task', role, can_read: true, ...(write ? { can_write: true } : {}) }]
-    manifest.migrations = [{ id: 'member_audience', fromVersion: pkg.version, toVersion: '2.0.0', operations: [] }]
-    await writeFile(resolve(target, 'featherbase.json'), JSON.stringify(manifest))
-    await writeFile(resolve(target, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+    manifest.migrations = [{ id: 'member_audience', fromVersion: manifest.version, toVersion: '2.0.0', operations: [] }]
+    await writeFile(resolve(target, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
     expect(await discoverPackages([source])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
     expect(await discoverPackages([source, target])).toEqual([])

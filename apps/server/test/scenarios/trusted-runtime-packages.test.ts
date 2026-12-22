@@ -24,7 +24,7 @@ const REPO = resolve(__dirname, '../../../..')
 const TICKETS = join(REPO, 'example-apps/tickets')
 const PLUM = join(REPO, 'test-apps/fixtures/plum-accent')
 const OTHER = join(REPO, 'test-apps/other')
-const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'package.json'), 'utf8')) as { version: string }).version
+const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'featherbase.json'), 'utf8')) as { version: string }).version
 
 // Tickets records an upgrade step: its Tables and actions answer only a client
 // that names the installed version, as its own page does.
@@ -257,13 +257,11 @@ describe('trusted-runtime-packages', () => {
         // Version 2 adds a Notes column, with the step that moves version 1 to it.
         await cp(OTHER, second, { recursive: true })
         const manifest = JSON.parse(await readFile(join(second, 'featherbase.json'), 'utf8'))
-        const pkg = JSON.parse(await readFile(join(second, 'package.json'), 'utf8'))
         const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
         manifest.tables[0].columns.push(column)
-        manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+        manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
           operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-        await writeFile(join(second, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
-        await writeFile(join(second, 'featherbase.json'), JSON.stringify(manifest))
+        await writeFile(join(second, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
         await rm(first, { recursive: true, force: true })
         expect(await discoverPackages([second])).toEqual([])
       })
