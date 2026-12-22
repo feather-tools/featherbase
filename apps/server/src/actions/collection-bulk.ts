@@ -57,7 +57,8 @@ async function stampOf(table: string, name: string, user: SessionUser): Promise<
 
 async function editRow(table: string, name: string, values: Record<string, unknown>, user: SessionUser) {
   const updated_at = await stampOf(table, name, user)
-  await saveDoc(table, { ...values, [ROW_KEY]: name, updated_at }, user.row_id)
+  // Only ever a change: a row deleted meanwhile is refused, never made again.
+  await saveDoc(table, { ...values, [ROW_KEY]: name, updated_at }, user.row_id, 'update')
 }
 
 async function deleteRow(table: string, name: string, user: SessionUser, stamped: boolean) {

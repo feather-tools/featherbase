@@ -199,8 +199,6 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   // Retired's own filter narrows the rows and is never a chip.
   const ownFilters: Filter[] = retirable && status === 'retired' ? [['retired_at', '!=', null]] : []
   const asked: Filter[] = [...(filters ?? []), ...ownFilters]
-  // UI-012: the rows picked for the bulk bar, none once the list shows other rows.
-  const { selected, select, toggle } = useRowSelection(JSON.stringify([asked, withRetired, start]))
   if (asked.length) query.set('filters', JSON.stringify(asked))
   query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : [])])]))
   if (withRetired) query.set('with_retired', 'true')
@@ -211,6 +209,9 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`] })
   const rows = list.error ? [] : list.data?.data ?? []
   const total = list.data?.total ?? 0
+  // UI-012: the rows picked for the bulk bar.
+  const scope = JSON.stringify([asked, withRetired, start])
+  const { selected, select, toggle } = useRowSelection(scope, list.data || list.error ? rows.map((r) => String(r.row_id)) : undefined)
 
   // Rows gone from the last page leave the page past the end: the list goes back to its last page.
   useEffect(() => {
@@ -384,7 +385,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
       {filters !== null && addFilterOpen && (
         <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} onLinkedAdded={() => setAddFilterOpen(false)} />
       )}
-      <BulkBar table={table} meta={meta.data} selected={selected} onSelect={select}
+      <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={select}
         nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />
       <QuickFilterBeside panel={quickFilter.panel}>
       <div className="relative">

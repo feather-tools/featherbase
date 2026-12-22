@@ -15,10 +15,20 @@ import { failureMessage } from './refusal'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { rowCapabilitiesPath } from './Tags'
 
-/** The rows picked in a list, none once `scope` (what the list is showing) changes. */
-export function useRowSelection(scope: string) {
-  const [selected, select] = useState<ReadonlySet<string>>(new Set())
+/** The rows picked in a list: none once `scope` (what the list is asked for) changes, and never one that is not among
+ *  `shown`, the rows on the page now (undefined while they are on their way). A sort, or a change by someone else, may
+ *  move a picked row off the page; it is let go, so nothing is done to a row the person no longer sees picked. */
+export function useRowSelection(scope: string, shown: string[] | undefined) {
+  const [picked, select] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => select(new Set()), [scope])
+  const onPage = new Set(shown)
+  const seen = [...picked].filter((id) => onPage.has(id))
+  const selected: ReadonlySet<string> = seen.length === picked.size ? picked : new Set(seen)
+  const letGo = shown !== undefined && selected !== picked
+  useEffect(() => {
+    if (letGo) select(selected)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [letGo])
   function toggle(id: string) {
     select((was) => {
       const next = new Set(was)
@@ -55,6 +65,9 @@ export function SelectAllRows({ ids, selected, onSelect }: { ids: string[]; sele
 
 /** A refused row: its name as the list showed it, and why. */
 interface Refused { row: { id: string; name: string }; why: string }
+/** What the bar says after a change. `lasting`: some rows may have changed, so the list is read again and it is said even
+ *  if no refused row is left on the page to stay picked. */
+interface Said { lead: string; refused: Refused[]; lasting: boolean }
 type Refusal = { message: string; fields?: Record<string, string>; row?: string }
 /** A row a change on a connected Table could not make (#332). */
 type FailedRow = Refusal & { row_id: string }
@@ -62,8 +75,10 @@ type FailedRow = Refusal & { row_id: string }
 const UNEDITABLE = new Set(['Sub-table', 'Attach', 'Attach Image', 'JSON'])
 type BulkColumn = ListColumnDef & { read_only?: boolean; hidden?: boolean }
 
-export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, more }: {
+export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChanged, more }: {
   table: string
+  /** What the list is asked for, as useRowSelection takes it. */
+  scope: string
   meta: RowsWritableMeta & { columns: BulkColumn[] }
   selected: ReadonlySet<string>
   onSelect: (next: ReadonlySet<string>) => void
@@ -85,7 +100,7 @@ export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, mo
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState<{ lead: string; refused: Refused[] } | null>(null)
+  const [said, setSaid] = useState<Said | null>(null)
   // #327: deleting asks first, like deleting one row or the whole Table.
   const [confirming, setConfirming] = useState(false)
   const deleteButton = useRef<HTMLButtonElement>(null)
@@ -101,9 +116,13 @@ export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, mo
     const opener = deleteButton.current
     return () => opener?.focus()
   }, [confirming])
-  // What was said is about the rows picked then.
+  // What was asked and said is about the rows picked then.
   const none = selected.size === 0
-  useEffect(() => { if (none) setSaid(null) }, [none])
+  useEffect(() => {
+    if (none) setConfirming(false)
+    setSaid((was) => (was?.lasting && none ? was : null))
+  }, [none])
+  useEffect(() => setSaid(null), [scope])
 
   const columns = meta.columns.filter((c) => !NO_COLUMN_TYPES.has(c.column_type) && !UNEDITABLE.has(c.column_type) && !c.read_only && !c.hidden)
   // #540: a refusal names each refused field by its label, and why.
@@ -130,24 +149,28 @@ export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, mo
       if (failed.length) setSaid({
         lead: `${fmtCount(done)} of ${fmtCount(done + failed.length)} ${deleted ? 'deleted' : 'changed'}.`,
         refused: failed.map((f) => ({ row: row(f.row_id), why: words(f) })),
+        lasting: true,
       })
       await read()
     } catch (error) {
-      setSaid(refusedWhole(error, deleted, row))
+      const refusal = refusedWhole(error, deleted, row)
+      setSaid(refusal)
+      // An answer that never came does not say what was done: the list is read again.
+      if (refusal.lasting) await Promise.all([onChanged?.({ deleted, ids: [] }), change(`list:${table}`)])
     } finally {
       setBusy(false)
       setConfirming(false)
     }
   }
-  function refusedWhole(error: unknown, deleted: boolean, row: (id: string) => { id: string; name: string }) {
+  function refusedWhole(error: unknown, deleted: boolean, row: (id: string) => { id: string; name: string }): Said {
     const refusal = error as Partial<Refusal> & { type?: string }
     // Only the platform's own refusals carry a type; anything else (the network) has no words worth showing.
-    if (!refusal?.type || !refusal.message) return { lead: deleted ? 'Bulk delete failed' : 'Bulk edit failed', refused: [] }
+    if (!refusal?.type || !refusal.message) return { lead: deleted ? 'Bulk delete failed' : 'Bulk edit failed', refused: [], lasting: true }
     // The message names the refused row by its id; the row is shown as a link in its place.
     const cut = refusal.row ? refusal.message.indexOf(`${refusal.row}: `) : -1
-    if (cut < 0) return { lead: words(refusal as Refusal), refused: [] }
+    if (cut < 0) return { lead: words(refusal as Refusal), refused: [], lasting: false }
     const why = words({ message: refusal.message.slice(cut + refusal.row!.length + 2), fields: refusal.fields })
-    return { lead: refusal.message.slice(0, cut).trim(), refused: [{ row: row(refusal.row!), why }] }
+    return { lead: refusal.message.slice(0, cut).trim(), refused: [{ row: row(refusal.row!), why }], lasting: false }
   }
   function edit() {
     const type = columns.find((c) => c.column_name === field)?.column_type
@@ -155,7 +178,16 @@ export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, mo
     void send('bulk-edit', { values: { [field]: sent } })
   }
 
-  if (none || readOnly) return null
+  if (readOnly || (none && !said)) return null
+  const saying = said && (
+    <span className="text-xs text-negative" role="alert" data-testid="bulk-error">
+      {said.lead}
+      {said.refused.map(({ row, why }, i) => (
+        <span key={row.id}>{i ? '; ' : ' '}<RecordLink table={table} rowId={row.id} name={row.name} canOpen="ask" />: {why}</span>
+      ))}
+    </span>
+  )
+  if (none) return <div className="mb-3">{saying}</div>
   return (
     <>
       {confirming && (
@@ -209,14 +241,7 @@ export function BulkBar({ table, meta, selected, onSelect, nameOf, onChanged, mo
           </span>
         )}
         {more?.(busy)}
-        {said && (
-          <span className="text-xs text-negative" role="alert" data-testid="bulk-error">
-            {said.lead}
-            {said.refused.map(({ row, why }, i) => (
-              <span key={row.id}>{i ? '; ' : ' '}<RecordLink table={table} rowId={row.id} name={row.name} canOpen="ask" />: {why}</span>
-            ))}
-          </span>
-        )}
+        {saying}
       </div>
     </>
   )

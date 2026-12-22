@@ -81,7 +81,9 @@ test('a bulk delete on a connected Table tries every row and keeps the failed on
   fireEvent.click(await screen.findByTestId('bulk-delete'))
   fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent('2 of 3 deleted. A2: Srf Partial 2 not found')
-  expect(screen.getByTestId('bulk-count')).toHaveTextContent('1 selected')
+  // It is no longer in the list, so it is said and not kept picked: nothing is picked that can't be seen.
+  await waitFor(() => expect(screen.queryByTestId('bulk-count')).not.toBeInTheDocument())
+  expect(screen.getByTestId('bulk-error')).toHaveTextContent('2 of 3 deleted.')
   expect(await cli`select id from web_srf.shelf`).toHaveLength(0)
 })
 

@@ -231,8 +231,6 @@ export function ListView({
   // #1650: taking a star off changes which rows a starred list has, not what was asked for, so its page stays.
   const askedKey = JSON.stringify([ownFilters, starredOnly, filters])
   useEffect(() => setStart(0), [askedKey])
-  // UI-012: the rows picked for the bulk bar.
-  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(JSON.stringify([filterKey, start, table]))
   // #100 pattern 5 (Access subdatasheets): rows of tables with Sub-table
   // columns expand their child rows inline via a chevron.
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -371,6 +369,9 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
+  // UI-012: the rows picked for the bulk bar.
+  const scope = JSON.stringify([filterKey, start, table])
+  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data || list.isError ? rows.map((r) => String(r.row_id)) : undefined)
   // #540: a refusal names each refused field by its label, and why.
   const refusal = (err: { message: string; fields?: Record<string, string> }): string =>
     failureMessage(err, (column) => meta.data?.columns.find((f) => f.column_name === column)?.label ?? column)
@@ -817,7 +818,7 @@ export function ListView({
       {onFiltersChange && meta.data && addFilterOpen && (
         <FilterBar meta={meta.data} filters={filters} onChange={onFiltersChange} onLinkedAdded={() => setAddFilterOpen(false)} chips={false} />
       )}
-      {meta.data && <BulkBar table={table} meta={meta.data} selected={selected} onSelect={setSelected} onChanged={bulkChanged}
+      {meta.data && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={setSelected} onChanged={bulkChanged}
         nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? rowTitle(row) : id }}
         // #859: a System Manager may delete the selection permanently.
         more={(busy) => canPurge && (

@@ -763,3 +763,19 @@ test('the rows picked are let go once the list shows other rows, and none can be
   await rowsShown(['Item 24'])
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
+
+test('a picked row that a sort moves off the page is let go, so nothing is done to a row the person no longer sees', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 25' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 20' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('2 selected')
+  // Smallest quantity first: Item 25 is now on the second page, Item 20 still on this one.
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  await rowsShown(['Apricots'])
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('1 selected')
+  expect(screen.getByRole('checkbox', { name: 'Select Item 20' })).toBeChecked()
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  await rowsShown(['Item 25'])
+  expect(screen.getByRole('checkbox', { name: 'Select Item 25' })).not.toBeChecked()
+})
