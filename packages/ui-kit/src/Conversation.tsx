@@ -48,7 +48,7 @@ export interface ConversationComment {
     passes: { from: ConversationPerson; to: ConversationPerson; words: string | null; at: string }[]
   }
   /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. */
-  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'ask_again' | 'edit')[]
+  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'ask_again' | 'edit' | 'make_ticket')[]
   /** The tickets made from it, where the page knows them. */
   became?: { table: string; row_id: string; name: string; status?: string }[]
 }
@@ -86,8 +86,7 @@ export interface ConversationProps {
   findPeople: (query: string) => Promise<FoundPerson[]>
   /** People to suggest after an @; none are suggested without it. */
   findMentions?: (query: string) => Promise<FoundMention[]>
-  /** Only where tickets can be made: "Turn Into A Ticket" is offered when it is given. */
-  onMakeTicket?: (commentId: string, title: string) => Promise<unknown>
+  onMakeTicket: (commentId: string, title: string) => Promise<unknown>
 }
 
 const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {

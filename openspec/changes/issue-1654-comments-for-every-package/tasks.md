@@ -15,8 +15,8 @@
 ## 4. The screens
 
 - [x] 4.1 The panel's drawing in the UI kit, handed its data, with stories for each state.
-- [ ] 4.2 The panel reads the platform's data and replaces the Admin's comments (after #1653). The panel, the collected page and the sidebar count each read their own path under the topic `comments` and announce a change to it, as `packages/ui-kit/src/Tags.tsx` does; the box suggests people after an @, as the Admin's does today.
-- [ ] 4.3 The panel on a package's page, Tickets first, without Tickets' internal notes.
-- [ ] 4.4 The Questions And Notes page and its folded sidebar row (after #1623 and #1650).
-- [ ] 4.5 Turn a comment into a ticket, offered only where Tickets is installed.
+- [x] 4.2 The panel reads the platform's data and replaces the Admin's comments (after #1653). The panel, the collected page and the sidebar count each read their own path under the topic `comments` and announce a change to it, as `packages/ui-kit/src/Tags.tsx` does; the box suggests people after an @, as the Admin's does today.
+- [x] 4.3 The panel on a package's page, Tickets first, without Tickets' internal notes.
+- [x] 4.4 The Questions And Notes page and its folded sidebar row (after #1623 and #1650).
+- [x] 4.5 Turn a comment into a ticket, offered only where Tickets is installed.
 - [ ] 4.6 The promises about these screens are added to the specs, and an independent verifier checks the real screens against the agreed mockup.

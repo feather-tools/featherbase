@@ -10,7 +10,7 @@ const PLATFORM_RELATIONS = new Set([
   'email_sink', 'file', 'glossary_avoid_word', 'glossary_link', 'glossary_term', 'has_role', 'health_check_event', 'home_page', 'home_page_link', 'home_page_role',
   'import_log', 'installed_app', 'instance_settings_apply', 'internal_metadata', 'job_execution', 'leaver_sign_in', 'leaver_sign_in_rebuild', 'letter_head',
   'metadata_override', 'migration', 'notification_log', 'password_invite', 'password_reset',
-  'permission', 'pre_auth_bucket', 'print_format', 'question_pass', 'report', 'revoked_session', 'role', 'view_as_session',
+  'permission', 'pre_auth_bucket', 'print_format', 'question_pass', 'comment_ticket', 'report', 'revoked_session', 'role', 'view_as_session',
   'request_log', 'runtime_action_result',
   'saved_view', 'scheduled_job', 'series', 'server_script',
   'service_level_agreement', 'share', 'sign_in_method', 'single_value', 'sla_priority', 'starred_record', 'table_def', 'table_view_default',

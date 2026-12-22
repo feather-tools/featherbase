@@ -217,3 +217,24 @@ When Asha, who may not open people's records, reads its history
 Then the change names neither Ravi nor Dev
 And a System Manager reads both names
 ```
+
+### Requirement: Turn a comment into a ticket
+
+Where the Tickets package is installed, the user SHALL be able to turn a comment they can read into a ticket, if they may comment and raise tickets. The comment's words are the request, and the ticket links back to the comment. The comment then shows the ticket to everyone who may open that ticket. Where Tickets isn't installed, nothing is offered.
+
+#### Scenario: A comment is real work
+
+```gherkin
+Given Tickets is installed, and Asha commented "The light is out. It needs an electrician." on the store "Lakeside"
+When Ravi makes the ticket "The light is out" from the comment
+Then the ticket is Ravi's, asks for "The light is out. It needs an electrician.", and links back to the comment
+And the comment shows the ticket "The light is out", as New, to Asha
+```
+
+#### Scenario: Tickets isn't installed
+
+```gherkin
+Given Tickets is not installed, and Asha commented "The light is out" on the store "Lakeside"
+When Ravi reads the comment
+Then Ravi is not offered to make a ticket, and asking for one anyway is refused
+```

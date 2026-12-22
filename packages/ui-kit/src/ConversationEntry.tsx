@@ -158,7 +158,7 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
     edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(comment, { content }) },
     change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(comment, { kind: newKind }) },
     ticket: {
-      label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket!(id, content),
+      label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket(id, content),
       hint: 'The comment’s words go in as the description. The comment then shows the new ticket, and it links back here.',
     },
   }
@@ -224,7 +224,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     if (await closing.run(() => navigator.clipboard.writeText(`${page ? new URL(page, location.href).href : location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
   }
   const more: MenuItem[] = [
-    ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
+    ...(may.includes('make_ticket') ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
     ...(may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
     // A note only its writer sees keeps its kind: any other would be seen by everyone.

@@ -41,6 +41,15 @@ create table if not exists featherbase.question_pass (
 create index if not exists question_pass_comment on featherbase.question_pass (comment);
 alter table featherbase.question_pass enable row level security;
 
+-- The tickets a comment was turned into. A plain id: Tickets is a package, which an instance may not have.
+create table if not exists featherbase.comment_ticket (
+  comment character varying(140) not null references featherbase.comment (row_id) on delete cascade on update cascade,
+  ticket character varying(140) not null,
+  made_at timestamp with time zone not null default now(),
+  primary key (comment, ticket)
+);
+alter table featherbase.comment_ticket enable row level security;
+
 -- How much a record's conversation tells a person; no row means only when named.
 create table if not exists featherbase.conversation_follow (
   ref_table character varying(140) not null,

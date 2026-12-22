@@ -15,7 +15,7 @@ import { Conversation, type ConversationComment, type ConversationPeople, type C
  * - `mayComment` is its word on whether there is a box to write in. What changes something is in `<Writes>`: while
  *   viewing as someone the server offers next to nothing, and what still shows explains itself.
  * - `people` adds who each person is beside the name, and draws whoever the viewer may not open as plain text.
- * - "Turn Into A Ticket" is offered only where the page gives `onMakeTicket`.
+ * - "Turn Into A Ticket" is offered only where the server says a ticket can be made.
  * - The agreed design is in `docs/design/mockups/comments/`. Not yet exported from the kit. Made-up people.
  */
 const meta = {
@@ -167,7 +167,7 @@ export const NoteOnlyYouSee: Story = {
   args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', only_me: true, may: ['reply', 'edit'] })] },
 }
 
-export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit'] }], onMakeTicket: settled }, play: opens('More') }
+export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit', 'make_ticket'] }] }, play: opens('More') }
 
 export const ChangingItsKind: Story = {
   args: More.args,

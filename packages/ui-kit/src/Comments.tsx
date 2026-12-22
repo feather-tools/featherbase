@@ -57,6 +57,7 @@ export function useCommentActions() {
       onEdit: (comment: ConversationComment, edit: object) => save({ row_id: comment.row_id, updated_at: comment.updated_at, ...edit }),
       onPassOn: (id: string, pass: object) => sent(calls.post(`${question(id)}/pass_on`, pass)),
       onClose: (id: string) => sent(calls.post(`${question(id)}/close`)),
+      onMakeTicket: (id: string, title: string) => sent(calls.post(`/api/comments/${encodeURIComponent(id)}/ticket`, { title })),
       onFollow: (mode: FollowMode) => sent(calls.post(`${on}/follow`, { mode })),
       findPeople: (query: string) => find<FoundPerson>(query),
       findMentions: (query: string) => find<FoundMention>(query, '&for=mention'),

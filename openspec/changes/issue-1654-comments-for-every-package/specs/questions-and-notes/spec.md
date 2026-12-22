@@ -71,3 +71,16 @@ Given Asha asked Ravi "Who has the key?" on the store "Lakeside"
 When Ravi can no longer open "Lakeside"
 Then the question is not among the questions to him, and the count is 0
 ```
+
+### Requirement: One page, one step from any screen
+
+The user SHALL reach their questions, notes and decisions from one row in the sidebar, on the Admin's screens and on every package's page. The row shows how many questions wait for their answer. It is folded until the user unfolds it, and stays as they left it. A question can be answered where it is listed.
+
+#### Scenario: Ravi answers from the page
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks" and "Who has the key?" on the store "Lakeside"
+When Ravi opens Questions And Notes and answers "Which supplier?" there
+Then the sidebar's number goes from 2 to 1
+And Asha sees "Which supplier?" as answered
+```

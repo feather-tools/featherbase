@@ -12,7 +12,7 @@ import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
 import { pickPeople } from './people-directory'
-import { assertPermission } from './permissions'
+import { assertPermission, hasPermission } from './permissions'
 import { personLabels } from './person-labels'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -259,6 +259,28 @@ export async function peopleToMention(record: Record_, q: string, user: string) 
 export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
   comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, ${overdue()} as overdue`
 
+export const TICKETS_APP = 'tickets'
+const TICKET = 'tickets.ticket'
+
+/** Whether this person can turn a comment into a ticket: Tickets is installed and on, and they may raise one. */
+export async function mayMakeTickets(user: string): Promise<boolean> {
+  if (actingAs()) return false
+  const [on] = await sql`select 1 from installed_app where name = ${TICKETS_APP} and enabled and not activation_pending`
+  return on !== undefined && await hasPermission(user, TICKET, 'create')
+}
+
+/** The tickets each comment became, of those this person may open. */
+async function ticketsFrom(comments: string[], user: string) {
+  const made = comments.length ? await sql`select comment, ticket from comment_ticket where comment = any(${comments}) order by made_at, ticket` : []
+  const found = new Map<string, { table: string; row_id: string; name: string; status: string }[]>()
+  for (const { comment, ticket } of made) {
+    if (!await readsRow(user, TICKET, String(ticket))) continue
+    const doc = await getDoc(TICKET, String(ticket), user)
+    found.set(String(comment), [...(found.get(String(comment)) ?? []), { table: TICKET, row_id: String(ticket), name: String(doc.title), status: String(doc.ticket_state) }])
+  }
+  return found
+}
+
 /** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. While
  *  only viewing as someone that is nothing, as for every Table (#1222). */
 export async function shapeComments(rows: readonly Row[], user: string) {
@@ -278,6 +300,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
   const looking = viewingAs() !== null && !actingAs()
   const commenter = await mayComment(user)
+  const [ticketer, became] = await Promise.all([mayMakeTickets(user), ticketsFrom(rows.map((row) => String(row.row_id)), user)])
   const editor = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
   const may = (row: Row) => {
     const mine = String(row.created_by) === user
@@ -288,6 +311,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
       ...(editor && mine ? ['edit'] : []),
+      ...(commenter && ticketer ? ['make_ticket'] : []),
     ]
   }
   return rows.map((row) => ({
@@ -301,6 +325,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
         .map((pass) => ({ from: person(pass.from_person), to: person(pass.to_person), words: pass.words, at: pass.passed_at })),
     },
     may: may(row),
+    ...(became.has(String(row.row_id)) ? { became: became.get(String(row.row_id)) } : {}),
     ...(acting.has(String(row.row_id)) ? { acting: acting.get(String(row.row_id)) } : {}),
   }))
 }

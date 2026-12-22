@@ -876,6 +876,11 @@ export function runPackageAction(app: string, action: string, input: unknown, us
   return executeRuntimeAction(app, action, input, user, () => packages.get(app)?.actions)
 }
 
+/** The page a package shows a row of its own Table on; undefined where it declares none. */
+export function ownRecordPage(table: string, row: string): string | undefined {
+  return packages.get(table.split('.')[0]!)?.manifest.recordPages?.[table]?.replace('{row}', encodeURIComponent(row))
+}
+
 export function runPackageRead(app: string, read: string, input: unknown, user: string, discovery = false) {
   return executeRuntimeRead(app, read, input, user, () => packages.get(app)?.reads, discovery)
 }

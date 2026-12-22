@@ -365,13 +365,13 @@ describe('under any comment', () => {
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(items)
   })
 
-  test('it becomes a ticket only where the page makes tickets, and then shows it', async () => {
+  test('it becomes a ticket only where the server says one can be made, and then shows it', async () => {
     const onMakeTicket = vi.fn(async () => {})
     const comment = said('C', PRIYA, 'The light is out. It needs an electrician.')
-    const { again } = draw({ comments: [comment] })
+    const { again } = draw({ comments: [comment], onMakeTicket })
     await press('More')
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Copy Link'])
-    again({ comments: [comment], onMakeTicket })
+    again({ comments: [{ ...comment, may: ['make_ticket'] }], onMakeTicket })
     await userEvent.click(screen.getByRole('menuitem', { name: 'Turn Into A Ticket' }))
     const title = screen.getByRole('textbox', { name: 'Ticket Title' })
     expect(title).toHaveValue('The light is out')
@@ -448,7 +448,7 @@ test('someone who may not write here gets no box to write in', () => {
 test('while only viewing as someone, whatever changes something explains itself, and the rest works', async () => {
   const props = draw({
     comments: [
-      said('q', PRIYA, 'Can we?', { kind: 'Question', question: open, may: ['reply', 'answer', 'pass_on', 'edit'] }),
+      said('q', PRIYA, 'Can we?', { kind: 'Question', question: open, may: ['reply', 'answer', 'pass_on', 'edit', 'make_ticket'] }),
       said('r', ARUN, 'Got it', { reply_to: 'q', may: [] }),
     ],
     onMakeTicket: vi.fn(async () => {}),

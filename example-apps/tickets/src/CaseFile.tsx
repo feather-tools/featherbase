@@ -19,8 +19,8 @@ import { ReportFeedbackFacts } from './report-feedback-facts'
 import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
-import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { Comments, RecordLink } from '@featherbase/ui-kit'
+import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
+import { Comments, RecordLink, RecordPagesProvider } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {
@@ -180,6 +180,9 @@ function Field({
 export const SETTINGS_HREF = `/featherbase/admin/table/app-setting?filters=${encodeURIComponent(
   JSON.stringify([['app', '=', 'tickets']]),
 )}`
+
+/** A ticket a comment became opens here, not in the Admin. */
+const ticketPage = (table: string, row: string) => (table === 'tickets.ticket' ? ticketHref(row) : undefined)
 
 /** A ticket's history says its type and state as the rest of the page does. */
 const COMMENT_WORDS = {
@@ -1216,7 +1219,9 @@ export function CaseFile({
             ticket. Internal notes stay on the Activity tab, for support. Kept on the page while another tab is
             shown, so a comment being written is not lost. */}
         <div className="platform-part mt-4" hidden={tab !== 'Request'}>
-          <Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} words={COMMENT_WORDS} />
+          <RecordPagesProvider pageFor={ticketPage}>
+            <Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} words={COMMENT_WORDS} />
+          </RecordPagesProvider>
         </div>
       </section>
     </>
