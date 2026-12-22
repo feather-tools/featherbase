@@ -3,28 +3,30 @@
 // what its image holds, under the output folder:
 //
 //   instance-apps/<app>-<version>/        package.json, featherbase.json, dist
-//   client-apps/<client>/instances/<instance>/
+//   client-apps/<client>/sites/<site>.json  and each file its settings name
 //
 // Only the current version of each app: an upgrade moves from the installed
 // record in the database, not from the old version's files (#1178).
 //
 // A client's apps may live in a repository of their own (#1538), its root
-// holding what client-apps/<client>/ holds here: the app folders, instances/,
+// holding what client-apps/<client>/ holds here: the package folders, sites/,
 // and featherbase-repo.json, whose "name" must be the <client> named here.
 // Then name that folder:
 //
-//   node <platform source>/tools/build-instance-apps.mjs <client>/<instance> <output> --client-folder <folder>
+//   node <platform source>/tools/build-instance-apps.mjs <client>/<site> <output> --client-folder <folder>
 //
 // Each app there is installed from its own lockfile, which names the packed
 // packages (tools/pack-app-packages.mjs), so the platform's source needs no
 // install. An app the instance lists from the platform itself
 // ("platform:example-apps/tickets") is still built in the platform's source,
-// which then needs its install. Either way, instance.json's entries are read
-// by tools/instance-apps.mjs, as local start and `featherbase validate` read them.
-import { cpSync, mkdirSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+// which then needs its install. Either way, the site file is read by
+// tools/site-file.mjs and its entries by tools/instance-apps.mjs, as local
+// start and `featherbase validate` read them.
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildApp, DevError, instanceInClientFolder, resolveInstance } from './dev.mjs'
+import { filesRoot, readSite, referencedFile, referencedFileNames, SiteFileError, SITES_FOLDER } from './site-file.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -39,6 +41,28 @@ export function copyShipped(appRoot, output) {
   return { name, version, target }
 }
 
+/**
+ * The site file, where the deploy reads it (client-apps/<client>/sites/<site>.json),
+ * and each file its settings name, at the same place beside it. A file it
+ * names that is not there stops the build.
+ */
+export function copySite(instance, output) {
+  const file = instance.settingsFile
+  const shipped = join(output, 'client-apps', instance.client)
+  const where = `${SITES_FOLDER}/${instance.instance}.json`
+  const copy = (from) => cpSync(from, join(shipped, relative(filesRoot(file), from)))
+  copy(file)
+  for (const name of referencedFileNames(readSite(file))) {
+    let from
+    try { from = referencedFile(file, name) } catch (error) {
+      if (error instanceof SiteFileError) throw new DevError(`${where} ${error.message}`)
+      throw error
+    }
+    if (!existsSync(from)) throw new DevError(`${where} names ${name}, which does not exist (looked for ${from})`)
+    copy(from)
+  }
+}
+
 // Shared with local start, which finds a client folder the same way.
 export { instanceInClientFolder }
 
@@ -46,18 +70,15 @@ async function main(argv) {
   const at = argv.indexOf('--client-folder')
   const clientFolder = at < 0 ? undefined : argv[at + 1]
   const [name, output] = argv.filter((arg, i) => !arg.startsWith('--') && (at < 0 || i !== at + 1))
-  if (!name || !output || (at >= 0 && !clientFolder)) throw new DevError('usage: build-instance-apps.mjs <client>/<instance> <output folder> [--client-folder <folder>]')
-  const found = clientFolder ? instanceInClientFolder(name, resolve(clientFolder)) : resolveInstance(name, root)
-  const shippedAs = join('client-apps', found.client, 'instances', found.instance)
-  const instance = { ...found, folder: found.folder ?? join(root, shippedAs) }
-  const folder = shippedAs
+  if (!name || !output || (at >= 0 && !clientFolder)) throw new DevError('usage: build-instance-apps.mjs <client>/<site> <output folder> [--client-folder <folder>]')
+  const instance = clientFolder ? instanceInClientFolder(name, resolve(clientFolder)) : resolveInstance(name, root)
   mkdirSync(output, { recursive: true })
   for (const app of instance.apps) {
     buildApp(app, process.env)
     const { name: built, version } = copyShipped(app.root, output)
     console.log(`built ${built} ${version}`)
   }
-  cpSync(instance.folder, join(output, folder), { recursive: true })
+  copySite(instance, output)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

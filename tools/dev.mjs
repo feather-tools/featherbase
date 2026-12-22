@@ -5,15 +5,15 @@
 //
 //   pnpm dev made_up_client/tickets-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose] [--watch <app>]
 //
-// --made-up-data fills the local instance with the made-up data its instance.json
-// declares ("madeUpData": a script), and gives each app a made-up value for every
+// --made-up-data fills the local site with the made-up data its site file
+// (sites/<site>.json, tools/site-file.mjs) declares ("madeUpData": a script), and gives each app a made-up value for every
 // secret it declares, so a report can be seen with no warehouse. Local only.
 // --check stops after proving the server answers and the apps are installed.
-// --environment picks the settings file's section (default: local).
+// --environment picks the site file's environment (default: local).
 // --client-folder <folder> names a repository of apps of its own (#1538): its
 // root holds what client-apps/<name>/ holds here, the app folders and
-// instances/, and its featherbase-repo.json gives its name. Run from such a
-// repository's root, the folder is found without the option, and the instance
+// sites/, and its featherbase-repo.json gives its name. Run from such a
+// repository's root, the folder is found without the option, and the site
 // need not be named: its only one, or the one chosen there before, or one
 // asked for then and kept (--choose asks again).
 // Every start checks what --check checks, and says so; --check then stops.
@@ -33,6 +33,7 @@ import { createInterface } from 'node:readline/promises'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
+import { formerLayout, readSite, SiteFileError, siteFile, sitesIn, SITES_FOLDER } from './site-file.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -40,30 +41,33 @@ const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 
 export class DevError extends Error {}
 
-/** Every `<client>/<instance>` folder under client-apps. */
+/** A repository's sites, refusing the layout before #1637 with what to change. */
+function sitesOf(repository) {
+  const former = formerLayout(repository)
+  if (former) throw new DevError(former)
+  return sitesIn(repository)
+}
+
+/** Every `<client>/<site>` under client-apps: each client-apps/<client>/sites/<site>.json. */
 export function listInstances(base = root) {
   const clients = join(base, 'client-apps')
   if (!existsSync(clients)) return []
-  return readdirSync(clients, { withFileTypes: true }).filter((c) => c.isDirectory()).flatMap((c) => {
-    const folder = join(clients, c.name, 'instances')
-    return existsSync(folder)
-      ? readdirSync(folder, { withFileTypes: true })
-          .filter((i) => i.isDirectory() && existsSync(join(folder, i.name, 'instance.json')))
-          .map((i) => `${c.name}/${i.name}`)
-      : []
-  }).sort()
+  return readdirSync(clients, { withFileTypes: true }).filter((c) => c.isDirectory())
+    .flatMap((c) => sitesOf(join(clients, c.name)).map((site) => `${c.name}/${site}`)).sort()
 }
 
+const siteFileName = (name) => `${SITES_FOLDER}/${name.split('/')[1]}.json`
+
 /**
- * The apps an instance lists, each from its featherbase.json. An entry is a
+ * The packages a site lists, each from its featherbase.json. An entry is a
  * folder of the repository (`root`) or `platform:<path>`; the rules are
  * tools/instance-apps.mjs's.
  */
 function readApps(instanceName, declared, context) {
-  return declared.apps.map((path) => {
+  return declared.packages.map((path) => {
     let found
     try { found = resolveApp(path, context) } catch (error) {
-      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: instance.json lists ${path}, which ${error.message}`)
+      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: ${siteFileName(instanceName)} lists ${path}, which ${error.message}`)
       throw error
     }
     const { name, title, secrets } = JSON.parse(readFileSync(join(found.folder, 'featherbase.json'), 'utf8'))
@@ -71,16 +75,20 @@ function readApps(instanceName, declared, context) {
   })
 }
 
-function readDeclared(name, folder) {
-  const declared = JSON.parse(readFileSync(join(folder, 'instance.json'), 'utf8'))
-  if (!Array.isArray(declared.apps) || !declared.apps.length) throw new DevError(`${name}: instance.json lists no apps`)
+function readDeclared(name, file) {
+  let declared
+  try { declared = readSite(file) } catch (error) {
+    if (error instanceof SiteFileError) throw new DevError(`${name}: ${siteFileName(name)} ${error.message}`)
+    throw error
+  }
+  if (!declared.packages.length) throw new DevError(`${name}: ${siteFileName(name)} lists no packages`)
   return declared
 }
 
-/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the repository or the platform. */
+/** The made-up data script a site names, named as its packages are: it gets run, so it must be a file of the repository or the platform. */
 function madeUpDataScript(name, declared, context) {
   if (declared.madeUpData === undefined) return undefined
-  const refused = (why, hint = '') => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
+  const refused = (why, hint = '') => new DevError(`${name}: ${siteFileName(name)}'s madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
   let found
   try { found = resolveEntry(declared.madeUpData, context) } catch (error) {
     if (error instanceof InstanceAppError) throw refused(error.message)
@@ -91,18 +99,16 @@ function madeUpDataScript(name, declared, context) {
   return found.folder
 }
 
-/** The instances of a repository of apps: `<instance>` folders under its instances/. */
+/** The sites of a repository of packages: its sites/<site>.json. */
 function instancesIn(clientFolder) {
-  const folder = join(clientFolder, 'instances')
-  if (!existsSync(folder)) return []
-  return readdirSync(folder, { withFileTypes: true }).filter((i) => i.isDirectory() && existsSync(join(folder, i.name, 'instance.json'))).map((i) => i.name).sort()
+  return sitesOf(clientFolder)
 }
 
 /**
- * An instance whose repository is `clientFolder`, a repository of its own,
+ * A site whose repository is `clientFolder`, a repository of its own,
  * not `<platform>/client-apps/<name>` (#1538). Its featherbase-repo.json
- * names it, and the name is the first half of the instance's: `<name>/<instance>`.
- * Its instance.json names its own apps by their folder there (`board`), and
+ * names it, and the name is the first half of the site's: `<name>/<site>`.
+ * Its site file names its own packages by their folder there (`board`), and
  * the platform's as `platform:example-apps/tickets` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
@@ -110,17 +116,16 @@ export function instanceInClientFolder(name, clientFolder, platform = root) {
   const [client, instance] = name.split('/')
   const repo = repoName(clientFolder)
   if (client !== repo)
-    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its instances are named ${repo}/<instance>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
-  const folder = join(clientFolder, 'instances', instance ?? '')
-  if (!instance || !existsSync(join(folder, 'instance.json'))) {
-    const there = instancesIn(clientFolder)
-    throw new DevError(`No instance "${name}" in ${clientFolder} (looked for instances/${instance ?? '<instance>'}/instance.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
-  }
-  const declared = readDeclared(name, folder)
+    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its sites are named ${repo}/<site>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
+  const there = instancesIn(clientFolder)
+  if (!instance || !there.includes(instance))
+    throw new DevError(`No site "${name}" in ${clientFolder} (looked for ${SITES_FOLDER}/${instance ?? '<site>'}.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
+  const file = siteFile(clientFolder, instance)
+  const declared = readDeclared(name, file)
   const context = { root: clientFolder, platform }
   const apps = readApps(name, declared, context)
   const madeUpData = madeUpDataScript(name, declared, context)
-  return { name, client, instance, apps, folder, clientFolder, settingsFile: join(folder, 'instance-settings.json'), madeUpData, shippedAs: join('client-apps', client, 'instances', instance) }
+  return { name, client, instance, apps, clientFolder, settingsFile: file, madeUpData }
 }
 
 /**
@@ -140,8 +145,8 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   const here = resolve(cwd)
   // A client folder kept inside the platform is the platform's own layout.
   if (!client || !instance || here === join(base, 'client-apps', client)) return undefined
-  if (existsSync(join(here, 'instances', instance, 'instance.json'))) return here
-  // The named repository, without that instance: say what it has. A
+  if (existsSync(siteFile(here, instance)) || formerLayout(here)) return here
+  // The named repository, without that site: say what it has. A
   // repository whose name cannot be read is taken to be the one meant, so
   // that start says what its featherbase-repo.json lacks.
   if (!instancesIn(here).length) return undefined
@@ -150,7 +155,7 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   return owner === undefined || owner === client ? here : undefined
 }
 
-/** The folder `featherbase start` with no name runs from, when it holds instances/: a client's repository. */
+/** The folder `featherbase start` with no name runs from, when it holds sites/: a client's repository. */
 export function clientFolderHere({ clientFolder, cwd = process.cwd(), base = root } = {}) {
   if (clientFolder) return clientFolderFor(undefined, { clientFolder, cwd, base })
   const here = resolve(cwd)
@@ -177,7 +182,7 @@ async function askOnTerminal(names) {
   if (!process.stdin.isTTY) return undefined
   const prompt = createInterface({ input: process.stdin, output: process.stderr })
   try {
-    console.error('This folder has more than one instance:')
+    console.error('This folder has more than one site:')
     names.forEach((name, i) => console.error(`  ${i + 1}. ${name}`))
     for (;;) {
       const answer = (await prompt.question(`Start which (1-${names.length})? `)).trim()
@@ -204,14 +209,14 @@ export async function chooseInstance({ clientFolder, cwd = process.cwd(), base =
   if (names.length === 1) return names[0]
   const saved = readChoices(file)[folder]
   if (!choose && names.includes(saved)) {
-    say(`Starting ${saved}, chosen for this folder before. Another: featherbase start <client>/<instance>, or --choose to choose again.`)
+    say(`Starting ${saved}, chosen for this folder before. Another: featherbase start <client>/<site>, or --choose to choose again.`)
     return saved
   }
   const picked = await ask(names)
-  if (!picked) throw new DevError(`${folder} has more than one instance: ${names.join(', ')}. Name one, as in: featherbase start ${names[0]}`)
+  if (!picked) throw new DevError(`${folder} has more than one site: ${names.join(', ')}. Name one, as in: featherbase start ${names[0]}`)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify({ ...readChoices(file), [folder]: picked }, null, 2)}\n`)
-  say(`Starting ${picked}. Kept as this folder's instance (in ${file}); --choose chooses again.`)
+  say(`Starting ${picked}. Kept as this folder's site (in ${file}); --choose chooses again.`)
   return picked
 }
 
@@ -241,21 +246,21 @@ export function resolveInstance(name, base = root, options = {}) {
     return { ...found, apps }
   }
   const known = listInstances(base)
-  const example = `pnpm dev ${known[0] ?? '<client>/<instance>'}`
-  if (!known.includes(name)) throw new DevError(`No instance "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose apps are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
+  const example = `pnpm dev ${known[0] ?? '<client>/<site>'}`
+  if (!known.includes(name)) throw new DevError(`No site "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose packages are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
   const [client, instance] = name.split('/')
-  const folder = join(base, 'client-apps', client, 'instances', instance)
+  const file = siteFile(join(base, 'client-apps', client), instance)
   // Its name is its folder's; a featherbase-repo.json kept there must agree.
   try { repoNameOf(join(base, 'client-apps', client), base) } catch (error) {
     if (error instanceof RepoNameError) throw new DevError(error.message)
     throw error
   }
-  const declared = readDeclared(name, folder)
+  const declared = readDeclared(name, file)
   // Inside the platform, the repository is client-apps/<name>/: entries name the same folders as from a repository of its own.
   const context = { root: join(base, 'client-apps', client), platform: base }
   const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
   const madeUpData = madeUpDataScript(name, declared, context)
-  return { name, client, instance, settingsFile: join(folder, 'instance-settings.json'), apps, madeUpData }
+  return { name, client, instance, settingsFile: file, apps, madeUpData }
 }
 
 /** --made-up-data: what must hold before anything is touched. */
@@ -263,7 +268,7 @@ export function assertMadeUpDataAllowed(command, instance) {
   if (!command.madeUpData) return
   if (command.environment !== 'local')
     throw new DevError(`--made-up-data is for the local settings only, not --environment ${command.environment}.`)
-  if (!instance.madeUpData) throw new DevError(`${instance.name} declares no made-up data ("madeUpData" in its instance.json).`)
+  if (!instance.madeUpData) throw new DevError(`${instance.name} declares no made-up data ("madeUpData" in its site file, ${siteFileName(instance.name)}).`)
 }
 
 /** A made-up value for every secret the apps declare. Always made up, even over
@@ -307,7 +312,7 @@ export function parseCommand(argv) {
       if (!out.environment) throw new DevError('--environment takes a section of the settings file, such as dev')
     } else if (args[i] === '--client-folder') {
       out.clientFolder = args[++i]
-      if (!out.clientFolder || out.clientFolder.startsWith('--')) throw new DevError('--client-folder takes the folder of a client\'s own repository, which holds instances/')
+      if (!out.clientFolder || out.clientFolder.startsWith('--')) throw new DevError('--client-folder takes the folder of a client\'s own repository, which holds sites/')
     } else if (args[i] === '--watch') {
       out.watch = args[++i]
       if (!out.watch || out.watch.startsWith('--')) throw new DevError('--watch takes one of the instance\'s apps, such as todo')
@@ -549,7 +554,7 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   return { pointed, installed: true, packed: tarballs }
 }
 
-/** --watch: the instance's app it names, by its name or as instance.json lists it. */
+/** --watch: the site's package it names, by its name or as its site file lists it. */
 export function watchedApp(instance, name) {
   const app = instance.apps.find((each) => each.name === name || each.path === name)
   if (!app) throw new DevError(`--watch ${name}: ${instance.name} has no such app. Name one of: ${instance.apps.map((each) => each.name).join(', ') || '(none)'}`)
