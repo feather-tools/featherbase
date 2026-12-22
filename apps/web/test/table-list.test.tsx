@@ -1,6 +1,6 @@
 // #1665: the UI kit's list of a Table on its own, with a fake platform client: the columns the Table and the person
 // give it, its sort, its filter boxes and its pages, all kept in the page's own address under the list's own names.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { DISPLAY_DEFAULTS } from 'shared'
@@ -23,6 +23,17 @@ const ROWS = Array.from({ length: 25 }, (_, i) => ({
 const RETIRED = { row_id: 'ITEM-26', item_name: 'Old Figs', shelf: 'Top', quantity: 0, note: 'n', supplier: null, lead_source: 'Walk-in', retired_at: '2026-12-01T00:00:00Z' }
 /** The Items with a link to their supplier, a row of another Table. */
 const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', 'Reference', { reference_table: 'pantry.supplier' })] }
+
+/** The suppliers the Items link to, as the platform's picker searches them. */
+const SUPPLIERS = [{ row_id: 'SUP-1', supplier_name: 'Hillside Farm' }, { row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }]
+function answerSuppliers(path: string) {
+  if (path === '/api/table/pantry.supplier:meta') return { name: 'pantry.supplier', title_column: 'supplier_name', columns: [{ column_name: 'supplier_name' }] }
+  const one = SUPPLIERS.find((s) => path === `/api/table/pantry.supplier/${s.row_id}`)
+  if (one) return one
+  const like = (JSON.parse(new URL(path, 'http://x').searchParams.get('filters') ?? '[]') as [string, string, string][])
+    .find(([, op]) => op === 'like')?.[2].replace(/%/g, '').toLowerCase() ?? ''
+  return { data: SUPPLIERS.filter((s) => s.supplier_name.toLowerCase().includes(like)) }
+}
 
 /** The rows a list read asks for, answered as the server would: filters, order and page. */
 function answerRows(path: string) {
@@ -56,6 +67,7 @@ function renderList() {
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
     if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
+    if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
     if (path.startsWith(`/api/table/${TABLE}?`)) {
       if (refuseRows) throw refuseRows
       return answerRows(path) as T
@@ -383,4 +395,37 @@ test("a Table whose rows can't be retired offers no Status", async () => {
   renderList()
   await rowsShown(['Item 25'])
   expect(screen.queryByRole('group', { name: 'Status' })).not.toBeInTheDocument()
+})
+
+test("a link column's field box narrows the list to the row picked in it", async () => {
+  meta = WITH_SUPPLIER
+  renderList()
+  await rowsShown(['Item 25'])
+  fireEvent.focus(screen.getByTestId('std-filter-supplier'))
+  const list = await screen.findByTestId('link-options-supplier')
+  fireEvent.mouseDown(await within(list).findByText('Hillside Farm'))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  expect(JSON.parse(address().get('list.filters')!)).toEqual([['supplier', '=', 'SUP-1']])
+})
+
+test('a link filter its field box shows has no chip', async () => {
+  meta = WITH_SUPPLIER
+  own = { filters: [['supplier', '=', 'SUP-1']] }
+  renderList()
+  await rowsShown(['Item 25'])
+  await waitFor(() => expect(screen.getByTestId('std-filter-supplier')).toHaveValue('Hillside Farm'))
+  expect(screen.queryByTestId('filter-chip')).not.toBeInTheDocument()
+})
+
+test("Add filter picks a link column's row in the platform's picker", async () => {
+  meta = WITH_SUPPLIER
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'supplier')
+  fireEvent.focus(screen.getByTestId('filter-value'))
+  const list = await screen.findByTestId('link-options-supplier')
+  fireEvent.mouseDown(await within(list).findByText('Riverbank Mill'))
+  await userEvent.click(screen.getByTestId('filter-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 24']))
 })
