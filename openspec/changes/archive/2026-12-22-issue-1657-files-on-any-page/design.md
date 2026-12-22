@@ -19,3 +19,9 @@ Each file in the answer carries whether the caller may remove it, decided by the
 A record can hold a file in one of its own columns, and a role may be kept from reading that column. The list leaves such a file out for that reader, as the record does.
 
 *Rejected: listing every file on the record.* It would undo a restriction someone set on that column, and nobody asked for that.
+
+### A file opens by its own address, not from a copy the page fetched
+
+The list links to the file's address. The browser sends the page's sign-in cookie with it, and the server's headers decide that a picture or PDF shows and that a web page or an SVG is saved.
+
+*Rejected: fetching the file and opening it from the page's memory.* Such a copy carries none of the server's headers, so an uploaded web page or SVG would run as the app unless the page repeated the server's list of safe kinds. It would also lose the file's name and an address people can share.
