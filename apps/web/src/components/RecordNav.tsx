@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { listResource } from '../lib/api'
 import { useNavigation } from '../lib/navigation'
-import { EMPTY_PATH } from '../lib/nav-path'
-import { WalkButtons, useWalk } from './SidewaysMenu'
+import { EMPTY_PATH, type NavPath } from '../lib/nav-path'
+import { WalkButtons, listSiblings, useWalk } from './SidewaysMenu'
 
 // Previous / next record on the form: steps through the list the record was
 // opened from, with that list's filters, sort and pages. The list leaves its
@@ -28,6 +28,14 @@ export function rememberListPlace(table: string, place: ListPlace): void {
   } catch {
     // Storage unavailable: the form simply shows no record nav.
   }
+}
+
+/** #1678: a record's own page opened from its list walks that list with the list's own place (its filters, its
+ *  order, past the first rows read), so the path bar's walk gives way to the page's here; elsewhere it is the bar's. */
+export function walksOwnList(path: NavPath): boolean {
+  const here = path.steps[path.at]
+  if (here?.screen !== 'row' || here.pane || !here.row || !listSiblings(path)) return false
+  return readListPlace(here.table)?.ids.includes(here.row) ?? false
 }
 
 function readListPlace(table: string): ListPlace | null {
@@ -80,7 +88,7 @@ export function RecordNav({ table, name }: { table: string; name: string }) {
   }, [near.data, index, place, table])
 
   // Not opened from a list, or the record has moved in it since.
-  if (!near.data || index < 0 || (barShown && pathWalk)) return null
+  if (!near.data || index < 0 || (barShown && pathWalk && !walksOwnList(path))) return null
   const position = near.data.from + index
   const prev = near.data.ids[index - 1]
   const next = near.data.ids[index + 1]
