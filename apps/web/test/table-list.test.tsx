@@ -32,7 +32,7 @@ function answerRows(path: string) {
     : String(r[c as keyof typeof r]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
-    const x = a[field as keyof typeof a], y = b[field as keyof typeof b]
+    const x = (a[field as keyof typeof a] ?? "") as string | number, y = (b[field as keyof typeof b] ?? "") as string | number
     return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'desc' ? -1 : 1)
   })
   const start = Number(q.get('limit_start') ?? 0)
