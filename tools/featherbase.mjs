@@ -45,7 +45,8 @@ file's environments to apply (default: local).
 From a client's own repository (its root holds sites/), no name is needed:
 its only site, or the one chosen there before, or one you pick then (kept
 for next time; --choose picks again). --client-folder <folder> names such a
-repository from elsewhere. Its apps are built in a copy outside both repositories.
+repository from elsewhere. The repository is one install: npm ci at its root
+(once, when its lockfile changed), then each package is built where it is.
 Next: open the printed sign-in address, or run featherbase health.`,
   health: `featherbase health [--json]
 Read the same server-owned checks used by the browser; no changes or prompts.

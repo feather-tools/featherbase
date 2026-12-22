@@ -12,7 +12,9 @@
 // --environment picks the site file's environment (default: local).
 // --client-folder <folder> names a repository of apps of its own (#1538): its
 // root holds what client-apps/<name>/ holds here, the app folders and
-// sites/, and its featherbase-repo.json gives its name. Run from such a
+// sites/, and its featherbase-repo.json gives its name. Either way the
+// repository is one install (#1625): its packages are the workspaces of its
+// root package.json, with one lockfile there, and each is built where it is. Run from such a
 // repository's root, the folder is found without the option, and the site
 // need not be named: its only one, or the one chosen there before, or one
 // asked for then and kept (--choose asks again).
@@ -25,7 +27,7 @@
 // another process would not reach a running server's in-memory caches.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -76,6 +78,11 @@ function readApps(instanceName, declared, context) {
   })
 }
 
+/** A package of the client's repository is installed with the repository (`repo`); one of the platform's, with itself. */
+function withRepository(apps, repo) {
+  return apps.map(({ own, ...app }) => (own ? { ...app, repo } : app))
+}
+
 function readDeclared(name, file) {
   let declared
   try { declared = readSite(file) } catch (error) {
@@ -124,7 +131,7 @@ export function instanceInClientFolder(name, clientFolder, platform = root) {
   const file = siteFile(clientFolder, instance)
   const declared = readDeclared(name, file)
   const context = { root: clientFolder, platform }
-  const apps = readApps(name, declared, context)
+  const apps = withRepository(readApps(name, declared, context), clientFolder)
   const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, apps, clientFolder, settingsFile: file, madeUpData }
 }
@@ -221,31 +228,16 @@ export async function chooseInstance({ clientFolder, cwd = process.cwd(), base =
   return picked
 }
 
-/** Where local start builds a client folder's apps: outside both repositories, one folder per client folder. */
-export function clientBuildsFolder(clientFolder, client, env = process.env) {
-  const cache = env.FEATHERBASE_CLIENT_BUILDS || join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'featherbase', 'client-folders')
-  return join(cache, `${client}-${createHash('sha256').update(resolve(clientFolder)).digest('hex').slice(0, 12)}`)
-}
-
 /**
  * The instance a command names: its folder, settings file and apps.
- * `options.clientFolder` / `options.cwd`: see clientFolderFor. An app of a
- * client folder is built in a copy (stageClientApp), so its `root` is there
- * and `source` is the folder it is copied from.
+ * `options.clientFolder` / `options.cwd`: see clientFolderFor. A package of
+ * the client's repository is built where it is (`root`), from the
+ * repository's one install (`repo`).
  */
 export function resolveInstance(name, base = root, options = {}) {
   if (!name) return { name: 'Featherbase', apps: [], settingsFile: undefined }
   const clientFolder = clientFolderFor(name, { ...options, base })
-  if (clientFolder) {
-    const found = instanceInClientFolder(name, clientFolder, base)
-    const builds = options.builds ?? clientBuildsFolder(clientFolder, found.client)
-    // An own app's place in a platform checkout, which its package.json's file: paths are written from.
-    const asInPlatform = (folder) => posix.join('client-apps', found.client, relative(clientFolder, folder).split(sep).join('/'))
-    const apps = found.apps.map(({ own, ...app }) => (own
-      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds, asInPlatform: asInPlatform(app.root) }
-      : app))
-    return { ...found, apps }
-  }
+  if (clientFolder) return instanceInClientFolder(name, clientFolder, base)
   const former = formerLayout(join(base, 'client-apps', name.split('/')[0]))
   if (former) throw new DevError(former)
   const known = listInstances(base)
@@ -261,7 +253,7 @@ export function resolveInstance(name, base = root, options = {}) {
   const declared = readDeclared(name, file)
   // Inside the platform, the repository is client-apps/<name>/: entries name the same folders as from a repository of its own.
   const context = { root: join(base, 'client-apps', client), platform: base }
-  const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
+  const apps = withRepository(readApps(name, declared, context), context.root)
   const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, settingsFile: file, apps, madeUpData }
 }
@@ -423,49 +415,86 @@ function fileDependencies(folder) {
 
 /**
  * What a build of `app` is made from (#1620): its own files (never
- * node_modules, dist or .git), its lockfile among them; each platform folder
- * its package.json names by `file:`, and theirs in turn; and `packed`, the
- * digests of the packed packages a client folder's app is pointed at. Equal
- * fingerprints build the same app, so the second build is skipped.
+ * node_modules, dist or .git), its lockfile among them; each folder or
+ * tarball its package.json names by `file:`, and theirs in turn; and, for a
+ * package of a client's repository, that repository's lockfile (#1625).
+ * Equal fingerprints build the same app, so the second build is skipped.
  */
-export function buildFingerprint(app, packed = {}) {
+export function buildFingerprint(app) {
   const hash = createHash('sha256')
   const seen = new Set()
   const add = (path) => {
     if (seen.has(path)) return
     seen.add(path)
-    hash.update(`${path === (app.source ?? app.root) ? '.' : path}\0`)
+    hash.update(`${path === app.root ? '.' : path}\0`)
     if (statSync(path).isDirectory()) {
       hashFolder(hash, path)
       for (const dependency of fileDependencies(path)) add(dependency)
     } else hash.update(readFileSync(path))
   }
-  add(app.source ?? app.root)
-  hash.update(JSON.stringify(Object.entries(packed).sort()))
+  add(app.root)
+  const lock = app.repo && join(app.repo, 'package-lock.json')
+  if (lock && existsSync(lock)) add(lock)
   return hash.digest('hex')
 }
 
 /** Where a build records what it was made from: inside dist, so a removed dist is rebuilt. */
 const buildMarker = (app) => join(app.root, 'dist', '.featherbase-build')
 
+const ONE_INSTALL = 'docs/GETTING-STARTED.md, "One install per repository"'
+
+/** A pattern of package.json's workspaces, as npm reads it: `*` within a folder name, `**` across folders. */
+function workspaceMatches(pattern, folder) {
+  const clean = pattern.replace(/^\.\//, '').replace(/\/+$/, '')
+  const re = clean.split(/(\*\*|\*)/).map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')
+  return new RegExp(`^${re}$`).test(folder)
+}
+
+/**
+ * A client's repository is one install (#1625, ADR 0030 §3): a root
+ * package.json whose workspaces are its packages, and one lockfile beside it.
+ * Anything else is refused, saying what to change: the layout before, a
+ * lockfile in each package, is not read.
+ */
+export function assertOneInstall(app) {
+  const { repo } = app
+  const folder = relative(repo, app.root).split(sep).join('/')
+  const refuse = (why) => new DevError(`${why} (${ONE_INSTALL})`)
+  let pkg
+  try { pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) } catch (error) {
+    if (error.code !== 'ENOENT') throw refuse(`${join(repo, 'package.json')} could not be read: ${error.message}`)
+    const packages = readdirSync(repo, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(repo, entry.name, 'featherbase.json'))).map((entry) => entry.name).sort()
+    throw refuse(`${repo} has no package.json at its root. Its packages are installed together: add one with { "private": true, "workspaces": ${JSON.stringify(packages).replaceAll(',', ', ')} }, then run npm install there`)
+  }
+  const workspaces = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? []
+  if (!workspaces.some((pattern) => typeof pattern === 'string' && workspaceMatches(pattern, folder)))
+    throw refuse(`${join(repo, 'package.json')} does not list ${folder} in its workspaces: add "${folder}", then run npm install there`)
+  if (existsSync(join(app.root, 'package-lock.json')))
+    throw refuse(`${app.root} has a package-lock.json of its own. A client repository has one, at its root: remove ${folder}/package-lock.json, then run npm install at the root`)
+  if (!existsSync(join(repo, 'package-lock.json')))
+    throw refuse(`${repo} has no package-lock.json at its root: run npm install there and commit it`)
+}
+
 /**
  * Install what changed and build the app, unless it was last built from
- * exactly what it would be built from now. The marker is removed before a
- * build and written after it, so a build that failed is never trusted.
+ * exactly what it would be built from now. A package of a client's repository
+ * is installed with the repository, at its root, once for all its packages;
+ * one of the platform's, from its own lockfile. Either is built where it is.
+ * The marker is removed before a build and written after it, so a build that
+ * failed is never trusted.
  */
-export function buildApp(app, env, { run = runTool, stage = stageClientApp, say = console.log } = {}) {
+export function buildApp(app, env, { run = runTool, say = console.log } = {}) {
   const npmEnv = npmEnvironment(env)
-  let packed
-  if (app.source) packed = stage(app, npmEnv).packed
-  else {
-    const lock = join(app.root, 'package-lock.json')
-    const installed = join(app.root, 'node_modules', '.package-lock.json')
-    // .bin too: an install killed partway leaves the marker and an empty folder.
-    if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(app.root, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
-      run('npm', ['ci', '--ignore-scripts'], { cwd: app.root, env: npmEnv })
-  }
+  if (app.repo) assertOneInstall(app)
+  const installAt = app.repo ?? app.root
+  const lock = join(installAt, 'package-lock.json')
+  const installed = join(installAt, 'node_modules', '.package-lock.json')
+  // .bin too: an install killed partway leaves the marker and an empty folder.
+  if (existsSync(lock) && (!existsSync(installed) || !existsSync(join(installAt, 'node_modules', '.bin')) || statSync(installed).mtimeMs < statSync(lock).mtimeMs))
+    run('npm', ['ci', '--ignore-scripts'], { cwd: installAt, env: npmEnv })
   const marker = buildMarker(app)
-  const wanted = buildFingerprint(app, packed)
+  const wanted = buildFingerprint(app)
   if (existsSync(marker) && readFileSync(marker, 'utf8') === wanted) {
     say(`${app.name}: unchanged since its last build, not built again`)
     return { built: false }
@@ -475,86 +504,6 @@ export function buildApp(app, env, { run = runTool, stage = stageClientApp, say 
   mkdirSync(dirname(marker), { recursive: true })
   writeFileSync(marker, wanted)
   return { built: true }
-}
-
-/** Packing and pointing, loaded only to build a client folder's apps: an image build copies dev.mjs without them. */
-let clientBuildTools
-export async function loadClientBuildTools() {
-  clientBuildTools ??= {
-    pack: (await import('./pack-app-packages.mjs')).pack,
-    pointAtTarballs: (await import('./prove-app-builds-alone.mjs')).pointAtTarballs,
-  }
-  return clientBuildTools
-}
-
-function loadedClientBuildTools() {
-  if (!clientBuildTools) throw new DevError('A client folder\'s app is built only after loadClientBuildTools()')
-  return clientBuildTools
-}
-
-/** The packed packages, once per run for each builds folder: the same source packs to the same bytes. */
-const packedKits = new Map()
-function packedKit(kit) {
-  if (!packedKits.has(kit)) {
-    const packed = loadedClientBuildTools().pack(kit)
-    packedKits.set(kit, Object.fromEntries(packed.map(({ tarball }) => [tarball, createHash('sha256').update(readFileSync(join(kit, tarball))).digest('hex')])))
-  }
-  return packedKits.get(kit)
-}
-
-const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
-const KEPT_IN_COPY = new Set(['node_modules', 'package-lock.json', 'dist'])
-
-/**
- * A client folder's app, laid out to build as the image builds it (#1538):
- * the app's files are copied to its builds folder, beside a .featherbase/ of
- * packed platform packages (tools/pack-app-packages.mjs), and its package.json
- * names those tarballs where it named platform folders
- * (`file:../../../packages/ui-kit`, written from client-apps/<client>/<app>).
- * An app already pointed at the tarballs installs from its own lockfile; one
- * that was not has a lockfile of links into a checkout, so it is installed
- * anew. A copy, not a link: Node and Vite would follow a link back to the
- * client folder, where those relative paths lead nowhere. Nothing is written
- * to the client folder. Install runs again only when what it installs changed.
- */
-export function stageClientApp(app, env = process.env, { packKit = packedKit, npm = (args) => runTool('npm', args, { cwd: app.root, env }) } = {}) {
-  const kit = join(app.builds, '.featherbase')
-  const kitFromApp = posix.normalize(relative(app.root, kit).split(sep).join('/'))
-  const { asInPlatform } = app
-  const tarballs = packKit(kit)
-
-  mkdirSync(app.root, { recursive: true })
-  // dist stays: buildApp decides whether it is still the build of these files.
-  for (const entry of readdirSync(app.root)) if (!KEPT_IN_COPY.has(entry)) rmSync(join(app.root, entry), { recursive: true, force: true })
-  cpSync(app.source, app.root, { recursive: true, filter: (from) => !NOT_COPIED.has(relative(app.source, from).split(sep)[0]) })
-
-  const written = readFileSync(join(app.source, 'package.json'), 'utf8')
-  let pkg
-  try {
-    pkg = loadedClientBuildTools().pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
-  } catch (error) {
-    throw new DevError(`${asInPlatform}: ${error.message}`)
-  }
-  const pointed = JSON.stringify(pkg) !== JSON.stringify(JSON.parse(written))
-  writeFileSync(join(app.root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
-  const ownLock = join(app.source, 'package-lock.json')
-  const keepsLock = !pointed && existsSync(ownLock)
-  const lock = join(app.root, 'package-lock.json')
-  if (keepsLock) cpSync(ownLock, lock)
-
-  const marker = join(app.root, 'node_modules', '.featherbase-staged')
-  const wanted = createHash('sha256').update(JSON.stringify([pkg, keepsLock ? readFileSync(ownLock, 'utf8') : null, tarballs])).digest('hex')
-  if (existsSync(marker) && existsSync(join(app.root, 'node_modules', '.bin')) && readFileSync(marker, 'utf8') === wanted) return { pointed, installed: false, packed: tarballs }
-  if (keepsLock) npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
-  else {
-    // A lockfile written for other tarballs would name their old checksums.
-    rmSync(lock, { force: true })
-    npm(['install', '--ignore-scripts', '--no-audit', '--no-fund'])
-  }
-  // An app with no dependencies gets no node_modules from npm.
-  mkdirSync(dirname(marker), { recursive: true })
-  writeFileSync(marker, wanted)
-  return { pointed, installed: true, packed: tarballs }
 }
 
 /** --watch: the site's package it names, by its name or as its site file lists it. */
@@ -576,7 +525,7 @@ const digestOf = (file) => (file && existsSync(file) && statSync(file).isFile() 
  * and is said. A build that fails leaves the last one served.
  */
 export function watchApp(app, env, { build = buildApp, say = console.log, warn = console.error, settle = 300 } = {}) {
-  const folder = app.source ?? app.root
+  const folder = app.root
   // An app with no server module has none to change.
   const server = (() => {
     try {
@@ -908,8 +857,7 @@ export async function prepareInstance(instance, env, environment = 'local') {
   const target = new URL(env.DATABASE_URL)
   step(`Preparing ${instance.name}: database ${decodeURIComponent(target.pathname.slice(1))} on ${target.hostname}:${target.port || 5432}`)
   console.log(`Uploads: ${env.FILE_STORAGE_DIR}. Legacy shared uploads are not moved or deleted; see README before reusing an existing database.`)
-  if (instance.clientFolder) console.log(`Apps from ${instance.clientFolder}, built in ${instance.apps.find((app) => app.builds)?.builds ?? '(none: every app is the platform\'s)'}`)
-  if (instance.apps.some((app) => app.source)) await loadClientBuildTools()
+  if (instance.clientFolder) console.log(`Packages from ${instance.clientFolder}, installed at its root and built where they are`)
   for (const app of instance.apps) buildApp(app, env)
   await ensureDatabase(env, instance)
   serverCommand(env, 'migrate')
