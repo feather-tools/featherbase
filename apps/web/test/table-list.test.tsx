@@ -17,8 +17,10 @@ const META = {
 }
 const ROWS = Array.from({ length: 25 }, (_, i) => ({
   row_id: `ITEM-${String(i + 1).padStart(2, '0')}`, item_name: i === 0 ? 'Apricots' : i === 1 ? 'Beans' : `Item ${i + 1}`,
-  shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n',
+  shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n', supplier: i === 24 ? 'SUP-1' : i === 23 ? 'SUP-2' : null,
 }))
+/** The Items with a link to their supplier, a row of another Table. */
+const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', 'Reference', { reference_table: 'pantry.supplier' })] }
 
 /** The rows a list read asks for, answered as the server would: filters, order and page. */
 function answerRows(path: string) {
@@ -26,6 +28,7 @@ function answerRows(path: string) {
   const filters = JSON.parse(q.get('filters') ?? '[]') as [string, string, string][]
   let rows = ROWS.filter((r) => filters.every(([c, op, v]) => op === 'like'
     ? String(r[c as keyof typeof r]).toLowerCase().includes(v.replace(/%/g, '').toLowerCase())
+    : op === '>' ? Number(r[c as keyof typeof r]) > Number(v)
     : String(r[c as keyof typeof r]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
@@ -38,11 +41,14 @@ function answerRows(path: string) {
 
 let own: Record<string, unknown> | null = null
 let refuseRows: PlatformRefusal | null = null
+let meta: typeof META = META
+/** The names the platform gives linked rows: only those the person may read. */
+let titles: { table: string; row_id: string; title: string }[] = []
 
 function renderList() {
   const put = vi.fn(async <T,>() => ({}) as T)
   const get = vi.fn(async <T,>(path: string): Promise<T> => {
-    if (path === `/api/table/${TABLE}:meta`) return META as T
+    if (path === `/api/table/${TABLE}:meta`) return meta as T
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
     if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
@@ -54,7 +60,7 @@ function renderList() {
   })
   const calls: PlatformCalls = {
     get: get as PlatformCalls['get'], put: put as PlatformCalls['put'],
-    post: async <T,>() => ({ titles: [] }) as T, patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
+    post: async <T,>() => ({ titles }) as T, patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
@@ -68,10 +74,12 @@ const address = () => new URLSearchParams(location.search)
 beforeEach(() => {
   own = null
   refuseRows = null
+  meta = META
+  titles = []
   history.replaceState(null, '', '/pantry/?shelfView=wide')
   forgetOpens()
   // The platform's own list of the Tables this person may open (RecordLink asks it once a page).
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ tables: [TABLE] }), { status: 200 })))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ tables: [TABLE, 'pantry.supplier'] }), { status: 200 })))
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -195,4 +203,79 @@ test("a refused list says why, in the platform's words", async () => {
   refuseRows = new PlatformRefusal('You may not read Items', 403, 'PermissionError')
   renderList()
   expect(await screen.findByTestId('list-rows-error')).toHaveTextContent('You may not read Items')
+})
+
+test('an address with a later page opens that page', async () => {
+  history.replaceState(null, '', '/pantry/?list.page=2')
+  renderList()
+  await rowsShown(['Item 5'])
+  expect(screen.getByTestId('page-info')).toHaveTextContent('21–25 of 25')
+})
+
+test('a page past the last row goes back to the last page', async () => {
+  history.replaceState(null, '', '/pantry/?list.page=3')
+  renderList()
+  await rowsShown(['Item 5'])
+  expect(address().get('list.page')).toBe('2')
+})
+
+test('a page that is not a whole number of one or more opens the first page', async () => {
+  history.replaceState(null, '', '/pantry/?list.page=1e400')
+  const { get } = renderList()
+  await rowsShown(['Item 25'])
+  expect(get.mock.calls.map(([path]) => path).filter((p) => p.includes('limit_start=Infinity'))).toEqual([])
+})
+
+test('Back after a change of filters shows the earlier filters', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await rowsShown(['Item 24'])
+  history.back()
+  await rowsShown(['Item 25'])
+  expect(screen.getByTestId('std-filter-shelf')).toHaveValue('')
+})
+
+test('a linked row the platform names is a link to it', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  renderList()
+  await rowsShown(['Item 25'])
+  const link = await within(screen.getByTestId('list-rows')).findByRole('link', { name: 'Hillside Farm' })
+  expect(link).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+})
+
+test('a linked row the platform does not name is plain words, never its id', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  renderList()
+  await rowsShown(['Item 25'])
+  await within(screen.getByTestId('list-rows')).findByRole('link', { name: 'Hillside Farm' })
+  const unnamed = screen.getByTestId('list-rows').querySelector('[data-row="SUP-2"]')!
+  expect(unnamed.tagName).not.toBe('A')
+  expect(screen.getByTestId('list-rows')).not.toHaveTextContent('SUP-2')
+})
+
+test('remembered filters the list has no box for are said, with how many', async () => {
+  own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+})
+
+test('Clear takes off the filters the list has no box for, and keeps the rest', async () => {
+  own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  await userEvent.click(screen.getByTestId('list-more-filters-clear'))
+  await waitFor(() => expect(JSON.parse(address().get('list.filters')!)).toEqual([['shelf', '=', 'Top']]))
+  expect(screen.queryByTestId('list-more-filters')).not.toBeInTheDocument()
+})
+
+test('a link filter counts among the filters the list has no box for', async () => {
+  meta = { ...WITH_SUPPLIER, columns: WITH_SUPPLIER.columns.map((c) => (c.column_name === 'supplier' ? { ...c, in_list_view: true } : c)) }
+  own = { filters: [['supplier', '=', 'SUP-1']] }
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
 })
