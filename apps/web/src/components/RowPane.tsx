@@ -16,7 +16,7 @@ import { push, type NavGroup, type NavPane, type NavPath, type NavStep } from '.
 import { useNavigation, type Navigation } from '../lib/navigation'
 import { forwardLinks, groupKey, rowNameText, useBacklinkGroups, useGroupRows, useRowName, type BacklinkGroup, type ForwardLink } from '../lib/relations'
 import { useConnections } from '../lib/connections'
-import { arrangeFields, isBookkeeping, isEmpty, useFormArrangement, userSettingsQuery } from './FormArrangement'
+import { FileValue, arrangeFields, isBookkeeping, isEmpty, useFormArrangement, userSettingsQuery } from './FormArrangement'
 import { useI18n } from '../lib/i18n'
 import { ActivityTimeline } from './ActivityTimeline'
 import { LinkedRowsGroup } from './LinkedRowsGroup'
@@ -551,7 +551,7 @@ function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: u
   if (isDurationColumn(col)) return <>{fmtDuration(Number(value))}</>
   if (col.column_type === 'Data' && isCodeColumn(col.column_name)) return <span className="font-mono text-[12.5px] text-ink-subtle">{String(value)}</span>
   if (col.column_type === 'JSON') return <code className="text-xs">{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</code>
-  if (col.column_type === 'Attach' || col.column_type === 'Attach Image') return <>{String(value).split('/').pop()}</>
+  if (col.column_type === 'Attach' || col.column_type === 'Attach Image') return <FileValue value={String(value)} />
   return <>{formatValue(col.column_type, value, settings) || String(value)}</>
 }
 
