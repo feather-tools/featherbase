@@ -22,9 +22,9 @@ describe('upgrade step checksums', () => {
     const { version: _v, ...declaration } = otherVersion('0.0.3')
     const steps = parseManifest({ ...declaration, migrations: [...declaration.migrations, { ...later, fromVersion: '0.0.3', toVersion: '0.0.4' }] }).migrations
     expect(migrationLedger(steps)).toEqual([
-      { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee' },
-      { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e' },
-      { id: 'add_later', checksum: checksum({ ...later, fromVersion: '0.0.3', toVersion: '0.0.4' }) },
+      { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee', written: true },
+      { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e', written: true },
+      { id: 'add_later', checksum: checksum({ ...later, fromVersion: '0.0.3', toVersion: '0.0.4' }), written: true },
     ])
     expect(checksum(later)).toBe('79b9646565d5e4dafefbecf4461f4f37e7ccaea1d77859e478304f5ba3bf7c3a')
   })

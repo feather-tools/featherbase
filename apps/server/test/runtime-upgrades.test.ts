@@ -772,8 +772,8 @@ describe('An app an older platform installed upgrades', () => {
       await admin.post('/api/activate_app_upgrade', { name: 'other', version: '0.0.3' })
       const [{ migration_ledger }] = await sql`select migration_ledger from installed_app where name = 'other'`
       expect(migration_ledger).toEqual([
-        { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee' },
-        { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e' },
+        { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee', written: true },
+        { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e', written: true },
       ])
     } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
   })

@@ -167,7 +167,9 @@ export const migrationSchema = z.object({
   })
 })
 export type PackageMigration = z.infer<typeof migrationSchema>
-type MigrationEntry = { id: string; checksum: string }
+// #1694: `written` marks an entry taken over the step as written (this platform's); an entry without it was
+// made by an older platform, from the step as its parser took it.
+type MigrationEntry = { id: string; checksum: string; written?: true }
 
 // #1694: a step's checksum is taken over the step as its featherbase.json
 // writes it, not as the parser takes it, so a field the parser learns later
@@ -180,7 +182,7 @@ export function recordWritten(steps: PackageMigration[], asWritten: unknown) {
 }
 const stepChecksum = (step: PackageMigration) => written.get(step) ?? checksum(step)
 export const migrationLedger = (migrations: PackageMigration[]): MigrationEntry[] =>
-  migrations.map(m => ({ id: m.id, checksum: stepChecksum(m) }))
+  migrations.map(m => ({ id: m.id, checksum: stepChecksum(m), written: true as const }))
 
 // #1694: until #1694 a ledger held each step as the parser of the day took it.
 // The parser drops the keys it does not know, and it learned these after the
@@ -208,10 +210,12 @@ function asParsedBy(step: PackageMigration, form: (typeof PARSER_FORMS)[number])
     : { ...op, table: { ...only(op.table, form.table), columns: op.table.columns.map(column => only(column, form.column)) } }) }
 }
 
-/** #1694: whether an installed ledger entry records this step, unedited: as written, or as the parser of a
- *  platform before #1694 took it. Nothing else matches, so a step edited since it was recorded is refused. */
+/** #1694: whether an installed ledger entry records this step, unedited: as written for an entry this platform
+ *  made, or as the parser of a platform before #1694 took it for one an older platform made. Nothing else
+ *  matches, so a step edited since it was recorded is refused. */
 export const recordsStep = (entry: MigrationEntry, step: PackageMigration) => entry.id === step.id &&
-  (entry.checksum === stepChecksum(step) || PARSER_FORMS.some(form => entry.checksum === checksum(asParsedBy(step, form))))
+  (entry.written ? entry.checksum === stepChecksum(step)
+    : PARSER_FORMS.some(form => entry.checksum === checksum(asParsedBy(step, form))))
 
 type Column = TableDef['columns'][number]
 type State = DeclaredTable[]

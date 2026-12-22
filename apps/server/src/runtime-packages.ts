@@ -923,7 +923,7 @@ export interface DeclaredVersion { version: string; manifest: z.infer<typeof man
  *  installed migration ledger is the start of the target's, the pending steps replay the installed Tables into the
  *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; a client's
  *  repository runs it in CI from each of its apps' released version to the branch's. */
-export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string }[]) {
+export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string; written?: true }[]) {
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
   const history = target.manifest.migrations
   const ledger = migrationLedger(history)
@@ -983,7 +983,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const declared = (pkg: { version: string; manifest: z.infer<typeof manifestSchema>; app: { runtime_manifest?: unknown } }): DeclaredVersion =>
     ({ version: pkg.version, manifest: pkg.manifest, packageName: (pkg.app.runtime_manifest as { packageName: string }).packageName })
   const { ledger, pending, operations, added, priorGrants, held } =
-    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string }[])
+    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string; written?: true }[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
   // any of the app's Tables), and starts with no holders. #1589: a role of
@@ -1180,7 +1180,7 @@ export async function shippedUpgrades(installed: Record<string, unknown>[], path
       featherbase: Object.keys(newest.manifest.records ?? {}),
       migrations: newest.manifest.migrations.slice((row.migration_ledger as unknown[]).length),
       // #1694: the installed steps the shipped version no longer describes as they were applied.
-      changedSteps: (row.migration_ledger as { id: string; checksum: string }[]).filter((entry, index) => {
+      changedSteps: (row.migration_ledger as { id: string; checksum: string; written?: true }[]).filter((entry, index) => {
         const step = newest.manifest.migrations[index]
         return !step || !recordsStep(entry, step)
       }).map(entry => entry.id),
