@@ -1179,6 +1179,11 @@ export async function shippedUpgrades(installed: Record<string, unknown>[], path
       ownsClient: typeof newest.manifest.client === 'string',
       featherbase: Object.keys(newest.manifest.records ?? {}),
       migrations: newest.manifest.migrations.slice((row.migration_ledger as unknown[]).length),
+      // #1694: the installed steps the shipped version no longer describes as they were applied.
+      changedSteps: (row.migration_ledger as { id: string; checksum: string }[]).filter((entry, index) => {
+        const step = newest.manifest.migrations[index]
+        return !step || !recordsStep(entry, step)
+      }).map(entry => entry.id),
       rows: { version: newest.version, target: newest.manifest.tables, prior: (row.manifest as { tables?: DeclaredTable[] } | null)?.tables } }]
   })
 }

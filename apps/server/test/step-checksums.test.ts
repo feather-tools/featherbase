@@ -3,7 +3,7 @@
 // checksum of a step never moves when the parser learns a new field.
 import { describe, expect, it } from 'vitest'
 import { checkUpgradeDeclarations, parseManifest, type DeclaredVersion } from '../src/runtime-packages'
-import { checksum, migrationLedger } from '../src/runtime-migrations'
+import { checksum, migrationLedger, recordsStep } from '../src/runtime-migrations'
 import { addLogAsBefore1587, addLogAsSince1587, ledgerOf, otherVersion } from './step-checksums-world'
 
 const declared = (manifest: Record<string, unknown>): DeclaredVersion => {
@@ -52,6 +52,20 @@ describe('upgrade step checksums', () => {
       .toThrow('Migration checksum history changed or was omitted')
     expect(() => upgrade(migrationLedger(declared(otherVersion('0.0.2')).manifest.migrations), otherVersion('0.0.3', { trackChanges: true })))
       .toThrow('Migration checksum history changed or was omitted')
+  })
+
+  // The case that stopped Jeyarama's staging deploy: a dropTable step whose snapshot of the Table it drops
+  // writes track_changes, recorded by the platform before #1587.
+  it('a dropTable step recorded by the platform before #1587 is recorded by it, and an edit to it is not', () => {
+    const table = { name: 'other.old', label: 'Old', track_changes: true, columns: [{ column_name: 'note', column_type: 'Data', optional_link: false }] }
+    const step = (label: string) => ({ id: 'drop_old', fromVersion: '0.0.3', toVersion: '0.0.4',
+      operations: [{ kind: 'dropTable', table: { ...table, label } }] })
+    const { version: _v, ...declaration } = otherVersion('0.0.3')
+    const [, , parsed] = parseManifest({ ...declaration, migrations: [...declaration.migrations, step('Old')] }).migrations
+    const asBefore1587 = (label: string) => ({ ...step(label), operations: [{ kind: 'dropTable',
+      table: { name: 'other.old', label, columns: [{ column_name: 'note', column_type: 'Data' }] } }] })
+    expect(recordsStep({ id: 'drop_old', checksum: checksum(asBefore1587('Old')) }, parsed)).toBe(true)
+    expect(recordsStep({ id: 'drop_old', checksum: checksum(asBefore1587('Older')) }, parsed)).toBe(false)
   })
 
   it('a recorded step under another id is refused', () => {
