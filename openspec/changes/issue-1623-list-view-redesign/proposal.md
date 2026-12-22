@@ -12,7 +12,7 @@ ADR 0030 says most packages have no screen code: the platform's own screens draw
 - Table design moves from More to a Table Settings page, reached from More by its managers.
 - Every yes/no column is a round tick, changed in place with one save that carries the row's version. The square box only picks rows. This builds on #1621 (Abdullah's tick-in-list) and drops its per-column `tick_in_list` setting.
 - "1–5 of 5" and Prev and Next show only when there is more than one page.
-- Table Settings will show Rules From Other Packages from the walls stream's `GET /api/table_def/:name/rules`, once that lands.
+- Rules From Other Packages on Table Settings is not part of this change: it follows in its own change once the walls stream (#1632) lands.
 
 ## Capabilities
 
