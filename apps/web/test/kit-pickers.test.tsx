@@ -1,0 +1,174 @@
+// The UI kit's record and person picker on their own (#1670), with a fake client: what a package's page offers for a
+// field that links to another Table's rows. Everything offered is what the server's search answered for this person;
+// a chosen row is named by its title, a chosen person by their name, and a row the person can't read neutrally.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPicker, type PlatformCalls } from '@featherbase/ui-kit'
+
+afterEach(cleanup)
+
+const SITE_META = {
+  name: 'planner.site',
+  title_column: 'site_name',
+  columns: [{ column_name: 'site_name', column_type: 'Data' }, { column_name: 'region', column_type: 'Data' }],
+}
+const SITES = [
+  { row_id: 'S-1', site_name: 'North Yard' },
+  { row_id: 'S-2', site_name: 'South Dock' },
+]
+const PEOPLE = [
+  { row_id: 'psn_aaaaaaaaaaaaaaaaaaaa', label: 'Asha Rao' },
+  { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Ben Ortiz' },
+]
+
+function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' } = {}) {
+  const reads: string[] = []
+  const posts: [string, unknown][] = []
+  const calls: PlatformCalls = {
+    get: async <T,>(path: string) => {
+      reads.push(path)
+      if (path.endsWith(':meta')) return meta as T
+      if (path.startsWith('/api/people/pick')) {
+        const q = new URL(path, 'http://x').searchParams.get('q') ?? ''
+        return { people: PEOPLE.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())) } as T
+      }
+      if (path.startsWith('/api/table/planner.site?')) {
+        if (listing === 'refused') throw new PlatformRefusal('You may not read planner.site', 403, 'PermissionError')
+        const filters = JSON.parse(new URL(path, 'http://x').searchParams.get('filters') ?? '[]') as [string, string, string][]
+        const like = filters.find(([, op]) => op === 'like')?.[2].replaceAll('%', '').toLowerCase() ?? ''
+        return { data: SITES.filter((s) => s.site_name.toLowerCase().includes(like)) } as T
+      }
+      const one = SITES.find((s) => path === `/api/table/planner.site/${s.row_id}`)
+      if (one && readRow === 'ok') return one as T
+      throw new PlatformRefusal('Not found', 404, 'DoesNotExistError')
+    },
+    post: async <T,>(path: string, body: unknown) => {
+      posts.push([path, body])
+      if (path === '/api/people/names') return { names: Object.fromEntries(PEOPLE.map((p) => [p.row_id, p.label])) } as T
+      return {} as T
+    },
+    put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+  }
+  return { calls, reads, posts }
+}
+
+/** A picker holding its own value, as a page's form would. */
+function Held({ start = null as string | null, picked = vi.fn(), person = false, ...props }: Record<string, unknown> & { start?: string | null; picked?: ReturnType<typeof vi.fn>; person?: boolean }) {
+  const [value, setValue] = useState<string | null>(start)
+  const onChange = (next: string | null, label?: string) => { setValue(next); picked(next, label) }
+  return person
+    ? <PersonPicker value={value} onChange={onChange} {...props} />
+    : <RecordPicker table="planner.site" name="site" label="Site" value={value} onChange={onChange} {...props} />
+}
+
+const options = () => screen.queryAllByTestId('link-option').map((o) => o.textContent)
+const listRead = (reads: string[]) => new URL(reads.filter((path) => path.startsWith('/api/table/planner.site?')).at(-1)!, 'http://x').searchParams
+
+test("a package's picker finds rows by their title as the person types, and offers just what the server's search answered", async () => {
+  const { calls, reads } = client()
+  render(<PlatformProvider calls={calls}><Held /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  await waitFor(() => expect(options()).toEqual(['North Yard', 'South Dock']))
+  fireEvent.change(box, { target: { value: 'Yard' } })
+  await waitFor(() => expect(options()).toEqual(['North Yard']))
+  const query = listRead(reads)
+  expect(JSON.parse(query.get('filters')!)).toEqual([['site_name', 'like', '%Yard%']])
+  expect(JSON.parse(query.get('fields')!)).toEqual(['row_id', 'site_name'])
+  expect(query.get('order_by')).toBe('site_name asc')
+})
+
+test("picking a row hands the page its id and name, and the box shows it by its title", async () => {
+  const picked = vi.fn()
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held picked={picked} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  fireEvent.mouseDown(await screen.findByText('North Yard'))
+  expect(picked).toHaveBeenCalledWith('S-1', 'North Yard')
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('North Yard'))
+})
+
+test("the page's own filters go with every search", async () => {
+  const { calls, reads } = client()
+  render(<PlatformProvider calls={calls}><Held filters={[['region', '=', 'North']]} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  await waitFor(() => expect(options().length).toBeGreaterThan(0))
+  expect(JSON.parse(listRead(reads).get('filters')!)).toEqual([['region', '=', 'North']])
+})
+
+test('a Table whose title this person may not read is searched and shown by its row ids', async () => {
+  const { calls, reads } = client({ meta: { ...SITE_META, readable_columns: ['region'] } })
+  render(<PlatformProvider calls={calls}><Held /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  await waitFor(() => expect(reads.some((path) => path.startsWith('/api/table/planner.site?'))).toBe(true))
+  expect(JSON.parse(listRead(reads).get('fields')!)).toEqual(['row_id'])
+})
+
+test('a search the server refuses offers nothing', async () => {
+  const { calls, reads } = client({ listing: 'refused' })
+  render(<PlatformProvider calls={calls}><Held /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  await waitFor(() => expect(reads.some((path) => path.startsWith('/api/table/planner.site?'))).toBe(true))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(options()).toEqual([])
+})
+
+test('a chosen row is shown by its title', async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
+})
+
+test("a chosen row this person can't read is named neutrally, never by its id, with no box to change it", async () => {
+  const { calls } = client({ readRow: 'refused' })
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  expect(await screen.findByTestId('link-unseen-site')).toHaveTextContent('A row you cannot see')
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(screen.queryByText('S-2')).not.toBeInTheDocument()
+})
+
+test("the page's own ways to a chosen row sit beside it, and its own way to make one at the end of the list", async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held start="S-2" ends={<button data-testid="go-to-site">↗</button>} createNew={<a data-testid="make-site" href="/new">+ New site</a>} /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
+  expect(screen.getByTestId('go-to-site')).toBeInTheDocument()
+  fireEvent.focus(screen.getByRole('combobox'))
+  expect(await screen.findByTestId('make-site')).toBeInTheDocument()
+})
+
+test("the person picker finds people by what people know them by, through the people search, and shows them by name", async () => {
+  const { calls, reads } = client()
+  render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'Asha' } })
+  await waitFor(() => expect(options()).toEqual(['Asha Rao']))
+  expect(reads.some((path) => path === '/api/people/pick?q=Asha')).toBe(true)
+  expect(reads.some((path) => path.startsWith('/api/table/Person'))).toBe(false)
+})
+
+test('the person picker leaves out the people the page has already chosen', async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person exclude={['psn_aaaaaaaaaaaaaaaaaaaa']} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  await waitFor(() => expect(options()).toEqual(['Ben Ortiz']))
+})
+
+test('a chosen person is shown by name, never by their id', async () => {
+  const { calls, posts } = client()
+  render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Ben Ortiz'))
+  expect(posts).toContainEqual(['/api/people/names', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb'] }])
+})
+
+test('picking a person hands the page their id and name', async () => {
+  const picked = vi.fn()
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person picked={picked} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'Ben' } })
+  fireEvent.mouseDown(await screen.findByText('Ben Ortiz'))
+  expect(picked).toHaveBeenCalledWith('psn_bbbbbbbbbbbbbbbbbbbb', 'Ben Ortiz')
+})
