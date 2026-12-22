@@ -2,6 +2,7 @@ import type { SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
 import { forgetPlatformReads, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
+import { listen } from './realtime'
 import { clearVisitJournal } from './recents'
 import { forgetFrames } from './frame-memory'
 import { pageLoad } from './page-load'
@@ -213,7 +214,8 @@ export const api = {
 }
 
 // #1653: every UI kit component in the Admin, and in the bar, reads and writes through this client.
-platformCallsForThisPage(platformCallsOf(api))
+// #1672: with the Admin's socket, so a kit read in the Admin stays current as on a package's page.
+platformCallsForThisPage(platformCallsOf({ ...api, listen: (channels, heard) => listen(channels, heard) }))
 
 type LoginResponse = { token: string; user: SessionUser; landing?: string; handoff?: string; apps?: string[] }
 
