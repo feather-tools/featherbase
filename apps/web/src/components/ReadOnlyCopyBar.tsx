@@ -5,7 +5,7 @@
 // so the bar asks again until it ends, then the list follows.
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Notice, RecordLink, cardClasses, fmtCount, tagClasses } from '@featherbase/ui-kit/internal'
+import { Button, Notice, RecordLink, cardClasses, fmtCount, tagClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { formatValue, useSettings } from '../lib/settings'
 

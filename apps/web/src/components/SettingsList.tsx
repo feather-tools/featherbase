@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DataList, Notice, fmtCount, type DataColumn } from '@featherbase/ui-kit/internal'
+import { DataList, Notice, fmtCount, type DataColumn } from '@featherbase/ui-kit'
 
 // #1623: one way to show a list on Table Settings: a heading with its count and at most one action on its right,
 // then the shared DataList, whose first column names each row. A refusal shows above the list.

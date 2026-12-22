@@ -26,7 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, type TableMeta } from '../lib/meta'
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses } from '@featherbase/ui-kit'
 import { ANY_TABLE_LINK, LinkRow, RenameRow, TITLE_CHOICE_TYPES, blank, columnsToAdd, newColumnProblem, type NewColumn } from '../components/ColumnParts'
 
 export function ColumnEditor({ table }: { table: string }) {

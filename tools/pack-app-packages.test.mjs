@@ -119,8 +119,9 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
       // runs, and the kit's one pure file of formatters, for server bundles (#1675).
       assert.deepEqual(listed.filter((f) => !f.endsWith('.d.ts')).sort(), ['package/node_modules/shared/package.json', 'package/package.json', ...own].sort(), tarball)
     }
-    const kitTypes = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-ui-kit.tgz')], { encoding: 'utf8' })
-    assert.ok(!kitTypes.includes('internal.d.ts') && !kitTypes.includes('DrillPane'), "the UI kit's private parts are not in its types")
+    // One public list (22-Dec-2026): every part of the kit is in its types, the hierarchy included.
+    const kitTypes = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-ui-kit.tgz')], { encoding: 'utf8' }).split('\n')
+    for (const f of ['package/src/DrillPane.d.ts', 'package/src/Grid.d.ts', 'package/src/icons.d.ts', 'package/hierarchy/index.d.ts']) assert.ok(kitTypes.includes(f), f)
     const kit = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-app-test-kit.tgz')], { encoding: 'utf8' }).split('\n')
     // The test kit carries the kit's and the SDK's source: a client's component tests run the real thing (#1675).
     for (const f of ['package/platform/ui-kit/src/index.ts', 'package/platform/ui-kit/package.json', 'package/platform/sdk/src/index.ts']) assert.ok(kit.includes(f), f)

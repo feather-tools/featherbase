@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import {
   buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses,
-} from '@featherbase/ui-kit/internal'
+} from '@featherbase/ui-kit'
 
 const classes = (s: string) => s.split(' ')
 /** A border that draws a line: `border` with a colour other than transparent. */

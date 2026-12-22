@@ -4,7 +4,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { needsEmail, personMetaShort, personMetaText, rowHref } from 'shared'
-import { PersonLabel } from '@featherbase/ui-kit/internal'
+import { PersonLabel } from '@featherbase/ui-kit'
 
 const ID = 'psn_madeupmadeupmadeupaa'
 

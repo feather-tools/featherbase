@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
-import { RecordLink, fmtCount } from '@featherbase/ui-kit/internal'
+import { RecordLink, fmtCount } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { linkRowsTable, metaQuery, useMeta, useTableLabels, type ColumnDef, type TableMeta } from '../lib/meta'
 import { useConnections, type Connection } from '../lib/connections'

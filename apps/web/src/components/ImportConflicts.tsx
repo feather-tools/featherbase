@@ -6,7 +6,7 @@ import type { TableMeta } from '../lib/meta'
 import { PrincipalLink } from '../lib/people'
 import { RowTitle } from '../lib/row-titles'
 import { formatDateTime, formatValue, useSettings } from '../lib/settings'
-import { Button, Notice, cardClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
+import { Button, Notice, cardClasses, touchLinkClasses } from '@featherbase/ui-kit'
 
 interface ImportConflict {
   id: string

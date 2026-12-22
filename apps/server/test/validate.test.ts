@@ -539,7 +539,7 @@ describe('the command', () => {
 })
 
 // ADR 0030 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
-// so it may use only the names those two export. Everything else of the platform's UI is private.
+// so it may use only the names those two export. Every part of the kit is in that one list (22-Dec-2026).
 describe("the platform's UI and SDK", () => {
   const withSource = (files: Record<string, string>) => {
     const made = repo()
@@ -550,25 +550,26 @@ describe("the platform's UI and SDK", () => {
     return made.root
   }
 
-  test('a package importing only the exported names is valid', async () => {
+  test('a package importing only the exported names is valid, the ones the kit passes on with export * too', async () => {
     const root = withSource({
-      'src/App.tsx': `import { Button, PageHeader, useSidebarRows, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'src/App.tsx': `import { Button, DrillPane, PageHeader, useSidebarRows, type GridColumn, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'src/icons.ts': `import { ChevronDown, fmtINR } from '@featherbase/ui-kit'\n`,
       'vite.config.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
     })
     expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 
-  test("a name the UI kit keeps private is refused, with the file, the line and where the promise is written", async () => {
-    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, DrillPane, type GridColumn } from '@featherbase/ui-kit'\n` })
+  test("a name the UI kit does not export is refused, with the file, the line and where to look for its new name", async () => {
+    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, OldPicker, type OldColumn } from '@featherbase/ui-kit'\n` })
     const report = await validate({ paths: [root] })
     expect(report.ok).toBe(false)
     expect(report.errors).toEqual([{
       where: 'apps/shelf',
-      message: 'src/App.tsx:2 imports DrillPane, GridColumn from @featherbase/ui-kit, which does not export them. Only the names in packages/ui-kit/src/index.ts are the platform\'s promise; ask for one there',
+      message: 'src/App.tsx:2 imports OldPicker, OldColumn from @featherbase/ui-kit, which does not export them: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
     }])
   })
 
-  test("the platform's private entry, another platform package, a namespace import and the old names are refused", async () => {
+  test("another platform entry, a namespace import and the old names are refused", async () => {
     const root = withSource({
       'src/a.ts': `import { DrillPane } from '@featherbase/ui-kit/internal'\n`,
       'src/b.ts': `import * as kit from '@featherbase/ui-kit'\n`,
@@ -577,7 +578,7 @@ describe("the platform's UI and SDK", () => {
       'src/e.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
     })
     expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
-      'src/a.ts:1 imports @featherbase/ui-kit/internal: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/a.ts:1 imports @featherbase/ui-kit/internal, which is gone: use @featherbase/ui-kit',
       'src/b.ts:1 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
       'src/c.ts:1 imports @featherbase/shop-floor, which is gone: use @featherbase/ui-kit',
       'src/c.ts:2 imports @featherbase/app-sdk, which is gone: use @featherbase/sdk',
@@ -586,8 +587,57 @@ describe("the platform's UI and SDK", () => {
     ])
   })
 
+  test('a dynamic import is checked by the names it takes, in code and in a type', async () => {
+    const root = withSource({
+      'src/a.test.tsx': [
+        `const { readSidebarRows, mergeSidebarSections: merge } = await import('@featherbase/ui-kit')`,
+        `let sections: import('@featherbase/ui-kit').SidebarSection[] = []`,
+        `const { OldRows } = await import('@featherbase/ui-kit')`,
+        `let old: import('@featherbase/ui-kit').OldSection`,
+        `const kit = await import('@featherbase/ui-kit')`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.test.tsx:3 imports OldRows from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:4 imports OldSection from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:5 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
+    ])
+  })
+
+  test("an old entry says which package took its place", async () => {
+    const root = withSource({
+      'src/a.ts': [
+        `import { readSidebarRows } from '@featherbase/shop-floor/sidebar'`,
+        `import { HierarchyPicker } from '@featherbase/shop-floor/hierarchy'`,
+        `import { appClient } from '@featherbase/shop-floor/app-client'`,
+        `import { AppStart } from '@featherbase/shop-floor/app-start'`,
+        `import { rowHref } from '@featherbase/app-sdk/rows'`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.ts:1 imports @featherbase/shop-floor/sidebar, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:2 imports @featherbase/shop-floor/hierarchy, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:3 imports @featherbase/shop-floor/app-client, which is gone: use @featherbase/sdk',
+      'src/a.ts:4 imports @featherbase/shop-floor/app-start, which is gone: use @featherbase/sdk',
+      'src/a.ts:5 imports @featherbase/app-sdk/rows, which is gone: use @featherbase/sdk',
+    ])
+  })
+
+  test("a package's tests may use the platform's test kit; its screens may not", async () => {
+    const root = withSource({
+      'platform-test/rows.test.ts': `import { adminClient } from '@featherbase/app-test-kit'\n`,
+      'frontend-test/setup.ts': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'src/page.test.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'vitest.platform.config.ts': `import { platformConfig } from '@featherbase/app-test-kit/vitest'\n`,
+      'src/App.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      "src/App.tsx:1 imports @featherbase/app-test-kit, which is for a package's tests: a test file, a folder ending in -test, or a vitest config",
+    ])
+  })
+
   test('what a package installed or built is not read', async () => {
-    const root = withSource({ 'node_modules/x/index.js': `import { DrillPane } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{DrillPane}from"@featherbase/ui-kit"` })
+    const root = withSource({ 'node_modules/x/index.js': `import { OldPicker } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{OldPicker}from"@featherbase/ui-kit"` })
     expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 })

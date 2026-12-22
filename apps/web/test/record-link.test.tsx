@@ -4,7 +4,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
-import { RecordLink, RecordPagesProvider } from '@featherbase/ui-kit/internal'
+import { RecordLink, RecordPagesProvider } from '@featherbase/ui-kit'
 
 describe('RecordLink', () => {
   test("is a link to the record's Featherbase page, named, with who it is beside the name", () => {
