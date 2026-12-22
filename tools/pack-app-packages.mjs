@@ -73,7 +73,7 @@ export const APP_PACKAGES = [
 /** The UI kit's subpaths a package may not import (`featherbase validate` refuses them): never packed. ./icons
  *  has no run-time module, and a page importing ./format would bundle its own copy; the kit's name gives both.
  *  A component test still reaches them through the test kit. A new subpath is packed or named here. */
-export const KIT_PLATFORM_ONLY = ['./internal', './styles.css', './theme', './format', './icons', './hierarchy', './sidebar']
+export const KIT_PLATFORM_ONLY = ['./styles.css', './theme', './format', './icons', './hierarchy', './sidebar']
 
 /** A text's checksum, whatever line endings the checkout wrote (dev.mjs's check reads files the same way). */
 export const textDigest = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex')
@@ -219,8 +219,9 @@ export function typesManifest(pkg, types, imported, workspace) {
  */
 export function declarationRoots() {
   const folders = ['packages/shared', ...APP_PACKAGES.filter((p) => p.types).map((p) => p.folder)]
-  const source = (file) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(file) && !/\.(test|stories)\.tsx?$/.test(file)
-  return folders.flatMap((folder) => walk(path.join(root, folder, 'src'), source).map((file) => path.join(root, folder, 'src', file))).sort()
+  // The whole package, not only src: a folder beside it (the kit's hierarchy/) is reached through an import too.
+  const source = (file) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(file) && !/(^|\/)(look-kit|test|e2e)\//.test(file) && !NOT_SHIPPED.some((rule) => rule.test(file))
+  return folders.flatMap((folder) => walk(path.join(root, folder), source).map((file) => path.join(root, folder, file))).sort()
 }
 
 /** A local import in a declaration file, as written: `from './x'`, `import('./x')`, `import './x'`. */
