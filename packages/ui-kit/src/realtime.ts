@@ -26,6 +26,8 @@ export class RealtimeClient {
   // have *asked* for; this is what is actually live.
   private live = new Set<string>()
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  // #1672: the socket dropped since the server last acknowledged our channels: whatever changed meanwhile was missed.
+  private missed = false
 
   // #224: mirror the live set onto the document element so it is observable
   // from outside the bundle. Nothing in the UI reads it — it exists so a
@@ -55,16 +57,25 @@ export class RealtimeClient {
           this.mirrorLiveChannels()
         }
         for (const h of this.handlers) h(msg)
+        // #1672: back after a drop, and the server has the channels again: every subscriber reads again now.
+        if (this.missed && msg.channel === 'system' && msg.event === 'subscribed') {
+          this.missed = false
+          const back: RealtimeEvent = { channel: 'system', event: 'reconnected' }
+          for (const h of this.handlers) h(back)
+        }
       } catch {
         // ignore malformed frames
       }
     }
-    socket.onclose = () => {
+    socket.onclose = (ev?: { code?: number }) => {
       this.socket = null
+      this.missed = true
       // Nothing is live across a dropped socket; the channels are re-sent on
       // reconnect and re-acked from scratch.
       this.live.clear()
       this.mirrorLiveChannels()
+      // #1672: the server turned the page away as signed out: knocking again every second changes nothing.
+      if (ev?.code === 4001) return
       // Reconnect while still signed in.
       if (this.signedIn() && !this.reconnectTimer)
         this.reconnectTimer = setTimeout(() => {
