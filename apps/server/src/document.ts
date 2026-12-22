@@ -1050,8 +1050,9 @@ async function writeDoc(
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
     if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
+    // Checked as an update of it would be, so someone who may not change it can't tell "missing" from "not yours".
     if (meta.id_pattern !== 'prompt' && values.amended_from == null && mode !== 'insert')
-      throw new AppError('NotFoundError', `${table} ${values[ROW_KEY]} not found`)
+      await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
   } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
@@ -1320,11 +1321,6 @@ async function updateDoc(
   managedValues: RowValues = {},
 ): Promise<RowValues> {
   const table = await tableRelation(meta.name)
-  if (values.updated_at == null)
-    throw new AppError(
-      'ValidationError',
-      'Updates must include the updated_at timestamp of the loaded row',
-    )
   // A write-share grants full field access; otherwise honor tiers.
   // #975: a trusted save is the platform's own, such as an approved Change Proposal: approving
   // is not editing, so neither the maker's nor the approver's grants are what it runs on.
@@ -1376,6 +1372,12 @@ async function updateDoc(
         await assertUserPermissions(user, meta, existing as RowValues)
         writeTiers = await permittedColumns(user, meta.name, 'write', String(existing.created_by))
       }
+      // After the checks above, so someone who may not change the row learns nothing from it (#1702).
+      if (values.updated_at == null)
+        throw new AppError(
+          'ValidationError',
+          'Updates must include the updated_at timestamp of the loaded row',
+        )
       const dbModified = (existing.updated_at as Date).getTime()
       const sentModified = new Date(expectedStamp(values.updated_at)).getTime()
       if (Number.isNaN(sentModified) || dbModified !== sentModified)
