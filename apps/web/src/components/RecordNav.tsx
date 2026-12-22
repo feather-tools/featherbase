@@ -30,11 +30,12 @@ export function rememberListPlace(table: string, place: ListPlace): void {
   }
 }
 
-/** #1678: a record's own page opened from its list walks that list with the list's own place (its filters, its
- *  order, past the first rows read), so the path bar's walk gives way to the page's here; elsewhere it is the bar's. */
+/** #1678: a record opened by its name from its list (the list had no row open beside it) keeps the page's own walk,
+ *  as it had before the path, and the path bar's gives way. Opened with Open Full Page from the list's pane, the
+ *  bar's walk stays (#1349 W5). One walk on screen either way. */
 export function walksOwnList(path: NavPath): boolean {
   const here = path.steps[path.at]
-  if (here?.screen !== 'row' || here.pane || !here.row || !listSiblings(path)) return false
+  if (here?.screen !== 'row' || here.pane || !here.row || !listSiblings(path) || path.steps[path.at - 1]?.pane) return false
   return readListPlace(here.table)?.ids.includes(here.row) ?? false
 }
 
