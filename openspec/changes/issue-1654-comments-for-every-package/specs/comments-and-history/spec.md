@@ -1,10 +1,68 @@
 # Comments and History
 
+## MODIFIED Requirements
+
+### Requirement: Comment on a row
+
+People allowed to comment on that table SHALL be able to add a comment to a
+row they can open, and every comment SHALL be visible to anyone who can read
+the row, and to no one else, whatever their access to comments in general.
+The one exception is a note its writer keeps to themselves.
+
+#### Scenario: Add a comment
+
+- **WHEN** a user with permission to comment on the table comments
+  "Following up with the supplier" on a row
+- **THEN** the comment appears there for anyone who can read the row
+
+#### Scenario: Not allowed to comment
+
+- **WHEN** a user whose role does not allow commenting tries to comment
+- **THEN** it is refused and no comment is saved
+
+#### Scenario: A row the user cannot open
+
+- **WHEN** a user whose role may comment, but who cannot read a row, tries to
+  comment on it by naming it
+- **THEN** it is refused, no comment is saved and nobody mentioned in it is
+  notified
+
+#### Scenario: Comments on someone else's row
+
+- **WHEN** a user who may read only their own orders looks through all
+  comments
+- **THEN** they see the comments on their own orders and none on anyone
+  else's
+
+### Requirement: Mention someone in a comment
+
+Writing @ followed by a person's username in a comment, or @ followed by
+their full name in square brackets, SHALL name that person, if they exist;
+whether they are told is in Notifications, Email and Webhooks. A full name shared by two people
+notifies neither, and an email address is never a mention.
+
+#### Scenario: A mention only counts for a real person
+
+- **WHEN** the user writes "@ghost" in a comment and no user by that name
+  exists
+- **THEN** no notification goes out for that mention
+
+#### Scenario: Two people share a name
+
+- **WHEN** the user writes a full name in brackets and two people have that
+  name
+- **THEN** neither is notified
+
+#### Scenario: An email address in the text
+
+- **WHEN** the user writes "ask me at ravi@gmail.com" in a comment
+- **THEN** no one is notified
+
 ## ADDED Requirements
 
 ### Requirement: Say what a comment is
 
-The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment.
+The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment. Its writer can change this later, except that a question stays a question.
 
 #### Scenario: A decision is kept as a decision
 
@@ -16,7 +74,7 @@ Then Ravi sees it on "Racks" as a decision by Asha
 
 ### Requirement: Keep a note only for yourself
 
-A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, System Managers included, and nobody is told about it.
+A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, not a System Manager nor someone acting as the writer, and nobody is told about it. It still counts among what keeps the record from being deleted, without its words.
 
 #### Scenario: Asha's own note
 
@@ -38,7 +96,7 @@ Then it is refused, and Ravi still sees the note
 
 ### Requirement: Answer a comment in a thread
 
-A reply SHALL sit in one thread under the comment it answers. A reply to a reply joins the same thread. A comment with replies is not deleted, so a thread never loses its start.
+A reply SHALL sit in one thread under the comment it answers. A reply to a reply joins the same thread. A comment with replies is not deleted on its own, so a thread never loses its start.
 
 #### Scenario: A reply to a reply
 
@@ -58,7 +116,7 @@ Then it is refused because the comment has replies, and both stay
 
 ### Requirement: Ask someone a question
 
-A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of someone who can open the record and comment on it. Anyone who may comment there can answer.
+A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of, or passed on to, someone who can open the record and comment on it. Anyone who may comment there can answer.
 
 #### Scenario: Ravi answers
 

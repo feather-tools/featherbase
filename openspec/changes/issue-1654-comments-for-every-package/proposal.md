@@ -29,7 +29,7 @@ A question asked in a comment gets buried. The person who asked can't see what i
 
 ## Order of work
 
-The server comes first. The panel's drawing is built beside it. Putting the panel on pages waits for the shared way a component reads the platform's data (#1653); the collected page and its sidebar row also wait for the list view (#1623) and stars (#1650). The promises about those screens are added to these specs when they are built, before this change is archived.
+The server comes first. The panel's drawing is built beside it. Putting the panel on pages waits for the shared way a component reads the platform's data (#1653); the collected page and its sidebar row also wait for the list view (#1623) and stars (#1650). Turning a comment into a ticket, offered only where Tickets is installed, waits with them. The promises about those screens are added to these specs when they are built, before this change is archived.
 
 ## Not in this change
 

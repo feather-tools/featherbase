@@ -7,6 +7,8 @@ import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
+import { COMMENT_COLUMNS, followOf, shapeComments } from './conversation'
+import { hiddenNotesLeftOut } from './private-notes'
 import type { ActingMark } from './view-as-context'
 
 // Platform records that name one row by its id in plain text, beside a column
@@ -22,6 +24,7 @@ export const ROW_ID_HOLDERS = [
   { relation: 'change_proposal', tableColumn: 'target_table', nameColumn: 'target_row' },
   { relation: 'change_proposal', tableColumn: 'target_table', nameColumn: 'result_row' },
   { relation: 'comment', tableColumn: 'ref_table', nameColumn: 'ref_name' },
+  { relation: 'conversation_follow', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'data_scope', tableColumn: 'allow_table', nameColumn: 'for_value' },
   { relation: 'email_queue', tableColumn: 'ref_table', nameColumn: 'reference_name' },
   { relation: 'file', tableColumn: 'ref_table', nameColumn: 'ref_name' },
@@ -46,6 +49,12 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     where old.ref_table = ${table} and old.ref_name = ${oldId}
       and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} t
                   where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag = old.tag)`
+  // #1654: likewise someone's choice to follow the target id's conversation; the renamed row's own choice stands.
+  await tx`
+    delete from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} t
+    where t.ref_table = ${table} and t.ref_name = ${newId}
+      and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} old
+                  where old.ref_table = ${table} and old.ref_name = ${oldId} and old.person = t.person)`
   for (const { relation, tableColumn, nameColumn } of ROW_ID_HOLDERS)
     await tx`
       update ${tx(`${PLATFORM_SCHEMA}.${relation}`)} set ${tx(nameColumn)} = ${newId}
@@ -120,16 +129,16 @@ export async function documentActivity(table: string, name: string, user: string
   const visibleFields = new Set(Object.keys(visibleDoc))
   const [comments, versions] = await Promise.all([
     // #1469: with who really wrote it, for a comment made by a tester acting as its author.
-    sql`select c.row_id, c.content, c.created_by, c.created_at, a.tester, a.person from comment c
-        left join act_as_change a on a.ref_table = 'Comment' and a.ref_name = c.row_id and a.kind = 'created'
-        where c.ref_table = ${table} and c.ref_name = ${name} order by c.created_at asc`,
+    sql`select ${COMMENT_COLUMNS()}, a.tester, a.person from comment
+        left join act_as_change a on a.ref_table = 'Comment' and a.ref_name = comment.row_id and a.kind = 'created'
+        where comment.ref_table = ${table} and comment.ref_name = ${name} and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
   ])
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
   // #829: the row's own creator is resolved too. A source-bound row has none.
-  const ids = [...new Set([...comments, ...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
+  const ids = [...new Set([...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
   // #1224: one helper names people, service accounts and system steps alike.
   const names = await actorNames(ids)
   const withAuthor = (entry: Record<string, unknown>) => ({
@@ -163,5 +172,9 @@ export async function documentActivity(table: string, name: string, user: string
   })
   // #829: who made the row, and when, opens its Activity.
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
-  return { created, comments: comments.map(({ tester, person, ...comment }) => ({ ...withAuthor(comment), ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })), versions: visibleVersions }
+  const shaped = await shapeComments(comments, user)
+  return {
+    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user),
+    comments: comments.map(({ tester, person }, i) => ({ ...shaped[i], ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })),
+  }
 }

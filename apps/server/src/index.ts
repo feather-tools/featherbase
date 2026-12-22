@@ -12,6 +12,7 @@ import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
+import { conversationRoutes } from './conversation-routes'
 import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
@@ -1448,6 +1449,7 @@ app.post('/api/access_request/:id/:decision', async (c) => {
 
 app.route('/', peopleRoutes)
 app.route('/', addressRoutes)
+app.route('/', conversationRoutes)
 // #1207: the browser's part of an agent's sign-in, and Connected apps.
 app.route('/', agentAuthRoutes)
 

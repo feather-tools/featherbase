@@ -2,9 +2,9 @@
 
 ## ADDED Requirements
 
-### Requirement: Questions waiting for me
+### Requirement: Questions to me
 
-The user SHALL find every open question that is with them in one place, whichever record it was asked on, with a count of them. A question leaves the list once it is answered or passed on.
+The user SHALL find every question that is with them in one place, whichever record it was asked on, with a count of those still waiting for an answer. A question leaves the count once it is answered, and the list once it is closed or passed on.
 
 #### Scenario: Two questions wait for Ravi
 
@@ -19,7 +19,8 @@ Then both questions are there, each naming its record, and the count is 2
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks" and "Who has the key?" on the store "Lakeside"
 When Ravi answers "Which supplier?"
-Then only "Who has the key?" waits for him, and the count is 1
+Then "Which supplier?" is still there, answered, after "Who has the key?"
+And the count is 1
 ```
 
 ### Requirement: Questions I asked

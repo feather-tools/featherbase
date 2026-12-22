@@ -97,7 +97,10 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   change_proposal_approver: { person: id, role: code },
   client_script: { ref_table: code, script: text },
   column_def: { '*': code, label: text },
-  comment: { ref_table: code, ref_name: on('ref_table'), content: text },
+  // #1654: who a question is with; what a comment is and answers.
+  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code },
+  conversation_follow: { ref_table: code, ref_name: on('ref_table'), person: id, mode: code },
+  question_pass: { comment: code, from_person: id, to_person: id, words: text },
   custom_field: { '*': code, label: text },
   dashboard: { label: text, config: text },
   data_scope: { person: id, service_account: id, allow_table: code, for_value: on('allow_table') },

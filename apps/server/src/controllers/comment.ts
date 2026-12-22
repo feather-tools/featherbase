@@ -1,13 +1,9 @@
-import { actingNames } from '../acting-note'
-import { randomBytes } from 'node:crypto'
+import type { sql } from '../db'
 import type { TableController } from '../controllers'
-import { publishUserEvent } from '../realtime'
-import { afterDocumentCommit } from '../action-transaction'
+import { checkDeletedComment, checkEditedComment, checkNewComment, settleNewComment } from '../conversation'
 import { getDoc } from '../document'
 
-// UI-018: when a comment is posted, every @mentioned person gets a
-// Notification Log row. RT-003: each also receives a realtime notification
-// event so their unread count updates without a reload.
+// UI-018: a comment's @mentions. Who is told, and how, is the conversation's (conversation.ts).
 //
 // person-rename: a mention names a person, never a row id (ids are opaque):
 // `@username`, or `@[Full Name]` for someone without a username. A name that
@@ -30,6 +26,21 @@ export function mentionedNames(content: string): { usernames: string[]; names: s
   return { usernames: [...usernames], names: [...names] }
 }
 
+/** The people a comment names: by username, or by a full name only one person has. */
+async function mentionedPeople(content: string, tx: typeof sql): Promise<string[]> {
+  const { usernames, names } = mentionedNames(content)
+  const byUsername = usernames.length
+    ? await tx`select row_id from person where not built_in and enabled and lower(username) in ${tx(usernames)}`
+    : []
+  const byName = names.length
+    ? await tx`
+        select min(row_id) as row_id from person
+        where not built_in and enabled and lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) in ${tx(names)}
+        group by lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) having count(*) = 1`
+    : []
+  return [...new Set([...byUsername, ...byName].map((r) => String(r.row_id)))]
+}
+
 const controller: TableController = {
   table: 'Comment',
   hooks: {
@@ -38,54 +49,13 @@ const controller: TableController = {
     // row the commenter was never shown. ref_table, ref_name and content are
     // required columns, so every comment that reaches a hook has all three.
     // #1498: Act as Undo retiring a comment the session made shows no one anything, so it needs no read of the row.
-    validate: async ({ row, user, undo }) => {
-      if (undo) return
-      await getDoc(String(row.ref_table), String(row.ref_name), user)
+    validate: async (ctx) => {
+      if (ctx.undo) return
+      await getDoc(String(ctx.row.ref_table), String(ctx.row.ref_name), ctx.user)
+      await (ctx.isNew ? checkNewComment(ctx) : checkEditedComment(ctx))
     },
-    after_insert: async ({ row, tx, user }) => {
-      const content = String(row.content)
-      const { usernames, names } = mentionedNames(content)
-      if (!usernames.length && !names.length) return
-      const stx = tx
-
-      const byUsername = usernames.length
-        ? await stx`select row_id from person where not built_in and enabled and lower(username) in ${stx(usernames)}`
-        : []
-      const byName = names.length
-        ? await stx`
-            select min(row_id) as row_id from person
-            where not built_in and enabled and lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) in ${stx(names)}
-            group by lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g')) having count(*) = 1`
-        : []
-      const users = [...new Map([...byUsername, ...byName].map((r) => [String(r.row_id), r])).values()]
-      const [actor] = await stx`
-        select coalesce(full_name, row_id) as name from person where row_id = ${user}
-        union all select label from service_account where row_id = ${user}`
-      // #1469: a mention made while acting names the tester, acting as the person.
-      const acting = await actingNames(stx)
-      const who = acting ? `${acting.tester}, acting as ${acting.person},` : String(actor?.name ?? user)
-      const notified: string[] = []
-      for (const u of users) {
-        const target = u.row_id as string
-        await stx`
-          insert into notification_log
-            (row_id, created_by, updated_by, for_user, subject, ref_table, ref_name, read)
-          values (
-            ${randomBytes(5).toString('hex')}, ${user}, ${user}, ${target},
-            ${`${who} mentioned you in a comment`},
-            ${String(row.ref_table)}, ${String(row.ref_name)}, false
-          )`
-        notified.push(target)
-      }
-      // RT-003: notify after the row exists so the recipient's unread query
-      // (triggered by the event) sees the new notification.
-      await afterDocumentCommit(async () => {
-        for (const target of notified)
-          publishUserEvent(target, 'notification', {
-            subject: `${who} mentioned you in a comment`,
-          })
-      })
-    },
+    after_insert: async (ctx) => settleNewComment(ctx, await mentionedPeople(String(ctx.row.content), ctx.tx)),
+    on_trash: checkDeletedComment,
   },
 }
 

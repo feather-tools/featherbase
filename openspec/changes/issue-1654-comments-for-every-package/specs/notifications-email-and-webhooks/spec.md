@@ -1,10 +1,24 @@
 # Notifications, Email and Webhooks
 
+## MODIFIED Requirements
+
+### Requirement: Get notified when you're mentioned in a comment
+
+Mentioning someone by name in a comment SHALL leave them an in-app
+notification linking back to the row, and their unread count updates without
+reloading the page. It does not when that person muted the row's
+conversation, or the comment is a note its writer keeps to themselves.
+
+#### Scenario: Mention someone in a comment
+
+- **WHEN** a user mentions a teammate by name in a comment on a row
+- **THEN** that teammate gets a notification about the mention
+
 ## ADDED Requirements
 
 ### Requirement: Be told about a question you are part of
 
-A question SHALL tell the person it is for when it is asked, passed to them or asked again, and tell the person who asked when it is passed on or answered. This reaches them even where they muted the conversation.
+A question SHALL tell the person it is for when it is asked, passed to them or asked again, and tell the person who asked when it is answered.
 
 #### Scenario: Ravi is asked, Asha is answered
 
@@ -37,7 +51,7 @@ Then nobody is reminded
 
 ### Requirement: Choose how much a conversation tells you
 
-The user SHALL be able to follow a record's conversation (told about every comment), hear only when named, or mute it (told only about their questions). They follow it by themselves once they comment on it; otherwise they hear only when named. Someone who can no longer open the record is told nothing.
+The user SHALL be able to follow a record's conversation (told about every comment), hear only when named, or mute it (told only about questions they asked or were asked, reminders included). They follow it by themselves once they comment on it; otherwise they hear only when named. Someone who can no longer open the record is told nothing.
 
 #### Scenario: Ravi follows once he comments
 
