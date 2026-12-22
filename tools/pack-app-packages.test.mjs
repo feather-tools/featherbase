@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -132,5 +132,32 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     assert.deepEqual(execFileSync('tar', ['-tzf', path.join(first, 'tickets.tgz')], { encoding: 'utf8' }).split('\n').filter(Boolean).sort(), ['package/package.json', 'package/src/report-feedback.ts'])
   } finally {
     rmSync(out, { recursive: true, force: true })
+  }
+})
+
+// TypeScript 7 does not reliably write a declaration for a file it reaches only through an import: under
+// load, a pack quietly left out Skeleton, cx, icons and most of shared (#1680). Every source file is a root,
+// and the pack keeps what the public entries reach.
+test('every source file of the types-only packages is a root of the declaration emit, never a test or a story', () => {
+  const roots = packing.declarationRoots?.() ?? []
+  for (const file of ['packages/ui-kit/src/index.ts', 'packages/ui-kit/src/cx.ts', 'packages/ui-kit/src/icons.ts', 'packages/shared/src/dates.ts', 'packages/sdk/src/index.ts'])
+    assert.ok(roots.includes(path.join(root, file)), file)
+  assert.ok(!roots.some((file) => /\.(test|stories)\.[jt]sx?$|\.d\.ts$/.test(file)), 'no tests, stories or declarations')
+})
+
+test('a pack keeps the declarations its entries reach, and refuses one that imports a file TypeScript did not write', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'reached-'))
+  try {
+    const write = (file, text) => { mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); writeFileSync(path.join(dir, file), text) }
+    write('src/index.d.ts', "export { a } from './a';\nexport type { B } from './b/index.js';\nimport type { Z } from 'zod';\n")
+    write('src/a.d.ts', "import { c } from './deep/c';\nexport declare const a: typeof c;\n")
+    write('src/deep/c.d.ts', 'export declare const c: number;\n')
+    write('src/b/index.d.ts', 'export type B = string;\n')
+    write('src/private.d.ts', 'export declare const hidden: number;\n')
+    assert.deepEqual(packing.reachedDeclarations(dir, ['src/index.d.ts']), ['src/a.d.ts', 'src/b/index.d.ts', 'src/deep/c.d.ts', 'src/index.d.ts'])
+    rmSync(path.join(dir, 'src/deep/c.d.ts'))
+    assert.throws(() => packing.reachedDeclarations(dir, ['src/index.d.ts']), /src\/a\.d\.ts imports \.\/deep\/c, whose declaration TypeScript did not write: nothing was packed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
