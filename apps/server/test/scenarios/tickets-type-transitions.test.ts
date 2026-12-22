@@ -97,6 +97,39 @@ describe('tickets-type-transitions', () => {
     })
   })
 
+  scenario('The assignee shares a private ticket', async ({ admin, createUser }, step) => {
+    const x = new TicketTransitions(new Tickets(admin, createUser))
+    const t = x.t
+    let id = ''
+    const as = (name: string) => t.people[name]!
+    await step('the Data Quality Issue type is private', () => { x.private = true })
+    await step('Anjali raised a Data Quality Issue for SAP, assigned to Bala, which Meera cannot read', async () => {
+      // Whoever shares looks the person up, so may see people.
+      await x.types.reader('Bala')
+      await x.raise()
+      await t.person('Meera', ['All'])
+      // Bala only has the ticket: he is not support, who read every ticket.
+      await t.configure({ support_users: [t.ids.Support], approval_routes: {} })
+      await readsNot(x, 'Meera')
+    })
+    await step('Bala shares it with Meera', async () => {
+      ({ id } = await as('Bala').post<{ id: string }>('/api/shares', { table: 'tickets.request', row_id: t.ticket.row_id, person: t.ids.Meera, may: 'view' }))
+    })
+    await step("Meera reads the ticket's details, but not support's history", async () => {
+      expect((await reads(x, 'Meera')).privateEvents).toBeUndefined()
+    })
+    await step('Anjali sees in its history that Bala shared it with Meera', async () => {
+      expect((await reads(x, 'Anjali')).sharing).toEqual([expect.objectContaining({ action: 'shared', person: t.ids.Meera, by: t.ids.Bala })])
+    })
+    await step('support reassigns the ticket to Colleague', () => t.action('edit', { assigned_to: t.ids.Colleague }, 'Support'))
+    await step("Meera still reads the ticket's details, and Bala no longer does", async () => {
+      await reads(x, 'Meera')
+      await readsNot(x, 'Bala')
+    })
+    await step('support takes the share back', () => as('Support').delete(`/api/shares/${id}`))
+    await step('Meera no longer reads them', () => readsNot(x, 'Meera'))
+  })
+
   scenario('The assignee and the person it is raised for read a private ticket', async ({ admin, createUser }, step) => {
     const x = new TicketTransitions(new Tickets(admin, createUser))
     const t = x.t

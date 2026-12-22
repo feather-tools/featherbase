@@ -522,8 +522,12 @@ async function attachedRowScopeCond(
     const targetMeta = ROW_ATTACHED_TABLES.has(target) ? null : await getMeta(target).catch(() => null)
     if (!targetMeta) continue
     if (!targetMeta.access_policy) branches.push(sql`(${rel}.ref_table = ${target} and ${rel}.ref_name in (
-      select share_name from share where share_table = ${target} and read = true
-        and (person = ${user} or service_account = ${user})))`)
+      select share_name from share_in_force where share_table = ${target} and read = true
+        and (person = ${user} or service_account = ${user}))${table === 'Version' ? sql`
+      -- #1661: who else has the row is not told to someone a person shared it with, only to whom its app named.
+      and (${rel}.data->'sharing' is null or ${rel}.ref_name in (
+        select share_name from share_in_force where share_table = ${target} and read = true and set_by_app
+          and (person = ${user} or service_account = ${user})))` : sql``})`)
     const scope = await permissionScope(user, target, 'read')
     if (scope === 'none') continue
     const ownHistoryOnly = SENSITIVE_HISTORY_TABLES.has(table) && !(await seesEveryColumn(user, targetMeta))

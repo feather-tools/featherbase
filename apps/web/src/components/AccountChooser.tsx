@@ -1,6 +1,6 @@
 // #1255: "Choose an account" — the sign-in page's list of the accounts signed
 // in on this browser (Siraj's pick A, 17-Nov-2026). One click continues as a
-// live one; an ended one says why and offers Sign in with its ID filled in.
+// live one; an ended one says why and offers Sign in, as it signed in before.
 import { useEffect, useState } from 'react'
 import { Notice, buttonClasses } from '@featherbase/ui-kit'
 import { browserAccounts, type BrowserAccount, type BrowserAccounts, type SignedIn } from '../lib/api'

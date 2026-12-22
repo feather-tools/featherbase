@@ -8,6 +8,9 @@ import { expectRefused, expectStatus, grantRole, makeTable, patchDoc, tableRef }
 const DT = 'Cap800 Document'
 const rows = tableRef(DT)
 const capabilities = (id: string) => `${rows.rowUrl(id)}:capabilities`
+// Changing a row includes attaching a file to it (files-and-sharing: "Attach a file to a row you may change"), so
+// whoever may write is offered `upload` with it (#1657).
+const writes = { write: true, upload: true }
 const readerCapabilities = {
   write: false, rename: false, delete: false, submit: false, cancel: false,
   amend: false, retire: false, reactivate: false, purge: false, assign: false, tag: true, comment: false, upload: false,
@@ -21,7 +24,7 @@ describe('#800 row action capabilities', () => {
     const user = await createUser({ roles: ['Cap800 Settings Reader'] })
     expect(await user.get(`${url}:capabilities`)).toEqual(readerCapabilities)
     const [write] = await grantRole(admin, { role: 'Cap800 Settings Reader', table: settings.name, tier: 'basic', can_write: true })
-    expect(await user.get(`${url}:capabilities`)).toEqual({ ...readerCapabilities, write: true })
+    expect(await user.get(`${url}:capabilities`)).toEqual({ ...readerCapabilities, ...writes })
     await user.post('/api/save_row', { table: settings.name, row: { title: 'Saved settings' } })
     expect(await admin.get(url)).toMatchObject({ title: 'Saved settings' })
     await admin.delete(tableRef('Permission').rowUrl(write))
@@ -69,7 +72,7 @@ describe('#800 row action capabilities', () => {
     const own = await user.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'Mine' } })
     const other = await admin.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'Not mine' } })
     expect(await user.get(capabilities(own.row_id))).toEqual({
-      ...readerCapabilities, write: true, rename: true, delete: true, submit: true, retire: true,
+      ...readerCapabilities, ...writes, rename: true, delete: true, submit: true, retire: true,
     })
     expect(await user.get(capabilities(other.row_id))).toEqual(readerCapabilities)
     await expectRefused(user.post(`${rows.rowUrl(other.row_id)}:rename`, { new_name: 'cap800-stolen' }), 403)
@@ -101,7 +104,7 @@ describe('#800 row action capabilities', () => {
     expect(await user.get(capabilities(row.row_id))).toEqual(readerCapabilities)
     await expectRefused(patchDoc(user, rows.rowUrl(row.row_id), { ...await user.get(rows.rowUrl(row.row_id)), title: 'Forbidden' }), 403)
     await patchDoc(admin, shareUrl, { ...await admin.get(shareUrl), write: true })
-    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, write: true })
+    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, ...writes })
     await patchDoc(user, rows.rowUrl(row.row_id), { ...await user.get(rows.rowUrl(row.row_id)), title: 'Edited by share' })
     expect(await admin.get(rows.rowUrl(row.row_id))).toMatchObject({ title: 'Edited by share' })
     await expectRefused(user.post(`${rows.rowUrl(row.row_id)}:rename`, { new_name: 'cap800-share-rename' }), 403)
@@ -124,7 +127,7 @@ describe('#800 row action capabilities', () => {
     const row = await admin.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'Fresh grants' } })
     expect(await user.get(capabilities(row.row_id))).toEqual(readerCapabilities)
     const grants = await grantRole(admin, { role: 'Cap800 Changing', table: DT, tier: 'basic', can_write: true, can_delete: true })
-    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, write: true, rename: true, delete: true, retire: true })
+    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, ...writes, rename: true, delete: true, retire: true })
     for (const grant of grants) await admin.delete(tableRef('Permission').rowUrl(grant))
     expect(await user.get(capabilities(row.row_id))).toEqual(readerCapabilities)
   })
@@ -146,13 +149,13 @@ describe('#800 row action capabilities', () => {
     await expectRefused(patchDoc(user, rows.rowUrl(row.row_id), { ...await user.get(rows.rowUrl(row.row_id)), title: 'Forbidden' }), 403)
     const shareUrl = tableRef('Share').rowUrl(share.row_id)
     await patchDoc(admin, shareUrl, { ...await admin.get(shareUrl), write: true })
-    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, write: true })
+    expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, ...writes })
     await patchDoc(user, rows.rowUrl(row.row_id), { ...await user.get(rows.rowUrl(row.row_id)), title: 'Shared edit' })
     expect(await admin.get(rows.rowUrl(row.row_id))).toMatchObject({ title: 'Shared edit', region: 'south' })
   })
 
   for (const [table, key] of [['ToDo', 'assign'], ['Comment', 'comment'], ['File', 'upload']] as const) {
-    test(`${key} follows its independent ${table} create grant, not parent write`, async ({ admin, createUser }) => {
+    test(`${key} follows its independent ${table} create grant${key === 'upload' ? ', or parent write' : ', not parent write'}`, async ({ admin, createUser }) => {
       await makeTable(admin, { name: DT, columns: ['title'] })
       await grantRole(admin, { role: 'Cap800 Collaborator', table: DT, tier: 'basic', can_read: true })
       const user = await createUser({ roles: ['Cap800 Collaborator'] })
@@ -163,7 +166,7 @@ describe('#800 row action capabilities', () => {
       await admin.delete(tableRef('Permission').rowUrl(grant))
       expect(await user.get(capabilities(row.row_id))).toEqual(readerCapabilities)
       await grantRole(admin, { role: 'Cap800 Collaborator', table: DT, tier: 'basic', can_write: true })
-      expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, write: true, rename: true })
+      expect(await user.get(capabilities(row.row_id))).toEqual({ ...readerCapabilities, ...writes, rename: true })
     })
   }
 

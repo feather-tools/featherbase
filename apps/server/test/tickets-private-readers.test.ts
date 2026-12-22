@@ -142,14 +142,14 @@ describe('Tickets: the assignee and raised-for person of a private ticket read i
     await expect(docs(w.support, ['Example Elsewhere']).setReaders('Example Elsewhere', other.row_id, [w.next.user])).rejects.toMatchObject({ type: 'PermissionError' })
     await expect(docs(w.support).setReaders('tickets.request', ticket.row_id, [''])).rejects.toThrow(/Person IDs/)
     await sql`update person set enabled = false where row_id = ${w.otherFor.user}`
-    // A share that lets someone change the row is not the app's to take away.
+    // A share a person gave is not the app's to take away, and makes its holder a reader too (#1661).
     await sql`insert into share (row_id, share_table, share_name, person, read, write) values ('shr-925', 'tickets.request', ${ticket.row_id}, ${w.colleague.user}, true, true)`
     await docs(w.support).setReaders('tickets.request', ticket.row_id, [w.next.user, w.next.user, w.otherFor.user, 'psn_nope'])
     expect(await shares(ticket)).toEqual([w.colleague.user, w.next.user].sort())
     const [logged] = await sql`select operation from activity_log where operation like ${`row_readers_set tickets.request ${ticket.row_id}%`}`
     expect(logged.operation).toMatch(/\+1 -0$/)
     expect(await docs(w.next).isReader('tickets.request', ticket.row_id)).toBe(true)
-    expect(await docs(w.colleague).isReader('tickets.request', ticket.row_id)).toBe(false)
+    expect(await docs(w.colleague).isReader('tickets.request', ticket.row_id)).toBe(true)
     expect(await docs(w.raiser).isReader('tickets.request', ticket.row_id)).toBe(false)
     await docs(w.support).setReaders('tickets.request', ticket.row_id, [])
     expect(await shares(ticket)).toEqual([w.colleague.user])

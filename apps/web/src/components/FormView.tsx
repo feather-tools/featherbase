@@ -44,6 +44,7 @@ import { workedOutId } from './WorkedOut'
 import { OpenInApp } from './OpenInApp'
 import { RecordNav } from './RecordNav'
 import { RecordStar } from './RowStar'
+import { RecordShare } from './RecordShare'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
 import { LinkSaveContext } from './LinkTickList'
@@ -55,7 +56,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, SharedWithYou, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -703,6 +704,7 @@ export function FormView({
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {!isNew && <RecordNav table={table} name={name} />}
           {!isNew && <OpenInApp table={table} row={name} />}
+          {!isNew && <RecordShare table={table} name={name} />}
           {table === 'Data Source' && !isNew && (
             <RouterLink
               to="/featherbase/admin/source/$name"
@@ -884,6 +886,8 @@ export function FormView({
           )}
         </div>
       </div>
+      {/* #1661: who shared this record with the viewer, when that is how they open it. */}
+      {!isNew && <SharedWithYou table={table} row={name} className="mb-4" />}
       {/* #1273 (verifier): a Person's page shows its link chips under its header too, to jump from (D3). */}
       {!isNew && <RowConnections table={table} row={name} values={doc.data} appGroups={appGroups}
         onSection={(heading) => { setArea('Links'); scrollToWhenShown(workedOutId(heading)) }}
@@ -1154,7 +1158,7 @@ export function FormView({
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
               <Tags table={table} name={name} readOnly={!m.enable_tags || !access.data?.tag} />
-              <Attachments table={table} name={name} readOnly={!m.enable_files} canUpload={Boolean(access.data?.upload)} />
+              <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>
         </div> },

@@ -44,6 +44,7 @@ import {
   filterReadFields,
   getScopeMap,
   isPrivileged,
+  countingShares,
   isSharedWith,
   ALL_COLUMNS,
   includesColumn,
@@ -493,6 +494,9 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
   if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
     throw await refused()
+  // #1661: who else has the row is not told to someone who opens it only because a person shared it with them.
+  if (table === 'Version' && (row.data as { sharing?: unknown } | null)?.sharing)
+    await countingShares('app', () => orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() }))
 }
 
 // Whether a comment, edit or file is itself on another comment, edit or file.
@@ -1749,7 +1753,11 @@ async function deleteDocImpl(
       // by refusing the delete while it has any (links are checked below).
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
-    if (!revoking) await tx`delete from version where ref_table = ${table} and ref_name = ${name} and data->>'created' = 'true'`
+    if (!revoking) {
+      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      // #1661: what is left is shares that have ended. A later row of this id must not find them.
+      await tx`delete from share where share_table = ${table} and share_name = ${name}`
+    }
     if ((existing.submission_status as string) === 'submitted')
       throw new AppError(
         'ValidationError',
@@ -2137,7 +2145,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
@@ -2211,7 +2219,7 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
     const rows: RowValues[] = isBound(meta) ? await boundFetchRows(meta, rowIds)
       : await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} in ${sql(rowIds)}`
     const shares = new Set((isBound(meta) ? [] : await sql<{ share_name: string }[]>`
-      select share_name from share where share_table = ${meta.name} and share_name in ${sql(rowIds)}
+      select share_name from share_in_force where share_table = ${meta.name} and share_name in ${sql(rowIds)}
         and (person = ${user} or service_account = ${user}) and write = true`).map((s) => s.share_name))
     // Without a grant only a shared row can be changed, so the others need no check each.
     const granted = await permissionScope(user, meta.name, 'write') !== 'none'
@@ -2267,8 +2275,9 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       await assertRowNotManaged(sql, meta, name, user)
     })
     const retirable = canRetire(meta)
+    const write = await maySaveRow(meta, name, row, user)
     return {
-      write: await maySaveRow(meta, name, row, user),
+      write,
       retire: retirable && row.retired_at == null && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),
@@ -2280,7 +2289,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       assign: await createIn('ToDo'),
       tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
-      upload: await createIn('File'),
+      upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
   })
 }
