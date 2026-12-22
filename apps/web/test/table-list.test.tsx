@@ -71,7 +71,8 @@ function renderList() {
   return { get, put }
 }
 
-const names = () => within(screen.getByTestId('list-rows')).queryAllByRole('row').map((row) => row.querySelector('td')?.textContent)
+/** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
+const names = () => within(screen.getByTestId('list-rows')).queryAllByRole('row').map((row) => (row.querySelector('td [data-row]') ?? row.querySelector('td'))?.textContent)
 const rowsShown = (expected: string[]) => waitFor(() => expect(names().slice(0, expected.length)).toEqual(expected))
 const address = () => new URLSearchParams(location.search)
 
