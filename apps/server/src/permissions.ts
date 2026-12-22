@@ -257,7 +257,7 @@ export async function assertPermission(
 export async function tableAccessFor(
   principal: string,
   roles: string[],
-): Promise<{ readable: string[]; readableByOwnRole: string[]; ownReach: string[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
+): Promise<{ readable: string[]; readableByOwnRole: string[]; ownReach: { table: string; grantApp: string | null; tableApp: string | null }[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
   const rows = await sql`
     select p.ref_table, p.role, (p.operation = 'read') as can_read, p.owner_app, d.owner_app as table_app,
       -- #432: a grant never makes a system-written Table creatable.
@@ -284,7 +284,8 @@ export async function tableAccessFor(
     // Through a role of the principal's own, never only through All: an app open to everyone is no one's
     // in particular. The sign-in landing (#659, kept by ADR 0030) reads these two.
     readableByOwnRole: names((r) => r.can_read && r.role !== 'All'),
-    ownReach: names((r) => r.role !== 'All'),
+    ownReach: active.filter((r) => r.role !== 'All').map((r) => ({
+      table: String(r.ref_table), grantApp: r.owner_app == null ? null : String(r.owner_app), tableApp: r.table_app == null ? null : String(r.table_app) })),
     creatable: names((r) => r.can_create),
     deletable: names((r) => r.can_delete),
     ownGrant,

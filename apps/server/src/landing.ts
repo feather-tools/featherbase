@@ -92,8 +92,9 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
   return {}
 }
 
-/** #659: the package a person belongs in, when every Table a role of their own reaches is one of an
- *  installed package with pages of its own (not one it hands to Featherbase's pages in `records`): one
+/** #659: the package a person belongs in, when every grant a role of their own holds is a package's:
+ *  on one of its Tables or read-only copies, or a grant the package itself ships, for a package with
+ *  pages of its own. A Table it hands to Featherbase's pages (`records`, #1340) is Featherbase's. One
  *  they can open through a role of their own, the first by title when they have several. A System
  *  Manager belongs in the Admin. An app open to everyone (All) is no one's in particular, so it never
  *  claims a person. Chosen from the catalog, so the platform names no app (ADR 0011). */
@@ -103,8 +104,12 @@ export async function packageHome(person: string): Promise<string | undefined> {
   if (!ownReach.length) return undefined
   const rows = (await sql`select name, tables, runtime_package, manifest from installed_app`).filter(declaresOwnPages)
   const handed = new Set(rows.flatMap((row) => Object.keys((row.manifest as { records?: Record<string, unknown> } | null)?.records ?? {})))
-  const packageTables = new Set(rows.flatMap((row) => asNameList(row.tables)).filter((table) => !handed.has(table)))
-  if (!ownReach.every((table) => packageTables.has(table))) return undefined
+  const withPages = new Set(rows.map((row) => String(row.name)))
+  const packageTables = new Set(rows.flatMap((row) => asNameList(row.tables)))
+  // Its Tables in the ledger, its copies (owned by it, never in the ledger), and grants it made itself.
+  const packages = (grant: (typeof ownReach)[number]) => !handed.has(grant.table) && (packageTables.has(grant.table)
+    || (grant.tableApp !== null && withPages.has(grant.tableApp)) || (grant.grantApp !== null && withPages.has(grant.grantApp)))
+  if (!ownReach.every(packages)) return undefined
   const [first] = (await appCatalog(person))
     .filter((entry) => readableByOwnRole.includes(appEntryTable(entry.name) ?? ''))
     .sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name))
