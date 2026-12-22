@@ -111,7 +111,7 @@ test("a saved view's view lasts while the person opens its cards", async ({ admi
   await openList(admin, DT, '?layout=split')
   expect(pressed()).toEqual(['List And Record'])
   const card = (await screen.findAllByTestId('record-card'))[0]
-  await userEvent.click(within(card).getAllByRole('button')[0])
+  await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
   await screen.findByTestId('record-panel')
   expect(pressed()).toEqual(['List And Record'])
   expect(screen.getByTestId('list-split')).toBeInTheDocument()
@@ -161,7 +161,7 @@ test("a saved view's view survives a reload of the record opened from it", async
   const app = await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}?layout=split`, admin)
   await waitFor(() => expect(pressed()).toEqual(['List And Record']))
   const card = (await screen.findAllByTestId('record-card'))[0]
-  await userEvent.click(within(card).getAllByRole('button')[0])
+  await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
   await screen.findByTestId('record-panel')
   const href = (app.router as { state: { location: { href: string } } }).state.location.href
   expect(href).not.toContain('layout=split')

@@ -131,6 +131,11 @@ describe('on an address that opens an app', () => {
       expect([page, (await get(api, `${DASH}${page}`)).status]).not.toEqual([page, 302])
   })
 
+  // #1650: the sidebar's Starred row is on every app's page, so its page is served there too.
+  test('the Starred page is served', async ({ api }) => {
+    expect((await get(api, `${DASH}/featherbase/starred`)).status).not.toBe(302)
+  })
+
   // #1207, Codex round 1 (P1): an agent connecting by this address signs in
   // and allows it here, so the connect page and its sign-in are served.
   test('the agent connect page is served', async ({ api }) => {

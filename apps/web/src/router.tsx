@@ -10,7 +10,7 @@ import {
   useParams,
   useRouter,
 } from '@tanstack/react-router'
-import { UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
@@ -44,6 +44,7 @@ import { useHomePages } from './lib/home-pages'
 import { Jobs } from './pages/Jobs'
 import { AccessTokens } from './pages/AccessTokens'
 import { SignInMethods } from './pages/SignInMethods'
+import { Starred } from './pages/Starred'
 import { AccessExplanation } from './pages/AccessExplanation'
 import { AccountLayout, PersonFrame } from './pages/AccountLayout'
 import { AgentConnectPage } from './pages/AgentConnect'
@@ -325,6 +326,16 @@ const unavailableRoute = createRoute({
     const { address } = unavailableRoute.useSearch()
     return <UnavailablePage address={address} />
   },
+})
+
+// #1650: the person's starred records, in their own frame: with or without the Admin, on every address.
+const starredRoute = createRoute({
+  getParentRoute: () => personFrameRoute,
+  path: STARRED_PATH,
+  beforeLoad: ({ location }) => {
+    if (!getToken()) throw redirect({ href: loginHref(location.href) })
+  },
+  component: Starred,
 })
 
 // PRN-001: print view lives OUTSIDE the Admin layout — no navbar/sidebar.
@@ -1205,7 +1216,7 @@ const exploreRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  personFrameRoute.addChildren([unavailableRoute]),
+  personFrameRoute.addChildren([unavailableRoute, starredRoute]),
   featherbaseIndexRoute,
   loginRoute,
   agentConnectRoute,
