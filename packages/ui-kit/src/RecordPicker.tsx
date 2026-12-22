@@ -1,0 +1,433 @@
+// UI-006: the picker for a field that links to another Table's rows, the same in the Admin and on any package's page
+// (#1670). It searches through the page's PlatformCalls (platform.ts), so it offers only what the server's search gives
+// this person: the list read for most Tables, the people search for people. `pickers.ts` says how each Table is
+// searched and named.
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { SYSTEM_ACTOR_LABELS } from 'shared'
+import { inputClasses } from './Field'
+import { ChevronDown } from './icons'
+import { pickerFor } from './pickers'
+import { usePlatform, usePlatformRead } from './platform'
+
+/** What a row the viewer cannot read is called: never its id (#910 D3). */
+const UNSEEN_ROW = 'A row you cannot see'
+/** Keeps password managers from taking a search box for a sign-in. */
+const NOT_A_LOGIN = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' }
+/** A person's or service account's id is opaque (`psn_…`): it is never shown where a name exists. */
+const OPAQUE = /^(psn|svc)_[a-z2-7]{20}$/
+
+interface PickerMeta {
+  title_column?: string | null
+  readable_columns?: string[] | null
+  columns?: { column_name: string }[]
+}
+
+/** The target Table's title column, when it is one of its columns the caller may read: a column the caller was not
+ *  granted can be neither searched nor shown. */
+function readableTitleColumn(meta: PickerMeta | undefined): string | undefined {
+  const title = meta?.title_column
+  const column = title ? meta.columns?.find((c) => c.column_name === title) : undefined
+  if (!column || (meta?.readable_columns && !meta.readable_columns.includes(column.column_name))) return undefined
+  return column.column_name
+}
+
+/** Where a floating list goes beside its box: below it, or above it when there is more room there and too little
+ *  below; it fits in the window either way. */
+function placeFor(rect: DOMRect): { top?: number; bottom?: number; left: number; width: number; maxHeight: number } {
+  const below = window.innerHeight - rect.bottom - 8
+  const above = rect.top - 8
+  const across = { left: rect.left, width: Math.max(rect.width, 224) }
+  return below < 240 && above > below
+    ? { ...across, bottom: window.innerHeight - rect.top + 4, maxHeight: above }
+    : { ...across, top: rect.bottom + 4, maxHeight: below }
+}
+
+const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
+
+/** A chosen person's name, read through the page's calls: "…" while it comes, "Unnamed person" when there is none. */
+function usePersonName(id: string | null, given: string | null | undefined): string | null {
+  const calls = usePlatform()
+  const opaque = Boolean(id && OPAQUE.test(id))
+  const [named, setNamed] = useState<{ id: string; name: string | null } | null>(null)
+  useEffect(() => {
+    if (given !== undefined || !opaque || !id) return
+    let live = true
+    calls.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [id] })
+      .then(({ names }) => { if (live) setNamed({ id, name: names[id] ?? null }) })
+      .catch(() => { if (live) setNamed({ id, name: null }) })
+    return () => { live = false }
+  }, [calls, id, opaque, given])
+  if (!id) return null
+  if (given !== undefined) return given
+  if (!opaque) return SYSTEM_ACTOR_LABELS[id] ?? id
+  if (named?.id !== id) return '…'
+  return named.name ?? 'Unnamed person'
+}
+
+export interface RecordPickerProps {
+  /** The Table whose rows are offered. */
+  table: string
+  /** Where the value is a row, when that is not `table`: a link to a view picks among the view's rows but holds a row
+   *  of its base (#1021). */
+  rowsTable?: string
+  value: unknown
+  /** The picked row's id and its name as shown; null when a grid cell is emptied. */
+  onChange: (value: string | null, label?: string) => void
+  /** The field's column name, for the controls' test ids. */
+  name?: string
+  /** The field's label, for the search box's name. */
+  label?: string
+  placeholder?: string
+  className?: string
+  /** The box's own attributes (its id, its name for assistive tools). */
+  inputProps?: Record<string, unknown>
+  /** A list filter: it only picks existing rows, and shows only what it filters by. */
+  forFilter?: boolean
+  /** #1273: only picks an existing row; typed text that was never picked goes. */
+  pickOnly?: boolean
+  /** Inside a scrolling frame (a grid of nested rows): the list is placed over the page under the box, so the frame
+   *  cannot cut it off. */
+  floating?: boolean
+  /** Filters every search carries besides the picker's own (#881). */
+  filters?: unknown[]
+  /** Rows the page has already chosen, left out of what is offered. */
+  exclude?: readonly string[]
+  /** A link to a row of any Table: a row of a Table the person can't read is shown as "<Table> (no access)" (#881). */
+  anyTable?: boolean
+  /** The chosen value's name, when the page already has it (the Admin batches them). */
+  valueLabel?: string | null
+  /** Whether the chosen row is one this person can't read, when the page already knows. */
+  unseen?: boolean
+  /** The page's own ways to the chosen row, drawn beside it (the Admin's "show in the pane" and "open"). */
+  ends?: ReactNode
+  /** The page's own way to make a new row, at the end of the list. */
+  createNew?: ReactNode
+}
+
+export function RecordPicker({
+  table: target, rowsTable: base, value, onChange, name, label, placeholder, className = inputClasses(), inputProps = {},
+  forFilter = false, pickOnly = false, floating = false, filters: extraFilters = [], exclude = [], anyTable = false,
+  valueLabel: givenLabel, unseen: givenUnseen, ends, createNew,
+}: RecordPickerProps) {
+  const calls = usePlatform()
+  const rowsTable = base ?? target
+  const column = name ?? target
+  const fieldName = label ?? column
+  const box = useRef<HTMLInputElement>(null)
+  const searchBox = useRef<HTMLInputElement>(null)
+  // A click means "show me the list": the typing goes to its search box (#1019).
+  // Tabbing in stays on the box, so the keyboard walks a form as before.
+  const clicked = useRef(false)
+  const listBox = useRef<HTMLDivElement>(null)
+  // Focus handed back to the box from its list is not a new search (#1019).
+  const handingBack = useRef(false)
+  function backToBox() {
+    clearTimeout(timer.current)
+    searchVersion.current++
+    handingBack.current = true
+    box.current?.focus()
+    handingBack.current = false
+  }
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null)
+  // #793: a Table with no picker of its own is searched and shown by its title column, never by its row id — only
+  // when the caller may read that column; otherwise it stays searched and shown by row id.
+  const own = pickerFor(target)
+  // People are searched and named through the people directory, so their Table's details are never needed.
+  const targetMeta = usePlatformRead<PickerMeta>(target && !own.peopleSearch ? `${tablePath(target)}:meta` : null)
+  const metaPending = Boolean(target) && !own.peopleSearch && targetMeta.loading && !targetMeta.data && !targetMeta.error
+  const title = readableTitleColumn(targetMeta.data)
+  const picker = own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch && title
+    ? { ...own, searchField: title, labelField: title }
+    : own
+  const [query, setQuery] = useState<string | null>(null) // null = not searching
+  const [open, setOpen] = useState(false)
+  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
+  // The chosen row, read as this person: its title names it, and a refusal means they can't read it.
+  const chosen = usePlatformRead<Record<string, unknown>>(
+    !picker.peopleSearch && value && rowsTable ? `${tablePath(rowsTable)}/${encodeURIComponent(String(value))}` : null,
+  )
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const searchVersion = useRef(0)
+  useEffect(() => () => {
+    clearTimeout(timer.current)
+    clearTimeout(blurTimer.current)
+    searchVersion.current++
+  }, [])
+  // A filter has its own clear control and stays a filter.
+  const hasValue = Boolean(value) && query === null && !forFilter && !pickOnly && !(anyTable && targetMeta.error)
+
+  // The floating list is drawn beside the box. When the page scrolls or the window resizes it follows the box, and
+  // closes only once the box has left the window: a field near the bottom edge is nudged into view as it takes focus,
+  // and that small scroll must not close the list it just opened (#1249's tours).
+  useEffect(() => {
+    if (!floating || !open) return
+    const follow = (event: Event) => {
+      // The list's own scrolling isn't the page moving away from it.
+      if (event.target instanceof Node && listBox.current?.contains(event.target)) return
+      const rect = box.current?.getBoundingClientRect()
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) setOpen(false)
+      else setPlace(placeFor(rect))
+    }
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    // The page can also move the box with no scroll at all (a bar or banner drawn above it as data arrives): each
+    // frame, a box that moved takes its list with it, so the list never stays where the box used to be.
+    let seen = ''
+    let frame = requestAnimationFrame(function track() {
+      const rect = box.current?.getBoundingClientRect()
+      const at = rect ? `${rect.top} ${rect.bottom} ${rect.left} ${rect.width} ${window.innerHeight}` : ''
+      if (rect && at !== seen) setPlace(placeFor(rect))
+      seen = at
+      frame = requestAnimationFrame(track)
+    })
+    return () => {
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
+      cancelAnimationFrame(frame)
+    }
+  }, [floating, open])
+
+  useEffect(() => {
+    if (open && clicked.current && query === null) searchBox.current?.focus()
+    clicked.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  function openList() {
+    // A box partly outside the window is brought in first: a list placed beside a box nobody can see is a list
+    // nobody can reach.
+    const seen = floating ? box.current?.getBoundingClientRect() : undefined
+    if (seen && (seen.top < 0 || seen.bottom > window.innerHeight)) box.current?.scrollIntoView?.({ block: 'nearest' })
+    const rect = floating ? box.current?.getBoundingClientRect() : undefined
+    setPlace(rect ? placeFor(rect) : null)
+    setOpen(true)
+  }
+
+  // A click can beat the target's details here: the search reads the picker as it is by then, and runs again if the
+  // name column arrives after it.
+  const latestPicker = useRef(picker)
+  latestPicker.current = picker
+  // A Table named by its title column is searched only once its details have settled: before then the options could
+  // only be bare row ids ("TN", "KL"), which a slow connection left on screen (the #1259 flake). Until then the list
+  // says Loading….
+  const waitsForTitle = own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch
+  const titleSettled = !waitsForTitle || !metaPending
+  const latestSettled = useRef(titleSettled)
+  latestSettled.current = titleSettled
+  // A list opened only to say Loading…, which a refused search closes again.
+  const openedToWait = useRef(false)
+  useEffect(() => {
+    if (open) search(query ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picker.labelField, titleSettled])
+
+  function search(q: string) {
+    const version = ++searchVersion.current
+    clearTimeout(timer.current)
+    // Open, saying Loading…; asked again once the title is known (the effect above).
+    if (!latestSettled.current) { openedToWait.current = true; openList(); return }
+    timer.current = setTimeout(async () => {
+      const picker = latestPicker.current
+      const left = new Set(exclude)
+      try {
+        if (picker.peopleSearch) {
+          // Name, @username, address or employee code — never the id.
+          const res = await calls.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)
+          if (version !== searchVersion.current) return
+          setOptions(res.people.filter((p) => !left.has(p.row_id)).map((p) => ({ value: p.row_id, label: p.label })))
+          openList()
+          return
+        }
+        const label = picker.labelField
+        const ask = new URLSearchParams()
+        const filters = [...picker.filters, ...extraFilters, ...(q ? [[picker.searchField, 'like', `%${q}%`]] : [])]
+        if (filters.length) ask.set('filters', JSON.stringify(filters))
+        ask.set('fields', JSON.stringify(label ? ['row_id', label] : ['row_id']))
+        // #1019: by the name shown. Row ids alone keep the list's own fast order.
+        if (label) ask.set('order_by', `${label} asc`)
+        ask.set('limit_page_length', '10')
+        const res = await calls.get<{ data: (Record<string, unknown> & { row_id: string })[] }>(`${tablePath(target)}?${ask}`)
+        if (version !== searchVersion.current) return
+        setOptions(res.data.filter((r) => !left.has(r.row_id))
+          .map((r) => ({ value: r.row_id, label: label ? String(r[label] ?? '') || r.row_id : r.row_id })))
+        openList()
+      } catch {
+        if (version !== searchVersion.current) return
+        setOptions([])
+        // A Table this person may not read lists nothing, not even an empty list.
+        if (openedToWait.current) setOpen(false)
+      } finally {
+        if (version === searchVersion.current) openedToWait.current = false
+      }
+    }, 150)
+  }
+
+  const personName = usePersonName(picker.peopleSearch && value ? String(value) : null, givenLabel)
+  const valueLabel = picker.peopleSearch
+    ? personName
+    : givenLabel !== undefined ? givenLabel
+    : picker.labelField && chosen.data ? String(chosen.data[picker.labelField] ?? '') || null : null
+  // #881: the Table is the reader's only clue; the row's name stays private.
+  const noAccess = anyTable && Boolean(value) && Boolean(targetMeta.error)
+  // #910 D3: a row the viewer cannot read is named neutrally, never by its id, and offers no way to it.
+  const unseen = !picker.peopleSearch && Boolean(value) && !noAccess
+    && (givenUnseen ?? Boolean((chosen.error as { status?: number } | undefined)?.status))
+  const shown = query ?? (noAccess ? `${target} (no access)` : null) ?? (unseen ? UNSEEN_ROW : valueLabel ?? String(value ?? ''))
+  const showEnds = hasValue && !unseen && ends != null
+
+  // A link the person cannot see is not theirs to change: neutral words, no box and no picker, and the stored link is
+  // saved as it was.
+  if (unseen && !forFilter)
+    return (
+      <div id={typeof inputProps.id === 'string' ? inputProps.id : undefined} aria-label={typeof inputProps['aria-label'] === 'string' ? inputProps['aria-label'] : undefined}
+        className="flex min-h-9 items-center text-sm italic text-ink-muted" data-testid={`link-unseen-${column}`}>
+        {UNSEEN_ROW}
+      </div>
+    )
+
+  function pick(option: { value: string; label: string }) {
+    onChange(option.value, option.label)
+    setQuery(null)
+    setOpen(false)
+  }
+
+  // #1019: the arrows walk the list and Escape closes it; Tab leaves the box for the next field, so the list's own
+  // controls are off the Tab order.
+  function moveThroughList(event: KeyboardEvent<HTMLDivElement>) {
+    if (!open) {
+      // A grid's arrows move between its cells.
+      if (event.key === 'ArrowDown' && !floating) search(query ?? '')
+      return
+    }
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      setOpen(false)
+      // Whatever was being searched for was never picked.
+      setQuery(null)
+      backToBox()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-testid="link-option"],[data-testid="link-create-new"]')]
+      const at = items.indexOf(document.activeElement as HTMLElement)
+      const next = event.key === 'ArrowDown' ? at + 1 : at - 1
+      if (next >= items.length) return
+      if (next < 0) searchBox.current?.focus()
+      else items[next].focus()
+    }
+  }
+
+  function leave() {
+    // A search still waiting must not reopen the list on a cell left behind.
+    clearTimeout(timer.current)
+    searchVersion.current++
+    clearTimeout(blurTimer.current)
+    blurTimer.current = setTimeout(() => {
+      setOpen(false)
+      // A filter shows only what it filters by, and a grid cell what will be saved: text typed but never picked goes.
+      if (forFilter || floating || pickOnly) setQuery(null)
+    }, 150)
+  }
+
+  return (
+    <div className="relative" onKeyDown={moveThroughList}>
+      <input
+        ref={box}
+        type="text"
+        role="combobox"
+        aria-expanded={open}
+        placeholder={forFilter ? `Filter ${fieldName}…` : placeholder ?? `Search ${fieldName}…`}
+        value={shown}
+        onMouseDown={() => { clicked.current = true }}
+        // Focus doesn't fire again on a box that kept it, as after Escape.
+        onClick={() => { if (!open) search(query ?? (picker.labelField ? '' : shown)) }}
+        onFocus={() => {
+          clearTimeout(blurTimer.current)
+          if (!handingBack.current) search(query ?? (picker.labelField ? '' : shown))
+        }}
+        onBlur={leave}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          // In a grid, emptying the cell removes the link (Codex on #874); other typed text still has to be picked.
+          if (floating && e.target.value === '') onChange(null)
+          search(e.target.value)
+        }}
+        className={`${className} ${showEnds ? 'pr-14' : 'pr-8'}`}
+        {...NOT_A_LOGIN}
+        {...inputProps}
+      />
+      {/* It reads as a picker, not a box to know the value for (#1019). */}
+      {!showEnds && (
+        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-ink-subtle" data-testid={`link-chevron-${column}`}>
+          <ChevronDown aria-hidden size={16} />
+        </span>
+      )}
+      {showEnds && <span className="absolute inset-y-0 right-2 flex items-center gap-0.5">{ends}</span>}
+      {open && (
+        <div
+          ref={listBox}
+          // Off the Tab order, which a browser otherwise gives a list that scrolls.
+          tabIndex={-1}
+          className={place
+            ? 'fixed z-30 overflow-y-auto rounded-card bg-raised shadow-raised'
+            : 'absolute z-10 mt-1 max-h-80 w-full min-w-56 overflow-y-auto rounded-card bg-raised shadow-raised'}
+          style={place ?? undefined}
+          onFocus={() => clearTimeout(blurTimer.current)}
+          onBlur={leave}
+          data-testid={`link-options-${column}`}
+        >
+          {/* Pick-only: the field above is the search, so a second box would only echo it. */}
+          {!pickOnly && <input
+            ref={searchBox}
+            type="search"
+            aria-label={`Search ${fieldName}`}
+            placeholder="Search…"
+            value={query ?? ''}
+            tabIndex={-1}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              search(e.target.value)
+            }}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
+            data-testid="link-search"
+            className="sticky top-0 block w-full bg-subtle px-3 py-1.5 text-sm text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+            {...NOT_A_LOGIN}
+          />}
+          {titleSettled && options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              tabIndex={-1}
+              onMouseDown={() => pick(o)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return
+                e.preventDefault()
+                pick(o)
+                backToBox()
+              }}
+              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none"
+              data-testid="link-option"
+            >
+              {o.label}
+            </button>
+          ))}
+          {!titleSettled && (
+            <p className="px-3 py-1.5 text-sm text-ink-subtle" data-testid="link-options-loading">Loading…</p>
+          )}
+          {titleSettled && !options.length && (
+            <p className="px-3 py-1.5 text-sm text-ink-subtle">No matches</p>
+          )}
+          {!forFilter && !pickOnly && createNew}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The one picker for a person (#1670): found by name, @username, address or employee code through the people search,
+ *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any package's page. */
+export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', ...props }:
+  Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
+  return <RecordPicker table="Person" name={name} label={label} placeholder={placeholder} {...props} />
+}
