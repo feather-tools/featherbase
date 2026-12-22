@@ -3,7 +3,7 @@
 // level with one value is not drawn, and the chosen values live in the address. The rows here are made-up tasks.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterLevel } from '@featherbase/ui-kit/internal'
+import { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterLevel } from '@featherbase/ui-kit'
 
 interface Task { id: string; team: string; project: string; projectName: string; owner: string }
 const task = (id: string, team: string, project: string, projectName: string, owner: string): Task => ({ id, team, project, projectName, owner })

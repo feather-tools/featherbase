@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminPageTitle, jobTitle } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
-import { fmtInstantIST } from '@featherbase/ui-kit/internal'
+import { fmtInstantIST } from '@featherbase/ui-kit'
 import { JobMonitor } from '../components/JobMonitor'
-import { Button, DataList, Notice, RecordLink, StatusPill, cx, useMediaQuery, type DataColumn, type StatusTone } from '@featherbase/ui-kit/internal'
+import { Button, DataList, Notice, RecordLink, StatusPill, cx, useMediaQuery, type DataColumn, type StatusTone } from '@featherbase/ui-kit'
 
 // #464: the Jobs page. Every scheduled job in one list: an on/off switch, its
 // schedule, its last run (time, OK / Failed / Refused and the one-line

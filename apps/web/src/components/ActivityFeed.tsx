@@ -3,12 +3,12 @@ import { ACTING_WORD, actingTitle } from 'shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { api, getSessionUser } from '../lib/api'
-import { fmtClockTime, fmtTimelineDay, timelineDayKey } from '@featherbase/ui-kit/internal'
+import { fmtClockTime, fmtTimelineDay, timelineDayKey } from '@featherbase/ui-kit'
 import { KindIcon } from '../lib/kind-icons'
 import { useRealtime } from '../lib/realtime'
 import { useIsSystemManager } from '../lib/session'
 import { undoTableDefault } from './TableDefaultDialog'
-import { cardClasses, touchLinkClasses, touchRowClasses } from '@featherbase/ui-kit/internal'
+import { cardClasses, touchLinkClasses, touchRowClasses } from '@featherbase/ui-kit'
 
 interface FeedItem {
   /** Display name (#440). The feed carries no person id, by design. */

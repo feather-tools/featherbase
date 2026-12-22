@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { Route } from 'lucide-react'
-import { Bell, Bookmark, Clock, RecordLink, touchRowClasses } from '@featherbase/ui-kit/internal'
+import { Bell, Bookmark, Clock, RecordLink, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSidebarWalkLabels } from './NavPathBar'

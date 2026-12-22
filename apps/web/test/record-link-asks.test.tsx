@@ -4,7 +4,7 @@
 // refusal in the Request Log. Every person and store is made up.
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { RecordLink, canOpenTable, forgetOpens } from '@featherbase/ui-kit/internal'
+import { RecordLink, canOpenTable, forgetOpens } from '@featherbase/ui-kit'
 
 function serve(tables: string[] | 'down') {
   const asked: string[] = []

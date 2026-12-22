@@ -4,8 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminPageTitle } from 'shared'
 import { api } from '../lib/api'
 import { GLOSSARY_QUERY_KEY, GLOSSARY_TABLE, groupTerms, termAnchor, termMatches, useGlossary, type GlossaryTerm } from '../lib/glossary'
-import { Button, Card, EmptyState, Notice, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/ui-kit/internal'
-import { BookOpen, Pencil, Plus } from '@featherbase/ui-kit/internal'
+import { Button, Card, EmptyState, Notice, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/ui-kit'
+import { BookOpen, Pencil, Plus } from '@featherbase/ui-kit'
 
 // #629: the glossary. Everyone signed in reads it: the words this instance's
 // apps use, grouped by app, then the instance's own. An editor (a write grant

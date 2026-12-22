@@ -2,7 +2,7 @@
 // off. The card now stays in the window: shifted left when it would run off the right, above its chip when there is
 // no room below, and never wider than the window. Made-up sizes.
 import { describe, expect, test } from 'vitest'
-import { placeCard } from '@featherbase/ui-kit/internal'
+import { placeCard } from '@featherbase/ui-kit'
 
 const desktop = { width: 1440, height: 900 }
 

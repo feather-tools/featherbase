@@ -14,7 +14,7 @@ import { RowLink } from '../lib/row-name'
 import { useIsSystemManager } from '../lib/session'
 import { useI18n } from '../lib/i18n'
 import { useNavigation } from '../lib/navigation'
-import { buttonClasses, fmtDate, pillClasses, Braces, CalendarDays, ChevronDown, ChevronRight, Hash, Image, Link2, ToggleRight, Type, type LucideIcon, raisedClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, fmtDate, pillClasses, Braces, CalendarDays, ChevronDown, ChevronRight, Hash, Image, Link2, ToggleRight, Type, type LucideIcon, raisedClasses } from '@featherbase/ui-kit'
 
 export type Arrangement = 'importance' | 'type' | 'filled' | 'links' | 'source'
 export const ARRANGEMENTS: [Arrangement, string][] = [

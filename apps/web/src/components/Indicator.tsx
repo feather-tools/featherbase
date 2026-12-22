@@ -1,4 +1,4 @@
-import { Chip, chipHue, statusHue, useRowDensity, type ChipHue } from '@featherbase/ui-kit/internal'
+import { Chip, chipHue, statusHue, useRowDensity, type ChipHue } from '@featherbase/ui-kit'
 
 // #1348 (board 1, Chips With Meaning): a Choice value is a chip. A status is green when live, amber when not
 // yet, grey when finished, with its dot; a failure keeps red; every other value is a category and takes one of
