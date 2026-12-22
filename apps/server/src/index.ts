@@ -38,7 +38,7 @@ import { hold, rosterFirstSignIn } from './roster-first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
-import { assertPermission, assertSystemManager, getRoles, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -77,6 +77,7 @@ import { enqueue, loadJobs, retryJob, startWorker, stopWorker, syncScheduledJobs
 import { attachRealtime, closeSessionSockets, publishDocEvent, publishRowEvent, publishUserEvent } from './realtime'
 import { ACCOUNTS_PATH, accountRoutes } from './browser-accounts'
 import { createAssignment } from './assign'
+import { assignmentRoutes } from './assignment-routes'
 import { queueEmail, sendTestEmail } from './email'
 import { getSystemSettings } from './settings'
 import { MIN_PASSWORD_LENGTH, requestPasswordReset, resetPassword } from './password-reset'
@@ -95,7 +96,7 @@ import { mcpHandler, mcpMethodNotAllowed } from './mcp'
 import { agentAuthPublicRoutes, agentAuthRoutes } from './agent-auth-routes'
 import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth-rate-limit'
 import { deliverAutoEmailReport } from './auto-email-report'
-import { runReportChart, pinChartToDashboard } from './report-chart'
+import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
 import { packageTitle, appCatalog, appAsset } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
@@ -119,6 +120,10 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { starRoutes } from './star-routes'
+import { shareRoutes } from './share-routes'
+import { readsRow } from './runtime-mail'
+import { chartRoutes } from './chart-routes'
+import { fileRoutes } from './file-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -455,7 +460,7 @@ const GOOGLE: RedirectProvider = {
   off: GOOGLE_OFF,
   available: googleAvailable,
   authorizeUrl: (m, state, redirectUri, challenge, c) =>
-    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }),
+    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier) => exchangeCode(c.req.query('code'), redirectUri, m.client_id, verifier),
 }
 
@@ -465,7 +470,7 @@ const MICROSOFT: RedirectProvider = {
   callbackPath: MICROSOFT_CALLBACK_PATH,
   off: MICROSOFT_OFF,
   available: microsoftAvailable,
-  authorizeUrl: (m, state, redirectUri, challenge) => microsoftAuthorizeUrl(m, state, redirectUri, challenge),
+  authorizeUrl: (m, state, redirectUri, challenge, c) => microsoftAuthorizeUrl(m, state, redirectUri, challenge, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier, state) => exchangeMicrosoftCode(c.req.query('code'), redirectUri, m, verifier, state),
   stillAdmits: (m, v) => assertTenantAdmits(m, v.subject),
 }
@@ -1454,6 +1459,10 @@ app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
 app.route('/', starRoutes)
+app.route('/', shareRoutes)
+app.route('/', chartRoutes)
+app.route('/', assignmentRoutes)
+app.route('/', fileRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }
@@ -1583,6 +1592,11 @@ app.get('/api/signed_url', async (c) => {
     // #1222: a signed link would outlive the View as that allowed it. While viewing, the plain
     // address: the browser's session opens it, checked as the person viewed, file by file.
     if (c.get('viewingAs')) return c.json({ signed_url: fileUrl })
+    // #1661: nor may it outlive a share: someone who reaches the file only through one gets the plain
+    // address too, checked each time it is opened.
+    const byShareOnly = !(await countingShares('none', () => row.ref_table && row.ref_name
+      ? readsRow(user, String(row.ref_table), String(row.ref_name)) : readsRow(user, 'File', String(row.row_id))))
+    if (byShareOnly) return c.json({ signed_url: fileUrl })
     return c.json({ signed_url: signFileUrl(fileUrl) })
   }
   return c.json({ signed_url: fileUrl })
@@ -1608,19 +1622,6 @@ app.post('/api/dashboard/chart', async (c) => {
   }
   if (!table || !group_by) throw new AppError('ValidationError', 'Expected { table, group_by }')
   return c.json({ data: await groupCount(table, group_by, filters ?? [], who(c)) })
-})
-
-// RPT-006: a chart series derived from a saved report's rows (permission-scoped
-// through the report). Used for both the report-page preview and the pinned
-// dashboard widget.
-app.post('/api/report_chart', async (c) => {
-  const spec = (await c.req.json().catch(() => ({}))) as {
-    report?: string
-    label_field?: string
-    value_field?: string
-    group_by?: string
-  }
-  return c.json(await runReportChart({ report: spec.report ?? '', label_field: spec.label_field, value_field: spec.value_field, group_by: spec.group_by }, who(c)))
 })
 
 // RPT-006: pin a report chart onto a Dashboard (write permission on Dashboard
@@ -2104,10 +2105,12 @@ app.get('/api/table/:table', async (c) => {
     const meta = await getMeta(table)
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
-    await assertPermission(user.row_id, stored, 'read')
+    // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
+    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
+    if (!byShare) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable = await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)

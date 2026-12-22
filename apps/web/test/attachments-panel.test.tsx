@@ -18,7 +18,7 @@ const DT = 'Atp Note'
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('FILE-002: two attached files are listed and served, and removing one deletes its stored file', async ({ admin, api }) => {
+test('FILE-002: two attached files are listed and served, and removing one deletes its stored file', async ({ admin }) => {
   await admin.post('/api/table_def', { name: DT, columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }] })
   await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: DT, property: 'enable_files', value: 'true' } })
   const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'with files' } })
@@ -29,7 +29,7 @@ test('FILE-002: two attached files are listed and served, and removing one delet
   await waitFor(() => expect(panel).toHaveTextContent('No attachments'))
 
   await useNodeMultipart()
-  const input = within(panel).getByTestId('attach-file-input')
+  const input = await within(panel).findByTestId('attach-file-input')
   fireEvent.change(input, { target: { files: [pickedFile('notes.txt', 'first attachment')] } })
   await waitFor(() => expect(within(panel).getAllByTestId('attachment-row')).toHaveLength(1))
   fireEvent.change(input, { target: { files: [pickedFile('photo.png', 'png bytes', 'image/png')] } })
@@ -44,16 +44,17 @@ test('FILE-002: two attached files are listed and served, and removing one delet
   onTestFinished(async () => {
     for (const url of [notes, photo]) await deleteStored(url).catch(() => {})
   })
-  expect(notes).toMatch(/^\/files\//)
-  const served = await api.fetch(notes)
+  // #1657: private, so it opens for someone who can open the row
+  expect(notes).toMatch(/^\/private\/files\//)
+  const served = await admin.fetch(notes)
   expect(served.status).toBe(200)
   expect(await served.text()).toBe('first attachment')
 
   await userEvent.click(within(panel).getByRole('button', { name: 'Remove notes.txt' }))
   await waitFor(() => expect(within(panel).getAllByTestId('attachment-row')).toHaveLength(1))
   expect(panel).not.toHaveTextContent('notes.txt')
-  expect((await api.fetch(notes)).status).toBe(404)
-  expect((await api.fetch(photo)).status).toBe(200)
+  expect((await admin.fetch(notes)).status).toBe(404)
+  expect((await admin.fetch(photo)).status).toBe(200)
 })
 
 async function openNote(admin: Parameters<typeof renderApp>[1]) {
@@ -82,14 +83,14 @@ test('closing the file picker without a file attaches nothing', async ({ admin }
   const { open } = await openNote(admin)
   const panel = await open()
   await waitFor(() => expect(panel).toHaveTextContent('No attachments'))
-  fireEvent.change(within(panel).getByTestId('attach-file-input'), { target: { files: [] } })
+  fireEvent.change(await within(panel).findByTestId('attach-file-input'), { target: { files: [] } })
   expect(panel).toHaveTextContent('No attachments')
   expect(within(panel).queryByTestId('attach-error')).not.toBeInTheDocument()
 })
 
 test('attachments the network drops say they could not be read', async ({ admin }) => {
   const { open } = await openNote(admin)
-  dropNetwork((url) => url.startsWith('/api/table/File?'))
+  dropNetwork((url) => url.startsWith('/api/files/'))
   const panel = await open()
   expect(await within(panel).findByRole('alert')).toHaveTextContent('Attachments could not be read.')
 })

@@ -68,8 +68,16 @@ export async function serveFile(c: Context<Env>, fileUrl: string, isPrivate: boo
   const disposition = inPlace ? 'inline' : 'attachment'
   return c.body(new Uint8Array(content), 200, {
     'content-type': inPlace || type === 'image/svg+xml' ? type : 'application/octet-stream',
-    'content-disposition': `${disposition}; filename="${(row.file_name as string).replace(/"/g, '')}"`,
+    'content-disposition': `${disposition}; ${namedInHeader(row.file_name as string)}`,
   })
+}
+
+// A header carries only Latin letters, so a name with any other character (the narrow space macOS puts in a
+// screenshot's name, a Tamil name) also goes encoded, which every browser prefers (RFC 6266).
+function namedInHeader(name: string): string {
+  const plain = name.replace(/["\\]/g, '').replace(/[^\x20-\x7e]/g, '_')
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `filename="${plain}"${plain === name ? '' : `; filename*=UTF-8''${encoded}`}`
 }
 
 // #562: sound and video are a fixed list too, never a wildcard: an uploader

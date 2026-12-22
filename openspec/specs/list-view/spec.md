@@ -937,6 +937,20 @@ When the user opens its list
 Then it shows no "1–5 of 5" and no Prev or Next
 ```
 
+### Requirement: A package's page places a Table's list
+
+A package's page SHALL be able to place the list of one of its Tables, naming only the Table. It SHALL show the person the same columns, sort, Search, field boxes and pages as the Admin's list. Its filters, sort and page SHALL live in the page's own address under the list's own names, leaving the page's path and other parameters as they were, and the person's sort and filters SHALL be remembered as in the Admin.
+
+#### Scenario: A package's page lists what the Admin lists
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom"
+When the user narrows the list on the app's page to the shelf "Top" and sorts it by quantity
+Then the app's page lists "Beans" before "Apricots"
+And the page's own address is kept, with the list's filters and sort beside it
+And the Admin's list, with the same filter, lists "Beans" before "Apricots"
+```
+
 ### Requirement: Table Settings shows the rules other packages add
 
 Table Settings SHALL list the rules other packages add to the Table, in the order they run after the Table's own (#1623). Each names its package, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose package is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no package adds a rule to has none.
@@ -974,4 +988,27 @@ Then the user sees both rules
 Given no package adds a rule to the table "Shop Store"
 When a System Manager opens its settings
 Then no rules from other packages are listed
+```
+
+### Requirement: A package's list shows its filters and Status as the Admin's does
+
+A package's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table's rows can be retired, it SHALL offer Status (Active, Retired, All), remembered for the person as in the Admin, and mark a retired row.
+
+#### Scenario: A package's list shows a filter it has no box for as a chip
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin" with the quantities 5, 2 and 1
+When the user adds the filter "Quantity > 1" on the app's page with Add filter
+Then the app's page lists "Apricots" and "Beans"
+And the filter shows as the chip "Quantity > 1"
+And its ✕ takes it off, and the app's page lists all three items again
+```
+
+#### Scenario: A package's list shows its retired items under Status Retired
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired
+When the user opens the app's page
+Then the app's page lists "Apricots" and "Beans"
+And under the Status "Retired" it lists only "Cumin", marked Retired
 ```

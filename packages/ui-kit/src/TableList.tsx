@@ -1,0 +1,350 @@
+// #1665: the list of one Table, as the Admin draws it, on any package's page: the columns the Table's list
+// arrangement and the person's own give it, its sort, its Search and field boxes, and its pages. A page places it
+// with the Table's name and declares nothing else:
+//
+//   <TableList table="pantry.item" />
+//
+// It reads through the page's PlatformCalls (platform.ts), so the server decides which rows and columns the person
+// sees; it never filters what the server answered. Its filters, sort and page live in the page's own address under
+// the list's own names (`list.filters`, `list.sort`, `list.page`), leaving the page's path and other parameters alone,
+// so a reload, Back or a shared link shows the same list. The person's sort and filters are remembered for them on
+// the Table, in the same place the Admin's list keeps them, so the two open alike.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
+import { Button } from './Button'
+import { panelClasses } from './Card'
+import { tagClasses } from './Chip'
+import { Indicator, isSourceColumn } from './Indicator'
+import { cellText, type DisplaySettings } from './display-values'
+import { EmptyState } from './EmptyState'
+import { fmtCount } from './format'
+import { ChevronDown } from './icons'
+import { listDefaultsWith, listFields, listOrder, viewColumns, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { AddFilterRow, FilterChips } from './ListFilterChips'
+import { ListSearch, StandardFilters, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
+import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
+import { ListPager } from './ListPager'
+import { Notice } from './Notice'
+import { OneLine } from './OneLine'
+import { usePlatform, usePlatformRead } from './platform'
+import { RecordLink } from './RecordLink'
+import { RecordPicker } from './RecordPicker'
+import { RetiredBadge } from './Retirement'
+import { Segmented } from './Segmented'
+import { cellClasses, headCellClasses, kindOfColumnType, TABLE_CLASSES } from './TableLook'
+
+const PAGE = 20
+
+/** What the person keeps for themselves on a Table's list (`/api/user_settings/<table>`), as far as this list reads it. */
+interface OwnSettings { sort?: ListSort | null; shownCols?: unknown; hiddenCols?: unknown; filters?: unknown; status?: unknown }
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
+
+/** A sort as the address holds it: "<column> asc" or "<column> desc". */
+function sortOf(raw: string | null): ListSort | null {
+  const [field, dir] = (raw ?? '').split(' ')
+  return field && (dir === 'asc' || dir === 'desc') ? { field, dir } : null
+}
+
+/** A page as the address holds it: a whole number of 1 or more, else the first page. */
+function pageOf(raw: string | null): number {
+  const page = Math.floor(Number(raw))
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1
+}
+
+/** The list's own part of the page's address. `filters` is null until the address names them (a bare open). */
+function useListAddress(name: string) {
+  const [search, setSearch] = useState(() => (typeof location === 'undefined' ? '' : location.search))
+  useEffect(() => {
+    const moved = () => setSearch(location.search)
+    window.addEventListener('popstate', moved)
+    return () => window.removeEventListener('popstate', moved)
+  }, [])
+  const params = new URLSearchParams(search)
+  const key = (part: string) => `${name}.${part}`
+  const filters = params.get(key('filters'))
+  /** Sets (or, with null, takes out) the list's own parameters, and nothing else of the address. A change of the
+   *  filters is a step Back undoes; a sort or a page replaces the address. */
+  function write(parts: Record<string, string | null>, how: 'push' | 'replace') {
+    const next = new URLSearchParams(location.search)
+    for (const [part, value] of Object.entries(parts)) {
+      if (value === null) next.delete(key(part))
+      else next.set(key(part), value)
+    }
+    const query = next.toString()
+    const href = `${location.pathname}${query ? `?${query}` : ''}${location.hash}`
+    if (how === 'push') history.pushState(history.state, '', href)
+    else history.replaceState(history.state, '', href)
+    setSearch(location.search)
+  }
+  return {
+    filters: filters === null ? null : parseFilters(filters),
+    /** The page as the address wrote it, to write back whole when it isn't. */
+    pageAsWritten: params.get(key('page')),
+    sort: sortOf(params.get(key('sort'))),
+    page: pageOf(params.get(key('page'))),
+    write,
+  }
+}
+
+/** The names of the rows the shown links point at, as the platform answers them for this person: only rows they may
+ *  read have one. */
+function useLinkNames(refs: { table: string; row_id: string }[]): Map<string, string> {
+  const calls = usePlatform()
+  const [names, setNames] = useState(new Map<string, string>())
+  const asked = JSON.stringify(refs)
+  useEffect(() => {
+    if (!refs.length) return
+    let live = true
+    calls.post<{ titles?: { table: string; row_id: string; title: string }[] }>('/api/row_titles', { rows: refs })
+      .then((answer) => {
+        if (live) setNames(new Map((answer?.titles ?? []).map((t) => [`${t.table}\u0000${t.row_id}`, t.title])))
+      })
+      .catch(() => { /* a link with no name reads as one the person can't open */ })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calls, asked])
+  return names
+}
+
+const blank = (value: unknown) => value == null || value === ''
+
+/** A link column's filter box: the platform's picker (#1670), which offers only the rows this person may read. */
+const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
+  <RecordPicker table={field.reference_table ?? ''} rowsTable={field.reference_base ?? field.reference_table ?? ''} value={value}
+    onChange={(picked) => onChange(picked)} name={field.column_name} label={field.label ?? field.column_name}
+    placeholder={`Reference: ${field.reference_table ?? ''}`} className={className} inputProps={{ 'data-testid': testId }} forFilter />
+)
+
+/** The Table a link column points into, for this row (#881: a link to a row of any Table names it in another column). */
+function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
+  if (column.table_column) return blank(row[column.table_column]) ? null : String(row[column.table_column])
+  return column.column_type === 'Reference' ? column.reference_base ?? column.reference_table ?? null : null
+}
+
+/** One Table's list, the same as the Admin's, for a package's page. `name`: the list's part of the page's address,
+ *  for a page that places two lists. */
+export function TableList({ table, name = 'list' }: { table: string; name?: string }) {
+  const calls = usePlatform()
+  const at = encodeURIComponent(table)
+  const meta = usePlatformRead<ListTableMeta>(`/api/table/${at}:meta`)
+  const display = usePlatformRead<DisplaySettings>('/api/settings')
+  const own = usePlatformRead<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`)
+  const tableDefault = usePlatformRead<{ default: { settings?: TableViewSettings } | null }>(`/api/table_view_default/${at}`)
+  const address = useListAddress(name)
+  const [unsaved, setUnsaved] = useState(false)
+  const [addFilterOpen, setAddFilterOpen] = useState(false)
+  const [chosenStatus, setChosenStatus] = useState<ListStatus | null>(null)
+  const saves = useRef(Promise.resolve())
+
+  // The person's own settings, and the Table's default, decide the first view: the rows wait for both.
+  const ownSettled = own.data !== undefined || own.error !== undefined
+  const defaultSettled = tableDefault.data !== undefined || tableDefault.error !== undefined
+  const mine: OwnSettings = own.data?.settings ?? {}
+  const td: TableViewSettings = tableDefault.data?.default?.settings ?? {}
+  // #1228: a bare open shows the filters this person last left on, as the Admin's list does; the address then says so.
+  const remembered = Array.isArray(mine.filters) ? parseFilters(JSON.stringify(mine.filters)) : []
+  const filters = address.filters ?? (ownSettled ? remembered : null)
+  const settledAddress = useRef(false)
+  useEffect(() => {
+    if (settledAddress.current || !ownSettled) return
+    settledAddress.current = true
+    if (address.filters === null) address.write({ filters: JSON.stringify(remembered) }, 'replace')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownSettled])
+
+  // #859, #1623: retired rows are left out unless the person asks to see them; Status reads Active, Retired or All,
+  // remembered for the person on the Table with their list settings (#1282 A4), as the Admin's list keeps it.
+  const retirable = canRetire(meta.data)
+  const status: ListStatus = chosenStatus ?? (LIST_STATUSES.includes(mine.status as ListStatus) ? mine.status as ListStatus : 'active')
+  const withRetired = retirable && status !== 'active'
+
+  const columns = meta.data
+    ? viewColumns(meta.data, { shownCols: strings(mine.shownCols), hiddenCols: strings(mine.hiddenCols) }, listDefaultsWith(meta.data, td))
+    : []
+  const { shownSort, orderBy } = listOrder(meta.data, address.sort ?? mine.sort ?? null, td.sort)
+  const start = (address.page - 1) * PAGE
+  // A page the address names as no whole number of 1 or more is written back as the page shown.
+  const pageWritten = address.page > 1 ? String(address.page) : null
+  useEffect(() => {
+    if (address.pageAsWritten !== null && address.pageAsWritten !== pageWritten) address.write({ page: pageWritten }, 'replace')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address.pageAsWritten, pageWritten])
+
+  const query = new URLSearchParams()
+  // Retired's own filter narrows the rows and is never a chip.
+  const asked: Filter[] = [...(filters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  if (asked.length) query.set('filters', JSON.stringify(asked))
+  query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : [])])]))
+  if (withRetired) query.set('with_retired', 'true')
+  if (orderBy) query.set('order_by', orderBy)
+  query.set('limit_start', String(start))
+  query.set('limit_page_length', String(PAGE))
+  const ready = Boolean(meta.data) && ownSettled && defaultSettled && filters !== null
+  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`] })
+  const rows = list.error ? [] : list.data?.data ?? []
+  const total = list.data?.total ?? 0
+
+  // Rows gone from the last page leave the page past the end: the list goes back to its last page.
+  useEffect(() => {
+    if (list.data && total > 0 && start >= total) address.write({ page: String(Math.ceil(total / PAGE)) }, 'replace')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.data, total, start])
+
+  const links = rows.flatMap((row) => columns.flatMap((column) => {
+    const into = linkTable(column, row)
+    return into && !blank(row[column.column_name]) ? [{ table: into, row_id: String(row[column.column_name]) }] : []
+  }))
+  const linkNames = useLinkNames(links)
+
+  /** Keeps a choice for this person, in the order it was made. `said`: a failure is said (the sort, as the Admin's
+   *  list says it); a filter that wasn't remembered still shows, as the Admin's does. */
+  function keep(change: OwnSettings, said: boolean) {
+    saves.current = saves.current
+      .then(() => calls.put(`/api/user_settings/${at}`, change))
+      .then(() => { if (said) setUnsaved(false) }, () => { if (said) setUnsaved(true) })
+  }
+  function changeFilters(next: Filter[]) {
+    address.write({ filters: JSON.stringify(next), page: null }, 'push')
+    keep({ filters: next }, false)
+  }
+  function showStatus(next: ListStatus) {
+    // Not before this person's saved settings are here, which then decide it.
+    if (!ownSettled) return
+    setChosenStatus(next)
+    address.write({ page: null }, 'replace')
+    keep({ status: next }, true)
+  }
+  function sortBy(field: string) {
+    const next = nextSort(shownSort, field)
+    address.write({ sort: `${next.field} ${next.dir}`, page: null }, 'replace')
+    keep({ sort: next }, true)
+  }
+
+  if (meta.error) return <p className="text-sm text-negative" data-testid="list-error">{meta.error.message}</p>
+  if (!meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
+  const label = meta.data.label?.trim() || table
+  // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
+  const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
+  const settings = display.data
+  const words = (column: ListColumn, row: Record<string, unknown>): string => {
+    const value = row[column.column_name]
+    if (column.column_type === 'Choice' && !blank(value)) return choiceLabel(String(value), column.choice_labels)
+    return settings ? cellText(value, column.column_type, settings) : blank(value) ? '—' : String(value)
+  }
+  const nameOf = (row: Record<string, unknown>): string => {
+    const lead = columns[0]
+    const id = String(row.row_id)
+    if (lead.column_name === 'row_id' || blank(row[lead.column_name])) return id
+    const into = linkTable(lead, row)
+    if (into) return linkNames.get(`${into}\u0000${String(row[lead.column_name])}`) ?? rowDisplayTitle(meta.data!, row, id)
+    return words(lead, row)
+  }
+  const cellOf = (column: ListColumn, row: Record<string, unknown>): ReactNode => {
+    const into = linkTable(column, row)
+    const value = row[column.column_name]
+    // #1348: a Choice value is a chip, a source a plain tag, as in the Admin's list.
+    if (column.column_type === 'Choice' && !blank(value))
+      return isSourceColumn(column.column_name)
+        ? <span className={tagClasses()}>{words(column, row)}</span>
+        : <Indicator value={String(value)} label={words(column, row)} />
+    if (!into || blank(value)) return words(column, row)
+    const linked = String(row[column.column_name])
+    const linkedName = linkNames.get(`${into}\u0000${linked}`)
+    // A row the person may not read has no name from the platform: plain words, never its id.
+    return <RecordLink table={into} rowId={linked} name={linkedName} canOpen={linkedName ? 'ask' : false} />
+  }
+
+  const noRows: ReactNode = list.error ? list.error.message
+    : !list.data ? 'Loading…'
+    : filters?.length ? (
+      <EmptyState
+        title="No Rows Match These Filters"
+        body="Take a filter off, or clear them all."
+        action={<Button onClick={() => changeFilters([])} data-testid="list-empty-clear">Clear All Filters</Button>}
+      />
+    ) : <EmptyState title="No rows" body={undefined} />
+
+  return (
+    // The page's one white panel, as the Admin's list sits on (#1348).
+    <div className={panelClasses('p-4 sm:px-7 sm:py-6')} data-testid="table-list">
+      {unsaved && (
+        <div className="mb-3" data-testid="list-settings-error">
+          <Notice tone="negative">
+            Couldn't save how this list is sorted and which columns show. It will open the old way next time.
+          </Notice>
+        </div>
+      )}
+      <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="list-filter-row">
+        {filters !== null && (
+          <>
+            <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
+            <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />
+          </>
+        )}
+        {/* #1623: Status, labelled like the boxes beside it: which rows show by whether they are retired. */}
+        {retirable && (
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
+            <Segmented label="Status" value={status}
+              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]}
+              onChange={showStatus} />
+          </div>
+        )}
+        {filters !== null && (
+          <>
+            <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
+              Add filter
+              <ChevronDown aria-hidden data-chevron size={18} />
+            </Button>
+            {/* #1289: the active filters as big chips, in this same row. */}
+            <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} flow />
+          </>
+        )}
+        <span className="ml-auto pb-2 text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
+      </div>
+      {filters !== null && addFilterOpen && (
+        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} />
+      )}
+      <div className="featherbase-scroll overflow-auto" data-testid="list-table-scroll">
+        <table className={`${TABLE_CLASSES} text-sm`}>
+          <thead className="sticky top-0 z-[2]">
+            <tr>
+              {columns.map((column, i) => <SortHeading key={column.column_name} column={column} first={i === 0} sort={shownSort} onSort={sortBy} />)}
+              {/* Takes the spare width, so columns stay as wide as their content. */}
+              <td aria-hidden className={headCellClasses({ last: true, className: 'w-full p-0' })} />
+            </tr>
+          </thead>
+          <tbody data-testid="list-rows">
+            {rows.map((row) => (
+              <tr key={String(row.row_id)} className="group" data-row-id={String(row.row_id)}>
+                {columns.map((column, i) => (
+                  <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
+                    <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
+                      {i === 0
+                        ? <>
+                            <RecordLink table={table} rowId={String(row.row_id)} name={nameOf(row)} canOpen="ask" />
+                            {row.retired_at != null && <RetiredBadge className="-my-1 ml-2 shrink-0 align-middle" />}
+                          </>
+                        : cellOf(column, row)}
+                    </OneLine>
+                  </td>
+                ))}
+                <td aria-hidden className={cellClasses({ last: true, className: 'p-0' })} />
+              </tr>
+            ))}
+            {!rows.length && (
+              <tr>
+                <td colSpan={columns.length + 1} className={`px-3 py-8 text-center ${list.error ? 'text-negative' : 'text-ink-subtle'}`}
+                  data-testid={list.error ? 'list-rows-error' : undefined}>
+                  {noRows}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <ListPager start={start} pageSize={PAGE} total={total} onStart={(next) => address.write({ page: next > 0 ? String(next / PAGE + 1) : null }, 'replace')} />
+    </div>
+  )
+}

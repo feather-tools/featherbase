@@ -1,3 +1,4 @@
+import type { SharingEntry } from 'shared'
 import type { ActingMark } from './ActAs'
 import { useMemo, useRef, useState } from 'react'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,6 +29,8 @@ export interface VersionRow {
     resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown }
     // #859: a retirement or reactivation, with the reason given to retire.
     retirement?: { action: 'retired' | 'reactivated'; reason?: string }
+    // #1661: whom the row was shared with, and what of it changed.
+    sharing?: SharingEntry & { person_name: string }
     // #1083 (D8): made by an agent through /mcp, with this access token.
     agent?: { token_id: string; token_label: string }
     // #1469: made by a tester acting as the person; and the entry an Undo of such a session left.
