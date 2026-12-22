@@ -23,7 +23,10 @@ const VISIT_META = {
     { column_name: 'photo', label: 'Photo', column_type: 'Attach Image' },
     { column_name: 'fee', label: 'Fee', column_type: 'Currency' },
     { column_name: 'checked_on', label: 'Checked on', column_type: 'Date', read_only: true },
+    { column_name: 'cost_price', label: 'Cost price', column_type: 'Currency' },
   ],
+  // What this person may read: the meta lists every column, and these apart.
+  readable_columns: ['title', 'visit_date', 'kind', 'done', 'hours', 'notes', 'code', 'site', 'lead', 'photo', 'fee', 'checked_on'],
 }
 const SITE_META = { name: 'visits.site', title_column: 'site_name', columns: [{ column_name: 'site_name', column_type: 'Data' }] }
 
@@ -166,10 +169,16 @@ test('an attachment can be cleared', async () => {
 })
 
 test('a column the Table does not have draws nothing', async () => {
-  const { reads } = draw(<Held column="nonesuch" />)
-  await waitFor(() => expect(reads).toContain('/api/table/visits.visit:meta'))
-  await new Promise((settle) => setTimeout(settle, 50))
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  draw(<><Held column="nonesuch" /><Held column="title" /></>)
+  await screen.findByRole('textbox', { name: /Title/ })
+  expect(screen.getAllByRole('textbox')).toHaveLength(1)
+})
+
+test('a column this person may not read draws nothing, so nothing is typed that the server would drop', async () => {
+  draw(<><Held column="cost_price" /><Held column="title" /></>)
+  await screen.findByRole('textbox', { name: /Title/ })
+  expect(screen.queryByText('Cost price')).not.toBeInTheDocument()
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
 })
 
 test("a date shows under its box as the instance's settings write it, as in the Admin", async () => {
