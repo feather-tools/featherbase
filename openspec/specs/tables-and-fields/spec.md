@@ -985,17 +985,17 @@ An update to a Table's definition SHALL change only what it names. A setting or 
 
 ### Requirement: A Table's title column is chosen on its Table Settings
 
-A column's pane on Table Settings SHALL offer Names Each Row on each column that can name a row, save the choice at once, and let it be cleared. It SHALL take effect straight away in the Table's list, its row headings and every link to its rows.
+A column's pane on Table Settings SHALL offer the title choice on each column that can name a row, save the choice at once, and let it be cleared. It SHALL take effect straight away in the Table's list, its row headings and every link to its rows.
 
 #### Scenario: Choosing a title
 
 - **WHEN** a System Manager chooses the "Zone name" column as the title
-- **THEN** Names Each Row is ticked on it, and a link to a row of that Table reads the row's zone name
+- **THEN** it shows as the title, and a link to a row of that Table reads the row's zone name
 
 #### Scenario: Columns that can't be a title
 
 - **WHEN** a column is hidden, or holds a date, a tick, a link or another type that can't name a row by its own value
-- **THEN** its pane does not offer Names Each Row, unless it is the title now
+- **THEN** its pane offers no title choice, unless it is the title now
 
 #### Scenario: Removing the title column
 

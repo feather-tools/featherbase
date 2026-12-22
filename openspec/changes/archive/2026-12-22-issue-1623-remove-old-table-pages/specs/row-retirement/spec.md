@@ -6,8 +6,8 @@
 
 Retiring SHALL work the same way on every Table that stores its own rows, with no setup by the
 Table's designer. Lines inside another row, Settings tables and Tables read from an outside
-database SHALL NOT offer it. Nor SHALL the Permission table: a grant ends by unticking it under
-Who Can Use It on the Table's Settings, and retiring one is refused, saying so.
+database SHALL NOT offer it. Nor SHALL the Permission table: a grant ends by taking the right away
+among the Table's grants on its settings, and retiring one is refused, saying so.
 
 #### Scenario: A new table can retire at once
 
@@ -17,5 +17,5 @@ Who Can Use It on the Table's Settings, and retiring one is refused, saying so.
 #### Scenario: A grant is not retired
 
 - **WHEN** a System Manager tries to retire a role's read grant on plants
-- **THEN** it is refused, saying to untick it under Who Can Use It on the Table's Settings
+- **THEN** it is refused, saying to take the right away among the Table's grants on its settings
 - **AND** a person holding that role can still read plants

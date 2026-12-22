@@ -97,7 +97,7 @@ told what is holding it and how many of each.
 When a delete is refused because the row has comments, history, attachments or shares, or
 because another row links to it, the refusal SHALL offer to retire the row instead, wherever the
 Table allows retiring and the user may. A refused delete of a grant SHALL instead say to untick it
-under Who Can Use It on the Table's Settings.
+among the Table's grants on its settings.
 
 #### Scenario: A plant with history
 
@@ -109,7 +109,7 @@ under Who Can Use It on the Table's Settings.
 
 - **WHEN** a System Manager deletes a role's read grant on plants from its own row, and the grant
   has history
-- **THEN** the deletion is refused, saying to untick it under Who Can Use It on the Table's Settings
+- **THEN** the deletion is refused, saying to take the right away among the Table's grants on its settings
 - **AND** Retire is not offered
 
 ### Requirement: A System Manager can delete a row permanently
