@@ -4,7 +4,7 @@
 import { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { useTopLayer, type TopLayerPlace } from '@featherbase/shop-floor'
+import { useTopLayer, type TopLayerPlace } from '@featherbase/ui-kit/internal'
 
 const shown = vi.fn()
 const hidden = vi.fn()

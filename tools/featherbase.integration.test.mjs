@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
@@ -55,5 +57,47 @@ test('health reports a real scheduled-job failure through JSON', async () => {
     adminUrl.pathname = '/postgres'
     const admin = postgres(adminUrl.toString(), { max: 1 })
     try { await admin`drop database if exists ${admin(target.pathname.slice(1))}` } finally { await admin.end({ timeout: 1 }) }
+  }
+})
+
+test('a named instance\'s database under its former fb_ name is renamed, with its uploads', async () => {
+  const { DevError, ensureDatabase, localStorageDirectory } = await import('./dev.mjs')
+  const base = new URL(process.env.DATABASE_URL || 'postgres://postgres:postgres@127.0.0.1:5432/featherbase')
+  const instance = { client: 'acme', instance: `rename_${process.pid}`, name: `acme/rename_${process.pid}` }
+  const at = (database) => { const url = new URL(base); url.pathname = `/${database}`; return url.toString() }
+  const [former, current] = [`fb_acme_${instance.instance}`, `featherbase_acme_${instance.instance}`]
+  const admin = postgres(at('postgres'), { max: 1, onnotice: () => {} })
+  const said = []
+  const say = (line) => said.push(line)
+  const before = process.env.FILE_STORAGE_DIR
+  delete process.env.FILE_STORAGE_DIR
+  const env = { DATABASE_URL: at(current), FILE_STORAGE_DIR: localStorageDirectory({ DATABASE_URL: at(current) }) }
+  const formerUploads = localStorageDirectory({ DATABASE_URL: at(former) })
+  try {
+    await admin`create database ${admin(former)}`
+    const old = postgres(at(former), { max: 1, onnotice: () => {} })
+    await old`create table sentinel (value text)`
+    await old`insert into sentinel values ('kept')`
+    // In use: not renamed, and start says how.
+    await assert.rejects(ensureDatabase(env, instance, { say }), (error) => error instanceof DevError && error.message.includes(`ALTER DATABASE "${former}" RENAME TO "${current}"`) && !error.message.includes(':postgres@'))
+    await old.end({ timeout: 1 })
+    mkdirSync(join(formerUploads, 'public'), { recursive: true })
+    writeFileSync(join(formerUploads, 'public', 'upload'), 'kept')
+    await ensureDatabase(env, instance, { say })
+    assert.match(said.join('\n'), new RegExp(`renamed database ${former} to ${current}`))
+    const renamed = postgres(at(current), { max: 1, onnotice: () => {} })
+    assert.deepEqual((await renamed`select value from sentinel`).map((row) => row.value), ['kept'])
+    await renamed.end({ timeout: 1 })
+    assert.equal((await admin`select 1 from pg_database where datname = ${former}`).length, 0)
+    assert.equal(readFileSync(join(env.FILE_STORAGE_DIR, 'public', 'upload'), 'utf8'), 'kept')
+    assert.ok(!existsSync(formerUploads))
+    // Again: nothing more to move.
+    await ensureDatabase(env, instance, { say })
+    assert.match(said.at(-1), new RegExp(`database ${current} exists`))
+  } finally {
+    if (before !== undefined) process.env.FILE_STORAGE_DIR = before
+    for (const database of [former, current]) await admin`drop database if exists ${admin(database)}`
+    await admin.end({ timeout: 1 })
+    for (const folder of [formerUploads, env.FILE_STORAGE_DIR]) rmSync(folder, { recursive: true, force: true })
   }
 })

@@ -18,7 +18,7 @@ copies the tester onto app rows.
 - **Server**: `POST /api/row_people {table, rows, columns}` answers each person column of each row
   with the person's name, label and, where a tester acting as them put them there, the tester.
   One function (`actingByColumn`) reads `act_as_change`; `/api/acting_marks` (the Admin's) uses it too.
-- **Shared UI**: `ActingBy`, `PersonLabel`'s `acting` and `RowPersonLabel` in `@featherbase/shop-floor`;
+- **Shared UI**: `ActingBy`, `PersonLabel`'s `acting` and `RowPersonLabel` in `@featherbase/ui-kit`;
   the Admin's mark is the shared one.
 
 ## The label (wording proposed; needs the owner's yes)

@@ -12,10 +12,12 @@
 # image starts `FROM` a SHA tag, copies its built app and sets
 # FEATHERBASE_APP_PATHS (docs/DEPLOY.md, "Building a client image").
 #
-# It runs only after the `test` workflow has passed for a push to main, and it
-# builds exactly the commit that run tested (workflow_run.head_sha), so a
-# client never builds on an untested image. Branches, pull requests (forks
-# included) and manual runs of `test` never publish.
+# It runs on each push to main and publishes only a commit whose required
+# checks, `unit` and `e2e`, succeeded at that very SHA (#1596). A commit reaches
+# main through the merge queue, whose `test` run is on the commit that lands, so
+# a queued change is published; anything that reached main another way has no
+# green checks and is not (it fails closed). A client never builds on an
+# untested image. Branches and pull requests never publish.
 #
 # Two jobs, so `:main` never moves backwards when runs for quick merges finish
 # out of order:
@@ -26,32 +28,49 @@
 name: publish-image
 
 on:
-  workflow_run:
-    workflows: [test]
-    types: [completed]
+  push:
     branches: [main]
 
 # Nothing by default; each job asks for exactly what it needs.
 permissions: {}
 
 concurrency:
-  # One publish per tested commit; different commits publish side by side.
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha }}
+  # One publish per commit; different commits publish side by side.
+  group: ${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/feather-tools/featherbase-server
-  SHA: ${{ github.event.workflow_run.head_sha }}
+  SHA: ${{ github.sha }}
 
 jobs:
+  # Reads the commit's check runs: publish only when both required checks
+  # succeeded on exactly this SHA, as the merge queue's `test` run leaves them.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+    outputs:
+      ok: ${{ steps.read.outputs.ok }}
+    steps:
+      - name: Require green unit and e2e on this commit
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          green=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select((.name == "unit" or .name == "e2e") and .conclusion == "success") | .name] | unique | length')
+          if [ "$green" = 2 ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "$SHA has no green unit and e2e checks; not publishing" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   publish:
-    # `branches: [main]` above matches on the branch NAME, which a fork's pull
-    # request can also carry, so check the event and the repository as well.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    needs: tested
+    if: needs.tested.outputs.ok == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -62,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-node@v4

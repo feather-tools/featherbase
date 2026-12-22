@@ -34,8 +34,8 @@ import {
   type ImportDecisions,
 } from '../lib/import-session'
 import type { SheetPlan } from '../lib/import-plan'
-import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 
 // #993: "1 row", never "1 rows".
 const rowCount = (n: number) => `${fmtCount(n)} ${n === 1 ? 'row' : 'rows'}`

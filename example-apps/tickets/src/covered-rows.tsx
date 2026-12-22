@@ -4,7 +4,7 @@
 // #1233 (UX spec 7, 10): a table grouped by Table, with progress, fixed rows folded away on a long list.
 // #1252: a store user reads them as records to fix (sections, subcategories, assignments), not rows.
 import { useState } from 'react'
-import { RecordLink } from '@featherbase/shop-floor'
+import { RecordLink } from '@featherbase/ui-kit'
 import { display } from './ticket-words'
 
 export const COVERED_TABLE = 'Data Quality Row'

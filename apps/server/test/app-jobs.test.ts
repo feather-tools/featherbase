@@ -176,9 +176,9 @@ async function writeApp(opts: { name?: string; version?: string; jobs: Job[]; mi
   dirs.push(dir)
   const name = opts.name ?? APP
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, version: opts.version ?? '1.0.0', type: 'module' }))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, type: 'module' }))
   await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
+    manifestVersion: 1, platformVersion: '2026-10', name, version: opts.version ?? '1.0.0', title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
     tables: [{ name: `${name}.note`, label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
     jobs: opts.jobs, migrations: opts.migrations ?? [], ...(opts.settings ? { settings: opts.settings } : {}), ...opts.extra,
   }))
@@ -840,7 +840,7 @@ describe('the instance settings file sets a job\'s cadence', () => {
     expect(await row(SWEEP)).toMatchObject({ cadence: 'every 4 hours', enabled: false })
     expect(await admin.get(`/api/instance-settings/managed/Scheduled%20Job/${SWEEP}`)).toMatchObject({ fields: ['cadence', 'enabled'] })
     await expectApiError(admin.post('/api/save_row', { table: 'Scheduled Job', row: { row_id: SWEEP, cadence: 'hourly', updated_at: (await row(SWEEP)).updated_at } }),
-      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the instance settings file') })
+      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the site file') })
   })
 
   test('a cadence that is not on the list is refused and nothing changes', async ({ admin: _admin }) => {

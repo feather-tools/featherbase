@@ -1,5 +1,5 @@
 import { PAGE_ACTIONS, type PageActionName, type PageFunctionName, type PageStateValue } from 'shared'
-import { fmtCount, fmtCurrency, fmtDate, fmtDay, fmtNumber } from '@featherbase/shop-floor'
+import { fmtCount, fmtCurrency, fmtDate, fmtDay, fmtNumber } from '@featherbase/ui-kit/internal'
 
 // #1410: the grammar a runtime page is written in (A2UI v1.0's): a path reads a
 // value, a dynamic value is a literal, a {"@path"} or a {"@call"}. Pure

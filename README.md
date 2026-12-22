@@ -42,7 +42,7 @@
 | Have your AI agent show you around and build something | [Try it with your AI](#try-it-with-your-ai) |
 | Run it on your machine | [Quick start](#quick-start), then the [setup guide](docs/GETTING-STARTED.md) |
 | Build an app with Claude Code or another agent | [Building with an AI agent](#building-with-an-ai-agent) |
-| Work on Featherbase itself | [Contributing](#contributing) and [AGENTS.md](AGENTS.md) |
+| Work on Featherbase itself | [Contributing](#contributing) and [CLAUDE.md](CLAUDE.md) |
 | Know where it's heading | [Vision](docs/VISION.md) |
 
 ## Try it with your AI
@@ -61,7 +61,7 @@ choice, and separate what you measured from what you assume.
 
 Shortcuts: the dev login is Administrator / admin; agents
 connect at /mcp with an access token I issue from my account page; the repo's
-Tasker app (example-apps/tasker) is a fuller task app to compare against.
+Tickets app (example-apps/tickets) is a fuller app to compare against.
 ```
 
 The agent does the work on your machine; nothing is sent anywhere except to
@@ -80,7 +80,7 @@ the token's label.
 
 | Need | Read |
 |---|---|
-| Rules for working here (issues, branches, reviews, hard rules) | [AGENTS.md](AGENTS.md) |
+| Rules for working here (issues, branches, reviews, hard rules) | [CLAUDE.md](CLAUDE.md) |
 | What the system promises | [`openspec/specs/`](openspec/specs/), the sole authority on behaviour |
 | What words mean, and the ones retired | [CONTEXT.md](CONTEXT.md) |
 | Why it is built this way | [`adr/`](adr/) (accepted ADRs are never edited) |
@@ -88,7 +88,7 @@ the token's label.
 
 Four invariants hold everywhere: everything derives from Table metadata; all
 reads and writes go through the server; one generic list view and form view
-render every Table; platform, apps and instances are separate layers.
+render every Table; platform, apps and sites are separate layers.
 
 ```bash
 ./init.sh                         # install, migrate and smoke-test a dev stack
@@ -243,9 +243,8 @@ jobs and email, and installable apps. All of it is specified in
 
 **Apps on top**
 - Installable apps add their own Tables, roles and pages on the same platform.
-  The repo ships [Tasker](example-apps/tasker) (tasks and projects) and
-  [Tickets](example-apps/tickets) (requests with types, routing and approvals),
-  and a client's reporting app, [Dash](client-apps/jeyarama/dash).
+  The repo ships [Tickets](example-apps/tickets) (requests with types, routing
+  and approvals). Apps built for one client live in that client's own repository.
 
 </details>
 
@@ -306,7 +305,7 @@ Concretely:
 
 **The trade-offs.** Featherbase's UI is generic on purpose: one list view and one
 form view for everything. A bespoke page belongs in an app, built with the
-shared components in [`packages/shop-floor`](packages/shop-floor). It's
+shared components in [`packages/ui-kit`](packages/ui-kit). It's
 pre-release, and you run it yourself. If you need a one-off marketing site or
 a consumer app, an AI app builder is the better tool.
 
@@ -347,7 +346,7 @@ Open the address it prints (normally http://localhost:5173/featherbase/login) an
 sign in as `Administrator` / `admin`. That default exists in **development only**.
 Then try **Import Data** with any spreadsheet you have.
 
-Windows, troubleshooting, resetting, named client instances and installing the
+Windows, troubleshooting, resetting, named client sites and installing the
 example apps are in the **[setup guide](docs/GETTING-STARTED.md)**. To deploy to a
 server, see [DEPLOY.md](docs/DEPLOY.md).
 
@@ -356,7 +355,7 @@ server, see [DEPLOY.md](docs/DEPLOY.md).
 ```mermaid
 flowchart TB
   inst["<b>Instance</b><br/>one running deployment<br/>database · settings · people"]
-  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tasker"]
+  apps["<b>Apps</b><br/>Tables · roles · pages<br/>for one job, such as Tickets"]
   plat["<b>Platform</b><br/>Table engine · API · UI<br/>access · jobs"]
   inst -- installs --> apps
   apps -- run on --> plat
@@ -366,7 +365,7 @@ flowchart TB
 |---|---|
 | `apps/server` | Hono API: Table engine, auth, permissions, jobs, printing, imports; `/mcp` for agents |
 | `apps/web` | React UI: the one list view and form view, admin, import wizard |
-| `packages/shop-floor` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/shop-floor/look-kit)) |
+| `packages/ui-kit` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/ui-kit/look-kit)) |
 | `packages/shared` | Contracts and types shared by server and web |
 | `example-apps` · `client-apps` | Apps shipped with the platform · apps built for one client |
 | `openspec/specs` | What the system promises: the sole authority on behaviour |
@@ -381,7 +380,7 @@ in a generic store.
 Featherbase is developed spec-first. Every change starts from a GitHub issue and
 an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change, is built
 test-first, and is checked the way a user would check it, in the browser. The
-working rules for people and agents are in [AGENTS.md](AGENTS.md), and the
+working rules for people and agents are in [CLAUDE.md](CLAUDE.md), and the
 commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.md](docs/TESTING.md).
 
 ## Documentation
@@ -391,7 +390,7 @@ commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.
 - [Vocabulary](CONTEXT.md): the words the project uses, and the ones it retired
 - [Specifications](openspec/specs/): what the system promises
 - [Decisions](adr/): architecture decision records
-- [Working rules](AGENTS.md): for people and agents changing the code
+- [Working rules](CLAUDE.md): for people and agents changing the code
 - [Testing](docs/TESTING.md) · [Deploying](docs/DEPLOY.md) · [Previews](docs/PREVIEW.md)
 
 ## Licence

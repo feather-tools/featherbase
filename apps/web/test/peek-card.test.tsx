@@ -2,7 +2,7 @@
 // (main CI, run 44889661691, measured PeekCard without the record page's tests). Made-up words.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { PeekCard } from '@featherbase/shop-floor'
+import { PeekCard } from '@featherbase/ui-kit/internal'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -85,4 +85,16 @@ test('a mouse click is the count\'s own at once', () => {
   fireEvent.pointerDown(chip, { pointerType: 'mouse' })
   fireEvent.click(chip)
   expect(onClick).toHaveBeenCalledTimes(1)
+})
+
+// #1577: a hover definition on a heading, written once for every package's screen.
+test('a Hint shows its words when what it explains takes focus, and can be reached by the keyboard', async () => {
+  const { Hint } = await import('@featherbase/ui-kit')
+  render(<Hint text="Boxes ordered and not yet received">On order</Hint>)
+  const explained = screen.getByText('On order')
+  expect(explained.tabIndex).toBe(0)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.focus(explained)
+  wait(250)
+  expect(screen.getByRole('dialog', { name: 'Boxes ordered and not yet received' })).toHaveTextContent('Boxes ordered and not yet received')
 })

@@ -15,7 +15,7 @@ the step an operator runs when new code goes live.
 ### Requirement: One command starts an instance from nothing
 
 A developer with a checkout, a running database server and the language tools
-SHALL be able to start any instance by naming it, on Windows, macOS or Linux.
+SHALL be able to start any instance by naming it, on macOS or Linux.
 The command SHALL create what is missing, and SHALL be safe to run again.
 
 #### Scenario: A new team member starts an instance
@@ -500,9 +500,9 @@ And no client app or test app was built by the startup command
 #### Scenario: Starting again keeps a chosen app
 
 ```gherkin
-Given the user has explicitly installed Tasker on a development instance
+Given the user has explicitly installed Tickets on a development instance
 When the user starts Featherbase again without choosing an instance or any apps
-Then Tasker and its existing tasks are still installed
+Then Tickets and its existing tickets are still installed
 ```
 
 ### Requirement: Discover the command line without prior knowledge

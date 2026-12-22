@@ -14,9 +14,11 @@ import { PLATFORM_SCHEMA, tableName } from './platform-schema'
 import { AppError } from './errors'
 import { getMeta, invalidateMeta, type TableMeta } from './meta'
 import { createTable, tableDefSchema, updateTable, type TableDef } from './table-engine'
+import { asCreatedNow } from './optional-links'
 import { appsReading } from './linked-readers'
 
-export interface Difference { column?: string; property: string; instance: unknown; app: unknown }
+/** `applied`: the app's value replaced the instance's (#1587: the list's order and history). */
+export interface Difference { column?: string; property: string; instance: unknown; app: unknown; applied?: true }
 export interface Adoption { table: string; addedColumns: string[]; instanceColumns: string[]; differences: Difference[] }
 
 type Declared = { name: string; columns?: { column_name: string }[] } & Record<string, unknown>
@@ -27,6 +29,11 @@ export const isPlainName = (name: string) => !name.includes('.')
 // Never a definition: the name and parts compared on their own, and what an
 // app declares about rows rather than the Table.
 const NOT_PROPERTIES = new Set(['name', 'columns', 'kind', 'rows', 'seeded_columns', 'column_name'])
+
+// #1587, #1589: what a take-over sets to the app's value, still listing the
+// difference: the app's screens and jobs rely on its list order and history,
+// and its people find the Table in the app's module.
+const APPLIED = new Set(['module', 'sort_column', 'sort_order', 'track_changes'])
 
 // Empty is empty however it is spelled; a list of choices is its lines.
 function comparable(property: string, value: unknown): unknown {
@@ -44,7 +51,7 @@ function differences(declared: Record<string, unknown>, stored: Record<string, u
     if (NOT_PROPERTIES.has(property) || app === undefined) continue
     const instance = stored[property]
     if (comparable(property, app) !== comparable(property, instance))
-      found.push({ ...(column ? { column } : {}), property, instance: instance ?? null, app })
+      found.push({ ...(column ? { column } : {}), property, instance: instance ?? null, app, ...(!column && APPLIED.has(property) ? { applied: true as const } : {}) })
   }
   return found
 }
@@ -119,11 +126,15 @@ export async function adoptionPreview(app: string, tables: readonly Declared[]):
 
 /** The app's Table `def`: created when the instance has none, taken over when
  *  it has one that belongs to no app. The second part is what was taken over. */
-export async function declareAppTable(def: Declared, app: string, opts: { alongside?: readonly string[] } = {}): Promise<[TableMeta, Adoption | null]> {
+export async function declareAppTable(declared: Declared, app: string, opts: { alongside?: readonly string[] } = {}): Promise<[TableMeta, Adoption | null]> {
+  // #1587: an optional link to a Table not here yet starts as a plain column.
+  const def: Declared = { ...declared, columns: await Promise.all(declared.columns!.map((c) => asCreatedNow(c as Parameters<typeof asCreatedNow>[0], opts.alongside))) }
   if (!isPlainName(def.name) || !(await claimable(def.name, app, String(def.kind ?? 'table'))))
     return [await createTable(def, app, { ...opts, owned: true }), null]
   const adoption = await compare(def)
   await sql`update table_def set owner_app = ${app}, physical_schema = ${PLATFORM_SCHEMA}, physical_relation = ${tableName(def.name)} where name = ${def.name}`
+  const applied = Object.fromEntries(adoption.differences.filter((d) => d.applied).map((d) => [d.property, d.app]))
+  if (Object.keys(applied).length) await sql`update table_def set ${sql(applied as Record<string, never>)} where name = ${def.name}`
   invalidateMeta(def.name)
   if (adoption.addedColumns.length) {
     // The stored definition, never getMeta's (that folds in Admin's
@@ -163,7 +174,9 @@ export function adoptionLine(app: string, version: string, adoption: Adoption): 
   return `app_table_adopted ${app}@${version}: ${[adoption.table, ...parts].join('; ')}`.slice(0, 140)
 }
 
-const inWords = (d: Difference) => `${d.column ? `${d.column} ` : ''}${d.property} is ${shown(d.instance)} here, ${shown(d.app)} in the app`
+const inWords = (d: Difference) => d.applied
+  ? `${d.property} was ${shown(d.instance)} here, now ${shown(d.app)} as the app declares`
+  : `${d.column ? `${d.column} ` : ''}${d.property} is ${shown(d.instance)} here, ${shown(d.app)} in the app`
 
 /** In words: what taking a Table over did. */
 export function describeAdoption(adoption: Adoption): string {

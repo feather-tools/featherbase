@@ -5,7 +5,7 @@
 import { configure, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect } from 'vitest'
 import { test as plain } from 'vitest'
-import { menuClasses, menuItemClasses } from '@featherbase/shop-floor'
+import { menuClasses, menuItemClasses } from '@featherbase/ui-kit/internal'
 import { rowHref, tableHref } from 'shared'
 import { test, renderApp } from './pg-test'
 import { SITE, seedSites } from './relational-fixture'

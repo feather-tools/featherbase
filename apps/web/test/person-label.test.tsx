@@ -1,10 +1,10 @@
-// #1345: the shared Person Label (@featherbase/shop-floor) and the words it reads
+// #1345: the shared Person Label (@featherbase/ui-kit) and the words it reads
 // (shared/person-label.ts). People who share a name are told apart everywhere alike.
 // Made-up people.
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { needsEmail, personMetaShort, personMetaText, rowHref } from 'shared'
-import { PersonLabel } from '@featherbase/shop-floor'
+import { PersonLabel } from '@featherbase/ui-kit/internal'
 
 const ID = 'psn_madeupmadeupmadeupaa'
 

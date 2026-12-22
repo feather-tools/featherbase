@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { api } from '../lib/api'
 import type { ColumnDef } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
-import { buttonClasses, touchLinkClasses } from '@featherbase/shop-floor'
+import { buttonClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
 
 // UI-023: Attach / Attach Image — upload a file, store its URL as the field
 // value, preview images, and allow clearing. The doc still has to be saved

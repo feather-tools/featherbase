@@ -118,7 +118,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `RAILWAY_GIT_COMMIT_MESSAGE` | no | no |  | set by Railway: that commit's message, shown with it |
 | `RAILWAY_GIT_REPO_OWNER` | no | no |  | set by Railway: the GitHub owner, for links to the commit and its issues |
 | `RAILWAY_GIT_REPO_NAME` | no | no |  | set by Railway: the GitHub repository, for the same links |
-| `FEATHERBASE_INSTANCE` | no | no |  | the client instance this image was built for (`<client>/<instance>`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its apps and applies its settings. See [A client instance](#a-client-instance) |
+| `FEATHERBASE_INSTANCE` | no | no |  | the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its packages and applies its settings. See [A client site](#a-client-site) |
 | `JOB_POLL_MS` | no | no | `500` | background worker poll interval |
 | `SERVER_URL` | no | no | `http://localhost:8000` | the server `pnpm smoke` probes |
 | `MOTHERDUCK_TOKEN` | no | yes |  | the one MotherDuck token: every MotherDuck source and app dataset use it. Featherbase only reads the warehouse, whatever rights the token has. Never logged, returned or stored |
@@ -211,18 +211,20 @@ on one origin**, with `/ws` and the file routes alongside; `WEB_ORIGINS` is
 then irrelevant. The server-owned prefixes (`/api`, `/files`,
 `/private/files`, `/web`, `/ws`) never fall through to `index.html`.
 
-### A client instance
+### A client site
 
-A client instance (`client-apps/<client>/instances/<instance>/`, ADR 0014) is
+A client site (one file, `client-apps/<client>/sites/<site>.json`, ADR 0031) is
 built and deployed from this repository. Name it in one variable; the image and
 the pre-deploy step do the rest:
 
 ```sh
-docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<instance> -t my-instance .
+docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<site> -t my-site .
 ```
 
-The image holds the apps its `instance.json` lists, each in
-`/app/instance-apps/<app>-<version>/`, and the instance's folder, and sets
+The image holds the packages its site file lists, each in
+`/app/instance-apps/<app>-<version>/`, the site file at
+`/app/client-apps/<client>/sites/<site>.json` and each file its settings name
+(the privacy notice in `docs/`, say) at the same place beside it, and sets
 `FEATHERBASE_APP_PATHS` to `["/app/instance-apps/*"]`. Without the build argument
 the image is the default one, and the `platform` target stays app-free.
 
@@ -235,8 +237,8 @@ stopping at the first problem so that the old deployment keeps serving:
    holds for it;
 3. each app the image ships: install it if missing, upgrade and activate it if a
    newer version ships;
-4. the settings file's section for this environment: `dev` applies `dev`, `staging`
-   applies `staging`, `production` applies `prod`. Any other environment refuses (`pnpm dev` is for a
+4. the site file's settings, with this environment's on top: `dev` applies `dev`, `staging`
+   applies `staging`, `production` applies `production`. Any other environment refuses (`pnpm dev` is for a
    developer's machine).
 
 Steps 2 to 4 are one transaction, and they hold the apps' lifecycle lock from
@@ -251,26 +253,26 @@ Timeout; keep any such limit above 10 minutes plus the release's own time. Insid
 the transaction, a lock wait over 60 seconds, or 5 minutes idle, also fails the
 deploy.
 
-**Variables.** The table above, and for a client instance:
+**Variables.** The table above, and for a client site:
 
 | Variable | Why |
 | --- | --- |
-| `FEATHERBASE_INSTANCE` | `<client>/<instance>`; Railway passes it to the build as well, because the Dockerfile declares the `ARG` |
-| `FEATHERBASE_ENV` | `dev` for its dev, `staging` for its staging, `production` for its prod |
+| `FEATHERBASE_INSTANCE` | `<client>/<site>`; Railway passes it to the build as well, because the Dockerfile declares the `ARG` |
+| `FEATHERBASE_ENV` | `dev` for its dev, `staging` for its staging, `production` for its production |
 | `PORT` | `8000` on Railway, matching the port of its domain |
 | `RAILWAY_DOCKERFILE_PATH` | `apps/server/Dockerfile`, on Railway (see [Railway](#railway)) |
 | `DATABASE_URL`, `JWT_SECRET`, `INSTANCE_ADDRESSES`, `ADMIN_PASSWORD` | as for any instance, with its own values |
-| every `{ "env": "NAME" }` in the settings section | a missing one fails the deploy, naming it |
-| `GOOGLE_CLIENT_SECRET` | when the section enables Google sign-in with a client id; missing, the deploy fails, naming it |
+| every `{ "env": "NAME" }` in the settings or this environment's | a missing one fails the deploy, naming it |
+| `GOOGLE_CLIENT_SECRET` | when the settings enable Google sign-in with a client id; missing, the deploy fails, naming it |
 | the `url_env` of each Data Source, `MOTHERDUCK_TOKEN` when a MotherDuck source exists, and each app's declared secrets | missing, the deploy warns, and only what needs them refuses |
 
 **Which code each environment runs.**
 
 | | Dev (`dev`) and staging (`staging`) | Prod (`production`) |
 | --- | --- | --- |
-| Branch the service builds | `main` | `release/<client>-<instance>-prod` |
+| Branch the service builds | `main` | `release/<client>-<site>-prod` |
 | An app's files changed, same version and manifest | re-pinned automatically | re-pinned automatically (#1178) |
-| An app's manifest changed, same version | the deploy fails, naming the app: bump the version | the same |
+| An app's manifest changed, same version | the deploy fails, naming the app: bump the `version` in its `featherbase.json` | the same |
 | A newer app version | upgraded | upgraded |
 
 A code-only fix needs no new version anywhere; a version changes only when the
@@ -291,8 +293,12 @@ packages/**
 pnpm-lock.yaml
 tools/dev.mjs
 tools/build-instance-apps.mjs
-client-apps/<client>/instances/<instance>/**
-<each app path in its instance.json>/**
+tools/instance-apps.mjs
+tools/site-file.mjs
+client-apps/<client>/sites/<site>.json
+client-apps/<client>/docs/**
+client-apps/<client>/<each package its site file names>/**
+<each platform: app, by its path>/**
 ```
 
 ### Delivering an app fix
@@ -415,8 +421,9 @@ and crashes. Each service needs:
 | Volume | mounted at `/data` |
 
 `.railway/railway.ts` (Railway's Infrastructure as Code, which replaced
-`railway.json`) holds them for each environment, beside what differs between
-environments: the service's name, the branch it deploys (production deploys
+`railway.json`) holds them for production, the one environment that still
+builds from this repository (staging builds from the client's own repository,
+which owns its settings), beside what differs between environments: the service's name, the branch it deploys (production deploys
 `release/jeyarama-dash-prod`), its volume and its watch paths. To bring an
 environment into line, or to check it, run from the repo root with the
 [Railway CLI](https://docs.railway.com/cli) (5.49.1 or newer) signed in:
@@ -438,7 +445,7 @@ environment the file doesn't name is refused. Add it to `ENVIRONMENTS` first.
 A new environment's service gets these settings from that apply, or by hand.
 
 The pre-deploy command, `pnpm --filter server pre-deploy`, runs the release, then
-[a client instance's apps and settings](#a-client-instance) when
+[a client site's packages and settings](#a-client-site) when
 `FEATHERBASE_INSTANCE` is set, then the preview seed, which does nothing unless
 the preview variables are set. Any of them failing fails the deploy. Keep the
 pre-deploy step one command (a test pins it): Railway may run each entry as argv rather than
@@ -540,10 +547,10 @@ Keep it until the release is signed off.
   sign-in. Anything written between the deploy and the restore is lost.
 
 After a **fresh or restored database**, a client instance's next deploy does
-this by itself ([A client instance](#a-client-instance)). Otherwise, install the instance's apps
+this by itself ([A client site](#a-client-site)). Otherwise, install the instance's apps
 (`pnpm --filter server cli install-app <name>`; an app's settings need the app
 installed), then apply the instance settings file once
-(see [Instance settings](#instance-settings)); until then the environment runs
+(see [Site settings](#site-settings)); until then the environment runs
 on defaults.
 
 ## Smoke check
@@ -713,11 +720,12 @@ check: the forged `203.0.113.9` means the edge passes the caller's header
 through, and an internal address means the header held a list. Try the other
 header, or unset the variable.
 
-## Instance settings
+## Site settings
 
-An instance's non-secret settings are kept in one reviewed file,
-`client-apps/<client>/instances/<instance>/instance-settings.json`, beside the
-`instance.json` that lists which apps it runs. It
+A site's non-secret settings are kept in its one reviewed file,
+`client-apps/<client>/sites/<site>.json`, beside the `packages` it runs. Its
+`settings` apply in every environment, and each of its `environments`
+(`local`, `dev`, `staging`, `production`) lists only what differs. They
 manages `System Settings` (any field, e.g. `app_name`, `time_zone`,
 `privacy_notice`, `invitation_email_intro`), `Sign In Method` rows by `row_id`,
 and `Scheduled Job` rows (`enabled` only), and installed apps' declared
@@ -728,7 +736,8 @@ it reads instead. A reflected Table comes back by
 reflecting from the restored source (the source's `reflect` action); the row does
 not create it.
 Values that differ by environment go in that environment's section; when the
-file has sections, every apply must name one. Secrets never go in it: an app's
+file names environments, every apply must name one. A `{ "file": "../docs/<name>" }`
+value is read from beside the site file, anywhere in its repository. Secrets never go in it: an app's
 declared secrets are deployment variables, set like any other.
 
 A value can come from a variable: `{ "env": "SERVICE_ACCOUNT" }` wherever a value goes.
@@ -742,13 +751,19 @@ old one as `[the value of SERVICE_ACCOUNT]`. A file that stops naming the field 
 private until someone changes the value. A variable that holds a secret is refused.
 
 ```bash
-F="$PWD/client-apps/<client>/instances/<instance>"   # absolute: the command runs inside apps/server
-pnpm --filter server cli settings:apply --file "$F/instance-settings.json" --environment dev --dry-run
-pnpm --filter server cli settings:export --dir "$F"   # start the file from a running environment
+F="$PWD/client-apps/<client>/sites/<site>.json"   # absolute: the command runs inside apps/server
+pnpm --filter server cli settings:apply --file "$F" --environment dev --dry-run
+pnpm --filter server cli settings:export --file "$F"   # its settings from a running environment, the rest kept
 ```
 
+An export writes the running environment's values as the site file's `settings`
+and keeps its packages, environments and made-up data. What an environment sets
+still wins over the exported value, and the export says which environments it
+kept. The privacy notice goes to the file the site file already names, else to
+`docs/<site>-privacy-notice.md`, so two sites in one repository never share one by accident.
+
 A workflow can apply it with a System Manager service account's token (`POST /api/instance-settings/apply`, same body
-fields). An apply is one transaction: any problem lists every problem and
+fields, the whole site file as `file`: its packages are left alone). An apply is one transaction: any problem lists every problem and
 changes nothing; `--dry-run` / `"dry_run": true` writes nothing.
 `pnpm --filter server cli settings:set <field> --stdin` is the break-glass
 path for one text field (for example
@@ -883,7 +898,7 @@ install-again or reset.
 
 Unpack each app release into its own durable, immutable directory, set
 `FEATHERBASE_APP_PATHS` to a JSON array of both the prior and the target
-directories (for example `["/data/apps/tasker/0.0.1","/data/apps/tasker/2.0.0"]`,
+directories (for example `["/data/apps/tickets/0.2.25","/data/apps/tickets/0.2.26"]`,
 on a Railway volume), and restart. Overwriting the directory baked into the
 image is **not** a safe upgrade. `/api/apps` reports versions, pending
 activation and discovery failures.
@@ -920,6 +935,6 @@ permission on a platform Table, such as `Comment`, is refused as "Permission or
 package identity changes are unsupported". Such a grant is made by hand, once
 per instance, in Admin (*Permissions*). Forecasting (from 0.17.1, #1467) needs
 one: role **Forecasting Member** on **Comment**, *Read* and *Create*, so a
-change's maker can answer a question about it. CI upgrades every Jeyarama app
-from its version on `release/jeyarama-dash-prod` to the branch's, so a manifest
-that would be refused fails there first.
+change's maker can answer a question about it. The client's own repository
+upgrades each of its apps from the released version to the branch's in CI, so a
+manifest that would be refused fails there first.

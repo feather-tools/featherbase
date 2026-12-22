@@ -9,9 +9,9 @@ ARG FINAL_STAGE=${FEATHERBASE_INSTANCE:+instance-image}
 #
 #   docker build -f apps/server/Dockerfile -t featherbase-server .
 #
-# For a client instance's image, with its apps and its folder (docs/DEPLOY.md):
+# For a client site's image, with its packages and its site file (docs/DEPLOY.md):
 #
-#   docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<instance> -t my-instance .
+#   docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<site> -t my-site .
 #
 # Run the release step once per deploy BEFORE new containers serve traffic:
 #
@@ -37,29 +37,22 @@ COPY patches patches
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
-COPY packages/shop-floor/package.json packages/shop-floor/
-COPY packages/app-sdk/package.json packages/app-sdk/
+COPY packages/ui-kit/package.json packages/ui-kit/
+COPY packages/sdk/package.json packages/sdk/
 # web for the Admin UI; the app SDK for the apps built below, which name it (#1538).
-RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/app-sdk...
+RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/sdk...
 
 COPY packages/shared packages/shared
-COPY packages/shop-floor packages/shop-floor
-COPY packages/app-sdk packages/app-sdk
+COPY packages/ui-kit packages/ui-kit
+COPY packages/sdk packages/sdk
 COPY apps/web apps/web
+# ADR 0030 §4: the build also writes the modules packages' pages import (apps/web/dist-modules), versioned by
+# this commit, which Railway passes as a build argument of the same name.
+ARG RAILWAY_GIT_COMMIT_SHA=""
 RUN pnpm --filter web build
 
 # ---- Stage 2: build independently packaged runtime apps --------------------
-FROM web-build AS tasker-build
-WORKDIR /app/example-apps/tasker
-COPY example-apps/tasker/package.json example-apps/tasker/package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY example-apps/tasker/featherbase.json example-apps/tasker/index.html example-apps/tasker/tsconfig.json example-apps/tasker/vite.config.ts ./
-COPY example-apps/tasker/src src
-COPY example-apps/tasker/public public
-COPY example-apps/tasker/scripts/build-server.mjs scripts/build-server.mjs
-RUN npm run build
-
-# Tickets (#810) ships beside Tasker in the default image. Shipped is not
+# Tickets (#810) ships in the default image. Shipped is not
 # installed: an administrator installs it explicitly (install-app or Apps).
 FROM web-build AS tickets-build
 WORKDIR /app/example-apps/tickets
@@ -90,7 +83,11 @@ RUN pnpm install --frozen-lockfile --filter server... --prod
 
 COPY packages/shared packages/shared
 COPY apps/server apps/server
+# How a site file (sites/<site>.json) is read and names its packages: by
+# `featherbase validate`, settings:apply and the deploy (validate.ts, cli.ts).
+COPY tools/instance-apps.mjs tools/site-file.mjs tools/
 COPY --from=web-build /app/apps/web/dist apps/web/dist
+COPY --from=web-build /app/apps/web/dist-modules apps/web/dist-modules
 
 ENV NODE_ENV=production
 EXPOSE 8000
@@ -102,17 +99,17 @@ EXPOSE 8000
 # from there).
 CMD ["sh", "-c", "cd apps/server && exec node --import tsx src/index.ts"]
 
-# ---- Stage 4: a client instance's apps and folder ---------------------------
-# Skipped by every build that doesn't name an instance.
+# ---- Stage 4: a client site's packages and site file -----------------------
+# Skipped by every build that doesn't name a site.
 FROM web-build AS instance-build
 ARG FEATHERBASE_INSTANCE
 WORKDIR /app
 COPY client-apps client-apps
 COPY example-apps example-apps
-COPY tools/dev.mjs tools/build-instance-apps.mjs tools/
+COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/site-file.mjs tools/
 RUN node tools/build-instance-apps.mjs "$FEATHERBASE_INSTANCE" /out
 
-# ---- Stage 5: a client instance's image -------------------------------------
+# ---- Stage 5: a client site's image -----------------------------------------
 FROM platform AS instance-image
 ARG FEATHERBASE_INSTANCE
 COPY --from=instance-build /out/ ./
@@ -120,18 +117,15 @@ ENV FEATHERBASE_INSTANCE=$FEATHERBASE_INSTANCE
 ENV FEATHERBASE_APP_PATHS='["/app/instance-apps/*"]'
 
 # ---- Stage 6: this repository's own server image (the default target) ------
-# The platform image plus Tasker and Tickets. NODE_ENV, EXPOSE and CMD come
-# from the platform stage.
-FROM platform AS tasker-image
-COPY --from=tasker-build /app/example-apps/tasker/package.json example-apps/tasker/package.json
-COPY --from=tasker-build /app/example-apps/tasker/featherbase.json example-apps/tasker/featherbase.json
-COPY --from=tasker-build /app/example-apps/tasker/dist example-apps/tasker/dist
+# The platform image plus Tickets. NODE_ENV, EXPOSE and CMD come from the
+# platform stage.
+FROM platform AS example-image
 COPY --from=tickets-build /app/example-apps/tickets/package.json example-apps/tickets/package.json
 COPY --from=tickets-build /app/example-apps/tickets/featherbase.json example-apps/tickets/featherbase.json
 COPY --from=tickets-build /app/example-apps/tickets/dist example-apps/tickets/dist
 
 # Only the current versions: an upgrade moves from the installed record (#1178).
-ENV FEATHERBASE_APP_PATHS='["/app/example-apps/tasker","/app/example-apps/tickets"]'
+ENV FEATHERBASE_APP_PATHS='["/app/example-apps/tickets"]'
 
 # ---- The image this build produces ------------------------------------------
-FROM ${FINAL_STAGE:-tasker-image}
+FROM ${FINAL_STAGE:-example-image}

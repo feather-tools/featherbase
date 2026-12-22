@@ -5,7 +5,7 @@ import { adminPageTitle } from 'shared'
 import { useCapabilities, useShellTables, type TableSummary } from '../lib/session'
 import { metaQuery, tableLabel } from '../lib/meta'
 import { api } from '../lib/api'
-import { SearchInput, fmtCount, touchRowClasses } from '@featherbase/shop-floor'
+import { SearchInput, fmtCount, touchRowClasses } from '@featherbase/ui-kit/internal'
 
 /** #1253 (minimal lines): a module's card is a soft fill on the white page, no outline. */
 const MODULE_CARD = 'rounded-card bg-canvas/70 px-2 py-3'

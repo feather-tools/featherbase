@@ -49,14 +49,14 @@ export default defineConfig({
       // Moving the shared UI out of this app must not remove it from the
       // coverage denominator; these same component tests still exercise it.
       allowExternal: true,
-      include: ['src/**/*.{ts,tsx}', '../../packages/shop-floor/src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', '../../packages/ui-kit/src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/**/*.d.ts', '**/*.stories.{ts,tsx}'],
       reporter: ['text', 'json-summary', ['json', { file: '../.nyc_output/jsdom.json' }]],
       // Without this a single failing test suppresses the report entirely
       // (v8's default), which hides the numbers exactly when they are most
       // useful for diagnosing what a broken run stopped exercising.
       reportOnFailure: true,
-      // ADR 0017's caps, as the server's: negative thresholds cap uncovered
+      // Measured and enforced nightly (#1599), as the server's: negative thresholds cap uncovered
       // counts, not percentages; 100 means none uncovered (a cap of -0 would
       // read as a 0% floor). Tighten as coverage improves; never exclude code
       // to meet them. An additional uncovered item fails even if % rounds up.
@@ -66,7 +66,7 @@ export default defineConfig({
       // the whole jsdom suite; none is left uncovered. The Admin index's early
       // return when the address has already moved on (router.tsx
       // AdminIndexPage) is staged with a module mock in its own test file.
-      // Branches are reported, not gated (ADR 0024): CI's merged shards count
+      // Branches are reported, not gated: CI's merged shards count
       // a few more uncovered branches than a local run of the same commit,
       // and the count moves between CI runs. Most uncovered branches are
       // reachable and still untested; the text report still lists them.

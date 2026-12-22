@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { setViewedPerson, viewedPerson } from '../lib/viewing-as'
 import { ActSessionChanges, ExitActAs, actSessionQuery, countOf, namesOf, EarlierActSessions } from './ActAs'
-import { Card, EmptyState, Eye, History, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/shop-floor'
+import { Card, EmptyState, Eye, History, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit/internal'
 
 export interface ViewAsPerson {
   person: string
@@ -25,6 +25,8 @@ export interface ViewAsState {
   may: boolean
   /** #1469: what the one button offers this person: acting as someone, or only viewing as them. */
   mode?: 'act' | 'view'
+  /** #1611: who finds people: an app's read (name, code, job and store) or the platform (name or email). */
+  people?: 'app' | 'platform'
   viewing?: (ViewAsPerson & {
     expires_at: string
     /** #1469: acting: what the tester changes is saved as this person's. With who the tester is, the session and how many rows it has changed. */
@@ -150,6 +152,8 @@ export function ViewAsPicker({ state, autoFocus = false }: {
   const viewing = state.viewing?.person
   const word = wordFor(state)
   const acts = state.mode === 'act'
+  // #1611: the platform finds people by name or email; an app (Dash) by name, code, or job and store.
+  const byEmail = state.people === 'platform'
   const cap = 5
   const recent = (state.recent ?? []).filter((p) => p.person !== viewing).slice(0, cap)
   // Like Featherbase's sidebar, someone can be both recent and frequent.
@@ -166,7 +170,7 @@ export function ViewAsPicker({ state, autoFocus = false }: {
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && found.data?.[0]) pick(found.data[0]) }}
-          placeholder="Name, code, or job and store"
+          placeholder={byEmail ? 'Name or email' : 'Name, code, or job and store'}
           data-testid="view-as-search"
           className={inputClasses('w-full pl-8')}
         />
@@ -179,13 +183,13 @@ export function ViewAsPicker({ state, autoFocus = false }: {
               <div data-testid="view-as-results">
                 {found.data.map((person) => <PersonRow key={person.person} person={person} onPick={pick} word={word} />)}
               </div>
-            ) : <p className="px-2 py-2 text-xs text-ink-subtle" data-testid="view-as-none">No one found. Try a name, an employee code, or a job and a store, like “Team Leader Lakeside”.</p>
+            ) : <p className="px-2 py-2 text-xs text-ink-subtle" data-testid="view-as-none">{byEmail ? 'No one found. Try a name or an email.' : 'No one found. Try a name, an employee code, or a job and a store, like “Team Leader Lakeside”.'}</p>
         ) : (
           <>
             <Section title="Recent" icon={<History aria-hidden size={12} />} people={recent} onPick={pick} testid="view-as-recent" word={word} />
             <Section title="Frequently used" icon={<Clock aria-hidden size={12} />} people={frequent} onPick={pick} testid="view-as-frequent" word={word} />
             {!recent.length && !frequent.length && (
-              <p className="px-2 py-2 text-xs text-ink-subtle">You haven’t {acts ? 'acted' : 'viewed'} as anyone yet. Search by name, employee code, or job and store.</p>
+              <p className="px-2 py-2 text-xs text-ink-subtle">You haven’t {acts ? 'acted' : 'viewed'} as anyone yet. {byEmail ? 'Search by name or email.' : 'Search by name, employee code, or job and store.'}</p>
             )}
           </>
         )}

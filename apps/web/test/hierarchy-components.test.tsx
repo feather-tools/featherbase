@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
-import { HierarchyGroups, HierarchyPath, HierarchyPicker, hierarchyText, type HierarchyLeaf, type HierarchyNode } from '@featherbase/shop-floor/hierarchy'
+import { HierarchyGroups, HierarchyPath, HierarchyPicker, hierarchyText, type HierarchyLeaf, type HierarchyNode } from '@featherbase/ui-kit/hierarchy'
 
 const women = { division: 'Women', subdivision: 'Ethnic Wear', category: 'Sarees and Blouses' }
 const leggings = (subdivision: string, code: string) => ({ code, name: 'Girls Leggings', division: 'Kids', subdivision, category: 'Bottoms' })

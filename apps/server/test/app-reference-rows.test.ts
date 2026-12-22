@@ -39,11 +39,9 @@ async function otherAt(version: string, rows: Row[], migrations: unknown[] = [],
   const directory = await mkdtemp(resolve('test/.reference-rows-'))
   await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
   manifest.tables.push(reason(rows, seeded))
   manifest.migrations = migrations
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version }))
-  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...manifest, version }))
   return directory
 }
 

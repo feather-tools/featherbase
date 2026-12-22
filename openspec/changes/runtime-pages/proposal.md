@@ -29,5 +29,5 @@ None. The agent tools are new ones; no promise in `agent-access` changes.
 - **Server:** one new platform Table (`Page`) with its migration and a check that runs on save; two read routes (the pages a person may open, and one page); the Home Pages answer lists a group's pages.
 - **MCP:** four new tools (`list_parts`, `list_pages`, `get_page`, `save_page`); `create_table` takes an optional `module`.
 - **Shared:** the page checker and the catalog, used by the server and the web app.
-- **Web:** a runtime that draws a page at `/featherbase/admin/page/<name>`, ten parts over `shop-floor`, one new shared component (a table with column bands and groups that open), and a "Pages" card on a Home Page.
+- **Web:** a runtime that draws a page at `/featherbase/admin/page/<name>`, ten parts over `ui-kit`, one new shared component (a table with column bands and groups that open), and a "Pages" card on a Home Page.
 - **Dependencies:** none added. A2UI's packages were tried in a throwaway proof and are not taken (ADR 0028).

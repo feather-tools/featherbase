@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Button, ProblemPage, buttonClasses, type ProblemKind } from '@featherbase/shop-floor'
+import { Button, ProblemPage, buttonClasses, type ProblemKind } from '@featherbase/ui-kit/internal'
 import { ApiError } from '../lib/api'
 
 /** #1327: which of the three a failed load is. */

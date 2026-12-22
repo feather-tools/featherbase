@@ -1,13 +1,14 @@
 // #938: a System Manager can see what an instance is running: the platform
 // commit it was built from, and what changed in each app version.
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, expect } from 'vitest'
 import { test } from './pg-test'
 import { overrideVariable } from '../src/env'
 import { buildInfo } from '../src/build-info'
+import { discoverAppLibrary } from '../src/app-library'
 import { expectRefused } from './fixtures'
 
 const RAILWAY = ['RAILWAY_GIT_COMMIT_SHA', 'RAILWAY_GIT_COMMIT_MESSAGE', 'RAILWAY_GIT_REPO_OWNER', 'RAILWAY_GIT_REPO_NAME'] as const
@@ -75,11 +76,30 @@ test('a checkout with no GitHub remote names its commit but links nowhere, and a
 })
 
 test('each app shows what changed in its current version, newest first', async ({ admin }) => {
-  const { catalog } = await admin.get<Apps>('/api/apps')
-  const tasker = catalog.find(app => app.name === 'tasker')!
-  expect(tasker.releaseNotes?.[0]?.version).toBe(tasker.version)
-  expect(tasker.releaseNotes?.map(note => note.version)).toEqual(['3.3.6', '3.3.5', '3.3.4', '3.3.3', '3.3.2', '3.3.1', '3.3.0', '3.2.0', '3.1.0', '3.0.3', '3.0.2', '3.0.1', '3.0.0'])
-  expect(tasker.releaseNotes?.find(note => note.version === '3.0.0')?.changes.join(' ')).toContain('#563')
+  // A repository whose one app, a copy of the `other` test app, declares its releases.
+  const root = await mkdtemp(resolve('test/.build-info-'))
+  try {
+    await mkdir(resolve(root, '.git'))
+    const source = resolve(root, 'example-apps/other')
+    await cp(resolve('../..', 'test-apps/other'), source, { recursive: true })
+    const file = resolve(source, 'featherbase.json')
+    const releaseNotes = [
+      { version: '1.2.0', changes: ['Rows can be starred (#12)'] },
+      { version: '1.1.0', changes: ['A quantity of 0 is refused (#11)'] },
+      { version: '1.0.0', changes: ['First release (#10)'] },
+    ]
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), version: '1.2.0', releaseNotes }))
+    await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'other', type: 'module' }))
+    await discoverAppLibrary([], root)
+    const { catalog } = await admin.get<Apps>('/api/apps')
+    const other = catalog.find(app => app.name === 'other')!
+    expect(other.releaseNotes?.[0]?.version).toBe(other.version)
+    expect(other.releaseNotes?.map(note => note.version)).toEqual(['1.2.0', '1.1.0', '1.0.0'])
+    expect(other.releaseNotes?.find(note => note.version === '1.0.0')?.changes.join(' ')).toContain('#10')
+  } finally {
+    await discoverAppLibrary([], null)
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('only a System Manager sees what the instance is running', async ({ createUser }) => {

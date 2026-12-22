@@ -1,4 +1,4 @@
-// #1501 (AGENTS.md § UI rules, docs/design/look-and-relationships-spec.md): table columns declare a kind, and
+// #1501 (CLAUDE.md § UI rules, docs/design/look-and-relationships-spec.md): table columns declare a kind, and
 // alignment, digits and format come from it (shop-floor's TableLook.tsx). No screen sets text-align on a table
 // cell or header by hand. This guard reads source, like record-links-guard.test.ts: it counts, per file, the
 // alignment set by hand on a th, td, thead or tr — a text-left/right/center class or textAlign in a .tsx, a
@@ -17,18 +17,12 @@ const clientHere = (file: string) => !file.startsWith('client-apps/') || existsS
 const ALIGN = /\btext-(left|right|center)\b|textAlign/g
 
 /** The one shared rule (a th starts where text does) lives here. */
-const HOME = 'packages/shop-floor/src/styles.css'
+const HOME = 'packages/ui-kit/src/styles.css'
 
 /** Hand-set alignment still there on 02-Dec-2026, when column kinds arrived. Lower a count when a file converts. */
 const ALLOWED: Record<string, number> = {
-  'client-apps/jeyarama/dash/src/my-store-page.tsx': 4,
-  'client-apps/jeyarama/equipment/src/style.css': 2,
-  // the category head's store map: a matrix of coloured cells under store codes, not a table of values
-  'client-apps/jeyarama/forecasting/src/categoryHead/categoryHead.css': 2,
-  // the line panel's small tables (Price Bands, how it was built): numbers right, the first column left
-  'client-apps/jeyarama/forecasting/src/shared/forecasting.css': 2,
   // The Grid (#1282) is a matrix of steppable pills under tilted names, not a table of values.
-  'packages/shop-floor/src/Grid.tsx': 2,
+  'packages/ui-kit/src/Grid.tsx': 2,
 }
 
 /** Alignment set by hand inside the opening tags of th, td, thead and tr. */
@@ -58,7 +52,7 @@ export function cssCount(src: string): number {
 }
 
 function counts(): Map<string, number> {
-  const listed = execFileSync('git', ['ls-files', 'apps/web/src', 'client-apps', 'packages/shop-floor/src'], { cwd: ROOT, encoding: 'utf8' })
+  const listed = execFileSync('git', ['ls-files', 'apps/web/src', 'client-apps', 'packages/ui-kit/src'], { cwd: ROOT, encoding: 'utf8' })
   const found = new Map<string, number>()
   for (const file of listed.split('\n').filter(here)) {
     if (file === HOME || /\.(test|stories)\.tsx?$/.test(file)) continue

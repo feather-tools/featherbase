@@ -19,14 +19,12 @@ import { appPathsFromEnvironment } from '../../src/app-delivery'
 import { expectRefused, expectStatus, grantRole, makeTable } from '../fixtures'
 import { test as pgTest } from '../pg-test'
 import { scenarioFor } from '../scenario'
-import { admitTasker } from '../tasker-client'
 
 const REPO = resolve(__dirname, '../../../..')
-const TASKER = join(REPO, 'example-apps/tasker')
 const TICKETS = join(REPO, 'example-apps/tickets')
 const PLUM = join(REPO, 'test-apps/fixtures/plum-accent')
 const OTHER = join(REPO, 'test-apps/other')
-const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'package.json'), 'utf8')) as { version: string }).version
+const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'featherbase.json'), 'utf8')) as { version: string }).version
 
 // Tickets records an upgrade step: its Tables and actions answer only a client
 // that names the installed version, as its own page does.
@@ -117,11 +115,10 @@ async function dataQualityType(admin: TestClient, w: World, readers = 'All') {
   return systems
 }
 
-/** Tasker installed from `directory`, the scenario's System Manager admitted. */
-async function installTasker(admin: TestClient, directory = TASKER) {
+/** Tickets installed from `directory`; it opens for everyone. */
+async function installTickets(admin: TestClient, directory = TICKETS) {
   expect(await discoverPackages([directory])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
+  await admin.post('/api/install_app', { name: 'tickets' })
 }
 const page = (client: TestClient, path: string) => client.fetch(path, { headers: { accept: 'text/html' } })
 
@@ -260,13 +257,11 @@ describe('trusted-runtime-packages', () => {
         // Version 2 adds a Notes column, with the step that moves version 1 to it.
         await cp(OTHER, second, { recursive: true })
         const manifest = JSON.parse(await readFile(join(second, 'featherbase.json'), 'utf8'))
-        const pkg = JSON.parse(await readFile(join(second, 'package.json'), 'utf8'))
         const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
         manifest.tables[0].columns.push(column)
-        manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+        manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
           operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-        await writeFile(join(second, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
-        await writeFile(join(second, 'featherbase.json'), JSON.stringify(manifest))
+        await writeFile(join(second, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
         await rm(first, { recursive: true, force: true })
         expect(await discoverPackages([second])).toEqual([])
       })
@@ -291,15 +286,15 @@ describe('trusted-runtime-packages', () => {
 
   scenario('A missing piece stays missing', async ({ admin }, step) => {
     let missing!: Response
-    await step('the user is using Tasker', async () => {
-      await installTasker(admin)
-      const home = await page(admin, '/tasker/')
+    await step('the user is using Tickets', async () => {
+      await installTickets(admin)
+      const home = await page(admin, '/tickets/')
       await expectStatus(home, 200)
-      expect(await home.text()).toContain('<featherbase-bar data-app="tasker"')
+      expect(await home.text()).toContain('<featherbase-bar data-app="tickets"')
     })
-    await step("a piece of Tasker's content cannot load", async () => { missing = await admin.fetch('/tasker/missing-navigation-proof.js') })
+    await step("a piece of Tickets' content cannot load", async () => { missing = await admin.fetch('/tickets/missing-navigation-proof.js') })
     await step('that piece is shown as missing', () => expectStatus(missing, 404))
-    await step("neither Tasker's home nor Featherbase replaces it", async () => {
+    await step("neither Tickets' home nor Featherbase replaces it", async () => {
       expect(missing.headers.get('content-type') ?? '').not.toContain('text/html')
       const body = await missing.text()
       expect(body).not.toContain('<featherbase-bar')
@@ -310,25 +305,25 @@ describe('trusted-runtime-packages', () => {
   scenario('An app can be delivered without rebuilding core', async ({ admin }, step) => {
     let delivered = ''
     try {
-      await step("Featherbase has been built without Tasker's client files", async () => {
-        // The platform's own pages name no app: none of its routes is Tasker's.
+      await step("Featherbase has been built without Tickets' client files", async () => {
+        // The platform's own pages name no app: none of its routes is Tickets'.
         const routes = await readFile(join(REPO, 'apps/web/src/router.tsx'), 'utf8')
-        expect(routes.toLowerCase()).not.toContain('tasker')
+        expect(routes.toLowerCase()).not.toContain('tickets')
       })
-      await step('built Tasker is installed', async () => {
+      await step('built Tickets is installed', async () => {
         // Its built package, delivered on its own beside the platform.
-        delivered = await mkdtemp(resolve('test/.delivered-tasker-'))
-        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(TASKER, file), join(delivered, file), { recursive: true })
-        await installTasker(admin, delivered)
+        delivered = await mkdtemp(resolve('test/.delivered-tickets-'))
+        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(TICKETS, file), join(delivered, file), { recursive: true })
+        await installTickets(admin, delivered)
       })
-      await step('Tasker opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
-        const home = await page(admin, '/tasker/')
+      await step('Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
+        const home = await page(admin, '/tickets/')
         await expectStatus(home, 200)
         const html = await home.text()
-        expect(html).toContain('<featherbase-bar data-app="tasker" data-title="Tasker"')
+        expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets"')
         expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
-        const script = /src="(\/tasker\/[^"]+\.js)"/.exec(html)?.[1]
-        expect(script, "the page loads Tasker's own built script").toBeDefined()
+        const script = /src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
+        expect(script, "the page loads Tickets' own built script").toBeDefined()
         const served = await admin.fetch(script!)
         await expectStatus(served, 200)
         expect(served.headers.get('content-type')).toContain('javascript')

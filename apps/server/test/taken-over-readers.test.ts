@@ -23,9 +23,9 @@ afterAll(async () => { for (const d of dirs) await rm(d, { recursive: true, forc
 async function declaring(name: string, table: string, columns: string[]) {
   const directory = await mkdtemp(resolve('test/.readers-'))
   dirs.push(directory)
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@readers-proof/${name}`, version: '0.1.0', files: ['featherbase.json'] }))
+  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@readers-proof/${name}`, files: ['featherbase.json'] }))
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: name, entryTable: table, permissions: [],
+    manifestVersion: 1, platformVersion: '2026-10', name, version: '0.1.0', title: name, entryTable: table, permissions: [],
     tables: [{ name: table, label: table, module: 'Places', id_pattern: 'prompt',
       columns: columns.map((column_name) => ({ column_name, label: column_name, column_type: 'Data' })) }],
   }))

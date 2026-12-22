@@ -148,7 +148,7 @@ describe('release preflight: app settings and secrets', () => {
   test('an enabled app missing a required setting and its secret warns, naming both', async () => {
     await install()
     expect(await withNamedVariable('SETUPCHECK_TOKEN', undefined, () => preflightRelease({ environment: 'test' })))
-      .toContain('WARNING: app setupcheck is not set up yet: missing setting report_id, secret SETUPCHECK_TOKEN. Set the setting in the instance settings file and the secret as a deployment variable.')
+      .toContain('WARNING: app setupcheck is not set up yet: missing setting report_id, secret SETUPCHECK_TOKEN. Set the setting in the site file and the secret as a deployment variable.')
   })
 
   test('an app whose required setting and secret are set passes without printing either value', async () => {
@@ -172,7 +172,7 @@ describe('release preflight: app settings and secrets', () => {
     await sql`insert into installed_app (name, manifest, enabled, runtime_package) values ('setupprovider',
       ${sql.json({ name: 'setupprovider', scopeProvider: { name: 'positions', tables: ['x'], identifiers: ['setup-missing-code'] } })}, true, true)`
     expect(await preflightRelease({ environment: 'test' }))
-      .toContain('WARNING: app setupprovider is not set up yet: missing identifier system setup-missing-code. Set the setting in the instance settings file and the secret as a deployment variable.')
+      .toContain('WARNING: app setupprovider is not set up yet: missing identifier system setup-missing-code. Set the setting in the site file and the secret as a deployment variable.')
   })
 
   test('an enabled scope provider declaring a turned-off identifier system warns, naming it', async () => {

@@ -1,6 +1,6 @@
 import postgres from 'postgres'
 import { describe, expect, test } from 'vitest'
-import { INSTANCE_SETTINGS_FILE } from 'shared'
+import { SITE_FILE } from 'shared'
 import { config } from '../src/config'
 import { sql } from '../src/db'
 import { saveDoc } from '../src/document'
@@ -66,7 +66,7 @@ describe('direct writes honour a locked set an apply commits mid-write (#493)', 
         () => applyWorkflowAction('Scheduled Job', 'disable_leavers', 'Switch off', 'Administrator'),
         { table: 'Scheduled Job', row_id: 'disable_leavers', field: 'enabled' },
       )
-      expect(outcome).toMatchObject({ status: 'rejected', reason: { type: 'PermissionError', message: expect.stringContaining(INSTANCE_SETTINGS_FILE) } })
+      expect(outcome).toMatchObject({ status: 'rejected', reason: { type: 'PermissionError', message: expect.stringContaining(SITE_FILE) } })
       const [job] = await sql`select enabled from scheduled_job where row_id = 'disable_leavers'`
       expect(job.enabled).toBe(true)
     } finally {

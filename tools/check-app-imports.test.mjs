@@ -2,31 +2,31 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { appRoots, compare, leaks, ownerOf, references } from './check-app-imports.mjs'
 
-const ROOTS = ['client-apps/acme/board', 'example-apps/tasker', 'example-apps/tickets']
+const ROOTS = ['client-apps/acme/board', 'example-apps/notes', 'example-apps/tickets']
 const found = (file, text) => leaks(file, text, ownerOf(file, ROOTS)).map((h) => [h.line, h.specifier])
 
 test('an app is a folder under the app folders that holds a package.json', () => {
   assert.deepEqual(appRoots([
-    'example-apps/tasker/package.json', 'example-apps/tasker/src/a.ts', 'client-apps/acme/board/package.json',
-    'client-apps/acme/instances/board/instance.json', 'test-apps/other/package.json', 'packages/shared/package.json',
-    'example-apps/tasker/node_modules/x/package.json',
-  ]), ['client-apps/acme/board', 'example-apps/tasker', 'test-apps/other'])
-  assert.equal(ownerOf('example-apps/tasker/src/a.ts', ROOTS), 'example-apps/tasker')
-  assert.equal(ownerOf('client-apps/acme/instances/board/instance.json', ROOTS), undefined)
+    'example-apps/notes/package.json', 'example-apps/notes/src/a.ts', 'client-apps/acme/board/package.json',
+    'client-apps/acme/sites/board.json', 'test-apps/other/package.json', 'packages/shared/package.json',
+    'example-apps/notes/node_modules/x/package.json',
+  ]), ['client-apps/acme/board', 'example-apps/notes', 'test-apps/other'])
+  assert.equal(ownerOf('example-apps/notes/src/a.ts', ROOTS), 'example-apps/notes')
+  assert.equal(ownerOf('client-apps/acme/sites/board.json', ROOTS), undefined)
 })
 
 test('imports inside the app, and packages by name, pass', () => {
-  assert.deepEqual(found('example-apps/tasker/src/pages/Task.tsx', [
-    "import { rowHref } from '@featherbase/app-sdk'",
-    "import { Button } from '@featherbase/shop-floor'",
+  assert.deepEqual(found('example-apps/notes/src/pages/Task.tsx', [
+    "import { rowHref } from '@featherbase/sdk'",
+    "import { Button } from '@featherbase/ui-kit'",
     "import { x } from '../lib/x'",
     "import manifest from '../../featherbase.json'",
-    "vi.mock('@featherbase/shop-floor/icons', () => ({}))",
+    "vi.mock('@featherbase/ui-kit/icons', () => ({}))",
   ].join('\n')), [])
 })
 
 test('a relative import that leaves the app fails, whatever it reaches', () => {
-  assert.deepEqual(found('example-apps/tasker/src/TaskDetail.tsx', [
+  assert.deepEqual(found('example-apps/notes/src/TaskDetail.tsx', [
     "import { rowHref } from '../../../packages/shared/src/app-routes'",
     "import { sql } from '../../../apps/server/src/db'",
     "import { FIELDS } from '../../tickets/src/report-feedback.ts'",
@@ -38,28 +38,28 @@ test('a relative import that leaves the app fails, whatever it reaches', () => {
 
 test('the forms an import scan misses are read: test mocks, file URLs, paths from the file\'s own folder, stylesheet directives', () => {
   assert.deepEqual(references('a.test.ts', [
-    "vi.mock('../../../packages/shop-floor/node_modules/lucide-react', () => ({}))",
+    "vi.mock('../../../packages/ui-kit/node_modules/lucide-react', () => ({}))",
     "vi.doMock('./own')",
     "const SHARED = new URL('../../../packages/shared/src/person-scope.ts', import.meta.url).href",
     "const checkout = resolve(import.meta.dirname, '../../../..')",
     "const here = path.join(__dirname, '..', 'fixtures')",
-  ].join('\n')).map((r) => r.specifier), ['../../../packages/shop-floor/node_modules/lucide-react', './own', '../../../packages/shared/src/person-scope.ts', '../../../..', '..'])
-  assert.deepEqual(found('example-apps/tasker/src/style.css', [
-    "@import '@featherbase/shop-floor/styles.css' source(none);",
+  ].join('\n')).map((r) => r.specifier), ['../../../packages/ui-kit/node_modules/lucide-react', './own', '../../../packages/shared/src/person-scope.ts', '../../../..', '..'])
+  assert.deepEqual(found('example-apps/notes/src/style.css', [
+    "@import '@featherbase/ui-kit/styles.css' source(none);",
     "@source './';",
-    "@source '../../../packages/shop-floor/src';",
-    "@source not '../../../packages/shop-floor/src/**/*.stories.tsx';",
+    "@source '../../../packages/ui-kit/src';",
+    "@source not '../../../packages/ui-kit/src/**/*.stories.tsx';",
     '@import "../../tickets/src/style.css";',
-  ].join('\n')), [[3, '../../../packages/shop-floor/src'], [4, '../../../packages/shop-floor/src/**/*.stories.tsx'], [5, '../../tickets/src/style.css']])
+  ].join('\n')), [[3, '../../../packages/ui-kit/src'], [4, '../../../packages/ui-kit/src/**/*.stories.tsx'], [5, '../../tickets/src/style.css']])
 })
 
 test('package.json: a file: dependency may name only a packed package; a script may not run a path outside the app', () => {
   const text = JSON.stringify({
     scripts: { build: 'vite build', 'test:frontend': '../../../apps/server/node_modules/.bin/vitest run --config vitest.frontend.config.ts' },
-    dependencies: { '@featherbase/shop-floor': 'file:../../packages/shop-floor', react: '^19' },
+    dependencies: { '@featherbase/ui-kit': 'file:../../packages/ui-kit', react: '^19' },
     devDependencies: { tickets: 'file:../tickets', server: 'file:../../apps/server' },
   }, null, 2)
-  assert.deepEqual(found('example-apps/tasker/package.json', text).map(([, s]) => s), ['../../../apps/server/node_modules/.bin/vitest', 'file:../../apps/server'])
+  assert.deepEqual(found('example-apps/notes/package.json', text).map(([, s]) => s), ['../../../apps/server/node_modules/.bin/vitest', 'file:../../apps/server'])
 })
 
 test('a path that only resolves once the file is copied elsewhere still counts', () => {
@@ -81,7 +81,7 @@ test('a recorded file of a client whose folder has left the checkout is not expe
   const { join } = await import('node:path')
   const root = mkdtempSync(join(tmpdir(), 'app-imports-'))
   mkdirSync(join(root, 'client-apps/here'), { recursive: true })
-  assert.deepEqual(recordedHere({ 'client-apps/here/a/x.ts': 1, 'client-apps/gone/b/y.ts': 2, 'example-apps/tasker/z.ts': 1 }, root),
-    { 'client-apps/here/a/x.ts': 1, 'example-apps/tasker/z.ts': 1 })
+  assert.deepEqual(recordedHere({ 'client-apps/here/a/x.ts': 1, 'client-apps/gone/b/y.ts': 2, 'example-apps/notes/z.ts': 1 }, root),
+    { 'client-apps/here/a/x.ts': 1, 'example-apps/notes/z.ts': 1 })
   rmSync(root, { recursive: true, force: true })
 })

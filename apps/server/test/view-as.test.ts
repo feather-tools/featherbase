@@ -1,8 +1,7 @@
 // #1222: View as, on the platform. An app names a role that may view as someone (`viewAs.role`)
 // and a read that finds people (`viewAs.people`); the platform swaps who a read runs as, and any
 // change is refused while viewing (#1469; acting is in act-as.test.ts). Fixture: a copy of test-apps/fixtures/bar-proof with `viewAs` declared.
-// Dash's own platform test (client-apps/jeyarama/dash/platform-test/view-as.test.ts) shows it with
-// real reach.
+// A client app's own platform test, in the client's repository, shows it with real reach.
 import { afterEach, describe, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -126,9 +125,10 @@ test('the tester\'s own person record is read as the tester, anyone else\'s as t
 describe('View as on the platform', () => {
   // #1469 (ADR 0028): a change while viewing is refused as read-only. Before, it ran as the tester themself.
   test('reads run as the person; a change is refused as read-only, made as neither', async ({ admin, createUser }) => {
-    const { person } = await install(admin, createUser)
-    // This tester can also save rows themself, so a change that went through as the person would show.
-    const tester = await createUser({ email: 'tester-manager@example.test', roles: [TESTER, 'System Manager'] })
+    const { person, tester, manager } = await install(admin, createUser)
+    // #1611: a System Manager acts even when they also hold the View as role, so only a tester who is not one views.
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values ('r-1611-manager-tester', ${manager.user!}, 'Person', 'roles', ${TESTER})`
+    expect(await manager.get('/api/view_as')).toMatchObject({ may: true, mode: 'act', people: 'app' })
     expect((await tester.get<{ row_id: string }>('/api/whoami')).row_id).toBe(tester.user)
     expect((await status(start(tester, person.user)))[0]).toBe(200)
     expect((await tester.get<{ row_id: string }>('/api/whoami')).row_id).toBe(person.user)

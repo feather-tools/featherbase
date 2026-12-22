@@ -12,7 +12,7 @@ import { sql } from '../src/db'
 // #925: a private ticket's assignee and the person it is raised for read its
 // request as its raiser does, and stop when they are no longer named.
 const directory = resolve('../..', 'example-apps/tickets')
-const { version } = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as { version: string }
+const { version } = JSON.parse(readFileSync(resolve(directory, 'featherbase.json'), 'utf8')) as { version: string }
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
   ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${version}` },
 }) }, client.token, client.user)

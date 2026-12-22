@@ -8,6 +8,7 @@
 // jsdom paints nothing through the platform's stylesheet and makes no full
 // page loads: the accent's painted colour is read from the stylesheet's own
 // rules, and a full load is the page's request for one.
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -21,7 +22,7 @@ import { setUserPassword } from 'server/src/auth'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { sandboxRequest } from 'server/test/pg-test-shared'
 import { scenarioFor } from 'server/test/scenario'
-import { admitTasker, taskerClient } from 'server/test/tasker-client'
+import { pinned } from 'server/test/tickets-world'
 import { setSession } from '../../src/lib/api'
 import { mountBar } from '../../src/bar/mount'
 import { FeatherbaseSidebar } from '../../src/bar/sidebar'
@@ -31,9 +32,9 @@ import { appChoices, switcherButton } from '../app-switcher'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 const REPO = resolve('../..')
-const TASKER = join(REPO, 'example-apps/tasker')
 const TICKETS = join(REPO, 'example-apps/tickets')
 const BAR_PROOF = join(REPO, 'test-apps/fixtures/bar-proof')
+const OTHER = join(REPO, 'test-apps/other')
 const PASSWORD = 'trusted-runtime-admin-pw'
 const LONG = { timeout: 15_000 }
 const manifest = (dir: string) => JSON.parse(readFileSync(join(dir, 'featherbase.json'), 'utf8')) as { accent?: string; title: string }
@@ -140,7 +141,7 @@ async function choose(as: TestClient, theme: 'light' | 'dark') {
 
 // ---- The accent's colours: the platform stylesheet's own action tokens ----
 
-const STYLES = readFileSync(join(REPO, 'packages/shop-floor/src/styles.css'), 'utf8')
+const STYLES = ['theme.css', 'styles.css'].map((file) => readFileSync(join(REPO, 'packages/ui-kit/src', file), 'utf8')).join('\n')
 /** The --color-action a rule block whose selector is exactly `selector` sets. */
 function action(selector: string) {
   const at = STYLES.indexOf(`${selector} {`)
@@ -157,10 +158,10 @@ function sidebarFrame() {
   return sidebar.shadowRoot!.querySelector<HTMLElement>('.sidebar-frame')!
 }
 
-async function installTasker(admin: TestClient) {
-  expect(await discoverPackages([TASKER])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
+/** Tickets installed; it opens for everyone. */
+async function installTickets(admin: TestClient) {
+  expect(await discoverPackages([TICKETS])).toEqual([])
+  await admin.post('/api/install_app', { name: 'tickets' })
 }
 
 describe('trusted-runtime-packages', () => {
@@ -183,17 +184,17 @@ describe('trusted-runtime-packages', () => {
 
   scenario('An installed app preserves the platform name', async ({ admin }, step) => {
     let appBar!: ReturnType<typeof within>
-    await step('the user is a System Manager with Tasker installed', () => installTasker(admin))
-    await step('the user inspects the destination switcher while using Tasker', async () => {
-      const { bar } = await openAppPage(admin, 'tasker')
+    await step('the user is a System Manager with Tickets installed', () => installTickets(admin))
+    await step('the user inspects the destination switcher while using Tickets', async () => {
+      const { bar } = await openAppPage(admin, 'tickets')
       appBar = bar
       await switcherButton(bar, LONG)
     })
     await step('the platform destination is named "Featherbase"', async () => {
       await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain(FEATHERBASE_ADMIN_DESTINATION.label))
     })
-    await step('Tasker retains its own app name', async () => {
-      await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain('Tasker'))
+    await step('Tickets retains its own app name', async () => {
+      await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain('Tickets'))
     })
   })
 
@@ -202,21 +203,23 @@ describe('trusted-runtime-packages', () => {
   scenario('Signing in returns to the app that was opened', async ({ admin }, step) => {
     let deep = ''
     let loginAt = ''
-    let task = ''
+    let ticket = ''
     const loads: string[] = []
     await step('the user is signed out', async () => {
-      await installTasker(admin)
+      await installTickets(admin)
       await setUserPassword('Administrator', PASSWORD)
-      task = String((await taskerClient(admin).post<{ row_id: string }>('/api/save_row',
-        { table: 'tasker.task', row: { task_title: 'Selected nested task' } })).row_id)
+      ticket = String((await pinned(admin).post<{ result: { ticket: { row_id: string } } }>('/api/app_actions/tickets/create', {
+        idempotencyKey: randomUUID(),
+        payload: { title: 'Selected nested ticket', original: 'Selected nested ticket', kind: 'generic', details: {} },
+      })).result.ticket.row_id)
     })
-    await step('the user opens a nested Tasker address with a selected task and signs in', async () => {
-      deep = `/tasker/review/37?filter=a%26b&owner=me#task=${task}`
+    await step('the user opens a nested Tickets address with a selected ticket and signs in', async () => {
+      deep = `/tickets/review/37?filter=a%26b&owner=me#ticket=${ticket}`
       // The server sends a signed-out visit to sign in with the address; the browser keeps the fragment.
       const visit = await sandboxRequest(deep.split('#')[0]!, { headers: { accept: 'text/html' } })
       expect(visit.status).toBe(302)
-      loginAt = `${visit.headers.get('location')}#task=${task}`
-      expect(loginAt).toBe(`/featherbase/login?next=${encodeURIComponent('/tasker/review/37?filter=a%26b&owner=me')}#task=${task}`)
+      loginAt = `${visit.headers.get('location')}#ticket=${ticket}`
+      expect(loginAt).toBe(`/featherbase/login?next=${encodeURIComponent('/tickets/review/37?filter=a%26b&owner=me')}#ticket=${ticket}`)
       const error = console.error
       vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
         const text = args.map(String).join(' ')
@@ -231,17 +234,17 @@ describe('trusted-runtime-packages', () => {
       // Signed in, the page loads the app's address in full (a browser makes that load).
       await waitFor(() => expect(loads).toHaveLength(1), LONG)
     })
-    await step('the same address and selected task survive refreshing the page', async () => {
-      expect(safeLoginNext(new URLSearchParams(loginAt.split('?')[1]!.split('#')[0]).get('next')!, `#task=${task}`)).toBe(deep)
+    await step('the same address and selected ticket survive refreshing the page', async () => {
+      expect(safeLoginNext(new URLSearchParams(loginAt.split('?')[1]!.split('#')[0]).get('next')!, `#ticket=${ticket}`)).toBe(deep)
       const token = localStorage.getItem('fc_token')
       expect(token, 'signed in').toBeTruthy()
-      // Opened and refreshed: the same address serves Tasker, and the selected task is there.
+      // Opened and refreshed: the same address serves Tickets, and the selected ticket is there.
       for (let load = 0; load < 2; load++) {
         const page = await sandboxRequest(deep.split('#')[0]!, { headers: { accept: 'text/html', authorization: `Bearer ${token}` } })
         expect(page.status).toBe(200)
-        expect(await page.text()).toContain('<featherbase-bar data-app="tasker"')
+        expect(await page.text()).toContain('<featherbase-bar data-app="tickets"')
       }
-      expect((await taskerClient(admin).get<{ task_title: string }>(`/api/table/tasker.task/${task}`)).task_title).toBe('Selected nested task')
+      expect((await pinned(admin).get<{ title: string }>(`/api/table/tickets.ticket/${ticket}`)).title).toBe('Selected nested ticket')
     })
   })
 
@@ -324,15 +327,16 @@ describe('trusted-runtime-packages', () => {
   scenario("An app that names no accent keeps Featherbase's", async ({ admin }, step) => {
     let bar!: Awaited<ReturnType<typeof openAppPage>>['bar']
     let html = ''
-    await step('Tasker names no accent', async () => {
-      expect(manifest(TASKER).accent).toBeUndefined()
-      await installTasker(admin)
+    await step('an app names no accent', async () => {
+      expect(manifest(OTHER).accent).toBeUndefined()
+      expect(await discoverPackages([OTHER])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
     })
-    await step('the user opens Tasker', async () => {
+    await step('the user opens that app', async () => {
       deviceIs('light')
-      ;({ bar, html } = await openAppPage(admin, 'tasker'))
+      ;({ bar, html } = await openAppPage(admin, 'other'))
     })
-    await step("Tasker's selected view in the shared navigation is Featherbase's own blue", async () => {
+    await step("the app's selected view in the shared navigation is Featherbase's own blue", async () => {
       expect(html).not.toMatch(/data-featherbase-accent|data-accent/)
       expect(await bar.findByTestId('bar-theme-root')).not.toHaveAttribute('data-featherbase-accent')
       expect(sidebarFrame().hasAttribute('data-featherbase-accent')).toBe(false)

@@ -45,7 +45,7 @@ pnpm check:e2e-dsl                               # e2e specs use the DSL fixture
 
 Run `pnpm apps:prepare` after installing dependencies and before the server
 and web suites: it builds the app packages the suites install
-(`example-apps/tasker`, `test-apps/scope-proof`, `client-apps/jeyarama/dash`;
+(`example-apps/tickets`, `test-apps/scope-proof` and the other test apps;
 the apps have their own npm lockfiles and are not pnpm workspace members). CI
 and `./init.sh` do this for you. It installs and builds; it does not run the
 apps' tests. Those are each app's `npm test`, and CI's.
@@ -60,32 +60,32 @@ servers on ports 8020/5193 (`E2E_API_PORT`/`E2E_WEB_PORT` move them), then
 tears them down. `pnpm smoke` does not; it drives whatever is already up on
 `:5173`, which is why `./init.sh` runs it as its boot check.
 
-**CI** (`.github/workflows/test.yml`) runs everything on every push to `main`.
-On a pull request `tools/ci-scope.mjs` picks the suites from the changed paths:
+**CI** (`.github/workflows/test.yml`) has two shapes (#1596, #1599):
 
-| A PR changes | What runs |
-|---|---|
-| `*.md`, `docs/**`, `openspec/**`, agent files | the fast checks: specs, sensitive data, vocabulary, the other guards |
-| `openspec/**/spec.md` | fast checks, typechecks, server and web suites (where its scenarios run), merged coverage |
-| `client-apps/**` | fast checks, the app's `npm test` and platform tests |
-| `example-apps/**` | fast checks, Tasker's unit tests, the server and web tests that name an example app, its runtime components and packaged journeys |
-| `apps/server/**`, `docs/DEPLOY.md` | fast checks, typechecks, server suite, release preflight, client platform tests |
-| `apps/web/**` | fast checks, typechecks, web suite, e2e, merged coverage |
-| anything else (`packages/**`, lockfile, `package.json`, `tools/**`, workflows) | everything |
+- **The merge path**, run once per change by the merge queue, by a manual run,
+  or on a PR labelled `run-ci`: both typechecks, the app-version check, the
+  server and web component suites, the committed-write proofs, the client apps'
+  tests and the smoke test. No coverage. The suites run in lanes packed by each
+  file's last measured time (`tools/ci-lanes.mjs`, `tools/ci-timings.json`),
+  three lanes per runner, each on a database of its own. A file missing from
+  the timings counts as the median; refresh the file when lanes drift apart.
+- **Nightly**: everything, coverage and its thresholds included, plus the
+  validations and guards (`pnpm check:*`), tours, served and the quick start.
+  A red nightly opens or updates the issue "Nightly CI is red". Run it by hand
+  with **Run workflow → nightly**.
 
-A change across several areas gets the union. Add the `run-all` label to force
-everything, or `run-e2e` for e2e alone (say, a server change to a route the UI
-depends on). `unit` and `e2e` report on every PR, so never add a workflow-level
-`paths` filter to `test.yml`. The checks also fail a PR that changes an app's
-`version` to one not greater than `main`'s (`pnpm check:app-versions`).
+A PR push without `run-ci` runs nothing real: `unit` and `e2e` pass through so
+the PR can enter the queue. Run the guards you touched locally before queueing
+(`pnpm check:specs`, `pnpm check:scenarios`, and so on); nightly catches the
+rest. `unit` and `e2e` report on every PR, so never add a workflow-level
+`paths` filter to `test.yml`. The app-version check fails a change that sets
+an app's `version` to one not greater than `main`'s (`pnpm check:app-versions`).
 
 The component and browser suites each use four CI shards, with a separate
 runner and PostgreSQL service per shard. Files still run sequentially within
 each shard: their server and instance-wide state is shared. `unit-web` merges
 all four Vitest blobs and enforces the component suite's unchanged coverage
 floor; `coverage-merged` combines that report with every browser shard.
-The `runtime-coverage` job collects Tasker's HTTP coverage and runs the
-packaged delivery proof with coverage, for `coverage-merged`.
 The required `e2e` check aggregates the smoke, served-page and tour results;
 only an explicit scope decision permits skipped suites. Server coverage merges
 as soon as its three shards and PostgreSQL 18 preflight finish, leaving `unit`
@@ -189,10 +189,6 @@ Every non-sandboxed test file says why in its header comment.
   `featherbase_security_concurrency_commit_e2e` and run the opt-in command in
   its header. Global setup migrates it; the tests check its environment stamp
   and keep their records. Never use a default development or test database.
-- `pnpm apps:prove` builds the runtime packages as npm tarballs, runs them on
-  plain Node against compiled core through real restarts, and writes evidence
-  to `dist/runtime-proof-*/`. It uses only `featherbase_runtime_proof_e2e`
-  (override with `RUNTIME_PROOF_DATABASE_URL` / `RUNTIME_PROOF_PORT`).
 
 ## Spec scenarios
 
@@ -370,29 +366,25 @@ history). Hosted MotherDuck I/O is an explicit excluded boundary in
 `motherduck-hosted.ts`; local token validation and query construction remain
 measured. Thus even a 100% report does not claim to test the hosted service.
 
-Standalone floors live in each package's `vitest.config.ts`
-`coverage.thresholds`; merged-report scripts enforce the combined-source
-gates. Floors only rise. The server suite's three CI shards run with thresholds
-zeroed and the `unit` job enforces the floor on the merged shard reports, only
-when the server suite ran; locally each suite runs whole against its floor.
+**The numbers live in code, nowhere else** (#1599): each package's
+`vitest.config.ts` `coverage.thresholds`. Coverage is measured, and those
+thresholds enforced, by the **nightly** run only; the merge path runs the
+suites without coverage. The nightly server shards run with thresholds zeroed
+and `coverage-server` enforces them on the merged shard reports; locally each
+suite runs whole against its thresholds.
 
-[ADR 0017](../adr/0017-backend-coverage-non-regression-baselines.md) supersedes
-ADR 0016's immediate 100% gates with owner-approved maximum uncovered counts.
-Core now covers every line and function, and web every statement; the server
-caps its statements at 1 uncovered (ADR 0023). Dash and Tasker keep their own
-gates under ADR 0017. Caps are exact counts, not rounded percentage floors; one
-additional uncovered item fails. Tighten them as coverage improves and keep
-every measured source and existing exclusion unchanged.
+The thresholds are caps on uncovered counts, not rounded percentages: one
+additional uncovered item fails. Tighten them as coverage improves; never
+exclude code to meet them. Core covers every line and function, and web every
+statement; the server caps its statements at 1 uncovered (ADR 0023).
 
-Core branches are reported, not gated
-([ADR 0024](../adr/0024-core-branch-coverage-is-reported-not-gated.md)): the
-aggregate count drifts between runs of the same code. The branch column still
+Core branches are reported, not gated: the aggregate count drifts between runs
+of the same code. The branch column still
 prints in every report, and CI keeps the merged numbers as artifacts
 (`server-coverage`, `merged-source-coverage`). Most uncovered branches are
 reachable and untested; the goal stays 100%.
 
-CI merges the PostgreSQL 18 release-preflight coverage with the server's
-three shards before enforcing the server gate. A coverage ignore is allowed only as ADR 0012 lists, with its reason
+A coverage ignore is allowed only as ADR 0012 lists, with its reason
 in the comment. Read the generated report and exclusions, not an old
 percentage in documentation, to assess the current code.
 
@@ -424,8 +416,7 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
 
 - `coverage:e2e` sets `E2E_COVERAGE=1`; only then does Playwright start the web
   server with `VITE_COVERAGE=true`, which adds `vite-plugin-istanbul` (the
-  normal dev server and `vite build` never see it). It also builds Tasker
-  with instrumentation. Tests get 60s instead of 30s.
+  normal dev server and `vite build` never see it). Tests get 60s instead of 30s.
 - `e2e/fixtures.ts` collects `window.__coverage__` from every page of both
   fixtures, including contexts a spec creates through `browser.newContext()`.
   Before navigation it transfers maps directly to Node, including across
@@ -453,91 +444,6 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
   `/* istanbul ignore next -- <reason> @preserve */`; one inside an expression
   (the argument of `.catch(...)`) survives as it is.
 
-### Tasker coverage across runtime layers
-
-Tasker is an independent npm package. Its unit report supplies zero counters
-for every executable source file, including the server and nested help page.
-Merge it with the existing real-server component tests, owning server HTTP
-tests, browser tests above, and packaged journeys (`pnpm apps:prove`). All layers use
-the same Istanbul instrumentation; mixing V8 counters with these maps is
-rejected rather than reporting a false percentage.
-
-```bash
-rm -rf coverage/tasker
-npm run test:coverage --prefix example-apps/tasker
-VITE_COVERAGE=true npm run build --prefix example-apps/tasker
-pnpm --filter web exec vitest run --config ../../tools/vitest.runtime-components.config.ts
-pnpm --filter server exec vitest run --config ../../tools/vitest.tasker-integration.config.ts
-VITE_COVERAGE=true pnpm apps:prove
-# Run web coverage:e2e above before merging; it supplies the browser maps.
-npm run coverage:merged --prefix example-apps/tasker -- \
-  --browser-dir "$PWD/apps/web/.nyc_output" \
-  "$PWD"/coverage/tasker/components/coverage-final.json \
-  "$PWD"/coverage/tasker/integration/*.json \
-  "$PWD"/coverage/tasker/packaged/*.json
-```
-
-Use a disposable `DATABASE_URL` for HTTP tests. The packaged proof uses its
-own guarded `*_e2e` database as described above. Reports live at the repository
-root under `coverage/tasker/`, never inside the fingerprinted runtime app.
-Do not rebuild or edit an app while a server using its artifact is running:
-installed versions require their exact fingerprint. CI's `runtime-coverage`
-job collects the HTTP layer before `apps:prove` rebuilds the packages, then
-runs the proof with `VITE_COVERAGE=true` for the packaged layer.
-It publishes the merged runtime report alongside the web report. The runtime
-merger requires every line, statement and function
-to be covered, comparing exact counts rather than rounded percentages. It also
-requires every branch arm in Tasker's owned esbuild server-entry import closure
-to be covered; missing source coverage fails rather than shrinking that scope.
-This does not gate frontend branches or count platform backend code as Tasker.
-Each collector clears only its own previous output before a run; fresh browser
-collection preserves the independent component report.
-
-### Dash frontend coverage
-
-Dash's frontend profile is separate from its backend collector. It derives
-the executable source inventory from the browser entry's esbuild import
-closure and rejects missing or extra files. An unexecuted entry remains in
-the denominator. The profile includes public formatting contracts and page
-tests that use the real platform server and SQLSandbox; the older tests
-that inject API responses are not inputs to this report.
-
-After `pnpm apps:prepare`, use the explicitly named disposable local database:
-
-```bash
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/featherbase_dash_frontend_test \
-  npm run test:coverage:frontend --prefix client-apps/jeyarama/dash
-npm run typecheck:frontend --prefix client-apps/jeyarama/dash
-```
-
-The report is `coverage/dash-frontend/coverage-final.json` with a summary and
-HTML beside it. This is frontend coverage only, not backend coverage or
-evidence of hosted warehouse or embedded-frame integration. There is no
-100% frontend gate yet: add it only when the actual report reaches 100%,
-without excluding executable source or weakening existing gates.
-
-### Dash backend coverage
-
-Both backend profiles use the same per-source Istanbul instrumentation.
-The platform profile instruments the original modules before bundling only
-the disposable copied app; the packageable app artifact stays unchanged.
-The denominator is the actual `src/server.ts` esbuild import closure, not
-the platform server's source or Dash's frontend.
-
-```bash
-npm run test:coverage:backend --prefix client-apps/jeyarama/dash
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/featherbase_dash_backend_test \
-  npm run test:coverage:backend:platform --prefix client-apps/jeyarama/dash
-npm run coverage:backend:merged --prefix client-apps/jeyarama/dash
-```
-
-The merger requires both complete source inventories and identical statement,
-function and branch maps before adding counters. It writes exact covered/total
-counts under `coverage/dash-backend/merged/` and fails if any uncovered count
-exceeds its ADR 0017 baseline, or any metric is empty.
-These commands do not prove hosted MotherDuck behavior. Old V8 profiles have
-incompatible remapping: regenerate both profiles rather than mixing them with
-these reports. A valid merge is not a claim that its coverage gate passes.
 
 ### Mutation testing
 
@@ -559,20 +465,3 @@ detected: inspect the contract and add a discriminating assertion where
 needed. It is not evidence that the original code is unused. Remove code
 only after checking real callers and reachability; keep equivalent mutants,
 uncovered mutants and runtime errors distinct from assertion kills.
-
-## Tasker development scenarios
-
-With Tasker installed and enabled on a local dev server backed by local
-Postgres, seed deterministic discussion scenarios through the HTTP API:
-
-```bash
-ADMIN_PASSWORD=admin pnpm seed:tasker -- --url=http://127.0.0.1:8000
-```
-
-It refuses non-loopback URLs, redirects, an environment other than
-`development`, and a database reporting a non-local address. It cannot detect
-a transparent proxy, so never point it through a tunnel, port forward or
-proxy, or at any shared, QA, staging or production database. Rows have
-deterministic `DEV-TASKER-*` IDs; rerunning is safe and never overwrites a row
-a developer changed. Scenarios live in
-`example-apps/tasker/development/scenarios.mjs`.

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { api } from '../lib/api'
-import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant } from '@featherbase/shop-floor'
+import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit/internal'
 
 /** "Opens for: Tasker Member", "Opens for everyone", "No role opens it yet", with
  *  the app's own further check when it has one. */
@@ -41,6 +41,9 @@ interface CatalogApp {
   secrets: { name: string; optional: boolean; present: boolean }[]
   releaseNotes: { version: string; changes: string[] }[]
 }
+
+/** An installed app's own record: whether it is switched on. */
+interface InstalledApp { name: string; enabled: boolean }
 
 // #938: what this instance runs, from the server's build (null = unknown).
 interface BuildInfo {
@@ -109,7 +112,50 @@ function configurationPath(table: string, app: string) {
   return `${tableHref(table)}?filters=${encodeURIComponent(JSON.stringify([['app', '=', app]]))}`
 }
 
-function AppDetails({ app, repositoryUrl }: { app: CatalogApp; repositoryUrl: string | null }) {
+/** Switching an installed app off stops its pages, actions and jobs; its data stays. Disabling asks first. */
+function EnableApp({ app, enabled }: { app: CatalogApp; enabled: boolean }) {
+  const client = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const setEnabled = useMutation({
+    mutationFn: (next: boolean) => api.post('/api/set_app_enabled', { name: app.name, enabled: next }),
+    onSuccess: async () => {
+      setConfirming(false)
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['apps'] }),
+        client.invalidateQueries({ queryKey: ['app-catalog'] }),
+        client.invalidateQueries({ queryKey: ['whoami'] }),
+      ])
+    },
+  })
+  const close = () => { if (!setEnabled.isPending) { setConfirming(false); setEnabled.reset() } }
+  return (
+    <>
+      <Button
+        variant="secondary"
+        loading={setEnabled.isPending && !confirming}
+        onClick={() => { setEnabled.reset(); if (enabled) setConfirming(true); else setEnabled.mutate(true) }}
+      >
+        {enabled ? 'Disable app' : 'Enable app'}
+      </Button>
+      {setEnabled.isError && !confirming && <Notice tone="negative">{setEnabled.error.message}</Notice>}
+      {confirming && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4" onClick={close} onKeyDown={e => e.key === 'Escape' && close()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="disable-app-title" className={raisedClasses('w-full max-w-md space-y-3 p-4')} onClick={e => e.stopPropagation()}>
+            <h2 id="disable-app-title" className="text-base font-semibold text-ink">Disable {app.title}?</h2>
+            <p className="text-sm text-ink-muted">Disabling {app.title} stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.</p>
+            {setEnabled.isError && <Notice tone="negative">{setEnabled.error.message}</Notice>}
+            <div className="flex justify-end gap-2">
+              <Button disabled={setEnabled.isPending} onClick={close}>Cancel</Button>
+              <Button variant="danger" autoFocus loading={setEnabled.isPending} onClick={() => setEnabled.mutate(false)}>Disable</Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function AppDetails({ app, installed, repositoryUrl }: { app: CatalogApp; installed?: InstalledApp; repositoryUrl: string | null }) {
   const client = useQueryClient()
   const { tables, permissions, roles, settings, roleDefaults, datasets, actions, reads, jobs, scopeProvider, frameOrigins } = app.declarations
   const install = useMutation({
@@ -141,8 +187,12 @@ function AppDetails({ app, repositoryUrl }: { app: CatalogApp; repositoryUrl: st
               </p>
             )}
           </div>
-          <StatusPill tone={app.installed ? 'positive' : 'neutral'}>{app.installed ? 'Installed' : 'Not installed'}</StatusPill>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={app.installed ? 'positive' : 'neutral'}>{app.installed ? 'Installed' : 'Not installed'}</StatusPill>
+            {app.installed && installed && <StatusPill tone={installed.enabled ? 'positive' : 'caution'}>{installed.enabled ? 'Enabled' : 'Disabled'}</StatusPill>}
+          </div>
         </div>
+        {app.installed && installed && <div className="flex flex-wrap items-center gap-3"><EnableApp app={app} enabled={installed.enabled} /></div>}
         {app.installed ? (
           app.preparation.state === 'unavailable'
             ? <Notice tone="caution">Installed on this instance, but its runtime package is unavailable. Ask the operator to restore the installed package.</Notice>
@@ -248,7 +298,7 @@ export function Apps() {
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const apps = useQuery({
     queryKey: ['apps'],
-    queryFn: () => api.get<{ catalog: CatalogApp[]; build: BuildInfo }>('/api/apps'),
+    queryFn: () => api.get<{ catalog: CatalogApp[]; installed: InstalledApp[]; build: BuildInfo }>('/api/apps'),
     refetchInterval: query => query.state.data?.catalog.some(app => app.preparation.state === 'preparing') ? 2000 : false,
   })
   const catalog = apps.data?.catalog ?? []
@@ -273,7 +323,7 @@ export function Apps() {
             <span className="mt-1 block text-xs text-ink-muted">{app.installed ? 'Installed' : app.preparation.state === 'preparing' ? 'Preparing and installing…' : app.preparation.state === 'failed' ? 'Not installed · Preparation failed' : app.preparation.state === 'needed' ? 'Not installed · Needs preparation' : 'Not installed · Ready to install'}</span>
           </button>)}</nav>
         </Card>
-        <AppDetails key={selected.name} app={selected} repositoryUrl={apps.data?.build.repositoryUrl ?? null} />
+        <AppDetails key={selected.name} app={selected} installed={apps.data?.installed.find(app => app.name === selected.name)} repositoryUrl={apps.data?.build.repositoryUrl ?? null} />
       </div>}
     </div>
   )

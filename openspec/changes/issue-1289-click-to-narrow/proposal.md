@@ -32,4 +32,4 @@ are the target, items 19–29 of the spec checklist v3.
 
 - `apps/server/src/narrow-counts.ts`, `actions/collection-narrow.ts`.
 - `apps/web`: `lib/narrow.ts`, `components/NarrowPanel.tsx`, `ListView.tsx`, `ListFilters.tsx`.
-- `packages/shop-floor`: `FilterChip`'s picked tone; the panel's tokens in `styles.css`.
+- `packages/ui-kit`: `FilterChip`'s picked tone; the panel's tokens in `styles.css`.

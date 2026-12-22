@@ -36,14 +36,14 @@ test('a new app needs only a real version; a broken one fails', () => {
   assert.match(versionProblem({ head: undefined, fork: '1.0.0', main: '1.0.0' }), /cannot compare/)
 })
 
-test('reads real commits: only apps with both files, under the two app folders', () => {
+test('reads real commits: the version in featherbase.json, only of apps with both files, under the two app folders', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'fb-ci-versions-'))
   try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' })
     const put = (folder, version, manifest = true) => {
       mkdirSync(join(cwd, folder), { recursive: true })
-      writeFileSync(join(cwd, folder, 'package.json'), JSON.stringify({ version }))
-      if (manifest) writeFileSync(join(cwd, folder, 'featherbase.json'), '{}')
+      writeFileSync(join(cwd, folder, 'package.json'), '{}')
+      writeFileSync(join(cwd, folder, manifest ? 'featherbase.json' : 'other.json'), JSON.stringify({ version }))
     }
     const commit = () => { git('add', '.'); git('commit', '-m', 'x') }
     git('init', '-b', 'main')

@@ -10,9 +10,9 @@ import { sql, withTransaction } from '../src/db'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
 import { saveDoc } from '../src/document'
 import { invalidateMeta } from '../src/meta'
-import { makeTaskerV2 } from '../../../tools/tasker-upgrade-fixture.mjs'
 import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
+import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 
@@ -20,12 +20,11 @@ async function targetPackage() {
   const directory = await mkdtemp(resolve('test/.upgrade-'))
   await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
   const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
   manifest.tables[0].columns.push(column)
-  manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+  manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
     operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+  manifest.version = '2.0.0'
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
   return { directory, manifest }
 }
@@ -85,23 +84,23 @@ describe('runtime upgrades', () => {
   test('core identity snapshot is host derived; multiple identities never override availability or version', async ({ admin, createUser }) => {
     const { directory } = await targetPackage()
     try {
-      await discoverPackages([resolve('../..', 'test-apps/fixtures/tasker-v2'), directory])
-      await admin.post('/api/install_app', { name: 'tasker' })
+      await discoverPackages([TICKETS_DIRECTORY, directory])
+      await admin.post('/api/install_app', { name: 'tickets' })
       await admin.post('/api/install_app', { name: 'other' })
       const member = await createUser({ email: 'identity-reader@example.com', roles: [] })
-      expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0', 'tasker@2.0.0'])
+      expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0', `tickets@${TICKETS_VERSION}`])
       const read = (table: string, header: string) => admin.fetch(`/api/table/${table}`, { headers: { 'X-Featherbase-App-Version': header } })
-      for (const table of ['tasker.task', 'other.task']) {
-        await expectStatus(await read(table, 'other@2.0.0, tasker@2.0.0'), 200)
+      for (const table of ['tickets.ticket', 'other.task']) {
+        await expectStatus(await read(table, `other@2.0.0, tickets@${TICKETS_VERSION}`), 200)
       }
-      await expectStatus(await read('other.task', 'other@0.0.1, tasker@2.0.0'), 409)
-      await expectStatus(await read('tasker.task', 'other@2.0.0'), 409)
-      for (const invalid of ['tasker@2.0.0,tasker@0.0.1', 'tasker@2.0.0,tasker@2.0.0', 'other@wat,tasker@2.0.0']) {
-        await expectStatus(await read('tasker.task', invalid), 417)
+      await expectStatus(await read('other.task', `other@0.0.1, tickets@${TICKETS_VERSION}`), 409)
+      await expectStatus(await read('tickets.ticket', 'other@2.0.0'), 409)
+      for (const invalid of [`tickets@${TICKETS_VERSION},tickets@0.0.1`, `tickets@${TICKETS_VERSION},tickets@${TICKETS_VERSION}`, `other@wat,tickets@${TICKETS_VERSION}`]) {
+        await expectStatus(await read('tickets.ticket', invalid), 417)
       }
-      await admin.post('/api/set_app_enabled', { name: 'tasker', enabled: false })
+      await admin.post('/api/set_app_enabled', { name: 'tickets', enabled: false })
       expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0'])
-      await expectStatus(await read('tasker.task', 'tasker@2.0.0'), 403)
+      await expectStatus(await read('tickets.ticket', `tickets@${TICKETS_VERSION}`), 403)
       await sql`update installed_app set activation_pending = true where name = 'other'`
       expect(await member.get('/api/runtime_app_versions')).toEqual([])
       await expectStatus(await read('other.task', 'other@2.0.0'), 403)
@@ -114,16 +113,16 @@ describe('runtime upgrades', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
-  test('Tasker upgrade preserves complete existing work and matches fresh v2 schema', async ({ admin }) => {
-    const source = resolve('../..', 'test-apps/fixtures/tasker-v1')
-    const directory = await mkdtemp(resolve('test/.tasker-upgrade-'))
-    await makeTaskerV2(source, directory)
+  test('an upgrade preserves complete existing work and matches the fresh schema of the new version', async ({ admin }) => {
+    const source = resolve('../..', 'test-apps/other')
+    const bystander = resolve('../..', 'test-apps/fixtures/shelves-v1')
+    const { directory } = await targetPackage()
     async function schema() {
       return {
         columns: await sql`select to_jsonb(c) - 'row_id' - 'created_at' - 'updated_at' as definition
-          from column_def c where parent like 'tasker.%' order by parent, position`,
+          from column_def c where parent like 'other.%' order by parent, position`,
         physical: await sql`select table_name, column_name, data_type, is_nullable, column_default, ordinal_position
-          from information_schema.columns where table_schema = 'tasker' order by table_name, ordinal_position`,
+          from information_schema.columns where table_schema = 'other' order by table_name, ordinal_position`,
       }
     }
     let fresh: Awaited<ReturnType<typeof schema>> | undefined
@@ -133,54 +132,49 @@ describe('runtime upgrades', () => {
       const rollback = new Error('fresh fixture complete')
       await expect(withTransaction(async () => {
         await discoverPackages([directory])
-        await admin.post('/api/install_app', { name: 'tasker' })
+        await admin.post('/api/install_app', { name: 'other' })
         fresh = await schema()
         throw rollback
       })).rejects.toBe(rollback)
       invalidateMeta()
-      await discoverPackages([source, resolve('../..', 'test-apps/other')])
-      await admin.post('/api/install_app', { name: 'tasker' })
+      await discoverPackages([source, bystander])
       await admin.post('/api/install_app', { name: 'other' })
-      const project = await admin.post<{ row_id: string }>('/api/save_row', { table: 'tasker.project', row: { project_name: 'Stock review — southern region' } })
-      const task = await admin.post<{ row_id: string }>('/api/save_row', { table: 'tasker.task', row: {
-        task_title: 'Count 37 damaged cartons', project: project.row_id, description: 'Keep this task text', task_state: 'Blocked', urgent: true,
-      } })
-      await admin.post('/api/save_row', { table: 'other.task', row: { row_id: task.row_id, quantity: 83 } })
-      await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'tasker.task', ref_name: task.row_id, content: 'Warehouse confirms only 11 remain' } })
-      await admin.put('/api/user_settings/tasker.preferences', { starred_projects: [project.row_id], detail_mode: 'focus' })
+      await admin.post('/api/install_app', { name: 'shelves' })
+      const task = await admin.post<{ row_id: string }>('/api/save_row', { table: 'other.task', row: { row_id: 'count-37-damaged-cartons', quantity: 37 } })
+      await admin.post('/api/save_row', { table: 'shelves.aisle', row: { row_id: task.row_id, aisle_name: 'Aisle 83' } })
+      await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'other.task', ref_name: task.row_id, content: 'Warehouse confirms only 11 remain' } })
+      await admin.put('/api/user_settings/other.preferences', { starred_tasks: [task.row_id], detail_mode: 'focus' })
       const before = {
-        projects: await sql`select * from tasker.project order by row_id`,
-        tasks: await sql`select * from tasker.task order by row_id`,
-        other: await sql`select * from other.task order by row_id`,
-        comments: await sql`select * from comment where ref_table = 'tasker.task' order by row_id`,
+        tasks: await sql`select * from other.task order by row_id`,
+        bystander: await sql`select * from shelves.aisle order by row_id`,
+        comments: await sql`select * from comment where ref_table = 'other.task' order by row_id`,
         // Wildcard selections refresh to include new Columns; authority and provenance stay fixed.
-        grants: await sql`select to_jsonb(p) - 'updated_at' as grant from permission p where owner_app = 'tasker' order by row_id`,
-        preferences: await admin.get('/api/user_settings/tasker.preferences'),
+        grants: await sql`select to_jsonb(p) - 'updated_at' as grant from permission p where owner_app = 'other' order by row_id`,
+        preferences: await admin.get('/api/user_settings/other.preferences'),
       }
-      await discoverPackages([source, directory, resolve('../..', 'test-apps/other')])
+      await discoverPackages([source, directory, bystander])
       await loadInstalledApps()
-      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'tasker', version: '2.0.0' })
-      await admin.post('/api/upgrade_app', { name: 'tasker', version: '2.0.0', planId: plan.planId })
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })
+      await admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId })
       expect(await schema()).toEqual(fresh)
-      await admin.post('/api/activate_app_upgrade', { name: 'tasker', version: '2.0.0' })
-      const afterProjects = await sql`select * from tasker.project order by row_id`
-      expect(afterProjects.map(({ description, ...row }) => row)).toEqual(before.projects)
-      expect(afterProjects.map(row => row.description)).toEqual([null])
-      expect(await sql`select * from tasker.task order by row_id`).toEqual(before.tasks)
-      expect(await sql`select * from other.task order by row_id`).toEqual(before.other)
-      expect(await sql`select * from comment where ref_table = 'tasker.task' order by row_id`).toEqual(before.comments)
-      expect(await sql`select to_jsonb(p) - 'updated_at' as grant from permission p where owner_app = 'tasker' order by row_id`).toEqual(before.grants)
-      expect(await admin.get('/api/user_settings/tasker.preferences')).toEqual(before.preferences)
-      for (const description of ['## Count\n\n**37** cartons, not 83.', '', null]) {
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: '2.0.0' })
+      const afterTasks = await sql`select * from other.task order by row_id`
+      expect(afterTasks.map(({ notes, ...row }) => row)).toEqual(before.tasks)
+      expect(afterTasks.map(row => row.notes)).toEqual([null])
+      expect(await sql`select * from shelves.aisle order by row_id`).toEqual(before.bystander)
+      expect(await sql`select * from comment where ref_table = 'other.task' order by row_id`).toEqual(before.comments)
+      expect(await sql`select to_jsonb(p) - 'updated_at' as grant from permission p where owner_app = 'other' order by row_id`).toEqual(before.grants)
+      expect(await admin.get('/api/user_settings/other.preferences')).toEqual(before.preferences)
+      for (const notes of ['## Count\n\n**37** cartons, not 83.', '', null]) {
         const response = await admin.fetch('/api/save_row', { method: 'POST', headers: {
-          'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'tasker@2.0.0',
-        }, body: JSON.stringify({ table: 'tasker.project', row: { ...before.projects[0], description } }) })
+          'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'other@2.0.0',
+        }, body: JSON.stringify({ table: 'other.task', row: { ...before.tasks[0], notes } }) })
         await expectStatus(response, 201)
         // Existing optional Text API normalizes empty input to NULL.
-        expect(await response.json()).toMatchObject({ description: description || null })
-        const read = await admin.fetch(`/api/table/tasker.project/${project.row_id}`, { headers: { 'X-Featherbase-App-Version': 'tasker@2.0.0' } })
-        expect(await read.json()).toMatchObject({ description: description || null })
-        before.projects[0] = (await sql`select * from tasker.project where row_id = ${project.row_id}`)[0]
+        expect(await response.json()).toMatchObject({ notes: notes || null })
+        const read = await admin.fetch(`/api/table/other.task/${task.row_id}`, { headers: { 'X-Featherbase-App-Version': 'other@2.0.0' } })
+        expect(await read.json()).toMatchObject({ notes: notes || null })
+        before.tasks[0] = (await sql`select * from other.task where row_id = ${task.row_id}`)[0]
       }
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
@@ -344,7 +338,7 @@ describe('runtime upgrades', () => {
       work.push(admin.post('/api/save_row', { table: 'other.task', row: { row_id: 'parent', quantity: 13 } }))
       await started
       work.push(admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId }))
-      await expect.poll(async () => (await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted`)[0].waiting).toBe(1)
+      await expect.poll(async () => (await sql`select count(*)::int as waiting from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted and database = (select oid from pg_database where datname = current_database())`)[0].waiting).toBe(1)
       work.push(admin.post('/api/set_app_enabled', { name: 'other', enabled: false }))
       release()
       await Promise.all(work)
@@ -398,13 +392,11 @@ describe('runtime upgrades', () => {
       expect(await admin.post('/api/activate_app_upgrade', { name: 'other', version: '2.0.0' })).toMatchObject({ enabled: false })
       await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '0.0.1' }), 417, 'downgrades')
       await cp(directory, next, { recursive: true })
-      const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-      await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '3.0.0' }))
       const migrations = [...manifest.migrations, { id: 'client_refresh', fromVersion: '2.0.0', toVersion: '3.0.0', operations: [] }]
-      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, migrations: [{ ...migrations[0], id: 'rewritten_history' }, migrations[1]] }))
+      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, version: '3.0.0', migrations: [{ ...migrations[0], id: 'rewritten_history' }, migrations[1]] }))
       expect(await discoverPackages([source, directory, next])).toEqual([])
       await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '3.0.0' }), 417, 'checksum')
-      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, migrations }))
+      await writeFile(resolve(next, 'featherbase.json'), JSON.stringify({ ...manifest, version: '3.0.0', migrations }))
       await discoverPackages([source, directory, next])
       const second = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '3.0.0' })
       expect(second).toMatchObject({ codeOnly: true, tables: [], migrations: [{ id: 'client_refresh', operations: [] }] })
@@ -465,30 +457,30 @@ describe('An upgrade never goes backward', () => {
 describe('explicit_runtime_policy_upgrade', () => {
   test('a policy written into the installed version, without a new version, makes the app unavailable until the exact artifact returns', async ({ admin }) => {
     const copy = await mkdtemp(resolve('test/.relabel-'))
-    const header = { 'X-Featherbase-App-Version': 'tasker@2.0.0' }
+    const header = { 'X-Featherbase-App-Version': 'actionproof@1.0.0' }
     try {
-      await cp(resolve('../..', 'test-apps/fixtures/tasker-v2'), copy, { recursive: true })
+      await cp(resolve('../..', 'test-apps/fixtures/action-proof-v1'), copy, { recursive: true })
       expect(await discoverPackages([copy])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tasker' })
-      await expectStatus(await admin.fetch('/api/table/tasker.task', { headers: header }), 200)
+      await admin.post('/api/install_app', { name: 'actionproof' })
+      await expectStatus(await admin.fetch('/api/table/actionproof.work', { headers: header }), 200)
       const file = resolve(copy, 'featherbase.json')
       const original = await readFile(file, 'utf8')
       const manifest = JSON.parse(original)
       const policy = { policy: { kind: 'table' }, authorization: { kind: 'generic' } }
-      manifest.actions = { version: 2, operations: { promote: policy, delete_accidental: policy }, tables: manifest.actions.tables }
+      manifest.actions = { version: 2, operations: { transform: policy, discard: policy, probe: policy }, tables: manifest.actions.tables }
       await writeFile(file, JSON.stringify(manifest))
       await discoverPackages([copy])
       await loadInstalledApps()
-      await expectStatus(await admin.fetch('/api/table/tasker.task', { headers: header }), 403)
-      const promote = await admin.fetch('/api/app_actions/tasker/promote', { method: 'POST',
-        headers: { ...header, 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotencyKey: 'relabelled', payload: { row_id: 'x', updated_at: 'y' } }) })
-      await expectStatus(promote, 403)
+      await expectStatus(await admin.fetch('/api/table/actionproof.work', { headers: header }), 403)
+      const transform = await admin.fetch('/api/app_actions/actionproof/transform', { method: 'POST',
+        headers: { ...header, 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotencyKey: 'relabelled', payload: { source: 'x', updatedAt: 'y' } }) })
+      await expectStatus(transform, 403)
       expect((await admin.get<{ installed: unknown[] }>('/api/apps')).installed)
-        .toContainEqual(expect.objectContaining({ name: 'tasker', available: false, active: false }))
+        .toContainEqual(expect.objectContaining({ name: 'actionproof', available: false, active: false }))
       await writeFile(file, original)
       await discoverPackages([copy])
       await loadInstalledApps()
-      await expectStatus(await admin.fetch('/api/table/tasker.task', { headers: header }), 200)
+      await expectStatus(await admin.fetch('/api/table/actionproof.work', { headers: header }), 200)
     } finally { await rm(copy, { recursive: true, force: true }) }
   })
 })
@@ -576,26 +568,48 @@ describe('an upgrade that declares a new role', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
-  test('is refused, changing nothing, when a role of that name already exists on the instance', async ({ admin }) => {
-    const { directory } = await upgradeTo(admin, manifest => ({ ...manifest, roles: ['Task Auditor'],
-      permissions: [...(manifest.permissions as unknown[]), auditor] }),
-    async () => { await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Task Auditor' } }) })
+  // #1589: a role the instance already has is used as it is, not refused; uninstall leaves it.
+  scenario('An existing role is used, not refused', async ({ admin, createUser }, step) => {
+    let upgrade = { directory: '', source: '' }
+    let plan = { planId: '', roles: [] as unknown[] }
     try {
-      const before = await sql`select package_version, roles, perms from installed_app where name = 'other'`
-      await expect(admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })).rejects.toMatchObject({ status: 417,
-        message: expect.stringContaining('The role Task Auditor already exists on this instance') })
-      expect(await sql`select package_version, roles, perms from installed_app where name = 'other'`).toEqual(before)
-      expect(await sql`select 1 from permission where role = 'Task Auditor'`).toEqual([])
-    } finally { await rm(directory, { recursive: true, force: true }) }
+      await step('an installed app, and an Auditor role the instance already has', async () => {
+        upgrade = await upgradeTo(admin, manifest => ({ ...manifest, roles: ['Task Auditor'],
+          permissions: [...(manifest.permissions as unknown[]), auditor] }),
+        async () => { await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Task Auditor' } }) })
+      })
+      await step('the user previews a version that declares the Auditor role, who may read tasks', async () => {
+        plan = await admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })
+      })
+      await step('the preview says the existing Auditor role is used', () => {
+        expect(plan.roles).toEqual([{ use: 'Task Auditor' }])
+      })
+      await step('after the upgrade anyone holding the Auditor role can read tasks', async () => {
+        await admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId })
+        await discoverPackages([upgrade.source, upgrade.directory])
+        await loadInstalledApps()
+        await admin.post('/api/activate_app_upgrade', { name: 'other', version: '2.0.0' })
+        expect(await sql`select role, operation, owner_app from permission where role = 'Task Auditor'`)
+          .toEqual([{ role: 'Task Auditor', operation: 'read', owner_app: 'other' }])
+        const holder = await createUser({ email: 'existing-auditor@example.test', roles: ['Task Auditor'] })
+        await expectStatus(await holder.fetch('/api/table/other.task', { headers: { 'X-Featherbase-App-Version': 'other@2.0.0' } }), 200)
+        // Not the app's creation: uninstall leaves it.
+        expect((await sql`select roles from installed_app where name = 'other'`)[0].roles).toEqual([])
+        expect((await sql`select operation from activity_log where operation like 'app_role_used other@2.0.0:%'`).map(row => row.operation))
+          .toEqual(['app_role_used other@2.0.0: Task Auditor, already on this instance'])
+      })
+    } finally { await rm(upgrade.directory, { recursive: true, force: true }) }
   })
 
-  test('a role created between the preview and the upgrade refuses the upgrade', async ({ admin }) => {
+  // #1589: the role would now be used rather than created, so the plan reviewed is stale.
+  test('a role created between the preview and the upgrade makes the preview stale, changing nothing', async ({ admin }) => {
     const { directory } = await upgradeTo(admin, manifest => ({ ...manifest, roles: ['Task Auditor'],
       permissions: [...(manifest.permissions as unknown[]), auditor] }))
     try {
       const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })
       await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Task Auditor' } })
-      await expectRefused(admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId }), 417)
+      await expect(admin.post('/api/upgrade_app', { name: 'other', version: '2.0.0', planId: plan.planId }))
+        .rejects.toMatchObject({ status: 409, message: '409 ConflictError: Upgrade plan is stale; preview and review again' })
       expect((await sql`select package_version from installed_app where name = 'other'`)[0].package_version).toBe('0.0.1')
       expect(await sql`select 1 from permission where role = 'Task Auditor'`).toEqual([])
     } finally { await rm(directory, { recursive: true, force: true }) }

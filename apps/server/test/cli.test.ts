@@ -557,12 +557,32 @@ describe('#465: cli settings:export and settings:apply', () => {
   })
 
   it('exports this environment, and applying the export changes nothing', async () => {
-    const out = await cli(['settings:export', '--dir', dir])
-    expect(out).toContain('instance-settings.json')
-    const file = JSON.parse(readFileSync(join(dir, 'instance-settings.json'), 'utf8'))
+    const site = join(dir, 'sites', 'main.json')
+    const out = await cli(['settings:export', '--file', site])
+    expect(out).toContain(site)
+    const file = JSON.parse(readFileSync(site, 'utf8'))
     expect(Object.keys(file.settings)).toEqual(['System Settings', 'Sign In Method', 'Scheduled Job', 'App Setting', 'Data Source', 'Approval Type', 'Metadata Override'])
-    const applied = await cli(['settings:apply', '--file', join(dir, 'instance-settings.json'), '--revision', 'cli-test'])
+    const applied = await cli(['settings:apply', '--file', site, '--revision', 'cli-test'])
     expect(applied).toContain('settings:apply: nothing changed')
+  }, 60_000)
+
+  it('applies a site file\'s settings and environments, not its packages, and reads a file it names anywhere in its repository', async () => {
+    mkdirSync(join(dir, 'sites'), { recursive: true })
+    mkdirSync(join(dir, 'docs'), { recursive: true })
+    writeFileSync(join(dir, 'docs', 'notice.md'), '# From the repository\'s docs\n')
+    writeFileSync(join(dir, 'sites', 'site.json'), JSON.stringify({
+      packages: ['board', 'platform:example-apps/tickets'], madeUpData: 'board/seed.mts',
+      settings: {}, environments: { production: { settings: { 'System Settings': { privacy_notice: { file: '../docs/notice.md' } } } } },
+    }))
+    const out = await cli(['settings:apply', '--file', join(dir, 'sites', 'site.json'), '--environment', 'production', '--dry-run'])
+    expect(out).toContain('"# From the repository\'s docs\\n"')
+    expect(out).toContain('settings:apply: 1 setting would change (dry run; nothing was written)')
+  }, 60_000)
+
+  it('refuses a site file in the layout before one file per site, saying what to change', async () => {
+    writeFileSync(join(dir, 'sites', 'old.json'), JSON.stringify({ settings: {}, environments: { prod: { settings: {} } } }))
+    const f = await failure(['settings:apply', '--file', join(dir, 'sites', 'old.json'), '--environment', 'prod', '--dry-run'])
+    expect(f?.stderr).toBe(`error: ${join(dir, 'sites', 'old.json')} names an environment "prod": it is called "production" now\n`)
   }, 60_000)
 
   it('a dry run names the change and writes nothing; a file it names is read from beside it', async () => {
@@ -590,10 +610,21 @@ describe('#465: cli settings:export and settings:apply', () => {
     expect(await sql`select 1 from sign_in_method where row_id = 'hr_cli_new'`).toEqual([])
   }, 60_000)
 
-  it('refuses a file reference outside the settings file\'s folder', async () => {
+  it('refuses a settings file of the layout before site files, and export\'s former --dir, saying what to use', async () => {
+    mkdirSync(join(dir, 'instances', 'main'), { recursive: true })
+    writeFileSync(join(dir, 'instances', 'main', 'instance-settings.json'), JSON.stringify({ settings: {} }))
+    const f = await failure(['settings:apply', '--file', join(dir, 'instances', 'main', 'instance-settings.json'), '--dry-run'])
+    expect(f?.stderr).toContain('keeps its sites the way it did before: a folder each under instances/ (main)')
+    expect((await failure(['settings:export', '--dir', dir]))?.stderr).toBe('error: --dir is gone: settings:export --file sites/<site>.json writes the settings into a site file\n')
+  }, 60_000)
+
+  it('refuses a file reference outside the site file\'s repository', async () => {
     writeFileSync(join(dir, 'escape.json'), JSON.stringify({ settings: { 'System Settings': { privacy_notice: { file: '../package.json' } } } }))
     const f = await failure(['settings:apply', '--file', join(dir, 'escape.json'), '--dry-run'])
-    expect(f?.stderr).toContain("../package.json is outside the settings file's folder")
+    expect(f?.stderr).toContain('names ../package.json, which is outside its repository')
+    writeFileSync(join(dir, 'sites', 'escape.json'), JSON.stringify({ settings: { 'System Settings': { privacy_notice: { file: '../../package.json' } } } }))
+    const g = await failure(['settings:apply', '--file', join(dir, 'sites', 'escape.json'), '--dry-run'])
+    expect(g?.stderr).toContain('names ../../package.json, which is outside its repository')
   }, 60_000)
 })
 
@@ -839,13 +870,13 @@ describe('the command line, command by command', () => {
   test('settings:apply needs a readable JSON file and every file it names; it prints the warnings', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'featherbase-apply-cli-'))
     try {
-      expect((await failure(['settings:apply']))?.stderr).toBe('error: usage: cli settings:apply --file <instance-settings.json> [--environment <name>] [--dry-run]\n')
+      expect((await failure(['settings:apply']))?.stderr).toBe('error: usage: cli settings:apply --file <sites/<site>.json> [--environment <name>] [--dry-run]\n')
       expect((await failure(['settings:apply', '--file', 'x.json', '--environment']))?.stderr).toBe('error: --environment takes a value\n')
       writeFileSync(join(dir, 'broken.json'), '{ not json')
       expect((await failure(['settings:apply', '--file', join(dir, 'broken.json')]))?.stderr).toMatch(/^error: cannot read .*broken\.json as JSON: /)
       writeFileSync(join(dir, 'missing.json'), JSON.stringify({ settings: { 'System Settings': { privacy_notice: { file: 'notice.md' } } } }))
       expect((await failure(['settings:apply', '--file', join(dir, 'missing.json')]))?.stderr)
-        .toBe('error: the settings file names notice.md, which does not exist next to it\n')
+        .toBe(`error: ${join(dir, 'missing.json')} names notice.md, which does not exist (looked for ${join(dir, 'notice.md')})\n`)
       vi.stubEnv('GOOGLE_CLIENT_SECRET', '')
       writeFileSync(join(dir, 'google.json'), JSON.stringify({ settings: { 'Sign In Method': [{ row_id: 'google', enabled: true, client_id: 'cli.apps.googleusercontent.com' }] } }))
       const out = await cli(['settings:apply', '--file', join(dir, 'google.json'), '--dry-run'])
@@ -855,8 +886,8 @@ describe('the command line, command by command', () => {
     }
   })
 
-  test('settings:export prints the file, says on stderr what it left out, and writes the privacy notice beside it', async () => {
-    expect((await failure(['settings:export', '--dir']))?.stderr).toBe('error: --dir takes a folder\n')
+  test('settings:export prints the settings, says on stderr what it left out, and writes them into a site file, the privacy notice in docs/', async () => {
+    expect((await failure(['settings:export', '--file']))?.stderr).toBe('error: --file takes a site file, as in sites/<site>.json\n')
     await sql`update sign_in_method set service_url = 'https://bot:hunter2@hr.example.com/login' where row_id = 'google'`
     const r = await runMain(main, ['settings:export'])
     expect(r.code).toBe(0)
@@ -866,9 +897,25 @@ describe('the command line, command by command', () => {
       on conflict (table_name, field) do update set value = excluded.value`
     const dir = mkdtempSync(join(tmpdir(), 'featherbase-export-cli-'))
     try {
-      expect(await cli(['settings:export', '--dir', dir])).toBe(`settings:export: wrote ${join(dir, 'instance-settings.json')}\n`)
-      expect(readFileSync(join(dir, 'privacy-notice.md'), 'utf8')).toBe('# Notice\n')
-      expect(JSON.parse(readFileSync(join(dir, 'instance-settings.json'), 'utf8')).settings['System Settings'].privacy_notice).toEqual({ file: 'privacy-notice.md' })
+      const site = join(dir, 'sites', 'main.json')
+      mkdirSync(join(dir, 'sites'))
+      const kept = { packages: ['board'], environments: { dev: { settings: { 'System Settings': { app_name: 'Dev' } } } }, madeUpData: 'board/seed.mts' }
+      writeFileSync(site, JSON.stringify({ ...kept, settings: { 'System Settings': { app_name: 'Old' } } }))
+      const r = await runMain(main, ['settings:export', '--file', site])
+      expect(r.stdout).toBe(`settings:export: wrote the settings of ${site}\n`)
+      // Its environments are kept, and what they set still wins over the export: said, not hidden.
+      expect(r.stderr).toContain(`settings:export: kept ${site}'s environments (dev): a value they set still wins over the exported one`)
+      // A site of its own: another site's notice in the same docs/ is never overwritten.
+      expect(readFileSync(join(dir, 'docs', 'main-privacy-notice.md'), 'utf8')).toBe('# Notice\n')
+      const written = JSON.parse(readFileSync(site, 'utf8'))
+      expect(written.settings['System Settings'].privacy_notice).toEqual({ file: '../docs/main-privacy-notice.md' })
+      // Only the settings are this environment's: the rest of the site file stays as it was.
+      expect({ packages: written.packages, environments: written.environments, madeUpData: written.madeUpData }).toEqual(kept)
+      // A site file that already names its notice keeps that file.
+      writeFileSync(site, JSON.stringify({ ...kept, settings: { 'System Settings': { privacy_notice: { file: '../docs/notice-of-main.md' } } } }))
+      await cli(['settings:export', '--file', site])
+      expect(readFileSync(join(dir, 'docs', 'notice-of-main.md'), 'utf8')).toBe('# Notice\n')
+      expect(JSON.parse(readFileSync(site, 'utf8')).settings['System Settings'].privacy_notice).toEqual({ file: '../docs/notice-of-main.md' })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

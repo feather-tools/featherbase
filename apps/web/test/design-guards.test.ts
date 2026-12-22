@@ -16,7 +16,8 @@ import { describe, expect, test } from 'vitest'
 import { APP_ACCENTS, DEFAULT_APP_ACCENT } from 'shared'
 
 const WEB = join(__dirname, '..')
-const CSS = readFileSync(join(WEB, '../../packages/shop-floor/src/styles.css'), 'utf8')
+// The tokens (theme.css) and the stylesheet that imports them (styles.css), as one text.
+const CSS = ['theme.css', 'styles.css'].map((file) => readFileSync(join(WEB, '../../packages/ui-kit/src', file), 'utf8')).join('\n')
 
 // ---------------------------------------------------------------- tokens
 
@@ -323,7 +324,7 @@ const RULES: Record<string, Rule> = {
 }
 // The one home of Indian number and date formatting may call Intl itself.
 const RULE_EXEMPT: Record<string, string[]> = {
-  'browser-locale formatting': ['../../packages/shop-floor/src/format.ts'],
+  'browser-locale formatting': ['../../packages/ui-kit/src/format.ts'],
 }
 
 describe('each rule catches what it is for and nothing else', () => {
@@ -426,7 +427,7 @@ describe('stylesheets are checked too, except their token declarations', () => {
   })
 })
 
-const files = [...sources(join(WEB, 'src')), ...sources(join(WEB, '../../packages/shop-floor/src')), ...sources(join(WEB, '../../example-apps/tasker/src'))]
+const files = [...sources(join(WEB, 'src')), ...sources(join(WEB, '../../packages/ui-kit/src'))]
 
 /** Each rule's hits in a file, by line, so a failure says where to look. */
 function hitsByRule(file: string): string[] {
@@ -522,7 +523,7 @@ describe('the Admin shell', () => {
   })
 
   test("the Select primitive hides the browser's arrow and draws the chevron", () => {
-    const field = source('../../packages/shop-floor/src/Field.tsx')
+    const field = source('../../packages/ui-kit/src/Field.tsx')
     expect(field).toMatch(/appearance-none/)
     expect(field).toMatch(/<ChevronDown[\s\S]*?pointer-events-none/)
   })
