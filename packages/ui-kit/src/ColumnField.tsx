@@ -4,10 +4,9 @@
 // what only the Admin shows (glossary help, a setting from the instance's file, an unlinked source, System Settings'
 // formatting).
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { choiceLabel } from 'shared'
+import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
 import { inputClasses, labelClasses } from './Field'
-import { DISPLAY_DEFAULTS } from 'shared'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
