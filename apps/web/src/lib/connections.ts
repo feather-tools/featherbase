@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { Backlink } from '@featherbase/ui-kit'
 import { api } from './api'
 
 // Relational navigation (#100): client hooks over the server's derived
@@ -17,11 +18,7 @@ export interface Connection {
   system_written?: boolean
 }
 
-export interface Backlink {
-  table: string
-  column: string
-  via: string | null
-}
+export type { Backlink } from '@featherbase/ui-kit'
 
 /** The one query for a row's counted backlinks. */
 export function connectionsQuery(table: string, name: string) {

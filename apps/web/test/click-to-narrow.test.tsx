@@ -3,12 +3,11 @@
 // Made-up store layout: Region ← Store ← Section → Floor.
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
-import { NARROW_QUERY } from '@featherbase/ui-kit'
+import { NARROW_QUERY, QUICK_FILTER } from '@featherbase/ui-kit'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { decodePath } from '../src/lib/nav-path'
-import { QUICK_FILTER } from '../src/lib/narrow'
 import { openListMenu } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })

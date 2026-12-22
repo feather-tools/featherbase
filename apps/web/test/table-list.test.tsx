@@ -27,7 +27,7 @@ const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', '
 /** The suppliers the Items link to, as the platform's picker searches them. */
 const SUPPLIERS = [{ row_id: 'SUP-1', supplier_name: 'Hillside Farm' }, { row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }]
 function answerSuppliers(path: string) {
-  if (path === '/api/table/pantry.supplier:meta') return { name: 'pantry.supplier', title_column: 'supplier_name', columns: [{ column_name: 'supplier_name' }] }
+  if (path === '/api/table/pantry.supplier:meta') return { ...META, name: 'pantry.supplier', label: 'Supplier', title_column: 'supplier_name', columns: [column('supplier_name', 'Data')] }
   const one = SUPPLIERS.find((s) => path === `/api/table/pantry.supplier/${s.row_id}`)
   if (one) return one
   const like = (JSON.parse(new URL(path, 'http://x').searchParams.get('filters') ?? '[]') as [string, string, string][])
@@ -44,6 +44,9 @@ function answerRows(path: string) {
     : op === 'like'
     ? String(r[c]).toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase())
     : op === '>' ? Number(r[c]) > Number(v)
+    : op === 'in' ? (v as unknown as unknown[]).includes(r[c])
+    // a link to a picked row of another Table
+    : op === 'related' ? ((v as unknown as { filters: [string, string, string[]][] }).filters[0]?.[2] ?? [r[c]]).includes(String(r[c]))
     : String(r[c]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
@@ -56,31 +59,63 @@ function answerRows(path: string) {
 
 let own: Record<string, unknown> | null = null
 let refuseRows: PlatformRefusal | null = null
+let refuseTotal = false
 let meta: typeof META = META
+/** The Tables linking to a Table, as the platform lists them for this person. */
+let backlinks: { table: string; column: string; via: null }[] = []
 /** The names the platform gives linked rows: only those the person may read. */
 let titles: { table: string; row_id: string; title: string }[] = []
 
+/** Quick Filter's counts: each list's values, under the filters asked with it. */
+function answerNarrow(path: string) {
+  const q = new URL(path, 'http://x').searchParams
+  const lists = JSON.parse(q.get('lists')!) as { path: { column: string }[]; pick?: unknown }[]
+  const count = (rows: Record<string, unknown>[], column: string) => {
+    const by = new Map<string | null, number>()
+    for (const row of rows) by.set((row[column] ?? null) as string | null, (by.get((row[column] ?? null) as string | null) ?? 0) + 1)
+    return [...by].map(([value, n]) => ({ value, count: n })).sort((a, b) => b.count - a.count)
+  }
+  return { lists: lists.map((l) => ({ values: count(ROWS, l.path[0]?.column ?? 'row_id') })) }
+}
+
 function renderList() {
-  const put = vi.fn(async <T,>() => ({}) as T)
+  // Merged into what is saved, as the server merges it.
+  const put = vi.fn(async <T,>(_path?: string, change?: unknown) => { own = { ...own, ...(change as Record<string, unknown>) }; return {} as T })
   const get = vi.fn(async <T,>(path: string): Promise<T> => {
     if (path === `/api/table/${TABLE}:meta`) return meta as T
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
     if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
+    if (path.endsWith(':backlinks')) return { backlinks: path === `/api/table/${TABLE}:backlinks` ? backlinks : [], holders: [] } as T
     if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
+    if (path.startsWith(`/api/table/${TABLE}:narrow?`)) return answerNarrow(path) as T
+    if (path.startsWith(`/api/table/${TABLE}:aggregate?`)) {
+      if (refuseTotal) throw new PlatformRefusal('unavailable', 500)
+      const all = answerRows(path.replace(':aggregate', '') + '&limit_page_length=1000').data
+      const sum = new URL(path, 'http://x').searchParams.get('sum')!
+      return { count: all.length, sum: String(all.reduce((n, row) => n + Number(row[sum] ?? 0), 0)) } as T
+    }
     if (path.startsWith(`/api/table/${TABLE}?`)) {
       if (refuseRows) throw refuseRows
       return answerRows(path) as T
     }
     throw new PlatformRefusal(`No answer for ${path}`, 404)
   })
+  const post = vi.fn(async <T,>(path: string): Promise<T> => {
+    if (path === '/api/row_titles') return { titles } as T
+    if (path === '/api/dashboard/count') return { count: 1 } as T
+    if (path === '/api/dashboard/chart') return { data: [{ label: 'SUP-1', value: 1 }] } as T
+    return {} as T
+  })
   const calls: PlatformCalls = {
     get: get as PlatformCalls['get'], put: put as PlatformCalls['put'],
-    post: async <T,>() => ({ titles }) as T, patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
+    post: post as PlatformCalls['post'], patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
-  render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
-  return { get, put }
+  const list = (table: string) => <PlatformProvider calls={calls}><TableList table={table} /></PlatformProvider>
+  const place = () => render(list(TABLE))
+  const { rerender } = place()
+  return { get, put, post, place, show: (table: string) => rerender(list(table)) }
 }
 
 /** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
@@ -91,8 +126,10 @@ const address = () => new URLSearchParams(location.search)
 beforeEach(() => {
   own = null
   refuseRows = null
+  refuseTotal = false
   meta = META
   titles = []
+  backlinks = []
   history.replaceState(null, '', '/pantry/?shelfView=wide')
   forgetOpens()
   // The platform's own list of the Tables this person may open (RecordLink asks it once a page).
@@ -270,6 +307,10 @@ test('a linked row the platform does not name is plain words, never its id', asy
   await within(screen.getByTestId('list-rows')).findByRole('link', { name: 'Hillside Farm' })
   const unnamed = screen.getByTestId('list-rows').querySelector('[data-row="SUP-2"]')!
   expect(unnamed.tagName).not.toBe('A')
+  // the Admin's own words for it
+  expect(unnamed).toHaveTextContent('A row you cannot see')
+  // and an item with no supplier says nothing, as in the Admin
+  expect(screen.getByTestId('list-rows').querySelectorAll('tr')[2]!.querySelectorAll('td')[4]).toHaveTextContent(/^$/)
   expect(screen.getByTestId('list-rows')).not.toHaveTextContent('SUP-2')
 })
 
@@ -434,4 +475,206 @@ test("Add filter picks a link column's row in the platform's picker", async () =
   fireEvent.mouseDown(await within(list).findByText('Riverbank Mill'))
   await userEvent.click(screen.getByTestId('filter-add'))
   await waitFor(() => expect(names()).toEqual(['Item 24']))
+})
+
+// ---- Quick Filter, Linked to…, Views and the total: the Admin's parts, on a package's page ----
+
+const quickFilter = () => screen.findByTestId('narrow-panel')
+const openQuickFilter = async () => { await userEvent.click(await screen.findByTestId('narrow-toggle')); return quickFilter() }
+const openViews = async () => userEvent.click(screen.getByRole('button', { name: 'Views' }))
+
+test('Quick Filter starts closed, and opens from its button', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.queryByTestId('narrow-panel')).not.toBeInTheDocument()
+  const panel = await openQuickFilter()
+  expect(await within(panel).findByRole('button', { name: 'Top 12' })).toBeInTheDocument()
+})
+
+test("a value picked in Quick Filter narrows the list, and shows as the list's own chip", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(await within(await openQuickFilter()).findByRole('button', { name: 'Top 12' }))
+  await rowsShown(['Item 24', 'Item 22'])
+  expect(JSON.parse(address().get('list.filters')!)).toEqual([['shelf', 'in', ['Top']]])
+  expect(screen.getByTestId('filter-chip')).toHaveTextContent('Shelf: Top')
+})
+
+test('picks in Quick Filter narrow in place: Back leaves the list rather than undoing one pick', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  const steps = history.length
+  await userEvent.click(await within(await openQuickFilter()).findByRole('button', { name: 'Top 12' }))
+  await rowsShown(['Item 24', 'Item 22'])
+  expect(history.length).toBe(steps)
+})
+
+test('Quick Filter opens as the person last left it, and is saved as the Admin saves it', async () => {
+  own = { narrowOpen: true }
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await quickFilter()
+  await userEvent.click(screen.getByTestId('narrow-toggle'))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { narrowOpen: false }))
+  expect(screen.queryByTestId('narrow-panel')).not.toBeInTheDocument()
+})
+
+test('a linked row picked in Quick Filter is named by its chip, as a link to it', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  own = { narrowOpen: true }
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(await within(await quickFilter()).findByRole('button', { name: 'Hillside Farm 1' }))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  expect(await within(screen.getByTestId('filter-chip')).findByRole('link', { name: 'Hillside Farm' })).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+})
+
+test('Add filter offers Linked to…, which keeps the rows linked to the ones picked', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }, { table: 'pantry.supplier', row_id: 'SUP-2', title: 'Riverbank Mill' }]
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await screen.findByRole('option', { name: 'Linked to…' })
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'Linked to…')
+  await userEvent.selectOptions(screen.getByTestId('linked-table'), await within(screen.getByTestId('linked-table')).findByRole('option', { name: 'Supplier' }))
+  await userEvent.click(await screen.findByRole('checkbox', { name: /Hillside Farm/ }))
+  await userEvent.click(screen.getByTestId('linked-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  // What Quick Filter could have picked reads as its pick does, as in the Admin.
+  await waitFor(() => expect(screen.getByTestId('filter-chip')).toHaveTextContent('Supplier: Hillside Farm'))
+  // Added: the Add filter row closes, as in the Admin.
+  expect(screen.queryByTestId('filter-field')).not.toBeInTheDocument()
+})
+
+test('a chip words a filter that follows links as its steps, never as its raw value', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  own = { filters: [['supplier', 'not related', { table: 'pantry.supplier', filters: [['row_id', 'in', ['SUP-1']]] }]] }
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('filter-chip')).toHaveTextContent('Not linked to Supplier: Hillside Farm'))
+})
+
+test('Choose Columns, under Views, switches a column on for the person, as the Admin saves it', async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await openViews()
+  await userEvent.click(screen.getByTestId('list-columns'))
+  await userEvent.click(screen.getByTestId('list-col-toggle-note'))
+  await waitFor(() => expect(screen.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean)).toEqual(['Item name', 'Shelf', 'Quantity', 'Note']))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { shownCols: ['note'], hiddenCols: [] }))
+})
+
+test('Choose Columns closes on Escape and on a click outside it', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+    await userEvent.click(screen.getByTestId('list-columns'))
+    expect(screen.getByRole('group', { name: 'Choose Columns' })).toBeInTheDocument()
+  }
+  await open()
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('group', { name: 'Choose Columns' })).not.toBeInTheDocument()
+  await open()
+  await userEvent.click(screen.getByTestId('list-col-toggle-shelf'))
+  expect(screen.getByRole('group', { name: 'Choose Columns' })).toBeInTheDocument()
+  await userEvent.click(screen.getByTestId('list-total'))
+  expect(screen.queryByRole('group', { name: 'Choose Columns' })).not.toBeInTheDocument()
+})
+
+test('Compact Rows, under Views, draws the rows close together and is saved for the person', async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  const cell = () => screen.getByTestId('list-rows').querySelector('td')!
+  expect(cell().className).toMatch(/\bh-11\b/)
+  await openViews()
+  await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
+  expect(cell().className).toMatch(/\bh-8\b/)
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { compact: true }))
+})
+
+test('a bare open draws the rows as the person last chose', async () => {
+  own = { compact: true }
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.getByTestId('list-rows').querySelector('td')!.className).toMatch(/\bh-8\b/)
+})
+
+test("the list's total adds up every row its filters keep, not the page shown", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(await screen.findByTestId('list-sum')).toHaveTextContent('Σ Quantity: 325')
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 156'))
+})
+
+test('no total while retired rows show, as in the Admin', async () => {
+  own = { status: 'all' }
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+  expect(screen.queryByTestId('list-sum')).not.toBeInTheDocument()
+})
+
+test("a total that can't be read is not drawn: never the last filters' total beside these rows", async () => {
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 325'))
+  refuseTotal = true
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+  await waitFor(() => expect(screen.queryByTestId('list-sum')).not.toBeInTheDocument())
+})
+
+test('a list left and opened again in the same visit shows the filters and columns last chosen, never the ones before', async () => {
+  const { place, put } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  await userEvent.click(screen.getByTestId('list-columns'))
+  await userEvent.click(screen.getByTestId('list-col-toggle-quantity'))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  cleanup()
+  history.replaceState(null, '', '/pantry/')
+  place()
+  await waitFor(() => expect(address().get('list.filters')).toBe(JSON.stringify([['shelf', '=', 'Top']])))
+  expect(screen.queryByTestId('col-quantity')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('12 total'))
+})
+
+test("the window's focus reads the rows again, not every linked Table's description", async () => {
+  meta = WITH_SUPPLIER
+  backlinks = [{ table: 'pantry.supplier', column: 'item', via: null }]
+  const { get } = renderList()
+  await rowsShown(['Item 25'])
+  await waitFor(() => expect(get).toHaveBeenCalledWith('/api/table/pantry.supplier:meta'))
+  get.mockClear()
+  fireEvent.focus(window)
+  await waitFor(() => expect(get.mock.calls.some(([path]) => path.startsWith(`/api/table/${TABLE}?`))).toBe(true))
+  expect(get.mock.calls.map(([path]) => path).filter((path) => /:(meta|backlinks)$/.test(path))).toEqual([])
+})
+
+test("a page that turns to another Table shows that Table's list as the person left it, with nothing of the first's", async () => {
+  own = { compact: true }
+  const { show, get } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  const answer = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => {
+    if (path === '/api/user_settings/pantry.supplier') return { settings: { filters: [['supplier_name', 'like', 'mill']] } } as never
+    if (path === '/api/table_view_default/pantry.supplier') return { default: null } as never
+    if (path.startsWith('/api/table/pantry.supplier?')) return { data: [{ row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }], total: 1 } as never
+    return answer(path) as never
+  })
+  show('pantry.supplier')
+  await rowsShown(['Riverbank Mill'])
+  expect(address().get('list.filters')).toBe(JSON.stringify([['supplier_name', 'like', 'mill']]))
+  expect(address().get('list.sort')).toBeNull()
+  expect(address().get('shelfView')).toBe('wide')
+  const asked = get.mock.calls.map(([path]) => path).filter((path) => path.startsWith('/api/table/pantry.supplier?'))
+  expect(asked.every((path) => !path.includes('shelf') && !path.includes('quantity+asc'))).toBe(true)
+  // The first list's own choices stay its own.
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  expect(screen.getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true')
 })

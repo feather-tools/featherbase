@@ -156,3 +156,105 @@ scenario("A package's list shows its retired items under Status Retired", async 
     expect(within(within(list).getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent('Retired')
   })
 }, 90_000)
+
+/** The items with their suppliers, each a link to its row; the user reads both Tables. */
+async function suppliedPantry(admin: TestClient, createUser: CreateUserFn, items: (readonly [string, string, number, string])[]) {
+  const user = await pantry(admin, createUser, [])
+  await grantRole(admin, { role: 'Pantry Reader', table: 'pantry.supplier', can_read: true })
+  const ids = new Map<string, string>()
+  for (const name of new Set(items.map(([, , , supplier]) => supplier)))
+    ids.set(name, (await admin.post<{ row_id: string }>('/api/save_row', { table: 'pantry.supplier', row: { supplier_name: name } })).row_id)
+  for (const [item_name, shelf, quantity, supplier] of items)
+    await admin.post('/api/save_row', { table: TABLE, row: { item_name, shelf, quantity, supplier: ids.get(supplier) } })
+  return user
+}
+
+scenario("A value picked in Quick Filter on a package's page narrows its list", async ({ admin, createUser }, step) => {
+  let user = admin
+  let list!: HTMLElement
+  await step('the items "Apricots" and "Beans" supplied by "Hillside Farm", and "Cumin" by "Riverbank Mill"', async () => {
+    user = await suppliedPantry(admin, createUser, [['Apricots', 'Top', 5, 'Hillside Farm'], ['Beans', 'Top', 2, 'Hillside Farm'], ['Cumin', 'Bottom', 1, 'Riverbank Mill']])
+  })
+  await step("the user opens Quick Filter on the app's page and picks \"Hillside Farm\"", async () => {
+    list = await openPage(user)
+    await userEvent.click(await within(list).findByTestId('narrow-toggle', {}, LONG))
+    await userEvent.click(await within(list).findByRole('button', { name: 'Hillside Farm 2' }, LONG))
+  })
+  await step('the app\'s page lists "Apricots" and "Beans"', async () => {
+    await waitFor(() => expect(names(list)!.sort()).toEqual(['Apricots', 'Beans']), LONG)
+  })
+  await step('the pick shows as the chip "Supplier: Hillside Farm"', async () => {
+    await waitFor(() => expect(within(list).getByTestId('filter-chip')).toHaveTextContent('Supplier: Hillside Farm'), LONG)
+  })
+  await step('the shelf "Bottom" counts 0', async () => {
+    expect(await within(list).findByRole('button', { name: 'Bottom 0' }, LONG)).toBeInTheDocument()
+  })
+}, 90_000)
+
+scenario("Not linked to… on a package's page keeps the rows with no link to the one picked", async ({ admin, createUser }, step) => {
+  let user = admin
+  let list!: HTMLElement
+  await step('the items "Apricots" supplied by "Hillside Farm" and "Cumin" by "Riverbank Mill"', async () => {
+    user = await suppliedPantry(admin, createUser, [['Apricots', 'Top', 5, 'Hillside Farm'], ['Cumin', 'Bottom', 1, 'Riverbank Mill']])
+  })
+  await step('the user adds "Not linked to" the supplier "Hillside Farm" on the app\'s page with Add filter', async () => {
+    list = await openPage(user)
+    await userEvent.click(await within(list).findByTestId('filter-toggle', {}, LONG))
+    await within(list).findByRole('option', { name: 'Not linked to…' }, LONG)
+    await userEvent.selectOptions(within(list).getByTestId('filter-field'), 'Not linked to…')
+    await within(within(list).getByTestId('linked-table')).findByRole('option', { name: 'Supplier' }, LONG)
+    await userEvent.selectOptions(within(list).getByTestId('linked-table'), 'Supplier')
+    await userEvent.click(await within(list).findByRole('checkbox', { name: /Hillside Farm/ }, LONG))
+    await userEvent.click(within(list).getByTestId('linked-add'))
+  })
+  await step('the app\'s page lists only "Cumin"', async () => {
+    await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)
+  })
+  await step('the filter shows as the chip "Not linked to Supplier: Hillside Farm"', async () => {
+    await waitFor(() => expect(within(list).getByTestId('filter-chip')).toHaveTextContent('Not linked to Supplier: Hillside Farm'), LONG)
+  })
+}, 90_000)
+
+scenario("Columns chosen on a package's page show in the Admin's list too", async ({ admin, createUser }, step) => {
+  let user = admin
+  await step('the item "Apricots" on the shelf "Top"', async () => {
+    user = await pantry(admin, createUser, [['Apricots', 'Top', 5]])
+  })
+  await step("the user takes the column \"Shelf\" off the app's list with Choose Columns", async () => {
+    const list = await openPage(user)
+    await waitFor(() => expect(names(list)).toEqual(['Apricots']), LONG)
+    await userEvent.click(within(list).getByRole('button', { name: 'Views' }))
+    await userEvent.click(within(list).getByTestId('list-columns'))
+    await userEvent.click(within(list).getByTestId('list-col-toggle-shelf'))
+    await waitFor(() => expect(within(list).queryByTestId('col-shelf')).not.toBeInTheDocument())
+  })
+  await step('the Admin\'s list of Items has no column "Shelf"', async () => {
+    await waitFor(async () => {
+      const saved = await user.get<{ settings: { hiddenCols?: string[] } | null }>(`/api/user_settings/${encodeURIComponent(TABLE)}`)
+      expect(saved.settings?.hiddenCols).toEqual(['shelf'])
+    }, LONG)
+    cleanup()
+    localStorage.removeItem('fc_token')
+    await renderApp(tableHref(TABLE), user)
+    const list = await screen.findByTestId('list-view', {}, LONG)
+    await waitFor(() => expect(names(list)).toEqual(['Apricots']), LONG)
+    expect(within(list).getByTestId('col-quantity')).toBeInTheDocument()
+    expect(within(list).queryByTestId('col-shelf')).not.toBeInTheDocument()
+  })
+}, 90_000)
+
+scenario("A package's list totals the rows its filters keep", async ({ admin, createUser }, step) => {
+  let user = admin
+  let list!: HTMLElement
+  await step('the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom" with the quantities 5, 2 and 1', async () => {
+    user = await pantry(admin, createUser, [['Apricots', 'Top', 5], ['Beans', 'Top', 2], ['Cumin', 'Bottom', 1]])
+  })
+  await step("the user narrows the app's list to the shelf \"Top\"", async () => {
+    list = await openPage(user)
+    await waitFor(() => expect(within(list).getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 8'), LONG)
+    await userEvent.selectOptions(within(list).getByTestId('std-filter-shelf'), 'Top')
+  })
+  await step('the list says "Σ Quantity: 7"', async () => {
+    await waitFor(() => expect(within(list).getByTestId('list-sum')).toHaveTextContent('Σ Quantity: 7'), LONG)
+  })
+}, 90_000)

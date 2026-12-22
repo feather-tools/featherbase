@@ -209,8 +209,12 @@ const CHANGED = 'featherbase:platform-data-changed'
 const FORGET = 'featherbase:platform-data-forget'
 type Change = { topics: string[]; from?: unknown }
 
-/** One path's read. `stale`: its answer may be old, so the next to show it reads again. */
-interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; following?: boolean; listeners: Set<() => void> }
+/** One path's read. `stale`: its answer may be old, so the next to show it reads again. `ask`: how it is read, when not
+ *  by a GET of its path (platform-reads.ts). `at`: when its last answer came. */
+interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; at?: number; following?: boolean; ask?: () => Promise<unknown>; listeners: Set<() => void> }
+
+/** The reads that describe a Table: its columns, and the Tables linking to it. */
+const DESCRIPTION = /:(meta|backlinks)$/
 
 /** The reads made through one client: one call per path, however many components show it. */
 class Reads {
@@ -224,9 +228,9 @@ class Reads {
     window.addEventListener(FORGET, () => this.forget())
     window.addEventListener('focus', () => this.focused())
   }
-  entry(path: string, topics: readonly string[] = []): Read {
+  entry(path: string, topics: readonly string[] = [], ask?: () => Promise<unknown>): Read {
     let read = this.reads.get(path)
-    if (!read) this.reads.set(path, read = { path, topics: new Set([path]), seen: 0, listeners: new Set() })
+    if (!read) this.reads.set(path, read = { path, topics: new Set([path]), seen: 0, ask, listeners: new Set() })
     for (const topic of topics) read.topics.add(topic)
     return read
   }
@@ -237,8 +241,8 @@ class Reads {
     const read = this.entry(path)
     if (read.out && !again) return read.out
     read.stale = false
-    const out: Promise<void> = read.out = this.calls.get(path).then(
-      (data) => { if (read.out === out) { read.data = data; read.error = undefined } },
+    const out: Promise<void> = read.out = (read.ask ? read.ask() : this.calls.get(path)).then(
+      (data) => { if (read.out === out) { read.data = data; read.error = undefined; read.at = Date.now() } },
       (error: unknown) => { if (read.out === out) read.error = error instanceof Error ? error : new Error(String(error)) },
     ).then(() => {
       if (read.out !== out) return read.out
@@ -271,15 +275,24 @@ class Reads {
       else read.listeners.forEach((l) => l())
     }
   }
-  /** The window regained focus: every shown read is read again, once. */
+  /** Puts what was just saved into the answer already held for `path`, so the next to show it never starts from the one
+   *  before the save. */
+  saved<T>(path: string, update: (held: T) => T): void {
+    const read = this.reads.get(path)
+    if (read?.data === undefined) return
+    read.data = update(read.data as T); read.seen++; read.listeners.forEach((l) => l())
+  }
+  /** The window regained focus: every shown read is read again, once. A Table's description seldom changes and a list
+   *  asks for that of every Table linked to it, so one read within the last minute is left as it is. */
   focused(): void {
-    for (const read of this.reads.values()) if (read.listeners.size) void this.load(read.path, false)
+    for (const read of this.reads.values()) if (read.listeners.size && !(DESCRIPTION.test(read.path) && Date.now() - (read.at ?? 0) < 60_000)) void this.load(read.path, false)
   }
 }
 
 /** One store per client, so every component using the Admin's `api` shares its reads, however many providers. */
 const stores = new WeakMap<PlatformCalls, Reads>()
-function storeOf(calls: PlatformCalls): Reads {
+/** For the kit's own read hooks (platform-reads.ts); not public. */
+export function storeOf(calls: PlatformCalls): Reads {
   let store = stores.get(calls)
   if (!store) stores.set(calls, store = new Reads(calls))
   return store
@@ -349,7 +362,7 @@ export function usePlatformRead<T>(path: string | null, { topics = [], live }: {
   return {
     data: read?.data as T | undefined,
     error: read?.error,
-    loading: !!read && (read.seen === 0 || !!read.out),
+    loading: !!read && (read.seen === 0 || !!read.out || !!read.stale),
     refresh: () => (read ? store.changed([read.path]) : Promise.resolve()),
   }
 }

@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
-import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
-import { Sentence, cx, fmtCount, useRecordHref, type SentencePart } from '@featherbase/ui-kit'
-import { api, listResource } from '../lib/api'
-import { useBacklinks } from '../lib/connections'
-import { parseChain, type Filter } from '../lib/linked-filters'
-import { metaQuery, useMeta, type TableMeta } from '../lib/meta'
-import { QUICK_FILTER, narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from '../lib/narrow'
-import { filterRowName, useRowNames } from '../lib/relations'
 import { NOT_A_LOGIN } from 'shared'
-import { searchColumn } from './ListFilters'
-import { useFitToWindow } from '../lib/fit-to-window'
+import { cx } from './cx'
+import { useFitToWindow } from './fit-to-window'
+import { fmtCount } from './format'
 import { useChainCountTip } from './LinkedFilter'
+import { parseChain, type Backlink, type Filter } from './linked-filters'
+import type { ListTableMeta } from './list-columns'
+import { searchColumn } from './ListFilterBoxes'
+import { QUICK_FILTER, narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from './narrow'
+import { usePlatformRead } from './platform'
+import { backlinksPath, metaPath, rowsPath, usePlatformReads, useSteadyRead } from './platform-reads'
+import { RecordLink, useRecordHref } from './RecordLink'
+import { filterRowName, useRowNames } from './row-names'
+import { Sentence, type SentencePart } from './Sentence'
 
 // #1289 option C, Quick Filter (board A, docs/design/mockups/look-and-relationships.html):
 // beside every list, one list of values per table the list's rows reach. Every
 // click narrows the list and updates every list's counts at once: picked green,
 // still possible plain, ruled out grey at 0, kept and sorted below. A tick is
-// the list's Linked to filter (lib/narrow.ts), so the address, saved views and
-// the chips keep working.
+// the list's Linked to filter (narrow.ts), so the address, saved views and
+// the chips keep working. #1665: the UI kit's, so a package's list narrows as the Admin's does.
 
 const enc = encodeURIComponent
 /** A list shows its top values; Show all opens the rest in a scroll box. */
@@ -33,18 +35,18 @@ type Value = { value: string | null; count: number }
 
 /** The panel's lists for this Table once every table they reach has its
  *  metadata; null until then. A table the viewer may not read is left out. */
-export function useNarrowLists(table: string, meta: TableMeta | undefined, enabled: boolean): NarrowList[] | null {
-  const backlinks = useBacklinks(table, enabled && Boolean(meta))
+export function useNarrowLists(table: string, meta: ListTableMeta | undefined, enabled: boolean): NarrowList[] | null {
+  const backlinks = usePlatformRead<{ backlinks: Backlink[] }>(enabled && meta ? backlinksPath(table) : null)
   const [wanted, setWanted] = useState<string[]>([])
-  const metas = useQueries({ queries: wanted.map((t) => ({ ...metaQuery(t), retry: false })) })
+  const metas = usePlatformReads<ListTableMeta>(wanted.map(metaPath))
   const metaOf: MetaOf = (t) => {
     if (meta && t === meta.name) return meta
     const q = metas[wanted.indexOf(t)]
     if (!q) return undefined
-    return q.data ?? (q.isError ? null : undefined)
+    return q.data ?? (q.error ? null : undefined)
   }
   // A Table whose links the viewer may not list still has its own lists.
-  const back = backlinks.data?.backlinks ?? (backlinks.isError ? [] : undefined)
+  const back = backlinks.data?.backlinks ?? (backlinks.error ? [] : undefined)
   const result = enabled && meta && back ? narrowLists(meta, back, metaOf) : null
   const ask = result?.missing.filter((t) => !wanted.includes(t)) ?? []
   const askKey = ask.join('\u0000')
@@ -64,15 +66,11 @@ function useNarrowCounts(table: string, lists: NarrowList[], filters: Filter[], 
     const pick = pickFilter(l, picks[i])
     return pick ? { path: l.path, pick } : { path: l.path }
   })
-  return useQuery({
-    // Read again whenever the list's rows are (Codex: a changed row must not leave stale counts).
-    queryKey: ['narrow-counts', table, JSON.stringify(base), JSON.stringify(request), withRetired, refreshedAt],
-    enabled: lists.length > 0,
-    // The panel keeps its counts while the next ones load, so a click never blanks it.
-    placeholderData: keepPreviousData,
-    queryFn: () => api.get<{ lists: { values: Value[] }[] }>(
-      `/api/table/${enc(table)}:narrow?filters=${enc(JSON.stringify(base))}&lists=${enc(JSON.stringify(request))}${withRetired ? '&with_retired=true' : ''}`),
-  })
+  // The panel keeps its counts while the next ones load, so a click never blanks it, and reads them again whenever the
+  // list's rows are, so a changed row never leaves stale counts.
+  return useSteadyRead<{ lists: { values: Value[] }[] }>(
+    lists.length ? `/api/table/${enc(table)}:narrow?filters=${enc(JSON.stringify(base))}&lists=${enc(JSON.stringify(request))}${withRetired ? '&with_retired=true' : ''}` : null,
+    { topics: [`list:${table}`], about: `${table} ${lists.map((l) => l.key).join()}`, refreshedAt })
 }
 
 export function NarrowPanel({ table, lists, filters, baseFilters = [], withRetired = false, refreshedAt = 0, onFiltersChange, columns = 2, className }: {
@@ -102,7 +100,7 @@ export function NarrowPanel({ table, lists, filters, baseFilters = [], withRetir
       className={cx('grid content-start gap-x-[10px] gap-y-[14px] overflow-y-auto rounded-[12px] bg-narrow-fill px-2 py-3', columns === 2 ? 'grid-cols-2' : 'grid-cols-1', className)}
       data-testid="narrow-panel"
     >
-      {counts.isError && <p className="col-span-full px-1.5 text-[13px] text-ink-subtle">The counts could not be read. The list itself is unchanged.</p>}
+      {counts.error && <p className="col-span-full px-1.5 text-[13px] text-ink-subtle">The counts could not be read. The list itself is unchanged.</p>}
       {lists.map((list, i) => (
         <NarrowValues
           key={list.key}
@@ -259,21 +257,16 @@ function NarrowValue({ list, value: v, label, max, on, title, onToggle }: {
  *  server for records (as the list's own Search does), by the words for a Choice. */
 function useFound(list: NarrowList, q: string, values: Value[]): (value: string | null) => boolean {
   const records = list.kind !== 'choice'
-  const meta = useMeta(list.table ?? '', records && Boolean(q))
+  const meta = usePlatformRead<ListTableMeta>(records && q ? metaPath(list.table!) : null)
   const column = meta.data ? searchColumn(meta.data) : undefined
   // Search among this list's own values, so a limit never hides one of them
   // behind matches elsewhere in the table (Codex). A very long list searches
   // its table's first matches instead.
   const ids = values.flatMap((v) => (v.value === null ? [] : [v.value]))
   const within: Filter[] = ids.length <= SCOPED_FIND ? [['row_id', 'in', ids]] : []
-  const rows = useQuery({
-    queryKey: ['narrow-find', list.table, column, q, JSON.stringify(within)],
-    enabled: records && Boolean(q && column),
-    placeholderData: keepPreviousData,
-    queryFn: () => listResource<{ row_id: string }>(list.table!, {
-      filters: [[column!, 'like', `%${q}%`], ...within], fields: ['row_id'], limit_page_length: within.length ? ids.length : FOUND,
-    }),
-  })
+  const rows = useSteadyRead<{ data: { row_id: string }[] }>(records && q && column ? rowsPath(list.table!, {
+    filters: [[column, 'like', `%${q}%`], ...within], fields: ['row_id'], limit_page_length: within.length ? ids.length : FOUND,
+  }) : null, { topics: [`list:${list.table}`], about: list.key })
   const words = q.toLowerCase()
   const hits = new Set((rows.data?.data ?? []).map((r) => String(r.row_id)))
   return (value) => value === null ? noneLabel(list).toLowerCase().includes(words)
@@ -282,7 +275,12 @@ function useFound(list: NarrowList, q: string, values: Value[]): (value: string 
 
 /** One picked value as its chip reads, through the shared Sentence: the list's
  *  table, then the value, a record as a link ("Store: [Bayside]"), or "No Store". */
-export function NarrowPickWords({ list, value }: { list: NarrowList; value: string | null }) {
+export function NarrowPickWords({ list, value, canOpen = 'ask' }: {
+  list: NarrowList
+  value: string | null
+  /** Whether the viewer may open the picked record; a page that does not know asks the platform. */
+  canOpen?: boolean | 'ask'
+}) {
   // A linked list's pick is a Linked to chain: how many rows each step holds is its tooltip, as on every Linked to chip (#1276).
   const filter = list.kind === 'link' ? pickFilter(list, value === null ? 'none' : [value]) : null
   const chain = filter ? parseChain(filter) : null
@@ -291,5 +289,5 @@ export function NarrowPickWords({ list, value }: { list: NarrowList; value: stri
   const [name] = useRowNames(records && value !== null ? [{ table: list.table!, row_id: value }] : [])
   const parts: SentencePart[] = value === null ? [noneLabel(list)]
     : [`${list.label}: `, records && name?.state === 'read' ? { record: { table: list.table!, row: value, name: name.title } } : records ? filterRowName(name) : value]
-  return <span data-testid={chain ? 'linked-words' : undefined} title={chain ? tip : undefined}><Sentence parts={parts} /></span>
+  return <span data-testid={chain ? 'linked-words' : undefined} title={chain ? tip : undefined}><Sentence parts={parts} renderRecord={(r) => <RecordLink table={r.table} rowId={r.row} name={r.name} canOpen={canOpen} />} /></span>
 }

@@ -1,5 +1,4 @@
 import { ActingMarksContext, useActingMarks } from './ActAs'
-import { useFitToWindow } from '../lib/fit-to-window'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -10,7 +9,7 @@ import { TreeOfAll } from './RelationTree'
 import { rowCapabilitiesQuery } from '../lib/row-capabilities'
 import { NO_COLUMN_TYPES, isArchived, isRowsReadOnly, isSystemWritten, isView, tableLabel, useMeta } from '../lib/meta'
 import { SaveAsView, ViewBanner } from './TableViews'
-import { dataColumns, isShown, listFields, listLeader, switchColumn, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
+import { dataColumns, isShown, listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
 import { describeView, listDefaultsWith, tableViewDefaultQuery, viewAsDefault } from '../lib/table-view-default'
 import { TableDefaultDialog } from './TableDefaultDialog'
 import { layoutSavesSettled } from '../lib/list-layout'
@@ -18,19 +17,19 @@ import { listOrder } from '../lib/list-order'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 import { userSettingsQuery } from './FormArrangement'
 import { useRealtime } from '../lib/realtime'
-import { formatValue, useSettings } from '../lib/settings'
+import { useSettings } from '../lib/settings'
 import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
-import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
+import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
 import { ChevronDown, ListPager, SortHeading, Star, nextSort, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
-import { fmtCount, fmtINR, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
+import { fmtCount, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
 import { failureMessage } from '../lib/import-run'
 import { ImportConflicts } from './ImportConflicts'
-import { ActionDisclosure } from './ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { useBacklinks } from '../lib/connections'
 import { AppRecordActions } from './AppRecordActions'
 import { useListFacts } from '../lib/record-facts'
@@ -38,8 +37,7 @@ import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
 import { SavedViewsBar } from './SavedViewsBar'
-import { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
-import { QUICK_FILTER, setPick, splitPicks } from '../lib/narrow'
+import { ListTotal, QuickFilterBeside, ViewsMenu, useFitToWindow, useQuickFilter } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -52,9 +50,6 @@ import { summableColumn } from '../lib/column-kinds'
 const PAGE = 20
 /** #1289: a square icon toggle, tinted while on. */
 
-// #738: a Show columns row is thumb-sized at phone width even under a mouse
-// (a narrowed window still draws the phone layout), as on any touch screen.
-const PHONE_ROW = 'max-sm:min-h-touch'
 
 /** A row a bulk change on a connected Table could not change (#332). */
 interface BulkFailure {
@@ -202,10 +197,8 @@ export function ListView({
   // #1623: Quick Filter opens beside the table on demand. It starts closed, and opens or stays closed as this
   // person last left it on this Table (`narrowOpen` in their settings).
   const [narrowOpen, setNarrowOpen] = useState(false)
-  const [narrowSheet, setNarrowSheet] = useState(false)
   // #1289: Save View… in the View menu opens the saved views' name form.
   const [namingView, setNamingView] = useState(false)
-  const [viewMenuOpen, setViewMenuOpen] = useState(false)
   const [tableScroll, setTableScroll] = useState<HTMLDivElement | null>(null)
   const moreToTheRight = useMoreToTheRight(tableScroll)
   // #1249: the table fits the window, so its scroll bar and the pager stay in view.
@@ -218,19 +211,6 @@ export function ListView({
     ? (exact: Filter[]) =>
         onFiltersChange([...filters.filter((f) => !(f[1] === '=' && exact.some((e) => e[0] === f[0]))), ...exact])
     : null
-  const [colPickerOpen, setColPickerOpen] = useState(false)
-  // #738: the Show columns menu grows into the space below its button and no
-  // further, so it ends on screen; it scrolls inside only when that is short.
-  const colPickerRef = useRef<HTMLDivElement>(null)
-  const [colPickerMax, setColPickerMax] = useState<number | undefined>(undefined)
-  useLayoutEffect(() => {
-    const el = colPickerRef.current
-    if (!colPickerOpen || !el) return
-    const fit = () => setColPickerMax(Math.max(160, window.innerHeight - el.getBoundingClientRect().top - 12))
-    fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [colPickerOpen])
   const [conflictsOpen, setConflictsOpen] = useState(false)
   useEffect(() => setConflictsOpen(false), [table])
   // #859: retired rows are left out unless the person asks to see them.
@@ -385,13 +365,6 @@ export function ListView({
   const canShapeColumns = Boolean(
     caps?.manage && !meta.data?.system && !isSystemWritten(meta.data) && !meta.data?.data_source && !isView(meta.data),
   )
-  // The menu (#738): the Table's list columns first, then every other column
-  // the person may read; the column the list leads with (its title, else
-  // Row ID, #792) is always on.
-  const leadingTitle = meta.data ? listLeader(meta.data) : undefined
-  const readableColumns = (meta.data ? dataColumns(meta.data) : []).filter((c) => c !== leadingTitle)
-  const inListChoices = readableColumns.filter((c) => listDefaults.has(c.column_name))
-  const otherChoices = readableColumns.filter((c) => !listDefaults.has(c.column_name))
   // #1282 A4: the person's sort, else the Table's default's, else the Table's own order (the walk asks the same).
   const { shownSort, orderBy } = listOrder(meta.data, sort, td.sort, defaultOrderBy)
 
@@ -443,34 +416,24 @@ export function ListView({
   const described = listFacts.data ?? null
   const factColumns = compact ? [] : described?.facts.columns ?? []
   // #1289 option C: Quick Filter, on a list whose filters the person changes.
-  const narrowLists = useNarrowLists(table, meta.data, Boolean(onFiltersChange) && !noNarrow)
-  const narrowPicks = narrowLists && narrowLists.length ? splitPicks(narrowLists, filters) : null
+  const quickFilter = useQuickFilter({
+    table, meta: meta.data, filters, pageFilters, withRetired, refreshedAt: list.dataUpdatedAt, enabled: Boolean(onFiltersChange) && !noNarrow,
+    open: narrowOpen,
+    // Remembered per person and Table. Before this person's settings arrive a click is ignored, so what they saved wins.
+    onOpenChange: (open) => {
+      if (!settingsLoaded) return
+      setNarrowOpen(open)
+      persist({ narrowOpen: open })
+    },
+    onChange: (next) => onFiltersChange?.(next, { replace: true }),
+    canOpen: true,
+  })
   // #1623: Tree Of All is offered where the Table links to another Table, or another links to it.
   const backlinks = useBacklinks(table, Boolean(meta.data))
   const linksOut = Boolean(meta.data?.columns.some((c) => c.column_type === 'Reference' && c.reference_table && c.reference_table !== table))
     || Boolean(backlinks.data?.backlinks.some((b) => b.table !== table))
-  // One green chip per picked value, as board A draws them; removing one keeps the list's other picks.
   // A saved view or a recent filter is a step of the walk, so it pushes (no `replace`).
   const applyFilters = (next: Filter[]) => onFiltersChange?.(next)
-  const pickedChips = narrowPicks && narrowLists && onFiltersChange
-    ? new Map(narrowPicks.owner.flatMap((i, k) => {
-      if (i === null) return []
-      const list = narrowLists[i]
-      const picked = narrowPicks.picks[i]
-      const values: (string | null)[] = picked === 'none' ? [null] : picked ?? []
-      return [[k, values.map((v) => ({
-        key: v ?? '\u0000none',
-        name: list.label,
-        words: <NarrowPickWords list={list} value={v} />,
-        onRemove: () => onFiltersChange(setPick(narrowLists, filters, i, v === null || !Array.isArray(picked) ? null : picked.filter((x) => x !== v)), { replace: true }),
-      }))] as const]
-    }))
-    : undefined
-  const narrowPanel = (columns: 1 | 2, className?: string) => onFiltersChange && narrowLists && narrowLists.length > 0 && (
-    <NarrowPanel table={table} lists={narrowLists} filters={filters} baseFilters={pageFilters} withRetired={withRetired} refreshedAt={list.dataUpdatedAt}
-      onFiltersChange={(next) => onFiltersChange(next, { replace: true })} columns={columns} className={className} />
-  )
-  const narrowBeside = !narrow && narrowOpen && Boolean(narrowLists?.length)
 
   // #1259: with a record open beside or over the list, ↑/↓ move to the next or previous row and the record
   // follows; #1343 made that the path's walk (useWalkKeys), in the list's order across its pages. Closing the record
@@ -626,32 +589,10 @@ export function ListView({
     setSettingsEpoch((n) => n + 1)
   }
 
-  // UI-013 / #738: switch a column on or off in this person's view (saved
-  // per user). Its checkboxes are the columns of meta.data, so it is there.
-  function toggleColumn(columnName: string, on: boolean) {
-    const next = switchColumn(meta.data!, arrangement, columnName, on, listDefaults)
+  // UI-013 / #738: the columns this person switched on and off, saved per user.
+  function arrange(next: Required<ColumnArrangement>) {
     setArrangement(next)
     persist({ arrangement: next })
-  }
-  const columnChoice = (col: { column_name: string; label: string | null }) => {
-    const on = isShown(col.column_name, listDefaults, arrangement)
-    return (
-      <label
-        key={col.column_name}
-        className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-subtle ${PHONE_ROW}`)}
-      >
-        <input
-          type="checkbox"
-          checked={on}
-          // Codex adversarial round 3: not before this person's saved columns are here, so a switch never
-          // replaces choices it could not see yet.
-          disabled={!settingsLoaded}
-          data-testid={`list-col-toggle-${col.column_name}`}
-          onChange={() => toggleColumn(col.column_name, !on)}
-        />
-        {col.label ?? col.column_name}
-      </label>
-    )
   }
 
   // UI-012: bulk actions over the selected rows. The server puts each row
@@ -766,7 +707,7 @@ export function ListView({
           {/* #1276: Explore's totals live on the list: the exact sum of its money
               (or other measure) column over every row the filters keep. */}
           {sumColumn && !withRetired && (
-            <ListSum table={table} filters={[...pageFilters, ...filters]} column={sumColumn} refreshedAt={list.dataUpdatedAt} />
+            <ListTotal table={table} filters={[...pageFilters, ...filters]} column={sumColumn} settings={settings} refreshedAt={list.dataUpdatedAt} />
           )}
           {meta.data?.data_source && (
             <span
@@ -925,20 +866,11 @@ export function ListView({
               Add filter
               <ChevronDown aria-hidden data-chevron size={18} />
             </Button>
-            {/* #1623: Quick Filter opens its lists beside the table, remembered per person and Table, or as a sheet on
-                a phone. Before this person's settings arrive a click is ignored, so what they saved wins. */}
-            {Boolean(narrowLists?.length) && (narrow
-              ? <Button aria-expanded={narrowSheet} onClick={() => setNarrowSheet(true)} data-testid="narrow-sheet-open" className="whitespace-nowrap">{QUICK_FILTER}</Button>
-              : <Button aria-expanded={narrowOpen} onClick={() => {
-                  if (!settingsLoaded) return
-                  setNarrowOpen(!narrowOpen)
-                  persist({ narrowOpen: !narrowOpen })
-                }} data-testid="narrow-toggle"
-                  className={`whitespace-nowrap ${narrowOpen ? 'bg-action-tint text-action' : ''}`}>{QUICK_FILTER}</Button>)}
+            {/* #1623: Quick Filter opens its lists beside the table, or as a sheet on a phone. */}
+            {quickFilter.button}
             {/* #1289: the active filters as big chips, in this same row. */}
             <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
-              picked={pickedChips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
-              onClearAll={narrowPicks && narrowPicks.base.length === 0 ? () => onFiltersChange([], { replace: true }) : undefined}
+              {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
               flow />
           </>
         )}
@@ -946,31 +878,23 @@ export function ListView({
         {/* Level with the boxes' controls, below their labels (a text-xs line and gap-0.5). */}
         <div className={`ml-auto flex max-w-full flex-wrap items-end gap-2 ${onFiltersChange && meta.data && hasFieldBoxes(meta.data) ? 'mt-[1.125rem]' : ''}`} data-testid="list-view-tools">
           {/* #1242 (admin-lists 2-3), #1623: how the list is drawn, then the other ways to see this Table. */}
-          <div className="relative">
-          <ActionDisclosure label="Views" open={viewMenuOpen} onOpenChange={setViewMenuOpen}>
-          {layout && onLayoutChange && <div className={MENU_GROUP_CLASSES}>
-            <p className={MENU_HEADING_CLASSES} aria-hidden>Layout</p>
-            <LayoutSwitch value={layout} onChange={onLayoutChange} />
-          </div>}
-          {/* #1348: Comfortable is the default; #1282 A4: this person's own choice, else the Table's default. */}
-          <div className={MENU_GROUP_CLASSES}>
-            <p className={MENU_HEADING_CLASSES} aria-hidden>Rows</p>
-            <Segmented label="Rows" value={compact ? 'compact' : 'comfortable'}
-              options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact Rows' }]}
-              onChange={(value) => {
-                setOwnCompact(value === 'compact')
-                persist({ compact: value === 'compact' })
-              }} />
-          </div>
-          <div className={MENU_GROUP_CLASSES}>
-          <button type="button" className={menuItemClasses()} aria-expanded={colPickerOpen} data-testid="list-columns"
-            onClick={() => { setViewMenuOpen(false); setColPickerOpen((o) => !o) }}>
-            Choose Columns…
-          </button>
+          <ViewsMenu compact={compact}
+            onCompact={(next) => {
+              setOwnCompact(next)
+              persist({ compact: next })
+            }}
+            // Codex adversarial round 3: not before this person's saved columns are here, so a switch never replaces
+            // choices it could not see yet.
+            columns={{ meta: meta.data, defaults: listDefaults, arrangement, disabled: !settingsLoaded, onChange: arrange }}
+            before={layout && onLayoutChange && <div className={MENU_GROUP_CLASSES}>
+              <p className={MENU_HEADING_CLASSES} aria-hidden>Layout</p>
+              <LayoutSwitch value={layout} onChange={onLayoutChange} />
+            </div>}
+            more={(close) => <>
           {/* #910 checklist 19; #1623: only where the Table links to or from another, so there is a tree to show. */}
           {linksOut && (
             <button type="button" className={menuItemClasses()} aria-pressed={treeOn} data-testid="tree-of-all"
-              onClick={() => { setViewMenuOpen(false); setTree(!treeOn) }}>
+              onClick={() => { close(); setTree(!treeOn) }}>
               Tree Of All
             </button>
           )}
@@ -980,7 +904,7 @@ export function ListView({
               className={menuItemClasses()}
               data-testid="save-view-open"
               onClick={() => {
-                setViewMenuOpen(false)
+                close()
                 setNamingView(true)
               }}
             >
@@ -1033,7 +957,8 @@ export function ListView({
           {/* Checklist needs a Sub-table whose row table has a Check column —
               the component renders nothing when the shape is absent. */}
           <ChecklistSwitch table={table} meta={meta.data} />
-          </div>
+          </>}
+            after={(close) => <>
           {/* #1282 A4 (UI owner): the Table's managers make their whole view the Table's default; anyone whose view
               differs from it goes back to it. */}
           {/* In a group of their own below the other views, set apart by space only (UI owner, #1348's no-lines rule). */}
@@ -1041,55 +966,22 @@ export function ListView({
             <div role="group" aria-label="Table default" className={MENU_GROUP_CLASSES} data-testid="view-menu-defaults">
             {canShapeColumns && meta.data && settingsLoaded && !ownSettings.isPending && (
               <button type="button" className={menuItemClasses()} data-testid="make-table-default"
-                onClick={() => { setViewMenuOpen(false); setColPickerOpen(false); setConfirmingDefault(true) }}>
+                onClick={() => { close(); setConfirmingDefault(true) }}>
                 Make This the Table's Default…
               </button>
             )}
             {viewDiffers && (
               <button type="button" className={menuItemClasses()} data-testid="reset-table-default"
-                onClick={() => { setViewMenuOpen(false); void resetView() }}>
+                onClick={() => { close(); void resetView() }}>
                 Reset to the Table's Default
               </button>
             )}
             </div>
           )}
-          </ActionDisclosure>
+          </>} />
           {confirmingDefault && meta.data && (
             <TableDefaultDialog table={table} view={asDefault()} words={describeView(meta.data, asDefault())} onClose={() => setConfirmingDefault(false)} />
           )}
-            {colPickerOpen && (
-              <div
-                // #581: on a phone the button starts the wrapped toolbar,
-                // so the pop-up opens from its left edge; from sm up it
-                // lines up with the button's right edge as before.
-                ref={colPickerRef}
-                role="group"
-                aria-label="Choose Columns"
-                className={raisedClasses('absolute left-0 top-full z-10 mt-1 max-h-[calc(100dvh-12rem)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto p-2 sm:left-auto sm:right-0')}
-                style={colPickerMax ? { maxHeight: colPickerMax } : undefined}
-                data-testid="list-columns-popup"
-              >
-                {/* The leading column names each row, so it is always on. */}
-                <label className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm text-ink-muted ${PHONE_ROW}`)}>
-                  <input type="checkbox" checked disabled data-testid={`list-col-toggle-${leadingTitle?.column_name ?? 'row_id'}`} />
-                  {leadingTitle ? (leadingTitle.label ?? leadingTitle.column_name) : 'Row ID'}
-                </label>
-                {inListChoices.map(columnChoice)}
-                {otherChoices.length > 0 && (
-                  <div
-                    className="mt-1 px-2 pb-1 pt-2 text-xs text-ink-subtle"
-                    data-testid="list-columns-divider"
-                  >
-                    Not in the list by default
-                  </div>
-                )}
-                {otherChoices.map(columnChoice)}
-                <div className="mt-1 flex justify-end">
-                  <button type="button" className={buttonClasses()} data-testid="list-columns-done" onClick={() => setColPickerOpen(false)}>Done</button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
       {onFiltersChange && meta.data && addFilterOpen && (
@@ -1166,10 +1058,7 @@ export function ListView({
       )}
       <TickRefused table={table} refused={tickRefused} />
       <ListTicksContext.Provider value={ticks}>
-      {/* #1289 option C (board A): the panel left of the rows, 18px apart. */}
-      <div className={narrowBeside ? 'flex items-start gap-[18px]' : undefined}>
-      {narrowBeside && narrowPanel(2, 'min-w-[300px] flex-[0_1_576px]')}
-      <div className={narrowBeside ? 'min-w-0 flex-[1_1_520px]' : undefined}>
+      <QuickFilterBeside panel={quickFilter.panel}>
       {treeOn ? (
         <div className="flex min-h-0 items-start gap-3" data-testid="list-tree">
           <div className={cardClasses('min-w-0 flex-1 p-3')}>
@@ -1329,27 +1218,9 @@ export function ListView({
       </div>
       )}
       <ListPager start={start} pageSize={PAGE} total={total} onStart={setStart} />
-      </div>
-      </div>
+      </QuickFilterBeside>
       </ListTicksContext.Provider>
-      {narrowSheet && narrow && (
-        <div className="fixed inset-0 z-50 bg-scrim/40" onClick={() => setNarrowSheet(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={QUICK_FILTER}
-            className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3 rounded-t-card bg-surface p-4 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-            data-testid="narrow-sheet"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">{QUICK_FILTER}</h2>
-              <Button onClick={() => setNarrowSheet(false)} data-testid="narrow-sheet-done">Done</Button>
-            </div>
-            <div className="min-h-0 overflow-y-auto">{narrowPanel(1)}</div>
-          </div>
-        </div>
-      )}
+      {quickFilter.sheet}
     </div>
   )
 }
@@ -1372,34 +1243,4 @@ function StarredCount({ table, ids, filters, withRetired, refreshedAt }: {
     queryFn: () => listResource(table, { filters: asked, fields: ['row_id'], with_retired: withRetired, limit_page_length: 1 }).then((r) => r.total),
   })
   return ids.length > 0 && count.data ? <> {fmtCount(count.data)}</> : null
-}
-
-/** #1276: the exact total of one column over a list's filters, from the server's
- *  scoped aggregate, never a sum of the page that happened to load. */
-function ListSum({ table, filters, column, refreshedAt }: {
-  table: string
-  filters: Filter[]
-  column: { column_name: string; label: string; column_type: string }
-  /** When the list's rows last arrived: the sum follows every refresh of them. */
-  refreshedAt: number
-}) {
-  const settings = useSettings()
-  const filterKey = JSON.stringify(filters)
-  const sum = useQuery({
-    // Keyed to the list's last refresh, so an edit, a delete or realtime refreshes the sum
-    // too, without anything that awaits the list's refresh also waiting for it.
-    queryKey: ['list-sum', table, filterKey, column.column_name, refreshedAt],
-    placeholderData: keepPreviousData,
-    retry: false,
-    queryFn: () => api.get<{ count: number; sum: string | null }>(
-      `/api/table/${encodeURIComponent(table)}:aggregate?filters=${encodeURIComponent(filterKey)}&sum=${encodeURIComponent(column.column_name)}`),
-  })
-  if (sum.data?.sum == null) return null
-  return (
-    <span className="text-xs text-ink-muted" data-testid="list-sum">
-      {/* A total answers "how big is this?": Indian grouping, the readable ₹ ladder for money (ADR 750). */}
-      Σ {column.label}: {column.column_type !== 'Currency' ? fmtCount(Number(sum.data.sum), column.column_type === 'Int' ? 0 : settings.float_precision)
-        : settings.currency === 'INR' ? fmtINR(Number(sum.data.sum)) : formatValue('Currency', Number(sum.data.sum), settings)}
-    </span>
-  )
 }
