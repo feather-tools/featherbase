@@ -1,8 +1,6 @@
 // #1662: a record's PDF from a package's page. The package's page is the kit's button mounted alone, with nothing
 // declared, signed in as the page's own client is (the tab's stored sign-in). In-process server, real PDF.
 // The app is a copy of test-apps/other with a restricted cost and no read grant for everyone.
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -15,18 +13,11 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { createUserWithRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
+import { pdfText as textOf } from '../pdf-text'
 
 const scenario = scenarioFor(test, 'printing')
 const OTHER = join(resolve('../..'), 'test-apps/other')
 const LONG = { timeout: 30_000 }
-/** The text of a PDF, read by the server's own PDF reader in plain Node (it does not load in a browser-like test). */
-async function textOf(blob: Blob): Promise<string> {
-  const file = join(app, 'downloaded.pdf')
-  await writeFile(file, new Uint8Array(await blob.arrayBuffer()))
-  const read = `const { PDFParse } = require('pdf-parse'); const fs = require('node:fs');
-    new PDFParse({ data: new Uint8Array(fs.readFileSync(process.argv[1])) }).getText().then((r) => process.stdout.write(r.text))`
-  return (await promisify(execFile)(process.execPath, ['-e', read, file], { cwd: resolve('../server') })).stdout
-}
 let app = ''
 
 afterEach(async () => {

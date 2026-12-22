@@ -1,11 +1,13 @@
 import { tableSlug } from 'shared'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
+import { createUserWithRole } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
+import { pdfText } from './pdf-text'
 
 // Printing — what the print page itself shows: the plain page, a format's
 // wording, the default letterhead and the user's choice of another or none.
@@ -242,22 +244,56 @@ test('columns and a Sub-table stored with no label print under their column name
   expect(screen.getByTestId('print-table-lines')).toHaveTextContent(/^lines/)
 })
 
-test('the print page downloads its PDF with the kit\'s button, carrying the letterhead chosen there (#1662)', async ({ admin }) => {
-  await setup(admin)
-  const user = userEvent.setup()
-  const saved: Array<{ name: string; type: string }> = []
+/** Catches what the page saves; answers the saved files and the print addresses asked for. */
+function catchDownloads() {
+  const saved: Array<{ name: string; blob: Blob }> = []
   let blob: Blob | undefined
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:pdf' })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, type: blob!.type }) })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, blob: blob! }) })
   const asked = vi.spyOn(globalThis, 'fetch')
+  const printed = () => asked.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/api/print/'))
+  return { saved, printed }
+}
+
+test('the print page downloads its PDF with the kit\'s button, with the letterhead chosen there (#1662)', async ({ admin }) => {
+  await setup(admin)
+  const user = userEvent.setup()
+  const { saved, printed } = catchDownloads()
   await renderApp(printUrl(), admin)
   await screen.findByTestId('letter-head-header')
   await user.selectOptions(screen.getByTestId('letter-head-picker'), 'Pv Branch')
   await user.click(screen.getByRole('button', { name: 'Download PDF' }))
-  await waitFor(() => expect(saved).toEqual([{ name: 'pv-1.pdf', type: 'application/pdf' }]), { timeout: 30_000 })
-  expect(asked.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/api/print/'))).toEqual([
-    `/api/print/${encodeURIComponent(DT)}/pv-1?letter_head=Pv+Branch`,
-  ])
+  await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
+  expect([saved[0].name, saved[0].blob.type]).toEqual(['pv-1.pdf', 'application/pdf'])
+  expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=Pv+Branch`])
+  const text = await pdfText(saved[0].blob)
+  expect(text).toContain('BRANCH HEADER')
+  expect(text).not.toContain('MAIN HEADER')
   vi.restoreAllMocks()
 }, 60_000)
+
+test('the PDF is the page shown: someone who may not read print formats gets the plain layout they see (#1662)', async ({ admin, createUser }) => {
+  await formats(admin)
+  const reader = await createUserWithRole(admin, createUser, { role: 'Pv Reader', table: DT, tier: 'basic', can_read: true })
+  const user = userEvent.setup()
+  const { saved, printed } = catchDownloads()
+  await renderApp(printUrl(), reader)
+  expect(await screen.findByTestId('print-auto-layout')).toHaveTextContent('Stark Industries')
+  expect(screen.queryByTestId('letter-head-header')).toBeNull()
+  await user.click(await screen.findByRole('button', { name: 'Download PDF' }))
+  await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
+  expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=none`])
+  const text = await pdfText(saved[0].blob)
+  expect(text).toContain('Stark Industries')
+  expect(text).not.toContain('Bill to')
+  expect(text).not.toContain('MAIN HEADER')
+  vi.restoreAllMocks()
+}, 60_000)
+
+test('the print page names its record as a link that opens it', async ({ admin }) => {
+  await setup(admin)
+  await renderApp(printUrl(), admin)
+  const name = within(await screen.findByTestId('print-docname')).getByRole('link', { name: 'pv-1' })
+  expect(name).toHaveAttribute('href', expect.stringContaining('/row/pv-1'))
+})
