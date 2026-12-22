@@ -161,6 +161,16 @@ describe('#1255: the sign-in page lists the accounts on this browser', () => {
     expect(takeLoginNext()).toBe('/featherbase/account/sign-in-methods')
   })
 
+  test('an ended Microsoft account whose address Microsoft never gave goes there with no hint, so the person picks', async ({ db }) => {
+    await configureMicrosoft({ client_id: 'test-client-id' })
+    await endedProviderAccount(db as Sql, 'microsoft', 'siraj.made-up@example.test')
+    await (db as Sql)`update sign_in_identity set email = null where id = 'idn-1722'`
+    const load = vi.spyOn(pageLoad, 'assign').mockImplementation(() => {})
+    await renderApp('/featherbase/login', anonymous)
+    await userEvent.click(within(await screen.findByTestId('account-choice')).getByRole('button', { name: 'Sign in' }))
+    expect(load).toHaveBeenCalledExactlyOnceWith('/api/oauth/microsoft/login')
+  })
+
   test('an ended Microsoft account opens the sign-in page when Microsoft is no longer offered', async ({ db }) => {
     await configureMicrosoft({ client_id: 'test-client-id' })
     await endedProviderAccount(db as Sql, 'microsoft', 'siraj.made-up@example.test')
@@ -410,7 +420,11 @@ describe('#1255: when the list itself cannot be read', () => {
     const load = vi.spyOn(pageLoad, 'assign').mockImplementation(() => {})
     await renderApp('/featherbase/admin', admin)
     await userEvent.click(await screen.findByTestId('session-user'))
+    // The page the menu is open on: the test's router keeps its address to itself.
+    window.history.replaceState(null, '', '/featherbase/admin/jobs')
     await userEvent.click(await within(await screen.findByTestId('account-switcher')).findByRole('menuitem', { name: /Siraj Made-up/ }))
+    window.history.replaceState(null, '', '/')
     expect(load).toHaveBeenCalledExactlyOnceWith('/api/oauth/microsoft/login?login_hint=siraj.made-up%40example.test')
+    expect(takeLoginNext()).toBe('/featherbase/admin/jobs')
   })
 })
