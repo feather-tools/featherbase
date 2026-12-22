@@ -68,8 +68,8 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
   const changed = usePlatformChange()
   const path = rowPath(table, row)
   const read = usePlatformRead<T>(path, { live: { table, row } })
-  const newest = useRef(read.data)
-  newest.current = read.data
+  const newest = useRef(read)
+  newest.current = read
   const [record, setRecord] = useState<T>()
   const [values, setValues] = useState<T>()
   const [saving, setSaving] = useState(false)
@@ -146,7 +146,9 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
     save,
     refresh: async () => {
       await changed(path)
-      if (newest.current) show(newest.current)
+      // a failed read brought nothing in: what was typed and the notice stay
+      if (newest.current.error || !newest.current.data) return
+      show(newest.current.data)
     },
   }
 }

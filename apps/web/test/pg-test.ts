@@ -28,6 +28,8 @@ import {
   type SessionOptions,
 } from 'feather-testing-postgres/react'
 import { routeTree } from '../src/router'
+import { QueryClient } from '@tanstack/react-query'
+import { holdRowReads } from '../src/lib/row-reads'
 import { flushPendingEvents } from '../src/lib/recents'
 
 const BRIDGED_PREFIXES = ['/api']
@@ -111,12 +113,16 @@ export const committedTest = independent.extend<{ settled: void }>({
 type Opts = Omit<RenderAppOptions, 'routeTree' | 'token'>
 
 /** Render the real Admin at `path`, logged in as `as`. */
+/** The harness's own client, with the app's rule for record reads (#1671). */
+const testQueryClient = () => holdRowReads(new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } }))
+
 export function renderApp(path: string, as: TestClient, opts: Opts = {}) {
   return baseRenderApp(path, {
     routeTree,
     token: as.token,
     user: as.user ? { row_id: as.user } : undefined,
     ...opts,
+    queryClient: opts.queryClient ?? testQueryClient(),
   })
 }
 
@@ -141,6 +147,7 @@ export function renderSession(path: string, as: TestClient, opts: Opts & { sessi
     token: as.token,
     user: as.user ? { row_id: as.user } : undefined,
     ...opts,
+    queryClient: opts.queryClient ?? testQueryClient(),
     session: { timeout: SESSION_TIMEOUT, ...opts.session },
   })
 }

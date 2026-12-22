@@ -15,6 +15,7 @@ import './index.css'
 import { paintSavedTheme } from './lib/theme'
 import { installDeployWait } from './lib/deploy-wait'
 import { installRequestTrail } from './lib/request-trail'
+import { holdRowReads } from './lib/row-reads'
 
 // #1260: a deploy's few seconds without a server are waited out, with a
 // notice, instead of failing whatever the page was asking for.
@@ -32,6 +33,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+holdRowReads(queryClient)
+
 // #1385 (slice 5): arriving from an app, the Admin's frame draws what this tab last showed, at once.
 warmFrame(queryClient, getSessionUser()?.row_id)
 // Empirical workaround (#106 review): with the default stringifySearch, a

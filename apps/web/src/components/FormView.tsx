@@ -389,6 +389,7 @@ export function FormView({
 
   async function runAction(action: 'submit' | 'cancel' | 'amend') {
     setBanner(null)
+    setOwnChange(true)
     try {
       const res = await api.post<Row>(
         `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:${action}`,
@@ -402,6 +403,8 @@ export function FormView({
       }
     } catch (err) {
       setBanner(err instanceof ApiError ? err.message : 'Action failed')
+    } finally {
+      setOwnChange(false)
     }
   }
 
@@ -714,7 +717,7 @@ export function FormView({
               Browse &amp; Reflect
             </RouterLink>
           )}
-          {!isNew && <WorkflowActions table={table} name={name} />}
+          {!isNew && <WorkflowActions table={table} name={name} onChanging={setOwnChange} />}
           {submittable && (
             <span
               data-testid="status-badge"
@@ -1084,7 +1087,8 @@ export function FormView({
         onRefresh={async () => {
           await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
           await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
-          setRefusedStale(false)
+          // a failed read brought nothing in: the notice stays
+          if (queryClient.getQueryState(['doc', table, name])?.status !== 'error') setRefusedStale(false)
         }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">
