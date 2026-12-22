@@ -111,8 +111,8 @@ test('UI-025: at desktop width the sidebar is never inert', async ({ admin }) =>
 test('UI-025: a mounted layout crossing 768 pixels switches between the drawer and the static sidebar', async ({ admin }) => {
   const screenSize = viewport(767)
   await renderApp('/featherbase/admin', admin)
-  // The Admin shell is up (its "+ New" menu is a System Manager's).
-  await screen.findByTestId('import-data-link', {}, { timeout: 8000 })
+  // The Admin shell is up (#1623: its Settings entry at the sidebar's foot).
+  await screen.findByTestId('settings-link', {}, { timeout: 8000 })
   expect(sidebar()).toHaveAttribute('inert')
 
   screenSize.resize(768)

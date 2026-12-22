@@ -93,9 +93,12 @@ test("Tree Of All names a line by its title even where the list leads with a lin
 
 // Codex review: the tree asks for a row's title only where the viewer may read that column.
 test('Tree Of All opens for someone who may not read the title column', async ({ admin, createUser }) => {
+  // #1623: Tree Of All is offered where the Table links to another, so this one links to a zone.
+  await admin.post('/api/table_def', { name: 'Ltp Zone', columns: [{ column_name: 'zone_name', column_type: 'Data' }] })
   await admin.post('/api/table_def', {
     name: 'Ltp Secret', title_column: 'codename',
-    columns: [{ column_name: 'codename', column_type: 'Data', tier: 'restricted' }, { column_name: 'note', column_type: 'Data', in_list_view: true }],
+    columns: [{ column_name: 'codename', column_type: 'Data', tier: 'restricted' }, { column_name: 'note', column_type: 'Data', in_list_view: true },
+      { column_name: 'zone', column_type: 'Reference', reference_table: 'Ltp Zone' }],
   })
   await admin.post('/api/save_row', { table: 'Ltp Secret', row: { codename: 'Falcon', note: 'visible note' } })
   const reader = await createUserWithRole(admin, createUser as never, { role: 'Ltp Basic', table: 'Ltp Secret', tier: 'basic', can_read: true })

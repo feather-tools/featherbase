@@ -46,7 +46,8 @@ test('signing in, the Administrator can defer the welcome guide and resume it, a
   await waitFor(() => expect(screen.queryByTestId('welcome-setup')).not.toBeInTheDocument())
   expect(screen.queryByTestId('health-banner')).not.toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('link', { name: 'Welcome' }))
+  // #1623: Welcome is on Settings.
+  await userEvent.click((await openSettings()).getByRole('link', { name: 'Welcome' }))
   const again = await screen.findByTestId('welcome-setup')
   await userEvent.click(within(again).getByRole('link', { name: 'Set up administrators' }))
   const setup = await screen.findByTestId('first-run-setup')
