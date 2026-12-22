@@ -182,8 +182,8 @@ export function FieldControl({
       )
     }
     default:
-      // The kit's control for the column's kind (#1670), as on any package's page. The Admin's uploads stay public, as
-      // they were before it (#1728 makes them private).
+      // The kit's control for the column's kind (#1670), as on any package's page. A file put in a column is private unless
+      // the column says its files are public (#1728).
       return wrap(
         <ColumnControl
           table={meta.name}
@@ -194,7 +194,6 @@ export function FieldControl({
           inputProps={common}
           className={base}
           translate={t}
-          private={false}
         />,
       )
   }

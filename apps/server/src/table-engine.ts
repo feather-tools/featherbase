@@ -170,6 +170,9 @@ export const columnSchema = z.object({
   // EDS-3: true column name on a bound Table's source when the legal
   // column_name had to differ (reserved word, illegal characters).
   source_column: optionalString,
+  // #1728: a file column whose files people see without opening its record (the site's logo, a person's picture).
+  // Set only by the platform's migrations and an app's manifest; the Table routes refuse it.
+  public_files: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
 })
 
 /** #1287: "System" is the platform's own module (its built-in System page lists the platform's Tables), so no
@@ -746,6 +749,8 @@ export async function updateTable(
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
       else if (opts.clear_descriptions?.includes(f.column_name)) row.description = null
+      // #1728: kept when the update leaves it out, as an Admin's save of the Table does.
+      if (f.public_files !== undefined) row.public_files = f.public_files
       if (!old) {
         await tx`insert into column_def ${tx({
           parent: name,
@@ -1160,6 +1165,7 @@ export async function createTable(
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
       if (f.description != null) columnRow.description = f.description
+      if (f.public_files) columnRow.public_files = true
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`
     }
     // BV1!: a bound Table never causes DDL — no CREATE TABLE, no RLS, no
