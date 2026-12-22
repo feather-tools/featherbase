@@ -104,9 +104,9 @@ test('an app is packed as its contract only: its exports, no dependencies, no sc
     name: 'tickets', private: true, type: 'module', featherbase: 'featherbase.json', files: ['dist'],
     exports: { './report-feedback': './src/report-feedback.ts' },
     scripts: { build: 'vite build' }, dependencies: { react: '^19' }, devDependencies: { vite: '^8' },
-  }, workspace, { name: 'tickets', version: '0.2.26' })
+  }, workspace, { name: 'tickets', version: '0.2.27' })
   assert.deepEqual(packed, {
-    name: 'tickets', version: '0.2.26', type: 'module',
+    name: 'tickets', version: '0.2.27', type: 'module',
     exports: { './report-feedback': './src/report-feedback.ts' },
   })
   assert.deepEqual(contractFiles({ exports: { './report-feedback': './src/report-feedback.ts', './x': { default: './src/x.ts' } } }), ['src/report-feedback.ts', 'src/x.ts'])
