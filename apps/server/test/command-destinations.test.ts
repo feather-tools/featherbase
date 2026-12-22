@@ -101,7 +101,7 @@ describe('#737 command destinations', () => {
     const outsider = await createUser({ roles: [] })
     const inventory = await outsider.get<Inventory>(PATH)
     expect(inventory.tables).toEqual([])
-    expect(inventory.pages.map((p) => p.label).sort()).toEqual(['Connected Apps', 'Sign-In Methods', 'What You Can See'])
+    expect(inventory.pages.map((p) => p.label).sort()).toEqual(['Connected Apps', 'Sign-In Methods', 'Starred', 'What You Can See'])
     expect(inventory.pages.every((p) => p.kind === 'Account')).toBe(true)
   })
 
