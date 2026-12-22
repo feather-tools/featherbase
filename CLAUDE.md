@@ -6,7 +6,7 @@ The shared process comes from the template
 [siraj-samsudeen/intent-driven-with-human-control](https://github.com/siraj-samsudeen/intent-driven-with-human-control),
 through Copier. Change it in the template and pull it with `copier update`, not here; the
 project's own values are in `.copier-answers.yml`. Add the project's own rules under `## Project`
-at the end of `AGENTS.md`, which every agent reads, Codex included.
+at the end of `AGENTS.md`, which every agent reads.
 
 ## Where the process lives
 
@@ -28,9 +28,11 @@ The template was built for OpenCode; these files adapt it without moving any:
   `adversarial-authoring` is the exception: a Claude Code version of the OpenCode skill.
 - `.claude/agents/` holds Claude Code versions of the template's `.opencode/agent/` subagents.
 
-On Claude Code, `adversarial-authoring` uses the Codex CLI as the reviewer when it is installed,
-otherwise a different Claude model than the author, and runs only when the human agrees to it.
+**Reviews run on Opus or Fable, never Codex** (owner, 22-Dec-2026: there is no Codex subscription
+any more, though the `codex` command may still be installed). `AGENTS.md` § Review guidelines says
+which one when. `adversarial-authoring` follows the same rule, and runs only when the human agrees
+to it.
 
 ## Project
 
-The project's own rules are in `AGENTS.md` § Project, so Codex reads them too.
+The project's own rules are in `AGENTS.md` § Project.

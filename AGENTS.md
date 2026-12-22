@@ -9,14 +9,15 @@
 
 ## Review guidelines
 
-These apply to every review of a change: local reviews before a PR, and PR reviews (Codex's
-GitHub reviewer reads this section).
+These apply to every review of a change: local reviews before a PR, and PR reviews.
 
 **Stance.** The product evolves fast. Getting the functionality to fit the need matters more than
 perfect code. Do not add code, or follow-up issues, for things unlikely to happen.
 
-**Who reviews locally.** Codex, if it is available (`codex review --base main`); otherwise a
-review by a different Claude model than the one that wrote the code.
+**Who reviews locally.** A fresh Claude agent that did not write the code and has not seen the
+author's reasoning. Pick the model by how complex the task is: **Opus** for ordinary changes,
+**Fable** for complex or critical ones (permissions, security, data, architecture). Don't use
+Codex, even where the `codex` command is installed: there is no subscription any more.
 
 **UI changes take the UI route** (the `issue-workflow` skill): mockups, a numbered checklist in
 the issue, then an independent verifier against the real UI, before the owner sees code. A code
