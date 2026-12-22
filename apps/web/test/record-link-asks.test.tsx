@@ -3,11 +3,11 @@
 // text until the answer says yes. No Table's description is asked, so someone who may not read a Table leaves no
 // refusal in the Request Log. Every person and store is made up.
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RecordLink, canOpenTable, forgetOpens, forgetPlatformReads, thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // a package's page, not the Admin
-beforeAll(() => thisPageIsTheAdmin(false))
+beforeEach(() => thisPageIsTheAdmin(false))
 
 function serve(tables: string[] | 'down') {
   const asked: string[] = []

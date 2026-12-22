@@ -6,7 +6,7 @@ import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1703: these tests draw the Admin's screens, as its entry (src/main.tsx) does: a record link opens in the Admin its
-// viewer is using. A test of a package's page says otherwise (record-link-package-page.test.tsx).
+// viewer is using. A test of a package's page says otherwise for itself (tickets-page.ts, say).
 thisPageIsTheAdmin()
 
 // Records every root a page makes for itself (test/page-roots.ts).
@@ -75,6 +75,7 @@ afterEach(() => {
   // The UI kit holds its answers apart from react-query, one store per client for the whole run: like each test's
   // fresh QueryClient, one test's answers must not be drawn first by the next, whose Table may share a name (#1663).
   forgetPlatformReads()
+  thisPageIsTheAdmin()
   // A spy one test leaves on would be the next test's "real" function, and
   // Vitest 4+ re-spies a spy in place instead of wrapping it, so a pass-through
   // spy (`real = globalThis.fetch; spyOn(...)(() => real(...))`) calls itself.

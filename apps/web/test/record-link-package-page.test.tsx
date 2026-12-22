@@ -3,12 +3,12 @@
 // text, never a link to "Your apps … ask your administrator". The viewer is asked once per page, never per link.
 // These render the kit alone, as a package's page does. Every record is made up.
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RecordLink, RecordPagesProvider, forgetPlatformReads, thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import { rowHref } from 'shared'
 
 // a package's page, not the Admin
-beforeAll(() => thisPageIsTheAdmin(false))
+beforeEach(() => thisPageIsTheAdmin(false))
 
 function serve({ admin }: { admin: boolean }) {
   const asked: string[] = []
