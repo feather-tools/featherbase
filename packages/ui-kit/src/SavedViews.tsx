@@ -78,6 +78,9 @@ export function SavedViewsBar({
   const countKey = user ? `fc-filter-count:${user}` : ''
   const dismissKey = user ? `fc-nudge-dismissed:${user}` : ''
 
+  // A refusal was about a chip: naming a new view leaves it behind.
+  useEffect(() => { if (naming) setRefusal('') }, [naming])
+
   // Another Table, other filters or another person: a name half written was for the ones before.
   const person = useRef<string | undefined>(undefined)
   const [draftOf, setDraftOf] = useState(0)
@@ -193,7 +196,7 @@ export function SavedViewsBar({
     setNudgeGone(true)
   }
 
-  if (list.length === 0 && !showForm) return null
+  if (list.length === 0 && !showForm && !refusal) return null
 
   return (
     <div className="mb-3" data-testid="saved-views-bar">

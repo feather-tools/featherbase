@@ -42,17 +42,17 @@ describe('stars on shared views', () => {
 })
 
 /** The bar over the person's saved views, with one answer that a test can turn into a failure. */
-function barOf(views: Record<string, unknown>[], answers: { whoami?: () => Promise<unknown>; remove?: () => Promise<unknown> } = {}) {
+function barOf(views: Record<string, unknown>[], answers: { whoami?: () => Promise<unknown>; remove?: () => Promise<unknown> } = {}, naming = false) {
   let stored: { starredViews: string[] } = { starredViews: [] }
   const calls = {
     get: (path: string) => path === '/api/whoami' ? (answers.whoami?.() ?? Promise.resolve({ row_id: 'asha' }))
-      : path.startsWith('/api/saved_views') ? Promise.resolve({ views }) : Promise.resolve({ settings: { ...stored } }),
+      : path.startsWith('/api/saved_views') ? Promise.resolve({ views: [...views] }) : Promise.resolve({ settings: { ...stored } }),
     // As the server merges it: a save replaces the whole list of stars.
     put: (_path: string, body: typeof stored) => new Promise((done) => setTimeout(() => { stored = { ...stored, ...body }; done({ ok: true }) }, 20)),
     delete: () => answers.remove?.() ?? Promise.resolve({}),
   } as unknown as PlatformCalls
   const bar = (filters: ListFilter[], naming = false) => <PlatformProvider calls={calls}><SavedViewsBar table="pantry.item" filters={filters} onApply={() => {}} naming={naming} onNamingChange={() => {}} /></PlatformProvider>
-  const { rerender } = render(bar([['shelf', '=', 'Top']], true))
+  const { rerender } = render(bar([['shelf', '=', 'Top']], naming))
   return { stars: () => stored.starredViews, show: (filters: ListFilter[]) => rerender(bar(filters)) }
 }
 
@@ -71,7 +71,7 @@ test('two views starred one straight after the other are both kept', async () =>
 
 test('one failed read of who is signed in keeps the views and a name half written', async () => {
   let down = false
-  barOf([VIEW], { whoami: () => down ? Promise.reject(new Error('Failed to fetch')) : Promise.resolve({ row_id: 'asha' }) })
+  barOf([VIEW], { whoami: () => down ? Promise.reject(new Error('Failed to fetch')) : Promise.resolve({ row_id: 'asha' }) }, true)
   await userEvent.type(await screen.findByRole('textbox', { name: 'View name' }), 'Half')
   down = true
   await act(async () => { window.dispatchEvent(new Event('focus')); await new Promise((r) => setTimeout(r, 20)) })
@@ -85,4 +85,12 @@ test('a refused delete is said in the platform\'s words, until the person moves 
   expect(await screen.findByRole('alert')).toHaveTextContent('Saved view v2 does not exist')
   show([])
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test("a refusal about the Table's only view is still said once that view is gone", async () => {
+  const views = [{ ...VIEW, mine: true, shared: false }]
+  barOf(views, { remove: () => { views.length = 0; return Promise.reject(new PlatformRefusal('Saved view v2 does not exist', 404)) } })
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete view Low Stock' }))
+  await waitFor(() => expect(screen.queryByTestId('saved-view-chip')).not.toBeInTheDocument())
+  expect(screen.getByRole('alert')).toHaveTextContent('Saved view v2 does not exist')
 })
