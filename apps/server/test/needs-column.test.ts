@@ -45,7 +45,7 @@ describe('a needed column is checked where it is declared', () => {
       manifest.tables[0].columns.find((c: { column_name: string }) => c.column_name === 'counted_by').needs_column = 'team'
       writeFileSync(file, JSON.stringify(manifest, null, 2))
       const report = await validate({ paths: [root] })
-      expect(report.errors.map((e) => e.message).join('\n')).toContain('shelf.item: Counted By needs team, which is not a column of this Table')
+      expect(report.errors.map((e) => e.message).join('\n')).toContain('shelf.item: Counted by needs team, which is not a column of this Table')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -63,6 +63,10 @@ describe('a needed column is checked where it is declared', () => {
     const meta = await admin.get<{ columns: { column_name: string; needs_column?: string | null }[] }>(`/api/table/${encodeURIComponent(TASK)}:meta`)
     expect(meta.columns.find((c) => c.column_name === 'assignee')?.needs_column).toBe('project')
     expect(meta.columns.find((c) => c.column_name === 'project')?.needs_column ?? null).toBeNull()
+    // A column editor sends the column back with it emptied.
+    await admin.put(`/api/table_def/${encodeURIComponent(TASK)}`, { columns: [title, project, { ...assignee, needs_column: null }] })
+    const after = await admin.get<typeof meta>(`/api/table/${encodeURIComponent(TASK)}:meta`)
+    expect(after.columns.find((c) => c.column_name === 'assignee')?.needs_column ?? null).toBeNull()
   })
 })
 

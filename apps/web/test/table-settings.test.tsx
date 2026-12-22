@@ -166,6 +166,9 @@ test("a column's pane sets and clears the column it needs", async ({ admin }) =>
   expect(within(needs).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nothing', 'Code', 'Aisle'])
   await userEvent.selectOptions(needs, 'aisle')
   await waitFor(async () => expect((await columnOf(admin, 'bay') as { needs_column?: string })?.needs_column).toBe('aisle'))
+  // The pane shows the saved choice once the save is back.
+  await waitFor(() => expect(pane('Bay').getByRole('combobox', { name: 'Needs' })).toBeEnabled())
+  expect(pane('Bay').getByRole('combobox', { name: 'Needs' })).toHaveValue('aisle')
   await userEvent.selectOptions(pane('Bay').getByRole('combobox', { name: 'Needs' }), '')
   await waitFor(async () => expect((await columnOf(admin, 'bay') as { needs_column?: string | null })?.needs_column ?? null).toBeNull())
 })
