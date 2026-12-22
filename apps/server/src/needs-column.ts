@@ -10,6 +10,7 @@
 // definition and for an app's declaration alike.
 import { isEmptyFor, pickFirstMessage, prettifyLabel } from 'shared'
 import { AppError } from './errors'
+import { sameStoredValue } from './permissions'
 
 type Column = { column_name: string; column_type: string; label?: string | null; reqd?: boolean | null; needs_column?: string | null }
 type Row = Record<string, unknown>
@@ -47,7 +48,6 @@ export function neededColumnProblems(columns: readonly Column[]): Record<string,
 
 const isEmpty = (column: Column, value: unknown) => isEmptyFor(column.column_type, value)
 const emptyValue = (column: Column) => (column.column_type === 'Check' ? false : null)
-const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
 
 /**
  * Judge a row about to be saved, in place: refuse a value picked while its
@@ -70,7 +70,8 @@ export function applyNeededColumns(columns: readonly Column[], row: Row, old: Ro
       if (errors[c.column_name] || isEmpty(c, row[c.column_name])) continue
       const needed = byName.get(c.needs_column!)
       if (!needed || !isEmpty(needed, row[needed.column_name])) continue
-      const picked = old === null || !same(row[c.column_name], old[c.column_name])
+      // As a form sends it back: a stored date or amount reads differently from the one sent, and is the same.
+      const picked = old === null || !sameStoredValue(c.column_type, row[c.column_name], old[c.column_name])
       const neededEmptiedNow = emptied.has(needed.column_name) || (old !== null && !isEmpty(needed, old[needed.column_name]))
       if (picked && !neededEmptiedNow) {
         errors[c.column_name] = pickFirstMessage(labelOf(needed))
