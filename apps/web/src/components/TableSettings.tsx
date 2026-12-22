@@ -15,9 +15,10 @@ import { namingPreview } from './NamingControl'
 import { SettingsList } from './SettingsList'
 import { AddColumnPane, ColumnPane, ColumnsList } from './TableSettingsColumns'
 import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
+import { RulesList, usePackageRules } from './TableSettingsRules'
 
 // #1623: a Table's design on a page of its own, reached from More → Table Settings on its list: one page of lists
-// (Columns, Who Can Use It, This Table; Rules From Other Packages with #1632), each opening its pane beside them.
+// (Columns, Who Can Use It, Rules From Other Packages, This Table), each opening its pane beside them.
 // It holds what More's Table administration held, under the same conditions; a list or line with nothing this
 // person may do is left out. The server still decides every change.
 
@@ -53,6 +54,7 @@ export function TableSettings({ table }: { table: string }) {
     enabled: Boolean(meta.data),
     queryFn: () => api.post<{ count: number }>('/api/dashboard/count', { table }),
   })
+  const rules = usePackageRules(table)
 
   if (meta.isLoading) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.isError || !meta.data)
@@ -68,7 +70,7 @@ export function TableSettings({ table }: { table: string }) {
     : null
 
   return (
-    <div data-testid="table-settings">
+    <div data-testid="table-settings" data-rules={rules.isPending ? 'loading' : 'loaded'}>
       <PageHeader
         className="mb-4"
         breadcrumb={<><Link to="/featherbase/admin/table/$table" params={{ table }} search={{ filters: undefined }} className="hover:text-ink" data-testid="table-settings-list">{label}</Link>{' / Settings'}</>}
@@ -78,7 +80,10 @@ export function TableSettings({ table }: { table: string }) {
       />
       <ArchivedBanner table={table} meta={def} canUnarchive={isSystemManager} />
       {!may.any ? (
-        <Notice>You may read {label}, but not change how it is built.</Notice>
+        <div className="grid gap-8 pb-8">
+          <Notice>You may read {label}, but not change how it is built.</Notice>
+          <RulesList label={label} rules={rules} />
+        </div>
       ) : (
         <SplitWithPane place="right" pane={pane}>
           <div className="grid gap-8 pb-8">
@@ -86,7 +91,7 @@ export function TableSettings({ table }: { table: string }) {
               onOpen={(name) => setOpen({ kind: 'column', name })} onAdd={() => setOpen({ kind: 'add-column' })} />}
             {may.permissions && <AccessList def={def} open={open?.kind === 'role' ? open.role : null}
               onOpen={(role) => setOpen({ kind: 'role', role })} onAdd={() => setOpen({ kind: 'add-role' })} />}
-            {/* Rules From Other Packages joins here with #1632. */}
+            <RulesList label={label} rules={rules} />
             <ThisTable def={def} label={label} may={may} rows={rows.data?.count} />
           </div>
         </SplitWithPane>

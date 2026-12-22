@@ -1086,7 +1086,7 @@ describe('#1623: rules from other packages on Table Settings', () => {
         ['2', 'Zeta rules', 'Marks the trail', 'Keeps a store that has a code'],
       ])
     })
-    await step('neither is paused', async () => expect(within(screen.getByRole('region', { name: 'Rules From Other Packages' })).queryByText('Paused')).toBeNull())
+    await step('neither is paused', async () => expect((await ruleLines()).map((cells) => cells.includes('Paused'))).toEqual([false, false]))
   })
 
   scenario('A switched-off package\'s rule is paused', async ({ admin }, step) => {
