@@ -456,7 +456,7 @@ const GOOGLE: RedirectProvider = {
   off: GOOGLE_OFF,
   available: googleAvailable,
   authorizeUrl: (m, state, redirectUri, challenge, c) =>
-    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }),
+    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier) => exchangeCode(c.req.query('code'), redirectUri, m.client_id, verifier),
 }
 
@@ -466,7 +466,7 @@ const MICROSOFT: RedirectProvider = {
   callbackPath: MICROSOFT_CALLBACK_PATH,
   off: MICROSOFT_OFF,
   available: microsoftAvailable,
-  authorizeUrl: (m, state, redirectUri, challenge) => microsoftAuthorizeUrl(m, state, redirectUri, challenge),
+  authorizeUrl: (m, state, redirectUri, challenge, c) => microsoftAuthorizeUrl(m, state, redirectUri, challenge, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier, state) => exchangeMicrosoftCode(c.req.query('code'), redirectUri, m, verifier, state),
   stillAdmits: (m, v) => assertTenantAdmits(m, v.subject),
 }

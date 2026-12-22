@@ -63,7 +63,8 @@ export function microsoftNonce(state: string): string {
   return createHash('sha256').update(`microsoft-nonce:${state}`).digest('base64url')
 }
 
-export function microsoftAuthorizeUrl(method: SignInMethod, state: string, redirectUri: string, codeChallenge: string): string {
+/** `loginHint` (#1722): the account being signed in again, asked for by name; without one, the account picker. */
+export function microsoftAuthorizeUrl(method: SignInMethod, state: string, redirectUri: string, codeChallenge: string, loginHint?: string): string {
   if (!method.client_id) return `/api/oauth/mock/microsoft/consent?${new URLSearchParams({ state, redirect_uri: redirectUri })}`
   const p = new URLSearchParams({
     client_id: method.client_id,
@@ -73,7 +74,7 @@ export function microsoftAuthorizeUrl(method: SignInMethod, state: string, redir
     scope: 'openid profile email',
     state,
     nonce: microsoftNonce(state),
-    prompt: 'select_account',
+    ...(loginHint ? { login_hint: loginHint } : { prompt: 'select_account' }),
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
   })
