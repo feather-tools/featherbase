@@ -22,8 +22,9 @@ export async function hangsOnHiddenNote(held: Row, user: string): Promise<boolea
 export function hiddenNotesLeftOut(table: string, rel: string, user: string): ReturnType<typeof sql> {
   const reader = viewingAs() ? null : user
   if (table === 'Comment') return sql`(not ${sql(rel)}.only_me or ${sql(rel)}.created_by = ${reader})`
-  return sql`(${sql(rel)}.ref_table is distinct from 'Comment' or not exists (
-    select 1 from comment note where note.row_id = ${sql(rel)}.ref_name and note.only_me and note.created_by is distinct from ${reader}))`
+  // One anti-join, never a check per row: history is long.
+  return sql`not exists (select 1 from comment note where ${sql(rel)}.ref_table = 'Comment' and note.row_id = ${sql(rel)}.ref_name
+    and note.only_me and note.created_by is distinct from ${reader})`
 }
 
 /** Whether a saved row must stay inside the platform: a webhook or an email rule would hand it to others. */
