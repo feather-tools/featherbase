@@ -11,6 +11,7 @@ import { Calendar, PlatformProvider, Timeline, pageCalls, signPageCallsAs } from
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
+import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
 
@@ -29,7 +30,6 @@ afterEach(async () => {
   await loadInstalledApps()
 })
 
-type Client = { token?: string; post<T>(path: string, body: unknown): Promise<T>; get<T>(path: string): Promise<T> }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const now = new Date()
@@ -37,7 +37,7 @@ const now = new Date()
 const day = (d: number) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(d)}`
 
 /** The app's page: one kit view alone, signed in as the page's own client is (here, the tab's stored sign-in). */
-async function onThePage(as: Client, view: ReactElement, shown: string) {
+async function onThePage(as: TestClient, view: ReactElement, shown: string) {
   cleanup()
   localStorage.setItem('fc_token', as.token!)
   signPageCallsAs({})
@@ -47,7 +47,7 @@ async function onThePage(as: Client, view: ReactElement, shown: string) {
   return screen.findByTestId(shown, {}, LONG)
 }
 
-async function inTheAdmin(as: Client, view: 'calendar' | 'gantt', shown: string) {
+async function inTheAdmin(as: TestClient, view: 'calendar' | 'gantt', shown: string) {
   cleanup()
   await renderApp(`/featherbase/admin/table/${tableSlug(JOBS)}/view/${view}`, as as Parameters<typeof renderApp>[1])
   return screen.findByTestId(shown, {}, LONG)
@@ -65,14 +65,14 @@ async function moveEvent(id: string, to: number) {
   fireEvent.pointerUp(screen.getByTestId('calendar-view'))
 }
 
-async function aJob(admin: Client, row: Record<string, unknown>) {
+async function aJob(admin: TestClient, row: Record<string, unknown>) {
   expect(await discoverPackages([PLANNER])).toEqual([])
   await admin.post('/api/install_app', { name: 'planner' })
   await admin.post('/api/save_row', { table: JOBS, row: { row_id: 'JOB-FENCE', title: 'Paint the fence', ...row } })
 }
 
 scenario('An event moved on a package\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
-  let planner: Client
+  let planner: TestClient
   await step('a Job of the app "planner" that starts on the 3rd of this month', async () => {
     await aJob(admin, { starts_on: day(3) })
     planner = await createUser({ email: 'planner@example.test', roles: ['Planner'] })
@@ -98,7 +98,7 @@ scenario('An event moved on a package\'s page shows moved in the Admin, and the 
 }, 90_000)
 
 scenario('A bar stretched on a package\'s page shows stretched in the Admin', async ({ admin, createUser }, step) => {
-  let planner: Client
+  let planner: TestClient
   await step('a Job of the app "planner" from the 3rd to the 5th of this month', async () => {
     await aJob(admin, { starts_on: day(3), ends_on: day(5) })
     planner = await createUser({ email: 'planner@example.test', roles: ['Planner'] })
@@ -121,7 +121,7 @@ scenario('A bar stretched on a package\'s page shows stretched in the Admin', as
 }, 90_000)
 
 scenario("Someone who may only read can't move an event", async ({ admin, createUser }, step) => {
-  let reader: Client
+  let reader: TestClient
   await step('a Job of the app "planner" that starts on the 3rd of this month', () => aJob(admin, { starts_on: day(3) }))
   await step("a person who may read the app's Jobs but not change them", async () => {
     reader = await createUser({ email: 'reader@example.test', roles: [] })

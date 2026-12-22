@@ -60,7 +60,7 @@ function client({
       return { data: rows.map((r) => ({ ...r, updated_at: '2026-12-22 09:00:00' })), writable: Object.fromEntries(columns.map((c) => [c, movable])) } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
-    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   const pages = (children: React.ReactNode) => (
     <PlatformProvider calls={calls}>
@@ -209,7 +209,7 @@ function live(rows: (Row & { updated_at: string })[]) {
       return { data: rows.map((r) => ({ ...r })), writable: Object.fromEntries(columns.map((c) => [c, rows.map((r) => r.row_id)])) } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
-    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   return { patch, pages: (children: React.ReactNode) => <PlatformProvider calls={calls}>{children}</PlatformProvider> }
 }
