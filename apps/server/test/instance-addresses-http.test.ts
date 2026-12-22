@@ -9,7 +9,7 @@ import { withTimeFromNow } from './clock'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { alertAccessRequest } from '../src/waiting-for-access'
-import { expectStatus, makePerson } from './fixtures'
+import { expectStatus, grantRole, makePerson } from './fixtures'
 import { issueSession, resolveToken, setPasswordFromShell } from '../src/auth'
 import { mintHandoffTicket } from '../src/oauth'
 import { preAuthPolicy } from '../src/pre-auth-rate-limit'
@@ -191,9 +191,9 @@ describe('on an address that opens an app', () => {
 
 type SignedIn = { token: string; user: { row_id: string }; landing?: string; handoff?: string }
 
-/** A person who opens the app at DASH and cannot use the Admin: test-apps/fixtures/dash-stand-in, installed
- *  with its manifest's grant to All. ADR 0030: a grant to a role of one's own on any Table, the app's
- *  included, opens the Admin, and a grant to All never does, so this role holds nothing of its own. */
+/** The role that opens the app at DASH: test-apps/fixtures/dash-stand-in,
+ *  installed and opened to this role alone (its manifest opens it to All). Its holders may use the Admin
+ *  too (ADR 0030), but their own roles reach only Dash, so sign-in sends them there (#659's landing, kept). */
 const VIEWER = 'Dash Reader'
 async function viewerRole(admin: TestClient) {
   const [installed] = await sql`select 1 from installed_app where name = 'dash'`
@@ -202,7 +202,9 @@ async function viewerRole(admin: TestClient) {
   const { resolve } = await import('node:path')
   expect(await discoverPackages([resolve('../..', 'test-apps/fixtures/dash-stand-in')])).toEqual([])
   await admin.post('/api/install_app', { name: 'dash' })
+  await sql`delete from permission where ref_table = 'dash.note' and role = 'All'`
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: VIEWER } })
+  await grantRole(admin, { table: 'dash.note', role: VIEWER, can_read: true })
 }
 
 /** A person with a password and these roles; returns their id and login name. */
@@ -257,7 +259,7 @@ describe('landing after sign-in', () => {
     expect(body.landing).toBeUndefined()
   })
 
-  test("on the admin address, a person who can only open an app is handed to the app's address", async ({ api, admin }) => {
+  test("on the admin address, a person whose own roles reach only an app is handed to the app's address", async ({ api, admin }) => {
     const viewer = await personWith(admin, 'viewer.handed', [VIEWER])
     const { body } = await signIn(api, ADMIN, viewer.usr)
     expect(body.handoff).toMatch(new RegExp(`^${DASH}/api/handoff/start\\?ticket=`))

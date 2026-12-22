@@ -544,9 +544,9 @@ describe('PLAT-006: OAuth sign-in (mock provider)', () => {
 })
 
 describe('#3783: Google sign-in lands an app reader on their app', () => {
-  // ADR 0030 withdrew #659: a provisioned reader's grant on the app's Table opens the Admin, so neither
-  // session names a landing; the grant, not the app, decides who may use the Admin.
-  test('a provisioned app reader redeems a session that may use the Admin; a person with no roles may not', async ({ api, admin }) => {
+  // #659's landing, kept by ADR 0030: a reader whose own roles reach only the app lands there, and may use the
+  // Admin too; a person with no roles lands nowhere in particular and may not.
+  test('a provisioned app reader redeems a session that names the app as landing, and may use the Admin; others get none', async ({ api, admin }) => {
     const { canUseAdmin } = await import('../src/landing')
     const { discoverPackages } = await import('../src/runtime-packages')
     const { resolve } = await import('node:path')
@@ -568,7 +568,7 @@ describe('#3783: Google sign-in lands an app reader on their app', () => {
       const viewer = await mockSignIn(api, 'dm.test@jeyarama.com', 'DM Test')
       await expectStatus(viewer, 302)
       const v = await (await redeem(api, handoffCode(viewer), sidCookie(viewer))).json() as { user: { row_id: string }; landing?: string }
-      expect([v.user.row_id, v.landing, await canUseAdmin(dm)]).toEqual([dm, undefined, true])
+      expect([v.user.row_id, v.landing, await canUseAdmin(dm)]).toEqual([dm, '/barproof/', true])
 
       const plain = await mockSignIn(api, 'plain.user@jeyarama.com', 'Plain')
       const p = await (await redeem(api, handoffCode(plain), sidCookie(plain))).json() as { landing?: string }
