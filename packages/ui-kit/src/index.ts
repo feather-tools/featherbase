@@ -51,6 +51,8 @@ export { PathBar, RecentPaths, type PathStep } from './PathBar'
 export { TreeOutline, type TreeNode } from './TreeOutline'
 export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedArea } from './AreaPicker'
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
+export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPicker'
+export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
 export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
@@ -70,7 +72,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 // #1665: the list of a Table, the same in the Admin and on any package's page
 export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, listDefaultsWith, listFields, listLeader, listOrder, readableLinks, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
-export { ListSearch, NOT_A_LOGIN, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
+export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
@@ -79,6 +81,7 @@ export { Indicator, indicatorHue, isSourceColumn } from './Indicator'
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar

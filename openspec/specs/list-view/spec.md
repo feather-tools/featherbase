@@ -885,7 +885,7 @@ Then the page "Task Settings" shows the lists Columns, Who Can Use It and This T
 
 ### Requirement: A column or a role opens in a pane beside the lists
 
-Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer what the Columns page offers for it: label, column name (Rename), type (Make link, Make text, a link's target), the title column, In List, Required and Remove Column. A role's pane SHALL offer every right the Permissions page offers for that Table.
+Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer its label, Rename, Make link or Make text and a link's target, the title, In List, Required and Remove Column; on a Table read from an outside database, only the label, In List and the title. A role's pane SHALL offer Read, Change, Add and Delete, and Submit, Cancel and Amend where the rows are submitted or the role holds one.
 
 #### Scenario: A column opens beside the lists
 
@@ -949,4 +949,43 @@ When the user narrows the list on the app's page to the shelf "Top" and sorts it
 Then the app's page lists "Beans" before "Apricots"
 And the page's own address is kept, with the list's filters and sort beside it
 And the Admin's list, with the same filter, lists "Beans" before "Apricots"
+```
+
+### Requirement: Table Settings shows the rules other packages add
+
+Table Settings SHALL list the rules other packages add to the Table, in the order they run after the Table's own (#1623). Each names its package, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose package is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no package adds a rule to has none.
+
+#### Scenario: Two packages' rules on Shop Store
+
+```gherkin
+Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+When a System Manager opens its settings
+Then the rules read, in order, "Alpha rules" checking "Every store needs a code", then "Zeta rules" checking "Marks the trail" and refusing "Keeps a store that has a code"
+And neither is paused
+```
+
+#### Scenario: A switched-off package's rule is paused
+
+```gherkin
+Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+And "Alpha rules" is switched off
+When a System Manager opens its settings
+Then the rule from "Alpha rules" is paused and the rule from "Zeta rules" is not
+```
+
+#### Scenario: A reader sees the rules
+
+```gherkin
+Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+And the user may only read "Shop Store"
+When the user opens its settings
+Then the user sees both rules
+```
+
+#### Scenario: No package adds a rule to Shop Store
+
+```gherkin
+Given no package adds a rule to the table "Shop Store"
+When a System Manager opens its settings
+Then no rules from other packages are listed
 ```

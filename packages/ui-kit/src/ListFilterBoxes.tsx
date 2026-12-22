@@ -3,21 +3,9 @@
 // the same way. Each box reads and writes the same filter list the list keeps (in the page's address), so a box and
 // a chip never show one filter twice.
 import { useState, type ReactNode } from 'react'
-import { choiceLabel, type ListFilter as Filter } from 'shared'
+import { choiceLabel, NOT_A_LOGIN, type ListFilter as Filter } from 'shared'
 import { inputClasses, SearchInput } from './Field'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
-
-// #1016, #1019: a "Name" box reads as a login to a password manager, which then
-// adds its icon to it, knocks it out of line and opens its own list over the
-// picker's. Browsers read autocomplete; the rest are 1Password's, LastPass's,
-// Bitwarden's and Dashlane's own marks.
-export const NOT_A_LOGIN = {
-  autoComplete: 'off',
-  'data-1p-ignore': 'true',
-  'data-lpignore': 'true',
-  'data-bwignore': 'true',
-  'data-form-type': 'other',
-}
 
 // Standard filters (adopted from PR 2's Admin screen): typed per-column
 // inputs for the list's visible columns — Choices become dropdowns, text-ish

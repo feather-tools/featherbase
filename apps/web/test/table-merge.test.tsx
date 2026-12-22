@@ -11,7 +11,7 @@
 // The server is the real in-process one, so "every row lands under the
 // target's spelling" is checked against the database the merge wrote to.
 
-import { tableSlug } from 'shared'
+import { tableHref, tableSlug } from 'shared'
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, vi } from 'vitest'
@@ -95,6 +95,16 @@ test('folding pairs what it can, and refuses to guess the rest', async ({ admin 
   expect(screen.getByTestId('tm-tally')).toHaveTextContent('glor will be left behind')
 })
 
+// #1623: a missing column is added on the target's Table Settings.
+test("a column left behind points to the target's Table Settings to add it", async ({ admin }) => {
+  const user = userEvent.setup()
+  await seed(admin)
+  await openMerge(admin)
+  await chooseTarget(user)
+  await waitFor(() => expect(screen.getByTestId('tm-tally')).toHaveTextContent('glor will be left behind'))
+  expect(screen.getByTestId('tm-add-column-link')).toHaveAttribute('href', `${tableHref(DST)}/settings`)
+})
+
 test('sample values are shown, so "the same thing?" is answerable from the data', async ({
   admin,
 }) => {
@@ -142,6 +152,17 @@ test('the source is copied, never emptied — and the screen says so', async ({ 
   )
   const src = (await admin.get(`/api/table/${encodeURIComponent(SRC)}:count`)) as { count: number }
   expect(src.count).toBe(2)
+})
+
+test("a finished merge offers the way back to the source's list", async ({ admin }) => {
+  const user = userEvent.setup()
+  await seed(admin)
+  await openMerge(admin)
+  await chooseTarget(user)
+  await user.selectOptions(screen.getByTestId('tm-map-glor'), 'floor')
+  await user.click(screen.getByTestId('tm-go'))
+  const outcome = await screen.findByTestId('tm-outcome', {}, { timeout: 10_000 })
+  expect(within(outcome).getByRole('link', { name: `go back to ${SRC}` })).toHaveAttribute('href', tableHref(SRC))
 })
 
 test('a column left behind is left behind, and nothing else moves', async ({ admin }) => {
