@@ -39,6 +39,25 @@ describe('GET /api/chart', () => {
     expect(JSON.stringify(data)).not.toContain('Lakeside')
   })
 
+  test('a person on rows the reader may read is named, though their record is closed to the reader', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: JOB, id_pattern: 'prompt', columns: ['title', { column_name: 'doer', column_type: 'Reference', reference_table: 'Person' }] })
+    await grantRole(admin, { role: 'Crt Reader', table: JOB, can_read: true })
+    const [reader, doer] = [await createUser({ roles: ['Crt Reader'] }), await createUser({})]
+    await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', doer: doer.user } })
+    const [bar] = (await chart(reader, { table: JOB, group_by: 'doer' })).data
+    expect(bar).toEqual({ label: expect.not.stringContaining('psn_'), value: 1 })
+    expect((await chart(admin, { table: JOB, group_by: 'doer' })).data).toEqual([{ label: bar.label, value: 1, row_id: doer.user }])
+  })
+
+  test("a report's groups come largest first, as a Table's do", async ({ admin }) => {
+    await makeTable(admin, { name: JOB, id_pattern: 'prompt', columns: ['state'] })
+    await report(admin, { columns: ['state'], filters: [] })
+    for (const [row_id, state] of [['1', 'Done'], ['2', 'Open'], ['3', 'Open'], ['4', 'Away']]) await admin.post('/api/save_row', { table: JOB, row: { row_id, state } })
+    const want = [{ label: 'Open', value: 2 }, { label: 'Away', value: 1 }, { label: 'Done', value: 1 }]
+    expect((await chart(admin, { report: 'Crt jobs', group_by: 'state' })).data).toEqual(want)
+    expect((await chart(admin, { table: JOB, group_by: 'state' })).data).toEqual(want)
+  })
+
   test('a chart counting the rows of a report counts all of them, past the first 500', async ({ admin }) => {
     await makeTable(admin, { name: JOB, columns: ['state'] })
     await report(admin, { columns: ['state'], filters: [] })

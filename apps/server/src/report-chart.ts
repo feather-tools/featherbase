@@ -52,7 +52,8 @@ export async function runReportChart(
       const key = r[spec.group_by] == null ? '' : String(r[spec.group_by])
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
-    return { from, column: spec.group_by, data: [...counts.entries()].map(([label, value]) => ({ label, value })) }
+    return { from, column: spec.group_by, // largest first, then by label, as a Table's own chart is (groupCount)
+      data: [...counts].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) }
   }
 
   const { labelField, valueField } = pickFields(columns, rows, spec)

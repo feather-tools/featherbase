@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { actorNames } from './actor-names'
 import { AppError } from './errors'
 import { getMeta } from './meta'
-import { principalNames } from './people-directory'
 import { groupCount } from './query'
 import { runReportChart } from './report-chart'
 import { rowTitles } from './row-titles'
@@ -34,10 +34,11 @@ export async function chartBars(of: unknown, user: string): Promise<{ data: Bar[
   if (!target) return { data }
   const ids = [...new Set(data.map((bar) => bar.label).filter(Boolean))]
   const titles = new Map((await rowTitles(user, ids.map((row_id) => ({ table: target, row_id })))).map((row) => [row.row_id, row.title]))
-  // A person is named wherever they appear, also to someone who may not open their record.
-  const names = target === 'Person' ? await principalNames(ids, user) : {}
+  // As on the rows themselves (row-people.ts): a person on a row this reader may read is named, also where the reader
+  // may not open their record.
+  const names = target === 'Person' ? await actorNames(new Set(ids)) : new Map<string, string>()
   return { table: target, data: data.map(({ label: id, value }) => ({
-    label: titles.get(id) ?? names[id] ?? id, value, ...(titles.has(id) ? { row_id: id } : {}),
+    label: titles.get(id) ?? names.get(id) ?? id, value, ...(titles.has(id) ? { row_id: id } : {}),
   })) }
 }
 
