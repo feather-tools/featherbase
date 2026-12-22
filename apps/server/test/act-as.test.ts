@@ -45,7 +45,7 @@ describe('Act as: which requests run as whom', () => {
     ['DELETE', '/api/table/ToDo/x', 'person', 'refuse'], ['POST', '/api/table/ToDo/x:submit', 'person', 'refuse'], ['POST', '/api/table/ToDo:bulk-edit', 'person', 'refuse'],
     ['POST', '/api/app_actions/dash/decide', 'person', 'refuse'],
     // Refused in both: everything else that changes something.
-    ['POST', '/api/upload_file', 'refuse', 'refuse'], ['POST', '/api/assign', 'refuse', 'refuse'], ['POST', '/api/tags', 'refuse', 'refuse'], ['DELETE', '/api/tags/ToDo/x/y', 'refuse', 'refuse'],
+    ['POST', '/api/upload_file', 'refuse', 'refuse'], ['POST', '/api/assign', 'refuse', 'refuse'], ['POST', '/api/tags', 'refuse', 'refuse'], ['POST', '/api/shares', 'refuse', 'refuse'], ['PATCH', '/api/shares/s1', 'refuse', 'refuse'], ['DELETE', '/api/shares/s1', 'refuse', 'refuse'], ['DELETE', '/api/tags/ToDo/x/y', 'refuse', 'refuse'],
     ['POST', '/api/saved_views', 'refuse', 'refuse'], ['POST', '/api/permissions/ToDo', 'refuse', 'refuse'], ['POST', '/api/set_password', 'refuse', 'refuse'],
     ['POST', '/api/access_tokens', 'refuse', 'refuse'], ['DELETE', '/api/access_tokens/t1', 'refuse', 'refuse'], ['POST', '/api/service_accounts', 'refuse', 'refuse'],
     ['POST', '/api/people/psn_other/identities', 'refuse', 'refuse'], ['POST', '/api/people/psn_other/password_invite', 'refuse', 'refuse'], ['DELETE', '/api/identities/i1', 'refuse', 'refuse'],

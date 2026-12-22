@@ -508,7 +508,7 @@ async function attachedRowScopeCond(
     const targetMeta = ROW_ATTACHED_TABLES.has(target) ? null : await getMeta(target).catch(() => null)
     if (!targetMeta) continue
     if (!targetMeta.access_policy) branches.push(sql`(${rel}.ref_table = ${target} and ${rel}.ref_name in (
-      select share_name from share where share_table = ${target} and read = true
+      select share_name from share_in_force where share_table = ${target} and read = true
         and (person = ${user} or service_account = ${user})))`)
     const scope = await permissionScope(user, target, 'read')
     if (scope === 'none') continue

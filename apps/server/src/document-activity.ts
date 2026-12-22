@@ -8,6 +8,7 @@ import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
 import type { ActingMark } from './view-as-context'
+import type { SharingEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -150,8 +151,10 @@ export async function documentActivity(table: string, name: string, user: string
   const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
   const marks = new Map(acted.map((mark) => [mark.tester + mark.person, { tester: mark.tester, person: mark.person,
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
+  // #1661: whom the row was shared with, by name.
+  const sharedNames = await actorNames(versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -164,6 +167,7 @@ export async function documentActivity(table: string, name: string, user: string
         ...(data?.undo ? { undo: data.undo } : {}),
         // #859: who retired or reactivated the row, and why.
         ...(data?.retirement ? { retirement: data.retirement } : {}),
+        ...(data?.sharing ? { sharing: { ...data.sharing, person_name: sharedNames.get(data.sharing.person) ?? 'Unknown person' } } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },

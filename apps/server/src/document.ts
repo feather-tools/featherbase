@@ -2191,7 +2191,7 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
     const rows: RowValues[] = isBound(meta) ? await boundFetchRows(meta, rowIds)
       : await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} in ${sql(rowIds)}`
     const shares = new Set((isBound(meta) ? [] : await sql<{ share_name: string }[]>`
-      select share_name from share where share_table = ${meta.name} and share_name in ${sql(rowIds)}
+      select share_name from share_in_force where share_table = ${meta.name} and share_name in ${sql(rowIds)}
         and (person = ${user} or service_account = ${user}) and write = true`).map((s) => s.share_name))
     // Without a grant only a shared row can be changed, so the others need no check each.
     const granted = await permissionScope(user, meta.name, 'write') !== 'none'

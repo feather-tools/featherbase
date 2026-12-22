@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { isDeepStrictEqual } from 'node:util'
 import { sql } from './db'
 import { viewingAs } from './view-as-context'
@@ -202,18 +203,26 @@ export async function hasPermission(
   return (await permissionScope(user, table, action)) !== 'none'
 }
 
-// PERM-008: is this specific row shared with the user for this action?
+// #1661: which shares count while `fn` runs. 'none': only what roles and scopes give. 'app': those, and the
+// shares an app set itself (setReaders). Everything else of an ordinary check stays as it is.
+const countedShares = new AsyncLocalStorage<'none' | 'app'>()
+export const countingShares = <T>(which: 'none' | 'app', fn: () => Promise<T>): Promise<T> => countedShares.run(which, fn)
+
+// PERM-008: is this specific row shared with the user for this action? A share past its last day counts
+// for nothing: `share_in_force` leaves it out (migration 0201).
 export async function isSharedWith(
   user: string,
   table: string,
   name: string,
-  action: 'read' | 'write' | 'share',
+  action: 'read' | 'write',
 ): Promise<boolean> {
-  const col = action === 'read' ? 'read' : action === 'write' ? 'write' : 'share'
+  const counted = countedShares.getStore()
+  if (counted === 'none') return false
   const [row] = await sql`
-    select 1 from share
+    select 1 from share_in_force
     where share_table = ${table} and share_name = ${name}
-      and (person = ${user} or service_account = ${user}) and ${sql(col)} = true limit 1`
+      and (person = ${user} or service_account = ${user}) and ${sql(action)} = true
+      ${counted === 'app' ? sql`and set_by_app` : sql``} limit 1`
   return Boolean(row)
 }
 
@@ -276,7 +285,7 @@ export async function tableAccessFor(
   const names = (pick: (r: (typeof active)[number]) => boolean) =>
     [...new Set(active.filter(pick).map((r) => r.ref_table as string))].sort()
   const [shared] = await sql`
-    select exists (select 1 from share
+    select exists (select 1 from share_in_force
       where (person = ${principal} or service_account = ${principal}) and read = true) as any`
   const ownGrant = active.some((r) => r.role !== 'All')
   return {

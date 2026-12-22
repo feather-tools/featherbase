@@ -1,0 +1,114 @@
+// The rules of record-sharing (#1661) beside its scenarios (scenarios/record-sharing.test.ts).
+import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
+import type { RecordShares } from 'shared'
+import { sql } from '../src/db'
+import { test } from './pg-test'
+import { expectRefused, grantRole, makeTable, tableRef } from './fixtures'
+
+const NOTE = tableRef('Shr Note')
+type Who = TestClient & { user: string }
+type CreateUser = (spec: { roles?: string[]; fullName?: string }) => Promise<TestClient>
+
+async function world(admin: TestClient, createUser: CreateUser) {
+  await makeTable(admin, { name: NOTE.name, id_pattern: 'prompt', title_column: 'title', columns: ['title', 'body'] })
+  await admin.post(NOTE.url, { row_id: 'N-1', title: 'First', body: 'x' })
+  await grantRole(admin, { table: NOTE.name, role: 'Note Editor', can_read: true, can_write: true })
+  await grantRole(admin, { table: NOTE.name, role: 'Note Viewer', can_read: true })
+  await grantRole(admin, { table: 'Person', role: 'Note People', can_read: true })
+  const person = (fullName: string, ...roles: string[]) => createUser({ fullName, roles: [...roles, 'Note People'] }) as Promise<Who>
+  return { person, editor: await person('Editor', 'Note Editor'), viewer: await person('Viewer', 'Note Viewer'), guest: await person('Visitor'), other: await person('Other') }
+}
+const give = (as: TestClient, person: string, more: object = {}) =>
+  as.post<{ id: string }>('/api/shares', { table: NOTE.name, row_id: 'N-1', person, may: 'view', ...more })
+const shares = (as: TestClient) => as.get<RecordShares>(`/api/shares/${encodeURIComponent(NOTE.name)}/N-1`)
+const opens = (as: TestClient) => as.fetch(NOTE.rowUrl('N-1')).then((res) => res.status === 200)
+const patch = (as: TestClient, id: string, body: object) =>
+  as.fetch(`/api/shares/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+describe('record sharing: giving', () => {
+  test('one share a person: not oneself, not twice, not a day that has passed, not someone who isn’t there', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    await expectRefused(give(editor, editor.user), 417)
+    await expectRefused(give(editor, 'psn_nobody'), 417)
+    for (const day of ['2020-01-01', '2026-02-30', 'soon']) await expectRefused(give(editor, guest.user, { ends_on: day }), 417)
+    expect(await opens(guest)).toBe(false)
+    await give(editor, guest.user)
+    await expectRefused(give(editor, guest.user, { may: 'edit' }), 417)
+    expect(await sql`select write from share where person = ${guest.user}`).toEqual([{ write: false }])
+  })
+
+  test('what a share gives is never given on, on its own or on top of a role', async ({ admin, createUser }) => {
+    const { editor, viewer, guest, other } = await world(admin, createUser)
+    await give(editor, guest.user, { may: 'edit' })
+    await expectRefused(give(guest, other.user), 403)
+    // A viewer given more by a share gives only what their role gives them.
+    await give(editor, viewer.user, { may: 'edit' })
+    expect((await shares(viewer)).may_give).toBe('view')
+    await expectRefused(give(viewer, other.user, { may: 'edit' }), 403)
+    await give(viewer, other.user)
+    expect(await opens(other)).toBe(true)
+  })
+
+  test('someone who can’t open the record learns nothing of it, nor of its shares', async ({ admin, createUser }) => {
+    const { editor, guest, other } = await world(admin, createUser)
+    const { id } = await give(editor, guest.user)
+    await expectRefused(shares(other), 403)
+    await expectRefused(give(other, other.user), 403)
+    await expectRefused(other.delete(`/api/shares/${id}`), 404)
+    // The person it was shared with sees only that, not who else has it, and can't lengthen or widen it.
+    expect(await shares(guest)).toMatchObject({ may_give: null, shares: [], already: [], mine: { may: 'view' } })
+    expect((await patch(guest, id, { may: 'edit' })).status).toBe(404)
+    await expectRefused(guest.delete(`/api/shares/${id}`), 404)
+  })
+
+  test('access data and settings are never shared', async ({ admin, createUser }) => {
+    const { guest } = await world(admin, createUser)
+    for (const [table, row_id] of [['Role', 'Note Viewer'], ['Table', NOTE.name]] as const) {
+      const [before] = await sql`select count(*)::int as n from share`
+      const res = await admin.fetch('/api/shares', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ table, row_id, person: guest.user, may: 'view' }) })
+      expect([table, res.ok]).toEqual([table, false])
+      expect(await sql`select count(*)::int as n from share`).toEqual([before])
+    }
+  })
+
+  test('writing the Share Table directly is still a System Manager’s', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    await expectRefused(editor.post('/api/save_row', { table: 'Share', row: { share_table: NOTE.name, share_name: 'N-1', person: guest.user, read: true } }), 403)
+  })
+})
+
+describe('record sharing: changing and ending', () => {
+  test('an ended share can be given again, and an editor changes any', async ({ admin, createUser }) => {
+    const { editor, viewer, guest } = await world(admin, createUser)
+    const { id } = await give(viewer, guest.user)
+    expect((await patch(editor, id, { may: 'edit', ends_on: '2999-01-01' })).status).toBe(200)
+    expect((await shares(guest)).mine).toMatchObject({ may: 'edit', ends_on: '2999-01-01' })
+    // The viewer gave it, but may not give editing: they may take it back, not change it to stay.
+    expect((await patch(viewer, id, { ends_on: null })).status).toBe(403)
+    await sql`update share set ends_on = '2020-01-01' where row_id = ${id}`
+    expect(await opens(guest)).toBe(false)
+    expect((await shares(editor)).shares).toEqual([])
+    await give(editor, guest.user)
+    expect(await opens(guest)).toBe(true)
+    expect(await sql`select count(*)::int as n from share where person = ${guest.user}`).toEqual([{ n: 1 }])
+  })
+
+  test('whoever gave a share may take it back after they lose the record themselves', async ({ admin, createUser }) => {
+    const { viewer, guest } = await world(admin, createUser)
+    const { id } = await give(viewer, guest.user)
+    await sql`delete from has_role where parent = ${viewer.user} and role = 'Note Viewer'`
+    await viewer.delete(`/api/shares/${id}`)
+    expect(await opens(guest)).toBe(false)
+  })
+
+  test('a star on a record that was shared never shows it once the share ends', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    const { id } = await give(editor, guest.user)
+    await sql`insert into starred_record (person, ref_table, ref_name, place) values (${guest.user}, ${NOTE.name}, 'N-1', 1)`
+    const starred = async () => JSON.stringify(await guest.get('/api/stars'))
+    await editor.delete(`/api/shares/${id}`)
+    expect(await starred()).not.toContain('N-1')
+    expect(await starred()).not.toContain('First')
+  })
+})
