@@ -56,6 +56,7 @@ import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { LeaveWarning } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -1170,21 +1171,7 @@ export function FormView({
           </button>
         </div>
       )}
-      {leaveGuard.status === 'blocked' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => leaveGuard.reset()}
-          onKeyDown={(e) => e.key === 'Escape' && leaveGuard.reset()}>
-          <div role="dialog" aria-modal="true" aria-labelledby="unsaved-leave-title" data-testid="unsaved-leave-dialog"
-            className={raisedClasses('w-full max-w-lg p-4')} onClick={(e) => e.stopPropagation()}>
-            <h2 id="unsaved-leave-title" className="mb-2 text-base font-semibold text-ink">{t('Leave without saving?')}</h2>
-            <p className="mb-3 text-sm text-ink-muted">{t("Your changes to this form haven't been saved.")}</p>
-            <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-              <button autoFocus onClick={() => leaveGuard.reset()} className={buttonClasses()}>{t('Stay')}</button>
-              <button onClick={() => leaveGuard.proceed()} className={buttonClasses({ variant: 'danger' })}>{t('Leave without saving')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LeaveWarning open={leaveGuard.status === 'blocked'} onStay={() => leaveGuard.reset?.()} onLeave={() => leaveGuard.proceed?.()} t={t} />
     </div>
   )
 }
