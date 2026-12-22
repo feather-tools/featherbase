@@ -132,7 +132,9 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   // changed meanwhile (a switch, or sign-out continuing as another), the
   // answer is about the departed one and must not end the new one.
   if (res.status === 401 && getToken() === token) {
-    clearSession()
+    // With no session left there is none to end; ending it again would have the kit's parts read again, and be refused
+    // again, without end.
+    if (token) clearSession()
     // Already on the login screen there is nothing to redirect to — a hard
     // reload here just destroys in-flight state (a stale query 401ing during
     // the logout transition, #101 review).
