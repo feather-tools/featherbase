@@ -10,4 +10,4 @@
 ## 3. Checks
 
 - [x] 3.1 Path row tests reworded for the agreed points 1 to 4; the ▾ and "‹ 3 of 12 ›" stay where the row shows and their keys still work where it doesn't
-- [ ] 3.2 Independent verifier against #1678 points 1 to 4
+- [x] 3.2 Independent verifier against #1678 points 1 to 4

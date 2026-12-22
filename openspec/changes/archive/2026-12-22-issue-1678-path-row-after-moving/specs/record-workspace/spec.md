@@ -2,7 +2,7 @@
 
 ### Requirement: The path bar shows only for a real path
 
-A list or row page SHALL show the path bar, with its Back, Forward and Recent paths, only when the path has been to two or more places. Steps that only filter the same list, or the same record in its pane, are one place, named by the first of them; choosing that place opens it as it was last left. With one place the bar SHALL NOT show, since it would only repeat the page's heading and the filter chips, and nothing else shows in its place. Each filter is still a step the browser's Back undoes. The bar has no Copy link: the address has the link. A person's remembered walks SHALL be offered in the sidebar's Recently Opened, so a walk can be reopened after signing in (#1288, #1678).
+A list or row page SHALL show the path bar, with Back, Forward and Recent paths, only when the path has been to two or more places. Steps that only filter one list, or one record in its pane, are one place, named by its first step and reopened as last left. Each filter stays a step the browser's Back undoes. The bar has no Copy link. Remembered walks SHALL be offered in the sidebar's Recently Opened (#1288, #1678).
 
 #### Scenario: A plain list
 
