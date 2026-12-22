@@ -9,7 +9,8 @@ import { farSideTable, farSides, groupBoxWords, groupRowFields, linksOnly, type 
 import { useNavigation } from '../lib/navigation'
 import { push as pushStep, type NavStep } from '../lib/nav-path'
 import { WhyMap, whyOfferQuery } from './WhyMap'
-import { ALL_ROWS, UNSEEN_ROW, forwardLinks, groupKey, groupOrder, groupRowsQuery, rowNameText, useRowName } from '../lib/relations'
+import { UNSEEN_ROW } from 'shared'
+import { ALL_ROWS, forwardLinks, groupKey, groupOrder, groupRowsQuery, rowNameText, useRowName } from '../lib/relations'
 
 type Row = Record<string, unknown>
 
