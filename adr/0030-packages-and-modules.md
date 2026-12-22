@@ -1,6 +1,6 @@
 # ADR 0030: Packages and modules: trusted packages, walls only where installs collide, screens from the platform at run time
 
-**Status:** Proposed · **Date:** 2026-12-21 · **Supersedes in part:** [ADR 0011](0011-platform-app-instance.md) ("Trust: no sandbox now", guardrail 2, and the rejection of apps that change another app's logic), [ADR 0029](0029-apps-depend-on-named-packages-packed-at-a-commit.md) (how an app's screens get the platform's UI) · **Epic:** [#1570](https://github.com/feather-tools/featherbase/issues/1570)
+**Status:** Accepted (owner, 22-Dec-2026) · **Date:** 2026-12-21 · **Supersedes in part:** [ADR 0011](0011-platform-app-instance.md) ("Trust: no sandbox now", guardrail 2, and the rejection of apps that change another app's logic), [ADR 0029](0029-apps-depend-on-named-packages-packed-at-a-commit.md) (how an app's screens get the platform's UI) · **Epic:** [#1570](https://github.com/feather-tools/featherbase/issues/1570)
 
 ## Context and Problem Statement
 
@@ -71,8 +71,9 @@ The test for every wall (owner, 21-Dec-2026, "ok - sounds good"):
 - Record pages, previews, reads and roles limited to the package's own Tables and roles.
 - Platform Tables reachable only through permissions the package declares.
 - Server code, jobs and scoping limited to the package's own Tables.
-- A package's Tables hidden from staff in the Admin (#659: the Admin count, own-pages landing and
-  the restricted shell).
+- A package's Tables hidden from staff in the Admin (#659: the Admin count and the restricted
+  shell). The landing is not a wall and stays until modules replace it: someone who uses one
+  package still goes straight to it on sign-in (owner, 22-Dec-2026).
 
 The row-by-row list, checked against the code, is in [Appendix A](#appendix-a-the-walls-row-by-row).
 
@@ -88,6 +89,11 @@ The objection in ADR 0011 was hidden rewriting, which makes upgrades painful. A 
 switchable rule keeps what the objection protected.
 
 ### 2. Permissions live in Featherbase roles
+
+The aim (owner, 22-Dec-2026): "move all sorts of permission ideas, role-based access control,
+role-level filtering, all of that into the platform, and every app should use this." So when a
+package shows another Table's rows, the person's own permission decides, and a package that relied
+on the platform's reads ships the grants its people need. Business Roles belong to the platform.
 
 What a person may read or change is decided by their roles, as for any Table. A package is not
 forced to declare permissions in `featherbase.json`. A package may still ship default roles and
@@ -202,7 +208,8 @@ Checked against the code at 14b3a8fb3 (21-Dec-2026). Paths are under `apps/serve
 | Job names and schedules unique; a package removes only its own | `app-jobs.ts`, `apps.ts` | Keep |
 | Request Log notes name own Tables only | `runtime-actions.ts` | Take down |
 | Dataset load roles: own roles only | `read-only-copy.ts` | Take down |
-| Admin counting, landing, the restricted shell, the switcher (#659) | `permissions.ts`, `landing.ts`, `RestrictedShell.tsx` | Take down; redone as modules |
+| Admin counting, the restricted shell, the switcher (#659) | `permissions.ts`, `RestrictedShell.tsx` | Take down; redone as modules |
+| Landing in the package a person uses (#659) | `landing.ts` | Keep until modules replace it |
 | A switched-off package's Tables refuse | `app-lifecycle.ts`, `search.ts`, `table-counts.ts` | Keep, and close its gap for plain-named Tables |
 | Page-version check | `index.ts`, `app-lifecycle.ts` | Keep |
 | Files inside the folder, compiled server code, no links | `runtime-packages.ts` | Keep |
