@@ -594,6 +594,38 @@ describe("the platform's UI and SDK", () => {
     ])
   })
 
+  test("an old entry says which package took its place", async () => {
+    const root = withSource({
+      'src/a.ts': [
+        `import { readSidebarRows } from '@featherbase/shop-floor/sidebar'`,
+        `import { HierarchyPicker } from '@featherbase/shop-floor/hierarchy'`,
+        `import { appClient } from '@featherbase/shop-floor/app-client'`,
+        `import { AppStart } from '@featherbase/shop-floor/app-start'`,
+        `import { rowHref } from '@featherbase/app-sdk/rows'`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.ts:1 imports @featherbase/shop-floor/sidebar, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:2 imports @featherbase/shop-floor/hierarchy, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:3 imports @featherbase/shop-floor/app-client, which is gone: use @featherbase/sdk',
+      'src/a.ts:4 imports @featherbase/shop-floor/app-start, which is gone: use @featherbase/sdk',
+      'src/a.ts:5 imports @featherbase/app-sdk/rows, which is gone: use @featherbase/sdk',
+    ])
+  })
+
+  test("a package's tests may use the platform's test kit; its screens may not", async () => {
+    const root = withSource({
+      'platform-test/rows.test.ts': `import { adminClient } from '@featherbase/app-test-kit'\n`,
+      'frontend-test/setup.ts': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'src/page.test.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'vitest.platform.config.ts': `import { platformConfig } from '@featherbase/app-test-kit/vitest'\n`,
+      'src/App.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      "src/App.tsx:1 imports @featherbase/app-test-kit, which is for a package's tests: a test file, a folder ending in -test, or a vitest config",
+    ])
+  })
+
   test('what a package installed or built is not read', async () => {
     const root = withSource({ 'node_modules/x/index.js': `import { OldPicker } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{OldPicker}from"@featherbase/ui-kit"` })
     expect((await validate({ paths: [root] })).errors).toEqual([])
