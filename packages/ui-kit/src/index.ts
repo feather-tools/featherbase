@@ -43,6 +43,7 @@ export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type 
 export { KindTag, LinkActions, LinkChip, nameAndCode, smallActionClasses } from './LinkChip'
 export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
 export { ActingBy, PersonLabel, RowPersonLabel } from './PersonLabel'
+export { Assignments, assignmentsPath } from './Assignments'
 export { CountChip, GroupChip, NoneFold } from './GroupChip'
 export { Hint, PeekCard } from './PeekCard'
 export { FieldGrid, type FieldGridField, type FieldGridGroup } from './FieldGrid'

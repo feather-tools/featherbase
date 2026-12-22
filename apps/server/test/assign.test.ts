@@ -180,6 +180,15 @@ describe('Assign a row to someone', () => {
     expect(note).toMatchObject({ ref_table: 'Asg Req Doc', ref_name: doc.row_id })
   })
 
+  test('the notification names who assigned it, never by their id (#1658)', async ({ admin, createUser }) => {
+    const doc = await world(admin)
+    const meena = await createUser({ fullName: 'Meena Asg', roles: ['Asg Req Reader'] })
+    const priya = await createUser({ roles: [] })
+    await meena.post('/api/assign', { table: 'Asg Req Doc', row_id: doc.row_id, assign_to: priya.user })
+    const [note] = await sql`select subject from notification_log where for_user = ${priya.user}`
+    expect(note!.subject).toBe(`Meena Asg assigned you Asg Req Doc ${doc.row_id}`)
+  })
+
   // SPEC: Assign a row to someone. The assign box on a row's form invites an
   // email address (#512), so an address finds the person it belongs to, in
   // any letter case, and the assignment goes to that person's id.

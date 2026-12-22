@@ -77,6 +77,7 @@ import { enqueue, loadJobs, retryJob, startWorker, stopWorker, syncScheduledJobs
 import { attachRealtime, closeSessionSockets, publishDocEvent, publishUserEvent } from './realtime'
 import { ACCOUNTS_PATH, accountRoutes } from './browser-accounts'
 import { createAssignment } from './assign'
+import { assignmentRoutes } from './assignment-routes'
 import { queueEmail, sendTestEmail } from './email'
 import { getSystemSettings } from './settings'
 import { MIN_PASSWORD_LENGTH, requestPasswordReset, resetPassword } from './password-reset'
@@ -1459,6 +1460,7 @@ app.route('/', tableDefRoutes)
 app.route('/', starRoutes)
 app.route('/', shareRoutes)
 app.route('/', chartRoutes)
+app.route('/', assignmentRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }
