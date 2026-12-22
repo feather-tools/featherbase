@@ -30,7 +30,7 @@ import { linkOptionalColumns } from './optional-links'
 import { appDeclaring, registerAppTables } from './app-own-tables'
 import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
-import { migrationSchema, migrationLedger, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
+import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
@@ -491,7 +491,7 @@ export async function readPackageDeclaration(directory: string) {
   const { version, ...declared } = JSON.parse(await readFile(manifestPath, 'utf8'))
   if (typeof version !== 'string') throw new Error('Expected "version" in featherbase.json')
   const pkg = { ...npm, version: packageVersion.parse(version) }
-  const manifest = manifestSchema.parse(declared)
+  const manifest = parseManifest(declared)
   if (!SUPPORTED_PLATFORM_VERSIONS.includes(manifest.platformVersion))
     throw new Error(`App ${manifest.name} was built for platform version ${manifest.platformVersion}; this Featherbase supports ${SUPPORTED_PLATFORM_VERSIONS.join(', ')}`)
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))
@@ -909,7 +909,12 @@ function installedRecord(row: Record<string, unknown>) {
 }
 
 /** An app's featherbase.json, parsed as an instance reads it (no files checked, no platform version required). */
-export const parseManifest = (value: unknown) => manifestSchema.parse(value)
+export function parseManifest(value: unknown) {
+  const manifest = manifestSchema.parse(value)
+  // #1694: each step's checksum is taken over it as written.
+  recordWritten(manifest.migrations, (value as { migrations?: unknown }).migrations)
+  return manifest
+}
 
 /** One side of an upgrade, as its declaration alone says it: the version, the parsed manifest and the npm name. */
 export interface DeclaredVersion { version: string; manifest: z.infer<typeof manifestSchema>; packageName: string }
@@ -922,7 +927,8 @@ export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, t
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
   const history = target.manifest.migrations
   const ledger = migrationLedger(history)
-  if (canonical(installedLedger) !== canonical(ledger.slice(0, installedLedger.length)))
+  // #1694: an entry an older platform recorded is accepted for the same step, unedited, as its parser took it.
+  if (installedLedger.length > history.length || !installedLedger.every((entry, index) => recordsStep(entry, history[index])))
     refuse('Migration checksum history changed or was omitted')
   const pending = history.slice(installedLedger.length)
   if (!pending.length || pending[0].fromVersion !== prior.version)
