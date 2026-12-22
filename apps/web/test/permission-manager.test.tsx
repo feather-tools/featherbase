@@ -7,7 +7,6 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
-import { openListMenu } from './list-menus'
 
 const DT = 'Pm Depots'
 const ENC = encodeURIComponent(DT)
@@ -20,13 +19,11 @@ async function seed(admin: { post: (p: string, b: unknown) => Promise<unknown> }
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
 }
 
-test('the list leads to the matrix; ticking and saving stores the grant', async ({ admin }) => {
+test('the matrix: ticking and saving stores the grant', async ({ admin }) => {
   const user = userEvent.setup()
   await seed(admin)
-  await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(decodeURIComponent(ENC)))}`, admin)
-  await openListMenu('Table administration')
-  await user.click(await screen.findByTestId('open-permissions', undefined, { timeout: 10_000 }))
-  expect(await screen.findByRole('heading', { name: `Permissions — ${DT}` })).toBeInTheDocument()
+  await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(decodeURIComponent(ENC)))}/permissions`, admin)
+  expect(await screen.findByRole('heading', { name: `Permissions — ${DT}` }, { timeout: 10_000 })).toBeInTheDocument()
 
   const save = screen.getByTestId('perm-save')
   expect(save).toBeDisabled()

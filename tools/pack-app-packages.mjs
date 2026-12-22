@@ -37,6 +37,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { applySharedSkills, planSharedSkills, SharedSkillsError, skillsRepositoryFor } from './shared-skills.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -311,5 +312,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1)
   }
   if (!existsSync(path.join(root, 'packages/shared/package.json'))) throw new Error(`not a platform source tree: ${root}`)
+  // A client repository's .featherbase/: its shared skills come with the same platform version (#1648).
+  // Checked first, so a refusal leaves the tarballs as they were.
+  const repo = skillsRepositoryFor(output)
+  let plan
+  if (repo) {
+    try { plan = planSharedSkills({ platform: root, repo }) } catch (error) {
+      if (!(error instanceof SharedSkillsError)) throw error
+      console.error(`!! ${error.message}`)
+      process.exit(1)
+    }
+  }
   for (const { name, tarball } of pack(path.resolve(output))) console.log(`packed ${name} -> ${path.join(output, tarball)}`)
+  if (plan) {
+    const { copied, removed } = applySharedSkills(plan, platformCommit())
+    console.log(`shared skills -> ${path.join(repo, '.claude', 'skills')}: ${copied.join(', ') || '(none listed)'}${removed.length ? `; removed ${removed.join(', ')}` : ''}`)
+  }
+}
+
+/** The platform commit packed: FEATHERBASE_SHA when set, else this checkout's, never an enclosing repository's. */
+function platformCommit() {
+  if (process.env.FEATHERBASE_SHA) return process.env.FEATHERBASE_SHA
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  try { return path.resolve(git('rev-parse', '--show-toplevel')) === path.resolve(root) ? git('rev-parse', 'HEAD') : null } catch { return null }
 }

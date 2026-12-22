@@ -1,0 +1,121 @@
+<!doctype html>
+<!--
+  Mockup, after: the Admin sidebar is for moving around; its tools sit under one Settings entry,
+  which opens the Settings page. ?state=manager (a System Manager) or ?state=member (anyone else).
+  All names and figures are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings (After)</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .side { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; gap: 1rem; padding: 1rem; }
+  .side-group { display: flex; flex-direction: column; gap: 0.375rem; }
+  .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 0.5rem; }
+  .entry { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .tool { display: grid; grid-template-columns: 1fr auto; gap: 0.125rem 0.75rem; }
+  .state-name { position: fixed; bottom: 0.5rem; right: 0.75rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder side" aria-label="Featherbase shell" id="side"></aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+<span class="fb-tag state-name" id="state-name"></span>
+
+<script type="application/json" id="fb-data">
+{
+  "modules": [ { "module": "Tasks", "current": true }, { "module": "System", "current": false } ],
+  "recent": [ { "table": "Task", "when": "now" } ],
+  "waiting_for_access": 2,
+  "groups": [
+    { "group": "Data", "everyone": false, "tools": [
+      { "tool": "New Table", "says": "Make a Table from columns, or from a spreadsheet", "everyone": false },
+      { "tool": "Import Data", "says": "Add or change rows from a file", "everyone": false },
+      { "tool": "Past Imports", "says": "What each import changed, and undo it", "everyone": false },
+      { "tool": "Glossary", "says": "What the words in this instance mean", "everyone": true }
+    ] },
+    { "group": "Data Sources", "everyone": false, "tools": [
+      { "tool": "Connect A Source", "says": "Read a database this instance does not hold", "everyone": false },
+      { "tool": "Warehouse", "says": "A data source · 3 databases", "everyone": false, "record": "Data Source" }
+    ] },
+    { "group": "People And Access", "everyone": true, "tools": [
+      { "tool": "Access Tokens", "says": "Keys for your scripts and agents", "everyone": true },
+      { "tool": "Waiting For Access", "says": "People who signed in and have no role yet", "everyone": false, "count": "waiting_for_access" },
+      { "tool": "Leavers Who Can Still Sign In", "says": "People who left and still have a way in", "everyone": false },
+      { "tool": "Link MotherDuck Accounts", "says": "Warehouse accounts still to match to a person", "everyone": false }
+    ] },
+    { "group": "This Instance", "everyone": false, "tools": [
+      { "tool": "Welcome", "says": "The first steps for a new instance", "everyone": false },
+      { "tool": "Apps", "says": "What is installed, and its version", "everyone": false },
+      { "tool": "Jobs", "says": "What runs on a schedule, and how it went", "everyone": false },
+      { "tool": "Instance Health", "says": "Checks that must pass for this instance to work", "everyone": false }
+    ] }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data()
+  const esc = fbLook.escape
+  const state = new URLSearchParams(location.search).get('state') || 'manager'
+  const manager = state === 'manager'
+  document.getElementById('state-name').textContent = 'State: ' + state
+
+  // The sidebar: only places to go. Not in the kit: the platform draws it; this is its outline.
+  document.getElementById('side').innerHTML = `
+    <span class="fb-tag">not in the kit: sidebar outline</span>
+    <div class="fb-search"><input class="fb-input" type="search" placeholder="Search or Command"></div>
+    <div class="side-group">
+      <p class="fb-label-text fb-muted">Modules</p>
+      ${data.modules.map((m) => `<a class="fb-link fb-text ${m.current ? 'fb-strong' : ''}" href="#">${esc(m.module)}</a>`).join('')}
+    </div>
+    <div class="side-group">
+      <p class="fb-label-text fb-muted">Recently Opened</p>
+      ${data.recent.map((r) => `<div class="entry"><a class="fb-link fb-text" href="#">${esc(r.table)}</a><span class="fb-small fb-subtle">${esc(r.when)}</span></div>`).join('')}
+    </div>
+    <div class="side-group">
+      <p class="fb-label-text fb-muted">Data</p>
+      <a class="fb-link fb-text" href="#">All Tables</a>
+    </div>
+    <div class="side-foot">
+      <div class="entry">
+        <a class="fb-link fb-text fb-strong" href="#" aria-current="page">Settings</a>
+        ${manager && data.waiting_for_access ? `<span class="fb-pill fb-pill--caution" aria-label="${data.waiting_for_access} waiting for access">${data.waiting_for_access}</span>` : ''}
+      </div>
+      <p class="fb-small fb-muted">Administrator · System Manager</p>
+    </div>`
+
+  // The Settings page: every tool the sidebar used to list, grouped, each with what it is for.
+  const groups = data.groups
+    .map((g) => ({ ...g, tools: g.tools.filter((t) => manager || t.everyone) }))
+    .filter((g) => g.tools.length)
+  document.getElementById('screen').innerHTML = `
+    <header class="fb-page-header">
+      <div class="fb-page-header-row">
+        <div class="fb-page-header-lead"><h1 class="fb-title">Settings</h1></div>
+      </div>
+      <div class="fb-status">${manager ? 'Everything that sets up this instance, its data and who can use it.' : 'Your own keys, and what the words here mean.'}</div>
+    </header>
+    <div class="tools">
+      ${groups.map((g) => `
+        <section class="fb-card" aria-labelledby="g-${esc(g.group)}">
+          <header class="fb-card-header"><h2 class="fb-card-title" id="g-${esc(g.group)}">${esc(g.group)}</h2></header>
+          <div class="fb-card-body fb-stack fb-stack--tight">
+            ${g.tools.map((t) => `
+              <div class="tool">
+                ${t.record ? `<a class="fb-record-link" href="#" data-table="${esc(t.record)}" data-row="${esc(t.tool)}"><span class="fb-record-name">${esc(t.tool)}</span></a>` : `<a class="fb-link fb-text fb-strong" href="#">${esc(t.tool)}</a>`}
+                <span>${t.count && data[t.count] ? `<span class="fb-pill fb-pill--caution">${data[t.count]} waiting</span>` : ''}</span>
+                <span class="fb-small fb-muted">${esc(t.says)}</span>
+              </div>`).join('')}
+          </div>
+        </section>`).join('')}
+    </div>`
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { tableSlug } from 'shared'
 import { recordAction } from '../src/lib/recents'
 import { test, expect, renderApp } from './pg-test'
+import { chooseStatus } from './list-menus'
 
 const TABLE = 'Strip Bin'
 const path = `/featherbase/admin/table/${encodeURIComponent(tableSlug(TABLE))}`
@@ -58,7 +59,7 @@ test('#959 a retired row leaves the Recent strip until Show retired is on', asyn
   expect(screen.getAllByTestId('recent-strip-row')).toHaveLength(1)
   expect(screen.getByTestId('recent-strip')).not.toHaveTextContent('Retired bin')
 
-  fireEvent.click(screen.getByTestId('list-show-retired-toggle'))
+  await chooseStatus('All')
   await waitFor(() => expect(screen.getAllByTestId('recent-strip-row')).toHaveLength(2))
   expect(screen.getByTestId('recent-strip')).toHaveTextContent('Retired bin')
 })

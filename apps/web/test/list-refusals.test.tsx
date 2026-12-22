@@ -54,13 +54,12 @@ test('a bulk delete that meets a row the server will not delete deletes nothing 
 test('the Delete Table dialog closes on a click outside it and on Escape, deleting nothing', async ({ admin }) => {
   await seed(admin, 'Lrf Keep')
   await open(admin, 'Lrf Keep')
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   fireEvent.click(await screen.findByTestId('delete-table'))
   fireEvent.click(screen.getByTestId('delete-table-dialog').parentElement!)
   expect(screen.queryByTestId('delete-table-dialog')).not.toBeInTheDocument()
 
-  // The menu closed when its dialog took the focus, as it does in a browser.
-  await openListMenu('Table administration')
+  // #1623: Delete is on Table Settings, which stays open behind the dialog.
   fireEvent.click(screen.getByTestId('delete-table'))
   fireEvent.keyDown(screen.getByTestId('delete-table-dialog'), { key: 'Escape' })
   expect(screen.queryByTestId('delete-table-dialog')).not.toBeInTheDocument()

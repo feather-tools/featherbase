@@ -7,6 +7,7 @@ import type { Sql } from 'postgres'
 import { tableHref } from 'shared'
 import { invalidateMeta } from 'server/src/meta'
 import { test, expect, renderApp } from './pg-test'
+import { openColumns } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -96,11 +97,11 @@ test("a list's column picker and bulk edit name unlabelled columns by their colu
   await seed(admin, db)
   const user = userEvent.setup()
   await renderApp(tableHref(T), admin)
-  await user.click(await screen.findByTestId('list-columns'))
+  await openColumns()
   const popup = screen.getByTestId('list-columns-popup')
   expect(within(popup).getByTestId('list-col-toggle-item').closest('label')).toHaveTextContent('item')
   expect(within(popup).getByTestId('list-col-toggle-note').closest('label')).toHaveTextContent('note')
-  await user.click(screen.getByTestId('list-columns'))
+  await user.click(screen.getByTestId('list-columns-done'))
   await waitFor(() => expect(within(screen.getByTestId('list-rows')).getAllByTestId('row-check')).toHaveLength(1))
   await user.click(within(screen.getByTestId('list-rows')).getAllByTestId('row-check')[0])
   expect(within(await screen.findByTestId('bulk-edit-field')).getByRole('option', { name: 'note' })).toBeInTheDocument()

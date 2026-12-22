@@ -135,8 +135,10 @@ describe('record-workspace', () => {
     await step('the selection offers deletion of rows separately from deletion of the Table', async () => {
       await onScreen().within(byTestId('bulk-delete'), (el) => el.assertText('Delete rows'))
       expect(screen.queryByTestId('delete-table')).not.toBeInTheDocument()
-      await openListMenu('Table administration')
-      await onScreen().within(byTestId('delete-table'), (el) => el.assertText('Delete Table'))
+      // #1623: deleting the Table is on Table Settings, which More links to; not beside the selection.
+      await openListMenu('List actions')
+      expect(screen.getByTestId('open-table-settings')).toHaveAttribute('href', expect.stringMatching(/\/settings$/))
+      expect(screen.queryByTestId('delete-table')).not.toBeInTheDocument()
       await onScreen().pressKey('Escape')
     })
     await step('clearing the selection removes the row operations without changing Tenkasi', async () => {
@@ -156,13 +158,13 @@ describe('record-workspace', () => {
     await step('the user consults its list views and related navigation', async () => {
       await openList(reader)
       // #1242 (admin-lists 2): the other views share the View menu.
-      await openListMenu('View')
+      await openListMenu('Views')
       expect(await screen.findByTestId('open-report')).toBeVisible()
       await onScreen().pressKey('Escape')
       expect(screen.queryByTestId('open-report')).not.toBeInTheDocument()
     })
     await step('the list does not offer Table administration', async () => {
-      expect(await hasListMenu('Table administration')).toBe(false)
+      expect(await hasListMenu('Table Settings')).toBe(false)
       expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
     })
     await step('Tenkasi remains readable', () => openRow(reader))

@@ -21,6 +21,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { setSession } from '../src/lib/api'
 import { test, expect, renderApp } from './pg-test'
+import { openColumns } from './list-menus'
 
 const DT = 'Ls Settings'
 
@@ -69,7 +70,7 @@ async function settledSettings(admin: Admin, want: Stored['settings']): Promise<
 const firstRowText = () => screen.getByTestId('list-rows').querySelector('tr')?.textContent ?? ''
 
 async function hideCity() {
-  screen.getByTestId('list-columns').click()
+  await openColumns()
   ;(await screen.findByTestId('list-col-toggle-city')).click()
   await waitFor(() => expect(screen.queryByTestId('col-city')).not.toBeInTheDocument())
 }
