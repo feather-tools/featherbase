@@ -232,3 +232,9 @@ test('a right that does not apply still shows where a role holds it, so it can b
   const perms = await admin.get<{ perms: { role: string; can_read?: boolean; can_submit?: boolean }[] }>(`/api/permissions/${enc(SHELF)}`)
   expect(perms.perms.find((g) => g.role === 'Shelf Clerk')).toMatchObject({ can_read: true, can_submit: false })
 })
+
+test("a Sub-table column's Table is a link to it", async ({ admin }) => {
+  await renderApp(`${tableHref('Person')}/settings`, admin)
+  await screen.findByTestId('columns-platform', {}, W)
+  expect(list('Columns').getByRole('link', { name: 'Has Role' })).toHaveAttribute('href', expect.stringContaining(tableHref('Has Role')))
+})
