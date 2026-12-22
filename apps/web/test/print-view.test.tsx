@@ -7,10 +7,16 @@ import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
 import { createUserWithRole } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
-import { pdfText } from './pdf-text'
 
 // Printing — what the print page itself shows: the plain page, a format's
 // wording, the default letterhead and the user's choice of another or none.
+
+// The web lanes have no browser for the server's PDFs: the print path runs whole, up to the page it would make, which
+// comes back as the file and is read as text. The PDF's bytes are the server's tests' (print-pdf.test.ts).
+vi.mock('server/src/print', async (load) => ({
+  ...await load<typeof import('server/src/print')>(),
+  renderPdf: async (html: string) => Buffer.from(html),
+}))
 
 const DT = 'Pv Order'
 
@@ -267,7 +273,7 @@ test('the print page downloads its PDF with the kit\'s button, with the letterhe
   await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
   expect([saved[0].name, saved[0].blob.type]).toEqual(['pv-1.pdf', 'application/pdf'])
   expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=Pv+Branch`])
-  const text = await pdfText(saved[0].blob)
+  const text = await saved[0].blob.text()
   expect(text).toContain('BRANCH HEADER')
   expect(text).not.toContain('MAIN HEADER')
   vi.restoreAllMocks()
@@ -284,7 +290,7 @@ test('the PDF is the page shown: someone who may not read print formats gets the
   await user.click(await screen.findByRole('button', { name: 'Download PDF' }))
   await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
   expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=none`])
-  const text = await pdfText(saved[0].blob)
+  const text = await saved[0].blob.text()
   expect(text).toContain('Stark Industries')
   expect(text).not.toContain('Bill to')
   expect(text).not.toContain('MAIN HEADER')

@@ -1,5 +1,5 @@
 // #1662: a record's PDF from a package's page. The package's page is the kit's button mounted alone, with nothing
-// declared, signed in as the page's own client is (the tab's stored sign-in). In-process server, real PDF.
+// declared, signed in as the page's own client is (the tab's stored sign-in). In-process server.
 // The app is a copy of test-apps/other with a restricted cost and no read grant for everyone.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -13,7 +13,13 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { createUserWithRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
-import { pdfText as textOf } from '../pdf-text'
+
+// The web lanes have no browser for the server's PDFs: the print path runs whole, up to the page it would make, which
+// comes back as the file and is read as text. The PDF's bytes are the server's tests' (print-pdf.test.ts).
+vi.mock('server/src/print', async (load) => ({
+  ...await load<typeof import('server/src/print')>(),
+  renderPdf: async (html: string) => Buffer.from(html),
+}))
 
 const scenario = scenarioFor(test, 'printing')
 const OTHER = join(resolve('../..'), 'test-apps/other')
@@ -70,7 +76,7 @@ scenario("A record's PDF from a package's page", async ({ admin, createUser }, s
     const saved = onThePage(reader)
     await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
     await waitFor(() => expect(saved).toHaveLength(1), LONG)
-    pdf = await textOf(saved[0])
+    pdf = await saved[0].text()
   })
   await step("the PDF is laid out by the default print format and carries the Task's values", async () => {
     expect(pdf).toContain('Task slip')
@@ -79,7 +85,7 @@ scenario("A record's PDF from a package's page", async ({ admin, createUser }, s
   await step('the PDF does not carry the cost', async () => {
     expect(pdf).not.toContain('4200')
     // while the same format, for someone who may read the cost, carries it
-    expect(await textOf(await (await admin.fetch('/api/print/other.task/TASK-PDF')).blob())).toContain('Cost 4200')
+    expect(await (await admin.fetch('/api/print/other.task/TASK-PDF')).text()).toContain('Cost 4200')
   })
   await step("someone who may not read Tasks asks for the Task's PDF on the app's page", async () => {
     stranger = await createUser({ email: 'stranger.pdf@example.com', fullName: 'Stranger Sam' })
