@@ -564,8 +564,9 @@ Then the delete is refused and the grant stays
 ### Requirement: An app's tables open the administration like any table's
 
 A grant to read an installed app's tables SHALL count towards the administration as a grant on any other
-table does, whether or not the app has pages of its own. Signing in SHALL NOT send a person into an app
-because their grants are on its tables.
+table does, whether or not the app has pages of its own. Until modules replace it, signing in SHALL still
+send a person whose own roles reach only tables of an app with pages of its own to that app, handed to its
+address where it has one; the administration stays open to them when they choose it.
 
 #### Scenario: A store manager who reads Dash's tables
 
@@ -576,6 +577,12 @@ Then it opens
 And Dash's tables are listed there
 And Dash still opens for the user
 ```
+
+#### Scenario: Signing in still takes Dash's reader to Dash
+
+- **WHEN** a store manager whose own roles reach only Dash's tables signs in
+- **THEN** Dash opens, and the user can still open the administration from it
+- **AND** once one of their roles also reaches one of the instance's own tables, signing in leaves them in the administration
 
 #### Scenario: A manager who also reads an instance table
 
