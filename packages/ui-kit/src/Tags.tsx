@@ -5,18 +5,27 @@ import { buttonClasses, touchTargetClasses } from './Button'
 import { cardClasses } from './Card'
 import { inputClasses } from './Field'
 import { pillClasses } from './StatusPill'
+import { Writes } from './LookOnly'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 /** Where one row's tags are read. */
 export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
 
-/** One row's tags: add one with Enter or Add, remove one with its ×. Read-only, a row with none shows nothing.
- *  `onChange` runs after each change, for a page that keeps the tags elsewhere too. */
+/** What the person may do on one row, as the server says (`tag`, `comment`, `upload`, …; all false while viewing as
+ *  someone). A kit component reads this rather than taking it as a prop. */
+export const rowCapabilitiesPath = (table: string, row: string) => `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}:capabilities`
+
+/** One row's tags: add one with Enter or Add, remove one with its ×, offered only when the server says this person may
+ *  tag the row. `readOnly`: the Table does not offer tags (a setting of the Table, not of the person); a row with none
+ *  then shows nothing. `onChange` runs after each change, for a page that keeps the tags elsewhere too. */
 export function Tags({ table, row, readOnly = false, onChange }: { table: string; row: string; readOnly?: boolean; onChange?: () => void }) {
   const calls = usePlatform()
   // The row's own tags path is the topic: every place showing them, the platform's bar included, draws a change.
   const path = tagsPath(table, row)
   const tags = usePlatformRead<{ tags: string[] }>(path)
+  const may = usePlatformRead<{ tag?: boolean }>(readOnly ? null : rowCapabilitiesPath(table, row))
+  // Nothing is offered until the server has said yes.
+  const offered = !readOnly && may.data?.tag === true
   const changed = usePlatformChange()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -39,12 +48,13 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
   async function remove(tag: string) {
     // The × is a small glyph inside the chip; a slip must not silently delete a tag.
     if (!window.confirm(`Remove the tag “${tag}”?`)) return
+    setError(null)
     try {
       await calls.delete(`${path}/${encodeURIComponent(tag)}`)
       await changed(path)
       onChange?.()
-    } catch {
-      // the chip stays, which says it was not removed
+    } catch (err) {
+      setError((err as { status?: number }).status ? (err as Error).message : 'Remove tag failed')
     }
   }
 
@@ -56,6 +66,8 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
         Tags
       </div>
       {tags.error && <p role="alert" className="text-sm text-negative">Tags could not be read.</p>}
+      {/* The add box and each × change something: while View as only looks, they explain instead (LookOnly). */}
+      <Writes>
       <div className="mb-2 flex flex-wrap gap-2" data-testid="tag-list">
         {tags.data?.tags.length === 0 && (
           <span className="text-xs text-ink-subtle">No tags</span>
@@ -67,7 +79,7 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
             data-testid="tag-chip"
           >
             {t}
-            {!readOnly && <button
+            {offered && <button
               onClick={() => remove(t)}
               aria-label={`Remove ${t}`}
               className={touchTargetClasses('ml-1 text-action hover:text-negative')}
@@ -77,7 +89,7 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
           </span>
         ))}
       </div>
-      {!readOnly && <div className="flex items-center gap-1">
+      {offered && <div className="flex items-center gap-1">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -90,6 +102,7 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
           Add
         </button>
       </div>}
+      </Writes>
       {error && (
         <p className="mt-1 text-xs text-negative" data-testid="tag-error">
           {error}

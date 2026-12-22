@@ -2,8 +2,9 @@
 // package's page (#1653). The kit cannot import the SDK (the SDK imports the kit), so it names the calls it needs here
 // and the page supplies them:
 //
-//   the Admin       <PlatformProvider calls={api}>…            (its own client: its sign-in, its pinned versions)
+//   the Admin       platformCallsForThisPage(platformCallsOf(api)), once, in its client module (lib/api.ts)
 //   a package page  nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
+//   a part of a page that needs another client: <PlatformProvider calls={…}>
 //
 // The server decides who sees what: a component shows exactly what a read answered and never filters it, so nothing a
 // person may not see ever reaches the page.
@@ -30,8 +31,31 @@ export interface PlatformCalls {
   patch<T>(path: string, body: unknown): Promise<T>
   put<T>(path: string, body: unknown): Promise<T>
   delete<T>(path: string): Promise<T>
-  /** A file, to /api/upload_file. */
-  upload<T>(body: FormData): Promise<T>
+  /** A file, to /api/upload_file: private unless the caller says otherwise. */
+  upload<T>(upload: PlatformUpload): Promise<T>
+}
+
+/** A file to upload, and the row it is attached to. `private` is the default: a public file is served to anyone with
+ *  its address, so it is a choice made in words, never one forgotten. */
+export interface PlatformUpload { file: Blob; name?: string; table?: string; row?: string; private?: boolean }
+
+/** The form /api/upload_file takes. */
+function uploadForm({ file, name, table, row, private: isPrivate = true }: PlatformUpload): FormData {
+  const form = new FormData()
+  form.append('file', file, name ?? (file as File).name ?? 'file')
+  form.append('is_private', isPrivate ? '1' : '0')
+  if (table) form.append('ref_table', table)
+  if (row) form.append('ref_name', row)
+  return form
+}
+
+/** PlatformCalls from a client whose upload takes the form itself (the Admin's `api`). Make it once, at module load:
+ *  the kit keeps one store of answers per calls object. */
+export function platformCallsOf(client: Omit<PlatformCalls, 'upload'> & { upload<T>(form: FormData): Promise<T> }): PlatformCalls {
+  return {
+    get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
+    put: (path, body) => client.put(path, body), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
+  }
 }
 
 /** A refusal from the platform: its own words, the HTTP status, its type, and the words for each field it names. */
@@ -50,7 +74,7 @@ const reloadPage = () => { if (typeof location !== 'undefined') location.reload(
  *  - It signs in as the page's own client does: by the cookie, or with `storedSignIn` by the sign-in this tab stored
  *    ahead of it (the SDK's appClient sets which, through signPageCallsAs).
  *  - It reloads the page when View as has ended, as the Admin does. */
-export function pageClient({ storedSignIn = false }: { storedSignIn?: boolean } = {}): PlatformCalls {
+export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): PlatformCalls {
   let versions: Promise<string> | undefined
   const signIn = (): Record<string, string> => {
     const token = storedSignIn && typeof localStorage !== 'undefined' ? localStorage.getItem('fc_token') : null
@@ -61,7 +85,11 @@ export function pageClient({ storedSignIn = false }: { storedSignIn?: boolean } 
     if (!response.ok) await refused(response)
     const list = await response.json() as unknown
     if (!Array.isArray(list)) throw new PlatformRefusal('The platform did not say which app versions it runs', response.status)
-    return list.filter((v): v is string => typeof v === 'string').join(', ')
+    // The page's own app at the version its code was built for, as its own client sends it: a page loaded before an
+    // upgrade stays the old version and is asked to reload, even if the kit's first call comes after the upgrade.
+    const own = app?.slice(0, app.lastIndexOf('@'))
+    const named = list.filter((v): v is string => typeof v === 'string' && (!own || v.slice(0, v.lastIndexOf('@')) !== own))
+    return (app ? [app, ...named] : named).join(', ')
   })().catch((error: unknown) => { versions = undefined; throw error })
   async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
     const named = await pinned()
@@ -80,7 +108,7 @@ export function pageClient({ storedSignIn = false }: { storedSignIn?: boolean } 
     patch: (path, body) => send('PATCH', path, body),
     put: (path, body) => send('PUT', path, body),
     delete: (path) => send('DELETE', path),
-    upload: (body) => send('POST', '/api/upload_file', body),
+    upload: (upload) => send('POST', '/api/upload_file', uploadForm(upload)),
   }
 }
 
@@ -99,7 +127,9 @@ if (typeof window !== 'undefined')
 
 /** One page's client, made at its first use. */
 let pageCallsMade: PlatformCalls | undefined
-let pageSignIn = { storedSignIn: false }
+/** How a package's page signs in, and its own app as `name@version`. */
+export interface PageSignIn { storedSignIn?: boolean; app?: string }
+let pageSignIn: PageSignIn = {}
 const page = () => (pageCallsMade ??= pageClient(pageSignIn))
 export const pageCalls: PlatformCalls = {
   get: (path) => page().get(path),
@@ -110,11 +140,12 @@ export const pageCalls: PlatformCalls = {
   upload: (body) => page().upload(body),
 }
 
-/** How the page's own client signs in, so the kit's calls are the same account's. The SDK's appClient calls it; a
- *  page has nothing to do. A read made before it is set went by the cookie; when it changes the sign-in, every answer
- *  read so far is dropped and what is shown is read again. */
-export function signPageCallsAs(signIn: { storedSignIn: boolean }): void {
-  if (signIn.storedSignIn === pageSignIn.storedSignIn) return
+/** How the page's own client signs in, and its own app at the version its code was built for, so the kit's calls are
+ *  the same account's and the same version's. The SDK's appClient calls it; a page has nothing to do. A read made
+ *  before it is set went by the cookie and the instance's versions; when it changes either, every answer read so far
+ *  is dropped and what is shown is read again. */
+export function signPageCallsAs(signIn: PageSignIn): void {
+  if (!!signIn.storedSignIn === !!pageSignIn.storedSignIn && signIn.app === pageSignIn.app) return
   pageSignIn = { ...signIn }
   pageCallsMade = undefined
   storeOf(pageCalls).forget()
@@ -188,20 +219,25 @@ function storeOf(calls: PlatformCalls): Reads {
   return store
 }
 
-const Platform = createContext<PlatformCalls>(pageCalls)
+let thisPage: PlatformCalls = pageCalls
+/** The client every kit component in this build uses unless a PlatformProvider says otherwise. The Admin names its
+ *  own once, where its client is made, so no Admin screen falls back to the package page's client. */
+export function platformCallsForThisPage(calls: PlatformCalls): void { thisPage = calls }
 
-/** Gives the components inside it the page's own client. The Admin passes its `api`. */
+const Platform = createContext<PlatformCalls | null>(null)
+
+/** Gives the components inside it another client than the page's. */
 export function PlatformProvider({ calls, children }: { calls: PlatformCalls; children: ReactNode }) {
   return createElement(Platform.Provider, { value: calls }, children)
 }
 
 /** The calls of the page this component is on. */
-export const usePlatform = (): PlatformCalls => useContext(Platform)
+export const usePlatform = (): PlatformCalls => useContext(Platform) ?? thisPage
 
 /** Tells every read in the window sharing one of `topics` that the data changed; resolves once the shown reads made
  *  through this component's client have answered again. */
 export function usePlatformChange(): (...topics: string[]) => Promise<void> {
-  const store = storeOf(useContext(Platform))
+  const store = storeOf(usePlatform())
   return (...topics) => {
     const own = store.changed(topics)
     // the window's other stores (another client, the platform's bar) hear it as an event
@@ -228,7 +264,7 @@ export function onPlatformChange(listen: (topics: string[]) => void): () => void
 /** One GET, shared by every component in the window that shows `path` through the same client (null: nothing to read
  *  yet). `topics` are what it shows, for usePlatformChange. `refresh` reads it again for all of them. */
 export function usePlatformRead<T>(path: string | null, { topics = [] }: { topics?: readonly string[] } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
-  const store = storeOf(useContext(Platform))
+  const store = storeOf(usePlatform())
   const read = path === null ? undefined : store.entry(path, topics)
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}

@@ -82,8 +82,8 @@ async function platformGet<T>(path: string): Promise<T> {
 
 /** The client for one app, at one version: `app@version` is what the platform checks each call against. */
 export function appClient(app: string, version: string, { storedSignIn = false }: { storedSignIn?: boolean } = {}): AppClient {
-  // The UI kit's components on this page sign in the same way (#1653).
-  signPageCallsAs({ storedSignIn })
+  // The UI kit's components on this page sign in the same way, and send this app at this version (#1653).
+  signPageCallsAs({ storedSignIn, app: `${app}@${version}` })
   const headers = { 'X-Featherbase-App-Version': `${app}@${version}` } as const
   /** What every call carries. `storedSignIn` (#1561): the sign-in this browser tab stored (the Admin's own, `fc_token`)
    *  goes ahead of the cookie, as Tasker, Tickets and Equipment have always sent it, so the page stays one account's

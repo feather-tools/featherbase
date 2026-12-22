@@ -12,3 +12,11 @@
 ## 3. SDK
 
 - [x] 3.1 `appClient` tells the kit how the page signs in
+
+## 4. Review fixes
+
+- [x] 4.1 Tags asks the row's capabilities, keeps its controls in `<Writes>`, and shows a refused remove
+- [x] 4.2 `upload({ file, table, row, private = true })`; `platformCallsOf` for a client whose upload takes the form
+- [x] 4.3 The page's own app at its code's version, through `signPageCallsAs`
+- [x] 4.4 The Admin names its client for the kit (`platformCallsForThisPage`); no wrapper per component
+- [x] 4.5 Tests that fail when the SDK call, either forget in the Admin, the stale-answer guards or the version header go

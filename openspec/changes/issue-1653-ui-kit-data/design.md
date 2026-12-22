@@ -35,3 +35,29 @@ The kit's page client reads `/api/runtime_app_versions` once, at the page's firs
 `appClient(app, version, { storedSignIn })` calls the kit's `signPageCallsAs({ storedSignIn })`. The kit's calls then go by the cookie, or by the tab's stored sign-in ahead of it, as the page's own calls do. A component that reads before the SDK has set it reads by the cookie. When the SDK then changes the sign-in, those answers are dropped and what is shown is read again.
 
 *Rejected: always the stored sign-in, or always the cookie.* Tasker, Tickets and Equipment send the stored sign-in, while Dash and Forecasting go by the cookie. Either fixed choice would let a browser holding two accounts read the page as one and the kit as the other. The SDK's one served module imports the kit already (for AppStart), so the call costs no extra load.
+
+### The Admin names its client for the kit once, not with a wrapper per component
+
+`lib/api.ts` calls `platformCallsForThisPage(platformCallsOf(api))` where the Admin's client is made. Every Admin screen and the platform's bar import that module, so every kit component in the Admin build reads through the Admin's client with no provider. `PlatformProvider` stays for a part of a page that needs another client.
+
+*Rejected: a PlatformProvider per moved component.* A component used without its wrapper silently fell back to the package page's client.
+
+*Rejected: one provider at the Admin's root (main.tsx) and one at the bar's mount.* The tests render the Admin's router with the harness's own providers, so a root provider would be missing there and the tests would read through the wrong client.
+
+### A component asks the server what the person may do; it is not told by a prop
+
+Tags reads the row's `:capabilities` answer and offers add and remove only when `tag` is true; all are false while viewing as someone. Its controls also sit in `<Writes>`, so View as explains instead of acting. `readOnly` is left only for a setting of the Table (tags not enabled), not of the person.
+
+*Rejected: the page passes what the person may do.* Each page would decide it again, and a package page could offer what the server refuses.
+
+### An upload is private unless the caller says otherwise
+
+`upload({ file, table, row, private = true })` builds the form in the kit.
+
+*Rejected: the caller builds the form.* A form without `is_private` is public, so forgetting one field publishes a file to anyone with its address.
+
+### The page's own app is sent at the version its code was built for
+
+The SDK's `appClient` passes `name@version` through `signPageCallsAs`. The kit sends that version for the page's own app, and the instance's versions for every other app.
+
+*Rejected: every version read at the kit's first call.* A page opened before an upgrade, whose kit first called after it, would name the new version and be served data shaped for code it doesn't run.
