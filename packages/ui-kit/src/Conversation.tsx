@@ -63,7 +63,7 @@ export interface ConversationProps {
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Answer' | 'Ask Again' }) => Promise<unknown>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
   onClose: (commentId: string) => Promise<unknown>
-  onEdit: (commentId: string, edit: { content: string }) => Promise<unknown>
+  onEdit: (commentId: string, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */
   findPeople: (query: string) => Promise<FoundPerson[]>

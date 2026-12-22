@@ -333,6 +333,37 @@ describe('under any comment', () => {
     expect(onEdit).toHaveBeenCalledWith('C', { content: 'It jams. Daily.' })
   })
 
+  test('its writer changes its kind from More; a refusal keeps the choice', async () => {
+    let answer!: (reason: unknown) => void
+    const onEdit = vi.fn<ConversationProps['onEdit']>().mockImplementationOnce(() => new Promise((_, reject) => { answer = reject })).mockResolvedValue(undefined)
+    draw({ comments: [said('C', PRIYA, 'We buy the cheaper one.', { may: ['edit'] })], onEdit })
+    await press('More')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Change Its Kind' }))
+    const kinds = screen.getByRole('group', { name: 'Its Kind' })
+    expect(within(kinds).getAllByRole('button').map((b) => b.textContent)).toEqual(['Comment', 'Note', 'Decision'])
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await press('Decision', kinds)
+    await press('Save')
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('C', { kind: 'Decision' })
+    await press('Note', kinds)
+    answer(new Error('This record is archived.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This record is archived.')
+    expect(within(kinds).getByRole('button', { name: 'Decision' })).toHaveAttribute('aria-pressed', 'true')
+    await press('Save')
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Its Kind' })).toBeNull())
+  })
+
+  test.each([
+    ['someone else', { may: ['reply'] }, ['Copy Link']],
+    ['a question', { kind: 'Question', may: ['edit'], question: open }, ['Copy Link', 'Edit']],
+    ['a note only its writer sees', { kind: 'Note', may: ['edit'], only_me: true }, ['Copy Link', 'Edit']],
+    ['any other note', { kind: 'Note', may: ['edit'] }, ['Copy Link', 'Edit', 'Change Its Kind']],
+  ] satisfies [string, Partial<ConversationComment>, string[]][])('More, for %s', async (_, more, items) => {
+    draw({ comments: [said('C', PRIYA, 'Call before noon', more)] })
+    await press('More')
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(items)
+  })
+
   test('it becomes a ticket only where the page makes tickets, and then shows it', async () => {
     const onMakeTicket = vi.fn(async () => {})
     const comment = said('C', PRIYA, 'The light is out. It needs an electrician.')

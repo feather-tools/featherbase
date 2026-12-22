@@ -10,6 +10,7 @@ import { fmtDate } from './format'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
 import { RecordLink } from './RecordLink'
+import { Segmented } from './Segmented'
 import { StatusPill } from './StatusPill'
 
 // One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
@@ -96,8 +97,12 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
   )
 }
 
-type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'ticket'
+type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'change_kind' | 'ticket'
 type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople'>
+
+/** The kinds a comment may change between; a question is asked, never made from one. */
+const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
+type Changeable = (typeof CHANGEABLE)[number]
 
 /** The small form under a comment. What is typed stays until the call goes through or the person cancels. */
 function EntryForm({ kind, comment, actions, onDone, onCancel }: {
@@ -112,6 +117,7 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
   const { busy, refusal, run } = useCall()
   const [text, setText] = useState(kind === 'edit' ? comment.content : kind === 'ticket' ? comment.content.split(/[.?\n]/)[0]! : '')
   const [person, setPerson] = useState<FoundPerson | null>(null)
+  const [newKind, setNewKind] = useState(comment.kind as Changeable)
   const asker = firstName(comment.author_name)
   const id = comment.row_id
   const content = text.trim()
@@ -132,6 +138,7 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
       send: () => actions.onPassOn(id, { to: person!.row_id, words: content }), said: `Passed on to ${firstName(person?.label ?? '')}.`,
     },
     edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(id, { content }) },
+    change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(id, { kind: newKind }) },
     ticket: {
       label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket!(id, content),
       hint: 'The comment’s words go in as the description. The comment then shows the new ticket, and it links back here.',
@@ -139,21 +146,25 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
   }
   const form = FORMS[kind]
   async function save() {
-    if (!filledIn(box.current) || (!content && kind !== 'pass_on')) return
+    if (!filledIn(box.current) || (!content && kind !== 'pass_on' && kind !== 'change_kind')) return
     if (await run(form.send)) onDone(form.said)
   }
   const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' }
   return (
     <div ref={box} className="flex flex-col gap-2">
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
-      <Field label={form.label} hint={form.hint}>
-        {kind === 'ticket'
-          ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
-          : <TextArea {...field} onChange={(event) => setText(event.target.value)} />}
-      </Field>
+      {kind === 'change_kind'
+        ? <Segmented label={form.label} value={newKind} onChange={(next) => { if (!busy) setNewKind(next) }} options={CHANGEABLE.map((value) => ({ value, label: value }))} />
+        : (
+          <Field label={form.label} hint={form.hint}>
+            {kind === 'ticket'
+              ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
+              : <TextArea {...field} onChange={(event) => setText(event.target.value)} />}
+          </Field>
+        )}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" loading={busy} onClick={save}>{form.button}</Button>
+        <Button variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </div>
@@ -195,6 +206,8 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
     ...(actions.onMakeTicket ? [{ label: 'Turn Into A Ticket', onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
     ...(may.includes('edit') ? [{ label: 'Edit', onPick: () => start('edit') }] : []),
+    // A note only its writer sees keeps its kind: any other would be seen by everyone.
+    ...(may.includes('edit') && comment.kind !== 'Question' && !comment.only_me ? [{ label: 'Change Its Kind', onPick: () => start('change_kind') }] : []),
   ]
   // A quiet button's words, not its unseen edge, line up with the text above.
   const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }

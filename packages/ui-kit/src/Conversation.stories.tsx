@@ -161,6 +161,16 @@ export const NoteOnlyYouSee: Story = {
 
 export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit'] }], onMakeTicket: settled }, play: opens('More') }
 
+export const ChangingItsKind: Story = {
+  args: More.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'More' }))
+    await userEvent.click(c.getByRole('menuitem', { name: 'Change Its Kind' }))
+    await userEvent.click(within(c.getByRole('group', { name: 'Its Kind' })).getByRole('button', { name: 'Decision' }))
+  },
+}
+
 export const TurningIntoATicket: Story = {
   args: More.args,
   play: async ({ canvasElement }) => {
