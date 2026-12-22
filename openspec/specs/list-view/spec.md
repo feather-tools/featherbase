@@ -885,7 +885,7 @@ Then the page "Task Settings" shows the lists Columns, Who Can Use It and This T
 
 ### Requirement: A column or a role opens in a pane beside the lists
 
-Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer what the Columns page offers for it: label, column name (Rename), type (Make link, Make text, a link's target), the title column, In List, Required and Remove Column. A role's pane SHALL offer every right the Permissions page offers for that Table.
+Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer its label, Rename, Make link or Make text and a link's target, the title, In List, Required and Remove Column; on a Table read from an outside database, only the label, In List and the title. A role's pane SHALL offer Read, Change, Add and Delete, and Submit, Cancel and Amend where the rows are submitted or the role holds one.
 
 #### Scenario: A column opens beside the lists
 
