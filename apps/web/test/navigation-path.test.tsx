@@ -271,3 +271,45 @@ test("the path bar's Recent paths opens another remembered walk", async ({ admin
   fireEvent.click(await screen.findByRole('menuitem', { name: /Region: Kerala$/ }))
   await waitFor(() => expect(current()).toHaveTextContent('Region: Kerala'))
 })
+
+// #1678 point 2: a list and then a record is a walk, and the row's own name is the usual way to open the record.
+test("a row's own name opens its page with the list, as filtered, as the place before it", async ({ admin }) => {
+  await seedSites(admin)
+  const { router } = await renderApp(tableHref(SITE), admin)
+  await addRegionFilter()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+  const name = await screen.findByRole('link', { name: 'Enchakkal' })
+  // A modified click (a new tab) is the browser's: it opens the page on its own.
+  expect(fireEvent.click(name, { ctrlKey: true })).toBe(true)
+  fireEvent.click(name)
+  await waitFor(() => expect(current()).toHaveTextContent('Enchakkal'))
+  const steps = within(pathNav()).getAllByRole('button').map((b) => b.textContent).filter(Boolean)
+  expect(steps[0]).toBe(SITE)
+  expect(steps.at(-1)).toContain('Enchakkal')
+  // Back returns to the list, as filtered.
+  ;(router as unknown as { history: { back: () => void } }).history.back()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+})
+
+// #1678: opened by its name from a list, a record keeps both the path (Back to the list) and the list's own
+// Previous and Next; Next moves the path's last place to the next record rather than adding one.
+test('a record opened by its name walks its list with Next, and the path keeps one place for it', async ({ admin }) => {
+  await seedSites(admin)
+  const { router } = await renderApp(tableHref(SITE), admin)
+  await addRegionFilter()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+  const names = [...document.querySelectorAll<HTMLAnchorElement>('[data-title-cell] a')].map((a) => a.textContent ?? '')
+  fireEvent.click(screen.getByRole('link', { name: names[0] }))
+  expect(await screen.findByTestId('record-position', {}, { timeout: 10_000 })).toHaveTextContent('1 of 2')
+  // One walk on screen: the page's, not the path bar's as well.
+  expect(screen.queryByTestId('walk')).not.toBeInTheDocument()
+  const places = () => within(pathNav()).getAllByRole('button').map((b) => b.textContent).filter(Boolean)
+  const before = places()
+  expect(before.at(-1)).toContain(names[0])
+  fireEvent.click(within(screen.getByTestId('record-nav')).getByRole('button', { name: 'Next row' }))
+  await waitFor(() => expect(screen.getByTestId('record-position')).toHaveTextContent('2 of 2'))
+  await waitFor(() => expect(places().at(-1)).toContain(names[1]))
+  expect(places()).toHaveLength(before.length)
+  ;(router as unknown as { history: { back: () => void } }).history.back()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+})

@@ -5,6 +5,7 @@ import { usePageNavigation } from '../lib/navigation'
 import { useNavigationSettings } from '../lib/nav-settings'
 import { useCompactWalkLabels, useStepLabels } from '../lib/step-labels'
 import { SidewaysMenu, WalkControl, useWalk, useWalkKeys } from './SidewaysMenu'
+import { walksOwnList } from './RecordNav'
 
 // #910 checklist 11–14: the path bar of a list or row page. Its places are
 // named per viewer; Back, Forward and each place move along the path (each a
@@ -26,6 +27,8 @@ export function NavPathBar() {
   // step draws no bar (a row peeked over a list).
   const walk = useWalk(path)
   const last = path.at === path.steps.length - 1
+  // The record page's own ‹ N of M › walks a list it was opened from (#1678); one walk on screen.
+  const pageWalks = walksOwnList(path)
   useWalkKeys(last ? walk : null, nav)
   // Every walk the person takes is remembered as they go.
   useEffect(() => {
@@ -50,7 +53,7 @@ export function NavPathBar() {
         recent={<RecentWalks paths={settings.recent} onPick={nav.open} />}
         // #1282 I1: the other rows of the list the last step came from, on the last step only.
         // #1343 W1: then "‹ 3 of 12 ›" to walk them.
-        besideCurrent={last ? <><SidewaysMenu nav={nav} /><WalkControl walk={walk} nav={nav} /></> : undefined}
+        besideCurrent={last ? <><SidewaysMenu nav={nav} /><WalkControl walk={pageWalks ? null : walk} nav={nav} /></> : undefined}
       />
     </div>
   )
