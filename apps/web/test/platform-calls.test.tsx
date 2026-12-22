@@ -328,3 +328,26 @@ test("a read still on its way when the person changes is never drawn: only the n
   rerender(page())
   expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note")
 })
+
+// #1672: a bulk edit or an undo publishes one event per row, so a page watching the list must not read once per event.
+test('a burst of changes heard by a live read gives two reads in all, and the last answer is drawn', async () => {
+  const server = slowServer()
+  const heard: Array<(event: { channel: string; event: string }) => void> = []
+  const calls: PlatformCalls = { ...server.calls, listen: (_channels, handler) => { heard.push(handler); return () => {} } }
+  function Bins() {
+    const read = usePlatformRead<string[]>('/api/bins', { live: { table: 'shelves.bin' } })
+    return <p data-testid="bins">{read.data?.join(', ')}</p>
+  }
+  render(<PlatformProvider calls={calls}><Bins /></PlatformProvider>)
+  await act(async () => { server.waiting[0](['BIN-1']) })
+  act(() => { heard[0]({ channel: 'list:shelves.bin', event: 'updated' }) })
+  expect(server.waiting).toHaveLength(2)
+  act(() => { for (let i = 0; i < 200; i++) heard[0]({ channel: 'list:shelves.bin', event: 'updated' }) })
+  expect(server.waiting).toHaveLength(2)
+  await act(async () => { server.waiting[1](['BIN-1', 'BIN-2']) })
+  await waitFor(() => expect(server.waiting).toHaveLength(3))
+  await act(async () => { server.waiting[2](['BIN-1', 'BIN-2', 'BIN-3']) })
+  expect(screen.getByTestId('bins')).toHaveTextContent('BIN-1, BIN-2, BIN-3')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(server.waiting).toHaveLength(3)
+})

@@ -9,6 +9,7 @@
     "./theme.css": "./src/theme.css",
     "./theme": "./src/theme.ts",
     "./format": "./src/format.ts",
+    "./realtime": "./src/realtime.ts",
     "./icons": "./src/icons.ts",
     "./hierarchy": "./hierarchy/index.ts",
     "./sidebar": "./src/sidebar.ts"
