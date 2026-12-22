@@ -421,6 +421,21 @@ async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: Row
   }
 }
 
+/** #1702: an update to a row that is not there is refused as not found, and makes nothing. Someone the row
+ *  would be out of reach for is first answered as an out-of-reach row would answer them, through the checks an
+ *  update meets, in its order (updateDoc), so the answer does not tell them whether the row is there. */
+async function refuseMissingRow(meta: TableMeta, name: string, user: string, trusted: boolean): Promise<never> {
+  // Someone who may reach every row learns nothing from "not found".
+  if (!trusted && !(await isPrivileged(user))) {
+    const row = { [ROW_KEY]: name }
+    await assertMandatoryAccess(user, meta, row)
+    // No one created a row that is not there, so a grant on one's own rows only reaches none.
+    await assertDocPermission(user, meta.name, 'write', '')
+    await assertUserPermissions(user, meta, row)
+  }
+  throw new AppError('NotFoundError', `${meta.name} ${name} not found`)
+}
+
 // PERM-005: gate a concrete row against the user's Data Scopes.
 export async function assertUserPermissions(
   user: string,
@@ -956,7 +971,7 @@ async function saveDocImpl(
   table: string,
   values: RowValues,
   user = 'Administrator',
-  mode: 'upsert' | 'insert' = 'upsert',
+  mode: SaveMode = 'upsert',
   opts: SaveOptions = {},
 ): Promise<RowValues> {
   // #1468: the Request Log names the Table and row a call saves, refused or not.
@@ -995,11 +1010,15 @@ export async function saveSystemRow(table: string, values: RowValues, actor: str
   return { table, ...(saved as RowValues) }
 }
 
+/** How a save treats a row id it is given: `upsert` changes the row or makes it, `insert` only makes it, and
+ *  `update` (#1702, PATCH) only changes a row that is there. */
+type SaveMode = 'upsert' | 'insert' | 'update'
+
 async function writeDoc(
   table: string,
   values: RowValues,
   user: string,
-  mode: 'upsert' | 'insert',
+  mode: SaveMode,
   opts: SaveOptions,
 ): Promise<RowValues> {
   const meta = await getMeta(table)
@@ -1009,7 +1028,7 @@ async function writeDoc(
       `${table} rows are managed via /api/table`,
     )
   await assertSecurityWriter(table, user, { trusted: opts.skipPermissions })
-  if (isBound(meta)) return saveBoundDoc(meta, values, user, mode)
+  if (isBound(meta)) return saveBoundDoc(meta, values, user, mode === 'update' ? 'upsert' : mode)
   if (meta.kind === 'settings') return saveSingle(table, values, user)
   if (meta.kind === 'sub_table')
     throw new AppError(
@@ -1029,9 +1048,10 @@ async function writeDoc(
     // certainly a mistyped update — refuse it. Insert mode is different:
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
+    if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
     if (meta.id_pattern !== 'prompt' && values.amended_from == null && mode !== 'insert')
       throw new AppError('NotFoundError', `${table} ${values[ROW_KEY]} not found`)
-  }
+  } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
   if (!opts.skipPermissions) {
@@ -1682,7 +1702,7 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: { expectUpdatedAt?: string | null } = {}) {
   return appOperation(() => deleteDocImpl(table, name, user, opts))
 }
-// #1034: the permission matrix ends a grant even when the grant has history.
+// #1034: unticking a grant under Who Can Use It ends it even when the grant has history.
 // Clearing the old flag was an update, which history never blocked, and access
 // must not outlast the decision to end it. So everything on the row stays,
 // with one more entry saying who ended it and what it was. No other delete,

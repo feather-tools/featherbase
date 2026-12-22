@@ -284,11 +284,11 @@ describe('table-addresses', () => {
       await visit(ROOT + '/view/report', admin)
       expect(await screen.findByTestId('report-view', {}, WAIT)).toBeVisible()
       await linksTo('report-to-list', ROOT)
-      await visit(ROOT + '/permissions', admin)
-      await onScreen().within(byTestId('permission-manager'), (el) => el.assertText('Route Probe'))
-      // Named only by their test ids: the DSL's checked verbs find a box by its label.
-      expect(await screen.findByTestId('perm-Route Probe Reader-can_read', {}, WAIT)).toBeChecked()
-      expect(screen.getByTestId('perm-Route Probe Reader-can_write')).not.toBeChecked()
+      // #1623: who may use the Table is on its Table Settings.
+      await visit(ROOT + '/settings', admin)
+      const access = within(await screen.findByRole('region', { name: 'Who Can Use It' }, WAIT))
+      expect(await access.findByRole('checkbox', { name: 'Read: Route Probe Reader' }, WAIT)).toBeChecked()
+      expect(access.getByRole('checkbox', { name: 'Change: Route Probe Reader' })).not.toBeChecked()
     })
     await step('the destinations retain their selected work and unchanged row identity', async () => {
       expect((await row(admin, 'Route Probe', 'Stock review')).subject).toBe('Stock review')

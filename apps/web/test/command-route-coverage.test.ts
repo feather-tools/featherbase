@@ -27,7 +27,6 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/new-table': 'existing New Table command',
   '/featherbase/admin/import': 'manager page catalogue',
   '/featherbase/admin/imports': 'manager page catalogue',
-  '/featherbase/admin/table/$table/columns': 'requires a selected Table',
   '/featherbase/admin/table/$table/merge': 'requires a selected Table',
   '/featherbase/admin/table/$table': 'complete readable Table metadata inventory',
   '/featherbase/admin/table/$table/row/$name': 'record search',
@@ -60,7 +59,6 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/table/$table/naming': 'requires a selected Table',
   // #1340: an app's action previewed before it runs, reached from that Table's Record actions.
   '/featherbase/admin/table/$table/run/$action': 'requires a selected Table and an action its app offers',
-  '/featherbase/admin/table/$table/permissions': 'requires a selected Table',
   '/featherbase/admin/explore': 'retired (#1276): only redirects to the filtered list',
 }
 

@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { act, cleanup, configure } from '@testing-library/react'
 import { unmountPages } from './page-roots'
 
@@ -68,6 +69,9 @@ afterEach(() => {
   // Each test is a page of its own: the kit's answers from the last one are not this one's.
   window.dispatchEvent(new Event('featherbase:platform-data-forget'))
   localStorage.clear()
+  // The UI kit holds its answers apart from react-query, one store per client for the whole run: like each test's
+  // fresh QueryClient, one test's answers must not be drawn first by the next, whose Table may share a name (#1663).
+  forgetPlatformReads()
   // A spy one test leaves on would be the next test's "real" function, and
   // Vitest 4+ re-spies a spy in place instead of wrapping it, so a pass-through
   // spy (`real = globalThis.fetch; spyOn(...)(() => real(...))`) calls itself.

@@ -10,8 +10,10 @@
 
 import { signPageCallsAs } from '@featherbase/ui-kit'
 
+/** A refusal: the platform's words, the HTTP status, and when it says them, its type (`ValidationError`) and its words
+ *  for each field it names (#1671), for a page to show beside the box. */
 export class ApiError extends Error {
-  constructor(message: string, readonly status?: number) { super(message) }
+  constructor(message: string, readonly status?: number, readonly type?: string, readonly fields?: Record<string, string>) { super(message) }
 }
 
 /** The platform's bar marks the page while a tester views as someone (#1222). */
@@ -67,7 +69,11 @@ export interface AppTable {
 
 const PAGE = 500
 
-type Refusal = { error?: { message?: string } }
+type Refusal = { error?: { message?: string; type?: string; fields?: Record<string, string> } }
+
+/** The refusal in an answer, in the platform's words, or `failed` when it said none. */
+const refusal = (answer: Refusal, failed: string, status: number) =>
+  new ApiError(answer.error?.message ?? failed, status, answer.error?.type, answer.error?.fields)
 
 /** #1222: the platform says a View as just ended; reload, so the page never shows two people at once. */
 function reloadIfViewAsEnded(status: number, body: Refusal) {
@@ -98,7 +104,7 @@ export function appClient(app: string, version: string, { storedSignIn = false }
     })
     const answer = await response.json().catch(() => ({})) as Refusal & { result?: T }
     reloadIfViewAsEnded(response.status, answer)
-    if (!response.ok) throw new ApiError(answer.error?.message ?? failed, response.status)
+    if (!response.ok) throw refusal(answer, failed, response.status)
     return answer.result as T
   }
   /** A platform route called for one of the app's Tables: the same header, refusals and View as reload. */
@@ -107,7 +113,7 @@ export function appClient(app: string, version: string, { storedSignIn = false }
       headers: { 'Content-Type': 'application/json', ...sent() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     const answer = await response.json().catch(() => ({})) as Refusal
     reloadIfViewAsEnded(response.status, answer)
-    if (!response.ok) throw new ApiError(answer.error?.message ?? 'Request failed', response.status)
+    if (!response.ok) throw refusal(answer, 'Request failed', response.status)
     return answer as T
   }
   function table(name: string): AppTable {
@@ -144,7 +150,7 @@ export function appClient(app: string, version: string, { storedSignIn = false }
         // no Content-Type: the browser writes the form's own, with its boundary
         const response = await fetch('/api/upload_file', { method: 'POST', credentials: 'same-origin', headers: sent(), body: form })
         const answer = await response.json().catch(() => ({})) as Refusal & { file_url?: string }
-        if (!response.ok) throw new ApiError(answer.error?.message ?? 'Could not upload the file', response.status)
+        if (!response.ok) throw refusal(answer, 'Could not upload the file', response.status)
         return String(answer.file_url)
       },
       countBy: async (field, filters = []) => (await platform<{ data: { label: string; value: number }[] }>('/api/dashboard/chart', { table: name, group_by: field, filters })).data,
@@ -199,7 +205,7 @@ export async function viewAsOffer(): Promise<'Act as' | 'View as' | null> {
 export async function startViewAs(person: string, name: string): Promise<void> {
   const response = await fetch('/api/view_as/start', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person }) })
   const body = await response.json().catch(() => ({})) as Refusal
-  if (!response.ok) throw new ApiError(body.error?.message ?? 'Could not view as them. Try again.', response.status)
+  if (!response.ok) throw refusal(body, 'Could not view as them. Try again.', response.status)
   try {
     window.localStorage.setItem('featherbase.view-as.changed', String(Date.now()))
     // Whom the platform's pages are about now (apps/web lib/viewing-as.ts): every "me" is this person.

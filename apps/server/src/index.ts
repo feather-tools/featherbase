@@ -1464,7 +1464,10 @@ app.post('/api/save_row', async (c) => {
     throw new AppError('ValidationError', 'Expected { table, row }')
   noteTarget(body.table, body.row[ROW_KEY])
   const hadRowId = Boolean(body.row[ROW_KEY])
-  const saved = await saveDoc(body.table, body.row, who(c))
+  // #1702: a save carrying the updated_at it read changes a row that is there, as a PATCH does: one deleted since is
+  // not found, never made again. Without updated_at it makes the row or changes it, for imports and scripts.
+  const read = hadRowId && body.row.updated_at !== undefined && body.row.updated_at !== null && body.row.updated_at !== ''
+  const saved = await saveDoc(body.table, body.row, who(c), read ? 'update' : undefined)
   publishDocEvent(body.table, String(saved.row_id), hadRowId ? 'updated' : 'created')
   return c.json(await rowForCaller(body.table, saved, who(c)), 201)
 })
@@ -2215,7 +2218,8 @@ app.patch('/api/table/:table/:name', async (c) => {
   const user = c.get('user')
   const doc = (await c.req.json()) as Record<string, unknown>
   doc.row_id = name
-  const saved = await saveDoc(table, doc, user.row_id)
+  // #1702: a PATCH changes a row that is there; it never makes one.
+  const saved = await saveDoc(table, doc, user.row_id, 'update')
   publishDocEvent(table, String(saved.row_id), 'updated')
   return c.json(await rowForCaller(table, saved, user.row_id))
 })

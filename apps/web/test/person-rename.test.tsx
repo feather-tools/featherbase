@@ -6,7 +6,7 @@ import { render, renderHook, screen, waitFor, within } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
-import { pickerFor } from '../src/lib/pickers'
+import { pickerFor } from '@featherbase/ui-kit'
 import { invalidatePrincipalName, isOpaqueId, principalLabel, PrincipalName, usePrincipalLabels } from '../src/lib/people'
 import { RowTitle } from '../src/lib/row-titles'
 import { api, getToken, setSession } from '../src/lib/api'

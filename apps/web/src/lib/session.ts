@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api, getSessionUser, listResource } from './api'
 
 // Current session identity + roles, resolved from the server (whoami) and
-// cached. Used to gate role-only UI like the SET-003 permission manager.
+// cached. Used to gate role-only UI like Table Settings' Who Can Use It (SET-003).
 // #410: what the shell may draw, computed by the server from current roles and
 // grants. Display only — the server still refuses what the person cannot do.
 export interface Capabilities {
