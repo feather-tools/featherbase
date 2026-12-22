@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
-import { choiceLabel, tableHref, INSTANCE_SETTINGS_FILE } from 'shared'
+import { choiceLabel, tableHref, SITE_FILE } from 'shared'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 import type { ColumnDef, TableMeta } from '../lib/meta'
@@ -293,15 +293,15 @@ export function FieldControl({
   }
 }
 
-// The settings file's name never breaks at its hyphen on a narrow screen.
+// The site file's name never breaks at its slash on a narrow screen.
 function withFileName(text: string): React.ReactNode {
-  const parts = text.split(INSTANCE_SETTINGS_FILE)
+  const parts = text.split(SITE_FILE)
   return parts.flatMap((part, i) =>
     i === 0
       ? [part]
       : [
           <span key={i} className="whitespace-nowrap" data-testid="settings-file-name">
-            {INSTANCE_SETTINGS_FILE}
+            {SITE_FILE}
           </span>,
           part,
         ],

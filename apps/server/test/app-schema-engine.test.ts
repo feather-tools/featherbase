@@ -652,3 +652,24 @@ describe('a text column becomes a link', () => {
       .toThrow(/changes only when a text column becomes a link/)
   })
 })
+
+// #1587: the step writes the Table's list order and history; null gives back the default.
+describe('alterTable', () => {
+  shopTest('the Table takes the new settings, and null gives back the defaults', async () => {
+    await registered()
+    await run({ kind: 'alterTable', table: 'shop.supplier', from: { sort_column: null, sort_order: null, track_changes: null },
+      to: { sort_column: 'code', sort_order: 'asc', track_changes: false } })
+    expect(await sql`select sort_column, sort_order, track_changes from table_def where name = 'shop.supplier'`)
+      .toEqual([{ sort_column: 'code', sort_order: 'asc', track_changes: false }])
+    await applyMigrations([migrationSchema.parse({ id: 'defaults_again', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [{ kind: 'alterTable', table: 'shop.supplier',
+      from: { sort_column: 'code', sort_order: 'asc', track_changes: false }, to: { sort_column: null, sort_order: null, track_changes: null } }] })], 'shop')
+    expect(await sql`select sort_column, sort_order, track_changes from table_def where name = 'shop.supplier'`)
+      .toEqual([{ sort_column: 'updated_at', sort_order: 'desc', track_changes: true }])
+  })
+
+  shopTest('a sort column the Table does not have is refused', async () => {
+    await registered()
+    await expect(run({ kind: 'alterTable', table: 'shop.supplier', from: { sort_column: null }, to: { sort_column: 'nowhere' } }))
+      .rejects.toMatchObject({ fields: { sort_column: 'nowhere is not a column of this Table its list can be sorted by' } })
+  })
+})

@@ -167,7 +167,7 @@ One word in the Glossary: a definition, with examples, words to avoid and the
 Tables or Columns it describes where they help.
 _Avoid_: definition entry, tooltip
 
-## Platform, apps and instances
+## Platform, apps and sites
 
 These are the three layers of ADR 0011. Each layer knows only the layer below it.
 
@@ -198,10 +198,19 @@ adapt. Quicker to build and easier to follow; the cost is that the copies drift
 apart. For example, Dash, built for its first client.
 _Avoid_: custom app, bespoke app, instance app
 
-**Instance**:
-One running copy of Featherbase for one client: one server, one database, and
-that client's settings, data, people and choice of apps.
-_Avoid_: site, tenant, deployment (as the layer name)
+**Site**:
+What people visit: one client's choice of apps and settings, written in one
+file, `sites/<site>.json`, and named `<client>/<site>` (ADR 0031). One site runs
+as several environments. Not the Site Table of Jeyarama's apps, a store
+location: Admin screens don't use the word for this.
+_Avoid_: instance (retired by ADR 0031; it stays only in code names such as
+`FEATHERBASE_INSTANCE`), tenant, deployment (as the layer name)
+
+**Environment**:
+One running copy of a site, with its own address and database: `local`, `dev`,
+`staging` or `production`. The site file lists only what differs in each.
+_Avoid_: instance, prod (say production), section (except for the part of the
+site file that names one)
 
 ## Extension
 

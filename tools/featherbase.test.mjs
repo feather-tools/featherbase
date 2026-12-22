@@ -87,11 +87,11 @@ test('base startup reaches database preparation without building apps', () => {
   assert.doesNotMatch(result.stdout + result.stderr, /Building|Installing apps|npm ci|do-not-print-this/)
 })
 
-test('validate checks apps and instances with no database, and says so in its exit code', () => {
+test('validate checks apps and sites with no database, and says so in its exit code', () => {
   const valid = command('validate', 'test-apps/fixtures/validate')
   assert.equal(valid.status, 0, valid.stderr + valid.stdout)
   assert.match(valid.stdout, /✓ shelf 0\.2\.0 +test-apps\/fixtures\/validate\/apps\/shelf/)
-  assert.match(valid.stdout, /Valid: 2 apps, 1 instance\./)
+  assert.match(valid.stdout, /Valid: 2 apps, 1 site\./)
 
   const json = command('validate', 'test-apps/fixtures/validate', '--json', '--since', 'HEAD')
   assert.equal(json.status, 0, json.stderr)

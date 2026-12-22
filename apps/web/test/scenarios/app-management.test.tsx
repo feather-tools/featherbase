@@ -333,7 +333,7 @@ describe('app-management', () => {
         await renderApp('/featherbase/admin/table/app-setting/row/dash.linked_tables', admin)
         const value = await screen.findByLabelText('Value', {}, LONG) as HTMLInputElement
         await waitFor(() => expect(value.disabled || value.readOnly).toBe(true))
-        expect(await screen.findAllByText(/settings file/)).not.toHaveLength(0)
+        expect(await screen.findAllByText(/site file/)).not.toHaveLength(0)
       })
       await step("the app's packaged declaration is not editable", async () => {
         cleanup()
