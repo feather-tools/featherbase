@@ -44,16 +44,23 @@ function Who({ person, people, acting }: { person: ConversationPerson; people: C
   )
 }
 
-/** A person named with an @, by username or as `@[Full Name]`; an @ inside an address names nobody. */
-const MENTION = /((?<![\w.@-])@\[[^\]\n]{1,140}\]|(?<![\w.@-])@[\w.-]+)/
+/** The words, with each @ that names someone as a link to them. */
+function Named({ text, mentions }: { text: string; mentions: NonNullable<ConversationComment['mentions']> }) {
+  if (!mentions.length) return text
+  const escaped = mentions.map((mention) => mention.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length)
+  return text.split(new RegExp(`(?<![\\w.@-])(${escaped.join('|')})(?![\\w@-]|\\.\\w)`)).map((part, i) => {
+    const person = i % 2 ? mentions.find((mention) => mention.text === part) : undefined
+    return person ? <RecordLink key={i} table="Person" rowId={person.row_id} name={`@${person.name}`} /> : part
+  })
+}
 
 /** The words as written, with web addresses as links; punctuation that ends a sentence is not part of the address. */
-function Words({ text, strong = false }: { text: string; strong?: boolean }) {
+function Words({ comment: { content: text, mentions = [] }, strong = false }: { comment: ConversationComment; strong?: boolean }) {
   return (
     <p data-testid="comment-content" className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
       {text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)\]'"])/).map((part, i) => i % 2
         ? <a key={i} href={part} target="_blank" rel="noreferrer" className="rounded-control text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">{part}</a>
-        : part.split(MENTION).map((words, j) => j % 2 ? <span key={j} className="font-medium text-action">{words}</span> : words))}
+        : <Named key={i} text={part} mentions={mentions} />)}
     </p>
   )
 }
@@ -64,6 +71,7 @@ function Head({ comment, people }: { comment: ConversationComment; people: Conve
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
       {hue && <Chip hue={hue}>{comment.kind}</Chip>}
       {comment.reply_as === 'Answer' && <Chip hue="green">Answer</Chip>}
+      {comment.reply_as === 'Ask Again' && <Chip hue="violet">Asked Again</Chip>}
       <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
       <span className="text-xs whitespace-nowrap text-ink-muted" data-testid="activity-time">{fmtInstant(comment.created_at)}</span>
       {comment.only_me && <span className={tagClasses()}>Only you</span>}
@@ -75,7 +83,7 @@ function Replies({ replies, people }: { replies: ConversationComment[]; people: 
   return (
     <div className="flex flex-col gap-3 pt-2 pl-6">
       {replies.map((reply) => (
-        <div key={reply.row_id} className="flex flex-col gap-2"><Head comment={reply} people={people} /><Words text={reply.content} /></div>
+        <div key={reply.row_id} className="flex flex-col gap-2"><Head comment={reply} people={people} /><Words comment={reply} /></div>
       ))}
     </div>
   )
@@ -195,8 +203,9 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
   const [threadOpen, setThreadOpen] = useState(false)
   const closing = useCall()
   const { question, may } = comment
-  const answers = replies.filter((r) => r.reply_as === 'Answer')
-  const rest = replies.filter((r) => r.reply_as !== 'Answer')
+  // An answer, and what was still missing from it, are the question's own; anything else said is folded.
+  const answers = replies.filter((r) => r.reply_as)
+  const rest = replies.filter((r) => !r.reply_as)
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   function done(said?: string) {
@@ -227,7 +236,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
     <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
       className={cx('flex flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
       <Head comment={comment} people={people} />
-      <Words text={comment.content} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />
+      <Words comment={comment} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />
       {question && <QuestionLine question={question} people={people} />}
       {answers.length > 0 && <Replies replies={answers} people={people} />}
       {comment.became?.map((record) => (

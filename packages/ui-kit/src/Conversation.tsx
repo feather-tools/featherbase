@@ -29,6 +29,8 @@ export interface ConversationComment {
   author_name: string
   created_at: string
   /** #1469: written by a tester acting as the author. */
+  /** Whom an @ in the words names, as written there: only people this reader may open. */
+  mentions?: (ConversationPerson & { text: string })[]
   acting?: { tester: string; tester_name?: string; person: string; person_name?: string }
   kind: CommentKind
   /** The comment whose thread this is in; threads are one level deep. */

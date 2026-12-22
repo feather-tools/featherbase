@@ -3,7 +3,7 @@
 // person may do. Conversation.tsx draws it.
 import { useEffect, useMemo, useRef } from 'react'
 import { Conversation, type ConversationComment, type ConversationPeople, type FollowMode } from './Conversation'
-import { changesOf, plainFormat, type ChangeFormat, type RecordVersion } from './ConversationChanges'
+import { changesOf, plainFormat, type ChangeFormat, type ChangeWords, type RecordVersion } from './ConversationChanges'
 import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
@@ -37,8 +37,9 @@ export function useRecordChanged(table: string, row: string, changedAt: string |
 }
 
 /** One record's comments and history. `changedAt`: the record's updated_at where the page has it, so a change made
- *  elsewhere on the page shows here at once. `format`: how the page writes values, where it has its own way. */
-export function Comments({ table, row, changedAt, format }: { table: string; row: string; changedAt?: string | null; format?: ChangeFormat }) {
+ *  elsewhere on the page shows here at once. `words`: a column or value
+ *  the page has its own name for. `format`: how the page writes every value, where it has its own way. */
+export function Comments({ table, row, changedAt, words: own, format }: { table: string; row: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }) {
   const calls = usePlatform()
   const changed = usePlatformChange()
   useRecordChanged(table, row, changedAt)
@@ -47,7 +48,10 @@ export function Comments({ table, row, changedAt, format }: { table: string; row
   const described = usePlatformRead<TableDescription>(`/api/table/${encodeURIComponent(table)}:meta`)
   // A Table may have its discussion switched off: what was said stays readable, and nothing more is offered.
   const open = described.data?.enable_discussion === true
-  const words = useMemo(() => format ?? plainFormat(described.data?.columns), [format, described.data])
+  const words = useMemo(() => {
+    const plain = format ?? plainFormat(described.data?.columns)
+    return own ? { ...plain, label: (column: string) => own.label?.(column) ?? plain.label(column), value: (column: string, value: unknown) => own.value?.(column, value) ?? plain.value(column, value) } : plain
+  }, [format, own, described.data])
 
   if (!activity.data) return activity.error
     ? <Notice tone="negative">Comments and history could not be read.</Notice>

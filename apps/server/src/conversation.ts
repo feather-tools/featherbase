@@ -10,8 +10,10 @@ import type { HookContext } from './controllers'
 import { sql } from './db'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
+import { mentionedPeople } from './mentions'
 import { pickPeople } from './people-directory'
 import { assertPermission } from './permissions'
+import { personLabels } from './person-labels'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
 import { readsRow } from './runtime-mail'
@@ -262,7 +264,12 @@ export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, commen
 export async function shapeComments(rows: readonly Row[], user: string) {
   const questions = rows.filter((row) => row.kind === 'Question').map((row) => String(row.row_id))
   const passes = questions.length ? await sql`select comment, from_person, to_person, words, passed_at from question_pass where comment = any(${questions}) order by id` : []
-  const names = await actorNames([...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
+  // Whom an @ names is said only of people this reader may open; to anyone else it stays the words as written, so a
+  // comment is no way to find out who has a username.
+  const mentioned = await mentionedPeople(rows.map((row) => String(row.content)))
+  const open = mentioned.size ? await personLabels([...mentioned.values()], user) : new Map()
+  const mentions = (content: string) => [...mentioned].filter(([text, id]) => open.has(id) && content.includes(text)).map(([text, id]) => ({ text, ...person(id) }))
+  const names = await actorNames([...mentioned.values(), ...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
   const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
   const looking = viewingAs() !== null && !actingAs()
   const commenter = await mayComment(user)
@@ -281,6 +288,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   return rows.map((row) => ({
     row_id: String(row.row_id), content: row.content, created_by: row.created_by, created_at: row.created_at, updated_at: row.updated_at,
     author_name: person(row.created_by).name,
+    mentions: mentions(String(row.content)),
     kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as, only_me: row.only_me,
     question: row.kind !== 'Question' ? null : {
       state: row.question_state, with: person(row.asked_of), needed_by: row.needed_by, overdue: row.overdue,

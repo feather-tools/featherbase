@@ -30,6 +30,9 @@ export interface ChangeFormat { label: (column: string) => string; type: (column
 
 const isNothing = (value: unknown) => value === null || value === undefined || value === ''
 
+/** What a page may say better than its Table's description does; undefined where it has nothing better. */
+export interface ChangeWords { label?: (column: string) => string | undefined; value?: (column: string, value: unknown) => string | undefined }
+
 /** The format from a Table's description, for a page that gives none. */
 export function plainFormat(columns: readonly { column_name: string; label?: string | null; column_type: string }[] = []): ChangeFormat {
   const column = (name: string) => columns.find((c) => c.column_name === name)

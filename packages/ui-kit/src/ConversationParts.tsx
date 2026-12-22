@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { Button } from './Button'
 import { raisedClasses } from './Card'
 import { cx } from './cx'
@@ -57,6 +57,14 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
   const [shared, setShared] = useState<{ name: string; sharing: number } | null>(null)
   const list = useId()
   const query = naming?.query
+  /** Where the caret goes once a chosen name is in the box: before the next key is typed. */
+  const caretTo = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (caretTo.current === null) return
+    box.current?.focus()
+    box.current?.setSelectionRange(caretTo.current, caretTo.current)
+    caretTo.current = null
+  }, [value])
 
   useEffect(() => {
     if (query === undefined || !findMentions) return setFound([])
@@ -75,8 +83,7 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
     onText(`${value.slice(0, at)}@${person.mention} ${value.slice(at + query.length + 1)}`)
     setShared(person.sharing > 1 ? { name: person.mention.slice(1, -1), sharing: person.sharing } : null)
     setNaming(null)
-    const caret = at + person.mention.length + 2
-    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(caret, caret) })
+    caretTo.current = at + person.mention.length + 2
   }
   function onKeyDown(event: KeyboardEvent) {
     if (!naming || !found.length) return
@@ -103,6 +110,8 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
         <div role="listbox" id={list} aria-label="People to name" data-testid="mention-list" className={raisedClasses('absolute top-full z-20 mt-1 w-80 max-w-full overflow-hidden p-1.5')}>
           {found.map((person, i) => (
             <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active} data-testid="mention-option"
+              // the list may open below the edge of the screen, and is walked with the arrow keys
+              ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
               // The press must not take the focus from the box, which would close the list first.
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
               className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
@@ -258,7 +267,9 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
               <div role="listbox" id={list} aria-label={label}>
                 {found.map((person, i) => (
                   <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active}
-                    // The press must not take the focus from the box, which would close the list first.
+                    // the list may open below the edge of the screen, and is walked with the arrow keys
+              ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
+              // The press must not take the focus from the box, which would close the list first.
                     onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
                     className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
                     {person.label}

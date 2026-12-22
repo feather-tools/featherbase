@@ -2,7 +2,7 @@ import { expect } from 'vitest'
 import { test } from './pg-test'
 import { scenarioFor } from './scenario'
 import { sql } from '../src/db'
-import { activity, conversationWorld, ORDER } from './conversation-world'
+import { activity, conversationWorld, one, ORDER, say } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: who the people in a record's history, and in the @ list, are to this reader.
@@ -50,4 +50,13 @@ test("a hidden column's change says the record was edited, not what it held", as
   const answer = await activity(admin, racks)
   expect(answer.versions).toHaveLength(1)
   expect(JSON.stringify(answer)).not.toContain('Kept inside')
+})
+
+test('an @ says whom it names only to a reader who may open them', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const words = 'For @ravi-1654, @[Dev Pillai] and @ghost. Not a@ravi-1654'
+  await say(w.asha, w.racks, words)
+  expect(await one(w.asha, w.racks, words)).toMatchObject({ mentions: [] })
+  expect(await one(admin, w.racks, words)).toMatchObject({ mentions: [
+    { text: '@ravi-1654', row_id: w.ravi.user, name: 'Ravi Nair' }, { text: '@[Dev Pillai]', row_id: w.dev.user, name: 'Dev Pillai' }] })
 })

@@ -181,6 +181,12 @@ export const SETTINGS_HREF = `/featherbase/admin/table/app-setting?filters=${enc
   JSON.stringify([['app', '=', 'tickets']]),
 )}`
 
+/** A ticket's history says its type and state as the rest of the page does. */
+const COMMENT_WORDS = {
+  label: (column: string) => (column === 'ticket_state' ? 'Status' : undefined),
+  value: (column: string, value: unknown) => (column === 'kind' ? kindLabel(String(value)) : column === 'ticket_state' ? stateLabel(String(value)) : undefined),
+}
+
 // What this person can do on this ticket now: the same conditions that enable
 // each action's form in the tabs below.
 type HeaderAction = { key: string; label: string; tab: string; target: string; transition?: TicketAction }
@@ -868,9 +874,6 @@ export function CaseFile({
               <h3>Public Progress</h3>
               <p>{ticket.public_update || 'No public update yet.'}</p>
             </section>
-            {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
-                ticket. Internal notes stay on the Activity tab, for support. */}
-            <div className="platform-part mt-4"><Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} /></div>
           </>
         )}
         {tab === 'Workflow' && (
@@ -1209,6 +1212,12 @@ export function CaseFile({
             )}
           </>
         )}
+        {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
+            ticket. Internal notes stay on the Activity tab, for support. Kept on the page while another tab is
+            shown, so a comment being written is not lost. */}
+        <div className="platform-part mt-4" hidden={tab !== 'Request'}>
+          <Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} words={COMMENT_WORDS} />
+        </div>
       </section>
     </>
   )

@@ -123,20 +123,20 @@ test('an @ token offers matching people by name and completes the draft with the
   await waitFor(() => expect(screen.queryAllByTestId('mention-option')).toHaveLength(0))
 })
 
-test('a stored mention renders as its own highlighted node, and notifies', async ({ admin }) => {
+test('a stored mention links to the person it names, and notifies', async ({ admin }) => {
   const { ravi } = await people(admin)
   const rowId = await seedRow(admin)
   const panel = await openRow(admin, rowId)
   await waitFor(() => expect(panel).toHaveTextContent('Administrator created this'))
 
-  await submit('cc @[Ravi Menon] please review')
+  await submit('cc @[Ravi Menon] and @ghost please review')
   await waitFor(() => expect(screen.getAllByTestId('activity-comment')).toHaveLength(1))
 
-  // The mention is a separate element, brand-coloured — not swallowed into
-  // the surrounding sentence.
-  const mention = within(screen.getByTestId('comment-content')).getByText('@[Ravi Menon]')
-  expect(mention.tagName).toBe('SPAN')
-  expect(mention.className).toContain('text-action')
+  // The mention is a link to the person, by their name; one that names nobody stays words.
+  const mention = within(screen.getByTestId('comment-content')).getByRole('link', { name: '@Ravi Menon' })
+  expect(mention).toHaveAttribute('href', expect.stringContaining(ravi))
+  expect(within(screen.getByTestId('comment-content')).getAllByRole('link')).toHaveLength(1)
+  expect(screen.getByTestId('comment-content')).toHaveTextContent('cc @Ravi Menon and @ghost please review')
 
   const notifs = (await admin.get(
     `/api/table/Notification%20Log?filters=${encodeURIComponent(
