@@ -6,7 +6,7 @@
 
 - The UI kit has one star a package puts beside its own records, with nothing to declare. Tickets shows it on each ticket's row and page.
 - A star changed there shows at once in the sidebar of the same page.
-- Someone who can't use the Admin opens a starred record on its app's own page. A record with no such page shows as plain text for them, not as a link that leads nowhere.
+- Everyone but a System Manager opens a starred record on its app's own page, where the app has one. A record with no such page opens in the Admin, and shows as plain text for someone who can't use the Admin.
 
 ## Capabilities
 

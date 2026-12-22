@@ -15,7 +15,7 @@ And "Freezer alarm" is among the user's starred records
 
 ### Requirement: A starred record opens where the user can use it
 
-A starred record SHALL open in the Admin for a user who can use the Admin, and on its app's own page for one who can't. For a user with neither, its name SHALL be plain text.
+A starred record SHALL open in the Admin for a System Manager, and on its app's own page for everyone else. Where the app has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
 
 #### Scenario: Someone without the Admin opens a starred ticket
 
