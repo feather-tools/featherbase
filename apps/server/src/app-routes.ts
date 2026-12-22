@@ -4,9 +4,9 @@ import { AppError } from './errors'
 import { buildInfo } from './build-info'
 import { assertSystemManager } from './permissions'
 import { recordAppAccessRefusal } from './app-access'
-import { installApp, installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
+import { installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
 import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
-import { appLibraryCatalog, prepareAndInstallApp } from './app-library'
+import { appLibraryCatalog, installAppDirectly, prepareAndInstallApp } from './app-library'
 import { activeRuntimeVersions, appOperation } from './app-lifecycle'
 import { who, type Env } from './route-context'
 import { placesOf } from './place-scope'
@@ -116,7 +116,7 @@ appRoutes.post('/api/install_app', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { name?: string; manifest?: unknown }
   if (body.manifest !== undefined) return c.json(await installAppFromManifest(body.manifest), 201)
   if (!body.name) throw new AppError('ValidationError', 'Expected { name } or { manifest }')
-  return c.json(await installApp(body.name), 201)
+  return c.json(await installAppDirectly(body.name), 201)
 })
 appRoutes.post('/api/uninstall_app', async (c) => {
   await assertSystemManager(who(c))
