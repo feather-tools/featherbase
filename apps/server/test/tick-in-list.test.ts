@@ -145,6 +145,25 @@ describe('which cells the list says may be changed', () => {
     await sql`insert into workflow (row_id, ref_table, state_field, is_active) values ('Tick Flow', ${TASK}, 'done', true)`
     expect(await writableCells(TASK, ['done', 'checked'], ['a'], 'Administrator')).toEqual({ done: [], checked: ['a'] })
   })
+
+  test('choice-in-list: a choice column is answered as a yes/no is, and a workflow\'s state stays out', async ({ admin, createUser }) => {
+    const status = { column_name: 'status', label: 'Status', column_type: 'Choice', choices: 'Open\nDone' }
+    await makeTable(admin, { name: TASK, id_pattern: 'prompt', columns: [...COLUMNS, status] })
+    await grantRole(admin, { role: 'Tick Everyone', table: TASK, can_read: true, can_create: true })
+    await grantRole(admin, { role: 'Tick Own', table: TASK, own_rows_only: true, can_write: true })
+    const user = await createUser({ roles: ['Tick Everyone', 'Tick Own'] })
+    await add(user, 'mine', { status: 'Open' })
+    await add(admin, 'theirs', { status: 'Open' })
+    expect((await listed(user, task, ['status'])).writable).toEqual({ status: ['mine'] })
+    // What it says may be changed is what a save then lets them change.
+    const { data } = await listed(user, task, ['status'])
+    for (const row of data) {
+      const res = await user.fetch(task.rowUrl(row.row_id), { method: 'PATCH', body: JSON.stringify({ updated_at: row.updated_at, status: 'Done' }) })
+      expect(res.ok).toBe(row.row_id === 'mine')
+    }
+    await sql`insert into workflow (row_id, ref_table, state_field, is_active) values ('Tick Flow', ${TASK}, 'status', true)`
+    expect((await listed(admin, task, ['status', 'done'])).writable).toEqual({ status: [], done: ['mine', 'theirs'] })
+  })
 })
 
 describe('a tick is an ordinary save', () => {
