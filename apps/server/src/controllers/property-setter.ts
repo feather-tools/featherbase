@@ -2,6 +2,7 @@ import type { TableController } from '../controllers'
 import { assertMetadataOverride, getMeta, invalidateMeta } from '../meta'
 import { AppError } from '../errors'
 import { assertTargetNotSystemWritten } from '../system-written'
+import { tickInListProblem } from '../table-engine'
 import { METADATA_OVERRIDE_BOOLEAN_VALUES } from 'shared'
 
 // CUST-002: any change to a Metadata Override must refresh the target's
@@ -22,8 +23,11 @@ const controller: TableController = {
       await assertTargetNotSystemWritten(row.table_name, 'overridden')
       if (row.column_name) {
         const meta = await getMeta(String(row.table_name))
-        if (!meta.columns.some((column) => column.column_name === row.column_name))
-          throw new AppError('ValidationError', `Column ${String(row.column_name)} not found on Table ${meta.name}`)
+        const column = meta.columns.find((c) => c.column_name === row.column_name)
+        if (!column) throw new AppError('ValidationError', `Column ${String(row.column_name)} not found on Table ${meta.name}`)
+        const tick = row.property === 'tick_in_list' && METADATA_OVERRIDE_BOOLEAN_VALUES[String(row.value)]
+          ? tickInListProblem({ ...column, tick_in_list: true }) : null
+        if (tick) throw new AppError('ValidationError', tick)
       }
       const [duplicate] = await tx`select row_id from metadata_override
         where table_name = ${String(row.table_name)} and coalesce(column_name, '') = ${String(row.column_name ?? '')}

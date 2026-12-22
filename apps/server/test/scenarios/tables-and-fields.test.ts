@@ -7,6 +7,10 @@ import { describe, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { sql } from '../../src/db'
 import { invalidateMeta } from '../../src/meta'
+import { provisionApp } from '../../src/app-lifecycle'
+import { applyMigrations, migrationSchema } from '../../src/runtime-migrations'
+import { createTable } from '../../src/table-engine'
+import { expectRefused, tableRef } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 
@@ -44,4 +48,44 @@ describe('tables-and-fields', () => {
         .toEqual([{ translated_text: 'Politique conservée' }])
     })
   })
+  scenario('A due date cannot be ticked', async ({ admin }, step) => {
+    const done = { column_name: 'done', label: 'Done', column_type: 'Check' }
+    const due = { column_name: 'due', label: 'Due', column_type: 'Date' }
+    let refused: Promise<unknown>
+    const save = (columns: object[]) => admin.put('/api/table_def/Task', { name: 'Task', columns })
+    await step('a table "Task" with a yes/no column "Done" and a date column "Due"', () =>
+      admin.post('/api/table_def', { name: 'Task', columns: [done, due] }))
+    await step('the user marks "Due" to be ticked in the list', () => {
+      refused = expectRefused(save([done, { ...due, tick_in_list: true }]), 417)
+    })
+    await step('it is refused, naming "Due"', async () => {
+      expect(await refused).toMatchObject({ fields: { due: 'Due is a Date column; only a yes/no (Check) column can be ticked in the list' } })
+    })
+    await step('the user marks "Done" to be ticked in the list', () => save([{ ...done, tick_in_list: true }, due]))
+    await step('it is saved', async () => {
+      const meta = await admin.get<{ columns: { column_name: string; tick_in_list: boolean }[] }>(tableRef('Task').metaUrl)
+      expect(meta.columns.map((c) => [c.column_name, c.tick_in_list])).toEqual([['done', true], ['due', false]])
+    })
+  })
+
+  scenario('An installed app starts ticking its tasks', ({ admin: _admin }, step) => provisionApp('chores', async () => {
+    const rows = async () => [...(await sql`select * from chores.task`)]
+    let before: unknown[] = []
+    await step('an installed app whose "Done" column is not marked, holding the task "Buy milk"', async () => {
+      await createTable({ name: 'chores.task', label: 'Task', columns: [
+        { column_name: 'title', label: 'Title', column_type: 'Data' }, { column_name: 'done', label: 'Done', column_type: 'Check' },
+      ] }, 'chores')
+      await sql`insert into chores.task (row_id, title) values ('t1', 'Buy milk')`
+      before = await rows()
+    })
+    await step('a new version of the app marks "Done" to be ticked in the list', () =>
+      applyMigrations([migrationSchema.parse({ id: 'tick_done', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [
+        { kind: 'alterColumn', table: 'chores.task', column: 'done', from: { tick_in_list: null }, to: { tick_in_list: true } },
+      ] })], 'chores'))
+    await step('the column is marked', async () => {
+      expect([...(await sql`select column_name, tick_in_list from column_def where parent = 'chores.task' order by position`)])
+        .toEqual([{ column_name: 'title', tick_in_list: false }, { column_name: 'done', tick_in_list: true }])
+    })
+    await step('"Buy milk" is exactly as it was', async () => expect(await rows()).toEqual(before))
+  }))
 })

@@ -19,6 +19,7 @@ import { ArrowDown, ArrowUp } from '@featherbase/shop-floor'
 import { RetiredBadge } from './RowRetirement'
 import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/shop-floor'
 import { Indicator } from './Indicator'
+import { TickCell } from './ListTicks'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
 
 /** #1224: the columns that record who acted on a row. */
@@ -68,7 +69,7 @@ export function ListRow({
 }: {
   row: Record<string, unknown>
   table: string
-  columns: { column_name: string; label: string; column_type: string; reference_table?: string | null; reference_base?: string | null }[]
+  columns: ListColumn[]
   settings: Settings
   // What the row's checkbox names it (#514): the row's display title.
   title: string
@@ -148,9 +149,10 @@ export function ListRow({
         )}
         {columns.map((col, i) => (
           <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, first: i === 0 && !selectable && !expandable, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
-            <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
+            {/* A tick is never clipped: its target reaches past the circle. */}
+            {i > 0 && col.tick_in_list ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
-            </OneLine>
+            </OneLine>}
             {i > 0 && <LinkCellActions row={row} col={col} />}
           </td>
         ))}
@@ -245,6 +247,7 @@ export function ListCell({
       {row.retired_at != null && <RetiredBadge className="-my-1 ml-2 shrink-0 align-middle" />}
       </>
     )
+  if (col.tick_in_list) return <TickCell row={row} column={col} />
   const value = row[col.column_name]
   return (
     <span
@@ -405,9 +408,10 @@ export function PhoneList({
   // card's quiet meta line.
   const titleCol =
     columns.find((c) => c.column_name === titleColumn) ??
-    (isPrincipalTable(table) ? columns[0] : (columns[1] ?? columns[0]))
+    (isPrincipalTable(table) ? columns[0] : (columns.slice(1).find((c) => !c.tick_in_list) ?? columns[0]))
   const statusColumn = columns.find((c) => c !== titleCol && c.column_type === 'Choice')
-  const cardColumns: DataColumn<Record<string, unknown>>[] = columns.map((col) => ({
+  // A tick leads the card's values, so it never waits behind "N more".
+  const cardColumns: DataColumn<Record<string, unknown>>[] = [...columns].sort((a, b) => Number(Boolean(b.tick_in_list)) - Number(Boolean(a.tick_in_list))).map((col) => ({
     key: col.column_name,
     header: col.label,
     phone: col === titleCol ? 'title' : col === statusColumn ? 'status' : col.column_name === 'row_id' ? 'meta' : 'value',

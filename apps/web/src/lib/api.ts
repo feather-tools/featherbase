@@ -239,11 +239,13 @@ export function landingPath(user: SessionUser | null = getSessionUser()): string
   return user?.landing ?? '/featherbase/admin'
 }
 
-interface ListResult<T = Record<string, unknown>> {
+export interface ListResult<T = Record<string, unknown>> {
   data: T[]
   total: number
   limit_start: number
   limit_page_length: number
+  /** For each column asked about with `writable`: the listed rows where the caller may change it. */
+  writable?: Record<string, string[]>
 }
 
 export function listResource<T = Record<string, unknown>>(
@@ -256,12 +258,15 @@ export function listResource<T = Record<string, unknown>>(
     limit_page_length?: number
     /** #859: list retired rows too; the server leaves them out by default. */
     with_retired?: boolean
+    /** Columns to answer `writable` for. */
+    writable?: string[]
   } = {},
 ) {
   const qs = new URLSearchParams()
   if (params.with_retired) qs.set('with_retired', 'true')
   if (params.filters?.length) qs.set('filters', JSON.stringify(params.filters))
   if (params.fields?.length) qs.set('fields', JSON.stringify(params.fields))
+  if (params.writable?.length) qs.set('writable', JSON.stringify(params.writable))
   if (params.order_by) qs.set('order_by', params.order_by)
   if (params.limit_start != null) qs.set('limit_start', String(params.limit_start))
   if (params.limit_page_length != null)
