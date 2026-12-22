@@ -73,6 +73,7 @@ async function checkReply(row: Row, user: string, tx: Db) {
     throw wrong('The comment you are replying to is not on this record', 'reply_to')
   row.reply_to = first.row_id
   if (row.kind !== 'Comment') throw wrong('A reply is a plain comment', 'kind')
+  if (row.only_me && first.only_me !== true) throw wrong('Only a note can be kept to yourself', 'only_me')
   // A thread under a private note is as private as the note.
   row.only_me = first.only_me === true
   if (!given(row.reply_as)) return
@@ -110,9 +111,10 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
 export async function checkDeletedComment({ row, tx }: HookContext): Promise<void> {
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
-  if (row.reply_as === 'Answer')
-    await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
-      and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})`
+  if (row.reply_as !== 'Answer') return
+  notWhileActing()
+  await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
+    and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})`
 }
 
 /** After a comment is written: move its question on, follow the record, and tell the people it concerns.
@@ -129,16 +131,20 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
     const answered = row.reply_as === 'Answer'
     const [question] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
     const to = String(answered ? question!.created_by : question!.asked_of)
-    if (to !== user) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
+    if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
   }
   if (row.only_me !== true) {
     const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
       .map((f) => [String(f.person), f.mode as FollowMode]))
     for (const person of mentioned)
       if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, `${who} mentioned you in a comment`)
-    for (const [person, mode] of modes)
-      if (mode === 'Following' && person !== user && !told.has(person) && await readsRow(person, record.table, record.row_id))
-        told.set(person, `${who} commented on a record you follow`)
+    const followers = [...modes].filter(([person, mode]) => mode === 'Following' && person !== user && !told.has(person)).map(([person]) => person)
+    // Each follower is asked whether they still open the record, so not while the record and its thread are held.
+    if (followers.length) await afterDocumentCommit(async () => {
+      const still = new Map<string, string>()
+      for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, `${who} commented on a record you follow`)
+      await tell(still, record, user, sql)
+    })
   }
   await tell(told, record, user, tx)
 }

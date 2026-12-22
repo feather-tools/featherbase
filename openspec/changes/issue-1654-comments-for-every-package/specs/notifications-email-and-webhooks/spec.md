@@ -51,7 +51,7 @@ Then nobody is reminded
 
 ### Requirement: Choose how much a conversation tells you
 
-The user SHALL be able to follow a record's conversation (told about every comment), hear only when named, or mute it (told only about questions they asked or were asked, reminders included). They follow it by themselves once they comment on it; otherwise they hear only when named. Someone who can no longer open the record is told nothing.
+The user SHALL be able to follow a record's conversation (told about every comment), hear only when named, or mute it (told only about questions they asked or were asked, reminders included). They follow it by themselves once they comment on it; otherwise they hear only when named. Someone who follows a record, or has a question on it, and can no longer open it is told nothing.
 
 #### Scenario: Ravi follows once he comments
 

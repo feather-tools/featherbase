@@ -24,6 +24,7 @@ describe('a comment written directly', () => {
     await expectRefused(say(w.asha, w.racks, 'x', { asked_of: w.ravi.user }), 417, 'Only a question')
     await expectRefused(say(w.asha, w.racks, 'x', { only_me: true }), 417, 'Only a note')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_as: 'Answer' }), 417)
+    await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, only_me: true }), 417, 'Only a note')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, reply_as: 'Answer' }), 417, 'Only a question can be answered')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, kind: 'Note' }), 417, 'plain comment')
     await expectRefused(say(w.asha, w.lakeside, 'x', { reply_to: plain }), 417, 'not on this record')
@@ -130,6 +131,14 @@ describe('being told', () => {
     expect((await toldOf(w.asha))).toHaveLength(1)
   })
 
+  test('an answer does not reach an asker who can no longer open the record', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const question = await ask(w.asha, w.racks, w.ravi, 'Which?')
+    await loseAccess(w.asha)
+    await answer(w.ravi, w.racks, question, 'This')
+    expect(await toldOf(w.asha)).toEqual([])
+  })
+
   test('following needs the record, and a known choice', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     await expectRefused(follow(w.meena, w.racks, 'Following'), 403)
@@ -144,6 +153,15 @@ test('the lists page, and refuse an unknown one', async ({ admin, createUser }) 
   expect((await collected(w.asha, 'notes', { q: '0% note_3' })).total).toBe(1)
   expect((await collected(w.asha, 'notes', { q: '%%' })).total).toBe(0)
   await expectRefused(collected(w.asha, 'everything'), 417)
+})
+
+test('a record shared with someone counts among those they can open', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  await ask(w.asha, w.racks, w.ravi, 'Which?')
+  await loseAccess(w.ravi)
+  expect(await waiting(w.ravi)).toBe(0)
+  await admin.post('/api/save_row', { table: 'Share', row: { share_table: w.racks.table, share_name: w.racks.row_id, person: w.ravi.user, read: true } })
+  expect(await waiting(w.ravi)).toBe(1)
 })
 
 test('renaming a record keeps its conversation and who follows it', async ({ admin, createUser }) => {
