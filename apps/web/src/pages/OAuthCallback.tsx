@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { openLanding, openReturnPath, safeLoginNext, takeLoginNext } from './Login'
+import { openLanding, openReturnPath, returnOrLanding, safeLoginNext, takeLoginNext } from './Login'
 import { api, rememberLogin, type SessionUser } from '../lib/api'
 
 // PLAT-006: the OAuth callback landing. The server redirects here with a
@@ -40,9 +40,11 @@ export function OAuthCallbackPage({ code, next }: { code?: string; next?: string
       .then((redeemed) => {
         if (!live) return
         const user = rememberLogin(redeemed)
-        // A deep link the person was headed to before Google (see Login).
+        // A deep link the person was headed to before Google (see Login), or their landing when they can't open it:
+        // the Account menu saves the page it was opened on, which may be another account's (#1722).
+        const saved = takeLoginNext()
         // #1385: else the Admin page chosen on an app's address, carried through the hand-off (checked as any return path).
-        const returnTo = takeLoginNext() ?? safeLoginNext(next)
+        const returnTo = saved ? returnOrLanding(saved, user) : safeLoginNext(next)
         // #488: this person belongs on another address; go and sign in there.
         if (user.handoff) window.location.assign(user.handoff)
         else if (returnTo) openReturnPath(returnTo, (path) => router.history.push(path))

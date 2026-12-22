@@ -14,12 +14,12 @@ export const GOOGLE_LOGIN_HREF = '/api/oauth/google/login'
 export const GOOGLE_RETRY_HREF = '/api/oauth/google/login?prompt=select_account'
 export const MICROSOFT_LOGIN_HREF = '/api/oauth/microsoft/login'
 /** #1722: where a listed Google or Microsoft account signs in again: its provider, asked for that account.
- *  Null for an account that signs in on a form of ours. */
-export function signInAgainHref(account: Pick<BrowserAccount, 'method_kind' | 'sign_in_id'>): string | null {
+ *  With no address of the provider's own to ask for, the person picks there. Null for an account that signs in on a form of ours. */
+export function signInAgainHref(account: Pick<BrowserAccount, 'method_kind' | 'provider_email'>): string | null {
   const kind = account.method_kind
   if (kind !== 'google' && kind !== 'microsoft') return null
   const href = kind === 'google' ? GOOGLE_LOGIN_HREF : MICROSOFT_LOGIN_HREF
-  return account.sign_in_id ? `${href}?login_hint=${encodeURIComponent(account.sign_in_id)}` : href
+  return account.provider_email ? `${href}?login_hint=${encodeURIComponent(account.provider_email)}` : href
 }
 export const PASSWORD_LABEL = 'Sign in with user name and password'
 
