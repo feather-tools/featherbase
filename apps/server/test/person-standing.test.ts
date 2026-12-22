@@ -208,7 +208,7 @@ describe('an installed people app that cannot answer', () => {
 describe('every way in asks the employees-only question', () => {
   test('a Google invite for someone external is refused when Google is employees only', async ({ admin, createUser }) => {
     await installDescriber(admin)
-    await configureGoogle({ enabled: true, client_id: 'made-up-client' })
+    await configureGoogle({ enabled: true, client_id: 'made_up_client' })
     await sql`update sign_in_method set employees_only = true where row_id = 'google'`
     const ext = await createUser({ email: 'invite-ext.1267@example.test' })
     const invited = await admin.fetch(`/api/people/${encodeURIComponent(ext.user!)}/identities`, {
@@ -220,7 +220,7 @@ describe('every way in asks the employees-only question', () => {
 
   test("a person linking their own Google account is refused when they are external", async ({ admin, createUser }) => {
     await installDescriber(admin)
-    await configureGoogle({ enabled: true, client_id: 'made-up-client', self_link: true })
+    await configureGoogle({ enabled: true, client_id: 'made_up_client', self_link: true })
     await sql`update sign_in_method set employees_only = true where row_id = 'google'`
     const ext = await createUser({ email: 'self-ext.1267@example.test' })
     const google = (await methodOfKind('google'))!
@@ -257,7 +257,7 @@ test('a System Manager is never refused a link by an employees-only method, even
 // Codex round 3: Google, Microsoft and a password make links and people at sign-in on their own,
 // where employees_only is not asked; only a connected service may carry the mark.
 test.for(['google', 'password'] as const)('the %s method cannot be marked only for employees', async (key, { admin }) => {
-  if (key === 'google') await configureGoogle({ enabled: true, client_id: 'made-up-client' })
+  if (key === 'google') await configureGoogle({ enabled: true, client_id: 'made_up_client' })
   const row = await admin.get<{ updated_at: string }>(`/api/table/Sign In Method/${key}`)
   const saved = await admin.fetch(`/api/table/Sign%20In%20Method/${key}`, {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ employees_only: true, updated_at: row.updated_at }),
