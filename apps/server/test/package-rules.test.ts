@@ -5,6 +5,7 @@ import { afterEach, describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
 import { grantRole } from './fixtures'
+import { sql } from '../src/db'
 import { ALPHA, ALPHA_RULES, bothInstalled, removeRulePackages, rulePackage, shopStore, ZETA } from './package-rules-world'
 
 afterEach(removeRulePackages)
@@ -76,6 +77,25 @@ describe("a package's rules on another's Table", () => {
     await grantRole(admin, { role: 'Store Reader', table: 'Shop Store', can_read: true })
     const reader = await createUser({ email: 'rules.reader@example.test', roles: ['Store Reader'] })
     expect((await reader.get<{ rules: unknown[] }>(path)).rules).toHaveLength(2)
+  })
+
+  // Review of #1632, round 1: another process (the CLI, a second server) switches a package on or off.
+  test('a rule switched off by another process stops here at the next save', async ({ admin }) => {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    await sql`update installed_app set enabled = false where name = 'alpha'`
+    expect((await admin.post<{ trail: string }>('/api/save_row', { table: 'Shop Store', row: { trail: '' } })).trail).toBe('z')
+  })
+
+  test('a rule switched on by another process runs here at the next save and delete', async ({ admin }) => {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    const kept = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Shop Store', row: { code: 'RVR' } })
+    await admin.post('/api/set_app_enabled', { name: 'zeta', enabled: false })
+    await admin.post('/api/set_app_enabled', { name: 'alpha', enabled: false })
+    await sql`update installed_app set enabled = true where name in ('alpha', 'zeta')`
+    await expect(admin.post('/api/save_row', { table: 'Shop Store', row: { trail: '' } }))
+      .rejects.toMatchObject({ status: 417, message: '417 ValidationError: Rule from Alpha rules: A store needs a code' })
+    const deleted = await admin.fetch(`/api/table/${encodeURIComponent('Shop Store')}/${kept.row_id}`, { method: 'DELETE' })
+    expect(deleted.status).toBe(417)
   })
 
   // Review of #1632, round 1: shown, not refused.
