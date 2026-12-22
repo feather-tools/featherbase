@@ -327,7 +327,7 @@ export function TableMerge({ table: source }: { table: string }) {
             <p className="mt-1 text-xs text-ink-muted">
               Missing a column on {target}?{' '}
               <Link
-                to="/featherbase/admin/table/$table/columns"
+                to="/featherbase/admin/table/$table/settings"
                 params={{ table: target }}
                 className="underline"
                 data-testid="tm-add-column-link"
@@ -379,8 +379,9 @@ export function TableMerge({ table: source }: { table: string }) {
             </Link>{' '}
             from {target}&apos;s import history, or{' '}
             <Link
-              to="/featherbase/admin/table/$table/columns"
+              to="/featherbase/admin/table/$table"
               params={{ table: source }}
+              search={{ filters: undefined }}
               className="underline"
             >
               go back to {source}
