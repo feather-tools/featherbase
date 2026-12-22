@@ -174,12 +174,13 @@ change lands:
 
 ### How a piece of work goes
 
-When the owner asks for a change, first ask whether to build an **explainer
-brief** (the `explainer-brief` skill). It is the front door to the issue and
-its OpenSpec change, not a second plan: it turns the owner's problem into the
-problem, the final output and the done-when checks, writes them into the issue
-and the change, and shows them as one page. The same page becomes the
-hand-off at the end.
+Changes are explained with the `explain-change` skill, which has two modes.
+**Small** is the default: once the change is built, one page explains it. For
+work that shapes the design, recommend **big**: the page starts before any code
+as a brief. It turns the owner's problem into the problem, the final output and
+the done-when checks, and writes them into the issue and its OpenSpec change. It
+is the front door to those, not a second plan, and the same page becomes the
+hand-off at the end. Pages go in `~/explanations/`.
 
 1. **Orient.** Read the issue and its OpenSpec change, `git log --oneline -20`
    and the relevant specs. Don't re-derive what an ADR already decided.

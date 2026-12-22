@@ -1,22 +1,17 @@
----
-name: explainer-brief
-description: Use when the owner asks for a change: offer a brief, turn their problem dump into problem, output and done-when, plan checkpoints, then fill the same page in as the hand-off. Produces a published HTML page.
----
+# Big mode: the brief that becomes the explainer
 
-# Explainer Brief
+Read [SKILL.md](SKILL.md) first: where the page goes, the quiz, the writing and the format are there, and hold for this mode too.
 
 One page per change, written twice. Before any code, it is the **brief**: a forecast of the problem, the decisions and the tests, which the owner reads instead of a plan. After the build, it is the **explainer**: the same page filled in with what was actually built and how well. Where the build departed from the forecast, mark the change rather than rewriting the forecast silently.
 
 The page has two readers in one. A learner needs to understand the change. An owner needs to see where the work stands, what was decided, and whether the design is right. Serve both on the same page.
 
-For explaining any existing diff, branch or PR with no work to forecast, use Explain Diff HTML instead, where it is installed.
-
 ## Intake: how a change starts
 
 When the owner asks for a change, follow these steps in order, one question at a time.
 
-1. **Offer the brief.** Ask: "Should we build an explainer brief for this?" Recommend yes for design-shaping work (new data models, naming, architecture, permissions, business rules, anything where the owner's input could change the answer). Recommend no for a small fix; a small fix gets only the explainer at the end. The owner decides.
-2. **Take the dump.** If yes, ask the owner to describe the problem in their own words, in any form: a voice note, a list, a paragraph. Don't interrupt it with questions.
+1. **Agree on big mode**, as SKILL.md § Which mode says.
+2. **Take the dump.** Ask the owner to describe the problem in their own words, in any form: a voice note, a list, a paragraph. Don't interrupt it with questions.
 3. **Play it back as three blocks**, in plain words, and ask the owner to correct them:
    - **The problem**: what is wrong or missing today, and for whom.
    - **The final output**: what the owner will have in hand when this is finished.
@@ -103,35 +98,15 @@ Explain how the change was verified, layer by layer, including the CI runs with 
 
 Does the whole design, earlier work plus the new piece, make sense? Would another design be better? How do comparable products do it? Name them, and only claim what you know. What is missing, and what is unknown? What would improve the user experience, and the developer experience (ease of change)? Label each point Fix now, Next, Watch or Done.
 
-## Quiz
+## Format, beyond the shared rules
 
-Five questions that test the reader's knowledge of this change. Medium difficulty: hard enough that you need to understand the substance to answer them, but not gotchas. The goal is to help the reader make sure they have actually understood. Present them as interactive multiple-choice questions; when the reader clicks, say whether they were right and give feedback.
+- The summary box serves as the table of contents.
+- Keep the same file from brief to explainer, and update it as the work moves on.
+- When the owner comments on the page, answer on the page and also in the chat, so they can reply in either place.
+- Give CSS classes for new parts names that no existing part uses; a reused class name silently restyles the other part.
+- When you render it headless, also check that every fold and summary link opens.
 
-## Format
-
-- Output a single self-contained HTML file with CSS and JavaScript. One long page with section headers; the summary box serves as the table of contents. Don't use tabs for the top-level structure. Basic responsive styling so it can be read on a phone.
-- Put the file in a global place outside the code repo, and start the filename with today's date in `YYYY-MM-DD-` format, for example `/tmp/2026-01-12-explainer-brief-<slug>.html`.
-- Publish the page as an Artifact and link it in the reply. A new page is private; when reviewers other than the owner must read it, tell the owner to share it from the page's Share menu. Keep the same URL from brief to explainer and update it as the work moves on. When the owner comments on the page, answer on the page and also in the thread or chat, so they can reply in either place. Resolve a comment thread once its point is addressed; leave it open while an answer from the owner is still pending.
-- Give CSS classes for new parts of the page names that no existing part uses; a reused class name silently restyles the other part.
-- Before publishing, render the page headless at desktop and phone width: no page errors, no sideways scroll, and every fold and summary link opens.
-
-## Writing
-
-- Write with the clarity and flow of Martin Kleppmann, engaging and in classic style. Transitions between sections should be smooth.
-- Lead each section with its conclusion. Explain any word coined during the work, or replace it.
-- Don't claim something works unless a check showed it; say when something is a guess.
-- In a public repository, use made-up examples only.
-
-## Diagrams
-
-- Pick a small number of diagram families and reuse them throughout. Useful kinds:
-  - a very simplified version of the UI the user sees, to explain UI changes;
-  - a system diagram showing data flow or communication between components, with example data.
-- Don't use ASCII diagrams. Use simple HTML designs for diagrams, HTML lists for lists of things.
-- For code blocks, always use `<pre>` tags. A custom styled div **must** have `white-space: pre-wrap` in its CSS, or the browser collapses all newlines. Before saving, scan each code block and confirm its CSS includes `white-space: pre` or `pre-wrap`.
-- Use callouts for key concepts or definitions and important edge cases.
-
-## In featherbase
+## In the featherbase repository
 
 The brief sits in front of the `issue-workflow` and `change-modes` skills and changes none of their stops.
 
