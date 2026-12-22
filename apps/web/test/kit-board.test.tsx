@@ -187,3 +187,54 @@ test('a Table from an outside source that names its change time is read with it'
   const fields = JSON.parse(new URL(reads.find((path) => path.startsWith('/api/table/planner.job?'))!, 'http://x').searchParams.get('fields')!)
   expect(fields).toContain('updated_at')
 })
+
+/** A fake that keeps each row's change time as the server does: a save as of an older one is refused. */
+function renderLiveBoard(rows: (Row & { updated_at: string })[]) {
+  const patch = vi.fn(async (path: string, body: Record<string, unknown>) => {
+    const row = rows.find((r) => path.endsWith(`/${r.row_id}`))
+    if (!row) throw new PlatformRefusal('planner.job J-1 not found', 404, 'DoesNotExistError')
+    if (body.updated_at !== row.updated_at) throw new PlatformRefusal('Someone else changed this Job', 409, 'TimestampMismatchError')
+    Object.assign(row, { stage: body.stage, updated_at: '2026-12-22 11:00:00' })
+    return row
+  })
+  const calls: PlatformCalls = {
+    get: async <T,>(path: string) => {
+      if (path.endsWith(':meta')) return META as T
+      if (!path.includes('?')) {
+        const one = rows.find((r) => path.endsWith(`/${r.row_id}`))
+        if (!one) throw new PlatformRefusal('planner.job J-1 not found', 404, 'DoesNotExistError')
+        return { ...one } as T
+      }
+      return { data: rows.map((r) => ({ ...r })), writable: { stage: rows.map((r) => r.row_id) } } as T
+    },
+    post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+  }
+  render(<PlatformProvider calls={calls}><Board table="planner.job" /></PlatformProvider>)
+  return { patch }
+}
+
+test('a move refused because the row changed elsewhere redraws the card where it really is, keeps the words, and the next move saves', async () => {
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', stage: 'Open', updated_at: '2026-12-22 09:00:00' }]
+  const { patch } = renderLiveBoard(rows)
+  await waitFor(async () => expect(within(await column('Open')).getByText('Paint the fence')).toBeInTheDocument())
+  // Someone else moves it to Doing meanwhile.
+  Object.assign(rows[0], { stage: 'Doing', updated_at: '2026-12-22 10:00:00' })
+  drag('J-1', 'Done')
+  expect(await screen.findByTestId('kanban-error')).toHaveTextContent('Someone else changed this Job')
+  await waitFor(async () => expect(within(await column('Doing')).getByText('Paint the fence')).toBeInTheDocument())
+  expect(screen.getByTestId('kanban-error')).toHaveTextContent('Someone else changed this Job')
+  drag('J-1', 'Done')
+  await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/table/planner.job/J-1', { stage: 'Done', updated_at: '2026-12-22 10:00:00' }))
+  await waitFor(async () => expect(within(await column('Done')).getByText('Paint the fence')).toBeInTheDocument())
+})
+
+test('a move refused because the row was deleted meanwhile takes its card off the board', async () => {
+  const rows = [{ row_id: 'J-1', title: 'Paint the fence', stage: 'Open', updated_at: '2026-12-22 09:00:00' }]
+  renderLiveBoard(rows)
+  await waitFor(async () => expect(within(await column('Open')).getByText('Paint the fence')).toBeInTheDocument())
+  rows.splice(0, 1)
+  drag('J-1', 'Done')
+  expect(await screen.findByTestId('kanban-error')).toHaveTextContent('not found')
+  await waitFor(() => expect(screen.queryByText('Paint the fence')).not.toBeInTheDocument())
+})
