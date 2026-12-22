@@ -304,3 +304,22 @@ test("the path bar's Recent paths opens another remembered walk", async ({ admin
   fireEvent.click(await screen.findByRole('menuitem', { name: `${SITE} › Region: Kerala` }))
   await waitFor(() => expect(current()).toHaveTextContent('Region: Kerala'))
 })
+
+// #1678 point 2: a list and then a record is a walk, and the row's own name is the usual way to open the record.
+test("a row's own name opens its page with the list, as filtered, as the place before it", async ({ admin }) => {
+  await seedSites(admin)
+  const { router } = await renderApp(tableHref(SITE), admin)
+  await addRegionFilter()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+  const name = await screen.findByRole('link', { name: 'Enchakkal' })
+  // A modified click (a new tab) is the browser's: it opens the page on its own.
+  expect(fireEvent.click(name, { ctrlKey: true })).toBe(true)
+  fireEvent.click(name)
+  await waitFor(() => expect(current()).toHaveTextContent('Enchakkal'))
+  const steps = within(pathNav()).getAllByRole('button').map((b) => b.textContent).filter(Boolean)
+  expect(steps[0]).toBe(SITE)
+  expect(steps.at(-1)).toContain('Enchakkal')
+  // Back returns to the list, as filtered.
+  ;(router as unknown as { history: { back: () => void } }).history.back()
+  await waitFor(() => expect(screen.getAllByTestId('row-check')).toHaveLength(2))
+})
