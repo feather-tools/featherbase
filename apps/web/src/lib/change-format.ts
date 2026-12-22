@@ -1,5 +1,6 @@
 import { useMeta } from './meta'
-import { formatValue, useSettings } from './settings'
+import { formatValue } from '@featherbase/ui-kit'
+import { useSettings } from './settings'
 
 /** One recorded change to a row, as `version.data` stores it. */
 export interface ChangeData {

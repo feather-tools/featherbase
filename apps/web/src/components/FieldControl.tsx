@@ -5,7 +5,8 @@ import { tableHref, SITE_FILE } from 'shared'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 import type { ColumnDef, TableMeta } from '../lib/meta'
-import { formatValue, useSettings } from '../lib/settings'
+import { useSettings } from '../lib/settings'
+import { formatValue } from '@featherbase/ui-kit'
 import { useI18n } from '../lib/i18n'
 import {
   UnlinkedNote,

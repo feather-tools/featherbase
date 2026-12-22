@@ -4,7 +4,8 @@
 // locale's grouping.
 import { expect, test } from 'vitest'
 import { DISPLAY_DEFAULTS } from 'shared'
-import { DEFAULT_SETTINGS, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type Settings } from '../src/lib/settings'
+import { type Settings } from '../src/lib/settings'
+import { DEFAULT_SETTINGS, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue } from '@featherbase/ui-kit'
 
 const with_ = (o: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...o })
 

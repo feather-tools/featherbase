@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Notice, RecordLink, cardClasses, fmtCount, tagClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
-import { formatValue, useSettings } from '../lib/settings'
+import { useSettings } from '../lib/settings'
+import { formatValue } from '@featherbase/ui-kit'
 
 interface LoadState {
   app_title: string
