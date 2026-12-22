@@ -16,6 +16,7 @@ import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { SITE, listColumns, readerRoles, seedOrganisation } from '../organisation-fixture'
 import { openColumns } from '../list-menus'
+import { bothInstalled, removeRulePackages, shopStore } from 'server/test/package-rules-world'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -1054,6 +1055,69 @@ describe('#1623: the redesigned list', () => {
       expect(screen.queryByText('1–5 of 5')).toBeNull()
       expect(screen.queryByTestId('prev-page')).toBeNull()
       expect(screen.queryByTestId('next-page')).toBeNull()
+    })
+  })
+})
+
+// ---- #1623 (11a): the rules other packages add, on Table Settings ----
+
+const SHOP_STORE = 'Shop Store'
+/** The rules on Shop Store's settings, one array of cell texts per line. */
+const ruleLines = async () => {
+  const list = await screen.findByRole('region', { name: 'Rules From Other Packages' })
+  await waitFor(() => expect(list.querySelectorAll('tbody tr').length).toBeGreaterThan(0))
+  return [...list.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((cell) => cell.textContent))
+}
+async function openShopStoreSettings(as: Client) {
+  cleanup()
+  await renderApp(`${tableHref(SHOP_STORE)}/settings`, as)
+  await screen.findByTestId('table-settings')
+}
+
+describe('#1623: rules from other packages on Table Settings', () => {
+  afterEach(removeRulePackages)
+
+  scenario('Two packages\' rules on Shop Store', async ({ admin }, step) => {
+    await step('the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"', () => bothInstalled(admin, ['zeta', 'alpha']))
+    await step('a System Manager opens its settings', () => openShopStoreSettings(admin))
+    await step('the rules read, in order, "Alpha rules" checking "Every store needs a code", then "Zeta rules" checking "Marks the trail" and refusing "Keeps a store that has a code"', async () => {
+      expect((await ruleLines()).map(([order, app, validate, guard]) => [order, app, validate, guard])).toEqual([
+        ['1', 'Alpha rules', 'Every store needs a code', ''],
+        ['2', 'Zeta rules', 'Marks the trail', 'Keeps a store that has a code'],
+      ])
+    })
+    await step('neither is paused', async () => expect((await ruleLines()).map((cells) => cells.includes('Paused'))).toEqual([false, false]))
+  })
+
+  scenario('A switched-off package\'s rule is paused', async ({ admin }, step) => {
+    await step('the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"', () => bothInstalled(admin, ['alpha', 'zeta']))
+    await step('"Alpha rules" is switched off', () => admin.post('/api/set_app_enabled', { name: 'alpha', enabled: false }))
+    await step('a System Manager opens its settings', () => openShopStoreSettings(admin))
+    await step('the rule from "Alpha rules" is paused and the rule from "Zeta rules" is not', async () => {
+      expect((await ruleLines()).map((cells) => [cells[1], cells.includes('Paused')])).toEqual([['Alpha rules', true], ['Zeta rules', false]])
+    })
+  })
+
+  scenario('A reader sees the rules', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"', () => bothInstalled(admin, ['alpha', 'zeta']))
+    await step('the user may only read "Shop Store"', async () => {
+      await grantRole(admin, { role: 'Store Reader', table: SHOP_STORE, can_read: true })
+      user = await (createUser as CreateUser)({ email: 'the.user@example.com', roles: ['Store Reader'] })
+    })
+    await step('the user opens its settings', () => openShopStoreSettings(user))
+    await step('the user sees both rules', async () => {
+      expect(await screen.findByText(`You may read ${SHOP_STORE}, but not change how it is built.`)).toBeInTheDocument()
+      expect((await ruleLines()).map((cells) => cells[1])).toEqual(['Alpha rules', 'Zeta rules'])
+    })
+  })
+
+  scenario('No package adds a rule to Shop Store', async ({ admin }, step) => {
+    await step('no package adds a rule to the table "Shop Store"', () => shopStore(admin))
+    await step('a System Manager opens its settings', () => openShopStoreSettings(admin))
+    await step('no rules from other packages are listed', async () => {
+      await waitFor(() => expect(screen.getByTestId('table-settings')).toHaveAttribute('data-rules', 'loaded'))
+      expect(await settingsHeadings()).toEqual(['Columns', 'Who Can Use It', 'This Table'])
     })
   })
 })

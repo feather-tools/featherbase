@@ -100,7 +100,7 @@ export interface AppManifest {
   name: string
   runtime_package?: boolean
   runtime_manifest?: unknown
-  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string }[] }
+  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string; written?: true }[] }
   // Data Sources this app connects, and the relations it reflects from them.
   // Materialized FIRST — the app's own tables may be bound to them.
   sources?: AppSource[]
@@ -849,6 +849,8 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     await sql`delete from table_def where name = ${t}`
     // #1650: people's stars on its rows, which a later install's rows must not inherit.
     await sql`delete from starred_record where ref_table = ${t}`
+    // #1661: and shares of them, which would open those rows.
+    await sql`delete from share where share_table = ${t}`
     await sql.unsafe(`drop table if exists ${tbl} cascade`)
     invalidateMeta(t)
   }

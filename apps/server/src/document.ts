@@ -44,6 +44,7 @@ import {
   filterReadFields,
   getScopeMap,
   isPrivileged,
+  countingShares,
   isSharedWith,
   ALL_COLUMNS,
   includesColumn,
@@ -420,6 +421,21 @@ async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: Row
   }
 }
 
+/** #1702: an update to a row that is not there is refused as not found, and makes nothing. Someone the row
+ *  would be out of reach for is first answered as an out-of-reach row would answer them, through the checks an
+ *  update meets, in its order (updateDoc), so the answer does not tell them whether the row is there. */
+async function refuseMissingRow(meta: TableMeta, name: string, user: string, trusted: boolean): Promise<never> {
+  // Someone who may reach every row learns nothing from "not found".
+  if (!trusted && !(await isPrivileged(user))) {
+    const row = { [ROW_KEY]: name }
+    await assertMandatoryAccess(user, meta, row)
+    // No one created a row that is not there, so a grant on one's own rows only reaches none.
+    await assertDocPermission(user, meta.name, 'write', '')
+    await assertUserPermissions(user, meta, row)
+  }
+  throw new AppError('NotFoundError', `${meta.name} ${name} not found`)
+}
+
 // PERM-005: gate a concrete row against the user's Data Scopes.
 export async function assertUserPermissions(
   user: string,
@@ -478,6 +494,9 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
   if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
     throw await refused()
+  // #1661: who else has the row is not told to someone who opens it only because a person shared it with them.
+  if (table === 'Version' && (row.data as { sharing?: unknown } | null)?.sharing)
+    await countingShares('app', () => orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() }))
 }
 
 // Whether a comment, edit or file is itself on another comment, edit or file.
@@ -953,7 +972,7 @@ async function saveDocImpl(
   table: string,
   values: RowValues,
   user = 'Administrator',
-  mode: 'upsert' | 'insert' = 'upsert',
+  mode: SaveMode = 'upsert',
   opts: SaveOptions = {},
 ): Promise<RowValues> {
   // #1468: the Request Log names the Table and row a call saves, refused or not.
@@ -992,11 +1011,15 @@ export async function saveSystemRow(table: string, values: RowValues, actor: str
   return { table, ...(saved as RowValues) }
 }
 
+/** How a save treats a row id it is given: `upsert` changes the row or makes it, `insert` only makes it, and
+ *  `update` (#1702, PATCH) only changes a row that is there. */
+type SaveMode = 'upsert' | 'insert' | 'update'
+
 async function writeDoc(
   table: string,
   values: RowValues,
   user: string,
-  mode: 'upsert' | 'insert',
+  mode: SaveMode,
   opts: SaveOptions,
 ): Promise<RowValues> {
   const meta = await getMeta(table)
@@ -1006,7 +1029,7 @@ async function writeDoc(
       `${table} rows are managed via /api/table`,
     )
   await assertSecurityWriter(table, user, { trusted: opts.skipPermissions })
-  if (isBound(meta)) return saveBoundDoc(meta, values, user, mode)
+  if (isBound(meta)) return saveBoundDoc(meta, values, user, mode === 'update' ? 'upsert' : mode)
   if (meta.kind === 'settings') return saveSingle(table, values, user)
   if (meta.kind === 'sub_table')
     throw new AppError(
@@ -1026,9 +1049,10 @@ async function writeDoc(
     // certainly a mistyped update — refuse it. Insert mode is different:
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
+    if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
     if (meta.id_pattern !== 'prompt' && values.amended_from == null && mode !== 'insert')
       throw new AppError('NotFoundError', `${table} ${values[ROW_KEY]} not found`)
-  }
+  } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
   if (!opts.skipPermissions) {
@@ -1679,7 +1703,7 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: { expectUpdatedAt?: string | null } = {}) {
   return appOperation(() => deleteDocImpl(table, name, user, opts))
 }
-// #1034: the permission matrix ends a grant even when the grant has history.
+// #1034: unticking a grant under Who Can Use It ends it even when the grant has history.
 // Clearing the old flag was an update, which history never blocked, and access
 // must not outlast the decision to end it. So everything on the row stays,
 // with one more entry saying who ended it and what it was. No other delete,
@@ -1729,7 +1753,11 @@ async function deleteDocImpl(
       // by refusing the delete while it has any (links are checked below).
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
-    if (!revoking) await tx`delete from version where ref_table = ${table} and ref_name = ${name} and data->>'created' = 'true'`
+    if (!revoking) {
+      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      // #1661: what is left is shares that have ended. A later row of this id must not find them.
+      await tx`delete from share where share_table = ${table} and share_name = ${name}`
+    }
     if ((existing.submission_status as string) === 'submitted')
       throw new AppError(
         'ValidationError',
@@ -2117,7 +2145,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
@@ -2191,7 +2219,7 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
     const rows: RowValues[] = isBound(meta) ? await boundFetchRows(meta, rowIds)
       : await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} in ${sql(rowIds)}`
     const shares = new Set((isBound(meta) ? [] : await sql<{ share_name: string }[]>`
-      select share_name from share where share_table = ${meta.name} and share_name in ${sql(rowIds)}
+      select share_name from share_in_force where share_table = ${meta.name} and share_name in ${sql(rowIds)}
         and (person = ${user} or service_account = ${user}) and write = true`).map((s) => s.share_name))
     // Without a grant only a shared row can be changed, so the others need no check each.
     const granted = await permissionScope(user, meta.name, 'write') !== 'none'
@@ -2244,10 +2272,12 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
         await assertDocPermission(user, table, action, String(row.created_by))
         await assertUserPermissions(user, meta, row)
       }
+      await assertRowNotManaged(sql, meta, name, user)
     })
     const retirable = canRetire(meta)
+    const write = await maySaveRow(meta, name, row, user)
     return {
-      write: await maySaveRow(meta, name, row, user),
+      write,
       retire: retirable && row.retired_at == null && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),
@@ -2259,7 +2289,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       assign: await createIn('ToDo'),
       tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
-      upload: await createIn('File'),
+      upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
   })
 }

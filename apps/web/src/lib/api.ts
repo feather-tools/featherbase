@@ -147,22 +147,30 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await send(path, init)
-  const body = (await res.json().catch(
+  const body = await answerOf(res) // #1301: `null` is an answer too (":copy_info" of a Table that is not a copy)
+  if (!res.ok) refuse(res, body)
+  return body as T
+}
+
+type Answer = { error?: { type: string; message: string; fields?: Record<string, string> } } | null
+
+async function answerOf(res: Response): Promise<Answer> {
+  return (await res.json().catch(
     /* istanbul ignore next -- a body that is not JSON comes only from something between the browser and the server (a proxy's error page); the server answers JSON on every path, errors and not-found included */
     () => ({}),
-  )) as {
-    error?: { type: string; message: string; fields?: Record<string, string> }
-  } | null // #1301: `null` is an answer too (":copy_info" of a Table that is not a copy)
+  )) as Answer
+}
+
+/** The platform's refusal, in its own words. */
+function refuse(res: Response, body: Answer): never {
   // #1222: View as just ended on the server; reload so the page never shows two people at once.
   if (res.status === 409 && body?.error?.message?.startsWith('View as has ended')) window.location.reload()
-  if (!res.ok)
-    throw new ApiError(
-      res.status,
-      body?.error?.type ?? 'InternalError',
-      body?.error?.message ?? `Request failed (${res.status})`,
-      body?.error?.fields,
-    )
-  return body as T
+  throw new ApiError(
+    res.status,
+    body?.error?.type ?? 'InternalError',
+    body?.error?.message ?? `Request failed (${res.status})`,
+    body?.error?.fields,
+  )
 }
 
 // #411: sign-out ends this session on the server. If the server could not
@@ -186,6 +194,12 @@ export const api = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
   upload: <T>(body: FormData) => request<T>('/api/upload_file', { method: 'POST', body }),
+  /** A file (#1662): the answer itself, its bytes unread, unless refused. */
+  download: async (path: string) => {
+    const res = await send(path)
+    if (!res.ok) refuse(res, await answerOf(res))
+    return res
+  },
   // API surface design (#61): PATCH, not PUT, for row updates — Tables gain
   // columns at runtime via Custom Field, and a PUT from a client that read a
   // row before a column existed would silently null it on write. `put` stays
@@ -294,6 +308,8 @@ export interface BrowserAccount {
   method_label: string | null
   /** What they would type to sign in again: a connected service's ID, else the email or username. */
   sign_in_id: string | null
+  /** The address Google or Microsoft gave for this account, to ask that provider for it; null when it gave none. */
+  provider_email: string | null
   /** Seconds since the epoch. */
   last_used: number
   active: boolean

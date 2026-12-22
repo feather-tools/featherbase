@@ -23,7 +23,7 @@ import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
 import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
-import { ChevronDown, Star } from '@featherbase/ui-kit'
+import { ChevronDown, ListPager, SortHeading, Star, nextSort, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
@@ -56,7 +56,6 @@ const PAGE = 20
 // (a narrowed window still draws the phone layout), as on any touch screen.
 const PHONE_ROW = 'max-sm:min-h-touch'
 
-/** The pager's "1–20 of 1,23,456", counts Indian-grouped. */
 /** A row a bulk change on a connected Table could not change (#332). */
 interface BulkFailure {
   row_id: string
@@ -64,9 +63,7 @@ interface BulkFailure {
   fields?: Record<string, string>
 }
 
-export function pageRange(start: number, pageSize: number, total: number): string {
-  return `${fmtCount(total === 0 ? 0 : start + 1)}–${fmtCount(Math.min(start + pageSize, total))} of ${fmtCount(total)}`
-}
+export { pageRange }
 
 
 /** The link values a filtered list's new rows start with: each "= one row"
@@ -587,10 +584,7 @@ export function ListView({
 
   function toggleSort(field: string) {
     setStart(0)
-    const next: { field: string; dir: 'asc' | 'desc' } =
-      shownSort?.field === field
-        ? { field, dir: shownSort.dir === 'asc' ? 'desc' : 'asc' }
-        : { field, dir: 'asc' }
+    const next = nextSort(shownSort, field)
     setSort(next)
     persist({ sort: next })
   }
@@ -1273,19 +1267,7 @@ export function ListView({
                 </th>
               )}
               <th className={headCellClasses({ first: !expandable && isRowsReadOnly(meta.data), className: 'w-6 pr-0' })}><span className="sr-only">Star</span></th>
-              {columns.map((col, i) => (
-                <th key={col.column_name} className={headCellClasses({ kind: columnKind(col), className: `p-0 ${i === 0 ? 'sticky left-0 z-[3]' : ''}` })}>
-                  <button
-                    className={`flex h-9 w-full items-center px-3 font-medium text-ink-subtle hover:text-ink ${columnJustifyClasses(columnKind(col))}`}
-                    data-testid={`col-${col.column_name}`}
-                    onClick={() => toggleSort(col.column_name)}
-                  >
-                    {/* The sort arrow sits outside the clip, so it always shows. */}
-                    <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>{col.label}</OneLine>
-                    {shownSort?.field === col.column_name && <span className="shrink-0 whitespace-pre">{shownSort.dir === 'asc' ? ' ↑' : ' ↓'}</span>}
-                  </button>
-                </th>
-              ))}
+              {columns.map((col, i) => <SortHeading key={col.column_name} column={col} first={i === 0} sort={shownSort} onSort={toggleSort} />)}
               {/* #1340: the app's columns, after the Table's own; worked out, so not sortable. */}
               {factColumns.map((c) => (
                 <th key={`fact-${c.key}`} className={headCellClasses()} data-testid={`fact-col-${c.key}`}>
@@ -1346,31 +1328,7 @@ export function ListView({
       {moreToTheRight && <MoreColumnsHint box={tableScroll} />}
       </div>
       )}
-      {/* #1242 (admin-lists 6): "1–50 of 120" on the left, then Prev and Next. #1623: only when there is
-          another page, or this one is not the first (Codex review, round 8); one page needs none of it. */}
-      {(total > PAGE || start > 0) && <div className="mt-3 flex items-center gap-3 text-sm">
-        <span className="text-[13px] text-ink-subtle" data-testid="page-info">
-          {pageRange(start, PAGE, total)}
-        </span>
-        <>
-        <button
-          disabled={start === 0}
-          onClick={() => setStart((s) => Math.max(0, s - PAGE))}
-          data-testid="prev-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Prev
-        </button>
-        <button
-          disabled={start + PAGE >= total}
-          onClick={() => setStart((s) => s + PAGE)}
-          data-testid="next-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Next
-        </button>
-        </>
-      </div>}
+      <ListPager start={start} pageSize={PAGE} total={total} onStart={setStart} />
       </div>
       </div>
       </ListTicksContext.Provider>

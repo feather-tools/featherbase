@@ -9,6 +9,7 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { afterEach, expect, test, vi } from 'vitest'
 import { routeTree } from '../src/router'
 import { clearSession } from '../src/lib/api'
+import { rememberLoginNext } from '../src/pages/Login'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -55,4 +56,19 @@ test('a carried page that is not a plain path of this address is ignored: the la
     token: 'unsafe-token', user: { row_id: 'Administrator', full_name: 'Administrator' }, landing: '/featherbase/account/sign-in-methods',
   }, '//evil.example/featherbase/admin')
   await waitFor(() => expect(router.state.location.pathname).toBe('/featherbase/account/sign-in-methods'))
+})
+
+// #1722: the Account menu saves the page it was opened on, which may be another account's.
+test('a saved page the person is not at home in gives way to their own landing', async () => {
+  rememberLoginNext('/featherbase/admin/jobs')
+  const router = signIn('saved-code', {
+    token: 'saved-token', user: { row_id: 'Administrator', full_name: 'Administrator' }, landing: '/featherbase/account/sign-in-methods',
+  })
+  await waitFor(() => expect(router.state.location.pathname).toBe('/featherbase/account/sign-in-methods'))
+})
+
+test('a saved page the person is at home in opens', async () => {
+  rememberLoginNext('/featherbase/admin/jobs')
+  const router = signIn('saved-admin-code', { token: 'saved-token', user: { row_id: 'Administrator', full_name: 'Administrator' } })
+  await waitFor(() => expect(router.state.location.pathname).toBe('/featherbase/admin/jobs'))
 })

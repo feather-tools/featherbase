@@ -111,7 +111,7 @@ export interface TableMeta {
   } | null
 }
 
-export const NO_COLUMN_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
+export { NO_COLUMN_TYPES } from '@featherbase/ui-kit'
 
 /** When the platform made and last changed a row: on every row, in no Table's columns. */
 export const ROW_STAMPS: Record<'created_at' | 'updated_at', { label: string; column_type: 'Datetime'; by: 'created_by' | 'updated_by' }> = {

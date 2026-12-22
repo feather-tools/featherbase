@@ -214,12 +214,21 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
 test('typing a management address as a non-manager lands on the admin home instead', async ({ admin, createUser }) => {
   await seed(admin)
   const clerk = await createUser({ email: 'clerk-route@example.com', roles: ['Shelf Clerk'] })
-  for (const path of ['/featherbase/admin/new-table', '/featherbase/admin/imports', '/featherbase/admin/table/shelf-note/columns', '/featherbase/admin/table/shelf-note/merge']) {
+  for (const path of ['/featherbase/admin/new-table', '/featherbase/admin/imports', '/featherbase/admin/table/shelf-note/merge']) {
     await renderApp(path, clerk)
     await screen.findByTestId('admin-sidebar')
     await waitFor(() => expect(screen.queryByTestId('table-page')).not.toBeInTheDocument())
     cleanup()
   }
+})
+
+// #1623: a Table's columns are changed on its Table Settings, which tells someone without manage what they may do.
+test("a Table's Settings tells a non-manager they may read it but not change how it is built", async ({ admin, createUser }) => {
+  await seed(admin)
+  const clerk = await createUser({ email: 'clerk-settings@example.com', roles: ['Shelf Clerk'] })
+  await renderApp('/featherbase/admin/table/shelf-note/settings', clerk)
+  expect(await screen.findByText('You may read Shelf Note, but not change how it is built.')).toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 // (8) Only a shared row: the admin home says how rows reach them, not an empty shell.

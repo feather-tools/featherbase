@@ -810,7 +810,7 @@ export async function updateTable(
 // column's in_list_view Metadata Override — otherwise the override would make
 // the "In list" tick do nothing. A flag "changes" when the one sent differs
 // from the stored definition's, or from what the column showed (definition
-// plus override, `shown`): the Edit columns page sends back the merged meta,
+// plus override, `shown`): Table Settings sends back the merged meta,
 // so an untouched column arrives with its override's value, and unticking a
 // column only an override put in the list arrives equal to the stored value.
 // Other properties' overrides, and the overrides of columns whose flag
@@ -1276,6 +1276,8 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
     await tx`delete from table_view_default where ref_table = ${meta.name}`
     // #1650: so do people's stars on its rows.
     await tx`delete from starred_record where ref_table = ${meta.name}`
+    // #1661: and shares of them, which a later Table of this name must not inherit.
+    await tx`delete from share where share_table = ${meta.name}`
     await tx`delete from table_def where name = ${meta.name}`
     // #122, #1523: an installed app's ledger forgets the Table, so the app
     // stays installed without it and uninstalling acts only on what it has.

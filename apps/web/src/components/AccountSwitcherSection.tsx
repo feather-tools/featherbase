@@ -6,8 +6,9 @@ import { useI18n } from '../lib/i18n'
 import { browserAccounts, clearSession, landingPath, type BrowserAccount } from '../lib/api'
 import { pageLoad } from '../lib/page-load'
 import { flushPendingEvents } from '../lib/recents'
-import { returnOrLanding } from '../pages/Login'
+import { rememberLoginNext, returnOrLanding } from '../pages/Login'
 import { AccountAvatar, accountWayIn, useBrowserAccounts } from './AccountChooser'
+import { signInAgainHref } from './SignInPanel'
 import { menuItemClasses } from '@featherbase/ui-kit'
 
 // #1348: the shared menu rows.
@@ -44,6 +45,14 @@ export function AccountSwitcherSection({ onDone }: { onDone: () => void }) {
     }
   }
 
+  /** An account whose session ended: Google or Microsoft again (#1722), else the sign-in page. */
+  function signInAgain(account: BrowserAccount) {
+    const provider = signInAgainHref(account)
+    if (provider) rememberLoginNext(here())
+    onDone()
+    pageLoad.assign(provider ?? '/featherbase/login?add=1')
+  }
+
   async function signOutAll() {
     setBusy(true)
     flushPendingEvents()
@@ -74,7 +83,7 @@ export function AccountSwitcherSection({ onDone }: { onDone: () => void }) {
                 role="menuitem"
                 type="button"
                 disabled={busy}
-                onClick={() => (live ? void switchTo(account) : (onDone(), pageLoad.assign('/featherbase/login?add=1')))}
+                onClick={() => (live ? void switchTo(account) : signInAgain(account))}
                 className={`${MENU_ITEM} py-1`}
               >
                 <AccountAvatar account={account} size="size-6" />

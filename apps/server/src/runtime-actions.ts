@@ -207,17 +207,17 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(table, id)
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
     }),
-    // #925: whether setReaders names the caller as a reader of this row, and
-    // the row still reads for them. Never fails the handler.
+    // #925, #1661: whether the caller reads this row because setReaders names
+    // them or a person shared it with them. Never fails the handler.
     isReader: (table, id) => operation(async () => {
       await metaFor(table)
-      const [shared] = await sql`select 1 from share where share_table = ${table} and share_name = ${id} and person = ${user}
-        and read and not coalesce(write, false) and not coalesce(share, false) limit 1`
+      const [shared] = await sql`select 1 from share_in_force where share_table = ${table} and share_name = ${id} and person = ${user} and read limit 1`
       return !!shared && readsRow(user, table, id)
     }),
     // #925: the people who read one row of the app's own Table besides those
     // its grants already let read it: read-only shares, replaced as a set.
     // The caller must read the row; a person who is not enabled is left out.
+    // #1661: a share a person gave is theirs to take back, never an app's.
     setReaders: (table, id, people) => operation(async () => {
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       await metaFor(table, false, true)
@@ -227,13 +227,13 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       const wanted = asked.length ? (await sql`select row_id from person where row_id in ${sql(asked)}
         and enabled and replaced_by is null and not coalesce(built_in, false)`).map(row => String(row.row_id)) : []
       const held = await sql`select row_id, person from share where share_table = ${table} and share_name = ${id}
-        and person is not null and read and not coalesce(write, false) and not coalesce(share, false)`
+        and person is not null and set_by_app`
       const gone = held.filter(row => !wanted.includes(String(row.person)))
       const added = wanted.filter(person => !held.some(row => String(row.person) === person))
       if (gone.length) await sql`delete from share where row_id in ${sql(gone.map(row => String(row.row_id)))}`
       for (const person of added)
-        await sql`insert into share (row_id, share_table, share_name, person, read, write, share, created_by, updated_by)
-          values (${randomUUID()}, ${table}, ${id}, ${person}, true, false, false, ${user}, ${user})`
+        await sql`insert into share (row_id, share_table, share_name, person, read, write, set_by_app, created_by, updated_by)
+          values (${randomUUID()}, ${table}, ${id}, ${person}, true, false, true, ${user}, ${user})`
       if (gone.length || added.length)
         await logActivity(user, `row_readers_set ${table} ${id}: +${added.length} -${gone.length}`.slice(0, 140))
     }),

@@ -1,6 +1,9 @@
 import type { ListLayout, TableViewDefault, TableViewSettings } from 'shared'
 import { api } from './api'
 import { dataColumns, defaultColumnNames, isShown, viewColumns, type ColumnArrangement } from './list-view-columns'
+import { listDefaultsWith } from '@featherbase/ui-kit'
+
+export { listDefaultsWith }
 import type { TableMeta } from './meta'
 
 // #1282 A4 (UI owner): a Table's default view, set by a System Manager from the View menu. It sits between the
@@ -13,13 +16,6 @@ export function tableViewDefaultQuery(table: string) {
     queryFn: async () => (await api.get<{ default: TableViewDefault | null }>(`/api/table_view_default/${encodeURIComponent(table)}`)).default,
     retry: false,
   }
-}
-
-/** The Table's list columns with its default's columns switched on and off on top: what a person who never
- *  changed their columns sees. */
-export function listDefaultsWith(meta: TableMeta, td: TableViewSettings): Set<string> {
-  const base = defaultColumnNames(meta)
-  return new Set(dataColumns(meta).map((c) => c.column_name).filter((c) => isShown(c, base, td)))
 }
 
 /** What a manager's view saves as the Table's default: the columns they see, as switched on and off against the

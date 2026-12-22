@@ -17,7 +17,10 @@ export interface TitleMeta {
 }
 
 const VALUE_TYPES = new Set(['Data', 'Choice', 'Reference', 'Int', 'Text'])
-const OPAQUE_ID = /^(psn|svc)_[a-z2-7]{20}$/
+/** A person's or service account's id (`psn_…`): opaque, never shown where a name exists. */
+export const OPAQUE_ID = /^(psn|svc)_[a-z2-7]{20}$/
+/** What a row the viewer cannot read is called: never its id (#910 D3). */
+export const UNSEEN_ROW = 'A row you cannot see'
 const MAX_LENGTH = 80
 const SEPARATOR = ' · '
 

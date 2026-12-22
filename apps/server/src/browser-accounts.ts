@@ -182,6 +182,8 @@ async function describe(accounts: Held[], active: Held | null, states: Map<strin
       method_kind: kind,
       method_label: (m?.label as string | undefined) ?? null,
       sign_in_id: id,
+      // #1722: only the provider's own address: another one would have it ask for an account it doesn't know.
+      provider_email: kind === 'google' || kind === 'microsoft' ? ((i?.email as string | null | undefined) ?? null) : null,
       last_used: a.usedAt,
       active: a.jti === active?.jti,
       state: state?.live ? 'live' : 'ended',
