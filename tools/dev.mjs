@@ -10,24 +10,26 @@
 // secret it declares, so a report can be seen with no warehouse. Local only.
 // --check stops after proving the server answers and the apps are installed.
 // --environment picks the settings file's section (default: local).
-// --client-folder <folder> names a client's own repository (#1538): its root
-// holds what client-apps/<client>/ holds here, the app folders and instances/.
-// Run from such a repository's root, the folder is found without the option,
-// and the instance need not be named: its only one, or the one chosen there
-// before, or one asked for then and kept (--choose asks again).
+// --client-folder <folder> names a repository of apps of its own (#1538): its
+// root holds what client-apps/<name>/ holds here, the app folders and
+// instances/, and its featherbase-repo.json gives its name. Run from such a
+// repository's root, the folder is found without the option, and the instance
+// need not be named: its only one, or the one chosen there before, or one
+// asked for then and kept (--choose asks again).
 // Every start checks what --check checks, and says so; --check then stops.
 //
 // Database work happens before the servers start: an install or an apply from
 // another process would not reach a running server's in-memory caches.
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -49,12 +51,21 @@ export function listInstances(base = root) {
   }).sort()
 }
 
-/** One app an instance lists, from its featherbase.json. */
-function readApp(instanceName, path, appRoot) {
-  const manifest = join(appRoot, 'featherbase.json')
-  if (!existsSync(manifest)) throw new DevError(`${instanceName}: instance.json lists ${path}, which has no featherbase.json (looked in ${appRoot})`)
-  const { name, title, secrets } = JSON.parse(readFileSync(manifest, 'utf8'))
-  return { path, root: appRoot, name, title: title ?? name, secrets: secrets ?? [] }
+/**
+ * The apps an instance lists, each from its featherbase.json. An entry is a
+ * folder of the repository (`root`) or `platform:<path>`; the rules are
+ * tools/instance-apps.mjs's.
+ */
+function readApps(instanceName, declared, context) {
+  return declared.apps.map((path) => {
+    let found
+    try { found = resolveApp(path, context) } catch (error) {
+      if (error instanceof InstanceAppError) throw new DevError(`${instanceName}: instance.json lists ${path}, which ${error.message}`)
+      throw error
+    }
+    const { name, title, secrets } = JSON.parse(readFileSync(join(found.folder, 'featherbase.json'), 'utf8'))
+    return { path, root: found.folder, name, title: title ?? name, secrets: secrets ?? [], own: found.own }
+  })
 }
 
 function readDeclared(name, folder) {
@@ -63,16 +74,21 @@ function readDeclared(name, folder) {
   return declared
 }
 
-/** The made-up data script an instance names, which must be a file inside `within`: it gets run. */
-function madeUpDataScript(name, declared, at, within, where) {
+/** The made-up data script an instance names, named as its apps are: it gets run, so it must be a file of the repository or the platform. */
+function madeUpDataScript(name, declared, context) {
   if (declared.madeUpData === undefined) return undefined
-  const file = at(String(declared.madeUpData))
-  if (relative(within, file).startsWith('..') || isAbsolute(relative(within, file)) || !existsSync(file))
-    throw new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in ${where}`)
-  return file
+  const refused = (why, hint = '') => new DevError(`${name}: instance.json's madeUpData names ${declared.madeUpData}, which is not a file in the repository or the platform (${why})${hint}`)
+  let found
+  try { found = resolveEntry(declared.madeUpData, context) } catch (error) {
+    if (error instanceof InstanceAppError) throw refused(error.message)
+    throw error
+  }
+  const isFile = (path) => existsSync(path) && statSync(path).isFile()
+  if (!isFile(found.folder)) throw refused(`no file ${found.folder}`, hintFor(declared.madeUpData, context, isFile))
+  return found.folder
 }
 
-/** The instances of a client's own repository: `<instance>` folders under its instances/. */
+/** The instances of a repository of apps: `<instance>` folders under its instances/. */
 function instancesIn(clientFolder) {
   const folder = join(clientFolder, 'instances')
   if (!existsSync(folder)) return []
@@ -80,24 +96,27 @@ function instancesIn(clientFolder) {
 }
 
 /**
- * An instance whose client folder is `clientFolder`, a repository of its own,
- * not `<platform>/client-apps/<client>` (#1538). Its instance.json names its
- * apps as they would sit in the platform (`client-apps/<client>/board`); those
- * are found in the client folder, any other (example-apps/…) in the platform.
+ * An instance whose repository is `clientFolder`, a repository of its own,
+ * not `<platform>/client-apps/<name>` (#1538). Its featherbase-repo.json
+ * names it, and the name is the first half of the instance's: `<name>/<instance>`.
+ * Its instance.json names its own apps by their folder there (`board`), and
+ * the platform's as `platform:example-apps/tickets` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
 export function instanceInClientFolder(name, clientFolder, platform = root) {
   const [client, instance] = name.split('/')
+  const repo = repoName(clientFolder)
+  if (client !== repo)
+    throw new DevError(`${clientFolder} is the repository "${repo}" (its ${REPO_FILE}), not "${client}". Its instances are named ${repo}/<instance>: ${instancesIn(clientFolder).map((i) => `${repo}/${i}`).join(', ') || '(none)'}`)
   const folder = join(clientFolder, 'instances', instance ?? '')
-  if (!client || !instance || !existsSync(join(folder, 'instance.json'))) {
+  if (!instance || !existsSync(join(folder, 'instance.json'))) {
     const there = instancesIn(clientFolder)
     throw new DevError(`No instance "${name}" in ${clientFolder} (looked for instances/${instance ?? '<instance>'}/instance.json). It has: ${there.map((i) => `${client}/${i}`).join(', ') || '(none)'}`)
   }
   const declared = readDeclared(name, folder)
-  const own = `client-apps/${client}/`
-  const at = (path) => (path.startsWith(own) ? join(clientFolder, ...path.slice(own.length).split('/')) : join(platform, ...path.split('/')))
-  const apps = declared.apps.map((path) => ({ ...readApp(name, path, at(path)), inClientFolder: path.startsWith(own) }))
-  const madeUpData = madeUpDataScript(name, declared, (path) => (path.startsWith(own) ? at(path) : resolve(clientFolder, path)), clientFolder, clientFolder)
+  const context = { root: clientFolder, platform }
+  const apps = readApps(name, declared, context)
+  const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, apps, folder, clientFolder, settingsFile: join(folder, 'instance-settings.json'), madeUpData, shippedAs: join('client-apps', client, 'instances', instance) }
 }
 
@@ -119,10 +138,13 @@ export function clientFolderFor(name, { clientFolder, cwd = process.cwd(), base 
   // A client folder kept inside the platform is the platform's own layout.
   if (!client || !instance || here === join(base, 'client-apps', client)) return undefined
   if (existsSync(join(here, 'instances', instance, 'instance.json'))) return here
-  // The named client's own folder, without that instance: say what it has.
+  // The named repository, without that instance: say what it has. A
+  // repository whose name cannot be read is taken to be the one meant, so
+  // that start says what its featherbase-repo.json lacks.
+  if (!instancesIn(here).length) return undefined
   let owner
-  try { owner = instancesIn(here).length ? clientOf(here) : undefined } catch { owner = undefined }
-  return owner === client ? here : undefined
+  try { owner = repoName(here) } catch { owner = undefined }
+  return owner === undefined || owner === client ? here : undefined
 }
 
 /** The folder `featherbase start` with no name runs from, when it holds instances/: a client's repository. */
@@ -132,14 +154,12 @@ export function clientFolderHere({ clientFolder, cwd = process.cwd(), base = roo
   return here !== base && instancesIn(here).length ? here : undefined
 }
 
-/** The one client a folder's instances belong to, from the apps they name (client-apps/<client>/…). */
-export function clientOf(clientFolder) {
-  const clients = new Set(instancesIn(clientFolder).flatMap((instance) => {
-    const { apps = [] } = JSON.parse(readFileSync(join(clientFolder, 'instances', instance, 'instance.json'), 'utf8'))
-    return apps.map((path) => /^client-apps\/([^/]+)\//.exec(path)?.[1]).filter(Boolean)
-  }))
-  if (clients.size !== 1) throw new DevError(`Cannot tell whose instances ${clientFolder} holds (its instance.json files name ${clients.size ? [...clients].join(', ') : 'no client-apps/<client>/ app'}). Name one: featherbase start <client>/<instance>`)
-  return [...clients][0]
+/** The name of a repository of apps of its own, from its featherbase-repo.json (tools/instance-apps.mjs). */
+export function repoName(clientFolder) {
+  try { return repoNameOf(clientFolder) } catch (error) {
+    if (error instanceof RepoNameError) throw new DevError(error.message)
+    throw error
+  }
 }
 
 /** Where a client folder's chosen instance is kept: the developer's own settings, not either repository. */
@@ -176,7 +196,7 @@ async function askOnTerminal(names) {
 export async function chooseInstance({ clientFolder, cwd = process.cwd(), base = root, choose = false, file = savedChoicesFile(), ask = askOnTerminal, say = console.log } = {}) {
   const folder = clientFolderHere({ clientFolder, cwd, base })
   if (!folder) return undefined
-  const client = clientOf(folder)
+  const client = repoName(folder)
   const names = instancesIn(folder).map((instance) => `${client}/${instance}`)
   if (names.length === 1) return names[0]
   const saved = readChoices(file)[folder]
@@ -210,8 +230,10 @@ export function resolveInstance(name, base = root, options = {}) {
   if (clientFolder) {
     const found = instanceInClientFolder(name, clientFolder, base)
     const builds = options.builds ?? clientBuildsFolder(clientFolder, found.client)
-    const apps = found.apps.map(({ inClientFolder, ...app }) => (inClientFolder
-      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds }
+    // An own app's place in a platform checkout, which its package.json's file: paths are written from.
+    const asInPlatform = (folder) => posix.join('client-apps', found.client, relative(clientFolder, folder).split(sep).join('/'))
+    const apps = found.apps.map(({ own, ...app }) => (own
+      ? { ...app, source: app.root, root: join(builds, relative(clientFolder, app.root)), builds, asInPlatform: asInPlatform(app.root) }
       : app))
     return { ...found, apps }
   }
@@ -220,10 +242,16 @@ export function resolveInstance(name, base = root, options = {}) {
   if (!known.includes(name)) throw new DevError(`No instance "${name}". Name one of: ${known.join(', ') || '(none)'}, as in: ${example}. For a client whose apps are in a repository of their own, run this from that repository's root, or add --client-folder <its folder>.`)
   const [client, instance] = name.split('/')
   const folder = join(base, 'client-apps', client, 'instances', instance)
+  // Its name is its folder's; a featherbase-repo.json kept there must agree.
+  try { repoNameOf(join(base, 'client-apps', client), base) } catch (error) {
+    if (error instanceof RepoNameError) throw new DevError(error.message)
+    throw error
+  }
   const declared = readDeclared(name, folder)
-  const apps = declared.apps.map((path) => readApp(name, path, join(base, ...path.split('/'))))
-  // Inside this repository: the file is data, and what it names gets run.
-  const madeUpData = madeUpDataScript(name, declared, (path) => resolve(base, path), base, 'this repository')
+  // Inside the platform, the repository is client-apps/<name>/: entries name the same folders as from a repository of its own.
+  const context = { root: join(base, 'client-apps', client), platform: base }
+  const apps = readApps(name, declared, context).map(({ own, ...app }) => app)
+  const madeUpData = madeUpDataScript(name, declared, context)
   return { name, client, instance, settingsFile: join(folder, 'instance-settings.json'), apps, madeUpData }
 }
 
@@ -411,7 +439,7 @@ const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
 export function stageClientApp(app, env = process.env, { packKit = packedKit, npm = (args) => runTool('npm', args, { cwd: app.root, env }) } = {}) {
   const kit = join(app.builds, '.featherbase')
   const kitFromApp = posix.normalize(relative(app.root, kit).split(sep).join('/'))
-  const asInPlatform = app.path.replace(/\/+$/, '')
+  const { asInPlatform } = app
   const tarballs = packKit(kit)
 
   mkdirSync(app.root, { recursive: true })
@@ -423,7 +451,7 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
   try {
     pkg = loadedClientBuildTools().pointAtTarballs(JSON.parse(written), asInPlatform, kitFromApp)
   } catch (error) {
-    throw new DevError(`${app.path}: ${error.message}`)
+    throw new DevError(`${asInPlatform}: ${error.message}`)
   }
   const pointed = JSON.stringify(pkg) !== JSON.stringify(JSON.parse(written))
   writeFileSync(join(app.root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
@@ -441,29 +469,65 @@ export function stageClientApp(app, env = process.env, { packKit = packedKit, np
     rmSync(lock, { force: true })
     npm(['install', '--ignore-scripts', '--no-audit', '--no-fund'])
   }
+  // An app with no dependencies gets no node_modules from npm.
+  mkdirSync(dirname(marker), { recursive: true })
   writeFileSync(marker, wanted)
   return { pointed, installed: true }
 }
 
-async function ensureDatabase(env) {
+/** A named instance's local database: featherbase_<repository>_<instance>. */
+export const localDatabaseName = (instance) => `featherbase_${instance.client}_${instance.instance}`
+
+/** The name a named instance's local database had before (#1616): fb_<repository>_<instance>. */
+export const formerLocalDatabaseName = (instance) => `fb_${instance.client}_${instance.instance}`
+
+/**
+ * Make sure the database exists. A named instance on its default name whose
+ * database still has the former name gets that one, renamed, with the
+ * uploads folder that goes with it: a rename keeps the data and can be undone
+ * (rename it back), where a new empty database would leave the old one
+ * unused. A database in use cannot be renamed: then start stops, saying how.
+ */
+export async function ensureDatabase(env, instance, { say = console.log } = {}) {
   const { default: postgres } = createRequire(join(root, 'apps/server/package.json'))('postgres')
   const target = new URL(env.DATABASE_URL)
   const name = decodeURIComponent(target.pathname.slice(1))
+  const former = instance?.client && name === localDatabaseName(instance) ? formerLocalDatabaseName(instance) : undefined
   const admin = new URL(target)
   admin.pathname = '/postgres'
   const sql = postgres(admin.toString(), { max: 1, connect_timeout: 5, onnotice: () => {} })
   try {
-    const [found] = await sql`select 1 from pg_database where datname = ${name}`
-    if (found) console.log(`database ${name} exists`)
-    else {
+    const exists = async (database) => (await sql`select 1 from pg_database where datname = ${database}`).length > 0
+    if (await exists(name)) say(`database ${name} exists`)
+    else if (former && await exists(former)) {
+      try { await sql`alter database ${sql(former)} rename to ${sql(name)}` } catch (error) {
+        if (error?.code !== '55006') throw error
+        throw new DevError(`Database ${former} is this instance's, under the name it had before; it is now ${name}. It is in use, so it was not renamed. Stop what uses it (another featherbase start?) and run this again, or rename it yourself: psql "${admin.toString().replace(/:[^:@/]*@/, '@')}" -c 'ALTER DATABASE "${former}" RENAME TO "${name}"'`)
+      }
+      say(`renamed database ${former} to ${name}, the name a named instance's database now has (rename it back to undo)`)
+    } else {
       await sql`create database ${sql(name)}`
-      console.log(`created database ${name}`)
+      say(`created database ${name}`)
     }
+    if (former && !process.env.FILE_STORAGE_DIR && !await exists(former)) moveFormerUploads(env, former, say)
   } catch (error) {
+    if (error instanceof DevError) throw error
     throw new DevError(postgresHelp(error, env.DATABASE_URL))
   } finally {
     await sql.end({ timeout: 1 }).catch(() => {})
   }
+}
+
+/** Uploads are kept by database name: those of the former name go with its database. */
+function moveFormerUploads(env, former, say) {
+  const formerUrl = new URL(env.DATABASE_URL)
+  formerUrl.pathname = `/${former}`
+  const from = localStorageDirectory({ DATABASE_URL: formerUrl.toString() })
+  const to = env.FILE_STORAGE_DIR
+  if (!existsSync(from) || existsSync(to)) return
+  mkdirSync(dirname(to), { recursive: true })
+  renameSync(from, to)
+  say(`moved uploads of ${former} to ${to}`)
 }
 
 function assertPortFree(port, variable) {
@@ -592,9 +656,12 @@ export async function verify(instance, env) {
 
 export function instanceEnvironment(instance = resolveInstance()) {
   loadEnvLocal()
+  // Postgres cuts a longer name short without a word: two instances could share one database.
+  if (instance.client && !process.env.DATABASE_URL && Buffer.byteLength(localDatabaseName(instance)) > 63)
+    throw new DevError(`${instance.name}: its database name ${localDatabaseName(instance)} is longer than Postgres's 63. Shorten the instance's folder name, or set DATABASE_URL.`)
   const env = {
     ...process.env,
-    DATABASE_URL: process.env.DATABASE_URL || `postgres://postgres:postgres@127.0.0.1:5432/${instance.client ? `fb_${instance.client}_${instance.instance}` : 'featherbase'}`,
+    DATABASE_URL: process.env.DATABASE_URL || `postgres://postgres:postgres@127.0.0.1:5432/${instance.client ? localDatabaseName(instance) : 'featherbase'}`,
     API_PORT: process.env.API_PORT || '8000',
     WEB_PORT: process.env.WEB_PORT || '5173',
     ...(instance.client ? {
@@ -619,7 +686,7 @@ export function instanceEnvironment(instance = resolveInstance()) {
 
 /** Database overrides select uploads too; passwords never become path names.
  * Loopback aliases name the same local server. The legacy shared root stays. */
-function localStorageDirectory(env) {
+export function localStorageDirectory(env) {
   const target = new URL(env.DATABASE_URL)
   const host = loopbackHosts.has(target.hostname) ? 'local' : target.hostname
   const identity = JSON.stringify([host, target.port || '5432', decodeURIComponent(target.pathname.slice(1))])
@@ -695,7 +762,7 @@ export async function prepareInstance(instance, env, environment = 'local') {
   if (instance.clientFolder) console.log(`Apps from ${instance.clientFolder}, built in ${instance.apps.find((app) => app.builds)?.builds ?? '(none: every app is the platform\'s)'}`)
   if (instance.apps.some((app) => app.source)) await loadClientBuildTools()
   for (const app of instance.apps) buildApp(app, env)
-  await ensureDatabase(env)
+  await ensureDatabase(env, instance)
   serverCommand(env, 'migrate')
   for (const app of instance.apps) serverCommand(env, 'install-app', app.name)
   if (instance.settingsFile) serverCommand(env, 'settings:apply', '--file', instance.settingsFile, '--environment', environment)

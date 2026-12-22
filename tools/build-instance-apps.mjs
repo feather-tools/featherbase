@@ -9,15 +9,18 @@
 // record in the database, not from the old version's files (#1178).
 //
 // A client's apps may live in a repository of their own (#1538), its root
-// holding what client-apps/<client>/ holds here: the app folders and
-// instances/. Then name that folder:
+// holding what client-apps/<client>/ holds here: the app folders, instances/,
+// and featherbase-repo.json, whose "name" must be the <client> named here.
+// Then name that folder:
 //
 //   node <platform source>/tools/build-instance-apps.mjs <client>/<instance> <output> --client-folder <folder>
 //
 // Each app there is installed from its own lockfile, which names the packed
 // packages (tools/pack-app-packages.mjs), so the platform's source needs no
-// install. An app the instance lists from the platform itself (example-apps/…)
-// is still built in the platform's source, which then needs its install.
+// install. An app the instance lists from the platform itself
+// ("platform:example-apps/tickets") is still built in the platform's source,
+// which then needs its install. Either way, instance.json's entries are read
+// by tools/instance-apps.mjs, as local start and `featherbase validate` read them.
 import { cpSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

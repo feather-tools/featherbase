@@ -204,7 +204,7 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
 `featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
 as start: no name defaults to `featherbase`; `example/tickets` defaults to
-`fb_example_tickets`. An explicit `DATABASE_URL` overrides either default.
+`featherbase_example_tickets`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -259,8 +259,16 @@ featherbase start example/tickets
 The `pnpm dev example/tickets` shortcut does the same. Named instances live at
 `client-apps/<client>/instances/<instance>/instance.json`. This repository holds
 only `example/tickets`; a client's own instances live in the client's repository.
-They default to database `fb_<client>_<instance>`, unless `DATABASE_URL` overrides
-it. Their declared apps are built/installed and their settings file is applied.
+Its `apps` name each app the way a repository of its own does (below): a
+folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
+an app of the platform's source, as in `"platform:example-apps/tickets"`.
+Here `<client>` is the repository's name: the folder's, with no
+`featherbase-repo.json` needed. They default to database
+`featherbase_<client>_<instance>`, unless `DATABASE_URL` overrides it. A
+database left under the name it had before, `fb_<client>_<instance>`, is
+renamed on the next start or setup, its uploads folder with it (rename it back
+to undo). If it is in use, start stops and prints the `ALTER DATABASE` to run
+once it is free. Their declared apps are built/installed and their settings file is applied.
 `--environment dev` selects a different settings section; `--made-up-data`, for an
 instance whose `instance.json` declares a `madeUpData` script, is local-only and
 substitutes made-up app secrets. It never connects to a warehouse.
@@ -274,10 +282,42 @@ exit 0 means it passed.
 ### A client whose apps are in a repository of their own
 
 A client's apps may live in a repository of their own, its root holding what
-`client-apps/<client>/` holds here: one folder per app, and `instances/`. Its
-`instance.json` still names apps as they would sit in the platform
-(`client-apps/<client>/<app>`). Run `featherbase start` from that repository's
-root, using this checkout's command:
+`client-apps/<client>/` holds here: one folder per app, `instances/`, and a
+`featherbase-repo.json` that gives the repository its name:
+
+```json
+{ "name": "acme" }
+```
+
+The name is what `<client>` is above: the first half of each instance's name
+(`acme/main`), the local database (`featherbase_acme_main`), the image's folder for the
+instance (`client-apps/acme/instances/main`, which `FEATHERBASE_INSTANCE=acme/main`
+finds) and the label of the build folder. It is lowercase letters, digits and
+`_`, starting with a letter. `featherbase validate` refuses a repository with
+no `featherbase-repo.json` or with a name that is not one of those, and the
+image build refuses an instance named for another repository.
+
+Its `instance.json` names each app by its folder in that repository, and an
+app of the platform with `platform:`:
+
+```json
+{ "apps": ["company-assets", "tickets", "platform:example-apps/tickets"] }
+```
+
+A path is read from the repository's root, the folder holding `instances/`.
+An absolute path, a path that leaves the repository (`../…`), a `platform:`
+path with no app there, and a folder with no `featherbase.json` are refused,
+naming the entry. `madeUpData` names its script the same way. Local start, the
+image build and `featherbase validate` all read entries with one function,
+`tools/instance-apps.mjs`.
+
+Entries once named each app by its place in a platform checkout
+(`client-apps/<client>/<app>`, `example-apps/tickets`). That form is no longer
+read: such an entry is refused with the form to write instead (`"<app>"`, or
+`"platform:example-apps/tickets"`).
+
+Run `featherbase start` from that repository's root, using this checkout's
+command:
 
 ```bash
 cd ~/work/acme-apps
@@ -289,7 +329,8 @@ node ~/work/featherbase/tools/featherbase.mjs start acme/main  # or name one
 example after `pnpm link --global` in this checkout. A client repository can
 then add `"start": "featherbase start"` to its `package.json`.)
 
-With no name, start takes the repository's only instance. With more than one,
+With no name, start takes the repository's only instance, named from its
+`featherbase-repo.json`. With more than one,
 it asks which, keeps the answer for that folder in
 `~/.config/featherbase/chosen-instances.json` and starts it; the next start uses
 it without asking. `--choose` asks again; naming an instance always wins and
@@ -298,7 +339,8 @@ changes nothing kept. Elsewhere, `--client-folder <folder>` names the repository
 the ones it has.
 
 The apps are not built in the client repository. Their `package.json` reaches
-platform packages by paths written from `client-apps/<client>/<app>`
+platform packages by paths written from `client-apps/<client>/<app>`, their
+place in a platform checkout
 (`file:../../../packages/shop-floor`), which lead nowhere from another folder,
 and a link back into the platform does not help: Node and Vite follow it to the
 real folder. So each start copies each app to
