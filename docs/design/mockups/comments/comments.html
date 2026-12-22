@@ -1,0 +1,438 @@
+<!doctype html>
+<!--
+  Mockup (#1654): comments for every package, drawn with the look kit. It works: post, answer, pass on, close, follow.
+  Address options:
+    ?page=tickets | admin | store | mine      which screen
+    &as=<person_id>                           who is looking
+    &tab=to_me | asked | notes | decisions    on the collected page
+    &do=reply:C1 | answer:Q2 | pass:Q2 | ticket:S1 | menu:C1 | follow    a form or menu open at the start
+    &kind=question | note | decision          the kind chosen in the writing box
+    &open=<id,id>                             threads or rows opened
+    &threads=nested   &tickets=off | table   &side=fold | open | four | bar   the options asked about
+    &support=1                                the postponed Support Only choice
+    &shot=1                                   hides the mockup's own bar
+  Every name, figure and address is made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comments For Every Package</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .conversation { max-width: 56rem; display: flex; flex-direction: column; gap: 0.75rem; }
+  .conversation > .fb-card { padding: 0.875rem 1rem; }
+  .plain { padding: 0.25rem 1rem; }
+  .fb-row-detail .plain, .fb-row-detail .fb-card { padding: 0; }
+  .acts { gap: 0.25rem; }
+  .acts > .fb-button--quiet:first-child, .acts > .menu-anchor:first-child > .fb-button { margin-left: -0.75rem; }
+  .entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; }
+  .entry-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .replies { display: flex; flex-direction: column; gap: 0.75rem; padding-left: 1.5rem; padding-top: 0.5rem; }
+  .change { padding: 0 1rem; }
+  .menu-anchor { position: relative; }
+  .menu { position: absolute; z-index: 5; right: 0; top: 100%; width: 17rem; padding: 0.375rem; display: flex; flex-direction: column; }
+  .menu--left { right: auto; left: 0; }
+  .menu .fb-button { justify-content: flex-start; text-align: left; height: auto; padding-block: 0.375rem; white-space: normal; }
+  .ask-fields { display: grid; grid-template-columns: 1fr 12rem; gap: 0.75rem; }
+  .facts { display: grid; grid-template-columns: 8rem 1fr; gap: 0.5rem 1rem; }
+  .fb-table tbody tr > th.words { width: 32%; white-space: normal; }
+  .fb-table .who { min-width: 11rem; }
+  .fb-table .about { width: 20%; min-width: 11rem; white-space: normal; }
+  .one-line { white-space: nowrap; }
+  .search-box { width: 14rem; }
+  .seen-box { width: 19rem; }
+  .side { overflow: hidden; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; gap: 0.75rem; padding: 1rem; }
+  .side-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .side-row > :nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fold { width: 1rem; padding: 0; flex: none; }
+  .side-row > span:first-child:empty { width: 1rem; flex: none; }
+  .side-sub { padding-left: 1.5rem; }
+  .side-foot { margin-top: auto; }
+  .bar-row { display: flex; justify-content: flex-end; gap: 0.5rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell" id="side"></aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+<script type="application/json" id="fb-data">
+{
+  "today": "2026-12-22",
+  "now": "11:05",
+  "people": [
+    { "person_id": "PR-1002", "person": "Kavitha Ram", "role": "Team Lead", "place": "Head Office", "support": true },
+    { "person_id": "PR-1007", "person": "Priya Raman", "role": "Planner", "place": "Head Office", "support": false },
+    { "person_id": "IT-2003", "person": "Arun Das", "role": "IT Support", "place": "Head Office", "support": true },
+    { "person_id": "FN-3001", "person": "Meena Joseph", "role": "Accounts", "place": "Head Office", "support": false },
+    { "person_id": "PR-1011", "person": "Dev Pillai", "role": "Cashier", "place": "Hill Road", "support": false }
+  ],
+  "records": [
+    { "row_id": "FT-00041", "table": "Ticket", "title": "Printer on floor 2 is jammed", "state": "In progress", "cannot_open": ["PR-1011"] },
+    { "row_id": "1501", "table": "Store", "title": "1501 Lakeside", "state": "Open", "cannot_open": ["PR-1011"] },
+    { "row_id": "PO-0118", "table": "Purchase Order", "title": "PO-0118 Printer paper", "state": "Planned", "cannot_open": ["PR-1011", "PR-1007"] },
+    { "row_id": "TASK-0025", "table": "Task", "title": "Pay the florist", "state": "Open", "cannot_open": ["PR-1011"] }
+  ],
+  "comments": [
+    { "id": "C1", "record": "FT-00041", "kind": "plain", "by": "PR-1002", "at": "2026-12-21 09:40", "text": "It jams about twice a day since Thursday. I have moved the print queue to floor 1 for now." },
+    { "id": "C1a", "parent": "C1", "record": "FT-00041", "kind": "plain", "by": "PR-1007", "at": "2026-12-21 09:52", "text": "Floor 1 is out of A3 paper, so the store plans can't be printed there." },
+    { "id": "C1b", "parent": "C1", "replies_to": "C1a", "record": "FT-00041", "kind": "plain", "by": "IT-2003", "at": "2026-12-21 10:05", "text": "I will take a pack of A3 up at noon." },
+    { "id": "C1c", "parent": "C1", "replies_to": "C1b", "record": "FT-00041", "kind": "plain", "by": "PR-1007", "at": "2026-12-21 12:20", "text": "Got it, thank you." },
+    { "id": "Q1", "record": "FT-00041", "kind": "question", "by": "PR-1002", "at": "2026-12-21 10:10", "text": "Is this printer still under warranty?", "for": "FN-3001", "due": "2026-12-23", "state": "answered" },
+    { "id": "Q1a", "parent": "Q1", "answer": true, "record": "FT-00041", "kind": "plain", "by": "FN-3001", "at": "2026-12-21 15:30", "text": "Yes, until 31-Mar-2027. The bill is in this ticket's files." },
+    { "id": "N1", "record": "FT-00041", "kind": "note", "by": "IT-2003", "at": "2026-12-21 16:00", "text": "How to clear this jam, with pictures: https://example.com/clear-a-roller-jam\nService desk: 1800-000-000, quote the serial number on the back.", "seen": "all" },
+    { "id": "I1", "record": "FT-00041", "kind": "plain", "by": "IT-2003", "at": "2026-12-21 16:20", "text": "The roller is worn. Not telling the floor yet, until the service desk confirms the date.", "seen": "support" },
+    { "id": "D1", "record": "FT-00041", "kind": "decision", "by": "PR-1002", "at": "2026-12-22 09:15", "text": "We replace the roller, not the printer, as long as it costs under ₹5,000." },
+    { "id": "Q2", "record": "FT-00041", "kind": "question", "by": "PR-1007", "at": "2026-12-22 09:30", "text": "Can the planners use the floor 1 printer for the month-end reports?", "for": "PR-1002", "due": "2026-12-24", "state": "open" },
+    { "id": "S1", "record": "1501", "kind": "plain", "by": "PR-1007", "at": "2026-12-20 17:10", "text": "The light over the side entrance has been out for a week. It needs an electrician." },
+    { "id": "S2", "record": "1501", "kind": "decision", "by": "IT-2003", "at": "2026-12-18 11:00", "text": "The side entrance stays closed after 20:00 until the light is fixed." },
+    { "id": "S3", "record": "1501", "kind": "note", "by": "PR-1002", "at": "2026-12-19 12:00", "text": "Landlord's repair form: https://example.com/repair-form", "seen": "all" },
+    { "id": "P1", "record": "PO-0118", "kind": "question", "by": "FN-3001", "at": "2026-12-19 14:00", "text": "Two suppliers quoted. Which one did you choose?", "for": "PR-1002", "due": "2026-12-21", "state": "open" },
+    { "id": "P2", "record": "PO-0118", "kind": "note", "by": "PR-1002", "at": "2026-12-17 10:00", "text": "Ask for the yearly price next time. The second supplier hinted at 12% less.", "seen": "me" },
+    { "id": "P3", "record": "PO-0118", "kind": "decision", "by": "FN-3001", "at": "2026-12-16 16:45", "text": "Paper is ordered once a quarter, not every month." },
+    { "id": "T1", "record": "TASK-0025", "kind": "question", "by": "PR-1002", "at": "2026-12-20 09:00", "text": "Did the florist send the final bill?", "for": "PR-1007", "due": "2026-12-21", "state": "open" },
+    { "id": "T2", "record": "TASK-0025", "kind": "question", "by": "PR-1002", "at": "2026-12-15 09:00", "text": "Do we pay half before the event?", "for": "FN-3001", "due": null, "state": "closed" },
+    { "id": "T2a", "parent": "T2", "answer": true, "record": "TASK-0025", "kind": "plain", "by": "FN-3001", "at": "2026-12-15 13:00", "text": "No. All of it within 7 days after." }
+  ],
+  "passed_on": [
+    { "comment": "Q1", "from": "IT-2003", "to": "FN-3001", "at": "2026-12-21 10:30", "note": "Accounts keeps the bills." }
+  ],
+  "changes": [
+    { "record": "FT-00041", "by": "PR-1007", "at": "2026-12-21 09:12", "what": "raised this ticket" },
+    { "record": "FT-00041", "by": "IT-2003", "at": "2026-12-21 09:58", "what": "changed Status from New to In progress" },
+    { "record": "1501", "by": "PR-1002", "at": "2026-12-19 11:58", "what": "changed Phone from 044-0000001 to 044-0000002" }
+  ],
+  "follows": [
+    { "person_id": "PR-1002", "record": "FT-00041" }, { "person_id": "PR-1002", "record": "1501" },
+    { "person_id": "PR-1007", "record": "FT-00041" }, { "person_id": "IT-2003", "record": "FT-00041" }, { "person_id": "IT-2003", "record": "1501" }
+  ],
+  "tickets_made": []
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  // ==== State ====
+  const data = fbLook.data()
+  const ask = new URLSearchParams(location.search)
+  const people = new Map(data.people.map((p) => [p.person_id, p]))
+  const records = new Map(data.records.map((r) => [r.row_id, r]))
+  // What the person does here lives beside the data.
+  const support = ask.has('support') // the postponed Support Only choice, shown only with ?support
+  const comments = data.comments.filter((c) => support || c.seen !== 'support').map((c) => ({ ...c }))
+  const passes = [...data.passed_on]
+  const made = [...data.tickets_made]
+  const follow = new Map(data.follows.map((f) => [f.person_id + '|' + f.record, 'following']))
+  const [doType, doId] = (ask.get('do') || '').split(':')
+  const view = {
+    page: ask.get('page') || 'tickets', me: ask.get('as') || 'PR-1002', tab: ask.get('tab') || 'to_me',
+    show: 'all', kind: ask.get('kind') || 'plain', reach: 'follow', search: '',
+    form: ['reply', 'answer', 'pass', 'ticket', 'again'].includes(doType) ? { type: doType, id: doId } : null,
+    menu: doType === 'menu' ? doId : doType === 'follow' ? 'follow' : null,
+    open: new Set((ask.get('open') || '').split(',').filter(Boolean)),
+    drafts: {}, said: '',
+  }
+  const nested = ask.get('threads') === 'nested'
+  const ticketMode = ask.get('tickets') || 'on'
+  const sideMode = ask.get('side') || 'fold'
+  const shot = ask.has('shot')
+  const KINDS = { question: ['Question', 'violet'], note: ['Note', 'teal'], decision: ['Decision', 'blue'] }
+
+  // ==== Words ====
+  const esc = fbLook.escape
+  const when = (at) => `${fbLook.date(at)}, ${at.slice(11, 16)}`
+  const nowAt = () => `${data.today} ${data.now}`
+  function link(table, row, name, detail) {
+    return `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(row)}"><span class="fb-record-name">${esc(name)}</span>${detail ? ` <span class="fb-record-detail">· ${esc(detail)}</span>` : ''}</a>`
+  }
+  function person(id) {
+    const p = people.get(id)
+    return `<span class="fb-person">${link('Person', id, p.person, `${id} · ${p.role} · ${p.place}`)}</span>`
+  }
+  const recordOf = (id) => { const r = records.get(id); return link(r.table, id, r.title, r.table === 'Ticket' ? id : '') }
+  const first = (id) => esc(people.get(id).person.split(' ')[0])
+  const button = (act, id, label, tone = 'quiet') => `<button type="button" class="fb-button ${tone ? `fb-button--${tone}` : ''}" data-act="${act}" data-id="${id}">${label}</button>`
+  const withLinks = (text) => esc(text).replace(/https:\/\/[^\s]+/g, (u) => `<a class="fb-link" href="#">${u}</a>`)
+
+  // ==== Who may see what ====
+  const canOpen = (rec, who = view.me) => !records.get(rec).cannot_open.includes(who)
+  const visible = (c, who = view.me) => canOpen(c.record, who)
+    && (c.seen !== 'support' || people.get(who).support) && (c.seen !== 'me' || c.by === who)
+  const seen = () => comments.filter((c) => visible(c))
+  const late = (c) => c.kind === 'question' && c.state === 'open' && c.due && c.due < data.today
+
+  function statePill(c) {
+    if (c.state === 'closed') return '<span class="fb-pill fb-pill--missing">Closed</span>'
+    if (c.state === 'answered') return '<span class="fb-pill fb-pill--positive">Answered</span>'
+    return late(c) ? '<span class="fb-pill fb-pill--negative">Overdue</span>' : '<span class="fb-pill fb-pill--caution">Waiting for an answer</span>'
+  }
+  const kindChip = (c) => KINDS[c.kind] ? `<span class="fb-chip fb-chip--${KINDS[c.kind][1]}">${KINDS[c.kind][0]}</span>` : ''
+  const seenTag = (c) => c.seen === 'support' ? '<span class="fb-tag">Support only</span>' : c.seen === 'me' ? '<span class="fb-tag">Only you</span>' : ''
+
+  // ==== One comment ====
+  function head(c) {
+    return `<div class="entry-head">${kindChip(c)}${c.answer ? '<span class="fb-chip fb-chip--green">Answer</span>' : ''}<span class="fb-text">${person(c.by)}</span><span class="fb-small fb-muted">${when(c.at)}</span>${seenTag(c)}</div>`
+  }
+  function questionLine(c) {
+    const chain = passes.filter((p) => p.comment === c.id)
+    const due = c.due ? ` · needed by ${fbLook.date(c.due)}` : ''
+    return `<div class="fb-stack fb-stack--tight">
+      <div class="entry-head fb-text">${statePill(c)}<span class="fb-muted">For</span> ${person(c.for)}<span class="fb-muted">${due}</span></div>
+      ${chain.map((p) => `<p class="fb-small fb-muted">${link('Person', p.from, people.get(p.from).person)} passed it on to ${link('Person', p.to, people.get(p.to).person)}, ${when(p.at)}${p.note ? `: “${esc(p.note)}”` : ''}</p>`).join('')}
+    </div>`
+  }
+  function actions(c, thread = '') {
+    const mine = c.by === view.me
+    let out = ''
+    if (c.kind === 'question') {
+      if (c.state === 'open') {
+        out += button('form:answer', c.id, 'Answer', c.for === view.me ? 'primary' : 'quiet')
+        if (c.for === view.me) out += button('form:pass', c.id, 'Pass On', '')
+      }
+      if (c.state === 'answered') out += mine
+        ? button('close', c.id, 'Close Question', 'primary') + button('form:again', c.id, 'Ask Again', '')
+        : `<span class="fb-small fb-muted">Waiting for ${first(c.by)} to close it</span>`
+    }
+    out += button('form:reply', c.id, 'Reply')
+    const menu = view.menu === c.id ? `<div class="fb-raised menu menu--left" role="menu">
+        ${ticketMode === 'on' ? button('form:ticket', c.id, 'Turn Into A Ticket') : ticketMode === 'table' ? button('form:ticket', c.id, 'Turn Into A Record…') : ''}
+        ${button('none', c.id, 'Copy Link')}
+        ${mine ? button('none', c.id, 'Edit') + button('none', c.id, 'Change Its Kind') : ''}</div>` : ''
+    out += `<span class="menu-anchor"><button type="button" class="fb-button fb-button--quiet" data-act="menu" data-id="${c.id}" aria-haspopup="menu" aria-expanded="${view.menu === c.id}">More</button>${menu}</span>`
+    return `<div class="fb-row acts">${thread}${out}</div>`
+  }
+  function reply(c) {
+    const more = nested ? comments.filter((r) => r.replies_to === c.id) : []
+    return `<div class="fb-stack fb-stack--tight">${head(c)}<p class="fb-text entry-text">${withLinks(c.text)}</p>
+      ${nested ? `<div class="fb-row">${button('none', c.id, 'Reply')}</div>` : ''}
+      ${more.length ? `<div class="replies">${more.map(reply).join('')}</div>` : ''}</div>`
+  }
+  function block(c) {
+    const all = comments.filter((r) => r.parent === c.id)
+    const answers = all.filter((r) => r.answer)
+    const rest = all.filter((r) => !r.answer)
+    const open = view.open.has(c.id) || nested
+    const shownRest = nested ? rest.filter((r) => !r.replies_to) : rest
+    const threadLine = rest.length
+      ? button('thread', c.id, `${open ? 'Hide' : 'Show'} ${rest.length} ${rest.length === 1 ? 'Reply' : 'Replies'}`) : ''
+    const became = made.filter((m) => m.comment === c.id)
+    return `<article class="${c.kind === 'plain' ? 'plain' : 'fb-card'} fb-stack fb-stack--tight" id="c-${c.id}">
+      ${head(c)}
+      <p class="fb-text entry-text ${c.kind === 'question' || c.kind === 'decision' ? 'fb-strong' : ''}">${withLinks(c.text)}</p>
+      ${c.kind === 'question' ? questionLine(c) : ''}
+      ${answers.length ? `<div class="replies">${answers.map(reply).join('')}</div>` : ''}
+      ${became.map((m) => `<p class="fb-text"><span class="fb-muted">Became</span> ${link('Ticket', m.row_id, m.title, m.row_id)} <span class="fb-chip fb-chip--amber">New</span></p>`).join('')}
+      ${open && shownRest.length ? `<div class="replies">${shownRest.map(reply).join('')}</div>` : ''}
+      ${view.form && view.form.id === c.id ? form(c) : actions(c, nested ? '' : threadLine)}
+    </article>`
+  }
+
+  // ==== The small forms under a comment ====
+  const draft = (key, fallback = '') => esc(view.drafts[key] ?? fallback)
+  function personPick(id, record, label, chosen) {
+    return `<div><label class="fb-label" for="${id}">${label}</label><div class="fb-select"><select class="fb-input" id="${id}" data-draft="${id}">
+      ${data.people.filter((p) => p.person_id !== view.me).map((p) => `<option value="${p.person_id}" ${p.person_id === chosen ? 'selected' : ''} ${canOpen(record, p.person_id) ? '' : 'disabled'}>${esc(p.person)} · ${p.person_id} · ${esc(p.role)} · ${esc(p.place)}${canOpen(record, p.person_id) ? '' : ' (can’t open this)'}</option>`).join('')}
+    </select></div></div>`
+  }
+  function form(c) {
+    const t = view.form.type
+    const text = (label, hint = '') => `<div><label class="fb-label" for="form-text">${label}</label><textarea class="fb-input" id="form-text" data-draft="form-text">${draft('form-text')}</textarea>${hint ? `<p class="fb-hint">${hint}</p>` : ''}</div>`
+    const foot = (label) => `<div class="fb-row">${button('save:' + t, c.id, label, 'primary')}${button('cancel', c.id, 'Cancel', '')}</div>`
+    if (t === 'answer') return `<div class="fb-stack fb-stack--tight">${text('Your Answer', `${first(c.by)} is told, and closes the question once satisfied.`)}${foot('Answer')}</div>`
+    if (t === 'again') return `<div class="fb-stack fb-stack--tight">${text('What Is Still Missing?', `The question opens again for ${first(c.for)}.`)}${foot('Ask Again')}</div>`
+    if (t === 'pass') return `<div class="fb-stack fb-stack--tight">${personPick('pass-to', c.record, 'Who Knows The Answer?', view.drafts['pass-to'] || 'IT-2003')}
+      ${text('A Word For Them (Optional)', `The question moves to their list. ${first(c.by)} sees who has it now. Someone who can’t open this record can’t be chosen.`)}${foot('Pass On')}</div>`
+    if (t === 'ticket') return `<div class="fb-stack fb-stack--tight">
+      ${ticketMode === 'table' ? '<div><label class="fb-label" for="t-table">Make A Record In</label><div class="fb-select"><select class="fb-input" id="t-table"><option>Task</option><option>Purchase Order</option><option>Visit</option></select></div></div>' : ''}
+      <div><label class="fb-label" for="t-title">${ticketMode === 'table' ? 'Its' : 'Ticket'} Title</label><input class="fb-input" id="t-title" data-draft="t-title" value="${draft('t-title', c.text.split(/[.?]/)[0])}"></div>
+      <p class="fb-hint">The comment's words go in as the description. The comment then shows the new ${ticketMode === 'table' ? 'record' : 'ticket'}, and it links back here.</p>${foot(ticketMode === 'table' ? 'Make The Record' : 'Make The Ticket')}</div>`
+    return `<div class="fb-stack fb-stack--tight">${text('Your Reply')}${foot('Reply')}</div>`
+  }
+
+  // ==== The writing box ====
+  function composer(rec) {
+    const k = view.kind
+    const words = { plain: ['Write a comment. Use @ to name someone.', 'Comment'], question: ['What do you want to know?', 'Ask'], note: ['A link, a number, an idea worth finding again', 'Keep Note'], decision: ['What was decided?', 'Record Decision'] }[k]
+    const ticket = records.get(rec).table === 'Ticket'
+    const options = [['all', 'Everyone who can open this']]
+    if (support && ticket && people.get(view.me).support) options.push(['support', 'Support only'])
+    if (k === 'note') options.push(['me', 'Only me'])
+    return `<section class="fb-card fb-stack fb-stack--tight" aria-label="Write">
+      <div class="fb-segmented" role="group" aria-label="Kind" data-name="kind">
+        ${[['plain', 'Comment'], ['question', 'Question'], ['note', 'Note'], ['decision', 'Decision']].map(([v, l]) => `<button type="button" aria-pressed="${k === v}" data-value="${v}">${l}</button>`).join('')}
+      </div>
+      <textarea class="fb-input" id="write" aria-label="${words[0]}" placeholder="${words[0]}" data-draft="write">${draft('write', shot && k === 'question' ? 'When can the service desk come?' : '')}</textarea>
+      ${k === 'question' ? `<div class="ask-fields">${personPick('ask-for', rec, 'Who Is It For?', view.drafts['ask-for'] || 'IT-2003')}
+        <div><label class="fb-label" for="ask-due">Needed By (Optional)</label><input class="fb-input" type="date" id="ask-due" data-draft="ask-due" value="${draft('ask-due', shot ? '2026-12-23' : '')}"></div></div>
+        <p class="fb-hint">They are told now. If there is a date and nobody has answered by then, both of you get a reminder.</p>` : ''}
+      <div class="fb-row fb-row--between">
+        <div class="seen-box"><div class="fb-select"><select class="fb-input" id="write-seen" aria-label="Seen by" data-draft="write-seen">${options.map(([v, l]) => `<option value="${v}" ${view.drafts['write-seen'] === v ? 'selected' : ''}>Seen by: ${l}</option>`).join('')}</select></div></div>
+        ${button('post', rec, words[1], 'primary')}
+      </div></section>`
+  }
+
+  // ==== The panel: the same one on every page ====
+  function panel(rec) {
+    const mode = follow.get(view.me + '|' + rec) || 'named'
+    const label = { following: 'Following', named: 'Follow', muted: 'Muted' }[mode]
+    const pick = (v, title, body) => `<button type="button" class="fb-button fb-button--quiet" role="menuitemradio" aria-checked="${mode === v}" data-act="follow:${v}" data-id="${rec}"><span><span class="fb-strong">${mode === v ? '✓ ' : ''}${title}</span><br><span class="fb-small fb-muted">${body}</span></span></button>`
+    const menu = view.menu === 'follow' ? `<div class="fb-raised menu" role="menu">${pick('following', 'Following', 'Told about every comment here')}${pick('named', 'Only When Named', 'Told about a question to you, or an @ with your name')}${pick('muted', 'Muted', 'Told only about a question to you')}</div>` : ''
+    const all = [
+      ...seen().filter((c) => c.record === rec && !c.parent).map((c) => ({ at: c.at, kind: c.kind, html: block(c) })),
+      ...data.changes.filter((x) => x.record === rec).map((x) => ({ at: x.at, kind: 'change', html: `<p class="change fb-small fb-muted">${link('Person', x.by, people.get(x.by).person)} ${esc(x.what)} · ${when(x.at)}</p>` })),
+    ].filter((e) => view.show === 'all' || e.kind === view.show).sort((a, b) => a.at.localeCompare(b.at))
+    const seg = [['all', 'Everything'], ['question', 'Questions'], ['note', 'Notes'], ['decision', 'Decisions'], ['change', 'Changes']]
+    return `<section class="conversation" aria-label="Comments and history">
+      <div class="fb-row fb-row--between"><h2 class="fb-section-title">Comments And History</h2>
+        <span class="menu-anchor"><button type="button" class="fb-button" data-act="menu" data-id="follow" aria-haspopup="menu" aria-expanded="${view.menu === 'follow'}">${label} <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>${menu}</span></div>
+      <div><div class="fb-segmented" role="group" aria-label="Show" data-name="show">${seg.map(([v, l]) => `<button type="button" aria-pressed="${view.show === v}" data-value="${v}">${l}</button>`).join('')}</div></div>
+      ${all.map((e) => e.html).join('') || '<p class="fb-text fb-muted">Nothing of this kind here yet.</p>'}
+      ${composer(rec)}
+    </section>`
+  }
+
+  // ==== Pages ====
+  function header(title, extra = '', crumb = '', status = '') {
+    return `<header class="fb-page-header">${crumb ? `<div class="fb-breadcrumb">${crumb}</div>` : ''}<div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">${esc(title)}</h1>${extra}</div></div>${status ? `<div class="fb-status">${status}</div>` : ''}</header>`
+  }
+  function tabs(labels, on) {
+    return `<div class="fb-tabs-row"><div class="fb-tabs" role="tablist">${labels.map((l) => `<button type="button" role="tab" aria-selected="${l === on}" aria-controls="none">${l}</button>`).join('')}</div></div>`
+  }
+  const pages = {
+    tickets: () => header('Printer on floor 2 is jammed', '<span class="fb-chip fb-chip--green">In progress</span>', '<a href="#">Tickets</a> / FT-00041', `Raised by ${person('PR-1007')} · with ${person('IT-2003')}`)
+      + tabs(['Request', 'Workflow', 'Evidence'], 'Request')
+      + `<div class="conversation"><p class="fb-text">The big printer near the planners' desks stops with a paper jam. It happens with every kind of paper.</p></div>` + panel('FT-00041'),
+    admin: () => header('Printer on floor 2 is jammed', '<div class="fb-count"><span>FT-00041</span></div>', '<a href="#">Admin</a> / <a href="#">Ticket</a> / FT-00041')
+      + tabs(['Form', 'Links', 'Map', 'Activity'], 'Activity') + panel('FT-00041'),
+    store: () => header('1501 Lakeside', '<span class="fb-chip fb-chip--green">Open</span>', '<a href="#">Admin</a> / <a href="#">Store</a> / 1501')
+      + tabs(['Form', 'Links', 'Map', 'Activity'], 'Activity') + panel('1501'),
+    mine,
+  }
+
+  // ==== The collected page ====
+  const lists = {
+    to_me: () => seen().filter((c) => c.kind === 'question' && c.for === view.me && c.state !== 'closed').sort((a, b) => (a.state === 'open' ? 0 : 1) - (b.state === 'open' ? 0 : 1) || (a.due || '9').localeCompare(b.due || '9')),
+    asked: () => seen().filter((c) => c.kind === 'question' && c.by === view.me).sort((a, b) => ['answered', 'open', 'closed'].indexOf(a.state) - ['answered', 'open', 'closed'].indexOf(b.state) || (a.due || '9').localeCompare(b.due || '9')),
+    notes: () => seen().filter((c) => c.kind === 'note' && c.by === view.me).sort((a, b) => b.at.localeCompare(a.at)),
+    decisions: () => seen().filter((c) => c.kind === 'decision' && (view.reach === 'all' || follow.get(view.me + '|' + c.record) === 'following')).sort((a, b) => b.at.localeCompare(a.at)),
+  }
+  const waiting = () => lists.to_me().filter((c) => c.state === 'open')
+  const TAB_WORDS = { to_me: 'Questions To Me', asked: 'Questions I Asked', notes: 'My Notes', decisions: 'Decisions' }
+  function mine() {
+    const counts = { to_me: waiting().length, asked: lists.asked().filter((c) => c.state !== 'closed').length, notes: lists.notes().length, decisions: lists.decisions().length }
+    const t = view.tab
+    const rows = lists[t]().filter((c) => (c.text + records.get(c.record).title).toLowerCase().includes(view.search.toLowerCase()))
+    const isQ = t === 'to_me' || t === 'asked'
+    const heads = { to_me: ['Question', 'About', 'Asked By', 'Needed By', 'State'], asked: ['Question', 'About', 'With', 'Needed By', 'State'], notes: ['Note', 'About', 'Written', 'Seen By'], decisions: ['Decision', 'About', 'Decided By', 'On'] }[t]
+    const about = (c) => `<td class="about">${recordOf(c.record)}<br><span class="fb-small fb-muted">${records.get(c.record).table}</span></td>`
+    const small = (id) => `<span class="fb-person"><a class="fb-record-link fb-record-link--two-lines" href="#" data-table="Person" data-row="${id}"><span class="fb-record-name">${esc(people.get(id).person)}</span><span class="fb-record-detail">${id} · ${esc(people.get(id).role)} · ${esc(people.get(id).place)}</span></a></span>`
+    const body = rows.map((c) => {
+      const open = view.open.has(c.id)
+      const cells = isQ ? `${about(c)}<td class="who">${small(t === 'to_me' ? c.by : c.for)}</td><td class="one-line">${c.due ? fbLook.date(c.due) : '—'}</td><td>${statePill(c)}</td>`
+        : t === 'notes' ? `${about(c)}<td class="one-line">${fbLook.date(c.at)}</td><td>${c.seen === 'me' ? '<span class="fb-tag">Only you</span>' : 'Everyone who can open it'}</td>`
+        : `${about(c)}<td class="who">${small(c.by)}</td><td class="one-line">${fbLook.date(c.at)}</td>`
+      return `<tr><th scope="row" class="words">${isQ ? `<button type="button" class="fb-row-toggle" data-row-id="${c.id}" aria-expanded="${open}" aria-label="Open this question"></button>` : ''}${withLinks(c.text)}</th>${cells}</tr>
+        ${isQ ? `<tr class="fb-row-detail" ${open ? '' : 'hidden'}><td colspan="${heads.length}"><div class="fb-row-detail-body fb-row-detail-body--one">${block(c)}</div></td></tr>` : ''}`
+    }).join('')
+    return header('Questions And Notes', '', '', 'From every Table and every package. Only from records you can open.')
+      + `<div class="fb-tabs-row"><div class="fb-tabs" role="tablist" data-name="tab">${Object.entries(TAB_WORDS).map(([v, l]) => `<button type="button" role="tab" aria-selected="${t === v}" aria-controls="none" data-value="${v}">${l} ${counts[v]}</button>`).join('')}</div></div>
+      <div class="fb-toolbar">${t === 'decisions' ? `<div class="fb-segmented" role="group" aria-label="Which decisions" data-name="reach"><button type="button" aria-pressed="${view.reach === 'follow'}" data-value="follow">Records I Follow</button><button type="button" aria-pressed="${view.reach === 'all'}" data-value="all">Every Record I Can Open</button></div>` : ''}
+        <div class="fb-search search-box"><input class="fb-input" id="find" type="search" aria-label="Search" placeholder="Search" value="${esc(view.search)}"></div></div>`
+      + (rows.length ? `<div class="fb-table-scroll" role="region" aria-label="${TAB_WORDS[t]}" tabindex="0"><table class="fb-table"><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`
+        : '<div class="fb-empty"><span class="fb-icon fb-icon--inbox" aria-hidden="true"></span><h3 class="fb-empty-title">Nothing here</h3><p class="fb-empty-body">What you ask, note or are asked appears here, from every record.</p></div>')
+  }
+
+  // ==== The shell placeholder, with the one row this change adds ====
+  function side() {
+    const n = waiting().length
+    const go = (label) => `<a class="fb-link fb-text" href="#" data-act="page:mine" data-id="">${label}</a>`
+    const row = (open) => `<div class="side-row"><button type="button" class="fb-icon-button fold" data-act="side" data-id="" aria-label="Unfold"><span class="fb-icon fb-icon--16 fb-icon--chevron-${open ? 'down' : 'right'}" aria-hidden="true"></span></button>${go('Questions And Notes')}<span class="fb-tag">${n}</span></div>`
+    let mineRows = ''
+    if (view.side === 'fold') mineRows = row(false)
+    if (view.side === 'open') mineRows = row(true) + waiting().map((c) => `<div class="side-row side-sub"><span></span><span class="fb-text" title="${esc(c.text)}">${esc(c.text)}</span></div>`).join('')
+    if (view.side === 'four') mineRows = Object.entries(TAB_WORDS).map(([v, l]) => `<div class="side-row"><span></span>${go(l)}<span class="fb-tag">${v === 'to_me' ? n : lists[v]().length}</span></div>`).join('')
+    const el = document.getElementById('side')
+    el.className = 'fb-shell-placeholder side'
+    el.innerHTML = `<strong>Featherbase shell</strong>
+      <div class="side-row"><span></span><span class="fb-text fb-muted">Starred</span><span class="fb-tag">6</span></div>
+      ${mineRows}
+      <span class="side-foot">The platform draws the rest of the sidebar here.</span>`
+  }
+  view.side = sideMode
+
+  function mockBar() {
+    if (shot) return ''
+    const seg = (name, label, items) => `<div class="fb-toolbar-item"><span class="fb-label-text">${label}</span><div class="fb-segmented" role="group" aria-label="${label}" data-name="${name}">${items.map(([v, l]) => `<button type="button" aria-pressed="${view[name] === v}" data-value="${v}">${l}</button>`).join('')}</div></div>`
+    return `<div class="fb-notice fb-notice--caution"><div class="fb-stack fb-stack--tight"><div>Mockup, made-up people. Try it: ask as one person, then look as the other.</div>
+      <div class="fb-toolbar">${seg('page', 'Screen', [['tickets', 'Ticket, In Tickets'], ['admin', 'Same Ticket, In The Admin'], ['store', 'A Store'], ['mine', 'Questions And Notes']])}
+      ${seg('me', 'Look As', data.people.slice(0, 4).map((p) => [p.person_id, p.person.split(' ')[0]]))}</div></div></div>`
+  }
+  function render() {
+    side()
+    const bell = view.side === 'bar' ? `<div class="bar-row"><span class="fb-tag">Top bar, drawn here because the shell is the platform's</span><button type="button" class="fb-button" data-act="page:mine" data-id=""><span class="fb-icon fb-icon--inbox" aria-hidden="true"></span>${waiting().length}</button></div>` : ''
+    document.getElementById('screen').innerHTML = mockBar() + bell + pages[view.page]()
+      + (view.said ? `<div class="fb-notice fb-notice--positive" role="status"><div>${view.said}</div></div>` : '')
+  }
+
+  // ==== What the person does ====
+  const screen = document.querySelector('.fb-shell')
+  screen.addEventListener('fb:change', (e) => {
+    const name = e.target.dataset.name
+    if (!name) return
+    view[name] = e.detail.value
+    if (name === 'me' || name === 'page') { view.form = null; view.menu = null; view.said = ''; view.show = 'all' }
+    render()
+  })
+  screen.addEventListener('fb:toggle', (e) => {
+    const id = e.target.querySelector('[data-row-id]').dataset.rowId
+    if (e.detail.open) view.open.add(id); else view.open.delete(id)
+  })
+  screen.addEventListener('input', (e) => {
+    if (e.target.id === 'find') { view.search = e.target.value; render(); const f = document.getElementById('find'); f.focus(); f.setSelectionRange(view.search.length, view.search.length) }
+    if (e.target.dataset.draft) view.drafts[e.target.dataset.draft] = e.target.value
+  })
+  const value = (id) => (document.getElementById(id)?.value || '').trim()
+  let serial = 0
+  function add(fields) { comments.push({ id: 'X' + ++serial, by: view.me, at: nowAt(), kind: 'plain', ...fields }) }
+  screen.addEventListener('click', (e) => {
+    const hit = e.target.closest('[data-act]')
+    if (!hit) { if (view.menu) { view.menu = null; render() } return }
+    e.preventDefault()
+    const [act, arg] = hit.dataset.act.split(':')
+    const id = hit.dataset.id
+    const c = comments.find((x) => x.id === id)
+    const wasMenu = view.menu
+    view.menu = null; view.said = ''
+    if (act === 'menu') view.menu = wasMenu === id ? null : id
+    if (act === 'form') { view.form = { type: arg, id }; delete view.drafts['form-text']; delete view.drafts['t-title'] }
+    if (act === 'cancel') view.form = null
+    if (act === 'thread') view.open.has(id) ? view.open.delete(id) : view.open.add(id)
+    if (act === 'page') { view.page = arg; view.form = null }
+    if (act === 'side') view.side = view.side === 'open' ? 'fold' : 'open'
+    if (act === 'close') { c.state = 'closed'; view.said = 'Question closed.' }
+    if (act === 'follow') follow.set(view.me + '|' + id, arg)
+    if (act === 'save') {
+      const text = value('form-text')
+      if (arg !== 'pass' && arg !== 'ticket' && !text) return render()
+      if (arg === 'reply') { add({ parent: id, record: c.record, text }); view.open.add(id) }
+      if (arg === 'answer') { add({ parent: id, record: c.record, text, answer: true }); c.state = 'answered'; view.said = `Answered. ${first(c.by)} can now close it or ask again.` }
+      if (arg === 'again') { add({ parent: id, record: c.record, text }); c.state = 'open'; view.open.add(id) }
+      if (arg === 'pass') { const to = value('pass-to'); passes.push({ comment: id, from: view.me, to, at: nowAt(), note: text }); c.for = to; view.said = `Passed on to ${first(to)}.` }
+      if (arg === 'ticket') made.push({ comment: id, row_id: 'FT-0005' + (2 + made.length), title: value('t-title') })
+      view.form = null
+    }
+    if (act === 'post') {
+      const text = value('write')
+      if (!text) return render()
+      const q = view.kind === 'question'
+      add({ record: id, kind: view.kind, text, seen: value('write-seen'), ...(q ? { for: value('ask-for'), due: value('ask-due') || null, state: 'open' } : {}) })
+      follow.has(view.me + '|' + id) || follow.set(view.me + '|' + id, 'following')
+      view.drafts = {}; view.kind = 'plain'
+    }
+    render()
+  })
+  render()
+</script>
+</body>
+</html>
