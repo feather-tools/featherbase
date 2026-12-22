@@ -854,6 +854,146 @@ describe('A yes/no column ticked in the list', () => {
   })
 })
 
+// ---- choice-in-list: a status picked straight from the list ----
+
+const STATUS_GIVEN = 'the table "Task" with a choice column "Status" of Open, WIP, Waiting and Done'
+
+/** The Task table with a Status, whose people may change every task. */
+async function statusTable(admin: Client, createUser: CreateUser, status: object = {}) {
+  await admin.post('/api/table_def', {
+    name: TASK, id_pattern: 'TASK-.###', title_column: 'title',
+    columns: [
+      { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
+      { column_name: 'status', label: 'Status', column_type: 'Choice', choices: 'Open\nWIP\nWaiting\nDone', in_list_view: true, ...status },
+    ],
+  })
+  await grantRole(admin, { role: 'Task Editor', table: TASK, can_read: true, can_write: true, can_create: true })
+  return createUser({ email: 'the.user@example.com', roles: ['Task Editor'] })
+}
+const addStatus = (as: Client, title: string, status: string) =>
+  as.post<{ row_id: string }>(`/api/table/${TASK}`, { title, status })
+const statusOf = (title: string) => screen.findByRole('combobox', { name: `Status of ${title}` })
+const storedStatus = async (as: Client, title: string) =>
+  (await as.get<{ data: { status: string | null }[] }>(`/api/table/${TASK}?fields=${enc('["status"]')}&filters=${enc(JSON.stringify([['title', '=', title]]))}`)).data[0]!.status ?? null
+/** The cell's plain value, where nothing can be picked. */
+const plainStatus = async (title: string) => {
+  const row = (await screen.findByRole('checkbox', { name: `Select ${title}` })).closest('tr')!
+  await waitFor(() => expect(within(row).getByTestId('cell-status')).toBeInTheDocument())
+  return within(row)
+}
+
+describe('A choice column picked in the list', () => {
+  scenario('Move a task along', async ({ admin, createUser }, step) => {
+    let user!: Client
+    let view!: Awaited<ReturnType<typeof openList>>
+    await step(STATUS_GIVEN, async () => { user = await statusTable(admin, createUser as CreateUser) })
+    await step('the task "Buy milk" that is Open', () => addStatus(admin, 'Buy milk', 'Open'))
+    await step('the user picks WIP for "Buy milk" in the list', async () => {
+      view = await openList(user, TASK)
+      const status = await statusOf('Buy milk')
+      // Its own choices, in their order, and no blank: the column is not required, so blank clears it.
+      expect([...(status as HTMLSelectElement).options].map((o) => o.text)).toEqual(['', 'Open', 'WIP', 'Waiting', 'Done'])
+      fireEvent.change(status, { target: { value: 'WIP' } })
+    })
+    await step('"Buy milk" is WIP, and still WIP when the list is opened again', async () => {
+      await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBe('WIP'))
+      await openList(user, TASK)
+      expect(await statusOf('Buy milk')).toHaveValue('WIP')
+    })
+    await step('the user is still on the list, with no task open and none selected', () => {
+      const at = (view.router.state as { location: { pathname: string; search: { pane?: unknown } } }).location
+      expect(at.pathname).toBe(tableHref(TASK))
+      expect(at.search.pane).toBeUndefined()
+      expect(screen.getByRole('checkbox', { name: 'Select Buy milk' })).not.toBeChecked()
+      expect(screen.queryByTestId('bulk-bar')).toBeNull()
+    })
+  })
+
+  scenario('Clear a status that is not required', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step(STATUS_GIVEN, async () => { user = await statusTable(admin, createUser as CreateUser) })
+    await step('the task "Buy milk" that is Waiting', () => addStatus(admin, 'Buy milk', 'Waiting'))
+    await step('the user clears the status of "Buy milk" in the list', async () => {
+      await openList(user, TASK)
+      fireEvent.change(await statusOf('Buy milk'), { target: { value: '' } })
+    })
+    await step('"Buy milk" has no status', async () => {
+      await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBeNull())
+    })
+  })
+
+  scenario('Only the user\'s own tasks can be moved', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step(STATUS_GIVEN, () => statusTable(admin, createUser as CreateUser))
+    await step('the user may read every task but change only the ones they added', async () => {
+      await grantRole(admin, { role: 'Task Reader', table: TASK, can_read: true, can_create: true })
+      await grantRole(admin, { role: 'Task Owner', table: TASK, own_rows_only: true, can_write: true })
+      user = await (createUser as CreateUser)({ email: 'own.tasks@example.com', roles: ['Task Reader', 'Task Owner'] })
+    })
+    await step('the user\'s own task "Buy milk" and a colleague\'s task "Call the plumber"', async () => {
+      await addStatus(user, 'Buy milk', 'Open')
+      await addStatus(admin, 'Call the plumber', 'Open')
+    })
+    await step('the user opens the list', () => openList(user, TASK))
+    await step('the user can pick the status of "Buy milk"', async () => {
+      fireEvent.change(await statusOf('Buy milk'), { target: { value: 'Done' } })
+      await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBe('Done'))
+    })
+    await step('the status of "Call the plumber" is plain text', async () => {
+      const row = await plainStatus('Call the plumber')
+      expect(row.getByTestId('cell-status')).toHaveTextContent('Open')
+      expect(row.queryByRole('combobox')).toBeNull()
+    })
+  })
+
+  scenario('A Workflow moves the status', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" with a choice column "Status" moved by an active Workflow', async () => {
+      user = await statusTable(admin, createUser as CreateUser)
+      await admin.post('/api/save_row', {
+        table: 'Workflow',
+        row: {
+          row_id: 'Task Flow', ref_table: TASK, state_field: 'status', is_active: true,
+          states: [{ state: 'Open', target_status: 'draft' }, { state: 'Done', target_status: 'draft' }],
+          transitions: [{ state: 'Open', action: 'Finish', next_state: 'Done', allowed: 'Task Editor' }],
+        },
+      })
+    })
+    await step('the task "Buy milk" that is Open', () => addStatus(admin, 'Buy milk', 'Open'))
+    await step('the user opens the list', () => openList(user, TASK))
+    await step('the status of "Buy milk" is plain text', async () => {
+      const row = await plainStatus('Buy milk')
+      expect(row.getByTestId('cell-status')).toHaveTextContent('Open')
+      expect(row.queryByRole('combobox')).toBeNull()
+    })
+  })
+
+  scenario('A colleague changed the task before the user moved it', async ({ admin, createUser }, step) => {
+    let user!: Client
+    let task!: { row_id: string }
+    await step(STATUS_GIVEN, async () => { user = await statusTable(admin, createUser as CreateUser) })
+    await step('the user has the list open with the Open task "Call the plumber"', async () => {
+      task = await addStatus(admin, 'Call the plumber', 'Open')
+      await openList(user, TASK)
+      await statusOf('Call the plumber')
+    })
+    await step('a colleague renames it to "Call the plumber before noon" and the user then picks Done for it', async () => {
+      const row = await admin.get<{ updated_at: string }>(`/api/table/${TASK}/${task.row_id}`)
+      await patchDoc(admin, `/api/table/${TASK}/${task.row_id}`, { title: 'Call the plumber before noon', updated_at: row.updated_at })
+      fireEvent.change(await statusOf('Call the plumber'), { target: { value: 'Done' } })
+    })
+    await step('the task is still Open, and the list says someone else changed it first', async () => {
+      const said = await screen.findByTestId('tick-refused')
+      expect(said).toHaveTextContent('“Status” was not saved on Call the plumber: someone else changed it first.')
+      expect(within(said).getByRole('link', { name: 'Call the plumber' })).toHaveAttribute('href', expect.stringContaining(`/row/${task.row_id}`))
+      expect(await storedStatus(admin, 'Call the plumber before noon')).toBe('Open')
+    })
+    await step('the list shows "Call the plumber before noon"', async () => {
+      expect(await statusOf('Call the plumber before noon')).toHaveValue('Open')
+    })
+  })
+})
+
 // ---- #1623: the redesigned list ----
 
 /** The table "Task" in the module "Tasks": a title, a yes/no and a State choice, readable by "the user". */
