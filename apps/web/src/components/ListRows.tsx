@@ -40,9 +40,9 @@ import { cellText as cell } from '@featherbase/ui-kit'
 
 export { cell }
 
-// #1015: the row's name stays in view, so it may not take the whole window. Flex
-// keeps its Retired badge beside the link rather than clipped with it.
-export const NAME_CLIP = 'flex max-w-64 items-center [&>a]:min-w-0 [&>a]:truncate'
+import { NAME_CLIP } from '@featherbase/ui-kit'
+
+export { NAME_CLIP }
 
 // One list row (+ its optional expanded child-rows row). Extracted so the
 // chevron and the inline subgrid don't clutter the main table loop.

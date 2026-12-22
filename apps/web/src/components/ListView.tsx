@@ -23,7 +23,7 @@ import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
 import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
-import { ChevronDown, ListPager, Star, pageRange } from '@featherbase/ui-kit'
+import { ChevronDown, ListPager, SortHeading, Star, nextSort, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
@@ -584,10 +584,7 @@ export function ListView({
 
   function toggleSort(field: string) {
     setStart(0)
-    const next: { field: string; dir: 'asc' | 'desc' } =
-      shownSort?.field === field
-        ? { field, dir: shownSort.dir === 'asc' ? 'desc' : 'asc' }
-        : { field, dir: 'asc' }
+    const next = nextSort(shownSort, field)
     setSort(next)
     persist({ sort: next })
   }
@@ -1270,19 +1267,7 @@ export function ListView({
                 </th>
               )}
               <th className={headCellClasses({ first: !expandable && isRowsReadOnly(meta.data), className: 'w-6 pr-0' })}><span className="sr-only">Star</span></th>
-              {columns.map((col, i) => (
-                <th key={col.column_name} className={headCellClasses({ kind: columnKind(col), className: `p-0 ${i === 0 ? 'sticky left-0 z-[3]' : ''}` })}>
-                  <button
-                    className={`flex h-9 w-full items-center px-3 font-medium text-ink-subtle hover:text-ink ${columnJustifyClasses(columnKind(col))}`}
-                    data-testid={`col-${col.column_name}`}
-                    onClick={() => toggleSort(col.column_name)}
-                  >
-                    {/* The sort arrow sits outside the clip, so it always shows. */}
-                    <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>{col.label}</OneLine>
-                    {shownSort?.field === col.column_name && <span className="shrink-0 whitespace-pre">{shownSort.dir === 'asc' ? ' ↑' : ' ↓'}</span>}
-                  </button>
-                </th>
-              ))}
+              {columns.map((col, i) => <SortHeading key={col.column_name} column={col} first={i === 0} sort={shownSort} onSort={toggleSort} />)}
               {/* #1340: the app's columns, after the Table's own; worked out, so not sortable. */}
               {factColumns.map((c) => (
                 <th key={`fact-${c.key}`} className={headCellClasses()} data-testid={`fact-col-${c.key}`}>
