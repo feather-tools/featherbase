@@ -50,6 +50,7 @@ export { DrillPane, PaneSection } from './DrillPane'
 export { PathBar, RecentPaths, type PathStep } from './PathBar'
 export { TreeOutline, type TreeNode } from './TreeOutline'
 export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedArea } from './AreaPicker'
+export { ShareButton, SharedWithYou, sharesPath, type ShareWords } from './Share'
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
@@ -67,7 +68,6 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
-export { ShareButton, SharedWithYou, sharesPath, type ShareWords } from './Share'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar

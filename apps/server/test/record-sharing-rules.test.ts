@@ -107,6 +107,14 @@ describe('record sharing: giving', () => {
     await give(editor, other.user)
     const told = async (as: TestClient) => JSON.stringify(await as.get(`/api/activity/${encodeURIComponent(NOTE.name)}/N-1`)).includes(other.user)
     expect([await told(viewer), await told(guest)]).toEqual([true, false])
+    // Nor by the history's own Table, listed or one entry at a time.
+    await grantRole(admin, { table: 'Version', role: 'Note People', can_read: true })
+    const versions = tableRef('Version')
+    const listed = async (as: TestClient) => JSON.stringify(await as.get(versions.listUrl({ filters: [['ref_table', '=', NOTE.name]], fields: ['row_id', 'data'] }))).includes(other.user)
+    expect([await listed(viewer), await listed(guest)]).toEqual([true, false])
+    const [entry] = await sql`select row_id from version where ref_table = ${NOTE.name} and data->'sharing'->>'person' = ${other.user}`
+    expect((await viewer.fetch(versions.rowUrl(String(entry!.row_id)))).status).toBe(200)
+    await expectRefused(guest.get(versions.rowUrl(String(entry!.row_id))), 403)
   })
 
   test('nobody is given what they already have', async ({ admin, createUser }) => {

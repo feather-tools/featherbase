@@ -44,6 +44,7 @@ import {
   filterReadFields,
   getScopeMap,
   isPrivileged,
+  countingShares,
   isSharedWith,
   ALL_COLUMNS,
   includesColumn,
@@ -493,6 +494,9 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
   if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
     throw await refused()
+  // #1661: who else has the row is not told to someone who opens it only because a person shared it with them.
+  if (table === 'Version' && (row.data as { sharing?: unknown } | null)?.sharing)
+    await countingShares('app', () => orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() }))
 }
 
 // Whether a comment, edit or file is itself on another comment, edit or file.
