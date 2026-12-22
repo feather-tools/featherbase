@@ -390,7 +390,7 @@ async function assertNoSettingsFixtures(manifest: AppManifest): Promise<void> {
       throw new AppError(
         'ValidationError',
         `App ${manifest.name}: a fixture cannot set ${fixture.table}. A Settings Table holds instance settings, which live in the ` +
-          `instance settings file and are applied with cli settings:apply or POST /api/instance-settings/apply (docs/DEPLOY.md, "Instance settings")`,
+          `site file (sites/<site>.json) and are applied with cli settings:apply or POST /api/instance-settings/apply (docs/DEPLOY.md, "Site settings")`,
         { fixtures: fixture.table },
       )
 }

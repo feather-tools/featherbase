@@ -7,12 +7,12 @@
 // commit, the changes that wait for an owner: who may see or do what, and
 // steps that destroy data.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { INSTANCE_SETTINGS_FILE } from 'shared'
-// How instance.json names its apps: the reader local start and the image build use too.
+// How a site file is read and names its packages: the readers local start and the image build use too.
 import { InstanceAppError, RepoNameError, repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
+import { filesRoot, formerLayout, readSite, SiteFileError, SITES_FOLDER, siteSettings } from '../../../tools/site-file.mjs'
 import { checkSettingsFile, type InstanceSettingsFile } from './instance-settings'
 import { PLATFORM_ROLES } from './permissions'
 import { canonical } from './runtime-migrations'
@@ -50,13 +50,23 @@ const SKIPPED = new Set(['node_modules', 'dist', 'build', 'coverage'])
 /** Declarations, beside grants, that say who may see or do what. */
 const ACCESS_KEYS = ['roles', 'roleDefaults', 'access', 'viewAs', 'actAsActions', 'orgChartRoles', 'scopeProvider', 'scopedTables'] as const
 
-/** Every app and instance folder under `path`. An app's own folder is not
- *  searched further: what it holds (fixtures, builds) is the app's. */
-function discover(path: string, found = { apps: [] as string[], instances: [] as string[] }) {
+type Found = { apps: string[]; instances: string[]; former: string[] }
+
+/** Every app folder and site file (sites/<site>.json, #1637) under `path`, which
+ *  may be a site file itself. An app's own folder is not searched further:
+ *  what it holds (fixtures, builds) is the app's. A folder of the layout
+ *  before site files is noted by its repository, to be refused. */
+function discover(path: string, found: Found = { apps: [], instances: [], former: [] }) {
+  if (statSync(path).isFile()) {
+    if (path.endsWith('.json') && basename(dirname(path)) === SITES_FOLDER) found.instances.push(path)
+    return found
+  }
   if (existsSync(join(path, 'featherbase.json')) && existsSync(join(path, 'package.json'))) { found.apps.push(path); return found }
-  if (existsSync(join(path, 'instance.json'))) { found.instances.push(path); return found }
-  for (const entry of readdirSync(path, { withFileTypes: true }))
+  if (existsSync(join(path, 'instance.json')) || existsSync(join(path, 'instance-settings.json'))) { found.former.push(dirname(dirname(path))); return found }
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
     if (entry.isDirectory() && !entry.name.startsWith('.') && !SKIPPED.has(entry.name)) discover(join(path, entry.name), found)
+    else if (entry.isFile() && basename(path) === SITES_FOLDER && entry.name.endsWith('.json')) found.instances.push(join(path, entry.name))
+  }
   return found
 }
 
@@ -181,8 +191,8 @@ export interface ValidateOptions {
   /** In place of a commit, where no history is at hand (a deploy): each app as
    *  it was, by name, and what to call that state in the report. */
   earlier?: { label: string; manifest: (app: string) => unknown }
-  /** The folders of every instance's apps, in place of the paths its
-   *  instance.json lists: an image holds its apps where it built them. */
+  /** The folders of every site's packages, in place of the paths its site
+   *  file lists: an image holds its packages where it built them. */
   instanceApps?: string[]
 }
 
@@ -197,11 +207,14 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     return relative(base, folder).split(sep).join('/') || '.'
   }
 
-  const found = { apps: [] as string[], instances: [] as string[] }
+  const found: Found = { apps: [], instances: [], former: [] }
   for (const root of roots) {
     if (!existsSync(root)) errors.push({ where: name(root), message: 'No such folder' })
     else discover(root, found)
   }
+  // Both layouts are never read (#1637): the former one says what to change.
+  for (const repository of [...new Set(found.former)].sort())
+    errors.push({ where: name(repository), message: formerLayout(repository) ?? 'keeps a site the way it did before one file per site' })
 
   // 1. Each app, by the reader install uses.
   const read = new Map<string, Declaration | null>()
@@ -223,7 +236,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
   }
 
-  // 2. Each instance: its apps, its settings file, the Tables it links.
+  // 2. Each site: its packages, its settings, the Tables it links.
   const instances: (ValidateReport['instances'][number] & { folder: string; file?: InstanceSettingsFile })[] = []
   // Each repository of apps holding an instance is named, once, reported at
   // its first instance: its folder inside the platform, else its featherbase-repo.json.
@@ -243,12 +256,17 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     instances.push(instance)
     const tables = new Set<string>()
     let complete = true
+    let site: ReturnType<typeof readSite>
+    try { site = readSite(folder) } catch (error) {
+      if (!(error instanceof SiteFileError)) throw error
+      fail(error.message)
+      continue
+    }
     try {
-      const declared = readJson(join(folder, 'instance.json')) as { apps?: unknown }
-      if (!options.instanceApps && (!Array.isArray(declared.apps) || !declared.apps.length)) fail('instance.json lists no apps')
-      const context = entryContext(folder)
+      if (!options.instanceApps && !site.packages.length) fail('lists no packages')
+      const context = { root: filesRoot(folder), platform: platformRoot }
       if (!options.instanceApps) nameRepository(context.root, where)
-      for (const path of options.instanceApps ?? (Array.isArray(declared.apps) ? declared.apps.map(String) : [])) {
+      for (const path of options.instanceApps ?? site.packages) {
         let appFolder: string
         if (options.instanceApps) appFolder = path
         else {
@@ -257,7 +275,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
           } catch (error) {
             if (!(error instanceof InstanceAppError)) throw error
             complete = false
-            fail(`instance.json lists ${path}, which ${error.message}`)
+            fail(`lists ${path}, which ${error.message}`)
             continue
           }
         }
@@ -267,22 +285,20 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
         instance.apps.push(declaration.manifest.name)
         for (const table of tablesOf(declaration.manifest)) tables.add(table)
       }
-    } catch (error) { fail(`instance.json: ${errorMessage(error)}`) }
-    const settingsFile = join(folder, INSTANCE_SETTINGS_FILE)
-    if (!existsSync(settingsFile)) { listed.push({ where, message: `has no ${INSTANCE_SETTINGS_FILE}: its settings are made on the instance` }); continue }
+    } catch (error) { fail(errorMessage(error)) }
     try {
-      const checked = checkSettingsFile(readJson(settingsFile))
-      for (const message of checked.problems) fail(`${INSTANCE_SETTINGS_FILE}: ${message}`)
+      const checked = checkSettingsFile(siteSettings(site))
+      for (const message of checked.problems) fail(message)
       instance.environments = checked.environments
       instance.file = checked.file
       if (checked.file && !checked.environments.length)
-        listed.push({ where, message: `${INSTANCE_SETTINGS_FILE} names no environments: every environment gets the same settings` })
+        listed.push({ where, message: 'names no environments: every environment gets the same settings' })
       const links = checked.file && complete ? linkedTables(checked.file).filter((table) => !tables.has(table)) : []
       for (const table of new Set(links.filter(appOf)))
-        fail(`${INSTANCE_SETTINGS_FILE} links the Table ${table}, which none of the instance's apps declares`)
+        fail(`links the Table ${table}, which none of the site's packages declares`)
       const plain = links.filter((table) => !appOf(table))
-      if (plain.length) listed.push({ where, message: `${INSTANCE_SETTINGS_FILE} links ${and(plain)}: declared by none of its apps (the platform's own, or made on the instance)` })
-    } catch (error) { fail(`${INSTANCE_SETTINGS_FILE}: ${errorMessage(error)}`) }
+      if (plain.length) listed.push({ where, message: `links ${and(plain)}: declared by none of its packages (the platform's own, or made on the site)` })
+    } catch (error) { fail(errorMessage(error)) }
   }
 
   // 3. What one app says about another: Tables it links or grants, roles it grants to.
@@ -337,9 +353,9 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
       if (base) needsOwner.push(...ownerItemsOfApp(name(folder), manifest, earlierManifest(before(folder, base, 'featherbase.json'))))
     }
     for (const instance of instances) {
-      const base = instance.file && baseOf(instance.folder)
+      const base = instance.file && baseOf(dirname(instance.folder))
       if (!base) continue
-      const was = before(instance.folder, base, INSTANCE_SETTINGS_FILE) as InstanceSettingsFile | undefined
+      const was = before(dirname(instance.folder), base, basename(instance.folder)) as InstanceSettingsFile | undefined
       const signIn = (file: InstanceSettingsFile | undefined) => canonical([file?.settings?.['Sign In Method'] ?? null,
         Object.entries(file?.environments ?? {}).map(([env, e]) => [env, e.settings?.['Sign In Method'] ?? null])])
       if (signIn(was) !== signIn(instance.file))
@@ -356,13 +372,6 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   }
 }
 
-/** What an instance's entries are read against: its repository, the folder
- *  holding instances/ (client-apps/<name>/ inside the platform), and the
- *  platform's source for `platform:` entries. */
-function entryContext(instanceFolder: string) {
-  const parent = dirname(instanceFolder)
-  return { root: basename(parent) === 'instances' ? dirname(parent) : parent, platform: platformRoot }
-}
 
 // -------------------------------------------------------------------- report
 
@@ -402,16 +411,16 @@ export function formatReport(report: ValidateReport): string {
   }
   for (const where of new Set(report.errors.map((e) => e.where)))
     if (!appPaths.has(where) && !instancePaths.has(where)) failed(where)
-  if (report.instances.length) lines.push('Instances')
+  if (report.instances.length) lines.push('Sites')
   for (const instance of report.instances) {
     if (errorsAt(instance.path).length) { failed(instance.path); continue }
-    lines.push(`  ✓ ${instance.path}  ${count(instance.apps.length, 'app')}; environments: ${instance.environments.join(', ') || 'none named'}`)
+    lines.push(`  ✓ ${instance.path}  ${count(instance.apps.length, 'package')}; environments: ${instance.environments.join(', ') || 'none named'}`)
   }
   if (report.listed.length) lines.push('Listed, not errors', ...report.listed.map((entry) => `  - ${entry.where}: ${entry.message}`))
   if (report.needsOwner?.length) {
     lines.push(`Needs an owner (changed since ${report.since})`, ...ownerLines(report))
   }
-  const totals = `${count(report.apps.length, 'app')}, ${count(report.instances.length, 'instance')}`
+  const totals = `${count(report.apps.length, 'app')}, ${count(report.instances.length, 'site')}`
   const owner = report.needsOwner === null ? '' : report.needsOwner.length
     ? ` ${count(report.needsOwner.length, 'change needs', 'changes need')} an owner.` : ' Nothing needs an owner.'
   lines.push('', report.ok ? `Valid: ${totals}.${owner}` : `Not valid: ${count(report.errors.length, 'error')}.${owner}`)
