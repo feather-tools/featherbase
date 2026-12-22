@@ -116,6 +116,9 @@ export function Board({
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
       setError((err as { status?: number }).status ? (err as Error).message : 'Move failed')
+      // Read the rows again, the words staying on screen: a row changed elsewhere shows where it really is, with the
+      // change time a second try needs, and a deleted one goes.
+      await changed(tablePath(table))
     }
   }
 
