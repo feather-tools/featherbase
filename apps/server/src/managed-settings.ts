@@ -177,7 +177,7 @@ function lockedError(meta: Pick<TableMeta, 'name' | 'columns'>, rowId: string, f
   return new AppError(
     'PermissionError',
     `${list} on ${where} ${verb} set in the site file (${SITE_FILE}), so ${subject} cannot be changed here. Change ${object} in the file, then apply the file.`,
-    Object.fromEntries(fields.map((f) => [f, 'set in the instance settings file'])),
+    Object.fromEntries(fields.map((f) => [f, 'set in the site file'])),
   )
 }
 

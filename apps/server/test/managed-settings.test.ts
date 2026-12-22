@@ -104,7 +104,7 @@ describe('Admin saves of a locked field are refused (D5)', () => {
     await apply()
     const err = await expectApiError(admin.post('/api/save_row', { table: 'System Settings', row: { app_name: 'Drifted' } }), LOCKED)
     expect(err.message).toContain(`App Name on System Settings is set in the site file (${SITE_FILE}), so it cannot be changed here. Change it in the file, then apply the file.`)
-    expect(err.fields).toEqual({ app_name: 'set in the instance settings file' })
+    expect(err.fields).toEqual({ app_name: 'set in the site file' })
   })
 
   test('a save that changes several locked fields names them all', async ({ admin }) => {

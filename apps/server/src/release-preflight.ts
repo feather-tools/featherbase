@@ -292,7 +292,7 @@ async function appsSetUp(): Promise<string[]> {
   if (!(await installed())) return ['app setup check skipped (no installed apps yet)']
   const warnings = (await appSetupState())
     .flatMap(({ app, missing, optional }) => [
-      ...(missing.length ? [`WARNING: app ${app} is not set up yet: missing ${missing.join(', ')}. Set the setting in the instance settings file and the secret as a deployment variable.`] : []),
+      ...(missing.length ? [`WARNING: app ${app} is not set up yet: missing ${missing.join(', ')}. Set the setting in the site file and the secret as a deployment variable.`] : []),
       // #666: a missing optional secret holds up only what needs it.
       ...(optional.length ? [`WARNING: app ${app} lacks ${optional.join(', ')}. Only those answer "not set up yet"; the rest of the app works. Set the secret as a deployment variable to turn them on.`] : []),
     ])

@@ -327,7 +327,7 @@ async function appsSetUp(environment: string): Promise<HealthCheck[]> {
       message: missing.length
         ? `${title} answers "not set up yet": missing ${missing.join(', ')}.${lacking ? ` It also ${lacking}` : ''}`
         : `${title} is set up, but ${lacking}`,
-      fix: 'Set each setting in the instance settings file (App Setting) and apply it, set each secret as a deployment variable, add each data source in Admin (Data Source), and add each identifier system in Admin (Identifier System), then restart.',
+      fix: 'Set each setting in the site file (App Setting) and apply it, set each secret as a deployment variable, add each data source in Admin (Data Source), and add each identifier system in Admin (Identifier System), then restart.',
     }
   })
 }
