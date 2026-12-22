@@ -1,0 +1,203 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { Button } from './Button'
+import { raisedClasses } from './Card'
+import { cx } from './cx'
+import { Field, inputClasses } from './Field'
+import { fmtClockTime, fmtDate, timelineDayKey } from './format'
+import { menuClasses, menuItemClasses } from './Menu'
+
+// The small pieces of the comments and history panel (Conversation.tsx, #1654).
+
+/** "21-Dec-2026, 09:40", on the reader's clock. */
+export function when(iso: string): string {
+  const d = new Date(iso)
+  return `${fmtDate(timelineDayKey(d))}, ${fmtClockTime(d)}`
+}
+
+/** A person's first name, for a sentence about them. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0]!
+
+const refusalWords = (err: unknown) => (err instanceof Error && err.message ? err.message : 'That did not go through. Try again.')
+
+/** One call to the page at a time: whether it is out, and the words it was refused with. `run` says whether it went through. */
+export function useCall() {
+  const [busy, setBusy] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  async function run(call: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true)
+    setRefusal(null)
+    try {
+      await call()
+      return true
+    } catch (err) {
+      setRefusal(refusalWords(err))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, refusal, run }
+}
+
+/** Whether every field in a form is filled in; the browser points at the first that is not. The panel uses no
+ *  <form> of its own, because a page may put it inside one. */
+export function filledIn(form: HTMLElement | null): boolean {
+  return [...form!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].every((field) => field.reportValidity())
+}
+
+export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={inputClasses(cx('min-h-20 resize-y py-2', className))} {...rest} />
+}
+
+export interface MenuItem {
+  label: string
+  /** What choosing it means, under the label. */
+  hint?: string
+  /** For a choice among several: whether it is the present one. */
+  checked?: boolean
+  onPick: () => void
+}
+
+/** A button that opens a menu under it. It closes on a pick, Escape, or a press elsewhere. */
+export function MenuButton({ label, icon, items, align = 'left', variant = 'secondary', busy = false, className }: {
+  label: string
+  icon?: ReactNode
+  items: MenuItem[]
+  align?: 'left' | 'right'
+  variant?: 'secondary' | 'quiet'
+  busy?: boolean
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    menu.current!.querySelector('button')!.focus()
+    const close = (event: MouseEvent) => { if (!box.current!.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  function shut() {
+    setOpen(false)
+    box.current!.querySelector('button')!.focus()
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') return shut()
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    const rows = [...menu.current!.querySelectorAll('button')]
+    rows[(rows.indexOf(document.activeElement as HTMLButtonElement) + step + rows.length) % rows.length]!.focus()
+  }
+  return (
+    <span ref={box} className={cx('relative inline-flex', className)}>
+      <Button variant={variant} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+        {label}{icon}
+      </Button>
+      {open && (
+        <div ref={menu} role="menu" aria-label={label} onKeyDown={onKeyDown}
+          className={menuClasses(cx('absolute top-full z-20 mt-1', align === 'right' ? 'right-0' : 'left-0'))}>
+          {items.map((item) => (
+            <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
+              className={menuItemClasses({ className: item.hint ? 'py-1.5' : undefined })}
+              onClick={() => { shut(); item.onPick() }}>
+              {item.hint
+                ? <span><span className="font-semibold">{item.checked && '✓ '}{item.label}</span><span className="block text-xs text-ink-muted">{item.hint}</span></span>
+                : item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+export interface FoundPerson { row_id: string; label: string }
+
+/** Finds one person by typing part of their name. Only somebody chosen from the list counts. */
+export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
+  label: string
+  chosen: FoundPerson | null
+  onChoose: (person: FoundPerson | null) => void
+  findPeople: (query: string) => Promise<FoundPerson[]>
+  disabled?: boolean
+}) {
+  const [typed, setTyped] = useState('')
+  const [open, setOpen] = useState(false)
+  const [found, setFound] = useState<FoundPerson[] | null>(null)
+  const [active, setActive] = useState(0)
+  const [problem, setProblem] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const list = useId()
+  // Opened again on somebody chosen, it offers everyone, not only the one it already has.
+  const query = chosen ? '' : typed.trim()
+
+  useEffect(() => { input.current!.setCustomValidity(typed && !chosen ? 'Choose someone from the list.' : '') }, [typed, chosen])
+
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    // A short wait, so a name typed quickly is looked up once.
+    const timer = setTimeout(async () => {
+      let people: FoundPerson[] = []
+      let refused: string | null = null
+      try { people = await findPeople(query) } catch (err) { refused = refusalWords(err) }
+      if (!live) return
+      setFound(people)
+      setProblem(refused)
+      setActive(0)
+    }, 150)
+    return () => { live = false; clearTimeout(timer) }
+    // A page may pass a new function on every render; only a new query looks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, query])
+
+  function choose(person: FoundPerson) {
+    onChoose(person)
+    setTyped(person.label)
+    setOpen(false)
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') return setOpen(false)
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (step) {
+      event.preventDefault()
+      if (open && found?.length) setActive((active + step + found.length) % found.length)
+      setOpen(true)
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      const person = open && found?.[active]
+      if (person) choose(person)
+    }
+  }
+  return (
+    <div className="relative">
+      <Field label={label} error={problem}>
+        <input ref={input} className={inputClasses()} role="combobox" autoComplete="off" required disabled={disabled} placeholder="Type a name" value={typed}
+          aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && found?.length ? `${list}-${active}` : undefined}
+          onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown}
+          onChange={(event) => { setTyped(event.target.value); onChoose(null); setOpen(true) }} />
+      </Field>
+      {open && !problem && (
+        <div className={raisedClasses('absolute top-full z-20 mt-1 flex max-h-64 w-full flex-col overflow-y-auto p-1.5')}>
+          {!found?.length
+            ? <p className="px-3 py-1.5 text-sm text-ink-muted">{found ? 'Nobody by that name can open this record.' : 'Looking…'}</p>
+            : (
+              <div role="listbox" id={list} aria-label={label}>
+                {found.map((person, i) => (
+                  <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active}
+                    // The press must not take the focus from the box, which would close the list first.
+                    onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
+                    className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+                    {person.label}
+                  </div>
+                ))}
+              </div>
+            )}
+        </div>
+      )}
+    </div>
+  )
+}
