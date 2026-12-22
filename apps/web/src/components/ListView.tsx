@@ -371,7 +371,7 @@ export function ListView({
   const rows = list.isError ? [] : list.data?.data ?? []
   // UI-012: the rows picked for the bulk bar.
   const scope = JSON.stringify([filterKey, start, table])
-  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data || list.isError ? rows.map((r) => String(r.row_id)) : undefined)
+  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data && !list.isError ? rows.map((r) => String(r.row_id)) : undefined)
   // #540: a refusal names each refused field by its label, and why.
   const refusal = (err: { message: string; fields?: Record<string, string> }): string =>
     failureMessage(err, (column) => meta.data?.columns.find((f) => f.column_name === column)?.label ?? column)

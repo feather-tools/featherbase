@@ -779,3 +779,55 @@ test('a picked row that a sort moves off the page is let go, so nothing is done 
   await rowsShown(['Item 25'])
   expect(screen.getByRole('checkbox', { name: 'Select Item 25' })).not.toBeChecked()
 })
+
+/** The list for a person who may delete any Item, with Item 25 and Item 24 picked. */
+async function twoPicked() {
+  const list = renderList()
+  const answer = list.get.getMockImplementation()!
+  list.get.mockImplementation(async (path: string) => (path.endsWith(':capabilities') ? { delete: true, update: true } : answer(path)) as never)
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 25' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 24' }))
+  await screen.findByTestId('bulk-delete')
+  return list
+}
+/** How often the rows themselves were asked for. */
+const rowReads = (get: { mock: { calls: string[][] } }) => get.mock.calls.filter(([path]) => path.startsWith(`/api/table/${TABLE}?`)).length
+
+test('a delete whose answer never came is said, and the list is read again to show what is there', async () => {
+  const { get, post } = await twoPicked()
+  post.mockImplementation(async () => { throw new Error('Failed to fetch') })
+  const before = rowReads(get)
+  await userEvent.click(screen.getByTestId('bulk-delete'))
+  await userEvent.click(screen.getByTestId('bulk-delete-confirm'))
+  expect(await screen.findByTestId('bulk-error')).toHaveTextContent('Bulk delete failed')
+  await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
+})
+
+test('the question before a delete goes with the rows it was about, and does not come back with the next pick', async () => {
+  const { get, post } = await twoPicked()
+  await userEvent.click(screen.getByTestId('bulk-delete'))
+  expect(screen.getByTestId('bulk-delete-dialog')).toHaveTextContent('2 rows')
+  // Someone else deletes both, and the window's focus reads the list again.
+  const answer = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => {
+    const said = await answer(path) as { data: { row_id: string }[] }
+    return (path.startsWith(`/api/table/${TABLE}?`) ? { ...said, data: said.data.filter((r) => !['ITEM-25', 'ITEM-24'].includes(r.row_id)) } : said) as never
+  })
+  fireEvent.focus(window)
+  await waitFor(() => expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument())
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 23' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('1 selected')
+  expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
+  expect(post.mock.calls.some(([path]) => path.includes('bulk-delete'))).toBe(false)
+})
+
+test('a read of the list that fails lets no picked row go: they are back with the rows', async () => {
+  await twoPicked()
+  refuseRows = new PlatformRefusal('unavailable', 500)
+  fireEvent.focus(window)
+  await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
+  refuseRows = null
+  fireEvent.focus(window)
+  expect(await screen.findByTestId('bulk-count')).toHaveTextContent('2 selected')
+})

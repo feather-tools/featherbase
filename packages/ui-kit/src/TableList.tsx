@@ -211,7 +211,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   const total = list.data?.total ?? 0
   // UI-012: the rows picked for the bulk bar.
   const scope = JSON.stringify([asked, withRetired, start])
-  const { selected, select, toggle } = useRowSelection(scope, list.data || list.error ? rows.map((r) => String(r.row_id)) : undefined)
+  const { selected, select, toggle } = useRowSelection(scope, list.data && !list.error ? rows.map((r) => String(r.row_id)) : undefined)
 
   // Rows gone from the last page leave the page past the end: the list goes back to its last page.
   useEffect(() => {
