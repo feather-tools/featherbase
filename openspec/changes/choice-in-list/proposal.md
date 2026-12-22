@@ -7,7 +7,7 @@ A to-do list built from a definition file alone has one Status column of several
 - Every choice column a list shows (other than the column that names the row) is changed in place: the cell shows the current value, and picking one of the column's own choices saves that one column of that one row at once. A choice column that is not required can be cleared there too.
 - It takes the yes/no tick's path from #1623: the list's answer says which rows each such column may be changed on, the save carries the version on screen, and a refused save goes back with a notice that names the row and the server's reason.
 - Where the person may not change it, including a status a Workflow moves, the cell stays the plain value it is today.
-- No setting on the column. Like the yes/no tick since #1623, every choice column gets it (owner decision, recommended in the brief).
+- No setting on the column. Like the yes/no tick since #1623, every choice column gets it (owner, 22-Dec-2026).
 
 ## Capabilities
 
