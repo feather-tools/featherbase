@@ -15,7 +15,6 @@
 
 - [x] 3.1 Table Settings page: Columns, Who Can Use It and This Table as lists, a column or role in a pane beside them, ticks saved at once
 - [x] 3.2 Settings page and the sidebar
-- [ ] 3.3 Rules From Other Packages on Table Settings (after the walls stream lands)
 
 ## 4. Verify
 

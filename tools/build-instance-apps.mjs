@@ -15,9 +15,10 @@
 //
 //   node <platform source>/tools/build-instance-apps.mjs <client>/<site> <output> --client-folder <folder>
 //
-// Each app there is installed from its own lockfile, which names the packed
-// packages (tools/pack-app-packages.mjs), so the platform's source needs no
-// install. An app the instance lists from the platform itself
+// The repository is one install (#1625): npm ci at its root, from its one
+// lockfile, which names the packed packages in its .featherbase/
+// (tools/pack-app-packages.mjs), so its packages need nothing of the
+// platform's install; each is then built where it is. An app the site lists from the platform itself
 // ("platform:example-apps/tickets") is still built in the platform's source,
 // which then needs its install. Either way, the site file is read by
 // tools/site-file.mjs and its entries by tools/instance-apps.mjs, as local

@@ -84,7 +84,11 @@ describe('delegated password sign-in', () => {
       provider(() => Response.json({ token: 'opaque' }))
       const res = await signIn(api, 'reader_1')
       await expectStatus(res, 200)
+      // #659's landing, kept by ADR 0030: Bar Reader's grant reaches only the app, so the sign-in lands there,
+      // as password sign-in does, and the Admin is open to the reader too.
       expect(((await res.json()) as { landing?: string }).landing).toBe('/barproof/')
+      const who = await reader.get<{ apps: { name: string }[]; capabilities: { admin: boolean } }>('/api/whoami')
+      expect([who.capabilities.admin, who.apps.map((app) => app.name)]).toEqual([true, expect.arrayContaining(['barproof'])])
     } finally {
       // The installed app stays loaded in this process after its rows roll back.
       await discoverPackages([])

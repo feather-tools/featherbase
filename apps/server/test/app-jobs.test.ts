@@ -11,6 +11,7 @@ import { test } from './pg-test'
 import { scenarioFor } from './scenario'
 import { expectApiError, makeTable } from './fixtures'
 import { sql } from '../src/db'
+import { tableRelation } from '../src/table-engine'
 import { drainJobs, jobRegistrant, registerJob, syncScheduledJobs } from '../src/jobs'
 import { discoverPackages, packageFailures } from '../src/runtime-packages'
 import { loadInstalledApps, uninstallApp } from '../src/apps'
@@ -131,6 +132,7 @@ const HANDLERS: Record<string, string> = {
     ctx.setResult(JSON.stringify({ all: all.map((r) => [r.body, r.created_by]), one: one.body, some: some.map((r) => r.body), none, errors, writes: typeof ctx.documents.create }))
   }`,
   read_other: `async read_other(ctx) { await ctx.documents.list('Person') }`,
+  read_shelf: `async read_shelf(ctx) { ctx.setResult(JSON.stringify((await ctx.documents.list('Shop Shelf')).map((r) => r.label))) }`,
   read_base: `async read_base(ctx) {
     const stores = await ctx.baseTables.list('Shop Store', { fields: ['row_id', 'code', 'manager'], filters: [['code', '=', 'LKS']] })
     ctx.setResult(JSON.stringify({ stores: stores.map((s) => [s.code, s.manager]), helpers: Object.keys(ctx.baseTables).sort() }))
@@ -142,13 +144,13 @@ const HANDLERS: Record<string, string> = {
   notify_them: `async notify_them(ctx) {
     const told = []
     told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '/review', ref_table: '${APP}.note', reference_name: 'n1' }))
-    told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.' }))
+    told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.', ref_table: 'other.note', reference_name: 'n9' }))
     told.push(await ctx.people.notify('gone@example.test', { subject: 'Not sent', body: 'Turned off.' }))
     told.push(await ctx.people.notify('nobody@example.test', { subject: 'Not sent', body: 'Unknown.' }))
     told.push(await ctx.people.notify('Administrator', { subject: 'Not sent', body: 'Built in.' }))
     const refusals = []
     for (const [who, note] of [['', { subject: 'x', body: 'y' }], ['lead@example.test', null], ['lead@example.test', { subject: 'x', body: 'y', email: 'yes' }],
-      ['lead@example.test', { subject: 'x', body: 'y', path: 'review' }], ['lead@example.test', { subject: 'x', body: 'y', ref_table: 'other.note', reference_name: 'n1' }]])
+      ['lead@example.test', { subject: 'x', body: 'y', path: 'review' }], ['lead@example.test', { subject: 'x', body: 'y', ref_table: 'other.note' }]])
       try { await ctx.people.notify(who, note) } catch (e) { refusals.push(e.message) }
     ctx.setResult(JSON.stringify({ told, refusals }))
   }`,
@@ -597,13 +599,29 @@ describe('a job that reads every row of its app\'s Tables', () => {
     })
   })
 
-  test('may name only its own app\'s stored Tables and read-only copies', async () => {
-    const problems = async (readsAllRows: string[], extra: Record<string, unknown> = PRIVATE) =>
-      (await discoverPackages([await writeApp({ jobs: [{ ...readAll, readsAllRows }], extra })])).map((f) => f.error)
-    expect(await problems(['otherapp.note'])).toEqual(["The job read_all may read every row only of its own app's Tables, not otherapp.note"])
-    expect(await problems(['Person'])).toEqual(["The job read_all may read every row only of its own app's Tables, not Person"])
-    expect(await problems([`${APP}.exits`], { ...PRIVATE, datasets: [{ name: 'exits', store: 'json', source: 's', query: 'select 1', columns: [{ name: 'code', type: 'text' }], keys: ['code'], unscoped: true }] }))
-      .toEqual([`The job read_all may read every row only of its own app's Tables, not ${APP}.exits`])
+  // ADR 0030: any package's stored Table, or a hand-made one. A platform system Table stays out: its people are read through read_people.
+  test('may name a Table that is not its own, and reads every row of it', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Shop Shelf', columns: ['label'] })
+    const shelf: Job = { name: 'read_shelf', cadence: 'daily', description: 'Reads every shelf.', readsAllRows: ['Shop Shelf'] }
+    expect(await discoverPackages([await writeApp({ jobs: [shelf], extra: PRIVATE })])).toEqual([])
+    await admin.post('/api/install_app', { name: APP })
+    const asha = await createUser({ roles: ['Jobs Writer'] })
+    await sql`insert into ${sql(await tableRelation('Shop Shelf'))} (row_id, label, created_by, updated_by) values ('s1', 'Top', ${asha.user!}, ${asha.user!}), ('s2', 'Bottom', 'Administrator', 'Administrator')`
+    await runDue()
+    const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.read_shelf`} order by started_at desc limit 1`
+    expect(run.outcome).toBe('success')
+    expect(JSON.parse(String(run.result)).sort()).toEqual(['Bottom', 'Top'])
+  })
+
+  test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {
+    const readPeople: Job = { name: 'read_other', cadence: 'daily', description: 'Reads people.', readsAllRows: ['Person'] }
+    expect(await discoverPackages([await writeApp({ jobs: [readPeople], extra: PRIVATE })])).toEqual([])
+    await admin.post('/api/install_app', { name: APP })
+    await runDue()
+    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.read_other`} order by started_at desc limit 1`
+    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.read_other may read every row only of stored Tables, not Person` })
+    expect(await sql`select method from access_log where "user" = ${`${APP}.read_other`} and operation = 'app_access_denied'`)
+      .toEqual([{ method: `${APP}.read_other:reads_all_rows` }])
   })
 
   test('a Table it did not name is refused when it asks, and recorded', async ({ admin }) => {
@@ -665,10 +683,11 @@ describe('a job granted notify_people', () => {
     expect(run.outcome).toBe('success')
     expect(JSON.parse(String(run.result))).toEqual({ told: [true, true, false, false, false], refusals: [
       'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A notice's path starts with /",
-      "A notice links to a row of one of the app's own Tables, by ref_table and reference_name together"] })
+      'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)
       .toEqual([lead.user, manager.user].sort().map((person) => ({ for_user: person, subject: 'GJ01 moved 12%', created_by: `${APP}.notify_them`, read: false,
-        ref_table: person === lead.user ? `${APP}.note` : null, ref_name: person === lead.user ? 'n1' : null })))
+        // ADR 0030: a link may name another app's Table; opening it is the reader's permissions' call.
+        ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
     expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)
     expect((await sql`select count(*)::int as n from activity_log where operation like 'notified %'`)[0].n).toBe(2)

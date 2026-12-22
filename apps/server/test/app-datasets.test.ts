@@ -1089,8 +1089,8 @@ describe('what a read may ask of a dataset', () => {
     ['a view of a dataset the app has not declared', (c: Context) => c.recordView({ dataset: 'elsewhere' }), /recordView takes \{ dataset \}/],
     ['a view naming an empty record', (c: Context) => c.recordView({ record: '' }), /recordView takes \{ dataset \}/],
     ['a view naming a record and a dataset', (c: Context) => c.recordView({ dataset: 'sales', record: 'r-1' } as never), /recordView takes \{ dataset \}/],
-    ['a record noted in another app\'s Table', (c: Context) => c.noteRecord('otherapp.thing', 'r-1'), /noteRecord takes one of the app's own Tables/],
-    ['a record noted with no row', (c: Context) => c.noteRecord('datasetproof.thing', ''), /noteRecord takes one of the app's own Tables/],
+    ['a record noted with no Table', (c: Context) => c.noteRecord('', 'r-1'), /noteRecord takes a Table and a row/],
+    ['a record noted with no row', (c: Context) => c.noteRecord('datasetproof.thing', ''), /noteRecord takes a Table and a row/],
   ] as const)('refuses %s', async ([, ask, message], { admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
@@ -1112,6 +1112,16 @@ describe('what a read may ask of a dataset', () => {
     expect(views.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.inside', reference_name: 'made-up-report' }])
     const requests = await sql`select ref_table, ref_row, operation from request_log where person = ${reader.user} and kind = 'app_read'`
     expect(requests.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.report', ref_row: 'made-up-report', operation: 'datasetproof.inside' }])
+  })
+
+  // ADR 0030: the record may be a row of another package's Table; the log only names it.
+  test("a read names a record of another app's Table in the Request Log", async ({ admin, createUser }) => {
+    const { reader, app } = await setup(admin, createUser)
+    await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
+    app.hooks.run = async (context: Context) => { context.noteRecord('otherapp.thing', 'r-1'); return null }
+    await reader.post(read + 'inside', { payload: {} })
+    const requests = await sql`select ref_table, ref_row from request_log where person = ${reader.user} and kind = 'app_read'`
+    expect(requests.map(r => ({ ...r }))).toEqual([{ ref_table: 'otherapp.thing', ref_row: 'r-1' }])
   })
 
   test('a view recorded without a dataset names the read', async ({ admin, createUser }) => {
