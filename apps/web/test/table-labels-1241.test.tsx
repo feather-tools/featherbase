@@ -6,6 +6,7 @@ import { tableHref } from 'shared'
 import { invalidateMeta } from 'server/src/meta'
 import { test, expect, renderApp } from './pg-test'
 import { actionForLocation, recordAction } from '../src/lib/recents'
+import { chooseTreeOfAll } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 type Admin = Parameters<typeof renderApp>[1]
@@ -49,10 +50,10 @@ test('the Map names the row, its links and what points back by Table labels', as
   expect(customer.map).not.toHaveTextContent('Tl ')
 })
 
-test("Tree of all is headed and tagged by the Table's label", async ({ admin, db }) => {
+test("Tree Of All is headed and tagged by the Table's label", async ({ admin, db }) => {
   await seed(admin, db)
   await renderApp(tableHref('Tl Customer'), admin)
-  fireEvent.click(await screen.findByRole('button', { name: 'Tree of All' }))
+  await chooseTreeOfAll()
   const tree = await screen.findByRole('tree', { name: 'Every Client row' })
   await waitFor(() => expect(within(tree).getAllByRole('treeitem')[0]).toHaveTextContent('Client'))
   expect(tree).not.toHaveTextContent('Tl Customer')

@@ -5,14 +5,14 @@ import { api, listResource } from '../lib/api'
 import { useBacklinks } from '../lib/connections'
 import { parseChain, type Filter } from '../lib/linked-filters'
 import { metaQuery, useMeta, type TableMeta } from '../lib/meta'
-import { narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from '../lib/narrow'
+import { QUICK_FILTER, narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from '../lib/narrow'
 import { filterRowName, useRowNames } from '../lib/relations'
 import { NOT_A_LOGIN } from '../lib/not-a-login'
 import { searchColumn } from './ListFilters'
 import { useFitToWindow } from '../lib/fit-to-window'
 import { useChainCountTip } from './LinkedFilter'
 
-// #1289 option C, Click To Narrow (board A, docs/design/mockups/look-and-relationships.html):
+// #1289 option C, Quick Filter (board A, docs/design/mockups/look-and-relationships.html):
 // beside every list, one list of values per table the list's rows reach. Every
 // click narrows the list and updates every list's counts at once: picked green,
 // still possible plain, ruled out grey at 0, kept and sorted below. A tick is
@@ -98,7 +98,7 @@ export function NarrowPanel({ table, lists, filters, baseFilters = [], withRetir
   return (
     <aside
       ref={setBox}
-      aria-label="Click To Narrow"
+      aria-label={QUICK_FILTER}
       className={cx('grid content-start gap-x-[10px] gap-y-[14px] overflow-y-auto rounded-[12px] bg-narrow-fill px-2 py-3', columns === 2 ? 'grid-cols-2' : 'grid-cols-1', className)}
       data-testid="narrow-panel"
     >

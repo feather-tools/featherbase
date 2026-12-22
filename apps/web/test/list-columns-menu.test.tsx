@@ -9,13 +9,13 @@
 // would commit for real.
 
 import { tableSlug } from 'shared'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 import { issueSession } from 'server/src/auth'
 import { setSession } from '../src/lib/api'
 import { grantRole } from 'server/test/fixtures'
-import { openListMenu, hasListMenu } from './list-menus'
+import { openListMenu, hasListMenu, openColumns } from './list-menus'
 
 const DT = 'Lc Mapping'
 const URL = `/api/user_settings/${encodeURIComponent(DT)}`
@@ -46,8 +46,8 @@ async function openList(as: Admin) {
 }
 
 async function openMenu() {
-  screen.getByTestId('list-columns').click()
-  return screen.findByTestId('list-columns-popup')
+  await openColumns()
+  return screen.getByTestId('list-columns-popup')
 }
 
 async function settledSettings(as: Admin, want: Record<string, unknown>) {
@@ -68,21 +68,19 @@ test('the menu lists Row ID, the list columns, then the rest under "Not in the l
   const menu = await openMenu()
   const lines = [...menu.children].map((el) => (el.textContent ?? '').trim())
   expect(lines).toEqual([
-    'Row ID', 'Section', 'Floor', 'Not in the list by default', 'Remarks', 'Notes',
+    'Row ID', 'Section', 'Floor', 'Not in the list by default', 'Remarks', 'Notes', 'Done',
   ])
 })
 
-test('"Show columns" carries a chevron and reports its menu open and closed', async ({ admin }) => {
+// #1623: Choose Columns… sits in Views, and Done closes the columns' menu it opens.
+test('Choose Columns… in Views opens the columns\' menu, and Done closes it', async ({ admin }) => {
   await seedTable(admin)
   await openList(admin)
-  const button = screen.getByTestId('list-columns')
-  expect(button.querySelector('[data-chevron]')).not.toBeNull()
-  expect(button).toHaveAttribute('aria-expanded', 'false')
+  const views = await openListMenu('Views')
+  expect(views.getByTestId('list-columns')).toHaveTextContent('Choose Columns…')
   await openMenu()
-  expect(button).toHaveAttribute('aria-expanded', 'true')
-  button.click()
+  fireEvent.click(screen.getByTestId('list-columns-done'))
   await waitFor(() => expect(screen.queryByTestId('list-columns-popup')).toBeNull())
-  expect(button).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('the list columns start ticked and the rest unticked', async ({ admin }) => {
@@ -180,9 +178,9 @@ test('the Columns menu offers no default; a System Manager finds it in the View 
   await openList(admin)
   const menu = await openMenu()
   expect(within(menu).queryByRole('button', { name: /default/i })).not.toBeInTheDocument()
-  expect((await openListMenu('View')).getByRole('button', { name: MAKE_DEFAULT })).toBeInTheDocument()
-  await openListMenu('Table administration')
-  expect(screen.getByTestId('open-columns')).toBeInTheDocument()
+  expect((await openListMenu('Views')).getByRole('button', { name: MAKE_DEFAULT })).toBeInTheDocument()
+  await openListMenu('Table Settings')
+  expect(await screen.findByTestId('add-column')).toBeInTheDocument()
 })
 
 test('a reader who is not a System Manager is not offered it, nor "Edit columns"', async ({ admin, createUser }) => {
@@ -191,17 +189,18 @@ test('a reader who is not a System Manager is not offered it, nor "Edit columns"
   await grantRole(admin, { table: DT, role: 'Lc Reader', tier: 'basic', can_read: true })
   const reader = await createUser({ email: 'lc.reader@example.com', roles: ['Lc Reader'] })
   await openList(reader)
-  expect((await openListMenu('View')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
-  expect(await hasListMenu('Table administration')).toBe(false)
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  expect((await openListMenu('Views')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
+  expect(await hasListMenu('Table Settings')).toBe(false)
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 test('a Table whose columns belong to the platform offers neither', async ({ admin }) => {
   await renderApp('/featherbase/admin/table/import-log', admin)
   await screen.findByTestId('list-view')
-  expect((await openListMenu('View')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
-  await openListMenu('Table administration')
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  expect((await openListMenu('Views')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
+  await openListMenu('Table Settings')
+  await screen.findByTestId('table-settings')
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 async function confirmDefaultFromView(admin: Admin) {
@@ -212,7 +211,7 @@ async function confirmDefaultFromView(admin: Admin) {
   await settledSettings(admin, { shownCols: ['remarks'] })
   screen.getByTestId('list-col-toggle-floor').click()
   await settledSettings(admin, { hiddenCols: ['floor'] })
-  await userEvent.click((await openListMenu('View')).getByRole('button', { name: MAKE_DEFAULT }))
+  await userEvent.click((await openListMenu('Views')).getByRole('button', { name: MAKE_DEFAULT }))
   return screen.findByTestId('table-default-dialog')
 }
 

@@ -53,7 +53,7 @@ function composeIdPattern(p: Parsed): string {
   return DEFAULT_ID_PATTERN
 }
 
-function namingPreview(pattern: string, labelOf: (column: string) => string): string {
+export function namingPreview(pattern: string, labelOf: (column: string) => string): string {
   const p = parseIdPattern(pattern)
   if (p.kind === 'integer') return 'Rows will be numbered 1, 2, 3 …'
   if (p.kind === 'prompt') return 'You type each row’s id yourself'

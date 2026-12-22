@@ -1,12 +1,14 @@
-// #1289 option C, Click To Narrow (board A): the panel left of every list.
+// #1289 option C, Quick Filter (board A; it was Quick Filter): the panel left of every list. #1623: opened by its button, closed
+// until a person opens it on a Table, then as they last left it; each test here opens it first.
 // Made-up store layout: Region ← Store ← Section → Floor.
-import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { NARROW_QUERY } from '@featherbase/ui-kit/internal'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { decodePath } from '../src/lib/nav-path'
+import { QUICK_FILTER } from '../src/lib/narrow'
 import { openListMenu } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
@@ -42,8 +44,21 @@ async function seed(admin: Admin, extraSections = 0) {
 }
 
 const listPath = (table: string) => `/featherbase/admin/table/${tableSlug(table)}?filters=${enc('[]')}`
+/** Opens the list and waits for this person's settings, which decide whether Quick Filter is open (#1623). */
+async function renderSettled(path: string, admin: Admin) {
+  const r = await renderApp(path, admin)
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'))
+  return r
+}
+/** Opens the list, then its Quick Filter panel (#1623). */
+async function openNarrowed(admin: Admin, table: string) {
+  const r = await renderSettled(listPath(table), admin)
+  await userEvent.click(await screen.findByRole('button', { name: QUICK_FILTER }))
+  await screen.findByRole('complementary', { name: QUICK_FILTER })
+  return r
+}
 const rowTitles = () => [...document.querySelectorAll('tbody [data-title-cell]')].map((c) => c.textContent ?? '')
-const panel = () => screen.getByRole('complementary', { name: 'Click To Narrow' })
+const panel = () => screen.getByRole('complementary', { name: QUICK_FILTER })
 const narrowList = (name: string) => within(panel()).getByRole('region', { name })
 const value = (list: string, name: string) => within(narrowList(list)).getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
 const walk = (r: { router: unknown }) => decodePath((r.router as { state: { location: { search: { path?: unknown } } } }).state.location.search.path)!
@@ -55,7 +70,7 @@ const addressFilters = (r: { router: unknown }) => {
 
 test('every list shows a panel with one list per table its rows reach, each value with its count', async ({ admin }) => {
   const ids = await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await screen.findByText('Ethnic Wear')
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   expect(within(narrowList(STORE)).getByTestId('narrow-note')).toHaveTextContent('3 of 3')
@@ -78,7 +93,7 @@ test('every list shows a panel with one list per table its rows reach, each valu
 
 test('a click narrows the list and every other list; ruled-out values stay, grey, at 0', async ({ admin }) => {
   await seed(admin)
-  const r = await renderApp(listPath(SECTION), admin)
+  const r = await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Northgate')).toHaveTextContent('1'))
   await userEvent.click(value(STORE, 'Northgate'))
   await waitFor(() => expect(rowTitles()).toEqual(['Ladies Ethnic']))
@@ -99,7 +114,7 @@ test('a click narrows the list and every other list; ruled-out values stay, grey
 
 test('a long list shows its top 6, Show all in a scroll box, and Find in its table', async ({ admin }) => {
   await seed(admin, 9)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(within(narrowList(SECTION)).getAllByRole('button', { pressed: false })).toHaveLength(6))
   await userEvent.click(within(narrowList(SECTION)).getByRole('button', { name: 'Show all 14' }))
   expect(within(narrowList(SECTION)).getByTestId('narrow-scroll')).toBeInTheDocument()
@@ -108,34 +123,34 @@ test('a long list shows its top 6, Show all in a scroll box, and Find in its tab
   await waitFor(() => expect(within(narrowList(SECTION)).getAllByRole('button', { pressed: false })).toHaveLength(9))
 })
 
-test('the panel can be hidden, and stays hidden for this person and Table', async ({ admin }) => {
+// #1623: Quick Filter opens the panel on demand. It starts closed, opens as this person last left it on this
+// Table, and Reset to the Table's Default closes it.
+test('Quick Filter opens the panel, the list opens as this person left it, and Reset closes it', async ({ admin }) => {
   await seed(admin)
-  const first = await renderApp(listPath(SECTION), admin)
-  await screen.findByRole('complementary', { name: 'Click To Narrow' })
-  await userEvent.click(screen.getByRole('button', { name: 'Click To Narrow' }))
-  expect(screen.queryByRole('complementary', { name: 'Click To Narrow' })).toBeNull()
-  first.unmount()
-  await renderApp(listPath(SECTION), admin)
-  await screen.findByText('Ethnic Wear')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Click To Narrow' })).toHaveAttribute('aria-pressed', 'false'))
-  expect(screen.queryByRole('complementary', { name: 'Click To Narrow' })).toBeNull()
-})
-
-test("Reset to the Table's Default shows a hidden panel again, as it clears Show Retired", async ({ admin }) => {
-  await seed(admin)
-  await renderApp(listPath(SECTION), admin)
-  await screen.findByRole('complementary', { name: 'Click To Narrow' })
-  await userEvent.click(screen.getByRole('button', { name: 'Click To Narrow' }))
-  await waitFor(async () => expect((await admin.get<{ settings: { narrowHidden?: boolean } }>(`/api/user_settings/${enc(SECTION)}`)).settings.narrowHidden).toBe(true))
-  await userEvent.click((await openListMenu('View')).getByRole('button', { name: "Reset to the Table's Default" }))
-  await screen.findByRole('complementary', { name: 'Click To Narrow' })
-  expect(screen.getByRole('button', { name: 'Click To Narrow' })).toHaveAttribute('aria-pressed', 'true')
-  expect((await admin.get<{ settings: { narrowHidden?: boolean } }>(`/api/user_settings/${enc(SECTION)}`)).settings.narrowHidden).toBeUndefined()
+  await renderSettled(listPath(SECTION), admin)
+  expect(screen.queryByRole('complementary', { name: QUICK_FILTER })).toBeNull()
+  const button = await screen.findByRole('button', { name: QUICK_FILTER })
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(button)
+  await screen.findByRole('complementary', { name: QUICK_FILTER })
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click(button)
+  expect(screen.queryByRole('complementary', { name: QUICK_FILTER })).toBeNull()
+  await userEvent.click(button)
+  await screen.findByRole('complementary', { name: QUICK_FILTER })
+  await waitFor(async () => expect((await admin.get<{ settings: { narrowOpen?: boolean } }>(`/api/user_settings/${enc(SECTION)}`)).settings.narrowOpen).toBe(true))
+  cleanup()
+  await renderSettled(listPath(SECTION), admin)
+  expect(await screen.findByRole('complementary', { name: QUICK_FILTER })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: QUICK_FILTER })).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click((await openListMenu('Views')).getByRole('button', { name: "Reset to the Table's Default" }))
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: QUICK_FILTER })).toBeNull())
+  expect((await admin.get<{ settings: Record<string, unknown> | null }>(`/api/user_settings/${enc(SECTION)}`)).settings ?? {}).not.toHaveProperty('narrowOpen')
 })
 
 test('ticks narrow the list in place: the walk gains no step per click', async ({ admin }) => {
   await seed(admin)
-  const r = await renderApp(listPath(SECTION), admin)
+  const r = await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   await userEvent.click(value(STORE, 'Bayside'))
   await waitFor(() => expect(rowTitles()).toHaveLength(3))
@@ -148,7 +163,7 @@ test('ticks narrow the list in place: the walk gains no step per click', async (
 
 test('each picked value is its own green chip; removing one keeps the others', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   await userEvent.click(value(STORE, 'Bayside'))
   await userEvent.click(value(STORE, 'Northgate'))
@@ -162,7 +177,7 @@ test('each picked value is its own green chip; removing one keeps the others', a
 
 test('picks that leave no rows say so, not "add the first one"', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Northgate')).toHaveTextContent('1'))
   await userEvent.click(value(STORE, 'Northgate'))
   await waitFor(() => expect(value(FLOOR, 'Ground Floor')).toHaveAttribute('data-state', 'ruled-out'))
@@ -173,7 +188,7 @@ test('picks that leave no rows say so, not "add the first one"', async ({ admin 
 
 test('the counts follow the rows when some are deleted', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   const row = within(await screen.findByTestId('list-table-scroll')).getByText('Grocery').closest('tr')!
   await userEvent.click(within(row).getByTestId('row-check'))
@@ -184,7 +199,7 @@ test('the counts follow the rows when some are deleted', async ({ admin }) => {
 
 test('"Not linked to any" comes before the ruled-out values', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(FLOOR, 'Ground Floor')).toHaveTextContent('2'))
   await userEvent.click(value(FLOOR, 'Ground Floor'))
   await waitFor(() => expect(value(STORE, 'Northgate')).toHaveAttribute('data-state', 'ruled-out'))
@@ -194,7 +209,7 @@ test('"Not linked to any" comes before the ruled-out values', async ({ admin }) 
 
 test('Clear All Filters on the panel picks narrows in place too', async ({ admin }) => {
   await seed(admin)
-  const r = await renderApp(listPath(SECTION), admin)
+  const r = await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   await userEvent.click(value(STORE, 'Bayside'))
   await userEvent.click(value(FLOOR, 'First Floor'))
@@ -206,7 +221,7 @@ test('Clear All Filters on the panel picks narrows in place too', async ({ admin
 
 test('Clear All Filters under "No Rows Match" clears in place', async ({ admin }) => {
   await seed(admin)
-  const r = await renderApp(listPath(SECTION), admin)
+  const r = await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Northgate')).toHaveTextContent('1'))
   await userEvent.click(value(STORE, 'Northgate'))
   await waitFor(() => expect(value(FLOOR, 'Ground Floor')).toHaveAttribute('data-state', 'ruled-out'))
@@ -218,7 +233,7 @@ test('Clear All Filters under "No Rows Match" clears in place', async ({ admin }
 
 test('a record value picks on a plain click or Space; a Ctrl-click is left to the link', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   expect(value(STORE, 'Bayside')).toHaveAttribute('href')
   fireEvent.click(value(STORE, 'Bayside'), { ctrlKey: true })
@@ -233,7 +248,7 @@ test('a record value picks on a plain click or Space; a Ctrl-click is left to th
 
 test('a picked "No Store" stays, at 0, when no row it reaches is left', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, `No ${STORE}`)).toHaveTextContent('1'))
   await userEvent.click(value(STORE, `No ${STORE}`))
   await waitFor(() => expect(value(FLOOR, 'First Floor')).toHaveAttribute('data-state', 'ruled-out'))
@@ -242,7 +257,7 @@ test('a picked "No Store" stays, at 0, when no row it reaches is left', async ({
   expect(value(STORE, `No ${STORE}`)).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('on a phone the panel opens as a "Narrow By" sheet; Done or the backdrop closes it', async ({ admin }) => {
+test('on a phone the panel opens as a Quick Filter sheet; Done or the backdrop closes it', async ({ admin }) => {
   await seed(admin)
   vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
     matches: q === NARROW_QUERY, media: q, onchange: null,
@@ -251,17 +266,17 @@ test('on a phone the panel opens as a "Narrow By" sheet; Done or the backdrop cl
   try {
     await renderApp(listPath(SECTION), admin)
     await userEvent.click(await screen.findByTestId('narrow-sheet-open'))
-    const sheet = screen.getByRole('dialog', { name: 'Narrow By' })
+    const sheet = screen.getByRole('dialog', { name: QUICK_FILTER })
     const bayside = () => within(within(sheet).getByRole('region', { name: STORE })).getByRole('button', { name: /^Bayside \d+$/ })
     await waitFor(() => expect(bayside()).toHaveTextContent('3'))
     await userEvent.click(bayside())
     // A tick inside the sheet keeps it open.
     await waitFor(() => expect(bayside()).toHaveAttribute('aria-pressed', 'true'))
-    expect(screen.getByRole('dialog', { name: 'Narrow By' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: QUICK_FILTER })).toBeInTheDocument()
     await userEvent.click(within(sheet).getByTestId('narrow-sheet-done'))
     expect(screen.queryByRole('dialog')).toBeNull()
     await userEvent.click(screen.getByTestId('narrow-sheet-open'))
-    await userEvent.click(screen.getByRole('dialog', { name: 'Narrow By' }).parentElement!)
+    await userEvent.click(screen.getByRole('dialog', { name: QUICK_FILTER }).parentElement!)
     expect(screen.queryByRole('dialog')).toBeNull()
   } finally {
     vi.restoreAllMocks()
@@ -270,7 +285,7 @@ test('on a phone the panel opens as a "Narrow By" sheet; Done or the backdrop cl
 
 test('Save As View on the chip line opens the view naming', async ({ admin }) => {
   await seed(admin)
-  await renderApp(listPath(SECTION), admin)
+  await openNarrowed(admin, SECTION)
   await waitFor(() => expect(value(STORE, 'Bayside')).toHaveTextContent('3'))
   await userEvent.click(value(STORE, 'Bayside'))
   await userEvent.click(await screen.findByRole('button', { name: 'Save As View' }))

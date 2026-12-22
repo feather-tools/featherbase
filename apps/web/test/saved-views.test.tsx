@@ -14,7 +14,7 @@ import { openListMenu } from './list-menus'
 
 /** #1289: Save View… is the View menu's first item. */
 async function saveViewOpen() {
-  fireEvent.click((await openListMenu('View')).getByRole('button', { name: 'Save View…' }))
+  fireEvent.click((await openListMenu('Views')).getByRole('button', { name: 'Save View…' }))
 }
 
 
@@ -131,7 +131,7 @@ test('first-use filters can be saved, cancelled and reopened after remount witho
   await seed(admin, 'Sv First')
   await open(admin, 'Sv First')
   await waitFor(() => expect(cellTexts()).toHaveLength(3))
-  expect((await openListMenu('View')).queryByRole('button', { name: 'Save View…' })).not.toBeInTheDocument()
+  expect((await openListMenu('Views')).queryByRole('button', { name: 'Save View…' })).not.toBeInTheDocument()
   cleanup()
   await open(admin, 'Sv First', OPEN)
   await saveViewOpen()

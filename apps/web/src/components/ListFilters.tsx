@@ -501,7 +501,7 @@ export function FilterChips({ meta, filters, onChange, held, picked, onSaveView,
   onChange: (filters: Filter[]) => void
   /** #1289: the filters a visible box already shows (heldByBoxes): they get no chip. */
   held?: Set<number>
-  /** #1289 option C: the filters Click To Narrow picked, by index: one green chip per picked value. */
+  /** #1289 option C: the filters Quick Filter picked, by index: one green chip per picked value. */
   picked?: Map<number, { key: string; name: string; words: import('react').ReactNode; onRemove: () => void }[]>
   /** #1289 option C: Save As View beside the chips. */
   onSaveView?: () => void

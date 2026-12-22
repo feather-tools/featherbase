@@ -54,6 +54,7 @@ export {
   Plus,
   Rows3,
   Search,
+  Settings,
   ShieldLock,
   Sun,
   Table,

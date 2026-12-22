@@ -42,7 +42,7 @@ test('from a Table list, Tab reaches a row and Enter opens its form', async ({ a
   const user = userEvent.setup()
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}`, admin)
   await screen.findByText('Kbn shelf label', {}, { timeout: 8000 })
-  // The table's row (#1289: the Click To Narrow panel before it names the row too, as a pick).
+  // The table's row (#1289: the Quick Filter panel before it names the row too, as a pick).
   const table = screen.getByTestId('list-table-scroll')
   await tabTo(user, (el) => table.contains(el) && el.matches(`a[href$="/${rowId}"]`), 'the row link')
   await user.keyboard('{Enter}')

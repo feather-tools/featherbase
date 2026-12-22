@@ -8,6 +8,7 @@ import { sql } from 'server/src/db'
 import { overrideVariable } from 'server/src/env'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
+import { openSettings } from './list-menus'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -99,6 +100,7 @@ test('only warnings: the banner is amber; once fixed it goes on the next page ch
   expect(banner).toHaveTextContent('1 problem needs attention')
 
   await sql`update single_value set value = 'Health Name' where table_name = 'System Settings' and field = 'app_name'`
+  await openSettings()
   await userEvent.click(screen.getByTestId('instance-health-link'))
   await screen.findByTestId('instance-health')
   await waitFor(() => expect(screen.queryByTestId('health-banner')).not.toBeInTheDocument())
@@ -147,6 +149,7 @@ test('someone without the System Manager role sees no banner, no link and never 
   await screen.findByTestId('all-tables-link')
   expect(screen.queryByTestId('health-banner')).not.toBeInTheDocument()
   expect(screen.queryByTestId('instance-health')).not.toBeInTheDocument()
+  await openSettings()
   expect(screen.queryByTestId('instance-health-link')).not.toBeInTheDocument()
   expect(urls.filter((u) => u.includes('instance-health'))).toEqual([])
 })
