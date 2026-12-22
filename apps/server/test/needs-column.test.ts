@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect } from 'vitest'
 import { test, patchDoc } from './pg-test'
-import { expectApiError, makePerson, makeTable } from './fixtures'
+import { expectApiError, grantRole, makePerson, makeTable } from './fixtures'
 import { validate } from '../src/validate'
 import { operationSchema } from '../src/runtime-migrations'
 
@@ -103,4 +103,55 @@ describe('a save with a needed column', () => {
       { status: 417, fields: { assignee: 'Pick a project first' } })
   })
 
+})
+
+// A person whose grant reaches only one of the two columns. The rule's own emptying is the platform's,
+// not the person's, so it is never refused as a change to a column they may not write.
+describe('a needed column and column permissions', () => {
+  const ROLE = 'Nd Planner'
+  async function setup(admin: Parameters<typeof makeTable>[0], createUser: (o: { roles: string[] }) => Promise<typeof admin>, restricted: 'assignee' | 'project') {
+    await makeTable(admin, { name: PROJECT, title_column: 'project_name', columns: ['project_name'] })
+    for (const [row_id, project_name] of [['garden', 'Garden'], ['kitchen', 'Kitchen']])
+      await admin.post(`/api/table/${encodeURIComponent(PROJECT)}`, { row_id, project_name })
+    const t = await makeTable(admin, { name: TASK, columns: [title, project, assignee].map((c) => (c.column_name === restricted ? { ...c, tier: 'restricted' } : c)) })
+    await grantRole(admin, { table: [PROJECT, 'Person'], role: ROLE, can_read: true })
+    await grantRole(admin, { table: TASK, role: ROLE, can_read: true, can_write: true, can_create: true })
+    const user = await createUser({ roles: [ROLE] })
+    const asha = await makePerson({ full_name: 'Asha Made-up', email: 'asha.nd@example.test' })
+    return { t, user, asha }
+  }
+
+  test('a person who may change the project but not the assignee moves a task back to personal', async ({ admin, createUser }) => {
+    const { t, user, asha } = await setup(admin, createUser, 'assignee')
+    const task = await admin.post<Row>(t.url, { title: 'Sweep', project: 'garden', assignee: asha })
+    const saved = await patchDoc<Row>(user, t.rowUrl(task.row_id), { updated_at: task.updated_at, project: null })
+    expect(saved.project).toBeNull()
+    const stored = await admin.get<Row>(t.rowUrl(task.row_id))
+    expect({ project: stored.project, assignee: stored.assignee }).toEqual({ project: null, assignee: null })
+  })
+
+  test('the same person saving an old personal task that still has an assignee', async ({ admin, createUser }) => {
+    const { t, user, asha } = await setup(admin, createUser, 'assignee')
+    const task = await admin.post<Row>(t.url, { title: 'Sweep', project: 'garden', assignee: asha })
+    // The assignee from before the rule, with the project gone: written past the save chain.
+    const { sql } = await import('../src/db')
+    await sql.unsafe(`update ${await (await import('../src/table-engine')).tableRelation(TASK)} set project = null where row_id = $1`, [task.row_id])
+    const fresh = await admin.get<Row>(t.rowUrl(task.row_id))
+    await patchDoc<Row>(user, t.rowUrl(task.row_id), { updated_at: fresh.updated_at, title: 'Sweep the yard' })
+    const stored = await admin.get<Row>(t.rowUrl(task.row_id))
+    expect({ title: stored.title, assignee: stored.assignee }).toEqual({ title: 'Sweep the yard', assignee: null })
+  })
+
+  test('a person who may change the assignee but not the project', async ({ admin, createUser }) => {
+    const { t, user, asha } = await setup(admin, createUser, 'project')
+    const ravi = await makePerson({ full_name: 'Ravi Made-up', email: 'ravi.nd@example.test' })
+    const inProject = await admin.post<Row>(t.url, { title: 'Sweep', project: 'garden', assignee: asha })
+    expect((await patchDoc<Row>(user, t.rowUrl(inProject.row_id), { updated_at: inProject.updated_at, assignee: ravi })).assignee).toBe(ravi)
+    const personal = await admin.post<Row>(t.url, { title: 'Dust' })
+    await expectApiError(patchDoc(user, t.rowUrl(personal.row_id), { updated_at: personal.updated_at, assignee: ravi }),
+      { status: 417, fields: { assignee: 'Pick a project first' } })
+    // Moving a task out of its project is not theirs to do, so their assignee stays.
+    await expectApiError(patchDoc(user, t.rowUrl(inProject.row_id), { updated_at: (await admin.get<Row>(t.rowUrl(inProject.row_id))).updated_at, project: null }), { status: 403 })
+    expect((await admin.get<Row>(t.rowUrl(inProject.row_id))).assignee).toBe(ravi)
+  })
 })
