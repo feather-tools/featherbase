@@ -3,7 +3,7 @@
 // PlatformCalls (platform.ts). The server owns every rule (the delete right to retire, the write right to reactivate,
 // a reason required); these only ask and show.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { SYSTEM_ACTOR_LABELS } from 'shared'
+import type { RowPeople, RowPerson } from 'shared'
 import { buttonClasses } from './Button'
 import { raisedClasses } from './Card'
 import { inputClasses, labelClasses } from './Field'
@@ -25,16 +25,21 @@ export const recordPath = (table: string, row: string) => `${tableRecordsPath(ta
 /** What a record holds about its own retirement. */
 export interface RetiredRecord { retired_at?: unknown; retired_by?: unknown; retired_reason?: unknown; updated_at?: unknown }
 
-/** Every place in the window showing the record, a list of its Table, its history, what may be done to it, or the
- *  person's stars, draws the change. */
+/** Every kit read in the window of the record, of what may be done to it, of its Table's lists (tableRecordsPath) or of
+ *  its history draws the change. */
 function useRetirementChanged(table: string, row: string) {
   const changed = usePlatformChange()
   return () => changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table),
-    `/api/activity/${enc(table)}/${enc(row)}`, '/api/stars')
+    `/api/activity/${enc(table)}/${enc(row)}`)
 }
 
 /** A refusal says why in the platform's words; anything else was not answered. */
 const words = (err: unknown, otherwise: string) => ((err as { status?: number }).status ? (err as Error).message : otherwise)
+
+/** The page's own refresh after a change that has already been made: if it fails, the change has not. */
+async function tellPage(tell?: () => unknown) {
+  try { await tell?.() } catch (err) { console.error('The page did not refresh after a retirement', err) }
+}
 
 /** Puts a retired record back in use. It rejects with the platform's refusal. */
 export function useReactivate(table: string, row: string): () => Promise<void> {
@@ -52,40 +57,37 @@ export function RetiredBadge({ className }: { className?: string }) {
   return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">Retired</span></StatusPill>
 }
 
-/** Who made a change while acting as someone else, as /api/acting_marks says. */
-interface Mark { tester: string; tester_name: string; person: string; person_name: string }
-
-/** The Table a principal is a record of; the system's own actors are no record. */
-const principalTable = (id: string) => (id === 'Administrator' || id.startsWith('psn_') ? 'Person' : id.startsWith('svc_') ? 'Service Account' : null)
-
-/** Who retired the record: named to anyone who may read the record (#1224), a link for those who may open them, and
+/** Who retired the record: named to anyone who may read the record (#1224), a link where this person may open them, and
  *  marked when a tester did it while acting as them (#1496). */
 function RetiredBy({ table, row, id, at }: { table: string; row: string; id: string; at: string }) {
   const calls = usePlatform()
-  const [who, setWho] = useState<{ name?: string | null; mark?: Mark }>()
-  const readable = usePlatformRead<{ tables: string[] }>('/api/navigable_tables')
+  const [who, setWho] = useState<Partial<RowPerson>>()
+  // The server says of each person whether they may be opened; a service account goes by its Table.
+  const account = id.startsWith('svc_')
+  const readable = usePlatformRead<{ tables: string[] }>(account ? '/api/navigable_tables' : null)
   useEffect(() => {
     let shown = true
-    void Promise.all([
-      calls.post<{ names: Record<string, string | null> }>('/api/people/actor_names', { table, ids: [id] }).then((r) => r.names[id], () => null),
-      calls.post<Record<string, { retired?: Mark }>>('/api/acting_marks', { table, rows: [row] }).then((r) => r[row]?.retired, () => undefined),
-    ]).then(([name, mark]) => { if (shown) setWho({ name, mark }) })
+    const read = async (): Promise<Partial<RowPerson>> => {
+      const people = await calls.post<RowPeople>('/api/row_people', { table, rows: [row], columns: ['retired_by'] }).catch(() => ({}) as RowPeople)
+      const person = people[row]?.retired_by
+      if (person) return person
+      // A record reached only through a share is not among a list's rows; its people are still named.
+      const { names } = await calls.post<{ names: Record<string, string | null> }>('/api/people/actor_names', { table, ids: [id] }).catch(() => ({ names: {} as Record<string, string | null> }))
+      return { name: names[id] ?? undefined }
+    }
+    void read().then((person) => { if (shown) setWho(person) })
     return () => { shown = false }
   }, [calls, table, row, id, at])
 
-  const mayOpen = (kind: string) => readable.data?.tables.includes(kind) ?? false
-  const kind = principalTable(id)
   // An id people never see (psn_…, svc_…) is never shown: it waits for its name.
-  const name = who?.name || (kind && id !== 'Administrator' ? (who ? 'Unnamed person' : '…') : SYSTEM_ACTOR_LABELS[id] ?? id)
-  const known = kind && (who?.name || id === 'Administrator')
-  const mark = who?.mark
+  const name = who?.name ?? (account || id.startsWith('psn_') ? (who ? 'Unnamed person' : '…') : id)
+  const canOpen = account ? readable.data?.tables.includes('Service Account') : who?.can_open
   return (
     <>
       <span className="font-medium text-ink" data-testid="principal-name">
-        {known ? <RecordLink table={kind} rowId={id} name={name} canOpen={mayOpen(kind)} /> : name}
+        <RecordLink table={account ? 'Service Account' : 'Person'} rowId={id} name={name} canOpen={!!who?.name && !!canOpen} />
       </span>
-      {mark && <ActingBy tester={{ id: mark.tester, name: mark.tester_name, can_open: mayOpen('Person') }} person={mark.person_name}
-        actedAs={id !== mark.person ? { id: mark.person, name: mark.person_name, can_open: mayOpen('Person') } : undefined} />}
+      {who?.acting && <ActingBy tester={who.acting.tester} person={name} />}
     </>
   )
 }
@@ -128,7 +130,7 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
     try {
       await calls.post(`${recordPath(table, row)}:retire`, { reason: reason.trim() })
       await changed()
-      await onRetired?.()
+      await tellPage(onRetired)
       onClose()
     } catch (err) {
       setError(words(err, 'Retire failed'))
@@ -222,7 +224,7 @@ function OneRetirement({ table, row, name, kind, onChange }: RecordRetirementPro
     setError(null)
     try {
       await reactivate()
-      await onChange?.()
+      await tellPage(onChange)
     } catch (err) {
       setError(words(err, 'Reactivate failed'))
     }
@@ -239,7 +241,7 @@ function OneRetirement({ table, row, name, kind, onChange }: RecordRetirementPro
       {retired && <RetiredBadge />}
       <RetiredNotice table={table} row={row} record={record.data} className="min-w-0" />
       <Writes>
-        {mayRetire && <button type="button" onClick={() => setAsking(true)} className={buttonClasses()} data-testid="record-retire">Retire</button>}
+        {mayRetire && <button type="button" onClick={() => { setError(null); setAsking(true) }} className={buttonClasses()} data-testid="record-retire">Retire</button>}
         {mayReactivate && <button type="button" onClick={() => void putBack()} disabled={busy} className={buttonClasses({ className: 'disabled:opacity-40' })} data-testid="record-reactivate">Reactivate</button>}
       </Writes>
       {error && <p role="alert" className="text-sm text-negative" data-testid="record-retirement-error">{error}</p>}

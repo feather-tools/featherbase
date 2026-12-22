@@ -10,13 +10,13 @@ const PERSON = 'psn_madeupmadeupmadeupaa'
 function madeUp(retired: boolean, may: boolean): PlatformCalls {
   let row: Record<string, unknown> = retired ? { retired_at: '2026-12-20T09:30:00Z', retired_by: PERSON, retired_reason: 'Entered twice' } : { retired_at: null }
   const answer = (path: string) => path.endsWith(':capabilities') ? { retire: may && !row.retired_at, reactivate: may && !!row.retired_at }
-    : path === '/api/navigable_tables' ? { tables: ['Person'] } : row
+    : row
   return {
     get: async <T,>(path: string) => answer(path) as T,
     post: async <T,>(path: string, body?: unknown) => {
       if (path.endsWith(':retire')) row = { retired_at: '2026-12-22T10:00:00Z', retired_by: PERSON, retired_reason: (body as { reason: string }).reason }
       if (path.endsWith(':reactivate')) row = { retired_at: null }
-      return (path.endsWith('actor_names') ? { names: { [PERSON]: 'Arun Prakash' } } : {}) as T
+      return (path === '/api/row_people' ? { 'T-1': { retired_by: { id: PERSON, name: 'Arun Prakash', can_open: true } } } : {}) as T
     },
     patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
   }

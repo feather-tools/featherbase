@@ -10,22 +10,22 @@ afterEach(cleanup)
 const PRIYA = 'psn_madeupmadeupmadeupaa'
 const RETIRED = { retired_at: '2026-12-22T10:00:00Z', retired_by: PRIYA, retired_reason: 'Entered twice' }
 
-interface World { retired?: boolean; may?: { retire?: boolean; reactivate?: boolean }; send?: () => Promise<unknown>; opens?: string[]; names?: Record<string, string | null>; by?: string | null; mark?: object }
+interface World { retired?: boolean; may?: { retire?: boolean; reactivate?: boolean }; send?: () => Promise<unknown>; person?: object | null; named?: string | null; by?: string | null; accounts?: boolean }
 /** A made-up platform holding one Task, which retiring and reactivating change. */
-function platform({ retired = false, may = { retire: true, reactivate: true }, send = async () => ({}), opens = ['Person'], names = { [PRIYA]: 'Priya Nair' }, by = PRIYA, mark }: World = {}) {
+function platform({ retired = false, may = { retire: true, reactivate: true }, send = async () => ({}), person = { id: PRIYA, name: 'Priya Nair', can_open: true }, named = null, by = PRIYA, accounts = false }: World = {}) {
   const state = { retired }
   const sent: [string, unknown][] = []
   const get = vi.fn(async (path: string) => {
     if (path === rowCapabilitiesPath('Task', 'T 1')) return { retire: !state.retired && !!may.retire, reactivate: state.retired && !!may.reactivate }
     if (path === recordPath('Task', 'T 1')) return state.retired ? { ...RETIRED, retired_by: by } : { retired_at: null }
-    if (path === '/api/navigable_tables') return { tables: opens }
+    if (path === '/api/navigable_tables') return { tables: accounts ? ['Service Account'] : [] }
     return { data: state.retired ? [] : [{ row_id: 'T 1' }] }
   })
   const calls = {
     get, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(),
     post: async (path: string, body: unknown) => {
-      if (path === '/api/people/actor_names') return { names }
-      if (path === '/api/acting_marks') return mark ? { 'T 1': { retired: mark } } : {}
+      if (path === '/api/people/actor_names') return { names: { [String(by)]: named } }
+      if (path === '/api/row_people') return person ? { 'T 1': { retired_by: person } } : {}
       sent.push([path, body])
       await send()
       state.retired = path.endsWith(':retire')
@@ -81,7 +81,7 @@ test('reactivating puts it back in use, and the lists on the page read again', a
 })
 
 test('someone the server says may do neither sees who retired it, and no way to change it', async () => {
-  page({ retired: true, may: {}, opens: [] })
+  page({ retired: true, may: {}, person: { id: PRIYA, name: 'Priya Nair', can_open: false } })
   await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by Priya Nair'))
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
@@ -121,21 +121,43 @@ test('each control that changes something sits where View as guards it', async (
   expect((await screen.findByTestId('record-reactivate')).closest('[data-writes]')).not.toBeNull()
 })
 
-test('an id people never see is never shown, and a system step reads as its own word', async () => {
-  page({ retired: true, names: { [PRIYA]: null } })
+test('a person is named even where only a share reaches the record, as plain text', async () => {
+  page({ retired: true, person: null, named: 'Priya Nair' })
+  await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by Priya Nair'))
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+})
+
+test('an id people never see is never shown', async () => {
+  page({ retired: true, person: null })
   await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by Unnamed person'))
   expect(screen.getByTestId('retired-notice')).not.toHaveTextContent('psn_')
-  cleanup()
-  page({ retired: true, by: 'cli', names: {} })
-  await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by cli'))
   cleanup()
   page({ retired: true, by: null })
   await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by someone'))
 })
 
+test('a service account is a link for those who may open service accounts', async () => {
+  const by = 'svc_madeupmadeupmadeupaa'
+  page({ retired: true, by, person: { id: by, name: 'Automation (Nightly)', can_open: false }, accounts: true })
+  expect(await screen.findByRole('link', { name: 'Automation (Nightly)' })).toHaveAttribute('data-table', 'Service Account')
+})
+
 test('retired by a tester acting as someone names both', async () => {
-  page({ retired: true, mark: { tester: 'psn_madeupmadeupmadeupbb', tester_name: 'Ravi Tester', person: PRIYA, person_name: 'Priya Nair' } })
+  page({ retired: true, person: { id: PRIYA, name: 'Priya Nair', can_open: true, acting: { tester: { id: 'psn_madeupmadeupmadeupbb', name: 'Ravi Tester', can_open: false } } } })
   await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by Priya Nair · by Ravi Tester (acting)'))
+  expect(screen.queryByRole('link', { name: 'Ravi Tester' })).not.toBeInTheDocument()
+})
+
+test("the page's own refresh failing does not say the change failed", async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  page({}, () => { throw new Error('the list was not read') })
+  await retireBecause('Entered twice')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await userEvent.click(await screen.findByTestId('record-reactivate'))
+  expect(await screen.findByTestId('record-retire')).toBeInTheDocument()
+  expect(screen.queryByTestId('record-retirement-error')).not.toBeInTheDocument()
+  expect(said).toHaveBeenCalledTimes(2)
+  said.mockRestore()
 })
 
 test('a record that could not be read says so', async () => {
