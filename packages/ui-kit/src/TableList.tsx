@@ -20,12 +20,13 @@ import { EmptyState } from './EmptyState'
 import { useFitToWindow } from './fit-to-window'
 import { fmtCount } from './format'
 import { ChevronDown } from './icons'
-import { listDefaultsWith, listFields, listOrder, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { listDefaultsWith, listDiffers, listFields, listOrder, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
 import { AddFilterRow, FilterChips } from './ListFilterChips'
 import { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 import { ListPager } from './ListPager'
 import { ListTotal, summableColumn } from './ListTotal'
+import { MENU_GROUP_CLASSES } from './Menu'
 import { Notice } from './Notice'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 import { storeOf, usePlatform, usePlatformRead } from './platform'
@@ -34,6 +35,7 @@ import { QuickFilterBeside, useQuickFilter } from './QuickFilter'
 import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './Retirement'
+import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
 import { ViewsMenu } from './ViewsMenu'
@@ -126,6 +128,8 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   const address = useListAddress(name)
   const [unsaved, setUnsaved] = useState(false)
   const [addFilterOpen, setAddFilterOpen] = useState(false)
+  // Save View… opens the saved views' name form.
+  const [namingView, setNamingView] = useState(false)
   // What the person chose here since the page opened, over what they had saved.
   const [chosen, setChosen] = useState<OwnSettings>({})
   const [tableScroll, setTableScroll] = useState<HTMLDivElement | null>(null)
@@ -218,6 +222,19 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
     setChosen((was) => ({ ...was, ...change }))
     keep(change, true)
   }
+  /** Reset to the Table's Default: after every save on its way, so none lands later and brings a choice back. The
+   *  filters stay, as in the Admin. */
+  async function resetView() {
+    const before = chosen
+    saves.current = saves.current
+      .then(() => calls.post(`/api/user_settings/${at}/reset`, {}))
+      .then(() => setUnsaved(false), () => setUnsaved(true))
+    await saves.current
+    await own.refresh()
+    // Only what was chosen before the reset goes: a choice made meanwhile stands.
+    setChosen((now) => Object.fromEntries(Object.entries(now).filter(([key, value]) => before[key as keyof OwnSettings] !== value)))
+    address.write({ sort: null, page: null }, 'replace')
+  }
   function showStatus(next: ListStatus) {
     if (!ownSettled) return
     address.write({ page: null }, 'replace')
@@ -242,6 +259,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
   const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
   const settings = display.data
+  const viewDiffers = ownSettled && listDiffers(meta.data, td, { arrangement, shownSort, compact, status, narrowOpen: mine.narrowOpen === true })
   const density = compact ? 'compact' : 'comfortable'
   // #1276: the column a list totals: money first, then other measures.
   const sumColumn = summableColumn(columns)
@@ -293,6 +311,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
           </Notice>
         </div>
       )}
+      {filters !== null && <SavedViewsBar table={table} filters={filters} onApply={(next) => changeFilters(next)} naming={namingView} onNamingChange={setNamingView} />}
       {/* #1289: the filters (and their chips) wrap inside the left part, so the count and Views keep the first line. */}
       <div className="mb-2 flex flex-wrap items-start gap-2" data-testid="list-filter-row">
         <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-end gap-2">
@@ -319,7 +338,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
               </Button>
               {quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
-              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} flow />
+              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined} flow />
             </>
           )}
         </div>
@@ -328,7 +347,13 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
           <span className="text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
           {sumColumn && settings && filters !== null && !withRetired && <ListTotal table={table} filters={filters} column={sumColumn} settings={settings} />}
           <ViewsMenu compact={compact} onCompact={(next) => choose({ compact: next })}
-            columns={{ meta: meta.data, defaults, arrangement, disabled: !ownSettled, onChange: (next) => choose({ ...next }) }} />
+            columns={{ meta: meta.data, defaults, arrangement, disabled: !ownSettled, onChange: (next) => choose({ ...next }) }}
+            more={(close) => Boolean(filters?.length) && <SaveViewItem onSelect={() => { close(); setNamingView(true) }} />}
+            after={(close) => viewDiffers && (
+              <div role="group" aria-label="Table default" className={MENU_GROUP_CLASSES}>
+                <ResetViewItem onSelect={() => { close(); void resetView() }} />
+              </div>
+            )} />
         </div>
       </div>
       {filters !== null && addFilterOpen && (
