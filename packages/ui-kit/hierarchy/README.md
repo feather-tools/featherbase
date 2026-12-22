@@ -4,12 +4,12 @@ The one way Featherbase shows and picks from the merchandise hierarchy: **divisi
 category › subcategory**, always in that order, with the same separator (`›`) and the same words
 for a missing level ("No division", "No sub-division", "No category").
 
-Import from `@featherbase/shop-floor/hierarchy`. It is a subpath of its own: an app that doesn't
+Import from `@featherbase/ui-kit/hierarchy`. It is a subpath of its own: an app that doesn't
 use it neither bundles it nor scans it for styles, so adding to it never moves another app's built
 files (`pnpm check:app-digests`). An app that uses it adds one line to its stylesheet:
 
 ```css
-@source '<path to>/packages/shop-floor/hierarchy';
+@source '<path to>/packages/ui-kit/hierarchy';
 ```
 
 ## Hierarchy path

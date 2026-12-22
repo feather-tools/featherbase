@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build -c vite.modules.config.ts",
+    "build:modules": "vite build -c vite.modules.config.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "coverage:e2e": "E2E_ISOLATED=1 E2E_COVERAGE=1 playwright test",
@@ -19,7 +20,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.stories.json --noEmit"
   },
   "dependencies": {
-    "@featherbase/shop-floor": "workspace:*",
+    "@featherbase/sdk": "workspace:*",    "@featherbase/ui-kit": "workspace:*",
     "@tanstack/react-query": "^5.105.1",
     "@tanstack/react-router": "^1.170.46",
     "lucide-react": "1.66.0",

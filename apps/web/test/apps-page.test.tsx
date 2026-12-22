@@ -102,7 +102,7 @@ async function withSource(build: string, run: () => Promise<void>, manifestChang
     const file = resolve(source, 'featherbase.json')
     const manifest = JSON.parse(await readFile(file, 'utf8'))
     await writeFile(file, JSON.stringify({ ...manifest, server: 'built.mjs', ...manifestChanges }))
-    await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'apps-page-source', version: '0.0.1', type: 'module', scripts: { build } }))
+    await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'apps-page-source', type: 'module', scripts: { build } }))
     await discoverAppLibrary([], root)
     await run()
   } finally {

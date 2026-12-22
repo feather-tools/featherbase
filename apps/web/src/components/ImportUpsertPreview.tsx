@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import type { CoercedRow } from 'shared'
 import { analyzeImportKeys, sendImportRun } from '../lib/import-run'
 import type { SheetPlan } from '../lib/import-plan'
-import { Notice } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { Notice } from '@featherbase/ui-kit/internal'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 
 export function ImportPreviewFacts({ report }: {
   report: Omit<NonNullable<SheetPlan['check']>, 'failed'> & { failed: { message: string }[] }

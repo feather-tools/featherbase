@@ -294,9 +294,8 @@ export const authorizers = {
     const target = await mkdtemp(resolve('test/.scope-upgrade-'))
     try {
       await cp(directory, target, { recursive: true })
-      const pkg = JSON.parse(await readFile(resolve(target, 'package.json'), 'utf8'))
-      await writeFile(resolve(target, 'package.json'), JSON.stringify({ ...pkg, version: '1.1.0' }))
       const manifest = JSON.parse(await readFile(resolve(target, 'featherbase.json'), 'utf8'))
+      manifest.version = '1.1.0'
       manifest.migrations = [{ id: 'identity_upgrade', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }]
       await writeFile(resolve(target, 'featherbase.json'), JSON.stringify(manifest))
       expect(await discoverPackages([directory, target])).toEqual([])

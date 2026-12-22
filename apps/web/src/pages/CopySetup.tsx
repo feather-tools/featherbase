@@ -6,9 +6,9 @@ import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { tableSlug } from 'shared'
-import { fmtCount } from '@featherbase/shop-floor'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 import { browserHref, clearCopyDraft, previewTable, readCopyDraft, writeCopyDraft } from '../lib/warehouse'
-import { Breadcrumbs, Button, DataList, Notice, SearchableList, Select, Skeleton, StatusPill, TextInput, cardClasses, type DataColumn } from '@featherbase/shop-floor'
+import { Breadcrumbs, Button, DataList, Notice, SearchableList, Select, Skeleton, StatusPill, TextInput, cardClasses, type DataColumn } from '@featherbase/ui-kit/internal'
 
 const enc = encodeURIComponent
 const bookkeeping = (column: string) => column.startsWith('_')

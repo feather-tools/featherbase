@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { canRetire } from 'shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { StatusPill, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/shop-floor'
+import { StatusPill, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit/internal'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink } from '../lib/people'
 import { ActingBy, useActingMarks } from './ActAs'

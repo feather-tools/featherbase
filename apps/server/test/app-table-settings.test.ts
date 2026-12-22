@@ -21,9 +21,9 @@ afterAll(async () => { for (const d of dirs) await rm(d, { recursive: true, forc
 export async function appPackage(name: string, version: string, tables: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
   const directory = await mkdtemp(resolve('test/.settings-'))
   dirs.push(directory)
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@settings-proof/${name}`, version, files: ['featherbase.json'] }))
+  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: `@settings-proof/${name}`, files: ['featherbase.json'] }))
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: name, entryTable: tables[0].name, tables, permissions: [], ...extra,
+    manifestVersion: 1, platformVersion: '2026-10', name, version, title: name, entryTable: tables[0].name, tables, permissions: [], ...extra,
   }))
   return directory
 }

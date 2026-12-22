@@ -207,7 +207,7 @@ jobs:
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:app-imports
 
-      # #1408: the look kit (packages/shop-floor/look-kit) draws an HTML
+      # #1408: the look kit (packages/ui-kit/look-kit) draws an HTML
       # prototype in Featherbase's look. Its stylesheet is built from the
       # components' tokens, icons and font; this fails when the committed file
       # is stale, naming each token that differs from the source.

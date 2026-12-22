@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Notice, PageHeader, RecordLink, Segmented, StatusPill, fmtCount, type StatusTone } from '@featherbase/shop-floor'
+import { Button, Notice, PageHeader, RecordLink, Segmented, StatusPill, fmtCount, type StatusTone } from '@featherbase/ui-kit/internal'
 import { adminPageTitle } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { useMeta } from '../lib/meta'

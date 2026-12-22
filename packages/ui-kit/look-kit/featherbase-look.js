@@ -16,7 +16,7 @@
 // choice in that state, and draws aria-pressed, aria-selected and aria-expanded
 // from it, because a redraw replaces what a click changed.
 //
-// The formats restate packages/shop-floor/src/format.ts; tools/look-kit.test.mjs
+// The formats restate packages/ui-kit/src/format.ts; tools/look-kit.test.mjs
 // runs both on the same values and fails when they differ.
 ;(function (root) {
   'use strict'

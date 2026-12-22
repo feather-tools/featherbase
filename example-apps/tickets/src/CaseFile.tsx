@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { RecordLink } from '@featherbase/shop-floor'
+import { RecordLink } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {

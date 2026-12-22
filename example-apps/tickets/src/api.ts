@@ -1,4 +1,4 @@
-import { version } from '../package.json'
+import { version } from '../featherbase.json'
 export type Ticket = {
   row_id: string
   title: string

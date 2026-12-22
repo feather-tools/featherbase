@@ -37,15 +37,18 @@ COPY patches patches
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
-COPY packages/shop-floor/package.json packages/shop-floor/
-COPY packages/app-sdk/package.json packages/app-sdk/
+COPY packages/ui-kit/package.json packages/ui-kit/
+COPY packages/sdk/package.json packages/sdk/
 # web for the Admin UI; the app SDK for the apps built below, which name it (#1538).
-RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/app-sdk...
+RUN pnpm install --frozen-lockfile --filter web... --filter @featherbase/sdk...
 
 COPY packages/shared packages/shared
-COPY packages/shop-floor packages/shop-floor
-COPY packages/app-sdk packages/app-sdk
+COPY packages/ui-kit packages/ui-kit
+COPY packages/sdk packages/sdk
 COPY apps/web apps/web
+# ADR 0030 §4: the build also writes the modules packages' pages import (apps/web/dist-modules), versioned by
+# this commit, which Railway passes as a build argument of the same name.
+ARG RAILWAY_GIT_COMMIT_SHA=""
 RUN pnpm --filter web build
 
 # ---- Stage 2: build independently packaged runtime apps --------------------
@@ -83,6 +86,7 @@ COPY apps/server apps/server
 # How an instance.json names its apps, read by `featherbase validate` (validate.ts).
 COPY tools/instance-apps.mjs tools/
 COPY --from=web-build /app/apps/web/dist apps/web/dist
+COPY --from=web-build /app/apps/web/dist-modules apps/web/dist-modules
 
 ENV NODE_ENV=production
 EXPOSE 8000

@@ -146,10 +146,10 @@ export async function writeApp(datasets: Dataset[], version = '1.0.0', extra: Re
   folders.push(dir)
   const [, minor] = version.split('.').map(Number)
   const migrations = Array.from({ length: minor }, (_, i) => ({ id: `step_${i + 1}`, fromVersion: `1.${i}.0`, toVersion: `1.${i + 1}.0`, operations: [] }))
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, version, type: 'module' }))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${APP}`, type: 'module' }))
   await writeFile(join(dir, 'server.mjs'), SERVER)
   await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name: APP, title: 'Copy proof', entryTable: `${APP}.note`, server: 'server.mjs',
+    manifestVersion: 1, platformVersion: '2026-10', name: APP, version, title: 'Copy proof', entryTable: `${APP}.note`, server: 'server.mjs',
     tables: [{ name: `${APP}.note`, label: 'note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
     roles: ['Copy Reader', 'Forecast Loader'],
     permissions: [{ table: `${APP}.note`, role: 'Copy Reader', can_read: true }],

@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "other",
+  "version": "0.0.1",
   "title": "Other tasks",
   "server": "server.mjs",
   "client": "client",

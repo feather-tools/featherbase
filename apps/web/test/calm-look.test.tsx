@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import {
   buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses,
-} from '@featherbase/shop-floor'
+} from '@featherbase/ui-kit/internal'
 
 const classes = (s: string) => s.split(' ')
 /** A border that draws a line: `border` with a colour other than transparent. */
@@ -132,7 +132,7 @@ describe('tables: a grey header band and rows told apart by space, never a line'
   })
   test.each([
     'src/components/ListView.tsx', 'src/components/ListRows.tsx',
-    '../../packages/shop-floor/src/Grid.tsx', '../../packages/shop-floor/src/DataList.tsx',
+    '../../packages/ui-kit/src/Grid.tsx', '../../packages/ui-kit/src/DataList.tsx',
   ])('%s draws no row or column rule', (file) => {
     const text = readFileSync(join(__dirname, '..', file), 'utf8')
     expect(text).not.toMatch(/\bborder-[blr]\b(?!-)|\bborder-r\s|divide-y/)

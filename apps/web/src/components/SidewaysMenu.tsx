@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/shop-floor'
+import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/ui-kit/internal'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
 import { replace as replaceStep, type NavPath, type NavStep } from '../lib/nav-path'

@@ -1,7 +1,7 @@
 // #1541: the area picker's columns, read from the areas an app declares. One loader for the Admin and
 // every app; the caller says only how a level's rows are read. A made-up hierarchy: Region, Depot, Bay.
 import { describe, expect, test } from 'vitest'
-import { areaAxes, areaFilters, areaLevels, areaLoader, type AreaRead, type DeclaredArea } from '@featherbase/shop-floor'
+import { areaAxes, areaFilters, areaLevels, areaLoader, type AreaRead, type DeclaredArea } from '@featherbase/ui-kit/internal'
 
 const DECLARED: DeclaredArea[] = [{
   name: 'Network', whole: 'Whole network',

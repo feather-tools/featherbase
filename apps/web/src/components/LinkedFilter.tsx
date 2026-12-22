@@ -11,7 +11,7 @@ import { linkRowsTable, metaQuery, tableLabel, useMeta, useTableLabel, type Tabl
 import { filterRowName, groupOrder, rowNameText, useRowName, useRowNames } from '../lib/relations'
 import { NOT_A_LOGIN } from '../lib/not-a-login'
 import { searchColumn } from './ListFilters'
-import { Button, SearchInput, X, cardClasses, fmtCount, inputClasses } from '@featherbase/shop-floor'
+import { Button, SearchInput, X, cardClasses, fmtCount, inputClasses } from '@featherbase/ui-kit/internal'
 
 // #1276 (relational navigation, slice 5): Add filter's "Linked to…" and "Not
 // linked to…". Pick a Table this list links to, then rows of it; a step may be

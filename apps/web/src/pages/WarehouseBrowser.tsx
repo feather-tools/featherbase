@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
-import { fmtCount } from '@featherbase/shop-floor'
+import { fmtCount } from '@featherbase/ui-kit/internal'
 import { formatValue, useSettings } from '../lib/settings'
 import { browserHref, lastPlace, listTables, previewTable, refreshTables, rememberPlace, type BrowseContext, type WarehouseSource } from '../lib/warehouse'
-import { Breadcrumbs, Button, ContentTabs, DataList, Notice, SearchableList, Select, Skeleton, buttonClasses, type DataColumn } from '@featherbase/shop-floor'
+import { Breadcrumbs, Button, ContentTabs, DataList, Notice, SearchableList, Select, Skeleton, buttonClasses, type DataColumn } from '@featherbase/ui-kit/internal'
 
 type CatalogRow = { schema: string; name: string; rows: number; columns: number }
 const EMPTY = { title: 'No matches', body: 'Try a different search or schema.' }

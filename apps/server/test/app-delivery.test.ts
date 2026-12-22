@@ -111,8 +111,8 @@ describe('a delivery is refused, changing nothing', () => {
     const run = await installed(admin)
     try {
       const next = await run.copy(async (folder) => {
-        const pkg = JSON.parse(await readFile(join(folder, 'package.json'), 'utf8'))
-        await writeFile(join(folder, 'package.json'), JSON.stringify({ ...pkg, version: '9.9.9' }))
+        const manifest = JSON.parse(await readFile(join(folder, 'featherbase.json'), 'utf8'))
+        await writeFile(join(folder, 'featherbase.json'), JSON.stringify({ ...manifest, version: '9.9.9' }))
       })
       await expect(deliverApp({ files: await filesOf(next) })).rejects.toThrow(/9\.9\.9 is not it/)
     } finally { await run.cleanup() }

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
-import { buttonClasses } from '@featherbase/shop-floor'
+import { buttonClasses } from '@featherbase/ui-kit/internal'
 import { ActionDisclosure } from './ActionDisclosure'
 
 const ACTIONS = (
