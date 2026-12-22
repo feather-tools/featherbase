@@ -4,9 +4,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPicker, type PlatformCalls } from '@featherbase/ui-kit'
+import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, type PlatformCalls } from '@featherbase/ui-kit'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.restoreAllMocks(); forgetOpens() })
+
+/** The Tables the platform says this person may open (/api/navigable_tables). */
+const mayOpen = (...tables: string[]) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ tables }))
 
 const SITE_META = {
   name: 'planner.site',
@@ -240,4 +243,40 @@ test("a picker told the chosen row's name and whether the person may read it doe
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
   await new Promise((settle) => setTimeout(settle, 50))
   expect(reads).not.toContain('/api/table/planner.site/S-2')
+})
+
+test("a chosen row the person may open has a way to it beside the box: the app's own page for it, where there is one", async () => {
+  mayOpen('planner.site')
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><RecordPagesProvider pageFor={(table, id) => table === 'planner.site' ? `/planner/#site=${id}` : undefined}>
+    <Held start="S-2" />
+  </RecordPagesProvider></PlatformProvider>)
+  const way = await screen.findByTestId('link-open-site')
+  expect(way).toHaveAttribute('href', '/planner/#site=S-2')
+  expect(way).toHaveAccessibleName('Open South Dock')
+})
+
+test('a chosen person has a way to their record, named by their name', async () => {
+  mayOpen('Person')
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
+  expect(await screen.findByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz')
+})
+
+test('a chosen row whose Table the person may not open has no way to it', async () => {
+  mayOpen()
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
+})
+
+test("the page's own ways to a chosen row take the place of the platform's", async () => {
+  mayOpen('planner.site')
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held start="S-2" ends={<button data-testid="go-to-site">↗</button>} /></PlatformProvider>)
+  expect(await screen.findByTestId('go-to-site')).toBeInTheDocument()
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
 })
