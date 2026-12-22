@@ -228,6 +228,11 @@ export function publishDocEvent(
   publish('feed', 'changed')
 }
 
+/** #1672: a change to one row that only pages watching that row need to hear (a tag), not its list. */
+export function publishRowEvent(table: string, rowId: string, event: string): void {
+  publish(`row:${table}:${rowId}`, event, { table, row_id: rowId })
+}
+
 export function publishUserEvent(user: string, event: string, payload?: unknown): void {
   publish(`user:${user}`, event, payload)
 }

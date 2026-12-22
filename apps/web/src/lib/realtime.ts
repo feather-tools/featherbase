@@ -12,6 +12,9 @@ export class RealtimeClient extends KitRealtimeClient {
 
 const realtime = new RealtimeClient()
 
+/** #1672: the Admin's socket, for the kit's live reads (lib/api.ts hands it to the kit). */
+export const listen = (channels: string[], heard: (e: RealtimeEvent) => void): (() => void) => realtime.subscribe(channels, heard)
+
 // Subscribe to realtime channels for the lifetime of a component. The
 // latest handler is always invoked (kept in a ref to dodge stale closures).
 export function useRealtime(channels: string[], handler: (e: RealtimeEvent) => void): void {
