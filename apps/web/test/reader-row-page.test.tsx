@@ -54,9 +54,8 @@ test('a reader who may read only this Table sees no errors for assignments and a
     expect(urls.filter((u) => u.startsWith(refused))).toEqual([])
 })
 
-test('a reader whose role may also read assignments sees who the row is assigned to', async ({ admin, createUser }) => {
+test('a reader who may not read to-do lists still sees who the row is assigned to (#1658)', async ({ admin, createUser }) => {
   const rowId = await seed(admin)
-  await grantRole(admin, { table: 'ToDo', role: ROLE, can_read: true })
   await admin.post('/api/assign', { table: DT, row_id: rowId, assign_to: 'Administrator' })
   const reader = await createUser({ email: 'rrp.todo@example.com', roles: [ROLE] })
   await openCollaboration(reader, rowId)

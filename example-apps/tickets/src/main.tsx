@@ -437,6 +437,7 @@ function App() {
                 mutate={mutate}
                 busy={busy || detailLoading}
                 open={(id) => { setSelected(id); setNotice('') }}
+                refresh={() => setReload((n) => n + 1)}
               />
             ) : (
               <div className="empty detail-empty">

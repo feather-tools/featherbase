@@ -137,12 +137,12 @@ test("#628 a System Manager's own page says they reach every Table", async ({ ad
   await waitFor(() => expect(screen.getByTestId('access-tables')).toHaveTextContent(/every Table/i), WAIT)
 })
 
-test('#628 a share that is read only, and may be shared on, says so', async ({ admin, createUser }) => {
+test('#628 a share that is read only, and ends, says so', async ({ admin, createUser }) => {
   const { north } = await seed(admin)
   const person = await createUser({ roles: [], fullName: 'Ax Sharer' })
-  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ax Site', share_name: north.row_id, person: person.user, read: true, share: true } })
+  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ax Site', share_name: north.row_id, person: person.user, read: true, ends_on: '2999-12-31' } })
   await renderApp(pageOf(person.user!), admin)
-  expect(await screen.findByTestId('access-share', {}, WAIT)).toHaveTextContent(/Ax Site: North \(read only, can share on\)/)
+  expect(await screen.findByTestId('access-share', {}, WAIT)).toHaveTextContent(/Ax Site: North \(read only, ends after 31-Dec-2999\)/)
 })
 
 test('#628 the page for someone who is not a person says there is no such person', async ({ admin }) => {

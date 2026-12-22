@@ -19,11 +19,12 @@ const ROOT =
 for (const bucket of ['public', 'private']) mkdirSync(join(ROOT, bucket), { recursive: true })
 
 // Keep the original filename readable but collision- and traversal-proof:
-// an 8-byte random prefix plus a sanitized basename.
+// an 8-byte random prefix plus a sanitized basename. Its last 100 letters: the
+// whole address must fit file_url, a 140-letter column.
 function storedName(filename: string): string {
   const safe = basename(filename)
     .replace(/[^\w.\-]+/g, '_')
-    .slice(-120)
+    .slice(-100)
   return `${randomBytes(8).toString('hex')}_${safe || 'file'}`
 }
 

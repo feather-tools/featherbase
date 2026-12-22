@@ -121,7 +121,7 @@ for (const [status, message] of [
     }) as typeof fetch)
     await userEvent.click(screen.getByRole('tab', { name: 'Activity' }))
     const panel = await screen.findByTestId('attachments-panel')
-    fireEvent.change(within(panel).getByTestId('attach-file-input'), { target: { files: [pickedFile('stock.txt', '37 cartons, not 83')] } })
+    fireEvent.change(await within(panel).findByTestId('attach-file-input'), { target: { files: [pickedFile('stock.txt', '37 cartons, not 83')] } })
     await waitFor(() => expect(within(panel).getByTestId('attach-file')).toHaveTextContent('Uploading…'))
     expect(within(panel).getByTestId('attach-file')).toBeDisabled()
     release()
@@ -136,7 +136,7 @@ test('an attachment uploads, its link serves the file, and removing it takes the
   await open(admin)
   await userEvent.click(screen.getByRole('tab', { name: 'Activity' }))
   const panel = await screen.findByTestId('attachments-panel')
-  fireEvent.change(within(panel).getByTestId('attach-file-input'), { target: { files: [pickedFile(fileName, '37 cartons, not 83')] } })
+  fireEvent.change(await within(panel).findByTestId('attach-file-input'), { target: { files: [pickedFile(fileName, '37 cartons, not 83')] } })
   const row = await waitFor(() => {
     const found = within(panel).getAllByTestId('attachment-row').find((r) => r.textContent?.includes(fileName))
     expect(found).toBeDefined()
@@ -145,7 +145,7 @@ test('an attachment uploads, its link serves the file, and removing it takes the
   const href = row.querySelector('a')!.getAttribute('href')!
   expect(await (await admin.fetch(href)).text()).toBe('37 cartons, not 83')
 
-  // Remove shows once the file's own delete grant has loaded (RemoveAttachment).
+  // Remove shows with the file, as the server says who may remove it.
   ;(await within(row).findByTestId('attachment-delete')).focus()
   await userEvent.keyboard('{Enter}')
   await waitFor(() => expect(within(panel).queryAllByTestId('attachment-row')).toHaveLength(0))
