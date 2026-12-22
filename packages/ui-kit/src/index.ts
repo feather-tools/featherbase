@@ -73,6 +73,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar
