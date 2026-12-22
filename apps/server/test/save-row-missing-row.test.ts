@@ -49,3 +49,29 @@ describe('a save without updated_at', () => {
     expect((await save(admin, { row_id: 'JOB-1', stage: 'Done', updated_at: read.updated_at })).status).toBe(201)
   })
 })
+
+// Review of #1715: on a Table whose ids are generated, a save naming a row that is not there was answered "not found"
+// before any permission check, so it told "missing" from "not yours". Both now get the same answer.
+describe('a save naming a missing row on a Table with generated ids', () => {
+  const GENERATED = 'Save Note'
+  const saveNote = (client: { fetch: (path: string, init?: RequestInit) => Promise<Response> }, row: Record<string, unknown>) =>
+    client.fetch('/api/save_row', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ table: GENERATED, row }) })
+
+  test('someone who may not write gets the same answer as for a row that is there', async ({ admin, createUser }) => {
+    await admin.post('/api/table_def', { name: GENERATED, columns: [{ column_name: 'title', column_type: 'Data', in_list_view: true }] })
+    const note = await admin.post<{ row_id: string }>('/api/save_row', { table: GENERATED, row: { title: 'Ring the plumber' } })
+    const reader = await createUserWithRole(admin, createUser, { role: 'Save Note Reader', table: GENERATED, can_read: true })
+    const there = await answer(await saveNote(reader, { row_id: note.row_id, title: 'Ring the electrician' }))
+    const missing = await answer(await saveNote(reader, { row_id: 'NOTE-NEVER', title: 'Ring the electrician' }))
+    expect(there.status).toBe(403)
+    expect(missing.status).toBe(there.status)
+    expect(missing.body.error.type).toBe(there.body.error.type)
+    expect(missing.body.error.message).toBe(there.body.error.message)
+  })
+
+  test('someone who may reach every row is still told it is not found', async ({ admin }) => {
+    await admin.post('/api/table_def', { name: GENERATED, columns: [{ column_name: 'title', column_type: 'Data' }] })
+    const refused = await answer(await saveNote(admin, { row_id: 'NOTE-NEVER', title: 'Ring the electrician' }))
+    expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
+  })
+})
