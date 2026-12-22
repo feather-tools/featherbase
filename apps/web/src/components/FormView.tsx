@@ -107,6 +107,12 @@ function isScriptFill(e: FormEvent<HTMLDivElement>) {
 // its metadata. Layout columns group into sections/columns (UI-008 refines).
 // `prefill` (#100) seeds a NEW row's initial values — how "+ New Attendance"
 // from an Employee's connections arrives with employee already set.
+/** #1671: `a` was changed after `b`, by their stamps. A row with no stamp (a bound data source) is never newer. */
+function newerThan(a: Row, b: Row): boolean {
+  const at = Date.parse(String(a.updated_at ?? '')), bt = Date.parse(String(b.updated_at ?? ''))
+  return Number.isFinite(at) && Number.isFinite(bt) && at > bt
+}
+
 export function FormView({
   table,
   name,
@@ -236,13 +242,20 @@ export function FormView({
   // RT-002, #1671: someone else's change to this row is told. The row is read apart from the form's own query, so
   // reading its new stamp never redraws the form; a later stamp than the form holds is someone else's, so the page's
   // own save (or retire) needs no muting, and a colleague's change just after it is told.
-  const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : doc.data })
+  // #1671: the version of the row the form shows and saves over. Other parts of the page read the same row, and any of
+  // them may read it again (a tab opening, the window coming back into focus); someone else's newer version waits
+  // behind the notice until Refresh. A newer one is taken while the page's own save or action is out.
+  const [held, setHeld] = useState<Row | undefined>(undefined)
+  const takes = !!doc.data && doc.data !== held && (!held || saving || ownChange || !newerThan(doc.data, held))
+  if (takes) setHeld(doc.data)
+  const shown = takes ? doc.data : held
+  const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : shown })
   const staleNotice = !saving && !ownChange && (changedElsewhere || refusedStale)
 
   const baseline = useMemo(() => {
     if (isNew) return {}
-    return doc.data ?? {}
-  }, [doc.data, isNew])
+    return shown ?? {}
+  }, [shown, isNew])
 
   // #1469: whether the last change was a tester's, acting as the person; asked again when the row changes.
   const actingMarks = useActingMarks(table, [name], !isNew, baseline.updated_at)
@@ -273,7 +286,7 @@ export function FormView({
   useEffect(() => {
     if (clientScripts.errors.length) setScriptError(`Client script error: ${clientScripts.errors[0]}`)
   }, [clientScripts.errors])
-  const rowLoaded = isNew || doc.data !== undefined
+  const rowLoaded = isNew || shown !== undefined
   useEffect(() => {
     if (onloadFiredFor.current === rowKey || !rowLoaded) return
     const onload = clientScripts.handlers.onload
@@ -1087,8 +1100,12 @@ export function FormView({
         onRefresh={async () => {
           await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
           await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
-          // a failed read brought nothing in: the notice stays
-          if (queryClient.getQueryState(['doc', table, name])?.status !== 'error') setRefusedStale(false)
+          // a failed read brought nothing in: the notice stays. The newest is taken as it is, since a read that
+          // finds what another part of the page already read gives back the same row and draws nothing new.
+          if (queryClient.getQueryState(['doc', table, name])?.status === 'error') return
+          const newest = queryClient.getQueryData<Row>(['doc', table, name])
+          if (newest) setHeld(newest)
+          setRefusedStale(false)
         }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">
