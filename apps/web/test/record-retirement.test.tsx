@@ -32,7 +32,7 @@ function platform({ retired = false, may = { retire: true, reactivate: true }, s
       return {}
     },
   } as unknown as PlatformCalls
-  return { calls, sent, get }
+  return { calls, sent, get, state }
 }
 
 /** A list on the same page, naming the Table's topic. */
@@ -115,6 +115,21 @@ test('a refused reactivation says why; one never answered says it failed', async
   await userEvent.click(screen.getByTestId('record-reactivate'))
   await waitFor(() => expect(screen.getByTestId('record-retirement-error')).toHaveTextContent('Reactivate failed'))
   expect(screen.getByTestId('retired-badge')).toBeInTheDocument()
+})
+
+test('refused because someone else did it first, the page shows the record as it is now', async () => {
+  const taken = async () => { made.state.retired = !made.state.retired; throw new PlatformRefusal('Task T 1 is already so', 417) }
+  const made = page({ send: () => taken() })
+  await retireBecause('Entered twice')
+  expect(await screen.findByTestId('retire-row-error')).toHaveTextContent('Task T 1 is already so')
+  expect(await screen.findByTestId('retired-badge')).toBeInTheDocument()
+  // Escape closes the question wherever the focus is
+  await userEvent.click(screen.getByRole('heading', { name: /Retire Task/ }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await userEvent.click(await screen.findByTestId('record-reactivate'))
+  expect(await screen.findByTestId('record-retirement-error')).toHaveTextContent('Task T 1 is already so')
+  expect(await screen.findByTestId('record-retire')).toBeInTheDocument()
 })
 
 test('each control that changes something sits where View as guards it', async () => {

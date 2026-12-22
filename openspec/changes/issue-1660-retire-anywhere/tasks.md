@@ -13,5 +13,5 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Independent check in the real UI, on the app's page and in the Admin
-- [ ] 3.2 Code review of who can change what
+- [x] 3.1 Independent check in the real UI, on the app's page and in the Admin
+- [x] 3.2 Code review of who can change what

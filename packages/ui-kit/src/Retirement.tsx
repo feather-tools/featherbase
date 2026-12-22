@@ -26,16 +26,26 @@ export const recordPath = (table: string, row: string) => `${tableRecordsPath(ta
 /** What a record holds about its own retirement. */
 export interface RetiredRecord { retired_at?: unknown; retired_by?: unknown; retired_reason?: unknown; updated_at?: unknown }
 
-/** Every kit read in the window of the record, of what may be done to it, of its Table's lists (tableRecordsPath) or of
- *  its history draws the change; so do the person's stars, where a retired record is no longer to do. */
-function useRetirementChanged(table: string, row: string) {
+/** Sends a retirement or a reactivation. Every kit read in the window of the record, of what may be done to it, of its
+ *  Table's lists (tableRecordsPath) or of its history draws the change; so do the person's stars, where a retired
+ *  record is no longer to do. After a refusal they are read again too: someone else may have changed it first. */
+function useRetirementCall(table: string, row: string) {
+  const calls = usePlatform()
   const changed = usePlatformChange()
-  return () => changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table),
-    `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
+  return async (action: 'retire' | 'reactivate', body: object) => {
+    const drawn = () => changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table),
+      `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
+    await calls.post(`${recordPath(table, row)}:${action}`, body).catch((err: unknown) => {
+      if (refused(err)) void drawn()
+      throw err
+    })
+    await drawn()
+  }
 }
 
 /** A refusal says why in the platform's words; anything else was not answered. */
-const words = (err: unknown, otherwise: string) => ((err as { status?: number }).status ? (err as Error).message : otherwise)
+const refused = (err: unknown) => !!(err as { status?: number }).status
+const words = (err: unknown, otherwise: string) => (refused(err) ? (err as Error).message : otherwise)
 
 /** The page's own refresh after a change that has already been made: if it fails, the change has not. */
 async function tellPage(tell?: () => unknown) {
@@ -44,12 +54,8 @@ async function tellPage(tell?: () => unknown) {
 
 /** Puts a retired record back in use. It rejects with the platform's refusal. */
 export function useReactivate(table: string, row: string): () => Promise<void> {
-  const calls = usePlatform()
-  const changed = useRetirementChanged(table, row)
-  return async () => {
-    await calls.post(`${recordPath(table, row)}:reactivate`, {})
-    await changed()
-  }
+  const send = useRetirementCall(table, row)
+  return () => send('reactivate', {})
 }
 
 export function RetiredBadge({ className }: { className?: string }) {
@@ -98,7 +104,7 @@ function RetiredBy({ table, row, id, at }: { table: string; row: string; id: str
 export function RetiredNotice({ table, row, record, className = 'mb-3' }: { table: string; row: string; record: RetiredRecord; className?: string }) {
   if (record.retired_at == null) return null
   return (
-    <p className={`${className} text-sm text-ink-muted`} data-testid="retired-notice">
+    <p className={`${className} text-sm wrap-anywhere text-ink-muted`} data-testid="retired-notice">
       Retired {fmtInstant(String(record.retired_at))} by{' '}
       {record.retired_by
         ? <RetiredBy key={String(record.retired_by)} table={table} row={row} id={String(record.retired_by)} at={`${String(record.retired_at)} ${String(record.updated_at)}`} />
@@ -115,22 +121,26 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
   table: string; row: string; name: ReactNode; kind?: string
   onClose: () => void; onSubmit?: () => void; onRetired?: () => unknown
 }) {
-  const calls = usePlatform()
-  const changed = useRetirementChanged(table, row)
+  const send = useRetirementCall(table, row)
   const cover = useRef<HTMLDivElement>(null)
   useTopLayerCover(cover)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ready = reason.trim().length > 0 && !busy
+  // Heard on the document: a click on the question's own words leaves the focus outside it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [busy, onClose])
 
   async function retire() {
     setBusy(true)
     setError(null)
     onSubmit?.()
     try {
-      await calls.post(`${recordPath(table, row)}:retire`, { reason: reason.trim() })
-      await changed()
+      await send('retire', { reason: reason.trim() })
       await tellPage(onRetired)
       onClose()
     } catch (err) {
@@ -144,7 +154,6 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
       ref={cover}
       className={`${TOP_LAYER_COVER} z-50 flex items-center justify-center bg-scrim/40`}
       onClick={() => !busy && onClose()}
-      onKeyDown={(e) => e.key === 'Escape' && !busy && onClose()}
     >
       <div
         role="dialog"
@@ -236,7 +245,7 @@ function OneRetirement({ table, row, name, kind, onChange }: RecordRetirementPro
   const retired = record.data.retired_at != null
   const mayRetire = !retired && may.data?.retire === true
   const mayReactivate = retired && may.data?.reactivate === true
-  if (!retired && !mayRetire && !asking) return null
+  if (!retired && !mayRetire && !asking && !error) return null
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="record-retirement">
       {retired && <RetiredBadge />}
