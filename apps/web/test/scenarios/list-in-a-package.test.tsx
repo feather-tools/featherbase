@@ -1,60 +1,21 @@
 // #1665: the UI kit's list of a Table on a package's page and the Admin's list, on the same Table and the same rows.
 // The package's page is the kit's TableList mounted alone, with nothing declared, at an address of the page's own;
 // the Admin is the real Admin's list. Both against the in-process server.
-import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach } from 'vitest'
 import { tableHref } from 'shared'
-import { PlatformProvider, TableList, forgetOpens, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
-import { discoverAppLibrary } from 'server/src/app-library'
-import { loadInstalledApps } from 'server/src/apps'
+import { PlatformProvider, TableList, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
+import { LONG, PANTRY, TABLE, leavePantry, names, openPage, pantry } from '../pantry-app'
 import { test, expect, renderApp } from '../pg-test'
 
 const scenario = scenarioFor(test, 'list-view')
-const PANTRY = join(resolve('../..'), 'test-apps/pantry')
-const TABLE = 'pantry.item'
-const LONG = { timeout: 15_000 }
 
-afterEach(async () => {
-  cleanup()
-  localStorage.removeItem('fc_token')
-  signPageCallsAs({})
-  forgetOpens()
-  history.replaceState(null, '', '/')
-  await discoverAppLibrary([])
-  await loadInstalledApps()
-})
-
-/** The names the list shows, in order: each row's first cell's record link (a retired row's badge stands beside it). */
-const names = (list: HTMLElement) =>
-  within(within(list).getByTestId('list-rows')).queryAllByRole('row').map((row) => {
-    const cell = row.querySelector('td[class*="sticky"]')
-    return (cell?.querySelector('[data-row]') ?? cell)?.textContent?.trim()
-  })
-
-/** The pantry app installed, its items saved, and a user who reads them through a role of their own. */
-async function pantry(admin: TestClient, createUser: CreateUserFn, items: (readonly [string, string, number])[]) {
-  expect(await discoverPackages([PANTRY])).toEqual([])
-  await admin.post('/api/install_app', { name: 'pantry' })
-  for (const [item_name, shelf, quantity] of items) await admin.post('/api/save_row', { table: TABLE, row: { item_name, shelf, quantity } })
-  await grantRole(admin, { role: 'Pantry Reader', table: TABLE, can_read: true })
-  return createUser({ email: 'the.user@example.com', roles: ['Pantry Reader'] })
-}
-
-/** The app's page, at its own address, signed in as its own client is (here, the tab's stored sign-in). pageCalls is
- *  named: this test process also loads the Admin's client module, which makes the Admin's the default. */
-async function openPage(user: TestClient): Promise<HTMLElement> {
-  history.replaceState(null, '', '/pantry/stock')
-  localStorage.setItem('fc_token', user.token!)
-  signPageCallsAs({ storedSignIn: true })
-  render(<PlatformProvider calls={pageCalls}><TableList table={TABLE} /></PlatformProvider>)
-  return screen.findByTestId('table-list', {}, LONG)
-}
+afterEach(leavePantry)
 
 scenario("A package's page lists what the Admin lists", async ({ admin, createUser }, step) => {
   let user = admin
