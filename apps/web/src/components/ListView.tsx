@@ -1,5 +1,4 @@
 import { ActingMarksContext, useActingMarks } from './ActAs'
-import { useFitToWindow } from '../lib/fit-to-window'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -38,8 +37,7 @@ import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
 import { SavedViewsBar } from './SavedViewsBar'
-import { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
-import { QUICK_FILTER, setPick, splitPicks } from '@featherbase/ui-kit'
+import { NarrowPanel, NarrowPickWords, QUICK_FILTER, setPick, splitPicks, useFitToWindow, useNarrowLists } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -461,7 +459,7 @@ export function ListView({
       return [[k, values.map((v) => ({
         key: v ?? '\u0000none',
         name: list.label,
-        words: <NarrowPickWords list={list} value={v} />,
+        words: <NarrowPickWords list={list} value={v} canOpen />,
         onRemove: () => onFiltersChange(setPick(narrowLists, filters, i, v === null || !Array.isArray(picked) ? null : picked.filter((x) => x !== v)), { replace: true }),
       }))] as const]
     }))

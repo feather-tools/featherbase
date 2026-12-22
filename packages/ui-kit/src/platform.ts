@@ -184,8 +184,9 @@ const CHANGED = 'featherbase:platform-data-changed'
 const FORGET = 'featherbase:platform-data-forget'
 type Change = { topics: string[]; from?: unknown }
 
-/** One path's read. `stale`: its answer may be old, so the next to show it reads again. */
-interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; listeners: Set<() => void> }
+/** One path's read. `stale`: its answer may be old, so the next to show it reads again. `ask`: how it is read, when not
+ *  by a GET of its path (platform-reads.ts). */
+interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; ask?: () => Promise<unknown>; listeners: Set<() => void> }
 
 /** The reads made through one client: one call per path, however many components show it. */
 class Reads {
@@ -199,9 +200,9 @@ class Reads {
     window.addEventListener(FORGET, () => this.forget())
     window.addEventListener('focus', () => this.focused())
   }
-  entry(path: string, topics: readonly string[] = []): Read {
+  entry(path: string, topics: readonly string[] = [], ask?: () => Promise<unknown>): Read {
     let read = this.reads.get(path)
-    if (!read) this.reads.set(path, read = { path, topics: new Set([path]), seen: 0, listeners: new Set() })
+    if (!read) this.reads.set(path, read = { path, topics: new Set([path]), seen: 0, ask, listeners: new Set() })
     for (const topic of topics) read.topics.add(topic)
     return read
   }
@@ -212,7 +213,7 @@ class Reads {
     const read = this.entry(path)
     if (read.out && !again) return read.out
     read.stale = false
-    const out: Promise<void> = read.out = this.calls.get(path).then(
+    const out: Promise<void> = read.out = (read.ask ? read.ask() : this.calls.get(path)).then(
       (data) => { if (read.out === out) { read.data = data; read.error = undefined } },
       (error: unknown) => { if (read.out === out) read.error = error instanceof Error ? error : new Error(String(error)) },
     ).then(() => {
@@ -244,7 +245,8 @@ class Reads {
 
 /** One store per client, so every component using the Admin's `api` shares its reads, however many providers. */
 const stores = new WeakMap<PlatformCalls, Reads>()
-function storeOf(calls: PlatformCalls): Reads {
+/** For the kit's own read hooks (platform-reads.ts); not public. */
+export function storeOf(calls: PlatformCalls): Reads {
   let store = stores.get(calls)
   if (!store) stores.set(calls, store = new Reads(calls))
   return store

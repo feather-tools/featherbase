@@ -1,16 +1,18 @@
 // A list's filters as a person reads them (#792, #1289): each as a big chip, with Clear All Filters, and the Add filter
 // row that makes one. #1665: the UI kit's, so the Admin's list and the list a package's page places show and add
-// filters the same way. The Admin adds its own parts through the props: its Linked to… chains, and its own way of
+// filters the same way, Linked to… and its chains (#1276) included. The Admin adds, through the props, its own way of
 // naming a record a filter names.
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
 import { buttonClasses } from './Button'
 import { formatValue, type DisplaySettings } from './display-values'
 import { inputClasses } from './Field'
 import { FilterChip } from './FilterChip'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
+import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
+import { parseChain } from './linked-filters'
 import type { LinkFilterBox } from './ListFilterBoxes'
-import { usePlatform } from './platform'
+import { useRowTitles } from './platform-reads'
 import { RecordLink } from './RecordLink'
 
 const same = (text: string) => text
@@ -58,25 +60,10 @@ function readable(columnType: string, value: unknown, settings: DisplaySettings 
   return (settings && formatValue(columnType, value, settings)) || value
 }
 
-/** A row's title, as the platform gives it to this person: undefined while it comes, null when they may not read it. */
-function useRowTitle(table: string, rowId: string): string | null | undefined {
-  const calls = usePlatform()
-  const [answer, setAnswer] = useState<{ key: string; title: string | null }>()
-  const key = `${table}\u0000${rowId}`
-  useEffect(() => {
-    let live = true
-    calls.post<{ titles?: { table: string; row_id: string; title: string }[] }>('/api/row_titles', { rows: [{ table, row_id: rowId }] })
-      .then((got) => { if (live) setAnswer({ key, title: got?.titles?.find((t) => t.table === table && t.row_id === rowId)?.title ?? null }) })
-      .catch(() => { if (live) setAnswer({ key, title: null }) })
-    return () => { live = false }
-  }, [calls, key, table, rowId])
-  return answer?.key === key ? answer.title : undefined
-}
-
 /** #1289: the record a filter names, as the platform names it: a link that opens it in a chip, its name inside another
  *  control, and plain words only where the viewer may not open it. */
 function NamedRecord({ table, rowId, asLink }: { table: string; rowId: string; asLink: boolean }) {
-  const title = useRowTitle(table, rowId)
+  const [title] = useRowTitles([{ table, row_id: rowId }])
   if (title === undefined) return <span className="text-ink-subtle">…</span>
   if (!asLink) return <>{title ?? UNSEEN_ROW}</>
   return title === null
@@ -92,21 +79,20 @@ export interface FilterWording {
   settings?: DisplaySettings
   /** How a record a filter names is shown; the kit's asks the platform for its title. */
   record?: (ref: { table: string; rowId: string; asLink: boolean }) => ReactNode
-  /** A filter the page words itself (the Admin's Linked to… chains); undefined for the kit's words. */
-  own?: (filter: Filter) => ReactNode | undefined
 }
 
 /** One filter as a person reads it (#792): its column as the list's heading
  *  names it, and a link compared with one row reads as that row's title. */
-export function FilterWords({ meta, filter, asLink = false, translate: t = same, settings, record, own }: FilterWording & {
+export function FilterWords({ meta, filter, asLink = false, translate: t = same, settings, record }: FilterWording & {
   meta: ListTableMeta | undefined
   filter: Filter
   /** #1289: a record it names is a link that opens it (a chip); false inside another control (a Recent button). */
   asLink?: boolean
 }) {
   const [column, op, value] = filter
-  const owned = own?.(filter)
-  if (owned !== undefined) return <>{owned}</>
+  // #1276: a filter that follows links reads as its steps, each with its count.
+  const chain = meta && parseChain(filter)
+  if (chain) return <LinkedFilterWords chain={chain} />
   const col = meta?.columns.find((c) => c.column_name === column)
   const label = column === 'row_id' ? 'Row ID' : t(col?.label ?? column)
   const linked =
@@ -208,18 +194,8 @@ function filterBoxKind(col: ListColumnDef | undefined, op: string, linkBox: bool
   return 'text'
 }
 
-/** #1276: a page's way to add a filter that follows a link (the Admin's Linked to… and Not linked to…). */
-export interface LinkedFilterAdding {
-  /** Whether the Table links anywhere, so the choices are offered. */
-  offered: boolean
-  /** Not linked to… is offered too (only the platform's own database answers it). */
-  canNegate: boolean
-  /** The row that builds the filter, once one of the two is chosen. */
-  builder: (adding: { negate: boolean; onAdd: (filter: Filter) => void }) => ReactNode
-}
-
 /** Add filter: a column, a condition and a value, then Add. */
-export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = true, translate: t = same, linkBox, linked, ...wording }: FilterWording & {
+export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = true, translate: t = same, linkBox, ...wording }: FilterWording & {
   meta: ListTableMeta
   filters: Filter[]
   onChange: (filters: Filter[]) => void
@@ -229,9 +205,10 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
   chips?: boolean
   /** The value box for a link column; without one, a link column takes typed words. */
   linkBox?: LinkFilterBox
-  /** #1276: Linked to… and Not linked to…, where the page offers them. */
-  linked?: LinkedFilterAdding
 }) {
+  // #1276: the Tables this list links to; a connected Table follows only its own
+  // links within its source, and cannot ask for rows NOT linked.
+  const links = useLinkOptions(meta.name)
   const fields = [
     { fieldname: 'row_id', label: 'Row ID' },
     ...meta.columns
@@ -269,10 +246,10 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
               {f.label}
             </option>
           ))}
-          {linked?.offered && (
+          {links.options.length > 0 && (
             <optgroup label="Links">
               <option value={LINKED}>Linked to…</option>
-              {linked.canNegate && <option value={NOT_LINKED}>Not linked to…</option>}
+              {!meta.data_source && <option value={NOT_LINKED}>Not linked to…</option>}
             </optgroup>
           )}
         </select>
@@ -331,14 +308,13 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
         </button>
         </>}
       </div>
-      {following && linked?.builder({
-        negate: field === NOT_LINKED,
-        onAdd: (f) => {
+      {following && (
+        <LinkedFilterBuilder key={field} meta={meta} listFilters={filters} negate={field === NOT_LINKED} onAdd={(f) => {
           onChange([...filters, f])
           setField('row_id')
           onLinkedAdded?.()
-        },
-      })}
+        }} />
+      )}
       {chips && <FilterChips meta={meta} filters={filters} onChange={onChange} className="mt-2" translate={t} {...wording} />}
     </div>
   )
