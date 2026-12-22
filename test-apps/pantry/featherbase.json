@@ -1,0 +1,47 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "pantry",
+  "version": "1.0.0",
+  "title": "Pantry",
+  "client": "client",
+  "entryTable": "pantry.item",
+  "tables": [
+    {
+      "name": "pantry.item",
+      "label": "Item",
+      "module": "Pantry",
+      "id_pattern": "ITEM-.####",
+      "title_column": "item_name",
+      "columns": [
+        {
+          "column_name": "item_name",
+          "label": "Item name",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
+        },
+        {
+          "column_name": "shelf",
+          "label": "Shelf",
+          "column_type": "Choice",
+          "choices": "Top\nBottom",
+          "in_list_view": true
+        },
+        {
+          "column_name": "quantity",
+          "label": "Quantity",
+          "column_type": "Int",
+          "in_list_view": true
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "table": "pantry.item",
+      "role": "All",
+      "can_read": true
+    }
+  ]
+}

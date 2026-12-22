@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- Mockups for #1661 (share one record with a person). Pictures are of share.html, drawn with the look kit. Made-up names only. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share One Record With A Person</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .read { max-width: 60rem; display: grid; gap: 1.25rem; }
+  .shot { width: 100%; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 0.75rem; align-items: center; }
+  .flow .fb-card-body { min-height: 6.5rem; }
+  ul.fb-text { padding-left: 1.25rem; display: grid; gap: 0.375rem; }
+</style>
+</head>
+<body>
+<main class="fb-page fb-page--alone"><div class="read">
+  <header class="fb-page-header">
+    <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">Share One Record With A Person</h1></div></div>
+    <div class="fb-status">Mockups for issue 1661. Siraj settled the open points on 22-Dec-2026, and sharing is built from these drawings, in <a href="https://github.com/feather-tools/featherbase/pull/1700">pull request 1700</a>.</div>
+  </header>
+
+  <h2 class="fb-section-title">The Idea</h2>
+  <div class="flow fb-text">
+    <div class="fb-card"><div class="fb-card-body"><strong>Lakshmi</strong> has a private payslip ticket. The attendance desk must check three days.</div></div>
+    <span class="fb-icon fb-icon--chevron-right" aria-hidden="true"></span>
+    <div class="fb-card"><div class="fb-card-body">Lakshmi presses <strong>Share</strong> and picks <strong>Suresh</strong>, who gets the link.</div></div>
+    <span class="fb-icon fb-icon--chevron-right" aria-hidden="true"></span>
+    <div class="fb-card"><div class="fb-card-body">Suresh opens <strong>this one ticket</strong>, and no other. When that is done, Lakshmi takes it back.</div></div>
+  </div>
+
+  <h2 class="fb-section-title">Is It Worth Building? Yes, As A Small Piece</h2>
+  <p class="fb-text">I looked for places where someone needs exactly one record they can’t open. I read the packages’ code and issues. I have not asked the people who use them.</p>
+  <div class="fb-stack">
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Tickets: A Real Need Today</h3><span class="fb-pill fb-pill--positive">Strong</span></div><div class="fb-card-body fb-text">A private ticket is read by the person who raised it, the person it is assigned to, and support. To ask anyone else, you must hand the whole ticket over or copy its text into an email. Tickets already shares single records behind the scenes, to let the assignee in.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Comments: Needed By What You Agreed Today</h3><span class="fb-pill fb-pill--positive">Strong</span></div><div class="fb-card-body fb-text">You agreed that a question can be passed on to someone who knows the answer. If that person can’t open the record, they can’t read the question. Sharing is the missing step. Passing a question on isn’t built yet, so this need is coming, not here.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Forecasting: Possible</h3><span class="fb-pill fb-pill--caution">Weak</span></div><div class="fb-card-body fb-text">People see only the forecasts for their own store and sections. A Team Leader can’t show one forecast change to someone in another store. I found nobody asking for this.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Dash: No</h3><span class="fb-pill fb-pill--missing">Not needed</span></div><div class="fb-card-body fb-text">Dash has its own way to give a person a report. This would not replace it.</div></div>
+  </div>
+
+  <h2 class="fb-section-title">How It Looks</h2>
+  <div class="fb-notice" role="status"><div>You can try it: <a class="fb-link" href="share.html">open the working mockup</a>. Share as Lakshmi, then look as Suresh.</div></div>
+  <p class="fb-text"><strong>1. Press Share, and find the person.</strong></p>
+  <img class="shot" src="shots/choose.png" alt="The Share panel, with two people found by name">
+  <p class="fb-text"><strong>2. Choose View Only or May Edit.</strong> It starts on View Only. Give it an end date if you like. On a private ticket, it says what the person will read.</p>
+  <img class="shot" src="shots/give.png" alt="Suresh Babu chosen, with View Only and May Edit">
+  <p class="fb-text"><strong>3. See who has it, and take it back.</strong> The button shows how many people have it.</p>
+  <img class="shot" src="shots/who.png" alt="Two people have the ticket, each with Take Back">
+  <p class="fb-text"><strong>4. What Suresh sees.</strong> The ticket, who shared it, and what Suresh may do. There is no Share button.</p>
+  <img class="shot" src="shots/they-see.png" alt="The ticket as Suresh sees it">
+  <p class="fb-text"><strong>5. After it is taken back.</strong> The details are closed to Suresh again.</p>
+  <img class="shot" src="shots/taken-back.png" alt="The ticket with its details private">
+  <p class="fb-text"><strong>The same button on any record in the Admin.</strong> Here the person may edit.</p>
+  <img class="shot" src="shots/admin.png" alt="A vendor agreement in the Admin, shared for editing">
+
+  <p class="fb-text"><strong>Someone who can only read it.</strong> Divya can share it too, but only for viewing.</p>
+  <img class="shot" src="shots/reader-shares.png" alt="Divya, who only reads the agreement, sharing it for viewing">
+
+  <h2 class="fb-section-title">What Siraj Chose</h2>
+  <p class="fb-text">Each was one question with a picture of every option. In quotes: the option Siraj picked.</p>
+  <div class="fb-stack fb-text">
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Build It?</h3></div><div class="fb-card-body">“Build it as drawn”.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Who May Share</h3></div><div class="fb-card-body">“Anyone who can open it”. I had recommended only those who may edit it. A person who can only read it shares it for viewing only.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">Passing It On</h3></div><div class="fb-card-body">“No, it stops there”. A person it was shared with can’t share it further.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">An End Date</h3></div><div class="fb-card-body">“An optional date”. I had recommended no date at first. It is empty unless you fill it, and the share ends by itself after that day.</div></div>
+    <div class="fb-card"><div class="fb-card-header"><h3 class="fb-card-title">A Private Ticket</h3></div><div class="fb-card-body">“All of them may share it”: the person who raised it, the person it is assigned to, and support. A warning shows first, the ticket’s history records it, and support’s internal notes stay hidden.</div></div>
+  </div>
+
+  <h2 class="fb-section-title">Filled In By Me, Not Asked</h2>
+  <p class="fb-text">Someone who may edit the record can change or take back any share. Someone who only reads it can take back only the shares they gave.</p>
+
+  <h2 class="fb-section-title">Where This Waits On “Who Can See And Do What”</h2>
+  <ul class="fb-text">
+    <li><strong>Hidden columns.</strong> Today a shared record shows every column, even a sensitive one such as salary. That is safe only while just System Managers share. I recommend that nobody can share more than they can see themselves. The new permission model must hold that rule.</li>
+    <li><strong>Who can open it.</strong> “Anyone who can open it” means whatever that model says it means. The wider it lets people read, the more people can share.</li>
+    <li><strong>Private tickets.</strong> Tickets keeps the private part of a ticket as a separate record. Tickets must say that sharing a ticket shares that part. If the new model changes how private tickets are kept, this changes with it.</li>
+  </ul>
+  <h2 class="fb-section-title">Not In The Look Kit</h2>
+  <ul class="fb-text"><li>A panel that opens from a button. Drawn from the kit’s raised surface.</li><li>The list of people found while typing.</li></ul>
+</div></main>
+</body>
+</html>

@@ -448,22 +448,22 @@ describe('replay refuses inconsistent operation starting points', () => {
   })
 })
 
-describe('history must explain the final declaration', () => {
+describe('history must explain the final declaration, naming the step', () => {
   const notes = { column_name: 'notes', label: 'Notes', column_type: 'Text' as const }
 
   test.each<{ name: string; tables: TableDef[]; operation: unknown; message: string }>([
     { name: 'a dropped Table still declared', tables: [item(), supplier],
       operation: { kind: 'dropTable', table: supplier, destructive: true },
-      message: 'dropTable shop.supplier: the Table is declared after it was dropped' },
+      message: 'step step_one: dropTable shop.supplier: the Table is declared after it was dropped' },
     { name: 'an added column absent at its declared position', tables: [item([...item().columns, notes])],
       operation: { kind: 'addColumn', table: 'shop.item', column: notes, position: 1 },
-      message: 'addColumn shop.item.notes does not match column 1 as declared after it' },
+      message: 'step step_one: addColumn shop.item.notes does not match column 1 as declared after it' },
     { name: 'a dropped column still declared', tables: [item([...item().columns, notes])],
       operation: { kind: 'dropColumn', table: 'shop.item', column: notes, destructive: true },
-      message: 'dropColumn shop.item.notes: the column is declared after it was dropped' },
+      message: 'step step_one: dropColumn shop.item.notes: the column is declared after it was dropped' },
     { name: 'an altered column declaring the old label', tables: [item()],
       operation: { kind: 'alterColumn', table: 'shop.item', column: 'title', from: { label: 'Title' }, to: { label: 'Heading' } },
-      message: 'alterColumn shop.item.title: the column as declared after it does not hold label "Heading"' },
+      message: 'step step_one: alterColumn shop.item.title: the column as declared after it does not hold label "Heading"' },
   ])('$name', ({ tables, operation, message }) => {
     const before = structuredClone(tables)
     expect(() => validateMigrations('shop', '0.2.0', tables, [step([operation])]))

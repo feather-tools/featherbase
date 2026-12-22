@@ -15,7 +15,8 @@ export { RESERVED_APP_ROOTS, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, FEATHE
 export { JOBS_PATH, COPY_CADENCES, jobTitle } from './jobs'
 export { ADMIN_PAGES } from './app-routes'
 export type { CommandDestinations, CommandTableDestination, CommandPageDestination } from './command-destinations'
-export { rowDisplayTitle, type TitleMeta, type TitleColumn } from './row-title'
+export { OPAQUE_ID, UNSEEN_ROW, rowDisplayTitle, type TitleMeta, type TitleColumn } from './row-title'
+export { NOT_A_LOGIN } from './not-a-login'
 export { MAX_RELATED_DEPTH, parseFilters, RELATED_OPS, type ListFilter } from './filters'
 export { INSTANCE_SETTINGS_TABLES, SITE_FILE, MANAGED_FIELD_HINT, SETUP_MAX_PEOPLE } from './instance-settings'
 export { SIGN_IN_METHOD_KINDS, NEW_PERSON_RULES, SYSTEM_ACTOR_LABELS, signInActor, type SignInMethodKind, type NewPersonRule } from './sign-in'
@@ -71,6 +72,7 @@ export {
   type CallRef, type ChildList, type PageActionName, type PageCheck, type PageColumnUse, type PageDefinition, type PageFunctionName, type PagePart, type PagePartName,
   type PageSampleSource, type PageSource, type PageStateValue, type PageStatus, type PageTableBand, type PageTableColumn, type PageTableSource, type PathRef,
 } from './page-definition'
+export type { RecordShare, RecordShares, ShareMay, SharingEntry } from './shares'
 export { SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, SIDEBAR_DEFAULT_PIECES, SIDEBAR_ROWS_GLOBAL, SIDEBAR_ROWS_EVENT, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, sidebarAddressUnder, sidebarSectionsUnder, type SidebarChildItem, type SidebarDeclaration, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './app-sidebar'
 export { STARTED_FROM_HEADER, PAGE_HEADER, STARTED_BY_HEADER, STARTED_LABEL_HEADER, STARTED_BY, REQUEST_TRAIL_PATH, type StartedBy, type TrailClick } from './request-trail'
 export { collapseCodes, reportsFor, type ReportFilterSpec, type ReportFilters, type ReportOpening, type ReportPlace, type ReportReach, type ReportRefusal, type ReportsHelper, type ReportsIo } from './report-filters'

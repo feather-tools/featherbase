@@ -34,6 +34,17 @@ export const readable = (meta: ViewMeta | undefined, column: string) => !meta?.r
 export const readableColumnsOf = (meta: ViewMeta | undefined, type: string) =>
   (meta?.columns ?? []).filter((column) => column.column_type === type && readable(meta, column.column_name))
 
+/**
+ * Where an event that starts on `start` ends: the column the page names, where this person can read it, else another
+ * Date column whose name says it is the end (a whole word end, ends or finish: end_date, ends_on, finish_date). Any
+ * other date, a warranty or an expiry, is not an end, so nothing that moves the start moves it (#1710).
+ */
+export function endColumnOf(meta: ViewMeta | undefined, start: string | undefined, named?: string): string | undefined {
+  const dates = readableColumnsOf(meta, 'Date').map((column) => column.column_name).filter((column) => column !== start)
+  if (named) return dates.includes(named) ? named : undefined
+  return dates.find((column) => /(^|_)(end|ends|finish)(_|$)/i.test(column))
+}
+
 /** The column a row is named by: the Table's title, when this person may read it. */
 export function titleColumnOf(meta: ViewMeta | undefined): string {
   const named = meta?.title_column
