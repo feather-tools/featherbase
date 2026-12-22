@@ -1,0 +1,8 @@
+/* A made-up app's stylesheet, written the way an app's is (ADR 0030 §4): it references Tailwind's theme and the
+   kit's tokens and writes no values of its own, so every class it uses reads its value from the platform's
+   ui-kit.css. apps/web/test/app-stylesheet-values.test.ts checks that each one has a value there. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme) theme(reference);
+@import '@featherbase/ui-kit/theme.css' layer(theme) theme(reference);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './';
