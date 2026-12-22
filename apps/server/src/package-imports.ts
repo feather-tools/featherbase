@@ -20,12 +20,16 @@ export const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
 /** A package's build configuration may use the preset as well (packages/sdk/vite.mjs). */
 const BUILD_ONLY = { '@featherbase/sdk/vite': ['featherbasePackage', 'PLATFORM_MODULES'] }
 const CONFIG_FILE = /(^|\/)vite\.config\.[cm]?[jt]s$/
-/** The platform's packages a package once used; they are gone (ADR 0030). */
-const GONE: Record<string, string> = {
-  '@featherbase/shop-floor': '@featherbase/ui-kit',
-  '@featherbase/app-sdk': '@featherbase/sdk',
-  '@featherbase/ui-kit/internal': '@featherbase/ui-kit',
+/** The package that took the place of an entry a package once used, or null (ADR 0030). */
+function replacement(specifier: string): string | null {
+  if (/^@featherbase\/shop-floor\/app-(client|start)$/.test(specifier)) return '@featherbase/sdk'
+  if (/^@featherbase\/(shop-floor(\/|$)|ui-kit\/internal$)/.test(specifier)) return '@featherbase/ui-kit'
+  if (/^@featherbase\/app-sdk(\/|$)/.test(specifier)) return '@featherbase/sdk'
+  return null
 }
+/** A package's tests may use the platform's test kit (ADR 0029), packed for them; its screens may not. */
+const TEST_KIT = /^@featherbase\/app-test-kit(\/|$)/
+const TEST_FILE = /(^|\/)[^/]+-test\/|\.test\.[cm]?[jt]sx?$|(^|\/)vitest[^/]*\.config\.[cm]?[jt]s$/
 
 /** The names an entry file exports: each `export { a, type B, c as d } from '…'`, `export type { … }` and
  *  `export function a` (or const, class, type…), and every name of a file it passes on whole with
@@ -94,7 +98,10 @@ export function platformImports(file: string, source: string): PlatformImport[] 
 /** What is wrong with one import, or null. */
 export function importProblem(use: PlatformImport, surface = platformSurface()): string | null {
   const where = `${use.file}:${use.line}`
-  if (GONE[use.specifier]) return `${where} imports ${use.specifier}, which is gone: use ${GONE[use.specifier]}`
+  const gone = replacement(use.specifier)
+  if (gone) return `${where} imports ${use.specifier}, which is gone: use ${gone}`
+  if (TEST_KIT.test(use.specifier))
+    return TEST_FILE.test(use.file) ? null : `${where} imports ${use.specifier}, which is for a package's tests: a test file, a folder ending in -test, or a vitest config`
   const buildOnly = BUILD_ONLY[use.specifier as keyof typeof BUILD_ONLY]
   if (buildOnly && CONFIG_FILE.test(use.file)) {
     const unknown = use.names.filter((name) => !buildOnly.includes(name))
