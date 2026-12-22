@@ -15,6 +15,8 @@ type Row = Record<string, unknown> & { row_id?: unknown }
 /** The parts of a Table's metadata a board reads. */
 interface BoardMeta {
   title_column?: string | null
+  /** The columns this person may read, when that is not every column. */
+  readable_columns?: string[] | null
   columns?: { column_name: string; column_type: string; label?: string | null; choices?: string | null; choice_labels?: Record<string, string> | null }[]
 }
 
@@ -22,13 +24,17 @@ const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 /** Where a board reads a Table's choices. */
 export const boardMetaPath = (table: string) => `${tablePath(table)}:meta`
 
-/** The Choice columns a board may group by, in the Table's order. */
-export const boardChoices = (meta: BoardMeta | undefined) => (meta?.columns ?? []).filter((column) => column.column_type === 'Choice')
+/** Whether this person may read a column: a list asking for one they may not is refused whole. */
+const readable = (meta: BoardMeta | undefined, column: string) => !meta?.readable_columns || meta.readable_columns.includes(column)
+
+/** The Choice columns a board may group by, in the Table's order: those this person may read. */
+export const boardChoices = (meta: BoardMeta | undefined) =>
+  (meta?.columns ?? []).filter((column) => column.column_type === 'Choice' && readable(meta, column.column_name))
 /** A Choice column a board may group by. */
 export type BoardChoice = ReturnType<typeof boardChoices>[number]
 
 /** One card being dragged, and the column it started in. */
-type Dragging = { row: string; from: string }
+type Dragging = { row: Row; from: string }
 
 /**
  * A Table's rows as a board. `groupBy` names the Choice column the columns follow (else the Table's first);
@@ -58,12 +64,13 @@ export function Board({
 
   const choices = boardChoices(meta.data)
   const field = groupBy && choices.some((column) => column.column_name === groupBy) ? groupBy : choices[0]?.column_name
-  const titleColumn = meta.data?.title_column || 'row_id'
+  const named = meta.data?.title_column
+  const titleColumn = named && readable(meta.data, named) ? named : 'row_id'
 
   const query = new URLSearchParams()
   if (field) {
     if (filters?.length) query.set('filters', JSON.stringify(filters))
-    query.set('fields', JSON.stringify([...new Set(['row_id', field, titleColumn])]))
+    query.set('fields', JSON.stringify([...new Set(['row_id', 'updated_at', field, titleColumn])]))
     query.set('writable', JSON.stringify([field]))
     query.set('order_by', 'updated_at desc')
     query.set('limit_page_length', '500')
@@ -88,13 +95,15 @@ export function Board({
     byColumn.get(key)!.push(row)
   }
 
-  async function move(row: string, from: string, to: string) {
+  async function move(row: Row, from: string, to: string) {
     if (from === to) return
     setError(null)
     try {
-      // The ordinary save: the row as last read, so someone else's change in between is refused, not overwritten.
-      const saved = await calls.get<Row>(`${tablePath(table)}/${encodeURIComponent(row)}`)
-      await calls.patch(`${tablePath(table)}/${encodeURIComponent(row)}`, { [field!]: to, updated_at: saved.updated_at })
+      const at = `${tablePath(table)}/${encodeURIComponent(String(row.row_id))}`
+      // Read first: a row deleted since the board read it is refused here, where a save would make it again.
+      await calls.get(at)
+      // The ordinary save, as of the row the board showed: someone else's change since then is refused, not overwritten.
+      await calls.patch(at, { [field!]: to, updated_at: row.updated_at })
       await changed(tablePath(table))
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
@@ -108,7 +117,8 @@ export function Board({
     const to = landed?.getAttribute('data-column')
     const card = dragging
     setDragging(null)
-    if (to != null) void move(card.row, card.from, to)
+    // Only a choice takes a card: the column for rows with no value, or with one no longer offered, takes none.
+    if (to && options.includes(to)) void move(card.row, card.from, to)
   }
 
   return (
@@ -155,11 +165,11 @@ export function Board({
                     data-testid="kanban-card"
                     data-card={id}
                     data-movable={String(mayMove)}
-                    onPointerDown={mayMove ? () => setDragging({ row: id, from: column }) : undefined}
+                    onPointerDown={mayMove ? () => setDragging({ row, from: column }) : undefined}
                     className={cx(
                       'rounded-md border border-border bg-surface p-2 text-sm shadow-sm',
                       mayMove && 'cursor-grab',
-                      dragging?.row === id && 'opacity-50',
+                      dragging?.row.row_id === row.row_id && 'opacity-50',
                     )}
                   >
                     {/* A press on the title opens the record; it does not pick the card up. */}
