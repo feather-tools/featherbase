@@ -33,6 +33,12 @@ test("a file the platform refuses says why, in its words and status, and is not 
   expect([refused?.message, refused?.status, refused?.type]).toEqual(['Not permitted to read shelves.bin', 403, 'PermissionError'])
 })
 
+test('a file named in any script keeps its name: the UTF-8 name is taken over the plain one', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : new Response('x', {
+    headers: { 'content-disposition': `attachment; filename="Bill - Chennai.pdf"; filename*=UTF-8''${encodeURIComponent('Bill – சென்னை.pdf')}` } })))
+  expect((await pageClient().download('/api/file/bill')).name).toBe('Bill – சென்னை.pdf')
+})
+
 test("a file the platform names nothing for has no name, and the page's shared client fetches files too", async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : new Response('x')))
   expect((await pageCalls.download('/api/file/plan')).name).toBeNull()
