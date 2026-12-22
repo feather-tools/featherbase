@@ -365,7 +365,7 @@ the ones it has.
 The apps are not built in the client repository. Their `package.json` reaches
 platform packages by paths written from `client-apps/<client>/<app>`, their
 place in a platform checkout
-(`file:../../../packages/shop-floor`), which lead nowhere from another folder,
+(`file:../../../packages/ui-kit`), which lead nowhere from another folder,
 and a link back into the platform does not help: Node and Vite follow it to the
 real folder. So each start copies each app to
 `~/.cache/featherbase/client-folders/<client>-<id>/<app>`, beside a
