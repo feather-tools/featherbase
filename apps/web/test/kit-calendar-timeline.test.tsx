@@ -263,7 +263,7 @@ test('a move refused because the row changed elsewhere redraws the event on its 
   await onDay(7)
   expect(screen.getByTestId('calendar-error')).toHaveTextContent('Someone else changed this Job')
   dragEvent('J-1', 10)
-  await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/table/planner.job/J-1', { starts_on: day(10), updated_at: '2026-12-22 10:00:00' }))
+  await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/table/planner.job/J-1', { starts_on: day(10), ends_on: day(8), updated_at: '2026-12-22 10:00:00' }))
   await onDay(10)
 })
 
