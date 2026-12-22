@@ -66,6 +66,7 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any package's page
 export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, listDefaultsWith, listFields, listLeader, listOrder, readableLinks, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'

@@ -36,12 +36,9 @@ export function isPrincipalTable(table: string | null | undefined): boolean {
 
 const DATE_TYPES = new Set(['Date', 'Datetime'])
 
-export function cell(value: unknown, columnType: string, settings: Settings): string {
-  if (value == null || value === '') return '—'
-  // #1348 board 2: a yes/no reads Yes or No, in muted grey where it is drawn.
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  return formatValue(columnType, value, settings) || '—'
-}
+import { cellText as cell } from '@featherbase/ui-kit'
+
+export { cell }
 
 // #1015: the row's name stays in view, so it may not take the whole window. Flex
 // keeps its Retired badge beside the link rather than clipped with it.
