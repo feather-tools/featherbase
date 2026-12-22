@@ -179,7 +179,7 @@ function FindPerson({ taken, onPick }: { taken: string[]; onPick: (person: { row
   return (
     <div>
       <label className={labelClasses()} htmlFor={input}>Person</label>
-      <PersonPicker name="share-person" label="Person" value={null} exclude={taken} floating pickOnly inputProps={{ id: input, autoFocus: true }}
+      <PersonPicker name="share-person" label="Person" value={null} exclude={taken} floating pickOnly inputProps={{ id: input }}
         onChange={(person, label) => { if (person) onPick({ row_id: person, label: label ?? person }) }}
         words={{ none: 'Nobody found, or they have it already.', refused: 'You can’t look people up here, so you can’t choose anyone to share with.' }} />
     </div>
