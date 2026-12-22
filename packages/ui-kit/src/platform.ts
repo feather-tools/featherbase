@@ -210,7 +210,7 @@ const FORGET = 'featherbase:platform-data-forget'
 type Change = { topics: string[]; from?: unknown }
 
 /** One path's read. `stale`: its answer may be old, so the next to show it reads again. */
-interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; listeners: Set<() => void> }
+interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; following?: boolean; listeners: Set<() => void> }
 
 /** The reads made through one client: one call per path, however many components show it. */
 class Reads {
@@ -246,6 +246,16 @@ class Reads {
     })
     read.listeners.forEach((l) => l())
     return out
+  }
+  /** #1672: a change heard elsewhere. A bulk edit or an undo is heard once per row, so these are grouped: with a read
+   *  out, one more follows it however many are heard meanwhile, and the last change is always drawn. A page's own
+   *  change goes through `load`, which reads again at once. */
+  heard(path: string): void {
+    const read = this.entry(path)
+    if (!read.out) { void this.load(path); return }
+    if (read.following) return
+    read.following = true
+    void read.out.then(() => { read.following = false; void this.load(path) })
   }
   /** Every read sharing a topic: shown ones are read again now, the rest when next shown. */
   changed(topics: readonly string[]): Promise<void> {
@@ -322,7 +332,7 @@ export function onPlatformChange(listen: (topics: string[]) => void): () => void
 export function usePlatformRead<T>(path: string | null, { topics = [], live }: { topics?: readonly string[]; live?: PlatformLive } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
   const store = storeOf(usePlatform())
   // #1672: read again when it changes elsewhere, and once a dropped connection is back.
-  usePlatformLive(path === null ? null : live ?? null, () => { if (path !== null) void store.load(path) })
+  usePlatformLive(path === null ? null : live ?? null, () => { if (path !== null) store.heard(path) })
   const read = path === null ? undefined : store.entry(path, topics)
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}
@@ -346,7 +356,9 @@ export function usePlatformRead<T>(path: string | null, { topics = [], live }: {
 
 /** #1672: calls `changed` when one record or a Table's list changes elsewhere (null: nothing to watch), and once a
  *  dropped connection is back, since a change made meanwhile was missed. For a page that keeps its own data; a kit
- *  read says `live` instead. The server tells a page only about rows its person may read. */
+ *  read says `live` instead, which groups a burst of changes into at most two reads; this calls `changed` once per
+ *  change heard, so a page that reads in it groups them itself. The server tells a page only about rows its person
+ *  may read. */
 export function usePlatformLive(live: PlatformLive | null, changed: () => void): void {
   const calls = usePlatform()
   const latest = useRef(changed)
