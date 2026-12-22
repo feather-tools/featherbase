@@ -7,7 +7,7 @@ Moving an event on the calendar changes only its start, so its end can be left b
 - Moving an event moves its start and its end by the same number of days, so its length stays the same. An event with no end moves only its start.
 - Where the start or end holds a time, the time of day stays as it was.
 - Both dates save together in one change, with the person's own rights. If the person may not change the end, or the server refuses, neither moves and the server's words show.
-- The calendar's end is the timeline's: the column the page names (`endColumn`), else the Table's next readable Date column after the start. The same part draws the calendar in the Admin and on a package's page.
+- The end is the column the page names (`endColumn`), or, with none named, another readable Date column whose name says it is the end (a whole word end, ends or finish: end_date, ends_on, finish_date). Any other date stays: a bill's warranty_until doesn't move with its bill_date, and the calendar never shows it. The same part draws the calendar in the Admin and on a package's page.
 - Stretching a bar on the timeline still changes only its end.
 
 ## Capabilities

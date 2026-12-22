@@ -1,21 +1,13 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: See rows placed on a calendar
+### Requirement: A calendar move keeps an event's length
 
-A table with a date column SHALL offer a calendar view showing each row on
-the day its date falls on, and dragging a row's entry to another day SHALL
-change that row's date to the day it was dropped on. Where the event has an
-end, the move SHALL change the end by the same number of days, so the event
-keeps its length, and SHALL keep any time of day the start or end holds. The
-end is the column the page names, or, with none named, another date column
-whose name says it is the end (end_date, ends_on, finish_date); any other date
-SHALL stay as it is. Both dates SHALL be saved in one change; when the server
-refuses it, neither SHALL move.
-
-#### Scenario: Move an event to another day
-
-- **WHEN** the user drags a task's calendar entry from the 3rd to the 5th
-- **THEN** the task now shows on the 5th, and its date column reads the 5th
+Where an event has an end, moving it on the calendar SHALL change the end by
+the same number of days as the start, keeping any time of day either holds.
+The end is the column the page names, or, with none named, another date
+column whose name says it is the end (end_date, ends_on, finish_date); any
+other date SHALL stay as it is. Both dates SHALL be saved in one change; when
+the server refuses it, neither SHALL move.
 
 #### Scenario: An event keeps its length
 
