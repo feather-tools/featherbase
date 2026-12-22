@@ -80,6 +80,8 @@ RUN pnpm install --frozen-lockfile --filter server... --prod
 
 COPY packages/shared packages/shared
 COPY apps/server apps/server
+# How an instance.json names its apps, read by `featherbase validate` (validate.ts).
+COPY tools/instance-apps.mjs tools/
 COPY --from=web-build /app/apps/web/dist apps/web/dist
 
 ENV NODE_ENV=production
@@ -99,7 +101,7 @@ ARG FEATHERBASE_INSTANCE
 WORKDIR /app
 COPY client-apps client-apps
 COPY example-apps example-apps
-COPY tools/dev.mjs tools/build-instance-apps.mjs tools/
+COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/
 RUN node tools/build-instance-apps.mjs "$FEATHERBASE_INSTANCE" /out
 
 # ---- Stage 5: a client instance's image -------------------------------------

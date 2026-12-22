@@ -1,5 +1,5 @@
 {
   "apps": [
-    "example-apps/tickets"
+    "platform:example-apps/tickets"
   ]
 }
