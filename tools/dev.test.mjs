@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, repoName, repositoryOf, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
 
 function repoWith(site) {
@@ -370,6 +372,29 @@ test('a client repository is installed once, at its root, and each package is bu
   writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3,"changed":true}')
   assert.deepEqual(build(), [true, true])
   assert.deepEqual(runs.slice(3), [['.', 'ci --ignore-scripts'], ['board', 'run build'], ['todo', 'run build']])
+})
+
+// #1675: the kit's one code file, its formatters, is packed into the client repository. A pack made from
+// another platform version would format numbers differently, so it is refused, not used.
+const PLATFORM_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+function packedKit(repo, formatSource) {
+  const stage = mkdtempSync(join(tmpdir(), 'kit-'))
+  mkdirSync(join(stage, 'package'))
+  writeFileSync(join(stage, 'package', 'package.json'), JSON.stringify({ name: '@featherbase/ui-kit', ...(formatSource ? { featherbasePlatform: { formatSource } } : {}) }))
+  mkdirSync(join(repo, '.featherbase'), { recursive: true })
+  execFileSync('tar', ['-czf', join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), '-C', stage, 'package'])
+  rmSync(stage, { recursive: true, force: true })
+}
+
+test("start refuses a packed UI kit made from another platform version's formatters (#1675)", (t) => {
+  const { repo, build } = repoBuild(t)
+  const current = createHash('sha256').update(readFileSync(join(PLATFORM_ROOT, 'packages/ui-kit/src/format.ts'))).digest('hex')
+  packedKit(repo, current)
+  assert.deepEqual(build(), [true, true])
+  packedKit(repo, '0'.repeat(64))
+  assert.throws(build, (error) => error instanceof DevError && /featherbase-ui-kit\.tgz was packed from another platform version: its number and date formats differ from this platform's\. Run pnpm apps:pack .*\.featherbase, then npm update @featherbase\/sdk @featherbase\/ui-kit @featherbase\/app-test-kit/s.test(error.message))
+  packedKit(repo, null)
+  assert.throws(build, /was packed from another platform version/)
 })
 
 const sha512 = (text) => `sha512-${createHash('sha512').update(text).digest('base64')}`

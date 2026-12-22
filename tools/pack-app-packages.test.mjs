@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import * as packing from './pack-app-packages.mjs'
 import { APP_PACKAGES, carried, contractFiles, importedPackages, packedManifest, shipsFile, typesManifest, WORKSPACE } from './pack-app-packages.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./pack-app-packages.mjs', import.meta.url))
@@ -22,11 +23,25 @@ test('the packages an app may depend on are the UI kit, the SDK, the test kit an
   ])
 })
 
-test('the UI kit and the SDK ship types only (ADR 0030 §4): no source, and only the exports a package may use', () => {
+test('the UI kit and the SDK ship types, the kit its one code file, and only the exports a package may use (ADR 0030 §4, #1675)', () => {
   const [kit, sdk] = APP_PACKAGES
-  assert.deepEqual(kit.types.exports, { '.': { types: './src/index.d.ts' }, './theme.css': './src/theme.css' })
+  assert.deepEqual(kit.types.exports, {
+    // Outside a page (a server bundle) the kit's name has code for its formatters only.
+    '.': { types: './src/index.d.ts', default: './src/format.mjs' },
+    './format': { types: './src/format.d.ts', default: './src/format.mjs' },
+    './icons': { types: './src/icons.d.ts' },
+    './theme.css': './src/theme.css',
+  })
   assert.deepEqual(sdk.types.exports, { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } })
   assert.ok(!APP_PACKAGES.slice(2).some((p) => p.types), 'the test kit and Tickets ship source')
+})
+
+test("every subpath the UI kit exports is packed, or named as the platform's own (#1675)", () => {
+  const own = Object.keys(JSON.parse(readFileSync(path.join(root, 'packages/ui-kit/package.json'), 'utf8')).exports)
+  const packedNames = Object.keys(APP_PACKAGES[0].types.exports)
+  const platformOnly = packing.KIT_PLATFORM_ONLY ?? []
+  assert.deepEqual(own.filter((name) => !packedNames.includes(name) && !platformOnly.includes(name)), [], 'a new subpath of the kit must be packed or named platform-only')
+  for (const name of ['./icons', './format']) assert.ok(packedNames.includes(name), name)
 })
 
 test("a types-only package lists what its types import, at the platform's versions, and carries `shared`", () => {
@@ -91,16 +106,23 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     const second = pack('b')
     assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-test-kit.tgz', 'featherbase-sdk.tgz', 'featherbase-ui-kit.tgz', 'tickets.tgz'])
     for (const name of readdirSync(first)) assert.ok(readFileSync(path.join(first, name)).equals(readFileSync(path.join(second, name))), `${name} differs between two runs`)
-    for (const [tarball, own] of [['featherbase-ui-kit.tgz', ['package/src/theme.css']], ['featherbase-sdk.tgz', ['package/vite.mjs', 'package/vite.d.mts']]]) {
+    for (const [tarball, own] of [['featherbase-ui-kit.tgz', ['package/src/theme.css', 'package/src/format.mjs']], ['featherbase-sdk.tgz', ['package/vite.mjs', 'package/vite.d.mts']]]) {
       const listed = execFileSync('tar', ['-tzf', path.join(first, tarball)], { encoding: 'utf8' }).split('\n').filter(Boolean)
       assert.ok(listed.includes('package/src/index.d.ts'), `${tarball}: its types`)
       assert.ok(listed.includes('package/node_modules/shared/src/index.d.ts'), `${tarball}: shared's types are carried inside`)
       // ADR 0030 §4: a client repository holds no platform runtime code, only types (and the preset its build runs).
+      // ADR 0030 §4: a client repository holds no platform runtime code, only types, the preset its build
+      // runs, and the kit's one pure file of formatters, for server bundles (#1675).
       assert.deepEqual(listed.filter((f) => !f.endsWith('.d.ts')).sort(), ['package/node_modules/shared/package.json', 'package/package.json', ...own].sort(), tarball)
     }
     const kitTypes = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-ui-kit.tgz')], { encoding: 'utf8' })
     assert.ok(!kitTypes.includes('internal.d.ts') && !kitTypes.includes('DrillPane'), "the UI kit's private parts are not in its types")
     const kit = execFileSync('tar', ['-tzf', path.join(first, 'featherbase-app-test-kit.tgz')], { encoding: 'utf8' }).split('\n')
+    // The test kit carries the kit's and the SDK's source: a client's component tests run the real thing (#1675).
+    for (const f of ['package/platform/ui-kit/src/index.ts', 'package/platform/ui-kit/package.json', 'package/platform/sdk/src/index.ts']) assert.ok(kit.includes(f), f)
+    assert.ok(!kit.some((f) => /^package\/platform\/.*\.(stories|test)\./.test(f)), 'no stories or tests')
+    const kitManifest = JSON.parse(execFileSync('tar', ['-xzOf', path.join(first, 'featherbase-ui-kit.tgz'), 'package/package.json'], { encoding: 'utf8' }))
+    assert.match(kitManifest.featherbasePlatform?.formatSource ?? '', /^[0-9a-f]{64}$/, 'the pack records which format.ts it was made from')
     for (const f of ['package/vitest.mjs', 'package/node_modules/server/src/index.ts', 'package/node_modules/server/test/pg-test-shared.ts', 'package/node_modules/shared/src/index.ts']) assert.ok(kit.includes(f), f)
     assert.ok(kit.some((f) => f.startsWith('package/node_modules/server/migrations/')), 'migrations')
     assert.deepEqual(execFileSync('tar', ['-tzf', path.join(first, 'tickets.tgz')], { encoding: 'utf8' }).split('\n').filter(Boolean).sort(), ['package/package.json', 'package/src/report-feedback.ts'])
