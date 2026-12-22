@@ -260,8 +260,8 @@ export function ReportView({
 
   // RPT-006: chart points derived from the on-screen rows — grouped → per-group
   // counts (matches the grouped table); ungrouped → each row's value field. This
-  // mirrors the server's /api/report_chart derivation so the pinned dashboard
-  // chart reproduces this preview.
+  // counts what the server's GET /api/chart counts for the pinned chart, which
+  // also names the records behind its bars and puts the largest first.
   const chartData: { label: string; value: number }[] = groupBy && totals
     ? totals.groups.map((g) => ({ label: g.value ?? '', value: g.count }))
     : groupBy

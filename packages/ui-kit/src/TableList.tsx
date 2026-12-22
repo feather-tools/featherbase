@@ -29,7 +29,7 @@ import { OneLine } from './OneLine'
 import { usePlatform, usePlatformRead } from './platform'
 import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
-import { RetiredBadge } from './RetiredBadge'
+import { RetiredBadge } from './Retirement'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, TABLE_CLASSES } from './TableLook'
 

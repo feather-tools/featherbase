@@ -3,6 +3,7 @@
 // from the real in-process server on the sandboxed database.
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { test, expect, renderApp } from './pg-test'
 
 const T = 'Dv Task'
@@ -58,6 +59,8 @@ async function stages(admin: Parameters<typeof renderApp>[1]) {
 }
 
 function dropNetwork(lost: (url: string) => boolean) {
+  // As a page just loaded: what an earlier test read is not still held.
+  forgetPlatformReads()
   const bridge = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     lost(String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url))
@@ -93,10 +96,10 @@ test('a card and a chart the network drops show a dash and say they failed to lo
     cards: [{ label: 'All Tasks', table: T }],
     charts: [{ label: 'By Status', table: T, group_by: 'stage' }],
   } } })
-  dropNetwork((url) => url.startsWith('/api/dashboard/'))
+  dropNetwork((url) => url.startsWith('/api/chart') || url.startsWith('/api/number'))
   await renderApp(`/featherbase/admin/dashboard/${encodeURIComponent(DASH)}`, admin)
   await waitFor(() => expect(screen.getByTestId('card-value-All Tasks').textContent?.trim()).toBe('—'), { timeout: 8000 })
-  expect(await screen.findByText('Failed to load')).toBeInTheDocument()
+  expect(await screen.findByText('This chart couldn’t be read.', { exact: false })).toBeInTheDocument()
 })
 
 test('a dashboard the network drops says it could not be opened', async ({ admin }) => {

@@ -710,7 +710,14 @@ export function validateMigrations(name: string, version: string, tables: State,
   if (previous && previous !== version) refuse('Migration history does not reach the package version')
   const operations = migrations.flatMap(m => m.operations)
   const baseline = structuredClone(tables)
-  for (const op of [...operations].reverse()) backward(baseline, op)
+  // A refusal names the step it is in, so whoever ships the app knows which one to look at.
+  for (const migration of [...migrations].reverse())
+    for (const op of [...migration.operations].reverse()) {
+      try { backward(baseline, op) } catch (error) {
+        if (error instanceof AppError) refuse(`step ${migration.id}: ${error.message}`)
+        throw error
+      }
+    }
   if (!sameDeclaration(replayForward(name, baseline, operations), tables))
     refuse('Migration history does not replay to the final declaration')
   return baseline
