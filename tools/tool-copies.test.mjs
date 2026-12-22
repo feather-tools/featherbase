@@ -22,10 +22,12 @@ function needs(file, seen = new Set()) {
 const missing = (named) => [...new Set([...named].flatMap((file) => [...needs(file)]))].filter((file) => !named.has(file)).sort()
 const toolsIn = (text) => new Set([...text.matchAll(/tools\/([\w.-]+\.mjs)/g)].map(([, file]) => file))
 
-test("the reset fixture's copy of the checkout holds every tools file its files import", () => {
-  const list = read('tools/reset-fixture.mjs').match(/for \(const file of (\[[^\]]*\])\) copyFileSync/)
-  assert.ok(list, 'the fixture names its files in one list')
-  assert.deepEqual(missing(new Set(JSON.parse(list[1].replaceAll("'", '"')))), [])
+test("the reset fixture copies what the CLI imports, so a new import is copied too", async () => {
+  // reset-fixture.mjs connects to Postgres on import only through its functions; reading its list is safe.
+  const { toolsNeeded } = await import('./reset-fixture.mjs')
+  const copied = toolsNeeded('featherbase.mjs')
+  for (const file of ['dev.mjs', 'shared-skills.mjs', 'site-file.mjs', 'instance-apps.mjs']) assert.ok(copied.has(file), file)
+  assert.deepEqual(missing(copied), [])
 })
 
 test("each of the image's stages copies every tools file the files it copies import", () => {
