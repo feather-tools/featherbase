@@ -584,6 +584,6 @@ test('deleting the only row of the last page shows the page before it', async ({
   fireEvent.click(await screen.findByTestId('bulk-delete'))
   fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   await waitFor(() => expect(cellTexts('title')).toHaveLength(20), { timeout: 8000 })
-  // #1623: twenty rows are one page, which needs no page controls.
-  expect(screen.queryByTestId('page-info')).toBeNull()
+  // #1623: twenty rows are one page, which needs no page controls once the count is read again.
+  await waitFor(() => expect(screen.queryByTestId('page-info')).toBeNull())
 })

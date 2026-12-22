@@ -59,7 +59,8 @@ test('items 5, 13: inviting someone ends the banner and the Settings link withou
   await screen.findAllByTestId('setup-result')
   await userEvent.click(screen.getByRole('button', { name: 'Continue to Admin' }))
   await waitFor(() => expect(screen.queryByTestId('first-run-setup')).not.toBeInTheDocument())
-  expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument()
+  // The setup check is read again: the banner goes without a reload.
+  await waitFor(() => expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument())
   await openSettings()
   await waitFor(() => expect(screen.getByTestId('welcome-link')).toBeInTheDocument())
   expect(screen.queryByTestId('setup-administrators-link')).not.toBeInTheDocument()
