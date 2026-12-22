@@ -61,7 +61,7 @@ function renderBoard({
       return { data: rows.map((r) => ({ ...r, ...(asked ? { updated_at: '2026-12-22 09:00:00' } : {}) })), writable: { [field]: movable } } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
-    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(
     <PlatformProvider calls={calls}>
@@ -166,7 +166,7 @@ test('a Table with no choice says so', async () => {
   const calls: PlatformCalls = {
     get: async <T,>() => ({ name: 'plain', columns: [{ column_name: 'title', column_type: 'Data' }] }) as T,
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
-    patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+    patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(<PlatformProvider calls={calls}><Board table="plain" /></PlatformProvider>)
   expect(await screen.findByTestId('kanban-no-select')).toHaveTextContent('This Table has no Choice column to group by.')
@@ -208,7 +208,7 @@ function renderLiveBoard(rows: (Row & { updated_at: string })[]) {
       return { data: rows.map((r) => ({ ...r })), writable: { stage: rows.map((r) => r.row_id) } } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
-    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
+    patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   render(<PlatformProvider calls={calls}><Board table="planner.job" /></PlatformProvider>)
   return { patch }

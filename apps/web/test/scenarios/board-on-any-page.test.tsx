@@ -10,6 +10,7 @@ import { Board, PlatformProvider, pageCalls, signPageCallsAs } from '@featherbas
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
+import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
 
@@ -28,10 +29,9 @@ afterEach(async () => {
   await loadInstalledApps()
 })
 
-type Client = { token?: string; post<T>(path: string, body: unknown): Promise<T>; get<T>(path: string): Promise<T> }
 
 /** The app's page: the kit's Board alone, signed in as the page's own client is (here, the tab's stored sign-in). */
-async function onThePage(as: Client) {
+async function onThePage(as: TestClient) {
   cleanup()
   localStorage.setItem('fc_token', as.token!)
   signPageCallsAs({})
@@ -41,7 +41,7 @@ async function onThePage(as: Client) {
   return screen.findByTestId('kanban-view', {}, LONG)
 }
 
-async function inTheAdmin(as: Client) {
+async function inTheAdmin(as: TestClient) {
   cleanup()
   await renderApp(`/featherbase/admin/table/${tableSlug(JOBS)}/view/kanban`, as as Parameters<typeof renderApp>[1])
   return screen.findByTestId('kanban-view', {}, LONG)
@@ -58,14 +58,14 @@ async function move(title: string, to: string) {
   fireEvent.pointerUp(screen.getByTestId('kanban-view'))
 }
 
-async function aJob(admin: Client) {
+async function aJob(admin: TestClient) {
   expect(await discoverPackages([PLANNER])).toEqual([])
   await admin.post('/api/install_app', { name: 'planner' })
   await admin.post('/api/save_row', { table: JOBS, row: { row_id: 'JOB-FENCE', title: 'Paint the fence', stage: 'Open' } })
 }
 
 scenario('A card moved on a package\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
-  let planner: Client
+  let planner: TestClient
   await step('a Job of the app "planner" in the stage "Open"', async () => {
     await aJob(admin)
     planner = await createUser({ email: 'planner@example.test', roles: ['Planner'] })
@@ -91,7 +91,7 @@ scenario('A card moved on a package\'s page shows moved in the Admin, and the ot
 }, 90_000)
 
 scenario("Someone who may only read sees cards they can't move", async ({ admin, createUser }, step) => {
-  let reader: Client
+  let reader: TestClient
   await step('a Job of the app "planner" in the stage "Open"', () => aJob(admin))
   await step("a person who may read the app's Jobs but not change them", async () => {
     reader = await createUser({ email: 'reader@example.test', roles: [] })
