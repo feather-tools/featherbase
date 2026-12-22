@@ -1,11 +1,20 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { raisedClasses } from './Card'
 import { fmtClockTime, fmtDateTime } from './format'
+import type { RecordForm } from './RecordForm'
 
 /** #1267: a saved record's one save state, at the tab row's right end. Hover
  *  or focus shows when it last changed and who changed it (a link to them);
  *  after a save on this page, the time of that save. */
-export function SaveState({ dirty, savedHere, savedAt, updatedAt, by }: {
+export function SaveState(props: { form: RecordForm<any>; by?: ReactNode } | Shown) {
+  const { form } = props as { form?: RecordForm<any> }
+  return form
+    ? <Shown dirty={form.dirty} savedHere={!!form.savedAt && !form.dirty} savedAt={form.savedAt} updatedAt={form.record?.updated_at} by={props.by} />
+    : <Shown {...(props as Shown)} />
+}
+
+/** A save state given each part, as the Admin's form does. */
+interface Shown {
   dirty: boolean
   /** "Saved" just now, from this page's own save. */
   savedHere: boolean
@@ -13,7 +22,9 @@ export function SaveState({ dirty, savedHere, savedAt, updatedAt, by }: {
   updatedAt: unknown
   /** Who made the last change, as a link to them; nothing when the viewer may not open them. */
   by?: ReactNode
-}) {
+}
+
+function Shown({ dirty, savedHere, savedAt, updatedAt, by }: Shown) {
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState({ top: 0, right: 0 })
   const anchor = useRef<HTMLSpanElement>(null)

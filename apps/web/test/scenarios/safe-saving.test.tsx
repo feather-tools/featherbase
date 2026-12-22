@@ -4,7 +4,7 @@
 import { join, resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach } from 'vitest'
-import { ChangedElsewhere, Field, PlatformProvider, SaveState, TextInput, pageCalls, signPageCallsAs, useRecordForm } from '@featherbase/ui-kit'
+import { Field, PlatformProvider, SaveNotice, SaveState, TextInput, pageCalls, signPageCallsAs, useRecordForm } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -35,7 +35,7 @@ function TaskForm() {
   if (!form.record) return <p>Loading</p>
   return (
     <div>
-      <ChangedElsewhere form={form} />
+      <SaveNotice form={form} />
       <Field label="Quantity" error={form.errors.quantity}>
         <TextInput value={form.values.quantity ?? ''} onChange={(e) => form.set('quantity', e.target.value === '' ? null : Number(e.target.value))} />
       </Field>

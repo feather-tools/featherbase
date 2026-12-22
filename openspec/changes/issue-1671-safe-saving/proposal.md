@@ -24,6 +24,6 @@ None.
 
 ## Impact
 
-- `@featherbase/ui-kit`: `useRecordForm`, `RecordForm` types, `SaveState`, `ChangedElsewhere`.
+- `@featherbase/ui-kit`: `useRecordForm` and its `RecordForm` type, `SaveState`, and `SaveNotice` (someone else's change, or a refusal about no one field).
 - Admin: `SaveState.tsx` wraps the kit's. FormView is unchanged.
 - No server change: the platform already refuses a stale save (409) and names the fields of an invalid one (417).
