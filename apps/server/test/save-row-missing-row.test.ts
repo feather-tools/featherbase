@@ -75,3 +75,48 @@ describe('a save naming a missing row on a Table with generated ids', () => {
     expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
   })
 })
+
+// Fable review of #1738: the refusal must not depend on what is sent, nor on how the Table names its rows.
+describe('what someone who may not change a record is told does not depend on whether it is there', () => {
+  type Client = Parameters<typeof save>[0]
+  const columns = [{ column_name: 'title', column_type: 'Data', in_list_view: true }, { column_name: 'qty', column_type: 'Int' }, { column_name: 'stage', column_type: 'Data' }]
+  const sent: Record<string, Record<string, unknown>> = {
+    'a good value': { title: 'x' },
+    'a bad value': { qty: 'not a number' },
+    'an unknown column': { nonsense: 1 },
+    'the workflow state it has': { stage: 'Open' },
+    'another workflow state': { stage: 'Closed' },
+    'an amended copy': { title: 'x', amended_from: 'anything' },
+  }
+  const json = (method: string, body: unknown) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+  for (const id_pattern of [undefined, 'prompt'])
+    test(`on a Table with ${id_pattern ? 'ids given by hand' : 'generated ids'}`, async ({ admin, createUser }) => {
+      const table = 'Save Probe'
+      const url = (id = '') => `/api/table/${encodeURIComponent(table)}${id && `/${id}`}`
+      await admin.post('/api/table_def', { name: table, is_submittable: true, columns, ...(id_pattern ? { id_pattern } : {}) })
+      const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table, row: { ...(id_pattern ? { row_id: 'ROW-1' } : {}), title: 'a', stage: 'Open' } })
+      await admin.post('/api/save_row', { table: 'Workflow', row: { row_id: 'Save Probe Flow', ref_table: table, is_active: true, state_field: 'stage',
+        states: [{ state: 'Open', target_status: 'draft' }, { state: 'Closed', target_status: 'draft' }],
+        transitions: [{ state: 'Open', action: 'Close', next_state: 'Closed', allowed: 'System Manager' }] } })
+      const viewers: Record<string, Client> = {
+        'no grant': await createUserWithRole(admin, createUser, { role: 'Save Probe None', table: [] }),
+        'read only': await createUserWithRole(admin, createUser, { role: 'Save Probe Reader', table, can_read: true }),
+      }
+      const ways: Record<string, (who: Client, id: string, row: Record<string, unknown>) => Promise<Response>> = {
+        save_row: (who, id, row) => who.fetch('/api/save_row', json('POST', { table, row: { row_id: id, ...row } })),
+        update: (who, id, row) => who.fetch(url(id), json('PATCH', row)),
+        create: (who, id, row) => who.fetch(url(), json('POST', { row_id: id, ...row })),
+      }
+      for (const [viewer, who] of Object.entries(viewers))
+        for (const [way, send] of Object.entries(ways))
+          for (const [what, row] of Object.entries(sent)) {
+            const there = await answer(await send(who, row_id, row))
+            const missing = await answer(await send(who, 'NEVER-THERE', row))
+            const label = `${viewer}, ${way}, ${what}`
+            expect.soft(there.status, label).toBe(403)
+            expect.soft([missing.status, missing.body.error.type, missing.body.error.message], label)
+              .toEqual([there.status, there.body.error.type, there.body.error.message])
+          }
+    })
+})
