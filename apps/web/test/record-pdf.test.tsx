@@ -70,3 +70,17 @@ test('a PDF that never arrives says it could not be made', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The PDF could not be made. Check your connection and try again.')
 })
+
+test("the saved file's address stays a minute, so a browser that starts the download late still saves it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderButton(async () => ({ blob: new Blob(['%PDF']), name: 'BIN_1.pdf' }))
+    await user.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:pdf-1')
+  } finally { vi.useRealTimers() }
+})
