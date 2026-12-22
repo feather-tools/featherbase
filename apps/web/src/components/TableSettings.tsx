@@ -13,7 +13,7 @@ import { ArchiveTable, ArchivedBanner, canArchive } from './ArchiveTable'
 import { SaveAsView } from './TableViews'
 import { namingPreview } from './NamingControl'
 import { SettingsList } from './SettingsList'
-import { AddColumnPane, ColumnPane, ColumnsList } from './TableSettingsColumns'
+import { AddColumnPane, ColumnPane, ColumnsList, columnsModeOf } from './TableSettingsColumns'
 import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
 
 // #1623: a Table's design on a page of its own, reached from More → Table Settings on its list: one page of lists
@@ -24,7 +24,8 @@ import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
 /** What this person may do to the Table's design, as the list's More offered it. */
 export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: boolean } | null | undefined, isSystemManager: boolean) {
   const own = Boolean(meta && !meta.system && !isSystemWritten(meta) && !meta.data_source && !isView(meta))
-  const columns = Boolean(caps?.manage) && own
+  // #1623: platform and outside Tables keep the Columns list the old Columns page gave them, as far as each allows.
+  const columnsMode = caps?.manage ? columnsModeOf(meta) : null
   const naming = isSystemManager && !isSystemWritten(meta) && !isView(meta)
   const permissions = isSystemManager && !isView(meta)
   const merge = Boolean(caps?.manage) && own
@@ -33,7 +34,7 @@ export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: b
   const remove = isSystemManager && Boolean(meta && !meta.system && !isSystemWritten(meta))
   // New View… as More offers it on the list.
   const views = isSystemManager && meta?.kind === 'table' && !meta.data_source && !isSystemWritten(meta) && !isArchived(meta)
-  return { columns, naming, permissions, merge, rename, archive, remove, views, any: Boolean(caps?.manage) || isSystemManager }
+  return { columns: columnsMode, naming, permissions, merge, rename, archive, remove, views, any: Boolean(caps?.manage) || isSystemManager }
 }
 
 const ACTION = 'whitespace-nowrap text-action hover:underline'
@@ -61,7 +62,7 @@ export function TableSettings({ table }: { table: string }) {
   const close = () => setOpen(null)
   const column = open?.kind === 'column' ? def.columns.find((c) => c.column_name === open.name) : undefined
   // A pane opens beside the lists, which narrow to make room; a column renamed or removed closes its pane.
-  const pane = open?.kind === 'column' ? (column ? <ColumnPane key={column.column_name} def={def} column={column} onClose={close} /> : null)
+  const pane = open?.kind === 'column' ? (column && may.columns && may.columns !== 'platform' ? <ColumnPane key={column.column_name} def={def} mode={may.columns} column={column} onClose={close} /> : null)
     : open?.kind === 'add-column' ? <AddColumnPane def={def} onClose={close} onAdded={(name) => setOpen({ kind: 'column', name })} />
     : open?.kind === 'role' ? <RolePane key={open.role} def={def} role={open.role} onClose={close} />
     : open?.kind === 'add-role' ? <AddRolePane def={def} onClose={close} onAdded={(role) => setOpen({ kind: 'role', role })} />
@@ -82,7 +83,7 @@ export function TableSettings({ table }: { table: string }) {
       ) : (
         <SplitWithPane place="right" pane={pane}>
           <div className="grid gap-8 pb-8">
-            {may.columns && <ColumnsList def={def} open={open?.kind === 'column' ? open.name : null}
+            {may.columns && <ColumnsList def={def} mode={may.columns} open={open?.kind === 'column' ? open.name : null}
               onOpen={(name) => setOpen({ kind: 'column', name })} onAdd={() => setOpen({ kind: 'add-column' })} />}
             {may.permissions && <AccessList def={def} open={open?.kind === 'role' ? open.role : null}
               onOpen={(role) => setOpen({ kind: 'role', role })} onAdd={() => setOpen({ kind: 'add-role' })} />}

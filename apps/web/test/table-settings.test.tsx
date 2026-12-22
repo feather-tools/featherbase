@@ -1,7 +1,10 @@
 // #1623: Table Settings is one page of lists (Columns, Who Can Use It, This Table), and a column or a role opens in a
 // pane beside them. What the scenarios in scenarios/list-view.test.tsx leave out: the pane's other parts, adding and
 // removing, the rights a submitted Table has, the This Table lines and a refused tick. Made-up names throughout.
-import { afterEach, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import postgres from 'postgres'
+import { invalidateSources } from 'server/src/sources/registry'
+import { EXTERNAL_DATABASE_URL } from 'server/test/external-database'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { tableHref } from 'shared'
@@ -154,4 +157,78 @@ test('This Table holds Name, Row IDs, Views, Merge, Archive and Delete for a Sys
   expect(lines.getByTestId('open-merge')).toHaveAttribute('href', expect.stringContaining('/merge'))
   expect(lines.getByTestId('archive-table')).toBeInTheDocument()
   await waitFor(() => expect(table).toHaveTextContent(`Removes ${SHELF} and its 1 row for good.`))
+})
+
+// #1623: the old Columns page went on platform Tables and on Tables read from an outside database; Table Settings
+// keeps what each allows.
+test("a platform Table's columns are listed read-only, saying they are the platform's", async ({ admin }) => {
+  await renderApp(`${tableHref('Import Log')}/settings`, admin)
+  expect(await screen.findByTestId('columns-platform', {}, W)).toHaveTextContent('Import Log is a platform Table: its columns belong to the platform and cannot be changed here.')
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
+  const columns = list('Columns')
+  expect(columns.queryAllByRole('button')).toEqual([])
+  const ticks = columns.getAllByRole('checkbox', { name: /^In List: / })
+  expect(ticks.length).toBeGreaterThan(0)
+  for (const tick of ticks) expect(tick).toBeDisabled()
+  expect(columns.queryByRole('checkbox', { name: /^Required: / })).not.toBeInTheDocument()
+})
+
+const OUTSIDE_ENV = 'WEB_TST_SETTINGS_URL'
+process.env[OUTSIDE_ENV] = EXTERNAL_DATABASE_URL
+let outside: postgres.Sql
+beforeAll(async () => {
+  outside = postgres(EXTERNAL_DATABASE_URL, { max: 1, onnotice: () => {} })
+  await outside.unsafe('drop schema if exists web_tst_settings cascade')
+  await outside.unsafe(`create schema web_tst_settings;
+    create table web_tst_settings.bin (id bigint primary key, code text, zone text);
+    insert into web_tst_settings.bin values (1, 'B-1', 'East')`)
+})
+afterAll(async () => {
+  await outside.unsafe('drop schema if exists web_tst_settings cascade')
+  await outside.end({ timeout: 5 })
+})
+
+test('a Table read from an outside database keeps its label, In List and the title on Table Settings, and nothing else', async ({ admin }) => {
+  invalidateSources()
+  await admin.post('/api/table/Data%20Source', { row_id: 'web-tst-settings', engine: 'postgres', url_env: OUTSIDE_ENV, default_schema: 'web_tst_settings', access: 'read_only' })
+  await admin.post('/api/table/Data%20Source/web-tst-settings:reflect', { tables: ['web_tst_settings.bin'], names: { 'web_tst_settings.bin': 'Tst Bin' } })
+  const bin = async () => admin.get<{ title_column?: string; columns: { column_name: string; label?: string; in_list_view?: boolean }[] }>(`/api/table/${enc('Tst Bin')}:meta`)
+  const zoneBefore = (await bin()).columns.find((c) => c.column_name === 'zone')!
+  await renderApp(`${tableHref('Tst Bin')}/settings`, admin)
+  expect(await screen.findByTestId('columns-bound', {}, W)).toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
+  expect(list('Columns').queryByRole('checkbox', { name: /^Required: / })).not.toBeInTheDocument()
+
+  // In List, in the list.
+  await userEvent.click(list('Columns').getByRole('checkbox', { name: `In List: ${zoneBefore.label ?? 'zone'}` }))
+  await waitFor(async () => expect((await bin()).columns.find((c) => c.column_name === 'zone')?.in_list_view).toBe(!zoneBefore.in_list_view), W)
+
+  // The label and the title, in the pane, which offers nothing else the outside database owns.
+  await userEvent.click(screen.getByTestId('column-open-zone'))
+  const zone = pane(zoneBefore.label ?? 'zone')
+  for (const id of ['remove-column', 'column-pane-reqd']) expect(zone.queryByTestId(id)).not.toBeInTheDocument()
+  expect(zone.queryByRole('button', { name: /^Rename / })).not.toBeInTheDocument()
+  expect(zone.queryByRole('button', { name: /into a link$/ })).not.toBeInTheDocument()
+  const label = zone.getByLabelText('Label')
+  await userEvent.clear(label)
+  await userEvent.type(label, 'Bin Zone')
+  await userEvent.click(zone.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await bin()).columns.find((c) => c.column_name === 'zone')?.label).toBe('Bin Zone'), W)
+  await screen.findByRole('complementary', { name: 'Bin Zone' }, W)
+  await userEvent.click(pane('Bin Zone').getByRole('checkbox', { name: 'Names Each Row' }))
+  await waitFor(async () => expect((await bin()).title_column).toBe('zone'), W)
+})
+
+test('a right that does not apply still shows where a role holds it, so it can be taken away', async ({ admin }) => {
+  await seed(admin)
+  await grantRole(admin, { table: SHELF, role: 'Shelf Clerk', can_read: true, can_submit: true })
+  await openSettings(admin)
+  const header = async () => [...(await screen.findByRole('region', { name: 'Who Can Use It' }, W)).querySelectorAll('th[scope=col]')].map((th) => th.textContent)
+  await waitFor(async () => expect(await header()).toEqual(['Role', 'Read', 'Change', 'Add', 'Delete', 'Submit']), W)
+  expect(screen.getByTestId('access-stale')).toHaveTextContent(`Submit does not apply: ${SHELF}'s rows are not submitted.`)
+  await userEvent.click(list('Who Can Use It').getByRole('checkbox', { name: 'Submit: Shelf Clerk' }))
+  await waitFor(async () => expect(await header()).toEqual(['Role', 'Read', 'Change', 'Add', 'Delete']), W)
+  expect(screen.queryByTestId('access-stale')).not.toBeInTheDocument()
+  const perms = await admin.get<{ perms: { role: string; can_read?: boolean; can_submit?: boolean }[] }>(`/api/permissions/${enc(SHELF)}`)
+  expect(perms.perms.find((g) => g.role === 'Shelf Clerk')).toMatchObject({ can_read: true, can_submit: false })
 })
