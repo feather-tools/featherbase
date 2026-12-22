@@ -17,7 +17,7 @@ const META = {
 }
 const ROWS = Array.from({ length: 25 }, (_, i) => ({
   row_id: `ITEM-${String(i + 1).padStart(2, '0')}`, item_name: i === 0 ? 'Apricots' : i === 1 ? 'Beans' : `Item ${i + 1}`,
-  shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n', supplier: i === 24 ? 'SUP-1' : i === 23 ? 'SUP-2' : null,
+  shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n', supplier: i === 24 ? 'SUP-1' : i === 23 ? 'SUP-2' : null, lead_source: 'Walk-in',
 }))
 /** The Items with a link to their supplier, a row of another Table. */
 const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', 'Reference', { reference_table: 'pantry.supplier' })] }
@@ -278,4 +278,34 @@ test('a link filter counts among the filters the list has no box for', async () 
   renderList()
   await rowsShown(['Item 25'])
   expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+})
+
+test('a page the address names as no whole number is written back as the page shown', async () => {
+  history.replaceState(null, '', '/pantry/?list.page=2.5')
+  renderList()
+  await rowsShown(['Item 5'])
+  await waitFor(() => expect(address().get('list.page')).toBe('2'))
+})
+
+test("a Choice value is a chip, as in the Admin's list", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  const row = screen.getByTestId('list-rows').querySelector('[data-row-id="ITEM-25"]')!
+  expect(row.querySelector('[data-chip]')).toHaveTextContent('Bottom')
+})
+
+test("a source column's value is a plain tag, never a tinted chip", async () => {
+  meta = { ...META, columns: [...META.columns, column('lead_source', 'Choice', { choices: 'Walk-in\nPhone' })] }
+  renderList()
+  await rowsShown(['Item 25'])
+  const row = screen.getByTestId('list-rows').querySelector('[data-row-id="ITEM-25"]')!
+  const tag = within(row as HTMLElement).getByText('Walk-in')
+  expect(tag.closest('[data-chip]')).toBeNull()
+  expect(tag.className).toMatch(/\bbg-tag\b/)
+})
+
+test("the list sits on the page's white panel, as the Admin's list does", async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.getByTestId('table-list').className).toMatch(/\bbg-surface\b/)
 })
