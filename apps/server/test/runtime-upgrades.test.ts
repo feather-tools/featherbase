@@ -13,6 +13,7 @@ import { invalidateMeta } from '../src/meta'
 import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
 import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
+import { addLogAsBefore1587, ledgerOf, otherVersion } from './step-checksums-world'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 
@@ -743,3 +744,47 @@ describe("differences from what an app declares", () => {
   })
 })
 
+
+// #1694: an app an older platform installed holds a ledger whose checksums that platform's parser took.
+describe('An app an older platform installed upgrades', () => {
+  async function packageOf(manifest: Record<string, unknown>) {
+    const directory = await mkdtemp(resolve('test/.upgrade-'))
+    await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+    return directory
+  }
+  async function installedByAnOlderPlatform(admin: TestClient, installed: string) {
+    await discoverPackages([installed])
+    await admin.post('/api/install_app', { name: 'other' })
+    await sql`update installed_app set migration_ledger = ${sql.json(ledgerOf(addLogAsBefore1587()))} where name = 'other'`
+  }
+
+  test('its unedited steps are accepted, and the upgrade records them as written', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3'))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: '0.0.3' })
+      const [{ migration_ledger }] = await sql`select migration_ledger from installed_app where name = 'other'`
+      expect(migration_ledger).toEqual([
+        { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee' },
+        { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e' },
+      ])
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  test('a step edited since is refused', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3', { label: 'Remark' }))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' }), 417, 'Migration checksum history changed or was omitted')
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+})
