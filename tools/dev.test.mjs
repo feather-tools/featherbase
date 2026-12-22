@@ -392,6 +392,21 @@ test('a packed platform package is checked against the lockfile: a new one is re
   assert.deepEqual(runs.filter(([, command]) => command.startsWith('ci')).length, 2)
 })
 
+test('a package is built again for a change two workspaces away, or in any file at the repository\'s root', (t) => {
+  const { repo, build } = repoBuild(t, { workspaces: ['board', 'todo', 'core'] })
+  mkdirSync(join(repo, 'core', 'src'), { recursive: true })
+  writeFileSync(join(repo, 'core', 'package.json'), JSON.stringify({ name: '@acme/core' }))
+  writeFileSync(join(repo, 'core', 'src', 'core.ts'), 'one')
+  writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@acme/todo': '*' } }))
+  writeFileSync(join(repo, 'todo', 'package.json'), JSON.stringify({ name: '@acme/todo', dependencies: { '@acme/core': '*' } }))
+  build()
+  writeFileSync(join(repo, 'core', 'src', 'core.ts'), 'two')
+  assert.deepEqual(build(), [true, true])
+  writeFileSync(join(repo, 'vite.shared.ts'), 'export {}')
+  assert.deepEqual(build(), [true, true])
+  assert.deepEqual(build(), [false, false])
+})
+
 test('a package is built again when a workspace it depends on, or the root it shares, changes', (t) => {
   const { repo, build } = repoBuild(t)
   writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@acme/todo': '*' } }))

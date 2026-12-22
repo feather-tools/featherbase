@@ -42,7 +42,7 @@
 | Have your AI agent show you around and build something | [Try it with your AI](#try-it-with-your-ai) |
 | Run it on your machine | [Quick start](#quick-start), then the [setup guide](docs/GETTING-STARTED.md) |
 | Build an app with Claude Code or another agent | [Building with an AI agent](#building-with-an-ai-agent) |
-| Work on Featherbase itself | [Contributing](#contributing) and [AGENTS.md](AGENTS.md) |
+| Work on Featherbase itself | [Contributing](#contributing) and [CLAUDE.md](CLAUDE.md) |
 | Know where it's heading | [Vision](docs/VISION.md) |
 
 ## Try it with your AI
@@ -80,7 +80,7 @@ the token's label.
 
 | Need | Read |
 |---|---|
-| Rules for working here (issues, branches, reviews, hard rules) | [AGENTS.md](AGENTS.md) |
+| Rules for working here (issues, branches, reviews, hard rules) | [CLAUDE.md](CLAUDE.md) |
 | What the system promises | [`openspec/specs/`](openspec/specs/), the sole authority on behaviour |
 | What words mean, and the ones retired | [CONTEXT.md](CONTEXT.md) |
 | Why it is built this way | [`adr/`](adr/) (accepted ADRs are never edited) |
@@ -380,7 +380,7 @@ in a generic store.
 Featherbase is developed spec-first. Every change starts from a GitHub issue and
 an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change, is built
 test-first, and is checked the way a user would check it, in the browser. The
-working rules for people and agents are in [AGENTS.md](AGENTS.md), and the
+working rules for people and agents are in [CLAUDE.md](CLAUDE.md), and the
 commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.md](docs/TESTING.md).
 
 ## Documentation
@@ -390,7 +390,7 @@ commands that check a change are [above](#for-ai-agents). More in [docs/TESTING.
 - [Vocabulary](CONTEXT.md): the words the project uses, and the ones it retired
 - [Specifications](openspec/specs/): what the system promises
 - [Decisions](adr/): architecture decision records
-- [Working rules](AGENTS.md): for people and agents changing the code
+- [Working rules](CLAUDE.md): for people and agents changing the code
 - [Testing](docs/TESTING.md) · [Deploying](docs/DEPLOY.md) · [Previews](docs/PREVIEW.md)
 
 ## Licence

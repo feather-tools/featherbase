@@ -435,16 +435,24 @@ export function buildFingerprint(app) {
   }
   add(app.root)
   if (app.repo) {
-    // What the repository's packages share: its root files, and each workspace this one depends on by name.
-    for (const entry of readdirSync(app.repo).sort())
-      if (entry === 'package.json' || entry === 'package-lock.json' || /^tsconfig.*\.json$/.test(entry)) add(join(app.repo, entry))
+    // What the repository's packages share: every file at its root, and each
+    // workspace this one depends on by name, and theirs in turn.
+    for (const entry of readdirSync(app.repo, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
+      if (entry.isFile() && !notBuiltFrom(entry.name)) add(join(app.repo, entry.name))
     const workspaces = workspacePackages(app.repo)
-    let pkg = {}
-    try { pkg = JSON.parse(readFileSync(join(app.root, 'package.json'), 'utf8')) } catch {}
-    for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).sort()) {
-      const folder = workspaces.get(name)
-      if (folder && folder !== app.root) add(folder)
+    const follow = (folder) => {
+      let pkg = {}
+      try { pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) } catch {}
+      for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).sort()) {
+        const found = workspaces.get(name)
+        if (found && !seen.has(found)) {
+          add(found)
+          follow(found)
+        }
+      }
     }
+    seen.add(app.root)
+    follow(app.root)
   }
   return hash.digest('hex')
 }

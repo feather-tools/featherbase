@@ -374,7 +374,7 @@ export async function purgeRows(table: string, args: Record<string, unknown>, us
     let deleted = 0
 
     // A surviving document changes only through the engine's own update
-    // (AGENTS.md invariant 2), bound to this transaction: its validation,
+    // (CLAUDE.md invariant 2), bound to this transaction: its validation,
     // hooks and scripts run and what they change is kept, its history and
     // revision move, and a refusal rolls the whole delete back. That covers
     // a cleared link, and a line removed from a document that stays.
