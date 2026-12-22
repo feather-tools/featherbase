@@ -58,9 +58,11 @@ An app SHALL be able to add a save rule (a validator) and a delete-and-rename ru
 
 Such rules run after the Table's own rules, ordered by app name, whatever order the
 apps were installed or started in. Each refusal begins "Rule from <app title>:". While
-the app is switched off its rules do not run. The Table's settings page can list them,
-to anyone who may read the Table, under "Rules from other packages", in the order they
-run, each marked paused while its app is off.
+the app is switched off its rules do not run, wherever it was switched off. The Table's
+rules list (`GET /api/table_def/:name/rules`) gives them to anyone who may read the
+Table, in the order they run, each marked paused while its app is off. A rule SHALL name
+one Table, never `*`. Renaming the Table stops its rules from other apps: the rename
+dialog names them before the rename, and the rename's answer lists them.
 
 #### Scenario: An undeclared rule is refused
 
@@ -75,7 +77,12 @@ run, each marked paused while its app is off.
 #### Scenario: A switched-off app's rule pauses
 
 - **WHEN** an administrator switches off one of those apps
-- **THEN** its rule no longer refuses saves, and Store's settings page lists it as paused
+- **THEN** its rule no longer refuses saves, and Store's rules list shows it as paused
+
+#### Scenario: Renaming a Table names the rules that stop
+
+- **WHEN** a System Manager opens the rename dialog of a Table two apps add rules to
+- **THEN** the dialog names both apps' rules as stopping under the new name, and after the rename they no longer run
 
 ### Requirement: A Table an app took over rests while the app is off
 
