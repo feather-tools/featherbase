@@ -22,7 +22,7 @@ export interface RecordActivity {
   follow: FollowMode
   people: ConversationPeople
 }
-interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
+interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string; hidden?: boolean }[] }
 
 /** One record's comments and history. `format`: how the page writes values, where it has its own way. */
 export function Comments({ table, row, format }: { table: string; row: string; format?: ChangeFormat }) {
@@ -39,7 +39,10 @@ export function Comments({ table, row, format }: { table: string; row: string; f
     ? <Notice tone="negative">Comments and history could not be read.</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
 
-  const { comments, versions, created, follow, people } = activity.data
+  const { comments, created, follow, people } = activity.data
+  // A hidden column is the Table's own bookkeeping: that the record was edited is said, its values are not.
+  const hidden = new Set(described.data?.columns.filter((column) => column.hidden).map((column) => column.column_name))
+  const versions = activity.data.versions.map((version) => ({ ...version, data: version.data && { ...version.data, changed: version.data.changed?.filter(([column]) => !hidden.has(column)) } }))
   /** Sends a change; every place showing comments has the new answer when it resolves. */
   const sent = async (call: Promise<unknown>) => {
     // A refusal says why in the platform's words; anything else was not answered, and says no more than that.

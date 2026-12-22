@@ -870,7 +870,7 @@ export function CaseFile({
             </section>
             {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
                 ticket. Internal notes stay on the Activity tab, for support. */}
-            <Comments table="tickets.ticket" row={ticket.row_id} />
+            <div className="platform-part mt-4"><Comments table="tickets.ticket" row={ticket.row_id} /></div>
           </>
         )}
         {tab === 'Workflow' && (
