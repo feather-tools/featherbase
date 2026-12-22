@@ -961,10 +961,10 @@ interface SaveOptions {
 /**
  * #1728: a file chosen on a record not yet saved, or by a page that names no row, was uploaded for its Table only, so as
  * a private file it opens for whoever may read that File row. The save that creates or changes the record ties it to the
- * record, in the same change, so it
- * opens for whoever may open the record: only a file this record's own file columns point to, that this person
- * uploaded for this Table, and that no row holds yet. A loose upload, someone else's, or one for another Table stays
- * as it is, and a refused save ties nothing.
+ * record, in the same change, so it opens for whoever may open the record: only a private file this record's own file
+ * columns point to, that this person uploaded for this Table, and that no row holds yet. A public file (every one
+ * uploaded before #1728 too), a loose upload, someone else's, or one for another Table stays as it is, and a refused
+ * save ties nothing.
  */
 async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, user: string) {
   const urls = meta.columns
@@ -973,7 +973,7 @@ async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, u
     .filter((value): value is string => typeof value === 'string' && value !== '')
   if (!urls.length) return
   await tx`update file set ref_name = ${String(row[meta.row_key])}
-    where file_url in ${tx(urls)} and ref_table = ${meta.name} and ref_name is null and created_by = ${user}`
+    where file_url in ${tx(urls)} and ref_table = ${meta.name} and ref_name is null and created_by = ${user} and is_private`
 }
 
 function assertStoredFileUrl(meta: TableMeta, row: RowValues, allowed: unknown) {

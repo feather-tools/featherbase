@@ -21,7 +21,7 @@ A file put in a record's file column SHALL be private, in the Admin and on any p
 
 ### Requirement: A file chosen on a record opens with the record once it is saved
 
-Saving a record, new or changed, SHALL tie to it, in the same change, each file its own file columns point to that the person saving uploaded for that Table and that no record holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
+Saving a record, new or changed, SHALL tie to it, in the same change, each private file its own file columns point to that the person saving uploaded for that Table and that no record holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
 
 #### Scenario: A new note's photo
 
