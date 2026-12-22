@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "planner",
+  "version": "0.0.1",
+  "title": "Planner",
+  "server": "server.mjs",
+  "entryTable": "planner.job",
+  "roles": ["Planner"],
+  "tables": [{
+    "name": "planner.job", "label": "Job", "module": "Planner", "id_pattern": "prompt", "title_column": "title",
+    "columns": [
+      {"column_name": "title", "label": "Title", "column_type": "Data"},
+      {"column_name": "stage", "label": "Stage", "column_type": "Choice", "choices": "Open\nDoing\nDone"},
+      {"column_name": "starts_on", "label": "Starts on", "column_type": "Date"},
+      {"column_name": "ends_on", "label": "Ends on", "column_type": "Date"}
+    ]
+  }],
+  "permissions": [
+    {"table": "planner.job", "role": "All", "can_read": true},
+    {"table": "planner.job", "role": "Planner", "can_read": true, "can_create": true, "can_write": true}
+  ]
+}
