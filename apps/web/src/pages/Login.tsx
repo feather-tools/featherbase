@@ -7,7 +7,7 @@ import { Button, Field, Notice, TextInput, buttonClasses, inputClasses, labelCla
 import { Logo } from '../components/Logo'
 import { AccountChooser, useBrowserAccounts } from '../components/AccountChooser'
 import { pageLoad } from '../lib/page-load'
-import { SignInPanel, hasOtherWays } from '../components/SignInPanel'
+import { SignInPanel, hasOtherWays, signInAgainHref } from '../components/SignInPanel'
 import type { BrowserAccount } from '../lib/api'
 
 export function safeLoginNext(
@@ -352,15 +352,19 @@ export function LoginPage() {
   }
 
   // #1255: an account whose session ended opens the form it signed in with,
-  // its ID filled in.
+  // its ID filled in. #1722: Google's and Microsoft's own page is their form.
   function signInAgain(account: BrowserAccount) {
+    const provider = signInAgainHref(account)
+    if (provider && (methods === null || methods.some((m) => m.kind === account.method_kind))) {
+      rememberLoginNext(next)
+      return pageLoad.assign(provider)
+    }
     setUseAnother(true)
     if (account.method_kind === 'delegated_password' && account.method) {
       setRememberedDelegatedId(account.method, account.sign_in_id)
       refreshRemembered()
       switchMode('delegated', account.method)
-    } else if (account.method_kind !== 'google' && account.method_kind !== 'microsoft') {
-      // Google and Microsoft sign in on their own page: the form shows their buttons.
+    } else if (!provider) {
       setPrefillId(account.sign_in_id ?? '')
       switchMode('password')
     }

@@ -120,6 +120,14 @@ test('a retry start sends Google the account picker', async ({ api }) => {
   expect(new URLSearchParams(loc.split('?')[1]).get('prompt')).toBe('select_account')
 })
 
+// #1722: signing a listed account in again names it, so Google does not ask which account.
+test('a named account is asked for by name, without the account picker', async ({ api }) => {
+  await configureGoogle({ client_id: 'test-client-id' })
+  const res = await api.fetch('/api/oauth/google/login?login_hint=asha%40example.test', { headers: PAGE })
+  const to = new URL(res.headers.get('location')!).searchParams
+  expect([to.get('login_hint'), to.get('prompt')]).toEqual(['asha@example.test', null])
+})
+
 describe('the refusal code a failed sign-in carries to the page', () => {
   test('each kind of failure maps to its short code, and anything unrecognised is a Google failure', async () => {
     const { signInRefusal, NOT_PROVISIONED, ADDRESS_IN_USE, GOOGLE_OFF } = await import('../src/sign-in')
