@@ -98,6 +98,19 @@ describe('#1728: a file chosen on a new record is tied to it when it is saved', 
   })
 })
 
+describe('#1728: a file chosen on a saved record is tied to it when the change is saved', () => {
+  test("a page's upload for the Table only, then saved onto the record, opens for someone who may read the record", async ({ admin, createUser }) => {
+    const { writer, reader } = await people(admin, createUser)
+    const saved = await writer.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: NOTE, row: { title: 'North gate' } })
+    const url = await upload(writer, 'gate.png', NOTE)
+    try {
+      await writer.post('/api/save_row', { table: NOTE, row: { row_id: saved.row_id, updated_at: saved.updated_at, photo: url } })
+      expect(await tiedTo(url)).toEqual({ table: NOTE, row: saved.row_id })
+      expect(await opens(reader, url)).toBe(200)
+    } finally { await deleteStored(url).catch(() => {}) }
+  })
+})
+
 describe('#1728: a column whose files are public says so in its metadata', () => {
   test("the site's logo, a person's picture and a glossary picture are public; another file column is not", async ({ admin }) => {
     const publicFiles = async (table: string) => Object.fromEntries(
