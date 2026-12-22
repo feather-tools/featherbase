@@ -58,8 +58,7 @@ Set-Content .env.local "DATABASE_URL=postgres://postgres:YOUR_PASSWORD@127.0.0.1
 ```
 
 URL-encode symbols in the password (`@` becomes `%40`, `#` becomes `%23`).
-Keep credentials out of Git. These instructions are not a claim of testing on
-a personal Windows machine; CI verifies the command surface separately.
+Keep credentials out of Git. These Windows instructions are not tested: no CI job runs on Windows.
 
 **Start clean:** stop Featherbase, preview with `featherbase reset`, then run
 `featherbase reset --yes; if ($LASTEXITCODE -eq 0) { featherbase setup }` in PowerShell.
@@ -203,8 +202,8 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<instance>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `example/tickets` defaults to
-`featherbase_example_tickets`. An explicit `DATABASE_URL` overrides either default.
+as start: no name defaults to `featherbase`; `made_up_client/tickets-only` defaults to
+`featherbase_made_up_client_tickets-only`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -253,12 +252,12 @@ The development shortcut `pnpm dev` also starts only Featherbase. To build,
 install and configure the apps of a named instance, name it explicitly:
 
 ```bash
-featherbase start example/tickets
+featherbase start made_up_client/tickets-only
 ```
 
-The `pnpm dev example/tickets` shortcut does the same. Named instances live at
+The `pnpm dev made_up_client/tickets-only` shortcut does the same. Named instances live at
 `client-apps/<client>/instances/<instance>/instance.json`. This repository holds
-only `example/tickets`; a client's own instances live in the client's repository.
+only `made_up_client/tickets-only`; a client's own instances live in the client's repository.
 Its `apps` name each app the way a repository of its own does (below): a
 folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
 an app of the platform's source, as in `"platform:example-apps/tickets"`.
