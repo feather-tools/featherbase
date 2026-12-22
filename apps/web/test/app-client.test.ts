@@ -37,6 +37,23 @@ describe("an app's own reads and actions", () => {
     expect(await orders.act('ship', {}).catch(e => e)).toMatchObject({ message: 'That did not go through. Try again.', status: 404 })
   })
 
+  // #1671: a page can show what is wrong beside the box it is about.
+  it("a refusal carries the platform's type and its words for each field it names", async () => {
+    const fields = { quantity: 'Quantity must be at least 1', due: 'Due is required' }
+    stub({
+      '/api/app_actions/orders/ship': { status: 417, body: { error: { type: 'ValidationError', message: 'Check the order', fields } } },
+      '/api/app_reads/orders/open_orders': { status: 403, body: { error: { type: 'PermissionError', message: 'Orders is not open to you.' } } },
+      '/api/save_row': { status: 417, body: { error: { type: 'ValidationError', message: 'Check the order', fields } } },
+    })
+    const refused = await orders.act('ship', {}).catch(e => e)
+    expect(refused).toBeInstanceOf(ApiError)
+    expect(refused).toMatchObject({ message: 'Check the order', status: 417, type: 'ValidationError', fields })
+    expect(await orders.table('orders.order').save({ quantity: 0 }).catch(e => e)).toMatchObject({ status: 417, type: 'ValidationError', fields })
+    const plain = await orders.read('open_orders').catch(e => e) as ApiError
+    expect(plain).toMatchObject({ message: 'Orders is not open to you.', status: 403, type: 'PermissionError' })
+    expect(plain.fields).toBeUndefined()
+  })
+
   it("a refusal that is not JSON (a gateway's own page) still gets the call's plain words", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad Gateway</html>', { status: 502 })))
     expect(await orders.read('open_orders').catch(e => e)).toMatchObject({ message: 'Request failed', status: 502 })
@@ -252,13 +269,15 @@ describe("a Table's rows, from an app's page", () => {
     expect(await lines.row('L1')).toEqual({ row_id: 'L1', qty: 2 })
   })
 
-  it('saves a row and retires one, saying why', async () => {
+  it('saves a row, retires one, saying why, and puts it back in use', async () => {
     serve(() => ({ status: 200, body: { row_id: 'L1' } }))
     expect(await lines.save({ qty: 3 })).toEqual({ row_id: 'L1' })
     await lines.retire('L 1', 'Entered twice')
+    await lines.reactivate('L 1')
     expect(calls.map(c => [c.method, c.path, c.body])).toEqual([
       ['POST', '/api/save_row', { table: 'orders.order line', row: { qty: 3 } }],
-      ['POST', '/api/table/orders.order%20line/L%201:retire', { reason: 'Entered twice' }]])
+      ['POST', '/api/table/orders.order%20line/L%201:retire', { reason: 'Entered twice' }],
+      ['POST', '/api/table/orders.order%20line/L%201:reactivate', {}]])
     expect(calls[0].headers).toMatchObject({ 'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'orders@1.2.0' })
   })
 

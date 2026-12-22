@@ -1,0 +1,96 @@
+// #1658: who a row is assigned to is read by everyone who can open the row, and by no one else.
+import { describe, expect } from 'vitest'
+import { sql } from '../../src/db'
+import { expectApiError, grantRole, makePerson } from '../fixtures'
+import { test } from '../pg-test'
+import { scenarioFor } from '../scenario'
+import type { TestClient } from 'feather-testing-postgres'
+
+const scenario = scenarioFor(test, 'assignments-tags-and-rules')
+const TASK = 'Asn Task'
+const READER = 'Asn Task Reader'
+const path = (row: string, table = TASK) => `/api/assignments/${encodeURIComponent(table)}/${row}`
+
+/** A Task assigned to Priya, whose Person row has an address and a phone; READER may read Tasks and nothing else. */
+async function assignedTask(admin: TestClient) {
+  await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+  await grantRole(admin, { table: TASK, role: READER, can_read: true })
+  const { row_id: row } = await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count the stock' } })
+  const priya = await makePerson({ full_name: 'Priya Asn', email: 'priya-asn@example.com' })
+  await admin.post('/api/assign', { table: TASK, row_id: row, assign_to: priya, description: 'private words' })
+  return { row, priya }
+}
+
+describe('who a row is assigned to (#1658)', () => {
+  scenario('A reader sees who the row is assigned to', async ({ admin, createUser }, step) => {
+    let task!: Awaited<ReturnType<typeof assignedTask>>, user!: TestClient, answer: unknown
+    await step('a Task assigned to Priya', async () => { task = await assignedTask(admin) })
+    await step('a user who can open the Task but may not look people up or see to-do lists', async () => {
+      user = await createUser({ roles: [READER] })
+      await expectApiError(user.get('/api/table/Person'), { status: 403, type: 'PermissionError' })
+      await expectApiError(user.get('/api/table/ToDo'), { status: 403, type: 'PermissionError' })
+    })
+    await step('the user asks who the Task is assigned to', async () => { answer = await user.get(path(task.row)) })
+    await step("the answer is Priya's name and nothing else about Priya", () => {
+      expect(answer).toEqual({ assignees: [{ id: task.priya, name: 'Priya Asn', can_open: false }] })
+    })
+  })
+
+  scenario("Someone who can't open the row learns nothing", async ({ admin, createUser }, step) => {
+    let task!: Awaited<ReturnType<typeof assignedTask>>, user!: TestClient, asked!: Promise<unknown>
+    await step('a Task assigned to Priya', async () => { task = await assignedTask(admin) })
+    await step("a user who can't open the Task", async () => { user = await createUser({ roles: [] }) })
+    await step('the user asks who the Task is assigned to', () => { asked = user.get(path(task.row)); asked.catch(() => {}) })
+    await step('the user is refused', () => expectApiError(asked, { status: 403, type: 'PermissionError' }))
+  })
+
+  test('reading a Table does not open the rows a Data Scope leaves out', async ({ admin, createUser }) => {
+    const task = await assignedTask(admin)
+    const other = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Another' } })).row_id
+    const user = await createUser({ roles: [READER] })
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: user.user, allow_table: TASK, for_value: other } })
+    expect(await user.get(path(other))).toEqual({ assignees: [] })
+    await expect(user.get(path(task.row))).rejects.toThrow()
+  })
+
+  test('a finished to-do is no longer an assignment', async ({ admin }) => {
+    const task = await assignedTask(admin)
+    await sql`update todo set todo_status = 'Closed' where reference_name = ${task.row}`
+    expect(await admin.get(path(task.row))).toEqual({ assignees: [] })
+  })
+
+  test('a retired to-do is no longer an assignment', async ({ admin }) => {
+    const task = await assignedTask(admin)
+    const [todo] = await sql`select row_id from todo where reference_name = ${task.row}`
+    await admin.post(`/api/table/ToDo/${todo!.row_id}:retire`, { reason: 'Assigned by mistake' })
+    expect(await admin.get(path(task.row))).toEqual({ assignees: [] })
+  })
+
+  test('someone who may open the person is told so; a person with no name is "Unnamed person"', async ({ admin }) => {
+    const task = await assignedTask(admin)
+    const unnamed = await makePerson({ full_name: null, username: null, email: 'unnamed-asn@example.com' })
+    await admin.post('/api/assign', { table: TASK, row_id: task.row, assign_to: unnamed })
+    expect((await admin.get<{ assignees: unknown[] }>(path(task.row))).assignees).toEqual(expect.arrayContaining([
+      { id: task.priya, name: 'Priya Asn', can_open: true }, { id: unnamed, name: 'Unnamed person', can_open: true }]))
+  })
+
+  // The rule for assigning is as before this read: create on ToDo, and the row must open.
+  test('seeing who a row is assigned to does not let a person assign it', async ({ admin, createUser }) => {
+    const task = await assignedTask(admin)
+    const user = await createUser({ roles: [READER] })
+    expect(await user.get(`/api/table/${encodeURIComponent(TASK)}/${task.row}:capabilities`)).toMatchObject({ assign: false })
+    await expectApiError(user.post('/api/assign', { table: TASK, row_id: task.row, assign_to: task.priya }), { status: 403, type: 'PermissionError' })
+  })
+
+  test('to assign by address a person needs create on ToDo and read on Person, and nothing more', async ({ admin, createUser }) => {
+    const task = await assignedTask(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Asn Assigner' } })
+    await grantRole(admin, { table: 'ToDo', role: 'Asn Assigner', can_create: true })
+    await grantRole(admin, { table: 'Person', role: 'Asn Assigner', can_read: true })
+    const user = await createUser({ roles: [READER, 'Asn Assigner'] })
+    await makePerson({ full_name: 'Alex Asn', email: 'alex-asn@example.com' })
+    await user.post('/api/assign', { table: TASK, row_id: task.row, assign_to: 'alex-asn@example.com' })
+    expect((await user.get<{ assignees: { name: string }[] }>(path(task.row))).assignees.map((a) => a.name)).toEqual(['Priya Asn', 'Alex Asn'])
+  })
+})

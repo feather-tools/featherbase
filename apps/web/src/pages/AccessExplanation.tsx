@@ -25,7 +25,7 @@ interface Explanation {
   read: TableReach[]
   change: TableReach[]
   limits: { table: string; value: string; title: string | null; set_by: string; set_by_name?: string | null; set_at: string }[]
-  shares: { table: string; row_id: string; title: string | null; write: boolean; reshare: boolean; shared_by: string; shared_by_name?: string | null; shared_at: string }[]
+  shares: { table: string; row_id: string; title: string | null; write: boolean; ends_on: string | null; shared_by: string; shared_by_name?: string | null; shared_at: string }[]
   scope: {
     app: string
     title: string
@@ -165,7 +165,7 @@ export function AccessExplanation({ person: asked }: { person: string }) {
               {data.shares.map((s) => (
                 <li key={`${s.table}/${s.row_id}`} data-testid="access-share">
                   <span className="font-medium text-ink">{s.table}: <Rec table={s.table} id={s.row_id} name={s.title ?? s.row_id} /></span>
-                  <span className="text-ink"> ({s.write ? 'can change' : 'read only'}{s.reshare ? ', can share on' : ''})</span>
+                  <span className="text-ink"> ({s.write ? 'can change' : 'read only'}{s.ends_on ? `, ends after ${fmtDate(s.ends_on)}` : ''})</span>
                   <By who={s.shared_by} name={s.shared_by_name} when={s.shared_at} verb="shared" />
                 </li>
               ))}

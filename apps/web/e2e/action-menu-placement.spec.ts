@@ -30,13 +30,14 @@ test('Record actions stays fully visible when a long title puts it at the left o
   const headers = await adminAuth(request)
   const saved = await request.post('/api/save_row', {
     headers,
-    data: { table: 'Person', row: { full_name: `Priya Example ${Date.now()} · Regional buyer for the northern stores and the seasonal festival range` } },
+    // A role: nobody shares one (#1661), so no Share button stands to the left of "Record actions".
+    data: { table: 'Role', row: { row_id: `Regional buyer ${Date.now()} for the northern stores and the seasonal festival range, with every department` } },
   })
   expect(saved.status()).toBe(201)
   const { row_id } = await saved.json() as { row_id: string }
 
   await session
-    .visit(`/featherbase/admin/table/Person/row/${row_id}`)
+    .visit(`/featherbase/admin/table/Role/row/${encodeURIComponent(row_id)}`)
     .clickButton('Record actions')
     .step('every action in the menu is inside the visible area', async ({ page }) => {
       const items = await overflow(page, 'Record actions')

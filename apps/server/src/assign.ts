@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { actorNames } from './actor-names'
 import { sql } from './db'
 import { saveDoc } from './document'
 import { publishUserEvent } from './realtime'
@@ -28,7 +29,9 @@ export async function createAssignment(
     },
     assignedBy,
   )
-  const subject = `${assignedBy} assigned you ${table} ${name}`
+  // The assigner by name: a person's id is never shown.
+  const by = (await actorNames([assignedBy])).get(assignedBy) ?? 'Someone'
+  const subject = `${by} assigned you ${table} ${name}`
   await sql`
     insert into notification_log ${sql({
       row_id: randomBytes(5).toString('hex'),

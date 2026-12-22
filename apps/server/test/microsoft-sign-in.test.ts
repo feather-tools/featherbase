@@ -44,6 +44,16 @@ describe('real Microsoft', () => {
     expect(q.get('redirect_uri')).toMatch(/^https?:\/\/[^/]+\/api\/oauth\/microsoft\/callback$/)
   })
 
+  // #1722: signing a listed account in again names it, so Microsoft does not ask which account.
+  test('a named account is asked for by name, without the account picker; otherwise the picker shows', async ({ api }) => {
+    await configureMicrosoft({ client_id: CLIENT })
+    const start = async (path: string) => new URL((await api.fetch(path)).headers.get('location')!).searchParams
+    const named = await start('/api/oauth/microsoft/login?login_hint=asha%2Bmade-up%40example.test')
+    expect([named.get('login_hint'), named.get('prompt')]).toEqual(['asha+made-up@example.test', null])
+    const plain = await start('/api/oauth/microsoft/login')
+    expect([plain.get('login_hint'), plain.get('prompt')]).toEqual([null, 'select_account'])
+  })
+
   test('a configured tenant is the endpoint used', async ({ api }) => {
     await configureMicrosoft({ client_id: CLIENT, tenant: TENANT })
     const res = await api.fetch('/api/oauth/microsoft/login')
