@@ -180,7 +180,12 @@ An action SHALL be able to make an enabled person the creator of one row of a Ta
 
 ### Requirement: An app reads and proposes only on Tables it declares and an administrator lists
 
-An app MAY declare base Tables of the instance, another app's included, with the columns it reads and the columns it proposes on. It SHALL read and propose on one only when the Table is both declared and listed by an administrator in the app's linked Tables setting, and only the declared columns. These reads SHALL run as the app, so the caller needs no permission on the Table. A read SHALL NOT be able to propose or decide.
+An app MAY declare base Tables of the instance, another app's included, with the columns it reads and proposes on. It SHALL read and propose on one only when the Table is declared and listed in the app's linked Tables setting, and only the declared columns. These reads SHALL run as the person the app reads for. A read SHALL NOT be able to propose or decide.
+
+#### Normative details for the whole requirement
+
+- A read SHALL return only the rows and columns the person may read; a Table they may not read SHALL read as nothing.
+- A job, which has no person, SHALL read as the app.
 
 #### Scenario: Not listed
 
@@ -191,6 +196,11 @@ An app MAY declare base Tables of the instance, another app's included, with the
 
 - **WHEN** an app asks for a column it didn't declare, or proposes on one
 - **THEN** it is refused
+
+#### Scenario: A person who may not read the Table
+
+- **WHEN** an app reads a declared, listed Table for someone with no permission to read it
+- **THEN** the read returns no rows, and the app is told the Table is not available to them
 
 ### Requirement: An app can ask whether a base Table can be read now
 An app SHALL be able to ask whether a declared base Table can be read now, and be told no, without failing its read, for one not listed, deleted, unsupported or missing a declared column.
