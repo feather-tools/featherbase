@@ -63,6 +63,18 @@ async function rowInScope(principal: string, table: string, rowId: string): Prom
   }
 }
 
+/** #1672: may this person read this one row, by the row read the API serves? For someone who may not read its Table,
+ *  that is a share: it counts while it holds, and not once it ends. */
+async function readsRow(principal: string, table: string, rowId: string): Promise<boolean> {
+  const { getDoc } = await import('./document')
+  try {
+    await getDoc(table, rowId, principal)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A deleted row can no longer be read; its event goes to a scoped
  *  subscriber only when the Table's own scope names it and no Reference
  *  column points at a scoped Table (where membership is now unknowable). */
@@ -97,7 +109,9 @@ export async function eventVisibleTo(principal: string, msg: RealtimeEvent): Pro
   if (payload?.row_id == null || typeof payload.table !== 'string') return true
   // Roles can change after subscribing (a service account's roles endpoint,
   // a person's form): read permission is rechecked too.
-  if (!(await hasPermission(principal, payload.table, 'read'))) return false
+  if (!(await hasPermission(principal, payload.table, 'read')))
+    // #1672: a row shared with them, on its own row channel, while they may still read it.
+    return msg.channel === `row:${payload.table}:${String(payload.row_id)}` && msg.event !== 'deleted' && readsRow(principal, payload.table, String(payload.row_id))
   const protectedRow = await needsMandatoryRowRead(payload.table)
   if (protectedRow) return msg.event !== 'deleted' && rowInScope(principal, payload.table, String(payload.row_id))
   if (await isPrivileged(principal)) return true
@@ -143,7 +157,10 @@ export async function canSubscribe(user: SessionUser, channel: string): Promise<
     if (!table) return false
     // person-rename R2: a row outside the subscriber's Data Scope is not
     // theirs to watch, whichever kind of principal they are.
-    return (await hasPermission(user.row_id, table, 'read')) && rowInScope(user.row_id, table, rest.slice(table.length + 1))
+    const rowId = rest.slice(table.length + 1)
+    // #1672: without the Table, only a row they may read, as one shared with them.
+    if (!(await hasPermission(user.row_id, table, 'read'))) return readsRow(user.row_id, table, rowId)
+    return rowInScope(user.row_id, table, rowId)
   }
   return false
 }
