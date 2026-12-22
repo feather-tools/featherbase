@@ -1,4 +1,4 @@
-// #1501 (AGENTS.md § UI rules, docs/design/look-and-relationships-spec.md): table columns declare a kind, and
+// #1501 (CLAUDE.md § UI rules, docs/design/look-and-relationships-spec.md): table columns declare a kind, and
 // alignment, digits and format come from it (shop-floor's TableLook.tsx). No screen sets text-align on a table
 // cell or header by hand. This guard reads source, like record-links-guard.test.ts: it counts, per file, the
 // alignment set by hand on a th, td, thead or tr — a text-left/right/center class or textAlign in a .tsx, a

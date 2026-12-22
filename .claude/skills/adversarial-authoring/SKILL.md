@@ -1,6 +1,6 @@
 ---
 name: adversarial-authoring
-description: Use when rules or instructions mention "adversarial-authoring", "adversarial authoring", "model council", "cross-model review", or "mixture of models", or when an artifact is complex or critical (security, permissions, data) — then propose it to the human first. Claude Code version - the reviewer is the Codex CLI when installed, otherwise a different Claude model than the author; runs only with the human's consent.
+description: Use when rules or instructions mention "adversarial-authoring", "adversarial authoring", "model council", "cross-model review", or "mixture of models", or when an artifact is complex or critical (security, permissions, data) — then propose it to the human first. Claude Code version - the reviewer is Opus or Fable, whichever did not write the draft; runs only with the human's consent.
 license: MIT
 ---
 
@@ -23,25 +23,15 @@ Run it only if the human says yes. Without a yes, author the artifact normally.
 The `adversarial-author` subagent (`.claude/agents/`), on the session's model unless the human
 names another. Note which model it ran on.
 
-## 3. The reviewer — a different model family when possible
+## 3. The reviewer — Opus or Fable, not the author's model
 
-1. **Codex CLI, if installed** (`command -v codex`). Write the task context and the author's
-   draft to a temporary file, and ask Codex for a read-only review in the output format of
-   `.claude/agents/adversarial-reviewer.md`:
+Run the `adversarial-reviewer` subagent with a model override: `fable` when the author ran on Opus
+(or any other model), `opus` when the author ran on Fable. A reviewer on the author's own model is
+not adversarial: if the other model is not available, say so and ask whether to continue with a
+single-model review. Don't use Codex, even where the `codex` command is installed.
 
-   ```bash
-   codex exec --sandbox read-only -o <review-file> - < <prompt-file>
-   ```
-
-   Read the review from `<review-file>`.
-2. **Otherwise, a different Claude model than the author.** Run the `adversarial-reviewer`
-   subagent with a model override that differs from the author's (for example, `sonnet` when the
-   author ran on `opus`, or the other way round). A reviewer on the author's own model is not
-   adversarial: if no other model is available, say so and ask whether to continue with a
-   single-model review.
-
-If neither works, say that adversarial authoring could not be completed and ask whether to author
+If that does not work, say that adversarial authoring could not be completed and ask whether to author
 the artifact normally.
 
-Record the author's and the reviewer's model (or "Codex CLI") in the council notes, under a
+Record the author's and the reviewer's model in the council notes, under a
 `## Council` line above `## Author Summary`.
