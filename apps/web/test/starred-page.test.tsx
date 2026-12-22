@@ -54,12 +54,18 @@ afterEach(() => {
 })
 
 describe('the Starred page', () => {
-  test('someone without the Admin sees their records, each a link with its Table and status', async ({ admin, createUser }) => {
-    await renderApp(STARRED_PATH, await errands(admin, createUser))
+  test('each record is a link with its Table and status; without the Admin, and with no page of its app, it is plain text', async ({ admin, createUser }) => {
+    const plain = await renderApp(STARRED_PATH, await errands(admin, createUser))
     expect(await order()).toEqual(['Call the electrician', 'Order the paint', 'Book the van'])
-    const row = (await screen.findByRole('link', { name: 'Call the electrician' })).closest('li')!
+    const row = rowOf('Call the electrician')
     expect(within(row).getByTestId('star-table')).toHaveTextContent(TASK)
     expect(within(row).getByTestId('star-status')).toHaveTextContent('Open')
+    // #1683: a link would lead them to the Admin, which refuses them.
+    expect(within(row).queryByRole('link')).toBeNull()
+    plain.unmount()
+    await admin.put('/api/stars', { table: TASK, row_id: 'E-1' })
+    await renderApp(STARRED_PATH, admin)
+    expect(await screen.findByRole('link', { name: 'Call the electrician' })).toHaveAttribute('href', rowHref(TASK, 'E-1'))
   })
 
   test('the arrow keys move a record, which keeps the focus, and the order is saved', async ({ admin, createUser }) => {
@@ -135,9 +141,9 @@ describe('the Starred page', () => {
     const user = await errands(admin, createUser)
     await renderApp(STARRED_PATH, user)
     const fold = await screen.findByRole('button', { name: 'Finished 1' })
-    expect(screen.queryByRole('link', { name: 'Pay the florist' })).toBeNull()
+    expect(screen.queryByText('Pay the florist')).toBeNull()
     fireEvent.click(fold)
-    await screen.findByRole('link', { name: 'Pay the florist' })
+    await screen.findByText('Pay the florist')
     fireEvent.click(screen.getByRole('button', { name: 'Clear Stars' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Finished/ })).toBeNull())
     await waitFor(async () => expect(await saved(user)).toEqual(['Call the electrician', 'Order the paint', 'Book the van']))

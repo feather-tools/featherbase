@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { THEME_CHANGE_EVENT, paintTheme, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
+import { RecordStar, THEME_CHANGE_EVENT, paintTheme, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -390,8 +390,10 @@ function App() {
               </div>
             )}
             {visible.map((ticket) => (
+              // The star stands beside the button that opens the ticket: a button may not hold another.
+              <div className="ticket-row" key={ticket.row_id}>
+              <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} /></span>
               <button
-                key={ticket.row_id}
                 className={`ticket${selected === ticket.row_id || under[selected] === ticket.row_id ? ' selected' : ''}${isDone(ticket) ? ' done' : ''}`}
                 aria-pressed={selected === ticket.row_id || under[selected] === ticket.row_id}
                 onClick={() => {
@@ -415,6 +417,7 @@ function App() {
                     .map((part, i) => <span key={i}>{i > 0 && ' · '}<span className={i === 2 && !ticket.assigned_to ? 'meta-part unassigned' : 'meta-part'}>{part}</span></span>)}
                 </span>
               </button>
+              </div>
             ))}
           </div>
           <article className="detail" aria-busy={detailLoading || busy}>
