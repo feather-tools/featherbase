@@ -296,7 +296,7 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
 
 test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', title: 'Call the electrician' } })
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', body: 'Call the electrician' } })
   const reader = await appOnlyReader(admin, createUser)
   await reader.put('/api/stars', { table: 'barproof.note', row_id: 'asd-note' })
   const left: string[] = []

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit/internal'
 import { Indicator } from '../components/Indicator'
 import { RowStar } from '../components/RowStar'
@@ -85,13 +85,25 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
   }
   function drop() {
     if (!drag) return
-    const at = drag.order.findIndex((s) => starKey(s) === starKey(drag.star))
-    if (starKey(stars[at]!) !== starKey(drag.star)) onMove(drag.star, drag.order[at + 1] ?? null)
+    // What it sits above, if anything, in a list. Read from each list by itself: the stars may have changed meanwhile.
+    const above = (order: Star[]) => order[order.findIndex((s) => starKey(s) === starKey(drag.star)) + 1] ?? null
+    const [was, now] = [above(stars), above(drag.order)]
+    if ((was && starKey(was)) !== (now && starKey(now))) onMove(drag.star, now)
     setDrag(null)
   }
+  // The row lands where the list shows it, wherever on the page it is let go: people overshoot the first and last row.
+  // Escape, or letting go outside the page, leaves it where it was.
+  useEffect(() => {
+    if (!drag) return
+    const allow = (e: DragEvent) => e.preventDefault()
+    const land = (e: DragEvent) => { e.preventDefault(); drop() }
+    window.addEventListener('dragover', allow)
+    window.addEventListener('drop', land)
+    return () => { window.removeEventListener('dragover', allow); window.removeEventListener('drop', land) }
+  })
   return (
     <>
-      <ul ref={list} aria-label="Starred records" onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); drop() }}>
+      <ul ref={list} aria-label="Starred records">
         {shown.map((s) => (
           <li key={starKey(s)} data-star-key={starKey(s)} onDragEnter={() => over(s)}
             className={cx(ROW, drag && starKey(drag.star) === starKey(s) ? 'bg-action-tint' : 'hover:bg-subtle')}>

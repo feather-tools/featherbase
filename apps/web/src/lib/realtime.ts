@@ -97,7 +97,8 @@ export class RealtimeClient {
       this.channels.set(ch, count + 1)
       if (count === 0) added.push(ch)
     }
-    this.ensure()
+    // Watching nothing needs no connection.
+    if (mine.length) this.ensure()
     this.send('subscribe', added)
     let active = true
     return () => {

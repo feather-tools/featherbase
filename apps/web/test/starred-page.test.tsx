@@ -97,7 +97,9 @@ describe('the Starred page', () => {
     const past = screen.getByRole('heading', { name: 'Starred' })
     expect(fireEvent.dragOver(past)).toBe(false)
     fireEvent.drop(past)
-    await waitFor(async () => expect((await saved(user)).slice(0, 3)).toEqual(['Order the paint', 'Book the van', 'Call the electrician']))
+    // The finished errand keeps its own place in the saved list; the page shows it apart.
+    await waitFor(async () => expect((await saved(user)).filter((t) => t !== 'Pay the florist')).toEqual(['Order the paint', 'Book the van', 'Call the electrician']))
+    expect(await order()).toEqual(['Order the paint', 'Book the van', 'Call the electrician'])
   })
 
   test('a record finished elsewhere leaves the list by itself, even while a row is being dragged', async ({ admin, createUser }) => {

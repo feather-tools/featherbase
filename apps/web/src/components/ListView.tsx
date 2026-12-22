@@ -255,7 +255,8 @@ export function ListView({
     const { starred: _, ...rest } = nav.step
     nav.replace(on ? { ...rest, starred: true } : rest)
   }
-  const pageFilters: Filter[] = [...(baseFilters ?? []), ...starFilters, ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  const ownFilters: Filter[] = [...(baseFilters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  const pageFilters: Filter[] = [...ownFilters, ...starFilters]
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   const settingsWrite = useRef(Promise.resolve())
@@ -287,7 +288,9 @@ export function ListView({
     return () => opener?.focus()
   }, [confirmingBulkDelete])
   const filterKey = JSON.stringify([pageFilters, filters])
-  useEffect(() => setStart(0), [filterKey])
+  // #1650: taking a star off changes which rows a starred list has, not what was asked for, so its page stays.
+  const askedKey = JSON.stringify([ownFilters, starredOnly, filters])
+  useEffect(() => setStart(0), [askedKey])
   useEffect(() => setSelected(new Set()), [filterKey, start, table])
   // #100 pattern 5 (Access subdatasheets): rows of tables with Sub-table
   // columns expand their child rows inline via a chevron.
@@ -919,7 +922,7 @@ export function ListView({
           <Button aria-pressed={starredOnly} onClick={() => showStarred(!starredOnly)} data-testid="starred-filter"
             className={`whitespace-nowrap ${starredOnly ? 'bg-action-tint text-action' : ''}`}
             icon={<Star aria-hidden size={16} className={starredOnly ? 'fill-current' : undefined} />}>
-            Starred{stars.ids.length > 0 && <> {fmtCount(stars.ids.length)}</>}
+            Starred<StarredCount table={table} ids={stars.ids} filters={ownFilters} withRetired={withRetired} refreshedAt={list.dataUpdatedAt} />
           </Button>
         )}
         {onFiltersChange && meta.data && (
@@ -1391,6 +1394,26 @@ export function ListView({
       )}
     </div>
   )
+}
+
+/** #1650: how many starred rows this list can show: a view, or the Active rows, may hold fewer than the person starred. */
+function StarredCount({ table, ids, filters, withRetired, refreshedAt }: {
+  table: string
+  ids: string[]
+  filters: Filter[]
+  withRetired: boolean
+  /** When the list's rows last arrived: a row retired or finished since may have left it. */
+  refreshedAt: number
+}) {
+  const asked: Filter[] = [...filters, ['row_id', 'in', ids]]
+  const count = useQuery({
+    queryKey: ['starred-count', table, JSON.stringify(asked), withRetired, refreshedAt],
+    enabled: ids.length > 0 && refreshedAt > 0,
+    placeholderData: keepPreviousData,
+    retry: false,
+    queryFn: () => listResource(table, { filters: asked, fields: ['row_id'], with_retired: withRetired, limit_page_length: 1 }).then((r) => r.total),
+  })
+  return ids.length > 0 && count.data ? <> {fmtCount(count.data)}</> : null
 }
 
 /** #1276: the exact total of one column over a list's filters, from the server's
