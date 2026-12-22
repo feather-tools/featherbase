@@ -8,7 +8,7 @@
 - [ ] 2.1 No breadcrumb; "New"
 - [ ] 2.2 Views menu: layout, rows, columns, tree where it fits, other views, saving
 - [ ] 2.3 Status: Active, Retired, All
-- [ ] 2.4 Narrow By labelled and closed each time
+- [ ] 2.4 Quick Filter labelled, closed until opened, remembered per person and Table
 - [ ] 2.5 More: list actions and Table Settings; page controls only past one page
 
 ## 3. Pages

@@ -4,7 +4,7 @@
 
 ### Requirement: A list's controls leave the room to its rows
 
-The list's search, its filter boxes, Status, its Add filter button, Narrow By and
+The list's search, its filter boxes, Status, its Add filter button, Quick Filter and
 Views SHALL share one line where they fit; no control on it is an unlabelled icon. The row for building a filter SHALL stay closed until
 the person asks for it, and filters already applied SHALL still show and be
 removable while it is closed. The row count SHALL read on the title's line. On a
@@ -178,16 +178,25 @@ When the user opens Views on the list of stores
 Then it offers Tree Of All
 ```
 
-### Requirement: Narrow By opens on demand
+### Requirement: Quick Filter opens on demand, as each person left it
 
-The Narrow By panel (Click To Narrow) SHALL be closed whenever a list opens, and SHALL open from the labelled Narrow By button beside Views (#1623). Opening it on one visit SHALL NOT open it on the next.
+The Quick Filter panel SHALL open from the labelled Quick Filter button in the filter row (#1623). It SHALL be closed on a Table where the person has never opened it. Once they open or close it, that Table's list SHALL open the same way for them next time, and for no one else. Reset to the Table's Default SHALL close it.
 
-#### Scenario: Closed each time
+#### Scenario: Closed until opened
 
 ```gherkin
-Given the table "Task" with a choice column "State" and the user opened Narrow By on its list
+Given the table "Task" with a choice column "State"
+When the user opens the list of tasks for the first time
+Then Quick Filter is closed and its button reads "Quick Filter"
+```
+
+#### Scenario: Remembered for that person on that Table
+
+```gherkin
+Given the table "Task" with a choice column "State" and the user opened Quick Filter on its list
 When the user opens the list of tasks again
-Then Narrow By is closed and its button reads "Narrow By"
+Then Quick Filter is open
+And another user opening the list of tasks finds it closed
 ```
 
 ### Requirement: Table design lives on Table Settings

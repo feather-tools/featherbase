@@ -8,7 +8,7 @@ ADR 0030 says most packages have no screen code: the platform's own screens draw
 - A list has no breadcrumb, and its create button reads "New".
 - One Views menu holds the layout, the row height, the columns, Tree Of All (only on a Table with links), the other views, Save View and the Table's default.
 - Show Retired becomes Status: Active, Retired, All.
-- Narrow By is a labelled button, and its panel is closed whenever a list opens.
+- Quick Filter (formerly Click To Narrow) is a labelled button. Its panel starts closed and opens or stays closed as each person last left it on that Table.
 - Table design moves from More to a Table Settings page, reached from More by its managers.
 - Every yes/no column is a round tick, changed in place with one save that carries the row's version. The square box only picks rows. This builds on #1621 (Abdullah's tick-in-list) and drops its per-column `tick_in_list` setting.
 - "1–5 of 5" and Prev and Next show only when there is more than one page.
@@ -22,7 +22,7 @@ ADR 0030 says most packages have no screen code: the platform's own screens draw
 
 ### Modified Capabilities
 
-- `list-view`: the title, Views, Status, Narrow By on demand, Table Settings, a tick on every yes/no column, page controls.
+- `list-view`: the title, Views, Status, Quick Filter on demand, Table Settings, a tick on every yes/no column, page controls.
 - `tables-and-fields`: the `tick_in_list` setting is removed.
 - `external-data-sources`: data sources are found on Settings.
 

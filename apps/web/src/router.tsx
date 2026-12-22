@@ -552,7 +552,7 @@ function NavigatedList({ table, filters, path, layout: asked }: { table: string;
             onFiltersChange={(next, how) => {
               const { filters: _, ...step } = nav.step
               const at = next.length ? { ...step, filters: next } : step
-              // #1289 option C: a Click To Narrow tick narrows in place, not a step of the walk per click.
+              // #1289 option C: a Quick Filter tick narrows in place, not a step of the walk per click.
               if (how?.replace) nav.replace(at)
               else nav.push(at)
               rememberFilters(table, next)

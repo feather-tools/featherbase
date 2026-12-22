@@ -39,7 +39,7 @@ import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
 import { SavedViewsBar } from './SavedViewsBar'
 import { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
-import { setPick, splitPicks } from '../lib/narrow'
+import { QUICK_FILTER, setPick, splitPicks } from '../lib/narrow'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -112,11 +112,11 @@ export function ListView({
   recordPanel,
   noNarrow = false,
 }: {
-  /** Leave out Click To Narrow: a page with its own short list, where it is noise. */
+  /** Leave out Quick Filter: a page with its own short list, where it is noise. */
   noNarrow?: boolean
   table: string
   filters: Filter[]
-  /** `replace`: a Click To Narrow tick, which narrows in place rather than adding a step (#1289). */
+  /** `replace`: a Quick Filter tick, which narrows in place rather than adding a step (#1289). */
   onFiltersChange?: (filters: Filter[], how?: { replace?: boolean }) => void
   breadcrumb?: ReactNode
   /** The page's heading in place of the Table's name. */
@@ -201,9 +201,9 @@ export function ListView({
   const [confirmingDefault, setConfirmingDefault] = useState(false)
   // Bumped by Reset, so this person's settings load again from what the server now holds.
   const [settingsEpoch, setSettingsEpoch] = useState(0)
-  // #1623: Narrow By opens beside the table on demand, and is closed each time the list opens.
+  // #1623: Quick Filter opens beside the table on demand. It starts closed, and opens or stays closed as this
+  // person last left it on this Table (`narrowOpen` in their settings).
   const [narrowOpen, setNarrowOpen] = useState(false)
-  useEffect(() => setNarrowOpen(false), [table])
   const [narrowSheet, setNarrowSheet] = useState(false)
   // #1289: Save View… in the View menu opens the saved views' name form.
   const [namingView, setNamingView] = useState(false)
@@ -301,8 +301,9 @@ export function ListView({
     setOwnCompact(undefined)
     setArrangement({ shownCols: [], hiddenCols: [] })
     setStatus('active')
+    setNarrowOpen(false)
     api
-      .get<{ settings: { sort?: typeof sort; hiddenCols?: string[]; shownCols?: string[]; compact?: boolean; status?: unknown } | null }>(
+      .get<{ settings: { sort?: typeof sort; hiddenCols?: string[]; shownCols?: string[]; compact?: boolean; status?: unknown; narrowOpen?: unknown } | null }>(
         `/api/user_settings/${encodeURIComponent(table)}`,
       )
       .then((res) => {
@@ -313,6 +314,7 @@ export function ListView({
         setSort(s.sort ?? null)
         setOwnCompact(typeof s.compact === 'boolean' ? s.compact : undefined)
         setStatus(LIST_STATUSES.includes(s.status as ListStatus) ? s.status as ListStatus : 'active')
+        setNarrowOpen(s.narrowOpen === true)
         setArrangement({
           shownCols: Array.isArray(s.shownCols) ? s.shownCols : [],
           hiddenCols: Array.isArray(s.hiddenCols) ? s.hiddenCols : [],
@@ -332,7 +334,7 @@ export function ListView({
   // Persist settings whenever the user changes them (after the initial load).
   // A save that fails is said, not swallowed (#546): the change still shows
   // now, but the list would open the old way next time.
-  function persist(next: { sort?: typeof sort; arrangement?: Required<ColumnArrangement>; compact?: boolean; status?: ListStatus }) {
+  function persist(next: { sort?: typeof sort; arrangement?: Required<ColumnArrangement>; compact?: boolean; status?: ListStatus; narrowOpen?: boolean }) {
     // A change before this person's saved settings arrive is not saved: what they saved wins.
     if (!settingsLoaded) return
     const token = getToken()
@@ -429,7 +431,7 @@ export function ListView({
   const listFacts = useListFacts(table, rows.map((r) => String(r.row_id)), Boolean(meta.data) && !list.isPending)
   const described = listFacts.data ?? null
   const factColumns = compact ? [] : described?.facts.columns ?? []
-  // #1289 option C: Click To Narrow, on a list whose filters the person changes.
+  // #1289 option C: Quick Filter, on a list whose filters the person changes.
   const narrowLists = useNarrowLists(table, meta.data, Boolean(onFiltersChange) && !noNarrow)
   const narrowPicks = narrowLists && narrowLists.length ? splitPicks(narrowLists, filters) : null
   // #1623: Tree Of All is offered where the Table links to another Table, or another links to it.
@@ -529,7 +531,7 @@ export function ListView({
     // Table holds data (#871, a list reopened after its rename).
     'Loading…'
   ) : filters.length && onFiltersChange ? (
-    // #1289 option C: the person's filters (or Click To Narrow picks) left nothing; the Table is not empty.
+    // #1289 option C: the person's filters (or Quick Filter picks) left nothing; the Table is not empty.
     <EmptyState
       title="No Rows Match These Filters"
       body="Take a filter off, or clear them all."
@@ -585,7 +587,7 @@ export function ListView({
     || JSON.stringify(shownSort) !== JSON.stringify(td.sort ?? null)
     || compact !== (td.compact ?? false)
     || shownLinks.as !== (td.links?.as ?? 'sections') || shownLinks.fields !== (td.links?.fields ?? true)
-    || status !== 'active')
+    || status !== 'active' || narrowOpen)
   // On a phone the saved layout is the person's own desktop choice, else the default's: never the phone's Table.
   const ownLayout = ownSettings.data?.settings?.layout
   const savedLayout = phoneWidth
@@ -903,11 +905,16 @@ export function ListView({
               Add filter
               <ChevronDown aria-hidden data-chevron size={18} />
             </Button>
-            {/* #1623: Narrow By opens its lists beside the table, or as a sheet on a phone; closed each time. */}
+            {/* #1623: Quick Filter opens its lists beside the table, remembered per person and Table, or as a sheet on
+                a phone. Before this person's settings arrive a click is ignored, so what they saved wins. */}
             {Boolean(narrowLists?.length) && (narrow
-              ? <Button aria-expanded={narrowSheet} onClick={() => setNarrowSheet(true)} data-testid="narrow-sheet-open" className="whitespace-nowrap">Narrow By</Button>
-              : <Button aria-expanded={narrowOpen} onClick={() => setNarrowOpen((open) => !open)} data-testid="narrow-toggle"
-                  className={`whitespace-nowrap ${narrowOpen ? 'bg-action-tint text-action' : ''}`}>Narrow By</Button>)}
+              ? <Button aria-expanded={narrowSheet} onClick={() => setNarrowSheet(true)} data-testid="narrow-sheet-open" className="whitespace-nowrap">{QUICK_FILTER}</Button>
+              : <Button aria-expanded={narrowOpen} onClick={() => {
+                  if (!settingsLoaded) return
+                  setNarrowOpen(!narrowOpen)
+                  persist({ narrowOpen: !narrowOpen })
+                }} data-testid="narrow-toggle"
+                  className={`whitespace-nowrap ${narrowOpen ? 'bg-action-tint text-action' : ''}`}>{QUICK_FILTER}</Button>)}
             {/* #1289: the active filters as big chips, in this same row. */}
             <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
               picked={pickedChips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
@@ -1342,13 +1349,13 @@ export function ListView({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Narrow By"
+            aria-label={QUICK_FILTER}
             className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3 rounded-t-card bg-surface p-4 shadow-lg"
             onClick={(e) => e.stopPropagation()}
             data-testid="narrow-sheet"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">Narrow By</h2>
+              <h2 className="text-base font-semibold text-ink">{QUICK_FILTER}</h2>
               <Button onClick={() => setNarrowSheet(false)} data-testid="narrow-sheet-done">Done</Button>
             </div>
             <div className="min-h-0 overflow-y-auto">{narrowPanel(1)}</div>

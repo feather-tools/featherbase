@@ -915,18 +915,35 @@ describe('#1623: the redesigned list', () => {
     await step('it offers Tree Of All', async () => expect(await within(screen.getByRole('group', { name: 'Views' })).findByRole('button', { name: 'Tree Of All' })).toBeInTheDocument())
   })
 
-  scenario('Closed each time', async ({ admin, createUser }, step) => {
+  scenario('Closed until opened', async ({ admin, createUser }, step) => {
     let user!: Client
-    await step('the table "Task" with a choice column "State" and the user opened Narrow By on its list', async () => {
+    await step('the table "Task" with a choice column "State"', async () => { user = await redesignTask(admin, createUser as CreateUser, ['Buy milk']) })
+    await step('the user opens the list of tasks for the first time', () => openList(user, TASK))
+    await step('Quick Filter is closed and its button reads "Quick Filter"', async () => {
+      expect(await screen.findByRole('button', { name: 'Quick Filter' })).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('narrow-panel')).toBeNull()
+    })
+  })
+
+  scenario('Remembered for that person on that Table', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" with a choice column "State" and the user opened Quick Filter on its list', async () => {
       user = await redesignTask(admin, createUser as CreateUser, ['Buy milk'])
       await openList(user, TASK)
-      expect(screen.queryByTestId('narrow-panel')).toBeNull()
-      fireEvent.click(await screen.findByRole('button', { name: 'Narrow By' }))
+      await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'))
+      fireEvent.click(await screen.findByRole('button', { name: 'Quick Filter' }))
       await screen.findByTestId('narrow-panel')
+      await waitFor(async () => expect((await user.get<{ settings: { narrowOpen?: boolean } }>(`/api/user_settings/${encodeURIComponent(TASK)}`)).settings.narrowOpen).toBe(true))
     })
     await step('the user opens the list of tasks again', () => openList(user, TASK))
-    await step('Narrow By is closed and its button reads "Narrow By"', async () => {
-      expect(await screen.findByRole('button', { name: 'Narrow By' })).toHaveAttribute('aria-expanded', 'false')
+    await step('Quick Filter is open', async () => {
+      expect(await screen.findByTestId('narrow-panel')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Quick Filter' })).toHaveAttribute('aria-expanded', 'true')
+    })
+    await step('another user opening the list of tasks finds it closed', async () => {
+      const other = await (createUser as CreateUser)({ email: 'another.user@example.com', roles: ['Task Reader'] })
+      await openList(other, TASK)
+      expect(await screen.findByRole('button', { name: 'Quick Filter' })).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByTestId('narrow-panel')).toBeNull()
     })
   })

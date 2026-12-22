@@ -89,7 +89,7 @@ test('Linked to a Table, picking rows of it with how many rows each links to', a
   await waitFor(() => expect(rowTitles()).toEqual(['Windshield']))
   await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent(/Σ Cost: \D*300/))
   const chip = screen.getByTestId('filter-chip')
-  // #1289 option C: a Linked to filter that a Click To Narrow list holds reads as that list's
+  // #1289 option C: a Linked to filter that a Quick Filter list holds reads as that list's
   // pick, green ("Vehicle: Truck 2"), and the panel shows each value's count live.
   await waitFor(() => expect(chip).toHaveTextContent(`${VEHICLE}: Truck 2`))
   expect(chip).toHaveAttribute('data-tone', 'picked')
@@ -177,7 +177,7 @@ test('Not linked to a Table that links back: vehicles never serviced', async ({ 
 test('a link cell offers Filter and Go there on hover', async ({ admin }) => {
   const { v2 } = await seed(admin)
   const r = await renderApp(listPath(ACCIDENT), admin)
-  // The table's own row: the Click To Narrow panel names the accident too.
+  // The table's own row: the Quick Filter panel names the accident too.
   const vehicleCell = async () => within((await within(await screen.findByTestId('list-table-scroll')).findByText('Windshield')).closest('tr')!).getByTestId('cell-vehicle').closest('td')!
   // Out of the Tab order until focus is in the cell.
   const filterButton = await within(await vehicleCell()).findByRole('button', { name: 'Filter' })

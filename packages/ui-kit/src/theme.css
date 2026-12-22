@@ -22,8 +22,8 @@
   --color-raised: #ffffff; /* #1348: a surface that floats (the pane, a menu); lighter than the panel in dark */
   --color-tag: #eef0f3; /* a quiet tag's fill: one step below the canvas, seen on every surface */
   --color-tag-ink: #374151; /* #1348: a tag's words ("from HR", "Team") */
-  /* #1289 option C, Click To Narrow (board A): the panel, its bars and a ruled-out value. */
-  --color-narrow-fill: #f8f9fb; /* the Click To Narrow panel */
+  /* #1289 option C, Quick Filter (board A): the panel, its bars and a ruled-out value. */
+  --color-narrow-fill: #f8f9fb; /* the Quick Filter panel */
   --color-count-bar: #c7d7fe;
   --color-picked-bar: #86efac;
   --color-ruled-out-ink: #646b78;

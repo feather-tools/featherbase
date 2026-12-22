@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Click To Narrow beside every list
+### Requirement: Quick Filter beside every list
 
-Every list whose filters the person can change SHALL offer a Click To Narrow panel left of its rows,
+Every list whose filters the person can change SHALL offer a Quick Filter panel left of its rows,
 with one list of values for each table its rows reach by links (up to three, each table once,
 nearest first), its own rows (unless it is a link table), the far side of each link table pointing
 at it, and each Choice column. Each list SHALL be named by its table or column only, with
@@ -57,10 +57,10 @@ about eight rows that scrolls, never a longer page. A list of more than 12 value
 
 ### Requirement: The panel opens as a sheet on a phone
 
-On a phone the panel SHALL open as a Narrow By sheet from the filter row. On a desktop it opens on
-demand, as "Narrow By opens on demand" in #1623's change says.
+On a phone the panel SHALL open as a Quick Filter sheet from the filter row. On a desktop it opens on
+demand, as "Quick Filter opens on demand, as each person left it" in #1623's change says.
 
-#### Scenario: Narrow By on a phone
+#### Scenario: Quick Filter on a phone
 
-- **WHEN** the user taps Narrow By on a list on a phone
+- **WHEN** the user taps Quick Filter on a list on a phone
 - **THEN** the panel opens as a sheet over the list

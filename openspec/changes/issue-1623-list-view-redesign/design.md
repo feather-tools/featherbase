@@ -4,9 +4,9 @@
 
 The owner's words: "use his work with round tick for every column with yes/no. so that square box is for the bulk edit." This replaces #1621's D1, under which a Table's maker marked the column. The list asks `writable` for every Check column it shows, except the leading one, which names the row.
 
-### D2. Narrow By always starts closed (owner, 22-Dec-2026, answer B)
+### D2. Quick Filter starts closed and is remembered per person and Table (owner, 22-Dec-2026)
 
-Nothing about it is remembered. The person's earlier "hide Click To Narrow" setting is no longer read.
+Siraj named it Quick Filter, replacing Click To Narrow and Narrow By. First the answer was "always starts closed". He corrected it once it was clear the choice is personal: "for a specific user yes ... personal pref per table is great ux." It is stored as `narrowOpen` in the person's settings for the Table, unset meaning closed, which flips the earlier `narrowHidden`. That earlier setting is no longer read. The label lives in one constant, `QUICK_FILTER` in `apps/web/src/lib/narrow.ts`.
 
 ### D3. Table Settings is a page, with one link to it in More (answers C and D)
 

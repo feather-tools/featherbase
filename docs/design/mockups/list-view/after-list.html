@@ -137,7 +137,7 @@
       </div>`
   }
 
-  // 3, 6, 7: the filter row. Status is a Segmented; Narrow By opens the side panel; Views holds layout, rows and tree.
+  // 3, 6, 7: the filter row. Status is a Segmented; Quick Filter opens the side panel; Views holds layout, rows and tree.
   function tools() {
     return `
       <div class="list-tools">
@@ -153,7 +153,7 @@
           <button type="button" class="fb-button">Add Filter <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
         </div>
         <div class="list-tools-right">
-          <button type="button" class="fb-button" aria-pressed="${state === 'narrow'}" aria-expanded="${state === 'narrow'}">Narrow By</button>
+          <button type="button" class="fb-button" aria-pressed="${state === 'narrow'}" aria-expanded="${state === 'narrow'}">Quick Filter</button>
           <button type="button" class="fb-button" aria-haspopup="menu" aria-expanded="${state === 'views'}">Views <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
           ${state === 'views' ? viewsMenu() : ''}
         </div>
@@ -201,8 +201,8 @@
     return `
       <section class="fb-card" aria-labelledby="narrow-title">
         <header class="fb-card-header">
-          <h2 class="fb-card-title" id="narrow-title">Narrow By</h2>
-          <button type="button" class="fb-icon-button" aria-label="Close Narrow By"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button>
+          <h2 class="fb-card-title" id="narrow-title">Quick Filter</h2>
+          <button type="button" class="fb-icon-button" aria-label="Close Quick Filter"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button>
         </header>
         <div class="fb-card-body fb-stack fb-stack--tight">
           <p class="fb-label-text">State</p>
