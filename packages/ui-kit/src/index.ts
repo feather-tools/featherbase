@@ -59,6 +59,7 @@ export { FindingCard, type FindingTone } from './FindingCard'
 export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fmtColumn, headCellClasses, isNumberKind, kindOfColumnType, kindOfValues, RowDensityContext, TABLE_CLASSES, useRowDensity, type ColumnKind, type RowDensity } from './TableLook'
 export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
 export { PartsBar, partsText, type Part } from './PartsBar'
+export { CHARTS_TOPIC, Chart, Dashboard, NumberCard, type ChartSpec, type NumberSpec } from './Dashboard'
 export { ChipButton, ChoiceChip } from './ChipButton'
 export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
@@ -67,8 +68,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
-export { CHARTS_TOPIC, Chart, Dashboard, NumberCard, type ChartSpec, type NumberSpec } from './Dashboard'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'

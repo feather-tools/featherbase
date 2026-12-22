@@ -274,8 +274,8 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       }
       const rows = await sql`select name, package_version, migration_ledger from installed_app where name = 'other'`
       // #1340: with the Tables the app hands to Featherbase's pages, none here.
-      // #1505: and the declaration its rows are brought in step with, 1.10's.
-      const expected = [{ name: 'other', from: '0.0.1', to: '1.10.0', ownsClient: true, featherbase: [], migrations,
+      // #1505: and the declaration its rows are brought in step with, 1.10's. #1694: no applied step changed.
+      const expected = [{ name: 'other', from: '0.0.1', to: '1.10.0', ownsClient: true, featherbase: [], migrations, changedSteps: [],
         rows: { version: '1.10.0', target: [expect.objectContaining({ name: 'other.task' })], prior: undefined } }]
       expect(await shippedUpgrades(rows, roots)).toEqual(expected)
       expect(await shippedUpgrades(rows, [...roots].reverse())).toEqual(expected)
