@@ -33,17 +33,27 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
   const changed = usePlatformChange()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function change(work: () => Promise<unknown>, failed: string) {
     setError(null)
     try {
       await work()
-      await changed(path)
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
-      setError((err as { status?: number }).status ? (err as Error).message : failed)
+      const refused = (err as { status?: number }).status
+      setError(refused ? (err as Error).message : failed)
+      if (!refused) return
     }
+    // Read again after a refusal too: the file may be gone already.
+    await changed(path)
+  }
+
+  async function remove(file: RecordFile) {
+    setRemoving(file.row_id)
+    await change(() => calls.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`), 'Delete failed')
+    setRemoving(null)
   }
 
   async function attach(file: File) {
@@ -122,7 +132,8 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
             {!readOnly && file.may_remove && <Writes>
               <button
                 aria-label={`Remove ${file.file_name}`}
-                onClick={() => void change(() => calls.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`), 'Delete failed')}
+                onClick={() => void remove(file)}
+                disabled={removing !== null}
                 data-testid="attachment-delete"
                 className={iconButtonClasses('hover:text-negative')}
               >×</button>

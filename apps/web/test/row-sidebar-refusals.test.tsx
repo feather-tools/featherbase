@@ -93,6 +93,7 @@ test('removing an attachment someone else already removed says so', async ({ adm
   await admin.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`)
   await user.click(remove)
   expect(await within(panel).findByTestId('attach-error')).toHaveTextContent(/not found/i)
+  await waitFor(() => expect(within(panel).queryByText('gone.txt')).not.toBeInTheDocument())
 })
 
 test('a comment on a row deleted meanwhile is refused and the draft is kept', async ({ admin }) => {

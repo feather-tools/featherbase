@@ -97,16 +97,16 @@ describe("a record's files", () => {
     expect(await opened.text()).toBe('the content')
   })
 
-  test('open and keep their name when it is not plain English letters', async ({ admin }) => {
+  test('open and keep their name when it is long or not plain English letters', async ({ admin }) => {
     await orders(admin)
     await order(admin, 'O-1')
     // What macOS names a screenshot: a narrow space before AM. And a Tamil name.
-    for (const name of ['Screenshot at 10.30.00\u202fAM.txt', 'ரசீது.txt']) {
+    for (const name of ['Screenshot at 10.30.00\u202fAM.txt', 'ரசீது.txt', `${'a long name '.repeat(11)}.txt`]) {
       await expectStatus(await attach(admin, 'O-1', name), 201)
       const file = (await filesOf(admin, 'O-1')).find((f) => f.file_name === name)
       const opened = await admin.fetch(file!.file_url)
       await expectStatus(opened, 200)
-      expect(opened.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`)
+      expect(opened.headers.get('content-disposition')).toContain(/^[ -~]*$/.test(name) ? `filename="${name}"` : `filename*=UTF-8''${encodeURIComponent(name)}`)
     }
   })
 

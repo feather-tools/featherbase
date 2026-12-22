@@ -234,6 +234,12 @@ describe('Act as: what stays closed', () => {
     expect(await sql`select acting, act_session from view_as_session`).toEqual([{ acting: false, act_session: null }])
     // The screens offer nothing, as before.
     expect(new Set(Object.values(await ravi.get<Record<string, boolean>>(`/api/table/${WORK}/meena-1:capabilities`)))).toEqual(new Set([false]))
+    // A record's files open for the person viewed, and the one they may remove is not offered for removal (#1657).
+    await grantRole(admin, { role: 'All', table: 'File', can_read: true, can_delete: true })
+    await admin.post('/api/save_row', { table: 'File', row: { file_name: 'shelf.txt', ref_table: WORK, ref_name: 'meena-1' } })
+    const files = async (who: typeof ravi) => (await who.get<{ files: Record<string, unknown>[] }>(`/api/files/${WORK}/meena-1`)).files
+    expect(await files(meena)).toMatchObject([{ file_name: 'shelf.txt', may_remove: true }])
+    expect(await files(ravi)).toMatchObject([{ file_name: 'shelf.txt', may_remove: false }])
   })
 })
 

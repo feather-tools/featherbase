@@ -61,6 +61,16 @@ test("a refused add and a refused remove say why, in the platform's words", asyn
   await waitFor(() => expect(screen.getByTestId('attach-error')).toHaveTextContent('This file is kept'))
 })
 
+test('a second click on a remove control does nothing while the file is being removed', async () => {
+  let done!: () => void
+  const removing = vi.fn(() => new Promise((resolve) => { done = () => resolve({}) }))
+  renderFiles({ calls: { delete: removing as unknown as PlatformCalls['delete'] } })
+  await userEvent.dblClick(await screen.findByRole('button', { name: 'Remove quote.pdf' }))
+  expect(removing).toHaveBeenCalledTimes(1)
+  done()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Remove quote.pdf' })).toBeEnabled())
+})
+
 test('View as guards adding and removing, and still lets a file open', async () => {
   renderFiles()
   expect((await screen.findByTestId('attach-file')).closest('[data-writes]')).not.toBeNull()
