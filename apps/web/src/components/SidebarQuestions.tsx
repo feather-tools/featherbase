@@ -16,7 +16,7 @@ const plainClick = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftK
 /**
  * #1654: one row, "Questions And Notes", with how many questions wait for this person's answer; it opens their page.
  * Folded until they unfold it, which is remembered for them, as Starred is. It is on every page, so it is also what
- * keeps comments fresh: a notice to this person reads again whatever shows comments.
+ * keeps comments fresh: a notice to this person, or a question of theirs moving on, reads again whatever shows comments.
  */
 export function SidebarQuestions() {
   const go = useGoTo()
@@ -27,7 +27,7 @@ export function SidebarQuestions() {
   const waiting = usePlatformRead<{ count: number }>(WAITING_QUESTIONS_PATH, { topics: [COMMENTS_TOPIC] }).data?.count ?? 0
   const open = settings.questionsOpen && waiting > 0 && !rail
   const first = usePlatformRead<{ items: { row_id: string; content: string }[] }>(open ? questionsAndNotesPath('to_me', { limit: String(SHOWN) }) : null, { topics: [COMMENTS_TOPIC] }).data
-  useRealtime(user ? [`user:${user.row_id}`] : [], (e) => { if (e.event === 'notification') void changed(COMMENTS_TOPIC) })
+  useRealtime(user ? [`user:${user.row_id}`] : [], (e) => { if (e.event === 'notification' || e.event === 'conversation') void changed(COMMENTS_TOPIC) })
   const here = useRouterState({ select: (s) => s.location.pathname === QUESTIONS_AND_NOTES_PATH })
 
   const link = (href: string) => ({ href, onClick: (e: React.MouseEvent) => { if (plainClick(e)) { e.preventDefault(); setSidebarDrawerOpen(false); go(href) } } })

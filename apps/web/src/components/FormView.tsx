@@ -41,7 +41,7 @@ import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
 import { RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
-import { OpenInApp } from './OpenInApp'
+import { OpenInApp, useOwnRecordPages } from './OpenInApp'
 import { RecordNav } from './RecordNav'
 import { RecordStar } from './RowStar'
 import { RowMap } from './RowMap'
@@ -55,7 +55,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, RecordPagesProvider, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -118,6 +118,7 @@ export function FormView({
   prefill?: Row
   isNew?: boolean
 }) {
+  const ownPages = useOwnRecordPages()
   const meta = useMeta(table)
   usePageTitle(tableLabel(table, meta.data))
   const describedTable = useMeta(name, table === 'Table' && !isNew)
@@ -1144,7 +1145,8 @@ export function FormView({
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
           {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
           <div className="max-w-4xl">
-            <Comments table={table} name={name} />
+            {/* A ticket a comment became opens where this person works with it. */}
+            <RecordPagesProvider pageFor={ownPages}><Comments table={table} name={name} /></RecordPagesProvider>
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">

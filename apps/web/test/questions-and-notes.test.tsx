@@ -3,10 +3,12 @@
 import { cleanup, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, onTestFinished, vi } from 'vitest'
+import { fmtDay } from '@featherbase/ui-kit'
 import { QUESTIONS_AND_NOTES_PATH, rowHref } from 'shared'
 import { ORDER, answer, ask, conversationWorld, follow, one, say } from 'server/test/conversation-world'
 import { scenarioFor } from 'server/test/scenario'
 import { test, renderApp } from './pg-test'
+import { bridgeRealtime } from './realtime-bridge'
 
 configure({ asyncUtilTimeout: 10_000 })
 const items = () => screen.findAllByTestId('collected-item')
@@ -45,6 +47,44 @@ scenario('Ravi answers from the page', async ({ admin, createUser }, step) => {
   })
 })
 
+scenario('The question is closed while Ravi writes', async ({ admin, createUser }, step) => {
+  let w!: Awaited<ReturnType<typeof conversationWorld>>, id!: string
+  const words = () => screen.getByRole('textbox', { name: 'Your Reply' })
+  await step(/is writing a reply under it/, async () => {
+    w = await conversationWorld(admin, createUser)
+    id = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+    await answer(w.ravi, w.racks, id, 'The second one')
+    const bridge = bridgeRealtime()
+    onTestFinished(() => { bridge(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+    renderApp(QUESTIONS_AND_NOTES_PATH, w.ravi)
+    await userEvent.click(await screen.findByRole('button', { name: 'Open this question' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reply' }))
+    await userEvent.type(words(), 'They also deliver')
+    // Looking for something else, or at another list, loses nothing either.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'nothing like it')
+    expect(await screen.findByText('Nothing Found')).toBeInTheDocument()
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }))
+    await waitFor(() => expect(words()).toHaveValue('They also deliver'))
+    await userEvent.click(screen.getByRole('tab', { name: 'My Notes 0' }))
+    await userEvent.click(screen.getByRole('tab', { name: /^Questions To Me/ }))
+    await waitFor(() => expect(words()).toHaveValue('They also deliver'))
+  })
+  let read!: ReturnType<typeof vi.spyOn>
+  await step('Asha closes the question', async () => {
+    read = vi.spyOn(globalThis, 'fetch')
+    await w.asha.post(`/api/questions/${id}/close`, {})
+  })
+  await step(/with the reply as written/, async () => {
+    await waitFor(() => expect(read.mock.calls.some(([url]: unknown[]) => String(url).includes('/api/questions_and_notes?'))).toBe(true))
+    await new Promise((done) => setTimeout(done, 300))
+    expect(words()).toHaveValue('They also deliver')
+  })
+  await step(/once Ravi cancels/, async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByText('Nothing Here')).toBeInTheDocument()
+  })
+})
+
 test('the sidebar row unfolds to the waiting questions, stays unfolded, and each opens in its list', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   await answer(w.ravi, w.racks, await ask(w.asha, w.racks, w.ravi, 'Which supplier?'), 'The second one')
@@ -73,6 +113,7 @@ test('notes are found by their words, and decisions by reach', async ({ admin, c
 
   expect(await screen.findByText('Nothing Here')).toBeInTheDocument()
   await userEvent.click(await screen.findByRole('tab', { name: 'My Notes 2' }))
+  for (const item of await items()) expect(within(item).getByText(fmtDay(new Date()))).toBeInTheDocument()
   expect((await items()).map((i) => [i.textContent!.includes('Only you'), i.textContent!.includes('Everyone who can open it')])).toEqual([[false, true], [true, false]])
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'repair')
   await waitFor(async () => expect(await items()).toHaveLength(1))

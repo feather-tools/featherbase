@@ -1,13 +1,13 @@
 // #1654: what a person was asked, asked, noted and may want to know was decided, from every record they can open. The
 // server decides what is here; a question opens in place, with the same card and buttons as on its record.
-import { useDeferredValue, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { fmtCount, fmtDate } from './format'
+import { useCallback, useDeferredValue, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { fmtCount, fmtDate, fmtDay } from './format'
 import { Button } from './Button'
 import { tagClasses } from './Chip'
 import { COMMENTS_TOPIC, useCommentActions } from './Comments'
 import { ContentTabs } from './ContentTabs'
 import type { ConversationComment, ConversationPeople, ConversationPerson } from './Conversation'
-import { ConversationEntry, QuestionState, Words } from './ConversationEntry'
+import { ConversationEntry, QuestionState, Words, type Draft } from './ConversationEntry'
 import { EmptyState } from './EmptyState'
 import { SearchInput } from './Field'
 import { ChevronDown, ChevronRight } from './icons'
@@ -50,6 +50,13 @@ export function QuestionsAndNotes({ question = null }: { question?: string | nul
   const [last, setLast] = useState<{ list: List; data: Collected }>()
   useEffect(() => { if (read.data) setLast({ list, data: read.data }) }, [read.data, list])
   const data = read.data ?? (last?.list === list ? last.data : undefined)
+  const [drafts, setDrafts] = useState<Drafts>(new Map())
+  const keepDraft = useCallback((id: string, draft: Draft | null) => setDrafts((was) => {
+    const next = new Map(was)
+    if (draft) next.set(id, draft)
+    else next.delete(id)
+    return next
+  }), [])
   const counts = data?.counts ?? last?.data.counts
 
   const content = (
@@ -60,7 +67,7 @@ export function QuestionsAndNotes({ question = null }: { question?: string | nul
         <SearchInput aria-label="Search" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
       {said && <Notice tone="positive">{said}</Notice>}
-      {data ? <Rows list={list} data={data} searched={!!q} question={question} open={open} setOpen={setOpen} onSaid={setSaid} />
+      {data ? <Rows key={list} list={list} reach={reach} data={data} searched={!!q} drafts={drafts} keepDraft={keepDraft} question={question} open={open} setOpen={setOpen} onSaid={setSaid} />
         : read.error ? <Notice tone="negative">Your questions and notes could not be read. <Button onClick={() => void read.refresh()}>Try Again</Button></Notice>
           : <p className="text-sm text-ink-muted">Loading…</p>}
       {data && data.total > data.items.length && (
@@ -70,17 +77,24 @@ export function QuestionsAndNotes({ question = null }: { question?: string | nul
     </div>
   )
   return (
-    <ContentTabs label="Questions and notes" value={list} onChange={(next) => { setList(next as List); setLimit(PAGE); setSaid(null) }}
+    <ContentTabs label="Questions and notes" value={list} onChange={(next) => { setList(next as List); setSearch(''); setLimit(PAGE); setSaid(null) }}
       tabs={(Object.keys(LISTS) as List[]).map((id) => ({ id, label: counts ? `${LISTS[id].label} ${fmtCount(counts[id])}` : LISTS[id].label, content: id === list ? content : null }))} />
   )
 }
 
-function Rows({ list, data, searched, question, open, setOpen, onSaid }: {
-  list: List; data: Collected; searched: boolean; question: string | null; open: ReadonlySet<string>; setOpen: Dispatch<SetStateAction<ReadonlySet<string>>>; onSaid: (said: string | null) => void
+type Drafts = ReadonlyMap<string, Draft>
+
+function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, setOpen, onSaid }: {
+  list: List; reach: 'followed' | 'all'; data: Collected; searched: boolean; drafts: Drafts; keepDraft: (id: string, draft: Draft | null) => void; question: string | null; open: ReadonlySet<string>; setOpen: Dispatch<SetStateAction<ReadonlySet<string>>>; onSaid: (said: string | null) => void
 }) {
-  if (!data.items.length) return searched
+  // One being answered here stays where it was until it is sent or cancelled, though someone else closed it meanwhile.
+  const shownBefore = useRef<Item[]>([])
+  const items = [...data.items]
+  if (!searched) shownBefore.current.forEach((item, i) => { if (drafts.has(item.row_id) && !items.some((now) => now.row_id === item.row_id)) items.splice(i, 0, item) })
+  useEffect(() => { if (!searched) shownBefore.current = items })
+  if (!items.length) return searched
     ? <EmptyState title="Nothing Found" body="No words here match your search." />
-    : <EmptyState title="Nothing Here" body="What you ask, note or are asked appears here, from every record." />
+    : <EmptyState title="Nothing Here" body={list === 'decisions' && reach === 'followed' ? 'No decision on a record you follow. Look at every record you can open instead.' : 'What you ask, note or are asked appears here, from every record.'} />
   const { heads, label } = LISTS[list]
   const asks = list === 'to_me' || list === 'asked'
   const toggle = (id: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next })
@@ -89,7 +103,7 @@ function Rows({ list, data, searched, question, open, setOpen, onSaid }: {
     <div className="overflow-x-auto" role="region" aria-label={label} tabIndex={0}>
       <table className={TABLE_CLASSES}>
         <thead><tr>{heads.map((head, i) => <th key={head} scope="col" className={headCellClasses({ first: i === 0, last: i === heads.length - 1 })}>{head}</th>)}</tr></thead>
-        {data.items.map((item) => {
+        {items.map((item) => {
           const shown = asks && open.has(item.row_id)
           const Fold = shown ? ChevronDown : ChevronRight
           const cells: ReactNode[] = [
@@ -97,13 +111,13 @@ function Rows({ list, data, searched, question, open, setOpen, onSaid }: {
             ...(asks ? [
               <Person key="who" person={list === 'to_me' ? { row_id: item.created_by, name: item.author_name } : item.question!.with} people={data.people} />,
               item.question!.needed_by ? fmtDate(item.question!.needed_by) : '—', <QuestionState key="state" question={item.question!} />,
-            ] : list === 'notes' ? [fmtDate(item.created_at), item.only_me ? <span key="seen" className={tagClasses()}>Only you</span> : 'Everyone who can open it']
-              : [<Person key="who" person={{ row_id: item.created_by, name: item.author_name }} people={data.people} />, fmtDate(item.created_at)]),
+            ] : list === 'notes' ? [fmtDay(new Date(item.created_at)), item.only_me ? <span key="seen" className={tagClasses()}>Only you</span> : 'Everyone who can open it']
+              : [<Person key="who" person={{ row_id: item.created_by, name: item.author_name }} people={data.people} />, fmtDay(new Date(item.created_at))]),
           ]
           return (
             <tbody key={item.row_id} data-testid="collected-item">
               <tr className="group">
-                <th scope="row" className={`${cell(0)} w-2/5 min-w-56 text-left font-normal`}>
+                <th scope="row" className={`${cell(0)} w-2/5 min-w-48 text-left font-normal`}>
                   <div className="flex items-start gap-2">
                     {asks && <button type="button" aria-expanded={shown} aria-label={shown ? 'Close this question' : 'Open this question'} onClick={() => toggle(item.row_id)}
                       className="grid size-6 shrink-0 place-items-center rounded-control text-ink-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"><Fold aria-hidden size={16} /></button>}
@@ -111,9 +125,9 @@ function Rows({ list, data, searched, question, open, setOpen, onSaid }: {
                   </div>
                 </th>
                 {/* a record's and a person's name wrap at any letter, so they are given room of their own */}
-                {cells.map((value, i) => <td key={i} className={`${cell(i + 1)} ${i === 0 || PEOPLE.has(heads[i + 1]!) ? 'min-w-44' : 'whitespace-nowrap'}`}>{value}</td>)}
+                {cells.map((value, i) => <td key={i} className={`${cell(i + 1)} ${i === 0 || PEOPLE.has(heads[i + 1]!) ? 'min-w-32' : 'whitespace-nowrap'}`}>{value}</td>)}
               </tr>
-              {shown && <tr><td colSpan={heads.length} className="pt-1 pb-3"><Opened item={item} asked={item.row_id === question} people={data.people} onSaid={onSaid} /></td></tr>}
+              {shown && <tr><td colSpan={heads.length} className="pt-1 pb-3"><Opened item={item} asked={item.row_id === question} people={data.people} draft={drafts.get(item.row_id)} keepDraft={keepDraft} onSaid={onSaid} /></td></tr>}
             </tbody>
           )
         })}
@@ -132,9 +146,10 @@ function Person({ person, people }: { person: ConversationPerson; people: Conver
 }
 
 /** `asked`: a link named this one, so it is brought into view. */
-function Opened({ item, asked, people, onSaid }: { item: Item; asked: boolean; people: ConversationPeople; onSaid: (said: string | null) => void }) {
+function Opened({ item, asked, people, draft, keepDraft, onSaid }: { item: Item; asked: boolean; people: ConversationPeople; draft?: Draft; keepDraft: (id: string, draft: Draft | null) => void; onSaid: (said: string | null) => void }) {
   const actions = useCommentActions()(item.record)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (asked) box.current?.scrollIntoView?.({ block: 'nearest' }) }, [asked])
-  return <div ref={box}><ConversationEntry comment={item} replies={item.replies} people={people} actions={actions} page={useRecordHref(item.record.table, item.record.row_id)} onSaid={onSaid} /></div>
+  return <div ref={box}><ConversationEntry comment={item} replies={item.replies} people={people} actions={actions} page={useRecordHref(item.record.table, item.record.row_id)}
+    draft={draft} onDraft={(next) => keepDraft(item.row_id, next)} onSaid={onSaid} /></div>
 }

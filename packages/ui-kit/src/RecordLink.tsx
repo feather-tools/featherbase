@@ -10,15 +10,19 @@ import { cx } from './cx'
 // and whether the viewer may open it.
 
 /** Where a record opens when an app has a page of its own for its Table (a
- *  Dash section, a Tasker task); `undefined` falls back to the Featherbase record. */
-export type RecordPageFor = (table: string, rowId: string) => string | undefined
+ *  Dash section, a Tasker task); `undefined` falls back to the Featherbase record, and `null` says the viewer has
+ *  no page to open it on, so its name is plain text. */
+export type RecordPageFor = (table: string, rowId: string) => string | null | undefined
 
 const RecordPages = createContext<RecordPageFor>(() => undefined)
 
 /** An app maps its own Tables to its own pages, once, around its screens. */
 export function RecordPagesProvider({ pageFor, children }: { pageFor: RecordPageFor; children: ReactNode }) {
   const outer = useContext(RecordPages)
-  return <RecordPages.Provider value={(table, rowId) => pageFor(table, rowId) ?? outer(table, rowId)}>{children}</RecordPages.Provider>
+  return <RecordPages.Provider value={(table, rowId) => {
+    const page = pageFor(table, rowId)
+    return page === undefined ? outer(table, rowId) : page
+  }}>{children}</RecordPages.Provider>
 }
 
 /** Where a record opens: an app's own page for it, else its Featherbase record. */
@@ -87,7 +91,8 @@ export function RecordLink({
   className?: string
 }) {
   const asked = useCanOpen(table, given === 'ask')
-  const canOpen = given === 'ask' ? asked : given
+  const nowhere = useContext(RecordPages)(table, rowId) === null && !href
+  const canOpen = (given === 'ask' ? asked : given) && !nowhere
   const fallback = useRecordHref(table, rowId)
   const to = href ?? fallback
   const label = name?.trim() || 'Unnamed record'

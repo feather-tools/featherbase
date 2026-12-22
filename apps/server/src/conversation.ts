@@ -179,7 +179,12 @@ async function onQuestion(id: string, user: string, change: (question: Row) => P
     const [question] = await sql`select * from comment where row_id = ${id} for update`
     if (question?.kind !== 'Question' || question.retired_at) throw wrong('This is not a question')
     await change(question)
-    await afterDocumentCommit(async () => publishDocEvent('Comment', id, 'updated'))
+    const [after] = await sql`select asked_of from comment where row_id = ${id}`
+    await afterDocumentCommit(async () => {
+      publishDocEvent('Comment', id, 'updated')
+      // Whoever has it in a list sees it move; the event itself says nothing.
+      for (const person of new Set([question.created_by, question.asked_of, after!.asked_of].map(String))) if (person !== user) publishUserEvent(person, 'conversation')
+    })
   })
   return { row_id: id }
 }
