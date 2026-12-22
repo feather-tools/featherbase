@@ -83,6 +83,7 @@ export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 export { TableList } from './TableList'
 export { Indicator, indicatorHue, isSourceColumn } from './Indicator'
+export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWording, type LinkedFilterAdding } from './ListFilterChips'
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
