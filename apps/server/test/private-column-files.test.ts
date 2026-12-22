@@ -14,10 +14,10 @@ import { expectStatus, grantRole, makeTable } from './fixtures'
 const NOTE = 'Inspection Note'
 const OTHER = 'Inspection Plan'
 
-async function upload(as: TestClient, name: string, table: string) {
+async function upload(as: TestClient, name: string, table: string, isPrivate = true) {
   const form = new FormData()
   form.append('file', new File([`${name} bytes`], name, { type: 'image/png' }))
-  form.append('is_private', '1')
+  form.append('is_private', isPrivate ? '1' : '0')
   form.append('ref_table', table)
   const response = await as.fetch('/api/upload_file', { method: 'POST', body: form })
   await expectStatus(response, 201)
@@ -107,6 +107,20 @@ describe('#1728: a file chosen on a saved record is tied to it when the change i
       await writer.post('/api/save_row', { table: NOTE, row: { row_id: saved.row_id, updated_at: saved.updated_at, photo: url } })
       expect(await tiedTo(url)).toEqual({ table: NOTE, row: saved.row_id })
       expect(await opens(reader, url)).toBe(200)
+    } finally { await deleteStored(url).catch(() => {}) }
+  })
+})
+
+describe('#1728: a public file stays as it is', () => {
+  test('a public file uploaded before, or for a public column, is tied by no save, new or changed', async ({ admin, api, createUser }) => {
+    const { writer } = await people(admin, createUser)
+    const url = await upload(writer, 'gate.png', NOTE, false)
+    try {
+      const saved = await writer.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: NOTE, row: { title: 'North gate', photo: url } })
+      expect(await tiedTo(url)).toEqual({ table: NOTE, row: null })
+      await writer.post('/api/save_row', { table: NOTE, row: { row_id: saved.row_id, updated_at: saved.updated_at, title: 'South gate' } })
+      expect(await tiedTo(url)).toEqual({ table: NOTE, row: null })
+      expect((await api.fetch(url)).status).toBe(200)
     } finally { await deleteStored(url).catch(() => {}) }
   })
 })
