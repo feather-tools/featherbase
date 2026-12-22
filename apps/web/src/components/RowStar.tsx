@@ -1,4 +1,4 @@
-import { StarButton } from '@featherbase/ui-kit/internal'
+import { StarButton } from '@featherbase/ui-kit'
 import { useRowTitle } from '../lib/row-titles'
 import { useStarChange, useTableStars } from '../lib/stars'
 

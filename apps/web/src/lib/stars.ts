@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useToast } from '@featherbase/ui-kit/internal'
+import { useToast } from '@featherbase/ui-kit'
 import { api, ApiError } from './api'
 
 // #1650: the person's stars. One read of their whole list serves every star on

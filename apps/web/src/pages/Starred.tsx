@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit/internal'
+import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit'
 import { Indicator } from '../components/Indicator'
 import { RowStar } from '../components/RowStar'
 import { useGoTo } from '../components/go-to'

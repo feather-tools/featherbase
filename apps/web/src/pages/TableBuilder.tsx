@@ -23,8 +23,8 @@ import {
   parseWorkbook,
 } from '../lib/parse-file'
 import { sendImportRun } from '../lib/import-run'
-import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount, fmtDate, fmtDay } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses } from '@featherbase/ui-kit'
+import { fmtCount, fmtDate, fmtDay } from '@featherbase/ui-kit'
 
 // #738: a grid tick's label is its thumb-sized target at phone width, under a
 // mouse too (a touch screen gets that from the base stylesheet).

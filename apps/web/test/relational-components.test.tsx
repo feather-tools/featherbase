@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Gallery } from '../src/gallery/Gallery'
 import { ChipsDemo, DrillPaneDemo, PathBarDemo, TreeDemo } from '../src/gallery/RelationalExamples'
-import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit/internal'
+import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit'
 
 describe('ViewToggle', () => {
   test('marks the chosen view as pressed and reports a change', async () => {

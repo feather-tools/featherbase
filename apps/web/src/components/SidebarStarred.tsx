@@ -1,6 +1,6 @@
 import { useRouterState } from '@tanstack/react-router'
 import { STARRED_PATH } from 'shared'
-import { ChevronDown, ChevronRight, RecordLink, Star, cx, fmtCount, touchRowClasses } from '@featherbase/ui-kit/internal'
+import { ChevronDown, ChevronRight, RecordLink, Star, cx, fmtCount, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RAIL_ROW, ROW_IDLE, ROW_SELECTED, TableTile, useSidebarRail } from './SidebarRail'
 import { useGoTo } from './go-to'
 import { useNavigationSettings } from '../lib/nav-settings'

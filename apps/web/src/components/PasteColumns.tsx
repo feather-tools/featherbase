@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { inferColumnType } from 'shared'
 import { slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses } from '@featherbase/ui-kit'
 
 export interface PastedColumn {
   label: string

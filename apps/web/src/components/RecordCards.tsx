@@ -4,7 +4,7 @@ import type { Settings } from '../lib/settings'
 import { usePrincipalLabels } from '../lib/people'
 import { ListCell, cell, isPrincipalTable } from './ListRows'
 import { RowStar } from './RowStar'
-import { cx } from '@featherbase/ui-kit/internal'
+import { cx } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 

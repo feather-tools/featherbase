@@ -8,7 +8,7 @@ import { principalLabel, usePrincipalName } from '../lib/people'
 import { UNSEEN_ROW, useLinkTitle } from '../lib/relations'
 import { useMeta, type ColumnDef, type TableMeta } from '../lib/meta'
 import { useNavigation } from '../lib/navigation'
-import { ChevronDown } from '@featherbase/ui-kit/internal'
+import { ChevronDown } from '@featherbase/ui-kit'
 
 /** The target Table's title column, when it is one of its columns the
  *  caller may read: a column the caller was not granted can be
