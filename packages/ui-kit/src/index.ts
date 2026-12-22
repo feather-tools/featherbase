@@ -55,6 +55,9 @@ export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPick
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
+export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
+export { Calendar } from './Calendar'
+export { Timeline } from './Timeline'
 export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
 export { FindingCard, type FindingTone } from './FindingCard'
 // Still changing: the table look, with the list view redesign (#1623).

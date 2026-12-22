@@ -1,10 +1,11 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { choiceLabel } from 'shared'
+import { printedFields, printedValue, type PrintSettings } from 'shared'
 import { readVariable } from './env'
 import { join } from 'node:path'
 import { getMeta } from './meta'
 import { getDoc } from './document'
 import { sql } from './db'
+import { getSystemSettings } from './settings'
 
 // Server-side print rendering (PRN-003). Produces the same HTML the browser
 // print view shows — either an interpolated Print Format template or a
@@ -24,10 +25,9 @@ function esc(v: unknown): string {
   )
 }
 
-function fmt(v: unknown): string {
-  if (v == null || v === '') return '—'
-  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
-  return esc(v)
+// A printed value, or a dash where there is none.
+function fmt(v: string): string {
+  return v === '' ? '—' : esc(v)
 }
 
 function interpolate(template: string, row: Row): string {
@@ -79,27 +79,35 @@ export async function renderPrintHtml(
 ): Promise<string> {
   const meta = await getMeta(table)
   const row = (await getDoc(table, name, user)) as Row
+  const settings = await getSystemSettings()
+  // A template reads each column as printed, and raw.<column> as stored (#1707).
+  const fields = printedFields(meta.columns, row, settings)
+  const layout = async () => {
+    const children = new Map<string, Meta['columns']>()
+    for (const c of meta.columns) if (c.column_type === 'Sub-table' && c.row_table) children.set(c.column_name, (await getMeta(c.row_table)).columns)
+    return autoLayout(meta, row, settings, children)
+  }
 
   let body: string
   if (format && format !== 'standard') {
     const [pf] = await sql`
       select template from print_format where row_id = ${format} and ref_table = ${table}`
-    body = pf ? interpolate(String(pf.template ?? ''), row) : ''
+    body = pf ? interpolate(String(pf.template ?? ''), fields) : ''
   } else if (format === undefined) {
     const [def] = await sql`
       select template from print_format
       where ref_table = ${table} and is_default = true limit 1`
-    body = def ? interpolate(String(def.template ?? ''), row) : autoLayout(meta, row)
+    body = def ? interpolate(String(def.template ?? ''), fields) : await layout()
   } else {
-    body = autoLayout(meta, row)
+    body = await layout()
   }
 
   const lh = await resolveLetterHead(table, format, letterHead)
   const header = lh?.header
-    ? `<header class="letter-head">${interpolate(lh.header, row)}</header>`
+    ? `<header class="letter-head">${interpolate(lh.header, fields)}</header>`
     : ''
   const footer = lh?.footer
-    ? `<footer class="letter-foot">${interpolate(lh.footer, row)}</footer>`
+    ? `<footer class="letter-foot">${interpolate(lh.footer, fields)}</footer>`
     : ''
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -117,27 +125,25 @@ export async function renderPrintHtml(
 
 // A column the reader may not see is absent from the row (#341), so it is
 // left out here too rather than printed as a blank.
-function autoLayout(meta: Awaited<ReturnType<typeof getMeta>>, row: Row): string {
+type Meta = Awaited<ReturnType<typeof getMeta>>
+
+// Values print as the Admin shows them (#1707); a sub-table's cells by its own Table's columns.
+function autoLayout(meta: Meta, row: Row, s: PrintSettings, children: Map<string, Meta['columns']>): string {
   const scalar = meta.columns.filter(
     (f) => !['Sub-table', 'Section Break', 'Column Break'].includes(f.column_type) && !f.hidden && f.column_name in row,
   )
   const tables = meta.columns.filter((f) => f.column_type === 'Sub-table' && !f.hidden && f.column_name in row)
   const rows = scalar
-    .map((f) => {
-      const value = Object.hasOwn(row, f.column_name) ? row[f.column_name] : undefined
-      const display = f.column_type === 'Choice' && typeof value === 'string' && value !== ''
-        ? choiceLabel(value, f.choice_labels)
-        : value
-      return `<dt>${esc(f.label ?? f.column_name)}</dt><dd>${fmt(display)}</dd>`
-    })
+    .map((f) => `<dt>${esc(f.label ?? f.column_name)}</dt><dd>${fmt(printedValue(f, row[f.column_name], s))}</dd>`)
     .join('')
   const tableHtml = tables
     .map((tf) => {
       const list = (row[tf.column_name] as Row[] | undefined) ?? []
       const cols = list.length ? Object.keys(list[0]).filter((k) => !FRAMEWORK_CHILD_COLS.has(k)) : []
+      const childColumn = new Map((children.get(tf.column_name) ?? []).map((c) => [c.column_name, c]))
       const head = cols.map((c) => `<th>${esc(c)}</th>`).join('')
       const bodyRows = list
-        .map((r) => `<tr>${cols.map((c) => `<td>${fmt(r[c])}</td>`).join('')}</tr>`)
+        .map((r) => `<tr>${cols.map((c) => `<td>${fmt(printedValue(childColumn.get(c), r[c], s))}</td>`).join('')}</tr>`)
         .join('')
       return `<h2>${esc(tf.label ?? tf.column_name)}</h2><table><thead><tr>${head}</tr></thead><tbody>${bodyRows}</tbody></table>`
     })
