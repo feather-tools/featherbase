@@ -41,10 +41,15 @@ export interface PlatformCalls {
 /** A file from the platform: its bytes, and the name the platform gave it, when it gave one. */
 export interface PlatformFile { blob: Blob; name: string | null }
 
-/** The file in an answer the platform did not refuse. */
+/** The file in an answer the platform did not refuse. Its name in any script (`filename*=UTF-8''…`) is taken over
+ *  the plain one. */
 async function fileOf(response: Response): Promise<PlatformFile> {
-  const named = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')
-  return { blob: await response.blob(), name: named?.[1] ?? null }
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  const plain = /filename="([^"]+)"/.exec(disposition)
+  let name = plain?.[1] ?? null
+  if (utf8) try { name = decodeURIComponent(utf8[1].trim()) } catch { /* a malformed name: the plain one stands */ }
+  return { blob: await response.blob(), name }
 }
 
 /** A file to upload, and the row it is attached to. `private` is the default: a public file is served to anyone with
