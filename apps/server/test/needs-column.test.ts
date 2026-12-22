@@ -9,7 +9,7 @@ import { describe, expect } from 'vitest'
 import { test, patchDoc } from './pg-test'
 import { expectApiError, grantRole, makePerson, makeTable } from './fixtures'
 import { validate } from '../src/validate'
-import { operationSchema } from '../src/runtime-migrations'
+import { operationSchema, replayForward } from '../src/runtime-migrations'
 
 type Row = Record<string, unknown> & { row_id: string; updated_at: string }
 const PROJECT = 'Nd Project'
@@ -153,5 +153,40 @@ describe('a needed column and column permissions', () => {
     // Moving a task out of its project is not theirs to do, so their assignee stays.
     await expectApiError(patchDoc(user, t.rowUrl(inProject.row_id), { updated_at: (await admin.get<Row>(t.rowUrl(inProject.row_id))).updated_at, project: null }), { status: 403 })
     expect((await admin.get<Row>(t.rowUrl(inProject.row_id))).assignee).toBe(ravi)
+  })
+})
+
+describe('a needed column, found in review', () => {
+  test('an old date, sent back unchanged with the whole row, is emptied, not refused', async ({ admin }) => {
+    await makeTable(admin, { name: PROJECT, columns: ['project_name'] })
+    const t = await makeTable(admin, { name: TASK, columns: [title, project,
+      { column_name: 'due', label: 'Due', column_type: 'Date', needs_column: 'project' },
+      { column_name: 'budget', label: 'Budget', column_type: 'Currency', needs_column: 'project' }] })
+    const task = await admin.post<Row>(t.url, { title: 'Sweep' })
+    // A date and an amount from before the rule, with no project: written past the save chain.
+    const { sql } = await import('../src/db')
+    const { tableRelation } = await import('../src/table-engine')
+    await sql.unsafe(`update ${await tableRelation(TASK)} set due = '2026-12-22', budget = 12.5 where row_id = $1`, [task.row_id])
+    const fresh = await admin.get<Row>(t.rowUrl(task.row_id))
+    // A form sends the whole row back, the old values as it read them.
+    const saved = await patchDoc<Row>(admin, t.rowUrl(task.row_id), { ...fresh, title: 'Sweep the yard' })
+    expect({ due: saved.due, budget: saved.budget }).toEqual({ due: null, budget: null })
+  })
+
+  test('renaming the needed column keeps the rule', async ({ admin }) => {
+    await makeTable(admin, { name: PROJECT, columns: ['project_name'] })
+    const t = await makeTable(admin, { name: TASK, columns: [title, project, assignee] })
+    await admin.post(`/api/table_def/${encodeURIComponent(TASK)}/rename_column`, { from: 'project', to: 'project_ref' })
+    const meta = await admin.get<{ columns: { column_name: string; needs_column?: string | null }[] }>(`/api/table/${encodeURIComponent(TASK)}:meta`)
+    expect(meta.columns.find((c) => c.column_name === 'assignee')?.needs_column).toBe('project_ref')
+    const asha = await makePerson({ full_name: 'Asha Made-up', email: 'asha.nd@example.test' })
+    await expectApiError(admin.post(t.url, { title: 'Sweep', assignee: asha }), { status: 417, fields: { assignee: 'Pick a project first' } })
+  })
+
+  test("an app's renameColumn step renames what needs the column", () => {
+    const step = operationSchema.parse({ kind: 'renameColumn', table: 'nd.task', from: 'project', to: 'project_ref' })
+    const before = [{ name: 'nd.task', columns: [{ column_name: 'project', column_type: 'Data' }, { column_name: 'assignee', column_type: 'Data', needs_column: 'project' }] }]
+    const after = replayForward('nd', before as Parameters<typeof replayForward>[1], [step])
+    expect(after[0]!.columns.find((c: { column_name: string }) => c.column_name === 'assignee')).toMatchObject({ needs_column: 'project_ref' })
   })
 })
