@@ -1,8 +1,9 @@
 // The rules of record-sharing (#1661) beside its scenarios (scenarios/record-sharing.test.ts).
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import type { RecordShares } from 'shared'
 import { sql } from '../src/db'
+import { deleteStored } from '../src/storage'
 import { test } from './pg-test'
 import { expectRefused, grantRole, makeTable, tableRef } from './fixtures'
 
@@ -115,6 +116,29 @@ describe('record sharing: giving', () => {
     const [entry] = await sql`select row_id from version where ref_table = ${NOTE.name} and data->'sharing'->>'person' = ${other.user}`
     expect((await viewer.fetch(versions.rowUrl(String(entry!.row_id)))).status).toBe(200)
     await expectRefused(guest.get(versions.rowUrl(String(entry!.row_id))), 403)
+  })
+
+  test('its files and who it is assigned to open with a share, and close with it', async ({ admin, createUser }) => {
+    const { editor, viewer, guest } = await world(admin, createUser)
+    await admin.post('/api/save_row', { table: 'ToDo', row: { ref_table: NOTE.name, reference_name: 'N-1', allocated_to: viewer.user, description: 'Read it', todo_status: 'Open' } })
+    const form = new FormData()
+    for (const [key, value] of Object.entries({ ref_table: NOTE.name, ref_name: 'N-1', is_private: '1' })) form.append(key, value)
+    form.append('file', new File(['terms'], 'terms.txt', { type: 'text/plain' }))
+    const { file_url } = (await (await admin.fetch('/api/upload_file', { method: 'POST', body: form })).json()) as { file_url: string }
+    onTestFinished(() => deleteStored(file_url).catch(() => {}))
+    const paths = [...['files', 'assignments'].map((part) => `/api/${part}/${encodeURIComponent(NOTE.name)}/N-1`), file_url]
+    const answers = () => Promise.all(paths.map(async (path) => (await guest.fetch(path)).status))
+    expect(await answers()).toEqual([403, 403, 403])
+    const { id } = await give(editor, guest.user)
+    expect(await answers()).toEqual([200, 200, 200])
+    expect((await guest.get<{ files: { file_name: string }[] }>(paths[0]!)).files.map((f) => f.file_name)).toEqual(['terms.txt'])
+    expect((await guest.get<{ assignees: { name: string }[] }>(paths[1]!)).assignees.map((a) => a.name)).toEqual(['Viewer'])
+    await sql`update share set ends_on = '2020-01-01' where row_id = ${id}`
+    expect(await answers()).toEqual([403, 403, 403])
+    await sql`update share set ends_on = null where row_id = ${id}`
+    expect(await answers()).toEqual([200, 200, 200])
+    await editor.delete(`/api/shares/${id}`)
+    expect(await answers()).toEqual([403, 403, 403])
   })
 
   test('nobody is given what they already have', async ({ admin, createUser }) => {
