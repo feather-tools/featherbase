@@ -100,7 +100,7 @@ export interface AppManifest {
   name: string
   runtime_package?: boolean
   runtime_manifest?: unknown
-  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string }[] }
+  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string; written?: true }[] }
   // Data Sources this app connects, and the relations it reflects from them.
   // Materialized FIRST — the app's own tables may be bound to them.
   sources?: AppSource[]

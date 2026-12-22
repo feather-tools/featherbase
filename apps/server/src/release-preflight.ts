@@ -97,6 +97,7 @@ export async function preflightRelease(opts: PreflightOptions = {}): Promise<str
   passed.push(...(await assertAccessConfiguration(environment)))
   passed.push(await assertOneScopeProvider())
   passed.push(await assertInstalledAppsShipped(opts.instanceDeploy ? { followFiles: followsAppFiles(environment, await storedEnvironment()) } : undefined))
+  passed.push(...(await assertRecordedStepsKept(Boolean(opts.instanceDeploy))))
   passed.push(await assertNoOpenAppRoleBinding())
   passed.push(...(await appsSetUp()))
   passed.push(...(await appUpgradeLosses()))
@@ -267,6 +268,20 @@ async function installedNotShipped() {
   const paths = await appLibraryPaths(appPathsFromEnvironment())
   const missing = await unshippedApps(rows, paths)
   return { installed: rows.map(named), missing: missing.map(named), missingRows: missing, paths }
+}
+
+/** 5f. #1694: a shipped upgrade that would refuse an installed step (changed since it was applied) stops a site's
+ *  deploy here, before its first migration, instead of after the release has changed the database. Elsewhere,
+ *  where apps are upgraded by hand, it is a warning. */
+async function assertRecordedStepsKept(instanceDeploy: boolean): Promise<string[]> {
+  if (!(await installed())) return ['recorded step check skipped (no app versions recorded yet)']
+  const apps = await sql`select name, package_version, migration_ledger, manifest from installed_app
+    where runtime_package and package_version is not null order by name`
+  const refused = (await shippedUpgrades(apps, JSON.parse(readVariable('FEATHERBASE_APP_PATHS') ?? '[]') as string[]))
+    .filter(upgrade => upgrade.changedSteps.length)
+    .map(upgrade => `app ${upgrade.name} from ${upgrade.from} to ${upgrade.to} would be refused: its step ${upgrade.changedSteps.join(', ')} changed since this instance applied it (migration checksum history)`)
+  if (refused.length && instanceDeploy) throw new Error(refused.map(line => `Upgrading ${line}. Nothing has changed yet.`).join('\n'))
+  return refused.length ? refused.map(line => `WARNING: upgrading ${line}`) : ['every shipped app upgrade keeps the steps this instance applied']
 }
 
 /** 5e. #651: a warning, never a refusal (the step's destructive: true is the
