@@ -37,3 +37,11 @@ Each share, change and take-back is an entry in the record's history, beside its
 ### D7. A share also tells how the record is laid out
 
 A record's page is drawn from its Table's description: the columns, their labels and choices, never another row. That description was given only to people whose role reads the Table, so the person a record was shared with could be given it and still see an empty page. Someone who holds a share in force on the Table now gets the description, and loses it with the share. Rejected: sending the description inside the record itself, because every page and app already asks for it in one place.
+
+### D8. A record its app looks after is shared only for viewing
+
+Where an app names who reads a record, as Tickets does for a private ticket, the app's own actions are what change it, and a direct edit is refused. A share to edit would promise something the record then refuses, so the server offers viewing only, on every page. Rejected: a setting on the app's own button, because the Admin's page of the same record would still offer editing.
+
+### D9. Having been shared never holds a record back from being deleted
+
+A record with history, comments or files can't be deleted, so that no one's work is lost. Anyone who opens a record may share it, so if that counted too, any reader could make any record undeletable. The sharing history and ended shares go with the record; a share still in force holds it back until it is taken back.

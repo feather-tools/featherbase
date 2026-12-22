@@ -88,6 +88,45 @@ describe('record sharing: giving', () => {
     expect(JSON.stringify(await guest.get('/api/stars'))).not.toContain('First')
   })
 
+  test('sharing holds a record back from being deleted only while someone still has it', async ({ admin, createUser }) => {
+    const { editor, viewer, guest, other } = await world(admin, createUser)
+    const { id } = await give(viewer, guest.user)
+    const ended = await give(editor, other.user, { ends_on: '2099-01-01' })
+    await sql`update share set ends_on = '2020-01-01' where row_id = ${ended.id}`
+    await expectRefused(admin.delete(NOTE.rowUrl('N-1')), 417)
+    await viewer.delete(`/api/shares/${id}`)
+    await admin.delete(NOTE.rowUrl('N-1'))
+    // A later record of the same id starts with no share and no history of one.
+    expect(await sql`select row_id from share where share_table = ${NOTE.name}`).toEqual([])
+    expect(await sql`select row_id from version where ref_table = ${NOTE.name}`).toEqual([])
+  })
+
+  test('someone who has it only through a share isn’t told by its history who else has it', async ({ admin, createUser }) => {
+    const { editor, viewer, guest, other } = await world(admin, createUser)
+    await give(editor, guest.user)
+    await give(editor, other.user)
+    const told = async (as: TestClient) => JSON.stringify(await as.get(`/api/activity/${encodeURIComponent(NOTE.name)}/N-1`)).includes(other.user)
+    expect([await told(viewer), await told(guest)]).toEqual([true, false])
+  })
+
+  test('nobody is given what they already have', async ({ admin, createUser }) => {
+    const { editor, viewer } = await world(admin, createUser)
+    await expectRefused(give(editor, viewer.user), 417)
+    // To edit is more than they have.
+    await give(editor, viewer.user, { may: 'edit' })
+    expect(await sql`select count(*)::int as n from share`).toEqual([{ n: 1 }])
+  })
+
+  test('a record whose readers its app names is shared only for viewing, and whoever edits it still takes any share back', async ({ admin, createUser }) => {
+    const { editor, viewer, guest, other } = await world(admin, createUser)
+    await sql`insert into share (row_id, share_table, share_name, person, read, write, set_by_app) values ('by-app', ${NOTE.name}, 'N-1', ${other.user}, true, false, true)`
+    expect((await shares(editor)).may_give).toBe('view')
+    await expectRefused(give(editor, guest.user, { may: 'edit' }), 403)
+    const { id } = await give(viewer, guest.user)
+    await editor.delete(`/api/shares/${id}`)
+    expect(await opens(guest)).toBe(false)
+  })
+
   test('access data and settings are never shared', async ({ admin, createUser }) => {
     const { guest } = await world(admin, createUser)
     for (const [table, row_id] of [['Role', 'Note Viewer'], ['Table', NOTE.name]] as const) {

@@ -1,6 +1,6 @@
 // Sharing one record with one person (#1661), the same in the Admin and on any package's page (#1653). It reads and
 // writes through the page's PlatformCalls (platform.ts). Who may share, how much and with whom is the server's answer.
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import type { RecordShares, ShareMay } from 'shared'
 import { Button, buttonClasses, iconButtonClasses } from './Button'
 import { raisedClasses } from './Card'
@@ -14,6 +14,7 @@ import { Notice } from './Notice'
 import { PersonLabel } from './PersonLabel'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { RecordLink, useCanOpen } from './RecordLink'
+import { useTopLayer } from './TopLayer'
 import { Segmented } from './Segmented'
 
 /** Where one record's shares are read; also the topic a change to them touches. */
@@ -45,11 +46,11 @@ function Person({ id, name }: { id: string; name: string }) {
 
 /**
  * The Share button of one record and the panel it opens: share it with a person, see who has it, take it back.
- * Someone who may not share the record sees nothing. `viewOnly`: this page's records are shared only to be read.
+ * Someone who may not share the record sees nothing.
  * `onChange` runs after each change, for a page that shows the record's history.
  */
-export function ShareButton({ table, row, words = {}, viewOnly = false, onChange }: {
-  table: string; row: string; words?: ShareWords; viewOnly?: boolean; onChange?: () => void
+export function ShareButton({ table, row, words = {}, onChange }: {
+  table: string; row: string; words?: ShareWords; onChange?: () => void
 }) {
   const { data } = usePlatformRead<RecordShares>(sharesPath(table, row))
   const [open, setOpen] = useState(false)
@@ -63,15 +64,19 @@ export function ShareButton({ table, row, words = {}, viewOnly = false, onChange
         onClick={() => setOpen(!open)} className={buttonClasses()} data-testid="share-button">
         <UserRound aria-hidden size={16} />Share{data.shares.length > 0 && ` · ${data.shares.length}`}
       </button>
-      {open && <SharePanel id={panel} table={table} row={row} data={data} words={words} viewOnly={viewOnly} onChange={onChange} onClose={close} />}
+      {open && <SharePanel id={panel} table={table} row={row} data={data} words={words} onChange={onChange} onClose={close} anchor={button} />}
     </div>
   )
 }
 
-function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }: {
-  id: string; table: string; row: string; data: RecordShares; words: ShareWords; viewOnly: boolean; onChange?: () => void; onClose: () => void
+function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: {
+  id: string; table: string; row: string; data: RecordShares; words: ShareWords; onChange?: () => void; onClose: () => void
+  anchor: RefObject<HTMLButtonElement | null>
 }) {
   const noun = words.noun ?? 'Record'
+  // Over the page, not inside it: a form that scrolls by itself would cut the panel off.
+  const panel = useRef<HTMLElement>(null)
+  useTopLayer(true, panel, anchor, 'below-end')
   const calls = usePlatform()
   const changed = usePlatformChange()
   const opensPeople = useCanOpen('Person')
@@ -83,7 +88,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
   const [error, setError] = useState('')
   const ends = useId()
   const others = words.others ?? `everyone whose role reads ${data.table_label}`
-  const mayEdit = data.may_give === 'edit' && !viewOnly
+  const mayEdit = data.may_give === 'edit'
 
   async function change(run: () => Promise<unknown>, message: string) {
     setBusy(true); setError(''); setDone('')
@@ -109,8 +114,8 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
   }
 
   return (
-    <section id={id} role="dialog" aria-label={`Share this ${noun.toLowerCase()}`} data-testid="share-panel"
-      className={raisedClasses('absolute top-full right-0 z-20 mt-2 flex w-[37rem] max-w-[calc(100vw-2rem)] flex-col gap-4 p-5 text-left')}>
+    <section ref={panel} id={id} role="dialog" aria-label={`Share this ${noun.toLowerCase()}`} data-testid="share-panel"
+      className={raisedClasses('absolute top-full right-0 z-20 mt-2 flex w-[37rem] max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto p-5 text-left text-ink')}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[15px] font-semibold text-ink">Share This {noun}</h2>
         <button type="button" aria-label="Close" onClick={onClose} className={iconButtonClasses()}><X aria-hidden size={18} /></button>
@@ -135,7 +140,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
           </div>
         ) : <FindPerson taken={data.shares.map((s) => s.person)} onPick={(person) => { setPicked(person); setDone(''); setError('') }} />}
       </Writes>}
-      <div className="flex flex-col gap-2">
+      {data.may_give && <div className="flex flex-col gap-2">
         <h3 className="text-[13px] font-medium text-ink">Shared With</h3>
         {data.shares.length === 0 && <p className="text-sm text-ink-muted">Nobody yet.</p>}
         <Writes>
@@ -155,7 +160,7 @@ function SharePanel({ id, table, row, data, words, viewOnly, onChange, onClose }
             ))}
           </ul>
         </Writes>
-      </div>
+      </div>}
       {data.may_give && <div className="flex flex-col gap-1">
         <h3 className="text-[13px] font-medium text-ink">Can Already Open It</h3>
         <p className="text-xs text-ink-muted" data-testid="share-already">

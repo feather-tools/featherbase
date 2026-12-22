@@ -610,7 +610,7 @@ export function CaseFile({
           <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} size="title" /></span>
           <StatePill ticket={ticket} />
           {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
-          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} viewOnly words={shareWords(ticket)} onChange={refresh} /></div>}
+          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket)} onChange={refresh} /></div>}
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">

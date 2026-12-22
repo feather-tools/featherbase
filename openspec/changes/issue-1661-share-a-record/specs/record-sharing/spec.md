@@ -22,7 +22,7 @@ And Suresh cannot open "Southgate"
 
 ### Requirement: Choose whether the person may edit
 
-A user SHALL be able to let the person view the record or also edit it. A user who can only view the record shares it only for viewing.
+A user SHALL be able to let the person view the record or also edit it. A user who can only view the record shares it only for viewing. So does a user of a record whose readers its app names, since the app's own actions change it.
 
 #### Scenario: Shared to edit
 
@@ -69,7 +69,7 @@ And Divya cannot open it
 
 ### Requirement: See who a record is shared with
 
-A user who can share a record SHALL see each person it is shared with, what they may do, who shared it and when it ends. The record's history says who shared it with whom.
+A user who can share a record SHALL see each person it is shared with, what they may do, who shared it and when it ends. The record's history says who shared it with whom. Someone who has the record only through a share is not told who else has it.
 
 #### Scenario: One share on the agreement
 

@@ -7,6 +7,8 @@ import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
+import { countingShares } from './permissions'
+import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
 import type { SharingEntry } from 'shared'
 
@@ -64,14 +66,15 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
 // Internal callers must authorize and lock the source row first. Counts may
 // include hidden activity, but never expose its values or another row's ID.
 // A row with any of these is refused deletion, so no one's work is lost
-// (#321; app rows have always been).
+// (#321; app rows have always been). #1661: that it was once shared is no one's work, and anyone who opens a row
+// may share it, so neither that history nor a share that has ended holds it back; a share in force does.
 export async function retainedActivityCounts(tx: typeof sql, table: string, rowId: string) {
   const [counts] = await tx`
     select (select count(*)::int from comment where ref_table = ${table} and ref_name = ${rowId}) as comments,
            (select count(*)::int from version where ref_table = ${table} and ref_name = ${rowId}
-              and data->>'created' is distinct from 'true') as versions,
+              and data->>'created' is distinct from 'true' and data->'sharing' is null) as versions,
            (select count(*)::int from file where ref_table = ${table} and ref_name = ${rowId}) as files,
-           (select count(*)::int from share where share_table = ${table} and share_name = ${rowId}) as shares`
+           (select count(*)::int from share_in_force where share_table = ${table} and share_name = ${rowId}) as shares`
   return { comments: Number(counts.comments), versions: Number(counts.versions),
     files: Number(counts.files), shares: Number(counts.shares) }
 }
@@ -127,7 +130,7 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
   const visibleFields = new Set(Object.keys(visibleDoc))
-  const [comments, versions] = await Promise.all([
+  const [comments, everyVersion] = await Promise.all([
     // #1469: with who really wrote it, for a comment made by a tester acting as its author.
     sql`select c.row_id, c.content, c.created_by, c.created_at, a.tester, a.person from comment c
         left join act_as_change a on a.ref_table = 'Comment' and a.ref_name = c.row_id and a.kind = 'created'
@@ -135,6 +138,10 @@ export async function documentActivity(table: string, name: string, user: string
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
   ])
+  // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
+  const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
+  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, table, name)))
+    ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
   // #829: the row's own creator is resolved too. A source-bound row has none.

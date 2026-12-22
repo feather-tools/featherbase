@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 // who may open a row reads `share_in_force`; the table itself is only counted, written and cleaned up, here:
 const READS_THE_TABLE: Record<string, number> = {
   'apps.ts': 1, // an uninstalled app's Tables take their shares with them
-  'document-activity.ts': 1, // counts what a delete would take
+  'document.ts': 1, // a deleted row takes its ended shares with it
   'purge.ts': 1, // counts what a purge would take
   'read-only-copy.ts': 1, // a dropped copy's shares
   'runtime-actions.ts': 2, // setReaders replaces an app's own

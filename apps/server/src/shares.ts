@@ -28,7 +28,8 @@ import { NOT_WHILE_ACTING, viewingAs } from './view-as-context'
 // So the shares are written here, after this file's own checks, as setReaders writes an app's.
 
 interface RowRef { table: string; row_id: string }
-interface Give { may: ShareMay | null; why?: string }
+/** The most they may give, and whether they may edit the record, which lets them take back anyone's share of it. */
+interface Give { may: ShareMay | null; edits?: boolean; why?: string }
 
 const ref = { table: z.string().min(1).max(140), row_id: z.string().min(1).max(140) }
 const may = z.enum(['view', 'edit'])
@@ -50,21 +51,33 @@ async function shareable(meta: TableMeta): Promise<boolean> {
 
 const HIDDEN = 'Part of this record is hidden from you, and a person it is shared with would see all of it. So you can’t share it.'
 const VIEW_ONLY = 'You can view this record but not change all of it, so you can share it only for viewing.'
+const APP_KEEPS = 'This record is changed through its app, so you can share it only for viewing.'
 
 /** The most `user` may give on a record they opened; never counting a share a person gave them. */
 async function mayGive(user: string, meta: TableMeta, rowId: string): Promise<Give> {
   // Nothing is given while viewing or acting as someone.
   if (viewingAs()) return { may: null, why: NOT_WHILE_ACTING }
   if (!(await shareable(meta))) return { may: null, why: 'Records of this kind can’t be shared.' }
+  const opens = await readsRow(user, meta.name, rowId)
+  // An app that names who reads a record keeps its changes to its own actions too, so to edit would be an empty promise.
+  const [kept] = await sql`select 1 from share_in_force where share_table = ${meta.name} and share_name = ${rowId} and set_by_app limit 1`
   return countingShares('app', async () => {
-    if (!(await readsRow(user, meta.name, rowId))) return { may: null, why: 'This record was shared with you, so you can’t share it with anyone else.' }
+    if (!(await readsRow(user, meta.name, rowId))) return { may: null, why: opens ? 'This record was shared with you, so you can’t share it with anyone else.' : 'You can’t open this record any more, so you can’t share it.' }
     const createdBy = await creatorOf(meta, rowId)
     // A share an app gave shows every column, as every share does.
     if (!(await isSharedWith(user, meta.name, rowId, 'read')) && !(await seesEveryColumn(user, meta, createdBy)))
       return { may: null, why: HIDDEN }
     const edits = (await rowCapabilities(meta.name, rowId, user)).write && await seesEveryColumn(user, meta, createdBy, 'write')
-    return { may: edits ? 'edit' : 'view' }
+    return edits && kept ? { may: 'view', edits, why: APP_KEEPS } : { may: edits ? 'edit' : 'view', edits }
   })
+}
+
+/** Whether a share would give this person nothing: they already see all of the record, or already change all of it. */
+async function hasAlready(person: string, meta: TableMeta, rowId: string, asked: ShareMay): Promise<boolean> {
+  if (!(await readsRow(person, meta.name, rowId))) return false
+  const action = asked === 'edit' ? 'write' as const : 'read' as const
+  if (action === 'write' && !(await rowCapabilities(meta.name, rowId, person)).write) return false
+  return await isSharedWith(person, meta.name, rowId, action) || seesEveryColumn(person, meta, await creatorOf(meta, rowId), action)
 }
 
 async function creatorOf(meta: TableMeta, rowId: string): Promise<string> {
@@ -116,7 +129,7 @@ export async function recordShares(user: string, asked: RowRef): Promise<RecordS
     today: await today(),
     shares: listed.map((row): RecordShare => ({
       id: row.row_id, person: row.person, name: named(row.person), ...(labels.get(row.person) ? { label: labels.get(row.person)! } : {}),
-      ...shared(row), may_change: give.may === 'edit' || row.created_by === user,
+      ...shared(row), may_change: give.edits === true || row.created_by === user,
     })),
     already: already.map((a) => ({ ...a, name: named(a.person) })),
     mine: strongest ? shared(strongest) : null,
@@ -137,7 +150,7 @@ async function assertDay(day: string | null): Promise<void> {
 }
 function assertMayGive(give: Give, asked: ShareMay): void {
   if (!give.may) throw new AppError('PermissionError', give.why!)
-  if (asked === 'edit' && give.may !== 'edit') throw new AppError('PermissionError', VIEW_ONLY)
+  if (asked === 'edit' && give.may !== 'edit') throw new AppError('PermissionError', give.why ?? VIEW_ONLY)
 }
 
 /** Share a record with a person, who is told. */
@@ -161,6 +174,8 @@ export function giveShare(user: string, body: unknown): Promise<{ id: string }> 
       throw new AppError('ValidationError', 'This record is already shared with them. Change that share instead.', { person: 'Already has it' })
     // One that ended makes way for the new one.
     for (const row of held) await sql`delete from share where row_id = ${row.row_id}`
+    if (await hasAlready(asked.person, meta, asked.row_id, asked.may))
+      throw new AppError('ValidationError', `They can already ${asked.may === 'edit' ? 'edit' : 'open'} this record`, { person: 'Already has it' })
     const [saved] = await sql`
       insert into share (row_id, share_table, share_name, person, read, write, ends_on, set_by_app, created_by, updated_by)
       values (${randomBytes(5).toString('hex')}, ${table}, ${asked.row_id}, ${asked.person}, true, ${asked.may === 'edit'}, ${asked.ends_on}, false, ${user}, ${user})
@@ -176,7 +191,7 @@ export function giveShare(user: string, body: unknown): Promise<{ id: string }> 
 
 /** A share `user` may change or take back, locked, with what they may give now. */
 async function changeable(user: string, id: string): Promise<{ row: ShareRow & { share_table: string; share_name: string }; give: Give }> {
-  const missing = () => new AppError('NotFoundError', 'No such share')
+  const missing = () => new AppError('NotFoundError', 'That share is no longer there')
   const [at] = await sql`select share_table, share_name from share where row_id = ${id}`
   if (!at) throw missing()
   await lockShares(String(at.share_table), String(at.share_name))
@@ -186,7 +201,7 @@ async function changeable(user: string, id: string): Promise<{ row: ShareRow & {
   // Its app named this person, and takes the name away itself.
   if (!row || row.set_by_app) throw missing()
   const give = await mayGive(user, await getMeta(row.share_table), row.share_name)
-  if (give.may === 'edit' || row.created_by === user) return { row, give }
+  if (give.edits || row.created_by === user) return { row, give }
   // The same words as for a share that isn't there, unless they may see who has the record.
   if (!give.may) throw missing()
   throw new AppError('PermissionError', 'Someone else shared this record. You can take back only a share you gave.')

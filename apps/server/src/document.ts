@@ -1729,7 +1729,11 @@ async function deleteDocImpl(
       // by refusing the delete while it has any (links are checked below).
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
-    if (!revoking) await tx`delete from version where ref_table = ${table} and ref_name = ${name} and data->>'created' = 'true'`
+    if (!revoking) {
+      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      // #1661: what is left is shares that have ended. A later row of this id must not find them.
+      await tx`delete from share where share_table = ${table} and share_name = ${name}`
+    }
     if ((existing.submission_status as string) === 'submitted')
       throw new AppError(
         'ValidationError',
