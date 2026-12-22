@@ -48,7 +48,7 @@ describe('Only the builder authority can delete a table, and confirmation names 
     await seed(admin)
     await openAdministration(admin, DT)
     expect(await screen.findByTestId('open-naming')).toBeInTheDocument()
-    expect(screen.getByTestId('open-permissions')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Who Can Use It' })).toBeInTheDocument()
     expect(await screen.findByTestId('delete-table', undefined, { timeout: 10_000 })).toBeInTheDocument()
   })
 
@@ -56,7 +56,7 @@ describe('Only the builder authority can delete a table, and confirmation names 
     await openAdministration(admin, 'Person')
     expect(await screen.findByTestId('open-naming')).toBeInTheDocument()
     // The same metadata decides the affordance on a user Table, which shows it.
-    await waitFor(() => expect(screen.getByTestId('open-permissions')).toBeInTheDocument())
+    expect(await screen.findByRole('heading', { name: 'Who Can Use It' })).toBeInTheDocument()
     expect(screen.queryByTestId('delete-table')).not.toBeInTheDocument()
   })
 

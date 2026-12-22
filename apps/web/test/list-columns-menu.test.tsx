@@ -9,7 +9,7 @@
 // would commit for real.
 
 import { tableSlug } from 'shared'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 import { issueSession } from 'server/src/auth'
@@ -180,7 +180,7 @@ test('the Columns menu offers no default; a System Manager finds it in the View 
   expect(within(menu).queryByRole('button', { name: /default/i })).not.toBeInTheDocument()
   expect((await openListMenu('Views')).getByRole('button', { name: MAKE_DEFAULT })).toBeInTheDocument()
   await openListMenu('Table Settings')
-  expect(screen.getByTestId('open-columns')).toBeInTheDocument()
+  expect(await screen.findByTestId('add-column')).toBeInTheDocument()
 })
 
 test('a reader who is not a System Manager is not offered it, nor "Edit columns"', async ({ admin, createUser }) => {
@@ -191,7 +191,7 @@ test('a reader who is not a System Manager is not offered it, nor "Edit columns"
   await openList(reader)
   expect((await openListMenu('Views')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
   expect(await hasListMenu('Table Settings')).toBe(false)
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 test('a Table whose columns belong to the platform offers neither', async ({ admin }) => {
@@ -199,7 +199,8 @@ test('a Table whose columns belong to the platform offers neither', async ({ adm
   await screen.findByTestId('list-view')
   expect((await openListMenu('Views')).queryByRole('button', { name: MAKE_DEFAULT })).not.toBeInTheDocument()
   await openListMenu('Table Settings')
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  await screen.findByTestId('table-settings')
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 async function confirmDefaultFromView(admin: Admin) {

@@ -871,6 +871,18 @@ async function redesignTask(admin: Client, createUser: CreateUser, tasks: string
   return createUser({ email: 'the.user@example.com', roles: ['Task Reader'] })
 }
 const openViews = () => fireEvent.click(screen.getByRole('button', { name: /^Views$/ }))
+/** #1623: Table Settings for Task, as `as` sees it. */
+async function openTaskSettings(as: Client) {
+  cleanup()
+  await renderApp(`${tableHref(TASK)}/settings`, as)
+  await screen.findByTestId('table-settings')
+}
+/** The headings of the lists on Table Settings, in order. */
+const settingsHeadings = async () => {
+  const page = await screen.findByTestId('table-settings')
+  await waitFor(() => expect(page.querySelectorAll('[data-testid="settings-list"]').length).toBeGreaterThan(0))
+  return [...page.querySelectorAll('[data-testid="settings-list"] h2')].map((h) => h.textContent)
+}
 const openMore = () => fireEvent.click(within(screen.getByTestId('list-toolbar')).getByRole('button', { name: /^More$/ }))
 
 describe('#1623: the redesigned list', () => {
@@ -957,10 +969,66 @@ describe('#1623: the redesigned list', () => {
       for (const id of ['open-columns', 'open-permissions', 'delete-table']) expect(screen.queryByTestId(id)).toBeNull()
     })
     await step('the user chooses Table Settings', () => fireEvent.click(screen.getByTestId('open-table-settings')))
-    await step('the page "Task Settings" offers Edit Columns, Change Naming, Edit Permissions, Rename, Archive and Delete Table', async () => {
+    await step('the page "Task Settings" shows the lists Columns, Who Can Use It and This Table', async () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Task Settings' })).toBeInTheDocument()
-      for (const id of ['open-columns', 'open-naming', 'open-permissions', 'rename-table', 'archive-table', 'delete-table'])
-        expect(screen.getByTestId(id)).toBeInTheDocument()
+      expect(await settingsHeadings()).toEqual(['Columns', 'Who Can Use It', 'This Table'])
+    })
+  })
+
+  scenario('A column opens beside the lists', async ({ admin, createUser }, step) => {
+    await step('a System Manager on the settings of "Task"', async () => { await redesignTask(admin, createUser as CreateUser); await openTaskSettings(admin) })
+    await step('the user opens the column "State"', async () => {
+      fireEvent.click(within(await screen.findByRole('region', { name: 'Columns' })).getByRole('button', { name: 'State' }))
+    })
+    await step('its pane shows the label "State", the type "Choice" and the choices "Open" and "Closed"', async () => {
+      const pane = within(await screen.findByRole('complementary', { name: 'State' }))
+      expect(pane.getByLabelText('Label')).toHaveValue('State')
+      expect(pane.getByTestId('column-pane-type')).toHaveTextContent('Choice')
+      expect((pane.getByLabelText('Choices') as HTMLTextAreaElement).value.split('\n')).toEqual(['Open', 'Closed'])
+    })
+    await step('the user changes the label to "Stage" and saves', async () => {
+      const pane = within(screen.getByRole('complementary', { name: 'State' }))
+      fireEvent.change(pane.getByLabelText('Label'), { target: { value: 'Stage' } })
+      fireEvent.click(pane.getByRole('button', { name: 'Save' }))
+    })
+    await step('the Columns list names it "Stage"', async () => {
+      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Columns' })).getByRole('button', { name: 'Stage' })).toBeInTheDocument())
+    })
+  })
+
+  scenario('In List is ticked in the list', async ({ admin, createUser }, step) => {
+    await step('a System Manager on the settings of "Task"', async () => { await redesignTask(admin, createUser as CreateUser, ['Buy milk']); await openTaskSettings(admin) })
+    await step('the user unticks In List for "State" in the Columns list', async () => {
+      const tick = within(await screen.findByRole('region', { name: 'Columns' })).getByRole('checkbox', { name: 'In List: State' })
+      expect(tick).toBeChecked()
+      fireEvent.click(tick)
+      await waitFor(async () => expect((await admin.get<{ columns: { column_name: string; in_list_view?: boolean }[] }>(`/api/table/${TASK}:meta`)).columns.find((c) => c.column_name === 'state')?.in_list_view).toBe(false))
+    })
+    await step('the list of tasks has no State column', async () => {
+      await openList(admin, TASK)
+      expect(allColumnLabels()).not.toContain('State')
+    })
+  })
+
+  scenario('A right is ticked in the list', async ({ admin, createUser }, step) => {
+    let user!: Client
+    let task = ''
+    await step('the role "Task Reader" may only read "Task" and a System Manager on its settings', async () => {
+      user = await redesignTask(admin, createUser as CreateUser)
+      task = (await addTask(admin, 'Buy milk')).row_id
+      await openTaskSettings(admin)
+    })
+    await step('the user ticks Change for "Task Reader" in Who Can Use It', async () => {
+      const tick = within(await screen.findByRole('region', { name: 'Who Can Use It' })).getByRole('checkbox', { name: 'Change: Task Reader' })
+      expect(tick).not.toBeChecked()
+      fireEvent.click(tick)
+      await waitFor(() => expect(tick).toBeChecked())
+      await waitFor(async () => expect((await admin.get<{ perms: { role: string; can_write?: boolean }[] }>(`/api/permissions/${TASK}`)).perms.find((g) => g.role === 'Task Reader')?.can_write).toBe(true))
+    })
+    await step('a person with the role "Task Reader" may change a task', async () => {
+      const row = await user.get<Record<string, unknown>>(`/api/table/${TASK}/${enc(task)}`)
+      await user.post('/api/save_row', { table: TASK, row: { ...row, title: 'Buy oat milk' } })
+      expect((await user.get<{ title: string }>(`/api/table/${TASK}/${enc(task)}`)).title).toBe('Buy oat milk')
     })
   })
 

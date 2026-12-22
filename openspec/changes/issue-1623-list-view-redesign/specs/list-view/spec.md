@@ -201,7 +201,7 @@ And another user opening the list of tasks finds it closed
 
 ### Requirement: Table design lives on Table Settings
 
-A Table's design SHALL be changed on its Table Settings page, not from the list (#1623). The list's More SHALL hold only list actions (Import, Import Conflicts, Find By Code) and, for whoever may change the Table's design, one link to Table Settings. Table Settings SHALL group Columns, Naming, Who Can Use It, Make Another Table From It (Merge Into, New View) and Rename, Archive Or Delete, each action under the condition it had in More, and leave out a group with nothing this person may do.
+A Table's design SHALL be changed on its Table Settings page, reached from one link in the list's More for whoever may change it (#1623). The page SHALL be full-width lists in order: Columns, Who Can Use It, Rules From Other Packages and This Table (Name, Row IDs, Views, Merge, Archive, Delete). Each list SHALL have a heading with its count and at most one action on its right. Each action keeps the condition it had in More; a list or line with nothing this person may do is left out.
 
 #### Scenario: A manager finds the design on Table Settings
 
@@ -210,7 +210,41 @@ Given a System Manager on the list of "Task"
 When the user opens More
 Then it offers Import and Table Settings, and not Edit Columns, Permissions or Delete Table
 When the user chooses Table Settings
-Then the page "Task Settings" offers Edit Columns, Change Naming, Edit Permissions, Rename, Archive and Delete Table
+Then the page "Task Settings" shows the lists Columns, Who Can Use It and This Table
+```
+
+### Requirement: A column or a role opens in a pane beside the lists
+
+Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer what the Columns page offers for it: label, column name (Rename), type (Make link, Make text, a link's target), the title column, In List, Required and Remove Column. A role's pane SHALL offer every right the Permissions page offers for that Table.
+
+#### Scenario: A column opens beside the lists
+
+```gherkin
+Given a System Manager on the settings of "Task"
+When the user opens the column "State"
+Then its pane shows the label "State", the type "Choice" and the choices "Open" and "Closed"
+When the user changes the label to "Stage" and saves
+Then the Columns list names it "Stage"
+```
+
+### Requirement: Ticks on Table Settings save at once
+
+In List, Required and each right SHALL be ticked in the lists of Table Settings as well as in a pane, and a tick SHALL be saved at once (#1623). A refused tick SHALL go back and say why.
+
+#### Scenario: In List is ticked in the list
+
+```gherkin
+Given a System Manager on the settings of "Task"
+When the user unticks In List for "State" in the Columns list
+Then the list of tasks has no State column
+```
+
+#### Scenario: A right is ticked in the list
+
+```gherkin
+Given the role "Task Reader" may only read "Task" and a System Manager on its settings
+When the user ticks Change for "Task Reader" in Who Can Use It
+Then a person with the role "Task Reader" may change a task
 ```
 
 #### Scenario: A reader has no Table Settings
