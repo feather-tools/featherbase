@@ -53,6 +53,9 @@ export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedAre
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
+export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
+export { Calendar } from './Calendar'
+export { Timeline } from './Timeline'
 export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
 export { FindingCard, type FindingTone } from './FindingCard'
 // Still changing: the table look, with the list view redesign (#1623).
