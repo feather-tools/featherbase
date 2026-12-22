@@ -23,6 +23,18 @@ import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
 import { RecordLink, RecordStar } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
+// State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
+// It is done while rendering, not in an effect: an effect also runs on mount, a moment after the ticket is drawn, and
+// would undo a choice made in that moment (Edit request chosen as the ticket appears stayed shut).
+function useResetWhenChanged(on: readonly unknown[], reset: () => void) {
+  const key = JSON.stringify(on)
+  const [seen, setSeen] = useState(key)
+  if (seen !== key) {
+    setSeen(key)
+    reset()
+  }
+}
+
 function Facts({ values, title }: { values: RecordData; title?: string }) {
   const shown = Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
   // #1230: a titled set with nothing in it shows nothing, not a heading over whatever comes next.
@@ -417,7 +429,7 @@ function TypeActions({ actions, state, mutate, busy, open, setOpen, openRules }:
   open: string; setOpen: (action: string) => void
 }) {
   const [values, setValues] = useState<RecordData>({})
-  useEffect(() => { setValues({}) }, [state, open])
+  useResetWhenChanged([state, open], () => setValues({}))
   const chosen = actions.find((a) => a.action === open)
   const take = (action: TicketAction, recorded: RecordData) =>
     mutate('transition', { action: action.action, ...(action.fields.length ? { values: recorded } : {}) })
@@ -500,11 +512,11 @@ export function CaseFile({
   ) as RecordData | undefined
   const [kind, setKind] = useState(ticket.kind),
     [draft, setDraft] = useState<RecordData>(structured ?? {})
-  useEffect(() => {
+  useResetWhenChanged([ticket.updated_at, ticket.row_id], () => {
     setKind(ticket.kind)
     setDraft(structured ?? {})
     setEditing(false)
-  }, [ticket.updated_at, ticket.row_id])
+  })
   const state = ticket.ticket_state.toLowerCase().replace(/ /g, '_')
   const configured = configuredTypes[ticket.kind]
   const access = ticket.kind === 'access',
@@ -535,10 +547,10 @@ export function CaseFile({
     ? { label: link.label, href: link.href } : null
   const parent = detail.parent as Ticket | undefined,
     children = (detail.children as Ticket[] | undefined) ?? []
-  useEffect(() => setPicked(current), [current, ticket.updated_at, ticket.row_id])
+  useResetWhenChanged([current, ticket.updated_at, ticket.row_id], () => setPicked(current))
   // #1233: the assignee reads as a name; support opens the picker with Change.
   const [changing, setChanging] = useState(false)
-  useEffect(() => setChanging(false), [current, ticket.updated_at, ticket.row_id])
+  useResetWhenChanged([current, ticket.updated_at, ticket.row_id], () => setChanging(false))
   const rules = detail.rules as Rule[]
   const moves = detail.moves as Moves | undefined
   // Support assigns from the header; an assignee who is not support hands the ticket over here.
@@ -559,8 +571,8 @@ export function CaseFile({
   const [typeOpen, setTypeOpen] = useState('')
   // #1492: which move's form is open in the Workflow tab, chosen from the header.
   const [moveForm, setMoveForm] = useState('')
-  useEffect(() => setMoveForm(''), [ticket.ticket_state, ticket.row_id, ticket.assigned_to])
-  useEffect(() => setTypeOpen(''), [ticket.ticket_state, ticket.row_id])
+  useResetWhenChanged([ticket.ticket_state, ticket.row_id, ticket.assigned_to], () => setMoveForm(''))
+  useResetWhenChanged([ticket.ticket_state, ticket.row_id], () => setTypeOpen(''))
   const [focus, setFocus] = useState<{ target: string; at: number } | null>(null)
   useEffect(() => {
     if (!focus) return
