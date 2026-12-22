@@ -102,20 +102,6 @@ among them, SHALL download instead.
 - **WHEN** someone uploads a file declared as a kind of sound or video that is not a common format
 - **THEN** the file downloads instead of opening
 
-### Requirement: A private file opens through a short-lived link
-
-Opening a private file SHALL check the viewer's access at that moment and
-hand back a link that keeps working on its own, without asking them to sign
-in again, only for a short time. Once handed out, that link keeps working
-until it expires even if the viewer's access to the file is taken away in
-the meantime.
-
-#### Scenario: A link outlives a revoked share
-
-- **WHEN** a user opens a private file while they still have access, and
-  that access is removed moments later
-- **THEN** the link they already have keeps working until it expires
-
 ### Requirement: A file on a row follows the row's access
 
 A file attached to a row SHALL be listed, opened and removed only by someone
@@ -183,4 +169,80 @@ Then the photo is attached to the order and the user can open it
 Given the user may read the order "SO-0001" but not change it, and has no access to files in general
 When the user tries to attach a photo to the order
 Then the upload is refused and nothing is stored
+```
+
+### Requirement: A private file's link works for a short time
+
+Opening a private file SHALL check the viewer's access at that moment and
+hand back a link that keeps working on its own, without asking them to sign
+in again, only for a short time. That link works until it expires, even if
+the viewer's role loses the file in the meantime.
+
+#### Scenario: A link outlives a role's access
+
+- **WHEN** a user opens a private file through their role, and the role
+  loses that access moments later
+- **THEN** the link they already have keeps working until it expires
+
+### Requirement: A shared record's files close with the share
+
+Someone who reaches a private file only because its record is shared with
+them SHALL be checked each time they open it, so it closes the moment the
+share is taken back or ends.
+
+#### Scenario: The address in hand stops opening the file
+
+- **WHEN** a user opens a private file on a record that is only shared with
+  them, and the share is taken back moments later
+- **THEN** the address they already have no longer opens the file
+
+### Requirement: Everyone who can open a record sees its files
+
+Whoever can open a record SHALL see the files on it and open them, without any access to files in general. Someone who can't open the record SHALL be able to neither list its files nor open a private one, even with its address. A file kept in one of the record's fields that the user may not read SHALL be left out of the list.
+
+#### Scenario: A reader of the record sees its files
+
+```gherkin
+Given the private file "quote.pdf" on the order "SO-0001"
+And the user may read the order but has no access to files in general
+When the user looks at the order's files
+Then "quote.pdf" is listed and opens
+And the user is not offered to add or remove a file
+```
+
+#### Scenario: Someone who can't open the record
+
+```gherkin
+Given the private file "quote.pdf" on the order "SO-0001"
+And the user can't open the order
+When the user asks for the order's files, and for "quote.pdf" by its address
+Then both are refused
+```
+
+### Requirement: A record's files are the same on every page
+
+A package's page SHALL be able to show a record's files with the platform's own component, and declare nothing to do it. The files it shows and the changes made there SHALL be the same as in the Admin.
+
+#### Scenario: A file added on a package's page and one added in the Admin
+
+```gherkin
+Given a Task of the app "other", whose Table offers files
+When "photo.png" is added to the Task on the app's page
+Then the Admin's form for the Task lists "photo.png"
+When "notes.txt" is added to the Task in the Admin
+Then the app's page lists "photo.png" and "notes.txt"
+When "photo.png" is removed on the app's page
+Then the Admin's form for the Task lists only "notes.txt"
+```
+
+### Requirement: A file added to a record is private
+
+A file added from a record's list of files SHALL be private, so it opens only for someone who can open the record.
+
+#### Scenario: Following the address signed out
+
+```gherkin
+Given the user added "notes.txt" to a Task from its list of files
+When someone who is not signed in follows the file's address
+Then it does not open
 ```

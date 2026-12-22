@@ -57,7 +57,12 @@ export function useTopLayer(open: boolean, panel: RefObject<HTMLElement | null>,
       }
       if (place === 'below-start' || place === 'below-end') s.top = `${r.bottom + GAP}px`
       else s.bottom = `${window.innerHeight - (place === 'above-start' ? r.top - GAP : r.bottom)}px`
-      if (place === 'below-end') s.right = `${window.innerWidth - r.right}px`
+      // As far left as its control ends, unless that would push its own left edge out of the window; what is too
+      // tall for the room below scrolls inside itself.
+      if (place === 'below-end') {
+        s.right = `${Math.min(window.innerWidth - r.right, window.innerWidth - EDGE - el!.getBoundingClientRect().width)}px`
+        s.maxHeight = `${Math.max(160, window.innerHeight - r.bottom - GAP - EDGE)}px`
+      }
       else s.left = `${place === 'right-end' ? r.right + 2 * GAP : r.left}px`
     }
     position()

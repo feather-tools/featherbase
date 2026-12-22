@@ -180,6 +180,8 @@ const TABLE_NAME_COLUMNS: readonly [string, string][] = [
   ['saved_view', 'ref_table'], ['user_settings', 'table_name'], ['tag_link', 'ref_table'],
   // #1282 A4: a Table's default view.
   ['table_view_default', 'ref_table'],
+  // #1661: shares of its rows.
+  ['share', 'share_table'],
   // #1650: people's stars on its rows.
   ['starred_record', 'ref_table'],
   // #871: an import's memory of each row, so a re-import keeps people's edits.
