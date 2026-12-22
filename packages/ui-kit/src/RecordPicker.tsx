@@ -8,6 +8,7 @@ import { inputClasses } from './Field'
 import { ChevronDown } from './icons'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
+import { useCanOpen, useRecordHref } from './RecordLink'
 
 /** What a row the viewer cannot read is called: never its id (#910 D3). */
 const UNSEEN_ROW = 'A row you cannot see'
@@ -15,6 +16,10 @@ const UNSEEN_ROW = 'A row you cannot see'
 const NOT_A_LOGIN = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' }
 /** A person's or service account's id is opaque (`psn_…`): it is never shown where a name exists. */
 const OPAQUE = /^(psn|svc)_[a-z2-7]{20}$/
+
+const status = (err: unknown) => (err as { status?: number } | undefined)?.status
+/** The server said no to this person; a missing row, a conflict or its own failure is something else. */
+const refused = (err: unknown) => status(err) === 401 || status(err) === 403
 
 interface PickerMeta {
   title_column?: string | null
@@ -98,7 +103,8 @@ export interface RecordPickerProps {
   valueLabel?: string | null
   /** Whether the chosen row is one this person can't read, when the page already knows. */
   unseen?: boolean
-  /** The page's own ways to the chosen row, drawn beside it (the Admin's "show in the pane" and "open"). */
+  /** The page's own ways to the chosen row, drawn beside it (the Admin's "show in the pane" and "open"), in place of the
+   *  platform's one: a link to the row's record, where the person may open its Table. */
   ends?: ReactNode
   /** The page's own way to make a new row, at the end of the list. */
   createNew?: ReactNode
@@ -147,9 +153,11 @@ export function RecordPicker({
   const [options, setOptions] = useState<{ value: string; label: string }[]>([])
   // Why the last search offered nothing, when it was refused or failed and the page has words for it.
   const [trouble, setTrouble] = useState<string | null>(null)
-  // The chosen row, read as this person: its title names it, and a refusal means they can't read it.
+  // The chosen row, read as this person: its title names it, and a refusal means they can't read it. Not read when
+  // the page has said both already, or has said whether it's readable and there is no title to name it by.
+  const told = givenUnseen !== undefined && (givenLabel !== undefined || picker.labelField === null)
   const chosen = usePlatformRead<Record<string, unknown>>(
-    !picker.peopleSearch && value && rowsTable ? `${tablePath(rowsTable)}/${encodeURIComponent(String(value))}` : null,
+    !picker.peopleSearch && !told && value && rowsTable ? `${tablePath(rowsTable)}/${encodeURIComponent(String(value))}` : null,
   )
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -237,7 +245,8 @@ export function RecordPicker({
       const left = new Set(exclude)
       try {
         if (picker.peopleSearch) {
-          // Name, @username, address or employee code — never the id.
+          // Name, @username, address or employee code — never the id. The search answers a few at most, so a page that
+          // has left out many may see fewer.
           const res = await calls.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)
           if (version !== searchVersion.current) return
           setOptions(res.people.filter((p) => !left.has(p.row_id)).map((p) => ({ value: p.row_id, label: p.label })))
@@ -247,7 +256,9 @@ export function RecordPicker({
         }
         const label = picker.labelField
         const ask = new URLSearchParams()
-        const filters = [...picker.filters, ...extraFilters, ...(q ? [[picker.searchField, 'like', `%${q}%`]] : [])]
+        // The rows the page has chosen already are left out by the search itself, so the ten it answers are all new.
+        const filters = [...picker.filters, ...extraFilters, ...(exclude.length ? [['row_id', 'not in', exclude]] : []),
+          ...(q ? [[picker.searchField, 'like', `%${q}%`]] : [])]
         if (filters.length) ask.set('filters', JSON.stringify(filters))
         ask.set('fields', JSON.stringify(label ? ['row_id', label] : ['row_id']))
         // #1019: by the name shown. Row ids alone keep the list's own fast order.
@@ -262,8 +273,8 @@ export function RecordPicker({
       } catch (err) {
         if (version !== searchVersion.current) return
         setOptions([])
-        // A refusal says why in the platform's words; anything else was not answered.
-        const said = (err as { status?: number }).status ? words.refused : words.failed
+        // Only a refusal means the person may not; anything else, the server's own failure included, was not answered.
+        const said = refused(err) ? words.refused : words.failed
         setTrouble(said ?? null)
         // Where the page has words for it, the list says them; otherwise a Table this person may not read lists
         // nothing, not even an empty list.
@@ -284,9 +295,18 @@ export function RecordPicker({
   const noAccess = anyTable && Boolean(value) && Boolean(targetMeta.error)
   // #910 D3: a row the viewer cannot read is named neutrally, never by its id, and offers no way to it.
   const unseen = !picker.peopleSearch && Boolean(value) && !noAccess
-    && (givenUnseen ?? Boolean((chosen.error as { status?: number } | undefined)?.status))
+    && (givenUnseen ?? (refused(chosen.error) || status(chosen.error) === 404))
   const shown = query ?? (noAccess ? `${target} (no access)` : null) ?? (unseen ? UNSEEN_ROW : valueLabel ?? String(value ?? ''))
-  const showEnds = hasValue && !unseen && ends != null
+  // Every record shown is a way to it (#1227): where the page gives no ways of its own, the chosen row opens on the
+  // app's own page for it (RecordPagesProvider), else its Featherbase record, if the person may open its Table.
+  const ownWay = ends === undefined && !forFilter && hasValue && Boolean(rowsTable)
+  const mayOpen = useCanOpen(rowsTable ?? '', ownWay)
+  const wayTo = useRecordHref(rowsTable ?? '', String(value ?? ''))
+  const theEnds = ends !== undefined ? ends : ownWay && mayOpen && !unseen && !noAccess ? (
+    <a href={wayTo} aria-label={`Open ${valueLabel ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
+      className="rounded px-1 text-sm text-ink-subtle hover:text-action">↗</a>
+  ) : null
+  const showEnds = hasValue && !unseen && theEnds != null
 
   // A link the person cannot see is not theirs to change: neutral words, no box and no picker, and the stored link is
   // saved as it was.
@@ -375,7 +395,7 @@ export function RecordPicker({
           <ChevronDown aria-hidden size={16} />
         </span>
       )}
-      {showEnds && <span className="absolute inset-y-0 right-2 flex items-center gap-0.5">{ends}</span>}
+      {showEnds && <span className="absolute inset-y-0 right-2 flex items-center gap-0.5">{theEnds}</span>}
       {open && (
         <div
           ref={listBox}
