@@ -109,7 +109,10 @@ tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as { to?: unknown }
   if (typeof body.to !== 'string') throw new AppError('ValidationError', 'Expected { to }')
-  return c.json(await renameTable(await resolveTableName(c.req.param('name')), body.to, who(c)))
+  const from = await resolveTableName(c.req.param('name'))
+  // ADR 0030: other packages' rules name the Table by its old name, so they stop; shown, not refused.
+  const stopped = await packageRulesOn(from)
+  return c.json({ ...(await renameTable(from, body.to, who(c))), stopped_rules: stopped })
 })
 
 tableDefRoutes.put('/api/table_def/:name', async (c) => {
