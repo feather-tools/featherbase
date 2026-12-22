@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ColumnField, PlatformProvider, type PlatformCalls, type PlatformUpload } from '@featherbase/ui-kit'
+import { ColumnField, PlatformProvider, fmtCurrency, type PlatformCalls, type PlatformUpload } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 
@@ -21,9 +21,14 @@ const VISIT_META = {
     { column_name: 'site', label: 'Site', column_type: 'Reference', reference_table: 'visits.site' },
     { column_name: 'lead', label: 'Lead', column_type: 'Reference', reference_table: 'Person' },
     { column_name: 'photo', label: 'Photo', column_type: 'Attach Image' },
+    { column_name: 'fee', label: 'Fee', column_type: 'Currency' },
+    { column_name: 'checked_on', label: 'Checked on', column_type: 'Date', read_only: true },
   ],
 }
 const SITE_META = { name: 'visits.site', title_column: 'site_name', columns: [{ column_name: 'site_name', column_type: 'Data' }] }
+
+/** The instance's display settings, as /api/settings answers anyone signed in. */
+const SETTINGS = { app_name: 'Featherbase', date_format: 'dd-mon-yyyy', currency: 'USD', currency_precision: 2, float_precision: 1 }
 
 function client() {
   const reads: string[] = []
@@ -33,6 +38,7 @@ function client() {
       reads.push(path)
       if (path === '/api/table/visits.visit:meta') return VISIT_META as T
       if (path === '/api/table/visits.site:meta') return SITE_META as T
+      if (path === '/api/settings') return SETTINGS as T
       if (path.startsWith('/api/table/visits.site?')) return { data: [{ row_id: 'S-1', site_name: 'North Yard' }] } as T
       if (path.startsWith('/api/people/pick')) return { people: [{ row_id: 'psn_aaaaaaaaaaaaaaaaaaaa', label: 'Asha Rao' }] } as T
       throw new Error(`unexpected read ${path}`)
@@ -164,4 +170,21 @@ test('a column the Table does not have draws nothing', async () => {
   await waitFor(() => expect(reads).toContain('/api/table/visits.visit:meta'))
   await new Promise((settle) => setTimeout(settle, 50))
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+})
+
+test("a date shows under its box as the instance's settings write it, as in the Admin", async () => {
+  draw(<Held column="visit_date" start="2026-12-24" />)
+  expect(await screen.findByTestId('preview-visit_date')).toHaveTextContent('24-Dec-2026')
+})
+
+test("an amount shows under its box in the instance's currency and precision", async () => {
+  draw(<Held column="fee" start="1234.5" />)
+  expect(await screen.findByTestId('preview-fee')).toHaveTextContent(fmtCurrency(1234.5, 2, 'USD'))
+})
+
+test('a read-only date shows only the value as the settings write it, once', async () => {
+  draw(<Held column="checked_on" start="2026-12-20" />)
+  const box = await screen.findByRole('textbox', { name: 'Checked on' })
+  await waitFor(() => expect(box).toHaveValue('20-Dec-2026'))
+  expect(screen.queryByTestId('preview-checked_on')).not.toBeInTheDocument()
 })
