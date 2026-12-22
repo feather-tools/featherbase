@@ -45,7 +45,7 @@ const FOUND = [ARUN, PRIYA, MEENA, KAVITHA].map((p) => {
 })
 
 function said(row_id: string, by: typeof ARUN, at: string, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
-  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more }
+  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, updated_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more }
 }
 
 const warranty = said('Q1', KAVITHA, '2026-12-21T10:10', 'Is this printer still under warranty?', {
@@ -61,7 +61,7 @@ const light = said('S1', PRIYA, '2026-12-20T17:10', 'The light over the side ent
 /** A page that keeps nothing: each call goes through, and only the follow choice is seen to change. */
 const settled = async () => {}
 const calls = {
-  onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled,
+  onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled, onMakeTicket: settled,
   findPeople: async (query: string) => FOUND.filter((p) => p.label.toLowerCase().includes(query.toLowerCase())),
 }
 const empty: ConversationProps = { comments: [], changes: [], follow: 'Following', mayComment: true, people, ...calls }
@@ -69,7 +69,6 @@ const empty: ConversationProps = { comments: [], changes: [], follow: 'Following
 export const Everything: Story = {
   args: {
     ...empty,
-    onMakeTicket: settled,
     comments: [
       said('C1', KAVITHA, '2026-12-21T09:40', 'It jams about twice a day since Thursday. I have moved the print queue to floor 1 for now.', { may: ['reply', 'edit'] }),
       said('C1a', PRIYA, '2026-12-21T09:52', "Floor 1 is out of A3 paper, so the store plans can't be printed there.", { reply_to: 'C1' }),

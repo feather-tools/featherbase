@@ -14,7 +14,7 @@ const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
 
 function said(row_id: string, by: typeof KAVITHA, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
   return {
-    row_id, content, created_by: by.row_id, author_name: by.name, created_at: '2026-12-21T09:40:00', kind: 'Comment',
+    row_id, content, created_by: by.row_id, author_name: by.name, created_at: '2026-12-21T09:40:00', updated_at: '2026-12-21T09:40:00', kind: 'Comment',
     reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more,
   }
 }
@@ -24,7 +24,7 @@ function draw(more: Partial<ConversationProps> = {}) {
   const props: ConversationProps = {
     comments: [], changes: [], follow: 'Only When Named', mayComment: true,
     onComment: vi.fn(async () => {}), onReply: vi.fn(async () => {}), onPassOn: vi.fn(async () => {}), onClose: vi.fn(async () => {}),
-    onEdit: vi.fn(async () => {}), onFollow: vi.fn(async () => {}),
+    onEdit: vi.fn(async () => {}), onFollow: vi.fn(async () => {}), onMakeTicket: vi.fn(async () => {}),
     findPeople: vi.fn(async (query: string) => [ARUN, MEENA].filter((p) => p.name.toLowerCase().includes(query.toLowerCase())).map((p) => ({ row_id: p.row_id, label: `${p.name} · Head Office` }))),
     ...more,
   }
