@@ -101,13 +101,51 @@ test('it follows the date column the page names, and reads only the rows its fil
   expect(JSON.parse(query.get('writable')!)).toEqual(['ends_on'])
 })
 
-test('moving an event saves its new day through the ordinary save, as of when the calendar read the row', async () => {
+test('moving an event saves its new day, and its end as many days later, in one ordinary save as of when the calendar read the row (#1710)', async () => {
   const { pages, patch } = client()
   render(pages(<Calendar table="planner.job" />))
   await cell(3)
   dragEvent('J-1', 10)
-  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { starts_on: day(10), updated_at: '2026-12-22 09:00:00' }))
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { starts_on: day(10), ends_on: day(12), updated_at: '2026-12-22 09:00:00' }))
+  expect(patch).toHaveBeenCalledTimes(1)
   await waitFor(async () => expect(within(await cell(10)).getByText('Paint the fence')).toBeInTheDocument())
+})
+
+test('an event with no end moves only its start', async () => {
+  const { pages, patch } = client()
+  render(pages(<Calendar table="planner.job" />))
+  await cell(9)
+  dragEvent('J-2', 11)
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-2', { starts_on: day(11), updated_at: '2026-12-22 09:00:00' }))
+})
+
+test('a move keeps the time of day where the start or end holds one', async () => {
+  const { pages, patch } = client({ rows: [{ row_id: 'J-1', title: 'Paint the fence', starts_on: `${day(3)}T09:30:00`, ends_on: `${day(5)}T17:00:00` }] })
+  render(pages(<Calendar table="planner.job" />))
+  await onDay(3)
+  dragEvent('J-1', 10)
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1',
+    { starts_on: `${day(10)}T09:30:00`, ends_on: `${day(12)}T17:00:00`, updated_at: '2026-12-22 09:00:00' }))
+})
+
+test('an end pushed past the month lands on the right day of the next', async () => {
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const { pages, patch } = client({ rows: [{ row_id: 'J-1', title: 'Paint the fence', starts_on: day(3), ends_on: day(last) }] })
+  render(pages(<Calendar table="planner.job" />))
+  await onDay(3)
+  dragEvent('J-1', 5)
+  const next = new Date(now.getFullYear(), now.getMonth() + 1, 2)
+  const nextDay = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { starts_on: day(5), ends_on: nextDay, updated_at: '2026-12-22 09:00:00' }))
+})
+
+test("a move the server refuses because the person may not change the end leaves both where they were, with the server's words", async () => {
+  const { pages } = client({ saving: async () => { throw new PlatformRefusal('You may not change Ends on', 403, 'PermissionError') } })
+  render(pages(<Calendar table="planner.job" />))
+  await cell(3)
+  dragEvent('J-1', 10)
+  expect(await screen.findByTestId('calendar-error')).toHaveTextContent('You may not change Ends on')
+  expect(within(await cell(3)).getByText('Paint the fence')).toBeInTheDocument()
 })
 
 test("an event whose row the server says this person may not change can't be dragged", async () => {
