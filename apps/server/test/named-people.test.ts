@@ -233,6 +233,22 @@ describe('changing an errand', () => {
   })
 })
 
+describe('a tick in the list', () => {
+  test('the person named gets a tick to click and save; someone else with the role gets none', async ({ admin, createUser }) => {
+    const ticked = await appFolder('0.1.0', (m) => errandTable(m).columns.push({ column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true }))
+    const w = await world(admin, createUser, ticked)
+    const id = await w.make(w.bram)
+    type List = { data: Row[]; writable?: Record<string, string[]> }
+    const list = (client: TestClient) => client.get<List>(ERRAND.listUrl({ fields: ['row_id', 'updated_at'], writable: ['done'] }))
+    const bram = await list(w.bram)
+    expect(bram.writable).toEqual({ done: [id] })
+    const res = await w.bram.fetch(ERRAND.rowUrl(id), { method: 'PATCH', headers: json, body: JSON.stringify({ done: true, updated_at: bram.data[0].updated_at }) })
+    expect([res.status, res.status === 200 ? '' : await res.text()]).toEqual([200, ''])
+    expect((await admin.get<Row>(ERRAND.rowUrl(id))).done).toBe(true)
+    expect(await list(w.chitra)).toMatchObject({ data: [], writable: { done: [] } })
+  })
+})
+
 describe('two grants that reach different columns', () => {
   // A member reads every column of the jobs they created; of a job that only names them, not its budget or lines.
   async function jobs(admin: TestClient, createUser: CreateUserFn) {
