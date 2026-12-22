@@ -340,7 +340,7 @@ export function UnlinkedNote({ id, field, meta }: { id: string; field: ColumnDef
  *  address the platform doesn't serve stays plain text. */
 export function FileValue({ value }: { value: string }) {
   const name = value.split('/').pop()!.replace(/^[0-9a-f]{16}_/, '')
-  if (!/^\/(private\/)?files\//.test(value)) return <span className="rounded bg-subtle px-2 py-0.5 text-xs text-ink-muted" title={value}>{name}</span>
+  if (!/^\/(private\/)?files\/[^/\\]+$/.test(value)) return <span className="rounded bg-subtle px-2 py-0.5 text-xs text-ink-muted" title={value}>{name}</span>
   return <a href={value} target="_blank" rel="noreferrer" className="text-action hover:underline">{name}</a>
 }
 
