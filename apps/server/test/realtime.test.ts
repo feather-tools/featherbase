@@ -17,10 +17,17 @@ import {
 import type { SessionUser } from '../src/auth'
 import { realtimeFrames } from 'shared'
 import { sql } from '../src/db'
-import { expectRefused, grantRole, makeTable } from './fixtures'
+import { expectRefused, grantRole, makeTable, type TableRef } from './fixtures'
+import type { TestClient } from 'feather-testing-postgres'
 
 // RT-001/002/003 (server side): the lifecycle publishes the right channel
 // events. The browser wiring is covered by e2e/realtime.spec.ts.
+
+/** Saves a row with a new title, as a page that loaded it does. */
+async function retitle(admin: TestClient, table: TableRef, rowId: string, title: string): Promise<void> {
+  const row = await admin.get<Record<string, unknown>>(table.rowUrl(rowId))
+  await admin.post('/api/save_row', { table: table.name, row: { ...row, title } })
+}
 
 function collect(): { events: RealtimeEvent[]; stop: () => void } {
   const events: RealtimeEvent[] = []
@@ -415,6 +422,61 @@ describe('Open pages hear about changes as they happen', () => {
       }
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  // #1672: a page is told only about rows its person may read, decided at each event, not when it began to watch.
+  test('a reader who loses read access after watching is told nothing more', async ({ admin, createUser }) => {
+    const table = await makeTable(admin, { name: 'Realtime Lapse', naming_rule: 'prompt', columns: ['title'] })
+    await admin.post(table.url, { row_id: 'One', title: 'first' })
+    const [grant] = await grantRole(admin, { role: 'Realtime Lapse Reader', table: table.name, can_read: true })
+    const reader = await createUser({ email: 'rt.lapse@example.com', roles: ['Realtime Lapse Reader'] })
+    const live = await listen()
+    try {
+      const page = live.connect(reader.token!)
+      await page.waitFor((f) => f.event === 'ready')
+      page.socket.send(JSON.stringify({ subscribe: [`row:${table.name}:One`, `list:${table.name}`] }))
+      await page.waitFor((f) => f.event === 'subscribed')
+      await retitle(admin, table, 'One', 'second')
+      await page.waitFor((f) => f.channel === `row:${table.name}:One` && f.event === 'updated')
+      await page.waitFor((f) => f.channel === `list:${table.name}` && f.event === 'updated')
+
+      await admin.delete(`/api/table/Permission/${encodeURIComponent(grant)}`)
+      page.frames.length = 0
+      await retitle(admin, table, 'One', 'third')
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(page.frames.filter((f) => f.channel !== 'system')).toEqual([])
+    } finally {
+      await live.close()
+    }
+  })
+
+  // #1672: a row shared with someone who may not read its Table is theirs to watch while the share holds, and only
+  // that row; once the share ends they are told nothing more about it.
+  test('a person a row is shared with hears about that row until the share ends', async ({ admin, createUser }) => {
+    const table = await makeTable(admin, { name: 'Realtime Shared', naming_rule: 'prompt', columns: ['title'] })
+    await admin.post(table.url, { row_id: 'Mine', title: 'first' })
+    await admin.post(table.url, { row_id: 'Other', title: 'first' })
+    const friend = await createUser({ email: 'rt.friend@example.com', roles: [] })
+    const share = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Share', row: { share_table: table.name, share_name: 'Mine', person: friend.user, read: true } })
+    expect((await friend.get(table.rowUrl('Mine'))).row_id).toBe('Mine')
+    const mine = `row:${table.name}:Mine`
+    const live = await listen()
+    try {
+      const page = live.connect(friend.token!)
+      await page.waitFor((f) => f.event === 'ready')
+      page.socket.send(JSON.stringify({ subscribe: [mine, `row:${table.name}:Other`, `list:${table.name}`] }))
+      expect(await page.waitFor((f) => f.event === 'subscribed')).toEqual({ channel: 'system', event: 'subscribed', payload: { channels: [mine] } })
+      await retitle(admin, table, 'Mine', 'second')
+      await page.waitFor((f) => f.channel === mine && f.event === 'updated')
+
+      await admin.delete(`/api/table/Share/${share.row_id}`)
+      page.frames.length = 0
+      await retitle(admin, table, 'Mine', 'third')
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(page.frames.filter((f) => f.channel !== 'system')).toEqual([])
+    } finally {
+      await live.close()
     }
   })
 
