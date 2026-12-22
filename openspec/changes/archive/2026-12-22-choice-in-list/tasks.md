@@ -10,5 +10,5 @@
 
 ## 3. Verify
 
-- [ ] 3.1 Typechecks, touched tests, scenarios and specs checks, full suites compared with main
+- [x] 3.1 Typechecks, touched tests, scenarios and specs checks, full suites compared with main
 - [x] 3.2 The real app headless: an allowed person, a person who may not, a conflict
