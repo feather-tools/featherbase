@@ -574,7 +574,7 @@ committedTest('a concurrent successful installation is not reported as failed pr
     expect(deployed).toMatchObject({ code: 0, stdout: expect.stringContaining('installed other') })
     await finishBuild(root)
     await expectStatus(await preparation.answer, 409)
-    expect(await admin.get('/api/apps')).toMatchObject({ catalog: [expect.objectContaining({ name: 'other', installed: true, preparation: { state: 'ready' } })] })
+    expect(await admin.get('/api/apps')).toMatchObject({ catalog: [expect.objectContaining({ name: 'other', installed: true, active: true, preparation: { state: 'ready' } })] })
   } finally {
     await finishBuild(root)
     await preparation?.answer
@@ -598,6 +598,7 @@ committedTest('a preparation that failed does not block a direct install', async
     await discoverAppLibrary([source], root)
     expect(await admin.post('/api/install_app', { name: 'other' })).toMatchObject({ name: 'other' })
   } finally {
+    await finishBuild(root)
     await discoverAppLibrary([], null)
     await loadInstalledApps()
     await rm(root, { recursive: true, force: true })
