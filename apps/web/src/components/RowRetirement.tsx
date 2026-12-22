@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { canRetire } from 'shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { StatusPill, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { RetiredBadge, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink } from '../lib/people'
 import { ActingBy, useActingMarks } from './ActAs'
@@ -32,11 +32,7 @@ export async function refreshAfterRetirement(queryClient: ReturnType<typeof useQ
   ])
 }
 
-export function RetiredBadge({ className }: { className?: string }) {
-  // A border as well as the tint: on the form's own grey header the tint alone
-  // all but vanished (verifier, #859).
-  return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">Retired</span></StatusPill>
-}
+export { RetiredBadge }
 
 /** "Retired <when> by <who> — <why>", under a retired row's heading. */
 export function RetiredNotice({ row, table }: { row: Row; table?: string }) {
