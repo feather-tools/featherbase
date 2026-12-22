@@ -1,0 +1,67 @@
+<!doctype html>
+<!--
+  Mockup, for #1623 item 11a: Rules From Other Packages on Table Settings, as #1632 records them.
+  A package declares one rule entry per Table: what it checks on each save (validate) and what it refuses
+  (guard: a delete or a rename). It has no title of its own, so the agreed board's Rule column has nothing to
+  show; this drawing leaves it out and gives the two descriptions a column each. All names are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Settings: Rules From Other Packages</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .note { max-width: 60rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell">
+    <strong>Featherbase shell</strong>
+    <span>The platform draws the sidebar here.</span>
+  </aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+
+<script type="application/json" id="fb-data">
+{
+  "rules": [
+    { "app": "Dash", "validate": "Due On falls inside the plan's month", "guard": null, "order": 1, "paused": false },
+    { "app": "Approvals", "validate": "A closed Task has its manager's sign-off", "guard": "Deleting a Task that was signed off", "order": 2, "paused": false },
+    { "app": "Reminders", "validate": "Every open Task has an owner", "guard": null, "order": 3, "paused": true }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data()
+  const esc = fbLook.escape
+  document.getElementById('screen').innerHTML = `
+    <header class="fb-page-header">
+      <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">Task Settings</h1></div></div>
+    </header>
+    <p class="fb-small fb-muted">… Columns and Who Can Use It, as built …</p>
+    <section class="fb-stack fb-stack--tight" aria-labelledby="rules">
+      <div class="fb-page-header-row"><h2 class="fb-card-title" id="rules">Rules From Other Packages</h2><span class="fb-count"><span>${data.rules.length}</span></span></div>
+      <p class="fb-text fb-muted">Other packages check Task too, after its own rules, in this order. A paused one belongs to a package that is off, and does not run.</p>
+      <div class="fb-table-scroll" role="region" aria-label="Rules From Other Packages" tabindex="0">
+        <table class="fb-table fb-table--compact">
+          <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">Package</th><th scope="col">Checks On Each Save</th><th scope="col">Refuses</th><th scope="col"></th></tr></thead>
+          <tbody>${data.rules.map((r) => `<tr>
+            <td class="fb-num">${r.order}</td>
+            <th scope="row"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.app)}"><span class="fb-record-name">${esc(r.app)}</span></a></th>
+            <td>${esc(r.validate ?? '')}</td>
+            <td>${esc(r.guard ?? '')}</td>
+            <td>${r.paused ? '<span class="fb-pill fb-pill--missing">Paused</span>' : ''}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </section>
+    <p class="fb-small fb-muted">… This Table, as built …</p>
+    <p class="fb-small fb-muted note">Who sees it: anyone who may open Table Settings. Left out when no package adds a rule to the Table.
+    Different from the agreed board: no Rule column (a package's rule on a Table has no title of its own), and what it checks and what it refuses get a column each instead of one joined with “;”.</p>`
+</script>
+</body>
+</html>

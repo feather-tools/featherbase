@@ -1,0 +1,7 @@
+{
+  "name": "@featherbase-learning/planner",
+  "type": "module",
+  "featherbase": "featherbase.json",
+  "scripts": { "build": "node -e \"console.log('planner: no build, its page is plain modules')\"" },
+  "files": ["featherbase.json", "server.mjs", "client"]
+}

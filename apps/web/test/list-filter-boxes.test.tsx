@@ -6,7 +6,7 @@ import { tableHref } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { PLANT, SITE, seedSites } from './relational-fixture'
 import { createUserWithRole } from 'server/test/fixtures'
-import { UNSEEN_ROW } from '../src/lib/relations'
+import { UNSEEN_ROW } from 'shared'
 
 configure({ asyncUtilTimeout: 10_000 })
 
