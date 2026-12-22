@@ -49,7 +49,7 @@ export const one = async (who: TestClient, record: Place, content: string) => (a
 export const collected = (who: TestClient, list: string, more: Record<string, string> = {}) => who.get<Collected>(`/api/questions_and_notes?${new URLSearchParams({ list, ...more })}`)
 export const waiting = async (who: TestClient) => (await who.get<{ count: number }>('/api/questions_and_notes/waiting')).count
 
-/** What each notice to this person says, oldest first. */
-export const toldOf = async (who: TestClient) => (await sql`select subject from notification_log where for_user = ${who.user!} order by created_at, row_id`).map((n) => String(n.subject))
+/** What each notice to this person says, in alphabetical order: one test's rows share a moment. */
+export const toldOf = async (who: TestClient) => (await sql`select subject from notification_log where for_user = ${who.user!}`).map((n) => String(n.subject)).sort()
 /** Takes away what lets this person open the orders and stores. */
 export const loseAccess = (who: TestClient) => sql`delete from has_role where parent = ${who.user!} and role = ${READER}`
