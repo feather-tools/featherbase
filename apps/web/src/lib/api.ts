@@ -194,6 +194,12 @@ export const api = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
   upload: <T>(body: FormData) => request<T>('/api/upload_file', { method: 'POST', body }),
+  /** A file (#1662): the answer itself, its bytes unread, unless refused. */
+  download: async (path: string) => {
+    const res = await send(path)
+    if (!res.ok) refuse(res, await answerOf(res))
+    return res
+  },
   // API surface design (#61): PATCH, not PUT, for row updates — Tables gain
   // columns at runtime via Custom Field, and a PUT from a client that read a
   // row before a column existed would silently null it on write. `put` stays
