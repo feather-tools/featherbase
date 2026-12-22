@@ -68,6 +68,22 @@ describe('upgrade step checksums', () => {
     expect(recordsStep({ id: 'drop_old', checksum: checksum(asBefore1587('Older')) }, parsed)).toBe(false)
   })
 
+  // Review of #1694: the older readings are only for entries an older platform made. A step this platform
+  // recorded as written that gains a setting since is edited, even one the older parser dropped.
+  it('a setting added to a step this platform recorded as written is refused', () => {
+    const withSetting = otherVersion('0.0.3')
+    const plain = otherVersion('0.0.2')
+    for (const manifest of [withSetting, plain]) for (const t of [manifest.tables.at(-1), manifest.migrations[0].operations[0].table]) {
+      delete t.track_changes; delete t.sort_column; delete t.sort_order
+      for (const column of t.columns) delete column.description
+    }
+    withSetting.tables.at(-1).track_changes = false
+    withSetting.migrations[0].operations[0].table.track_changes = false
+    const recorded = migrationLedger(declared(plain).manifest.migrations)
+    expect(() => checkUpgradeDeclarations('other', declared(plain), declared(withSetting), recorded))
+      .toThrow('Migration checksum history changed or was omitted')
+  })
+
   it('a recorded step under another id is refused', () => {
     const [entry] = ledgerOf(addLogAsBefore1587())
     expect(() => upgrade([{ ...entry, id: 'add_other' }])).toThrow('Migration checksum history changed or was omitted')
