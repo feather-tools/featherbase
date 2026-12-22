@@ -8,7 +8,7 @@ import { UNSEEN_ROW, useLinkTitle } from '../lib/relations'
 import { useNavigation } from '../lib/navigation'
 import { push } from '../lib/nav-path'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
-import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
+import { isPickColumn, isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import { useI18n } from '../lib/i18n'
 import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
@@ -19,7 +19,7 @@ import { ArrowDown, ArrowUp } from '@featherbase/ui-kit/internal'
 import { RetiredBadge } from './RowRetirement'
 import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit/internal'
 import { Indicator } from './Indicator'
-import { TickCell } from './ListTicks'
+import { ChoiceCell, TickCell } from './ListTicks'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
 
 /** #1224: the columns that record who acted on a row. */
@@ -249,7 +249,7 @@ export function ListCell({
     )
   if (isTickColumn(col)) return <TickCell row={row} column={col} />
   const value = row[col.column_name]
-  return (
+  const plain = (
     <span
       // A date never breaks at its hyphens in a narrow cell.
       className={`${quiet || col.column_type === 'Check' ? 'text-ink-subtle' : 'text-ink'} ${DATE_TYPES.has(col.column_type) ? 'whitespace-nowrap' : ''}`}
@@ -290,6 +290,8 @@ export function ListCell({
       )}
     </span>
   )
+  // choice-in-list: a choice is picked in place where the person may change it, and reads as it is elsewhere.
+  return isPickColumn(col) ? <ChoiceCell row={row} column={col} plain={plain} /> : plain
 }
 
 const isBlank = (v: unknown) => v == null || String(v).trim() === ''
