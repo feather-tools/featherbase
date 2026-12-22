@@ -66,7 +66,7 @@ test('a tag added on the row is still there when the row is opened again', async
   const rowId = await seedRow(admin, ['enable_tags'])
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  await userEvent.type(within(panel).getByTestId('tag-input'), 'urgent')
+  await userEvent.type(await within(panel).findByTestId('tag-input'), 'urgent')
   await userEvent.click(within(panel).getByTestId('tag-add'))
   await waitFor(() => expect(within(panel).getByTestId('tag-chip')).toHaveTextContent('urgent'))
 
