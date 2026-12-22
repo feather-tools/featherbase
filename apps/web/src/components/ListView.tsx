@@ -9,7 +9,7 @@ import { TreeOfAll } from './RelationTree'
 import { rowCapabilitiesQuery } from '../lib/row-capabilities'
 import { NO_COLUMN_TYPES, isArchived, isRowsReadOnly, isSystemWritten, isView, tableLabel, useMeta } from '../lib/meta'
 import { SaveAsView, ViewBanner } from './TableViews'
-import { dataColumns, isShown, listFields, listLeader, switchColumn, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
+import { dataColumns, isShown, listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
 import { describeView, listDefaultsWith, tableViewDefaultQuery, viewAsDefault } from '../lib/table-view-default'
 import { TableDefaultDialog } from './TableDefaultDialog'
 import { layoutSavesSettled } from '../lib/list-layout'
@@ -17,19 +17,19 @@ import { listOrder } from '../lib/list-order'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 import { userSettingsQuery } from './FormArrangement'
 import { useRealtime } from '../lib/realtime'
-import { formatValue, useSettings } from '../lib/settings'
+import { useSettings } from '../lib/settings'
 import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
-import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
+import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
 import { ChevronDown, ListPager, SortHeading, Star, nextSort, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
-import { fmtCount, fmtINR, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
+import { fmtCount, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
 import { failureMessage } from '../lib/import-run'
 import { ImportConflicts } from './ImportConflicts'
-import { ActionDisclosure } from './ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { useBacklinks } from '../lib/connections'
 import { AppRecordActions } from './AppRecordActions'
 import { useListFacts } from '../lib/record-facts'
@@ -37,7 +37,7 @@ import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
 import { SavedViewsBar } from './SavedViewsBar'
-import { NarrowPanel, NarrowPickWords, QUICK_FILTER, setPick, splitPicks, useFitToWindow, useNarrowLists } from '@featherbase/ui-kit'
+import { ColumnChooser, ListTotal, NarrowPanel, NarrowPickWords, QUICK_FILTER, setPick, splitPicks, useFitToWindow, useNarrowLists } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -50,9 +50,6 @@ import { summableColumn } from '../lib/column-kinds'
 const PAGE = 20
 /** #1289: a square icon toggle, tinted while on. */
 
-// #738: a Show columns row is thumb-sized at phone width even under a mouse
-// (a narrowed window still draws the phone layout), as on any touch screen.
-const PHONE_ROW = 'max-sm:min-h-touch'
 
 /** A row a bulk change on a connected Table could not change (#332). */
 interface BulkFailure {
@@ -217,18 +214,6 @@ export function ListView({
         onFiltersChange([...filters.filter((f) => !(f[1] === '=' && exact.some((e) => e[0] === f[0]))), ...exact])
     : null
   const [colPickerOpen, setColPickerOpen] = useState(false)
-  // #738: the Show columns menu grows into the space below its button and no
-  // further, so it ends on screen; it scrolls inside only when that is short.
-  const colPickerRef = useRef<HTMLDivElement>(null)
-  const [colPickerMax, setColPickerMax] = useState<number | undefined>(undefined)
-  useLayoutEffect(() => {
-    const el = colPickerRef.current
-    if (!colPickerOpen || !el) return
-    const fit = () => setColPickerMax(Math.max(160, window.innerHeight - el.getBoundingClientRect().top - 12))
-    fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [colPickerOpen])
   const [conflictsOpen, setConflictsOpen] = useState(false)
   useEffect(() => setConflictsOpen(false), [table])
   // #859: retired rows are left out unless the person asks to see them.
@@ -383,13 +368,6 @@ export function ListView({
   const canShapeColumns = Boolean(
     caps?.manage && !meta.data?.system && !isSystemWritten(meta.data) && !meta.data?.data_source && !isView(meta.data),
   )
-  // The menu (#738): the Table's list columns first, then every other column
-  // the person may read; the column the list leads with (its title, else
-  // Row ID, #792) is always on.
-  const leadingTitle = meta.data ? listLeader(meta.data) : undefined
-  const readableColumns = (meta.data ? dataColumns(meta.data) : []).filter((c) => c !== leadingTitle)
-  const inListChoices = readableColumns.filter((c) => listDefaults.has(c.column_name))
-  const otherChoices = readableColumns.filter((c) => !listDefaults.has(c.column_name))
   // #1282 A4: the person's sort, else the Table's default's, else the Table's own order (the walk asks the same).
   const { shownSort, orderBy } = listOrder(meta.data, sort, td.sort, defaultOrderBy)
 
@@ -624,32 +602,10 @@ export function ListView({
     setSettingsEpoch((n) => n + 1)
   }
 
-  // UI-013 / #738: switch a column on or off in this person's view (saved
-  // per user). Its checkboxes are the columns of meta.data, so it is there.
-  function toggleColumn(columnName: string, on: boolean) {
-    const next = switchColumn(meta.data!, arrangement, columnName, on, listDefaults)
+  // UI-013 / #738: the columns this person switched on and off, saved per user.
+  function arrange(next: Required<ColumnArrangement>) {
     setArrangement(next)
     persist({ arrangement: next })
-  }
-  const columnChoice = (col: { column_name: string; label: string | null }) => {
-    const on = isShown(col.column_name, listDefaults, arrangement)
-    return (
-      <label
-        key={col.column_name}
-        className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-subtle ${PHONE_ROW}`)}
-      >
-        <input
-          type="checkbox"
-          checked={on}
-          // Codex adversarial round 3: not before this person's saved columns are here, so a switch never
-          // replaces choices it could not see yet.
-          disabled={!settingsLoaded}
-          data-testid={`list-col-toggle-${col.column_name}`}
-          onChange={() => toggleColumn(col.column_name, !on)}
-        />
-        {col.label ?? col.column_name}
-      </label>
-    )
   }
 
   // UI-012: bulk actions over the selected rows. The server puts each row
@@ -764,7 +720,7 @@ export function ListView({
           {/* #1276: Explore's totals live on the list: the exact sum of its money
               (or other measure) column over every row the filters keep. */}
           {sumColumn && !withRetired && (
-            <ListSum table={table} filters={[...pageFilters, ...filters]} column={sumColumn} refreshedAt={list.dataUpdatedAt} />
+            <ListTotal table={table} filters={[...pageFilters, ...filters]} column={sumColumn} settings={settings} refreshedAt={list.dataUpdatedAt} />
           )}
           {meta.data?.data_source && (
             <span
@@ -1055,37 +1011,11 @@ export function ListView({
           {confirmingDefault && meta.data && (
             <TableDefaultDialog table={table} view={asDefault()} words={describeView(meta.data, asDefault())} onClose={() => setConfirmingDefault(false)} />
           )}
-            {colPickerOpen && (
-              <div
-                // #581: on a phone the button starts the wrapped toolbar,
-                // so the pop-up opens from its left edge; from sm up it
-                // lines up with the button's right edge as before.
-                ref={colPickerRef}
-                role="group"
-                aria-label="Choose Columns"
-                className={raisedClasses('absolute left-0 top-full z-10 mt-1 max-h-[calc(100dvh-12rem)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto p-2 sm:left-auto sm:right-0')}
-                style={colPickerMax ? { maxHeight: colPickerMax } : undefined}
-                data-testid="list-columns-popup"
-              >
-                {/* The leading column names each row, so it is always on. */}
-                <label className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm text-ink-muted ${PHONE_ROW}`)}>
-                  <input type="checkbox" checked disabled data-testid={`list-col-toggle-${leadingTitle?.column_name ?? 'row_id'}`} />
-                  {leadingTitle ? (leadingTitle.label ?? leadingTitle.column_name) : 'Row ID'}
-                </label>
-                {inListChoices.map(columnChoice)}
-                {otherChoices.length > 0 && (
-                  <div
-                    className="mt-1 px-2 pb-1 pt-2 text-xs text-ink-subtle"
-                    data-testid="list-columns-divider"
-                  >
-                    Not in the list by default
-                  </div>
-                )}
-                {otherChoices.map(columnChoice)}
-                <div className="mt-1 flex justify-end">
-                  <button type="button" className={buttonClasses()} data-testid="list-columns-done" onClick={() => setColPickerOpen(false)}>Done</button>
-                </div>
-              </div>
+            {colPickerOpen && meta.data && (
+              // Codex adversarial round 3: not before this person's saved columns are here, so a switch never
+              // replaces choices it could not see yet.
+              <ColumnChooser meta={meta.data} defaults={listDefaults} arrangement={arrangement} disabled={!settingsLoaded}
+                onChange={arrange} onClose={() => setColPickerOpen(false)} />
             )}
           </div>
         </div>
@@ -1370,34 +1300,4 @@ function StarredCount({ table, ids, filters, withRetired, refreshedAt }: {
     queryFn: () => listResource(table, { filters: asked, fields: ['row_id'], with_retired: withRetired, limit_page_length: 1 }).then((r) => r.total),
   })
   return ids.length > 0 && count.data ? <> {fmtCount(count.data)}</> : null
-}
-
-/** #1276: the exact total of one column over a list's filters, from the server's
- *  scoped aggregate, never a sum of the page that happened to load. */
-function ListSum({ table, filters, column, refreshedAt }: {
-  table: string
-  filters: Filter[]
-  column: { column_name: string; label: string; column_type: string }
-  /** When the list's rows last arrived: the sum follows every refresh of them. */
-  refreshedAt: number
-}) {
-  const settings = useSettings()
-  const filterKey = JSON.stringify(filters)
-  const sum = useQuery({
-    // Keyed to the list's last refresh, so an edit, a delete or realtime refreshes the sum
-    // too, without anything that awaits the list's refresh also waiting for it.
-    queryKey: ['list-sum', table, filterKey, column.column_name, refreshedAt],
-    placeholderData: keepPreviousData,
-    retry: false,
-    queryFn: () => api.get<{ count: number; sum: string | null }>(
-      `/api/table/${encodeURIComponent(table)}:aggregate?filters=${encodeURIComponent(filterKey)}&sum=${encodeURIComponent(column.column_name)}`),
-  })
-  if (sum.data?.sum == null) return null
-  return (
-    <span className="text-xs text-ink-muted" data-testid="list-sum">
-      {/* A total answers "how big is this?": Indian grouping, the readable ₹ ladder for money (ADR 750). */}
-      Σ {column.label}: {column.column_type !== 'Currency' ? fmtCount(Number(sum.data.sum), column.column_type === 'Int' ? 0 : settings.float_precision)
-        : settings.currency === 'INR' ? fmtINR(Number(sum.data.sum)) : formatValue('Currency', Number(sum.data.sum), settings)}
-    </span>
-  )
 }
