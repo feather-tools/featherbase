@@ -280,6 +280,12 @@ test('a remembered filter the list has no box for shows as a chip', async () => 
   expect(screen.getAllByTestId('filter-chip').map((chip) => chip.textContent)).toEqual(['Quantity > 20✕'])
 })
 
+test('a filter value no text can stand for shows as written, and the page still draws', async () => {
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent('[["quantity","=",{"toString":1}]]')}`)
+  renderList()
+  await waitFor(() => expect(screen.getAllByTestId('filter-chip').map((chip) => chip.textContent)).toEqual(['Quantity: {"toString":1}✕']))
+})
+
 test("a chip's ✕ takes its filter off, and keeps the rest", async () => {
   own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
   renderList()
