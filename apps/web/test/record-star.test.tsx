@@ -52,3 +52,11 @@ test("a refusal takes the star back and says why, in the platform's words", asyn
   expect(milk).toHaveAttribute('aria-pressed', 'false')
   expect(milk.closest('[data-writes]')).not.toBeNull()
 })
+
+test("the refusal goes once the person leaves the star", async () => {
+  renderStar(async () => { throw new PlatformRefusal('No such record', 404, 'NotFoundError') })
+  await userEvent.click(await star('Buy milk'))
+  await screen.findByRole('alert')
+  await userEvent.tab()
+  expect(screen.queryByRole('alert')).toBeNull()
+})

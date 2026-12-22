@@ -48,9 +48,10 @@ export function RecordStar({ table, row, name, size }: { table: string; row: str
 
   return (
     <Writes>
-      <span className="inline-flex shrink-0 items-center gap-2">
+      <span className="relative inline-flex shrink-0" onBlur={() => setError(null)}>
         <StarButton on={on} name={name} size={size} disabled={!stars.data} onChange={(next) => void change(next)} />
-        {error && <span role="alert" className="text-xs text-negative">{error}</span>}
+        {/* over the page, below the star: it moves nothing in a list's row or beside a title */}
+        {error && <span role="alert" className="absolute left-0 top-full z-10 mt-1 w-max max-w-64 whitespace-normal rounded-control border border-border bg-surface px-2 py-1 text-xs font-normal text-negative shadow-raised">{error}</span>}
       </span>
     </Writes>
   )

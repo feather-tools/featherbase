@@ -6,6 +6,9 @@ import { STARRED_PATH } from 'shared'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
+import { api } from '../../src/lib/api'
+import { onPlatformChange, STARS_TOPIC, pageCalls, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
+import tickets from '../../../../example-apps/tickets/featherbase.json'
 import { test as base, renderApp } from '../pg-test'
 import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
 
@@ -15,7 +18,9 @@ const ALARM = 'Freezer alarm'
 const CALL = 'Call the electrician'
 
 beforeEach(() => { vi.stubGlobal('scrollTo', () => {}) })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+// This process also loads the Admin's client, which would be the default: Tickets gets its own page's, as in a browser.
+const asAPackagePage = () => platformCallsForThisPage(pageCalls)
+afterEach(() => { cleanup(); platformCallsForThisPage(platformCallsOf(api)); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const titles = async (t: Tickets) => (await t.people.Anjali!.get<{ stars: { title: string }[] }>('/api/stars')).stars.map((s) => s.title)
 
@@ -25,12 +30,17 @@ scenario('Star a ticket in Tickets', async ({ admin, createUser }, step) => {
   let session!: Awaited<ReturnType<typeof openTickets>>['session']
   await step(/in the user's list in Tickets/, async () => {
     await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
+    asAPackagePage()
     session = (await openTickets(t.people.Anjali!)).session
   })
   await step('the user stars it there', async () => {
     const star = await list().findByRole('button', { name: `Star: ${ALARM}` })
     await waitFor(() => expect(star).toBeEnabled())
+    const sent = vi.spyOn(globalThis, 'fetch')
     fireEvent.click(star)
+    // It goes out as the tab's own sign-in, from the version of Tickets this page was built for.
+    await waitFor(() => expect(sent.mock.calls.find(([, init]) => init?.method === 'PUT')?.[1]?.headers).toMatchObject({
+      Authorization: `Bearer ${t.people.Anjali!.token}`, 'X-Featherbase-App-Version': expect.stringContaining(`tickets@${tickets.version}`) }))
   })
   await step(/both show it as starred/, async () => {
     await waitFor(() => expect(list().getByRole('button', { name: `Star: ${ALARM}` })).toHaveAttribute('aria-pressed', 'true'))
@@ -65,4 +75,35 @@ scenario('Someone without the Admin opens a starred ticket', async ({ admin, cre
     expect(await page.findByText(CALL)).toBeInTheDocument()
     expect(page.queryByRole('link', { name: CALL })).toBeNull()
   })
+})
+
+base.extend(pinning)('a row shared with someone does not send their starred ticket to the Admin', async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
+  await makeTable(admin, { name: 'Star Errand', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+  await admin.post('/api/save_row', { table: 'Star Errand', row: { row_id: 'E-1', title: CALL } })
+  await grantRole(admin, { table: 'Star Errand', role: 'All', can_read: true })
+  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Star Errand', share_name: 'E-1', person: t.people.Anjali!.user, read: true } })
+  // Any shared row lets a person into the Admin; Tickets shares rows itself, as a ticket moves.
+  expect(await t.people.Anjali!.get('/api/whoami')).toMatchObject({ capabilities: { admin: true, manage: false } })
+  await t.people.Anjali!.put('/api/stars', { table: 'tickets.ticket', row_id: t.ticket.row_id })
+  await t.people.Anjali!.put('/api/stars', { table: 'Star Errand', row_id: 'E-1' })
+  await renderApp(STARRED_PATH, t.people.Anjali!)
+  const page = within(await screen.findByTestId('starred-page'))
+  await waitFor(() => expect(page.getByRole('link', { name: ALARM })).toHaveAttribute('href', `/tickets/?ticket=${t.ticket.row_id}`))
+  expect(page.getByRole('link', { name: CALL })).toHaveAttribute('href', expect.stringContaining('/admin/table/'))
+})
+
+base.extend(pinning)("a ticket changed in Tickets has the page's sidebar read its stars again", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
+  asAPackagePage()
+  const { session } = await openTickets(t.people.Anjali!)
+  await ticketOpens(selectTicket(session, t.ticket.row_id))
+  const heard: string[] = []
+  const stop = onPlatformChange((topics) => heard.push(...topics))
+  fireEvent.click(await screen.findByRole('button', { name: /^Change status/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^Start/ }))
+  await waitFor(() => expect(heard).toContain(STARS_TOPIC))
+  stop()
 })

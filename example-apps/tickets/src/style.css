@@ -374,6 +374,6 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
    kit's look comes back over Tickets' own buttons. */
 .ticket-star button, .ticket-star button:hover:not(:disabled) { padding: revert-layer; border: 0; border-radius: revert-layer; background: transparent; color: revert-layer; }
 .ticket-row { position: relative; }
-.ticket-row > .ticket-star { position: absolute; top: 14px; left: 14px; z-index: 1; }
+.ticket-row > .ticket-star { position: absolute; top: 14px; left: 14px; }
 .ticket-row > .ticket { padding-left: 42px; }
 .ticket-title-row .ticket-star { flex: none; margin: 6px auto 0 0; }
