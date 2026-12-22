@@ -110,7 +110,8 @@ function ColumnDetails({ column }: { column: ColumnDef }) {
   if (column.column_type === 'Choice') return <>{choiceLines(column.choices).join(', ')}</>
   if (column.column_type === 'Reference' && column.reference_table && !column.table_column)
     return <>To <RecordLink table="Table" rowId={column.reference_table} name={column.reference_table} href={tableHref(column.reference_table)} /></>
-  if (column.column_type === 'Sub-table' && column.row_table) return <>Rows of {column.row_table}</>
+  if (column.column_type === 'Sub-table' && column.row_table)
+    return <>Rows of <RecordLink table="Table" rowId={column.row_table} name={column.row_table} href={tableHref(column.row_table)} /></>
   return null
 }
 
