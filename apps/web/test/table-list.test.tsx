@@ -1,6 +1,6 @@
 // #1665: the UI kit's list of a Table on its own, with a fake platform client: the columns the Table and the person
 // give it, its sort, its filter boxes and its pages, all kept in the page's own address under the list's own names.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { DISPLAY_DEFAULTS } from 'shared'
@@ -19,17 +19,32 @@ const ROWS = Array.from({ length: 25 }, (_, i) => ({
   row_id: `ITEM-${String(i + 1).padStart(2, '0')}`, item_name: i === 0 ? 'Apricots' : i === 1 ? 'Beans' : `Item ${i + 1}`,
   shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n', supplier: i === 24 ? 'SUP-1' : i === 23 ? 'SUP-2' : null, lead_source: 'Walk-in',
 }))
+/** An item no longer in use: retired, so a list leaves it out unless asked (#859). */
+const RETIRED = { row_id: 'ITEM-26', item_name: 'Old Figs', shelf: 'Top', quantity: 0, note: 'n', supplier: null, lead_source: 'Walk-in', retired_at: '2026-12-01T00:00:00Z' }
 /** The Items with a link to their supplier, a row of another Table. */
 const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', 'Reference', { reference_table: 'pantry.supplier' })] }
+
+/** The suppliers the Items link to, as the platform's picker searches them. */
+const SUPPLIERS = [{ row_id: 'SUP-1', supplier_name: 'Hillside Farm' }, { row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }]
+function answerSuppliers(path: string) {
+  if (path === '/api/table/pantry.supplier:meta') return { name: 'pantry.supplier', title_column: 'supplier_name', columns: [{ column_name: 'supplier_name' }] }
+  const one = SUPPLIERS.find((s) => path === `/api/table/pantry.supplier/${s.row_id}`)
+  if (one) return one
+  const like = (JSON.parse(new URL(path, 'http://x').searchParams.get('filters') ?? '[]') as [string, string, string][])
+    .find(([, op]) => op === 'like')?.[2].replace(/%/g, '').toLowerCase() ?? ''
+  return { data: SUPPLIERS.filter((s) => s.supplier_name.toLowerCase().includes(like)) }
+}
 
 /** The rows a list read asks for, answered as the server would: filters, order and page. */
 function answerRows(path: string) {
   const q = new URL(path, 'http://x').searchParams
-  const filters = JSON.parse(q.get('filters') ?? '[]') as [string, string, string][]
-  let rows = ROWS.filter((r) => filters.every(([c, op, v]) => op === 'like'
-    ? String(r[c as keyof typeof r]).toLowerCase().includes(v.replace(/%/g, '').toLowerCase())
-    : op === '>' ? Number(r[c as keyof typeof r]) > Number(v)
-    : String(r[c as keyof typeof r]) === String(v)))
+  const filters = JSON.parse(q.get('filters') ?? '[]') as [string, string, string | null][]
+  const stored: Record<string, unknown>[] = q.get('with_retired') === 'true' ? [...ROWS, RETIRED] : ROWS
+  let rows = stored.filter((r) => filters.every(([c, op, v]) => op === '!=' && v === null ? r[c] != null
+    : op === 'like'
+    ? String(r[c]).toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase())
+    : op === '>' ? Number(r[c]) > Number(v)
+    : String(r[c]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
     const x = (a[field as keyof typeof a] ?? "") as string | number, y = (b[field as keyof typeof b] ?? "") as string | number
@@ -52,6 +67,7 @@ function renderList() {
     if (path === '/api/settings') return DISPLAY_DEFAULTS as T
     if (path === `/api/user_settings/${TABLE}`) return { settings: own } as T
     if (path === `/api/table_view_default/${TABLE}`) return { default: null } as T
+    if (path.startsWith('/api/table/pantry.supplier')) return answerSuppliers(path) as T
     if (path.startsWith(`/api/table/${TABLE}?`)) {
       if (refuseRows) throw refuseRows
       return answerRows(path) as T
@@ -67,7 +83,8 @@ function renderList() {
   return { get, put }
 }
 
-const names = () => within(screen.getByTestId('list-rows')).queryAllByRole('row').map((row) => row.querySelector('td')?.textContent)
+/** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
+const names = () => within(screen.getByTestId('list-rows')).queryAllByRole('row').map((row) => (row.querySelector('td [data-row]') ?? row.querySelector('td'))?.textContent)
 const rowsShown = (expected: string[]) => waitFor(() => expect(names().slice(0, expected.length)).toEqual(expected))
 const address = () => new URLSearchParams(location.search)
 
@@ -256,28 +273,62 @@ test('a linked row the platform does not name is plain words, never its id', asy
   expect(screen.getByTestId('list-rows')).not.toHaveTextContent('SUP-2')
 })
 
-test('remembered filters the list has no box for are said, with how many', async () => {
+test('a remembered filter the list has no box for shows as a chip', async () => {
   own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
   renderList()
   await rowsShown(['Item 24'])
-  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+  expect(screen.getAllByTestId('filter-chip').map((chip) => chip.textContent)).toEqual(['Quantity > 20✕'])
 })
 
-test('Clear takes off the filters the list has no box for, and keeps the rest', async () => {
+test('a filter value no text can stand for shows as written, and the page still draws', async () => {
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent('[["quantity","=",{"toString":1}]]')}`)
+  renderList()
+  await waitFor(() => expect(screen.getAllByTestId('filter-chip').map((chip) => chip.textContent)).toEqual(['Quantity: {"toString":1}✕']))
+})
+
+test("a chip's ✕ takes its filter off, and keeps the rest", async () => {
   own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
   renderList()
   await rowsShown(['Item 24'])
-  await userEvent.click(screen.getByTestId('list-more-filters-clear'))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Quantity filter' }))
   await waitFor(() => expect(JSON.parse(address().get('list.filters')!)).toEqual([['shelf', '=', 'Top']]))
-  expect(screen.queryByTestId('list-more-filters')).not.toBeInTheDocument()
 })
 
-test('a link filter counts among the filters the list has no box for', async () => {
-  meta = { ...WITH_SUPPLIER, columns: WITH_SUPPLIER.columns.map((c) => (c.column_name === 'supplier' ? { ...c, in_list_view: true } : c)) }
+test('Clear All Filters takes every filter off', async () => {
+  own = { filters: [['quantity', '>', 20], ['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  await userEvent.click(screen.getByTestId('filter-clear-all'))
+  await waitFor(() => expect(JSON.parse(address().get('list.filters')!)).toEqual([]))
+})
+
+test('Add filter narrows the list by the filter it makes', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'quantity')
+  await userEvent.selectOptions(screen.getByTestId('filter-op'), '>')
+  await userEvent.type(screen.getByTestId('filter-value'), '23')
+  await userEvent.click(screen.getByTestId('filter-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 25', 'Item 24']))
+  expect(screen.getByTestId('filter-chip')).toHaveTextContent('Quantity > 23')
+})
+
+test("a chip names the linked row it filters by, as a link to it", async () => {
+  meta = { ...WITH_SUPPLIER, columns: WITH_SUPPLIER.columns.map((c) => (c.column_name === 'supplier' ? { ...c, in_list_view: false } : c)) }
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
   own = { filters: [['supplier', '=', 'SUP-1']] }
   renderList()
   await rowsShown(['Item 25'])
-  expect(screen.getByTestId('list-more-filters')).toHaveTextContent('1 more filter narrows this list')
+  const link = await within(screen.getByTestId('filter-chip')).findByRole('link', { name: 'Hillside Farm' })
+  expect(link).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+})
+
+test('a filter its field box shows has no chip', async () => {
+  own = { filters: [['shelf', '=', 'Top']] }
+  renderList()
+  await rowsShown(['Item 24'])
+  expect(screen.queryByTestId('filter-chip')).not.toBeInTheDocument()
 })
 
 test('a page the address names as no whole number is written back as the page shown', async () => {
@@ -308,4 +359,79 @@ test("the list sits on the page's white panel, as the Admin's list does", async 
   renderList()
   await rowsShown(['Item 25'])
   expect(screen.getByTestId('table-list').className).toMatch(/\bbg-surface\b/)
+})
+
+test('Status Retired shows only the retired rows', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await waitFor(() => expect(names()).toEqual(['Old Figs']))
+})
+
+test('Status All shows the retired rows beside the rest', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+})
+
+test('a retired row is marked Retired', async () => {
+  own = { status: 'retired' }
+  renderList()
+  await rowsShown(['Old Figs'])
+  expect(within(screen.getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent('Retired')
+})
+
+test("Status is the person's own: it is saved for them, as the Admin's list saves it", async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { status: 'retired' }))
+})
+
+test('a bare open shows the Status the person last chose', async () => {
+  own = { status: 'retired' }
+  renderList()
+  await rowsShown(['Old Figs'])
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test("a Table whose rows can't be retired offers no Status", async () => {
+  meta = { ...META, data_source: 'warehouse' } as typeof META
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.queryByRole('group', { name: 'Status' })).not.toBeInTheDocument()
+})
+
+test("a link column's field box narrows the list to the row picked in it", async () => {
+  meta = WITH_SUPPLIER
+  renderList()
+  await rowsShown(['Item 25'])
+  fireEvent.focus(screen.getByTestId('std-filter-supplier'))
+  const list = await screen.findByTestId('link-options-supplier')
+  fireEvent.mouseDown(await within(list).findByText('Hillside Farm'))
+  await waitFor(() => expect(names()).toEqual(['Item 25']))
+  expect(JSON.parse(address().get('list.filters')!)).toEqual([['supplier', '=', 'SUP-1']])
+})
+
+test('a link filter its field box shows has no chip', async () => {
+  meta = WITH_SUPPLIER
+  own = { filters: [['supplier', '=', 'SUP-1']] }
+  renderList()
+  await rowsShown(['Item 25'])
+  await waitFor(() => expect(screen.getByTestId('std-filter-supplier')).toHaveValue('Hillside Farm'))
+  expect(screen.queryByTestId('filter-chip')).not.toBeInTheDocument()
+})
+
+test("Add filter picks a link column's row in the platform's picker", async () => {
+  meta = WITH_SUPPLIER
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-toggle'))
+  await userEvent.selectOptions(screen.getByTestId('filter-field'), 'supplier')
+  fireEvent.focus(screen.getByTestId('filter-value'))
+  const list = await screen.findByTestId('link-options-supplier')
+  fireEvent.mouseDown(await within(list).findByText('Riverbank Mill'))
+  await userEvent.click(screen.getByTestId('filter-add'))
+  await waitFor(() => expect(names()).toEqual(['Item 24']))
 })

@@ -20,7 +20,15 @@
 // copy of the kit, with the Admin's client) included. A shown read is read again at once; one nobody shows is read
 // again when it is next shown, drawing its last answer meanwhile. The window regaining focus reads every shown read
 // again. A read's own path is always one of its topics.
-import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+//
+// Current while open (#1672). A read that shows one record or a list says so, and is read again when it changes
+// elsewhere, and after a dropped connection comes back:
+//
+//   const task = usePlatformRead(`/api/table/${table}/${row}`, { live: { table, row } })
+//
+// The server tells a page only about rows its person may read, decided at each change.
+import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { RealtimeClient, type RealtimeEvent } from './realtime'
 
 /** The calls a kit component makes; the Admin's `api` has this shape. A refusal rejects with an Error carrying the
  *  platform's words, the HTTP `status`, its `type` and, for a form, the words for each field; a call that never got
@@ -36,7 +44,15 @@ export interface PlatformCalls {
   /** A file the platform serves (a record's PDF, an attachment), with the same sign-in and versions as every call, so
    *  it holds what the person may read. A plain link carries neither, and is refused once an app has had a migration. */
   download(path: string): Promise<PlatformFile>
+  /** #1672: hears the platform's events on `channels` (`row:<Table>:<row>`, `list:<Table>`), and `system` ones such as
+   *  `reconnected`, until the returned function is called. A client without it keeps no read current. */
+  listen?(channels: string[], heard: (event: RealtimeEvent) => void): () => void
 }
+
+/** #1672: one record (`row`) or a Table's list, kept current. */
+export interface PlatformLive { table: string; row?: string }
+
+const channelOf = ({ table, row }: PlatformLive) => (row === undefined ? `list:${table}` : `row:${table}:${row}`)
 
 /** A file from the platform: its bytes, and the name the platform gave it, when it gave one. */
 export interface PlatformFile { blob: Blob; name: string | null }
@@ -68,11 +84,14 @@ function uploadForm({ file, name, table, row, private: isPrivate = true }: Platf
 
 /** PlatformCalls from a client whose upload takes the form itself and whose download answers with the response it was
  *  not refused (the Admin's `api`). Make it once, at module load: the kit keeps one store of answers per calls object. */
-export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download'> & {
+/** `client` is called through at each call, never copied, so whatever stands in for one of its methods later (a
+ *  test's hold on a read) is what the kit calls. `listen`: the page's socket, if it has one (#1672). */
+export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download' | 'listen'> & {
   upload<T>(form: FormData): Promise<T>
   download(path: string): Promise<Response>
-}): PlatformCalls {
+}, listen?: PlatformCalls['listen']): PlatformCalls {
   return {
+    ...(listen ? { listen: (channels: string[], heard: (event: RealtimeEvent) => void) => listen(channels, heard) } : {}),
     get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
     put: (path, body) => client.put(path, body), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
     download: async (path) => fileOf(await client.download(path)),
@@ -135,8 +154,13 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     delete: (path) => send('DELETE', path),
     upload: (upload) => send('POST', '/api/upload_file', uploadForm(upload)),
     download: async (path) => fileOf(await answer('GET', path)),
+    listen: (channels, heard) => pageSocket.subscribe(channels, heard),
   }
 }
+
+/** #1672: a package's page's one socket, whoever its client signs in as: the server authenticates it by the sign-in
+ *  cookie, and turns it away when there is none. */
+const pageSocket = new RealtimeClient(() => true)
 
 async function refused(response: Response): Promise<never> {
   const answer = await response.json().catch(() => ({})) as { error?: { message?: string; type?: string; fields?: Record<string, string> } }
@@ -165,6 +189,7 @@ export const pageCalls: PlatformCalls = {
   delete: (path) => page().delete(path),
   upload: (body) => page().upload(body),
   download: (path) => page().download(path),
+  listen: (channels, heard) => page().listen!(channels, heard),
 }
 
 /** How the page's own client signs in, and its own app at the version its code was built for, so the kit's calls are
@@ -185,7 +210,7 @@ const FORGET = 'featherbase:platform-data-forget'
 type Change = { topics: string[]; from?: unknown }
 
 /** One path's read. `stale`: its answer may be old, so the next to show it reads again. */
-interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; listeners: Set<() => void> }
+interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; following?: boolean; listeners: Set<() => void> }
 
 /** The reads made through one client: one call per path, however many components show it. */
 class Reads {
@@ -221,6 +246,16 @@ class Reads {
     })
     read.listeners.forEach((l) => l())
     return out
+  }
+  /** #1672: a change heard elsewhere. A bulk edit or an undo is heard once per row, so these are grouped: with a read
+   *  out, one more follows it however many are heard meanwhile, and the last change is always drawn. A page's own
+   *  change goes through `load`, which reads again at once. */
+  heard(path: string): void {
+    const read = this.entry(path)
+    if (!read.out) { void this.load(path); return }
+    if (read.following) return
+    read.following = true
+    void read.out.then(() => { read.following = false; void this.load(path) })
   }
   /** Every read sharing a topic: shown ones are read again now, the rest when next shown. */
   changed(topics: readonly string[]): Promise<void> {
@@ -294,8 +329,10 @@ export function onPlatformChange(listen: (topics: string[]) => void): () => void
 
 /** One GET, shared by every component in the window that shows `path` through the same client (null: nothing to read
  *  yet). `topics` are what it shows, for usePlatformChange. `refresh` reads it again for all of them. */
-export function usePlatformRead<T>(path: string | null, { topics = [] }: { topics?: readonly string[] } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
+export function usePlatformRead<T>(path: string | null, { topics = [], live }: { topics?: readonly string[]; live?: PlatformLive } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
   const store = storeOf(usePlatform())
+  // #1672: read again when it changes elsewhere, and once a dropped connection is back.
+  usePlatformLive(path === null ? null : live ?? null, () => { if (path !== null) store.heard(path) })
   const read = path === null ? undefined : store.entry(path, topics)
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}
@@ -315,4 +352,22 @@ export function usePlatformRead<T>(path: string | null, { topics = [] }: { topic
     loading: !!read && (read.seen === 0 || !!read.out),
     refresh: () => (read ? store.changed([read.path]) : Promise.resolve()),
   }
+}
+
+/** #1672: calls `changed` when one record or a Table's list changes elsewhere (null: nothing to watch), and once a
+ *  dropped connection is back, since a change made meanwhile was missed. For a page that keeps its own data; a kit
+ *  read says `live` instead, which groups a burst of changes into at most two reads; this calls `changed` once per
+ *  change heard, so a page that reads in it groups them itself. The server tells a page only about rows its person
+ *  may read. */
+export function usePlatformLive(live: PlatformLive | null, changed: () => void): void {
+  const calls = usePlatform()
+  const latest = useRef(changed)
+  latest.current = changed
+  const channel = live ? channelOf(live) : null
+  useEffect(() => {
+    if (!channel || !calls.listen) return
+    return calls.listen([channel], (event) => {
+      if (event.channel === channel || (event.channel === 'system' && event.event === 'reconnected')) latest.current()
+    })
+  }, [calls, channel])
 }

@@ -24,6 +24,8 @@ export interface ColumnDef {
   read_only: boolean
   hidden: boolean
   in_list_view: boolean
+  /** #1728: a file column whose files are public; every other file column's are private. */
+  public_files?: boolean
   tier: 'basic' | 'restricted'
   /** One plain line shown under the control (#473). */
   description?: string | null

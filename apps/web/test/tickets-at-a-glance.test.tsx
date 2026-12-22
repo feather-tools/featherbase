@@ -220,6 +220,29 @@ describe('Edit request sits in its own form with Cancel beside Save (#1233)', ()
     const again = await waitFor(() => { const form = document.getElementById('action-edit'); expect(form).not.toBeNull(); return form! })
     expect((within(again).getByLabelText('Public subject') as HTMLInputElement).value).not.toBe('Typed then abandoned')
   })
+
+  // A quick person chooses Edit request the moment the ticket is drawn, before the page's effects have run.
+  // The click lands from a MutationObserver: after React commits the ticket, before it runs that commit's effects.
+  test('Edit request chosen the moment the ticket shows stays open', async ({ admin, createUser }) => {
+    const t = new Tickets(admin, createUser)
+    await t.complaint()
+    // Watching before the page opens: the ticket may be drawn as soon as the queue answers, picked as its first row.
+    const chosen = new Promise<void>(resolve => {
+      const watch = new MutationObserver(() => {
+        const group = document.querySelector('[role=group][aria-label="Actions on this ticket"]')
+        const edit = group && within(group as HTMLElement).queryByRole('button', { name: 'Edit request' })
+        if (!edit) return
+        watch.disconnect()
+        fireEvent.click(edit)
+        resolve()
+      })
+      watch.observe(document.body, { childList: true, subtree: true })
+    })
+    const { session } = await openTickets(t.people.Support!)
+    await selectTicket(session, t.ticket.row_id)
+    await chosen
+    expect(document.getElementById('action-edit')).not.toBeNull()
+  })
 })
 
 describe('Assigned to me speaks to support (#1233)', () => {
