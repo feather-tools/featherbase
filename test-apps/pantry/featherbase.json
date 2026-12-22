@@ -33,6 +33,28 @@
           "label": "Quantity",
           "column_type": "Int",
           "in_list_view": true
+        },
+        {
+          "column_name": "supplier",
+          "label": "Supplier",
+          "column_type": "Reference",
+          "reference_table": "pantry.supplier"
+        }
+      ]
+    },
+    {
+      "name": "pantry.supplier",
+      "label": "Supplier",
+      "module": "Pantry",
+      "id_pattern": "SUP-.####",
+      "title_column": "supplier_name",
+      "columns": [
+        {
+          "column_name": "supplier_name",
+          "label": "Supplier name",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
         }
       ]
     }
@@ -40,6 +62,11 @@
   "permissions": [
     {
       "table": "pantry.item",
+      "role": "All",
+      "can_read": true
+    },
+    {
+      "table": "pantry.supplier",
       "role": "All",
       "can_read": true
     }

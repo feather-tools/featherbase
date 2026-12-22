@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { narrowLists, pickFilter, readPick, splitPicks, togglePick, type NarrowList } from '../src/lib/narrow'
-import { chainFilter, parseChain } from '../src/lib/linked-filters'
+import { narrowLists, pickFilter, readPick, splitPicks, togglePick, type NarrowList } from '@featherbase/ui-kit'
+import { chainFilter, parseChain } from '@featherbase/ui-kit'
 import type { TableMeta } from '../src/lib/meta'
 
 // #1289 option C, Quick Filter: which lists a list's panel shows, and how

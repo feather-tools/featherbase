@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
-import { buttonClasses } from '@featherbase/ui-kit'
+import { buttonClasses } from './Button'
 import { ActionDisclosure } from './ActionDisclosure'
 
 const ACTIONS = (
@@ -19,7 +19,7 @@ const ACTIONS = (
  * `onOpenChange`).
  */
 const meta = {
-  title: 'Admin/ActionDisclosure',
+  title: 'Shop floor/ActionDisclosure',
   component: ActionDisclosure,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },

@@ -28,10 +28,13 @@ export function RetiredNotice({ row, table }: { row: Record<string, unknown>; ta
   return <KitRetiredNotice table={table} row={String(row.row_id ?? '')} record={row} />
 }
 
-/** Asks for the reason, then retires the row. */
-export function RetireDialog({ table, name, onClose, onSubmit }: { table: string; name: string; onClose: () => void; onSubmit?: () => void }) {
+/** Asks for the reason, then retires the row. `onRetired` runs once it is retired and the row is read again. */
+export function RetireDialog({ table, name, onClose, onSubmit, onRetired }: {
+  table: string; name: string; onClose: () => void; onSubmit?: () => void; onRetired?: () => void
+}) {
+  const refresh = useRefreshAfterRetirement(table, name)
   return <KitRetireDialog table={table} row={name} kind={useTableLabel(table)} name={<RowTitle table={table} rowId={name} />}
-    onClose={onClose} onSubmit={onSubmit} onRetired={useRefreshAfterRetirement(table, name)} />
+    onClose={onClose} onSubmit={onSubmit} onRetired={async () => { await refresh(); onRetired?.() }} />
 }
 
 /** Puts a retired row back in use. */

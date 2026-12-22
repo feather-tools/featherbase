@@ -10,8 +10,6 @@ import {
   AddFilterRow, FilterChips as KitFilterChips, FilterWords as KitFilterWords, ListSearch, RecordLink, StandardFilters as KitStandardFilters,
   filterValueLabel, hasFieldBoxes, heldByBoxes, searchColumn, type FilterWording,
 } from '@featherbase/ui-kit'
-import { parseChain } from '../lib/linked-filters'
-import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
 
 export type { Filter }
 export { ListSearch, filterValueLabel, hasFieldBoxes, heldByBoxes, searchColumn }
@@ -33,47 +31,35 @@ function ChipRecord({ table, rowId }: { table: string; rowId: string }) {
   return <RecordLink table={table} rowId={rowId} name={title.title} />
 }
 
-/** How the Admin words a filter: in the person's language, with the instance's display settings, a record by the
- *  titles it batches for the whole page, and a Linked to… chain as its steps, each with its count (#1276). */
-function useAdminWording(meta: TableMeta | undefined): FilterWording {
+/** How the Admin words a filter: in the person's language, with the instance's display settings, and a record by the
+ *  titles it batches for the whole page. */
+function useAdminWording(): FilterWording {
   const { t } = useI18n()
   const settings = useSettings()
   return {
     translate: t,
     settings,
     record: ({ table, rowId, asLink }) => (asLink ? <ChipRecord table={table} rowId={rowId} /> : <LinkedTitle table={table} rowId={rowId} />),
-    own: (filter) => {
-      const chain = meta && parseChain(filter)
-      return chain ? <LinkedFilterWords chain={chain} /> : undefined
-    },
   }
 }
 
 /** One filter as a person reads it (#792): the UI kit's words (#1665), as the Admin words them. */
 export function FilterWords({ meta, filter, asLink = false }: { meta: TableMeta | undefined; filter: Filter; asLink?: boolean }) {
-  return <KitFilterWords meta={meta} filter={filter} asLink={asLink} {...useAdminWording(meta)} />
+  return <KitFilterWords meta={meta} filter={filter} asLink={asLink} {...useAdminWording()} />
 }
 
 /** #1289: the list's active filters as big chips: the UI kit's (#1665), as the Admin words them. */
 export function FilterChips(props: Omit<ComponentProps<typeof KitFilterChips>, keyof FilterWording> & { meta: TableMeta }) {
-  return <KitFilterChips {...props} {...useAdminWording(props.meta)} />
+  return <KitFilterChips {...props} {...useAdminWording()} />
 }
 
-/** Add filter: the UI kit's row (#1665), with the Admin's link picker and its Linked to… and Not linked to… (#1276). */
-export function FilterBar({ meta, ...props }: Omit<ComponentProps<typeof AddFilterRow>, keyof FilterWording | 'linkBox' | 'linked'> & { meta: TableMeta }) {
-  // #1276: the Tables this list links to; a connected Table follows only its own
-  // links within its source, and cannot ask for rows NOT linked.
-  const links = useLinkOptions(meta.name)
+/** Add filter: the UI kit's row (#1665), with the Admin's link picker. */
+export function FilterBar(props: Omit<ComponentProps<typeof AddFilterRow>, keyof FilterWording | 'linkBox'> & { meta: TableMeta }) {
   return (
-    <AddFilterRow meta={meta} {...props} {...useAdminWording(meta)}
+    <AddFilterRow {...props} {...useAdminWording()}
       linkBox={({ field, value, onChange, className, testId }) => (
         <LinkControl field={field as ColumnDef} value={value} onChange={onChange} className={className}
           common={{ 'aria-label': 'Filter value', 'data-testid': testId }} forFilter />
-      )}
-      linked={{
-        offered: links.options.length > 0,
-        canNegate: !meta.data_source,
-        builder: ({ negate, onAdd }) => <LinkedFilterBuilder key={String(negate)} meta={meta} listFilters={props.filters} negate={negate} onAdd={onAdd} />,
-      }} />
+      )} />
   )
 }

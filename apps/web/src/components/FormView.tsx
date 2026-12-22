@@ -11,7 +11,6 @@ import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
 import { RowTitle } from '../lib/row-titles'
 import { useRowCapabilities } from '../lib/row-capabilities'
 import { useWhoAmI } from '../lib/session'
-import { useRealtime } from '../lib/realtime'
 import { isRowsReadOnly, isSourceReadOnly, tableLabel, useMeta, type ColumnDef } from '../lib/meta'
 import { useSettings } from '../lib/settings'
 import { useClientScripts, type Frm } from '../lib/client-scripts'
@@ -35,7 +34,7 @@ import { PersonStanding, standingQuery } from './PersonStanding'
 import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
-import { ActionDisclosure } from './ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
@@ -56,6 +55,7 @@ import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -107,6 +107,12 @@ function isScriptFill(e: FormEvent<HTMLDivElement>) {
 // its metadata. Layout columns group into sections/columns (UI-008 refines).
 // `prefill` (#100) seeds a NEW row's initial values — how "+ New Attendance"
 // from an Employee's connections arrives with employee already set.
+/** #1671: `a` was changed after `b`, by their stamps. A row with no stamp (a bound data source) is never newer. */
+function newerThan(a: Row, b: Row): boolean {
+  const at = Date.parse(String(a.updated_at ?? '')), bt = Date.parse(String(b.updated_at ?? ''))
+  return Number.isFinite(at) && Number.isFinite(bt) && at > bt
+}
+
 export function FormView({
   table,
   name,
@@ -194,7 +200,9 @@ export function FormView({
   const [retiring, setRetiring] = useState(false)
   const reactivateRow = useReactivateRow(table, name)
   const [purging, setPurging] = useState(false)
-  const [staleBanner, setStaleBanner] = useState(false)
+  // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
+  const [refusedStale, setRefusedStale] = useState(false)
+  const [ownChange, setOwnChange] = useState(false)
   const [scriptError, setScriptError] = useState<string | null>(null)
   // #910 / #800: the row's areas. Form, Map and Tree are part of the path,
   // so a step brings back the view it showed.
@@ -235,18 +243,31 @@ export function FormView({
   const onloadFiredFor = useRef<string | null>(null)
   const rowKey = `${table}/${name}`
 
-  // RT-002: another session saving this document shows a refresh banner.
-  // The user's own save is suppressed via a short window (their save
-  // triggers a local refetch already).
-  const suppressStaleUntil = useRef(0)
-  useRealtime(isNew ? [] : [`row:${table}:${name}`], (e) => {
-    if (e.event === 'updated' && Date.now() > suppressStaleUntil.current) setStaleBanner(true)
-  })
+  // RT-002, #1671: someone else's change to this row is told. The row is read apart from the form's own query, so
+  // reading its new stamp never redraws the form; a later stamp than the form holds is someone else's, so the page's
+  // own save (or retire) needs no muting, and a colleague's change just after it is told.
+  // #1671: the version of the row the form shows and saves over. Other parts of the page read the same row, and any of
+  // them may read it again (a tab opening, the window coming back into focus); someone else's newer version waits
+  // behind the notice until Refresh. The page's own save or action takes the newest itself, once it has succeeded and
+  // the row is read again: never while it is out, when what was read may be someone else's and the save refused.
+  const [held, setHeld] = useState<Row | undefined>(undefined)
+  const takes = !!doc.data && doc.data !== held && (!held || !newerThan(doc.data, held))
+  if (takes) setHeld(doc.data)
+  const shown = takes ? doc.data : held
+  /** Takes the row as last read, straight from the cache. False when that read failed and brought nothing in. */
+  const takeNewest = () => {
+    if (queryClient.getQueryState(['doc', table, name])?.status === 'error') return false
+    const newest = queryClient.getQueryData<Row>(['doc', table, name])
+    if (newest) setHeld(newest)
+    return true
+  }
+  const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : shown })
+  const staleNotice = !saving && !ownChange && (changedElsewhere || refusedStale)
 
   const baseline = useMemo(() => {
     if (isNew) return {}
-    return doc.data ?? {}
-  }, [doc.data, isNew])
+    return shown ?? {}
+  }, [shown, isNew])
 
   // #1469: whether the last change was a tester's, acting as the person; asked again when the row changes.
   const actingMarks = useActingMarks(table, [name], !isNew, baseline.updated_at)
@@ -277,7 +298,7 @@ export function FormView({
   useEffect(() => {
     if (clientScripts.errors.length) setScriptError(`Client script error: ${clientScripts.errors[0]}`)
   }, [clientScripts.errors])
-  const rowLoaded = isNew || doc.data !== undefined
+  const rowLoaded = isNew || shown !== undefined
   useEffect(() => {
     if (onloadFiredFor.current === rowKey || !rowLoaded) return
     const onload = clientScripts.handlers.onload
@@ -301,6 +322,8 @@ export function FormView({
   // is nothing to compare.
   const unsaved = dirty && appliedBaseline.current === baseline
     && !(isNew && JSON.stringify(values) === JSON.stringify(prefill ?? {}))
+  const unsavedNow = useRef(false)
+  unsavedNow.current = unsaved
   // Only a different page unmounts the form: a tab or the side pane keeps it.
   const leaveGuard = useBlocker({
     shouldBlockFn: ({ current, next }) => unsaved && !leavingOnPurpose.current && current.pathname !== next.pathname,
@@ -393,11 +416,13 @@ export function FormView({
 
   async function runAction(action: 'submit' | 'cancel' | 'amend') {
     setBanner(null)
+    setOwnChange(true)
     try {
       const res = await api.post<Row>(
         `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:${action}`,
       )
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       if (action === 'amend') {
         navigate({ to: '/featherbase/admin/table/$table/row/$name', params: { table, name: String(res.row_id) }, search: { prefill: undefined } })
@@ -406,6 +431,8 @@ export function FormView({
       }
     } catch (err) {
       setBanner(err instanceof ApiError ? err.message : 'Action failed')
+    } finally {
+      setOwnChange(false)
     }
   }
 
@@ -490,13 +517,13 @@ export function FormView({
       } else {
         delete payload.row_id
       }
-      suppressStaleUntil.current = Date.now() + 2000
       // A typed-in ID is a create, never an upsert: through save_row an ID
       // already in use would be read as an update of that row (#324).
       const saved = asksRowId
         ? await api.post<Row>(`/api/table/${encodeURIComponent(table)}`, payload)
         : await api.post<Row>('/api/save_row', { table, row: payload })
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      if (!isNew) takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       // #1257: a Person's email change cancels their invites on the server; the
       // Sign-in methods panel reads them again rather than show them as live.
@@ -524,6 +551,8 @@ export function FormView({
         setSavedAt(new Date())
       }
     } catch (err) {
+      // #1671: refused over someone else's change: what was typed stays, and the notice says why.
+      if (err instanceof ApiError && err.status === 409 && err.message.includes('has been modified after you loaded it')) { setRefusedStale(true); return }
       if (err instanceof ApiError && err.fields) setErrors(err.fields)
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
@@ -612,7 +641,9 @@ export function FormView({
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">
           {/* person-identities: the one platform Table whose rows sign in. */}
-          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at} />
+          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at}
+            // what is typed in the details is kept: the change then waits behind the notice
+            onRowChanged={() => { if (!unsavedNow.current) takeNewest() }} />
           <PersonIdentifiers person={name} replacedBy={(values.replaced_by as string | null | undefined) ?? null} />
           {/* #628: what this person can see, and why. */}
           <RouterLink to="/featherbase/account/access/$person" params={{ person: name }} className="text-sm text-action hover:underline" data-testid="person-access-explanation">
@@ -717,7 +748,7 @@ export function FormView({
               Browse &amp; Reflect
             </RouterLink>
           )}
-          {!isNew && <WorkflowActions table={table} name={name} />}
+          {!isNew && <WorkflowActions table={table} name={name} onChanging={setOwnChange} onChanged={takeNewest} />}
           {submittable && (
             <span
               data-testid="status-badge"
@@ -794,12 +825,15 @@ export function FormView({
               onClick={async () => {
                 setRecordActionsOpen(false)
                 setBanner(null)
-                suppressStaleUntil.current = Date.now() + 2000
+                setOwnChange(true)
                 try {
                   await reactivateRow()
+                  takeNewest()
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
+                } finally {
+                  setOwnChange(false)
                 }
               }}
               data-testid="form-reactivate"
@@ -1025,8 +1059,9 @@ export function FormView({
           table={table}
           name={name}
           // The person's own retire is not someone else's change (RT-002).
-          onSubmit={() => { suppressStaleUntil.current = Date.now() + 2000 }}
-          onClose={() => setRetiring(false)}
+          onSubmit={() => setOwnChange(true)}
+          onRetired={takeNewest}
+          onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
       {!isNew && <RetiredNotice row={baseline} table={table} />}
@@ -1083,27 +1118,14 @@ export function FormView({
           </button>
         </p>
       )}
-      {staleBanner && (
-        <div
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-caution-tint px-3 py-2 text-sm"
-          data-testid="stale-banner"
-        >
-          <span className="text-ink">
-            This document was changed in another session.
-          </span>
-          <button
-            onClick={async () => {
-              await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
-              await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
-              setStaleBanner(false)
-            }}
-            data-testid="stale-refresh"
-            className={buttonClasses()}
-          >
-            Refresh
-          </button>
-        </div>
-      )}
+      <ChangedElsewhere open={staleNotice} unsaved={unsaved} t={t}
+        onRefresh={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
+          await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
+          // a failed read brought nothing in: the notice stays. The newest is taken as it is, since a read that
+          // finds what another part of the page already read gives back the same row and draws nothing new.
+          if (takeNewest()) setRefusedStale(false)
+        }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">
           {overrideTarget.isError ? 'Cannot load the selected Table. Choose another Table or try again.' : 'Loading the selected Table…'}
@@ -1176,21 +1198,7 @@ export function FormView({
           </button>
         </div>
       )}
-      {leaveGuard.status === 'blocked' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => leaveGuard.reset()}
-          onKeyDown={(e) => e.key === 'Escape' && leaveGuard.reset()}>
-          <div role="dialog" aria-modal="true" aria-labelledby="unsaved-leave-title" data-testid="unsaved-leave-dialog"
-            className={raisedClasses('w-full max-w-lg p-4')} onClick={(e) => e.stopPropagation()}>
-            <h2 id="unsaved-leave-title" className="mb-2 text-base font-semibold text-ink">{t('Leave without saving?')}</h2>
-            <p className="mb-3 text-sm text-ink-muted">{t("Your changes to this form haven't been saved.")}</p>
-            <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-              <button autoFocus onClick={() => leaveGuard.reset()} className={buttonClasses()}>{t('Stay')}</button>
-              <button onClick={() => leaveGuard.proceed()} className={buttonClasses({ variant: 'danger' })}>{t('Leave without saving')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LeaveWarning open={leaveGuard.status === 'blocked'} onStay={() => leaveGuard.reset?.()} onLeave={() => leaveGuard.proceed?.()} t={t} />
     </div>
   )
 }
