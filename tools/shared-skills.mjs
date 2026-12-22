@@ -22,7 +22,7 @@
  * Plain Node with no dependencies: the image build copies it beside dev.mjs.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 /**
@@ -43,29 +43,43 @@ export class SharedSkillsError extends Error {}
 const SKILLS = join('.claude', 'skills')
 const shown = (name, file = '') => ['.claude/skills', name, file].filter(Boolean).join('/')
 const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+const pack = (repo) => `pnpm apps:pack ${join(repo, '.featherbase')}`
+
+/** A skill is a folder of .claude/skills/, named plainly: never a path that leaves it. */
+const PLAIN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+function assertPlain(name, where) {
+  if (typeof name !== 'string' || !PLAIN.test(name) || name.includes('..'))
+    throw new SharedSkillsError(`${where} names a skill ${JSON.stringify(name)}, which is not a folder name: nothing was changed`)
+}
 
 /** Every file under `folder`, as sorted '/'-paths, following links (statSync). */
 function filesOf(folder, under = '') {
   const out = []
-  for (const name of readdirSync(folder).sort()) {
+  let names
+  try { names = readdirSync(folder).sort() } catch (error) { throw new SharedSkillsError(`${folder} could not be read: ${error.message}`) }
+  for (const name of names) {
     if (name === '.DS_Store') continue
     const path = join(folder, name)
     const inside = under ? `${under}/${name}` : name
-    if (statSync(path).isDirectory()) out.push(...filesOf(path, inside))
+    let stat
+    try { stat = statSync(path) } catch (error) { throw new SharedSkillsError(`${path} could not be read: ${error.message}`) }
+    if (stat.isDirectory()) out.push(...filesOf(path, inside))
     else out.push(inside)
   }
   return out
 }
 
+/** The record, or { unreadable } when it cannot be read (a merge conflict in it, say). */
 function readRecord(repo) {
   const file = join(repo, '.featherbase', SKILLS_RECORD)
   if (!existsSync(file)) return { platformCommit: null, skills: {} }
-  try {
-    const record = JSON.parse(readFileSync(file, 'utf8'))
-    return { platformCommit: record.platformCommit ?? null, skills: record.skills ?? {} }
-  } catch (error) {
-    throw new SharedSkillsError(`.featherbase/${SKILLS_RECORD} could not be read: ${error.message}. Run pnpm apps:pack ${join(repo, '.featherbase')} again`)
+  let record
+  try { record = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {
+    return { platformCommit: null, skills: {}, unreadable: `.featherbase/${SKILLS_RECORD} could not be read (${error.message})` }
   }
+  const skills = record.skills && typeof record.skills === 'object' ? record.skills : {}
+  for (const name of Object.keys(skills)) assertPlain(name, `.featherbase/${SKILLS_RECORD}`)
+  return { platformCommit: record.platformCommit ?? null, skills }
 }
 
 /** How each inherited skill differs from what the record says was copied: one line per file. */
@@ -76,25 +90,35 @@ function differences(repo, name, recorded) {
   const have = filesOf(folder)
   const lines = []
   for (const file of [...new Set([...Object.keys(want), ...have])].sort()) {
-    if (!(file in want)) lines.push(`${shown(name, file)} was added`)
+    if (!Object.hasOwn(want, file)) lines.push(`${shown(name, file)} was added`)
     else if (!have.includes(file)) lines.push(`${shown(name, file)} was removed`)
     else if (digest(join(folder, file)) !== want[file]) lines.push(`${shown(name, file)} was changed`)
   }
   return lines
 }
 
+/** A folder's files and their checksums. */
+function filesWithDigests(folder) {
+  return Object.fromEntries(filesOf(folder).map((file) => [file, digest(join(folder, ...file.split('/')))]))
+}
+
 /** Every inherited skill file changed, added or removed by hand. */
 export function editedSharedSkills(repo) {
-  const { skills } = readRecord(repo)
+  const { skills, unreadable } = readRecord(repo)
+  if (unreadable) return [unreadable]
   return Object.keys(skills).sort().flatMap((name) => differences(repo, name, skills[name]))
 }
 
 const changeIt = (name, commit, repo) =>
-  `${name} comes from Featherbase (${commit ?? 'an unknown commit'}): change it there, then run pnpm apps:pack ${join(repo, '.featherbase')} again. To keep your change instead, copy the skill to a name of your own`
+  `${name} comes from Featherbase (${commit ?? 'an unknown commit'}): change it there, then run ${pack(repo)} again. To keep your change instead, copy the skill to a name of your own and restore this one (git checkout ${shown(name)})`
+
+const unreadableHelp = (unreadable, repo) =>
+  `${unreadable}: resolve the conflict in it, or run ${pack(repo)} again: it is written anew when the skills are as the platform has them`
 
 /** The check start and the image build run: refuses an inherited skill edited by hand. */
 export function assertSharedSkillsUnedited(repo) {
-  const { platformCommit, skills } = readRecord(repo)
+  const { platformCommit, skills, unreadable } = readRecord(repo)
+  if (unreadable) throw new SharedSkillsError(unreadableHelp(unreadable, repo))
   const edited = Object.keys(skills).sort().map((name) => [name, differences(repo, name, skills[name])]).filter(([, lines]) => lines.length)
   if (edited.length)
     throw new SharedSkillsError(edited.map(([name, lines]) => `${lines.join(', ')}. ${changeIt(name, platformCommit, repo)}`).join('\n'))
@@ -107,18 +131,31 @@ export function skillsRepositoryFor(output) {
 }
 
 /**
- * Bring the repository's inherited skills to the platform's `skills`. Nothing
- * is written unless every skill can be: each refusal is found first.
+ * What a sync of the repository's inherited skills to the platform's `skills`
+ * would do, or every reason it cannot: nothing is written here, so apps:pack
+ * checks this before it replaces any tarball.
  */
-export function syncSharedSkills({ platform, repo, skills = SHARED_SKILLS, commit = null }) {
+export function planSharedSkills({ platform, repo, skills = SHARED_SKILLS }) {
+  for (const name of skills) assertPlain(name, 'The platform\'s shared skills list')
   const before = readRecord(repo)
   const problems = []
+  if (before.unreadable) {
+    // Rebuilt from what is there: a listed skill exactly as the platform has it was inherited.
+    for (const name of skills) {
+      const from = join(platform, SKILLS, name)
+      const to = join(repo, SKILLS, name)
+      if (!existsSync(to) || !existsSync(from)) continue
+      if (JSON.stringify(filesWithDigests(to)) === JSON.stringify(filesWithDigests(from))) before.skills[name] = { files: filesWithDigests(to) }
+      else problems.push(`${before.unreadable}, and ${shown(name)} differs from the platform's: resolve the conflict in it, or remove ${shown(name)} if it is the platform's, then pack again`)
+    }
+  }
+  const has = (name) => Object.hasOwn(before.skills, name)
   for (const name of skills) {
     const from = join(platform, SKILLS, name)
     if (!existsSync(from) || !statSync(from).isDirectory()) problems.push(`the shared skill ${name} is not in the platform's .claude/skills/ (${from})`)
-    else if (!(name in before.skills) && existsSync(join(repo, SKILLS, name)))
+    else if (!has(name) && existsSync(join(repo, SKILLS, name)) && !problems.some((p) => p.includes(shown(name))))
       problems.push(`${shown(name)} is the repository's own, not one the platform put there, and the platform now shares a skill of that name: rename it, then pack again`)
-    else if (name in before.skills) {
+    else if (has(name)) {
       const lines = differences(repo, name, before.skills[name]).filter((line) => !line.endsWith(`${shown(name)} was removed`))
       if (lines.length) problems.push(`${lines.join(', ')}. ${changeIt(name, before.platformCommit, repo)}`)
     }
@@ -129,7 +166,11 @@ export function syncSharedSkills({ platform, repo, skills = SHARED_SKILLS, commi
     if (lines.length) problems.push(`${name} is no longer shared by the platform, but ${lines.map((line) => `${line} here`).join(', ')}: remove ${shown(name)}, or rename it to keep it as the repository's own`)
   }
   if (problems.length) throw new SharedSkillsError(problems.join('\n'))
+  return { platform, repo, skills: [...skills], leaving }
+}
 
+/** Carry out a plan: copy each skill as files, remove the ones leaving, write the record. */
+export function applySharedSkills({ platform, repo, skills, leaving }, commit = null) {
   const record = { platformCommit: commit, skills: {} }
   for (const name of skills) {
     const from = join(platform, SKILLS, name)
@@ -137,10 +178,12 @@ export function syncSharedSkills({ platform, repo, skills = SHARED_SKILLS, commi
     rmSync(to, { recursive: true, force: true })
     const files = {}
     for (const file of filesOf(from)) {
+      const source = join(from, ...file.split('/'))
       const target = join(to, ...file.split('/'))
       mkdirSync(dirname(target), { recursive: true })
-      // The contents, never a link: a link's target is a path in the platform's checkout.
-      writeFileSync(target, readFileSync(join(from, ...file.split('/'))))
+      // The contents, never a link: a link's target is a path in the platform's checkout. The mode too, so a script stays runnable.
+      writeFileSync(target, readFileSync(source))
+      chmodSync(target, statSync(source).mode & 0o777)
       files[file] = digest(target)
     }
     record.skills[name] = { files }
@@ -149,4 +192,9 @@ export function syncSharedSkills({ platform, repo, skills = SHARED_SKILLS, commi
   mkdirSync(join(repo, '.featherbase'), { recursive: true })
   writeFileSync(join(repo, '.featherbase', SKILLS_RECORD), `${JSON.stringify(record, null, 2)}\n`)
   return { copied: [...skills], removed: leaving }
+}
+
+/** Bring the repository's inherited skills to the platform's `skills`: nothing is written unless every skill can be. */
+export function syncSharedSkills({ platform, repo, skills = SHARED_SKILLS, commit = null }) {
+  return applySharedSkills(planSharedSkills({ platform, repo, skills }), commit)
 }
