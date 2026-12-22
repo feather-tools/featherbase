@@ -1,7 +1,7 @@
 // tickets-data-quality-rules (#1196), the scenarios a person takes on Tickets'
 // own page, rendered in jsdom against the real in-process server; the rest
 // are in apps/server/test/scenarios/.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe } from 'vitest'
 import { scenarioFor } from 'server/test/scenario'
 import { BUYER_BLANK, pinning, TicketCoveredRows, TicketRules, Tickets } from 'server/test/tickets-world'
@@ -138,9 +138,10 @@ describe('tickets-data-quality-rules: the rows a ticket covers', () => {
     const x = new TicketCoveredRows(new Tickets(admin, createUser))
     await step('Anjali\'s Data Quality Issue covers the Section "North Grocery", which only Tickets support may read', () => x.world())
     await step('Bala opens the ticket', () => openCovered(x, 'Bala'))
-    await step('"North Grocery" links to its Section record', () => {
+    await step('"North Grocery" links to its Section record', async () => {
       expect(within(covered()).getByText('3 records · 1 fixed')).toBeInTheDocument()
-      const link = within(covered()).getByRole('link', { name: 'North Grocery' })
+      // It is a link once the page has asked whether Bala can use the Admin (#1703).
+      const link = await waitFor(() => within(covered()).getByRole('link', { name: 'North Grocery' }))
       expect(link.getAttribute('href')).toBe('/featherbase/admin/table/section/row/North%20Grocery')
       expect(within(covered()).getByText('07-Nov-2026')).toBeInTheDocument()
     })
