@@ -25,14 +25,14 @@ describe('PATCH to a row that is not there', () => {
     const deleted = await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1?updated_at=${encodeURIComponent(job.updated_at)}`, { method: 'DELETE' })
     expect(deleted.status).toBe(200)
     const refused = await answer(await patch(admin, 'JOB-1', { stage: 'Done', updated_at: job.updated_at }))
-    expect(refused).toMatchObject({ status: 404, body: { type: 'NotFoundError' } })
+    expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1`)).status).toBe(404)
   })
 
   test('a PATCH to a row that never existed is refused as not found and makes nothing', async ({ admin }) => {
     await jobTable(admin)
     const refused = await answer(await patch(admin, 'JOB-NEVER', { stage: 'Done', updated_at: new Date().toISOString() }))
-    expect(refused).toMatchObject({ status: 404, body: { type: 'NotFoundError' } })
+    expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-NEVER`)).status).toBe(404)
   })
 
@@ -47,10 +47,10 @@ describe('PATCH to a row that is not there', () => {
     const writer = await createUserWithRole(admin, createUser, { role: 'Patch Writer', table: TABLE, can_read: true, can_write: true, can_create: true, own_rows_only: true })
     const notTheirs = await answer(await patch(writer, 'JOB-1', { stage: 'Done', updated_at: job.updated_at }))
     const notThere = await answer(await patch(writer, 'JOB-GONE', { stage: 'Done', updated_at: job.updated_at }))
-    const strip = (a: { status: number; body: Record<string, unknown> }) => ({ status: a.status, type: a.body.type,
-      message: String(a.body.message ?? a.body.error ?? '').replaceAll('JOB-1', '<row>').replaceAll('JOB-GONE', '<row>') })
+    const strip = (a: { status: number; body: { error?: { type?: string; message?: string } } }) => ({ status: a.status, type: a.body.error?.type,
+      message: String(a.body.error?.message).replaceAll('JOB-1', '<row>').replaceAll('JOB-GONE', '<row>') })
     expect(strip(notThere)).toEqual(strip(notTheirs))
-    expect(notThere.status).toBe(404)
+    expect(notTheirs.status).toBe(403)
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-GONE`)).status).toBe(404)
   })
 
@@ -59,7 +59,8 @@ describe('PATCH to a row that is not there', () => {
     const reader = await createUserWithRole(admin, createUser, { role: 'Patch Reader', table: TABLE, can_read: true })
     const there = await answer(await patch(reader, 'JOB-1', { stage: 'Done', updated_at: job.updated_at }))
     const notThere = await answer(await patch(reader, 'JOB-GONE', { stage: 'Done', updated_at: job.updated_at }))
-    expect({ status: notThere.status, type: notThere.body.type }).toEqual({ status: there.status, type: there.body.type })
+    expect(notThere).toEqual(there)
+    expect(there.status).toBe(403)
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-GONE`)).status).toBe(404)
   })
 })
