@@ -6,6 +6,7 @@ import { DEFAULT_ID_PATTERN, idFromColumn, namingColumn, tableSchemaToZod, zodFi
 import { assertMandatoryAccess, hasMandatoryRowAccess } from './mandatory-access'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
+import { applyNeededColumns } from './needs-column'
 import { refusalSubject, tableWords } from './refusals'
 import { sessionMayAddWayIn } from './session-context'
 import { actingMark, viewingAs } from './view-as-context'
@@ -1102,6 +1103,8 @@ async function writeDoc(
       const ctx: HookContext = { row, meta, user, isNew: true, tx: stx }
       await runHooks('before_insert', ctx)
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
@@ -1206,6 +1209,8 @@ async function saveBoundDoc(
   const hctx: HookContext = { row, meta, user, isNew: true, tx: sql }
   await runHooks('before_insert', hctx)
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
   stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, fieldValues)
@@ -1265,6 +1270,8 @@ async function updateBoundDoc(
   const row: RowValues = { ...current, ...fieldValues }
   const hctx: HookContext = { row, old: current, meta, user, isNew: false, tx: sql }
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
   stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, current)
@@ -1402,6 +1409,8 @@ async function updateDoc(
         tx: stx,
       }
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)

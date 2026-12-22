@@ -14,6 +14,7 @@ import { PLATFORM_SCHEMA, platformRelation, resolvedRelation, tableName } from '
 import { canRetire, readingPresentationSchema } from 'shared'
 import { allowedTables, anyTableLinkColumns, linkableTable } from './any-table-link'
 import { filterColumns, normaliseViewFilters, rowsInView, viewsOf } from './views'
+import { neededColumnProblems } from './needs-column'
 
 export { tableName }
 
@@ -161,6 +162,8 @@ export const columnSchema = z.object({
   reqd: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   unique: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   default_value: optionalString,
+  // needs-column: another column of this Table that must be filled before this one holds a value.
+  needs_column: optionalString,
   read_only: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   hidden: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   in_list_view: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
@@ -361,6 +364,7 @@ function validateDef(def: TableDef) {
       if (f.column_type === 'Sub-table')
         errs[f.column_name] = 'Sub-table columns are not supported on source-bound Tables'
   }
+  Object.assign(errs, neededColumnProblems(def.columns))
   const seen = new Set<string>()
   for (const f of def.columns) {
     if (RESERVED_COLUMNS.includes(f.column_name))
@@ -734,6 +738,7 @@ export async function updateTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
+        needs_column: f.needs_column ?? null,
         read_only: f.read_only ?? false,
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,
@@ -1153,6 +1158,7 @@ export async function createTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
+        needs_column: f.needs_column ?? null,
         read_only: f.read_only ?? false,
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,

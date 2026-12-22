@@ -54,6 +54,8 @@ const alterable = z.object({
   reqd: z.boolean().nullable(),
   unique: z.boolean().nullable(),
   default_value: z.string().nullable(),
+  // needs-column: the column that must be filled first.
+  needs_column: z.string().nullable(),
   hidden: z.boolean().nullable(),
   description: z.string().nullable(),
   // #1340: whether the shared list shows the column; what people read only.
