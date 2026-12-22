@@ -22,7 +22,7 @@ function platform({ retired = false, may = { retire: true, reactivate: true }, s
     return { data: state.retired ? [] : [{ row_id: 'T 1' }] }
   })
   const calls = {
-    get, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(),
+    get, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(), download: vi.fn(),
     post: async (path: string, body: unknown) => {
       if (path === '/api/people/actor_names') return { names: { [String(by)]: named } }
       if (path === '/api/row_people') return person ? { 'T 1': { retired_by: person } } : {}

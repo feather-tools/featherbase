@@ -19,6 +19,7 @@ function madeUp(retired: boolean, may: boolean): PlatformCalls {
       return (path === '/api/row_people' ? { 'T-1': { retired_by: { id: PERSON, name: 'Arun Prakash', can_open: true } } } : {}) as T
     },
     patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+    download: async () => { throw new Error('Nothing to download') },
   }
 }
 function OnAPage({ retired = false, may = true }: { retired?: boolean; may?: boolean }) {

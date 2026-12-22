@@ -30,7 +30,7 @@ import { linkOptionalColumns } from './optional-links'
 import { appDeclaring, registerAppTables } from './app-own-tables'
 import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
-import { migrationSchema, migrationLedger, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
+import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
@@ -491,7 +491,7 @@ export async function readPackageDeclaration(directory: string) {
   const { version, ...declared } = JSON.parse(await readFile(manifestPath, 'utf8'))
   if (typeof version !== 'string') throw new Error('Expected "version" in featherbase.json')
   const pkg = { ...npm, version: packageVersion.parse(version) }
-  const manifest = manifestSchema.parse(declared)
+  const manifest = parseManifest(declared)
   if (!SUPPORTED_PLATFORM_VERSIONS.includes(manifest.platformVersion))
     throw new Error(`App ${manifest.name} was built for platform version ${manifest.platformVersion}; this Featherbase supports ${SUPPORTED_PLATFORM_VERSIONS.join(', ')}`)
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))
@@ -909,7 +909,12 @@ function installedRecord(row: Record<string, unknown>) {
 }
 
 /** An app's featherbase.json, parsed as an instance reads it (no files checked, no platform version required). */
-export const parseManifest = (value: unknown) => manifestSchema.parse(value)
+export function parseManifest(value: unknown) {
+  const manifest = manifestSchema.parse(value)
+  // #1694: each step's checksum is taken over it as written.
+  recordWritten(manifest.migrations, (value as { migrations?: unknown }).migrations)
+  return manifest
+}
 
 /** One side of an upgrade, as its declaration alone says it: the version, the parsed manifest and the npm name. */
 export interface DeclaredVersion { version: string; manifest: z.infer<typeof manifestSchema>; packageName: string }
@@ -918,11 +923,12 @@ export interface DeclaredVersion { version: string; manifest: z.infer<typeof man
  *  installed migration ledger is the start of the target's, the pending steps replay the installed Tables into the
  *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; a client's
  *  repository runs it in CI from each of its apps' released version to the branch's. */
-export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string }[]) {
+export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string; written?: true }[]) {
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
   const history = target.manifest.migrations
   const ledger = migrationLedger(history)
-  if (canonical(installedLedger) !== canonical(ledger.slice(0, installedLedger.length)))
+  // #1694: an entry an older platform recorded is accepted for the same step, unedited, as its parser took it.
+  if (installedLedger.length > history.length || !installedLedger.every((entry, index) => recordsStep(entry, history[index])))
     refuse('Migration checksum history changed or was omitted')
   const pending = history.slice(installedLedger.length)
   if (!pending.length || pending[0].fromVersion !== prior.version)
@@ -977,7 +983,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const declared = (pkg: { version: string; manifest: z.infer<typeof manifestSchema>; app: { runtime_manifest?: unknown } }): DeclaredVersion =>
     ({ version: pkg.version, manifest: pkg.manifest, packageName: (pkg.app.runtime_manifest as { packageName: string }).packageName })
   const { ledger, pending, operations, added, priorGrants, held } =
-    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string }[])
+    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string; written?: true }[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
   // any of the app's Tables), and starts with no holders. #1589: a role of
@@ -1173,6 +1179,11 @@ export async function shippedUpgrades(installed: Record<string, unknown>[], path
       ownsClient: typeof newest.manifest.client === 'string',
       featherbase: Object.keys(newest.manifest.records ?? {}),
       migrations: newest.manifest.migrations.slice((row.migration_ledger as unknown[]).length),
+      // #1694: the installed steps the shipped version no longer describes as they were applied.
+      changedSteps: (row.migration_ledger as { id: string; checksum: string; written?: true }[]).filter((entry, index) => {
+        const step = newest.manifest.migrations[index]
+        return !step || !recordsStep(entry, step)
+      }).map(entry => entry.id),
       rows: { version: newest.version, target: newest.manifest.tables, prior: (row.manifest as { tables?: DeclaredTable[] } | null)?.tables } }]
   })
 }

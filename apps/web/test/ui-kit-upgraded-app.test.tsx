@@ -1,16 +1,23 @@
 // #1653: the UI kit on a package's page, against an app that has had a migration. Once it has, the server refuses a
 // call that does not name the app's version (409, "reload"); the kit's own page client names it, so a record's tags
-// still read and change there. In-process server, test-apps/other upgraded to 2.0.0 with a column added.
+// still read and change there, and its PDF downloads (#1662). In-process server, test-apps/other upgraded to 2.0.0 with a column added.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { PlatformProvider, Tags, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { test, expect } from './pg-test'
+
+// The web lanes have no browser for the server's PDFs: the print path runs whole, up to the page it would make, which
+// comes back as the file. The PDF's bytes are the server's tests' (print-pdf.test.ts).
+vi.mock('server/src/print', async (load) => ({
+  ...await load<typeof import('server/src/print')>(),
+  renderPdf: async (html: string) => Buffer.from(html),
+}))
 
 const OTHER = join(resolve('../..'), 'test-apps/other')
 const LONG = { timeout: 15_000 }
@@ -25,7 +32,7 @@ afterEach(async () => {
   if (upgraded) await rm(upgraded, { recursive: true, force: true })
 })
 
-test("a kit component on a package's page reads and changes an upgraded app's row: it names the app's version", async ({ admin }) => {
+test("a kit component on a package's page reads and changes an upgraded app's row, and fetches its PDF: it names the app's version", async ({ admin }) => {
   upgraded = await mkdtemp(resolve('test/.upgrade-'))
   await cp(OTHER, upgraded, { recursive: true })
   const manifest = JSON.parse(await readFile(join(upgraded, 'featherbase.json'), 'utf8'))
@@ -61,4 +68,10 @@ test("a kit component on a package's page reads and changes an upgraded app's ro
   await userEvent.type(await within(panel).findByTestId('tag-input', {}, LONG), 'fragile')
   await userEvent.click(within(panel).getByTestId('tag-add'))
   await waitFor(() => expect(within(panel).getAllByTestId('tag-chip').map((c) => c.firstChild?.textContent)).toEqual(['cold', 'fragile']), LONG)
+
+  // A file too (#1662): the record's PDF comes through the kit's page client; a plain link to it is refused.
+  expect((await admin.fetch('/api/print/other.task/TASK-UP')).status).toBe(409)
+  const pdf = await pageCalls.download('/api/print/other.task/TASK-UP')
+  expect(pdf.name).toBe('TASK-UP.pdf')
+  expect(await pdf.blob.text()).toContain('TASK-UP')
 }, 90_000)
