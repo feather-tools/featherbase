@@ -373,4 +373,12 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .move-text { display: grid; gap: 2px; }
 .move-name { color: var(--color-ink); font-weight: 600; }
 .move-text small { color: var(--color-ink-muted); font-size: 12px; font-weight: 400; }
+
+/* #1683: a person's star, to the left of the ticket's row and beside its title. It is the kit's button, so the
+   kit's look comes back over Tickets' own buttons. */
+.ticket-star button, .ticket-star button:hover:not(:disabled) { padding: revert-layer; border: 0; border-radius: revert-layer; background: transparent; color: revert-layer; }
+.ticket-row { position: relative; }
+.ticket-row > .ticket-star { position: absolute; top: 14px; left: 14px; }
+.ticket-row > .ticket { padding-left: 42px; }
+.ticket-title-row .ticket-star { flex: none; margin: 6px auto 0 0; }
 }

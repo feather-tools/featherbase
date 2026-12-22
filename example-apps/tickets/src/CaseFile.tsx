@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
-import { Comments, RecordLink, RecordPagesProvider } from '@featherbase/ui-kit'
+import { Comments, RecordLink, RecordPagesProvider, RecordStar } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 function Facts({ values, title }: { values: RecordData; title?: string }) {
@@ -588,6 +588,7 @@ export function CaseFile({
         {/* #1233: the title, with its state beside it where the eye lands first. */}
         <div className="ticket-title-row">
           <h2>{ticket.title}</h2>
+          <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} size="title" /></span>
           <StatePill ticket={ticket} />
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
