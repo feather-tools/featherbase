@@ -122,6 +122,10 @@ test('a package an explicit path supplies is taken from there, not also from the
       await writeFile(resolve(own(n), 'built.mjs'), `${await readFile(resolve(own(n), 'built.mjs'), 'utf8')}\n// copy ${n}\n`)
     }
     expect(await appLibraryPaths([own('a')])).toEqual([own('a')])
+    // A client copy whose declaration is broken still claims its name, and shows its own error.
+    await cp(own('a'), own('bad'), { recursive: true })
+    await writeFile(resolve(own('bad'), 'featherbase.json'), JSON.stringify({ name: 'other', tables: 'not a list' }))
+    expect(await appLibraryPaths([own('bad')])).toEqual([own('bad')])
     expect(await appLibraryPaths([`${resolve(root, 'client-repo-a')}/*`])).toEqual([`${resolve(root, 'client-repo-a')}/*`])
     expect(await discoverPackages(await appLibraryPaths([own('a')]))).toEqual([])
     await discoverAppLibrary([own('a')], root)
@@ -195,6 +199,26 @@ test('simultaneous prepare requests build the app only once', async ({ admin }) 
       admin.fetch('/api/apps/prepare-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'other' }) }),
     ])
     expect(responses.map(response => response.status).sort()).toEqual([201, 409])
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// #1625: a client's package is installed with its repository, from the Apps page too.
+test('a client package prepared from the Apps page goes through its repository\'s one install', async ({ admin }) => {
+  const root = await sourceRepository()
+  try {
+    const client = resolve(root, 'client-apps/customer')
+    await mkdir(client, { recursive: true })
+    await cp(resolve(root, 'example-apps/other'), resolve(client, 'other'), { recursive: true })
+    await rm(resolve(root, 'example-apps/other'), { recursive: true })
+    // Workspaces, but no lockfile at the root: the repository's install refuses it.
+    await writeFile(resolve(client, 'package.json'), JSON.stringify({ private: true, workspaces: ['other'] }))
+    await discoverAppLibrary([], root)
+    await expectRefused(admin.post('/api/apps/prepare-install', { name: 'other' }), 417, 'build dependencies')
+    expect(await sql`select name from installed_app where name = 'other'`).toHaveLength(0)
   } finally {
     await discoverAppLibrary([], null)
     await loadInstalledApps()
