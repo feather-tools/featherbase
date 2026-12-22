@@ -24,6 +24,8 @@ export interface KitColumn {
   reference_table?: string | null
   /** A link to a row of any Table names its Table in this column. */
   table_column?: string | null
+  /** #1728: a file column whose files people see without opening the record; every other file column's are private. */
+  public_files?: boolean | null
 }
 
 export interface ColumnControlProps {
@@ -47,7 +49,7 @@ const same = (text: string) => text
 
 /** The control for a column's type, alone, for a page that draws its own label. */
 export function ColumnControl({
-  table, column, value, onChange, row, inputProps = {}, className = inputClasses(), translate = same, private: isPrivate = true,
+  table, column, value, onChange, row, inputProps = {}, className = inputClasses(), translate = same, private: isPrivate,
 }: ColumnControlProps) {
   const common = { ...inputProps, disabled: Boolean(column.read_only) || Boolean(inputProps.disabled), 'data-field': column.column_name, 'data-fieldtype': column.column_type }
   switch (column.column_type) {
@@ -107,7 +109,7 @@ export function ColumnControl({
 
 /** A file for an Attach or Attach Image column: uploaded with the person's own rights, its address stored as the value,
  *  an image previewed, and a way to clear it. The row still has to be saved for the value to stay. */
-export function AttachControl({ table, row, column, value, onChange, inputProps = {}, translate = same, private: isPrivate = true }: {
+export function AttachControl({ table, row, column, value, onChange, inputProps = {}, translate = same, private: asked }: {
   table: string
   row?: string
   column: KitColumn
@@ -123,6 +125,8 @@ export function AttachControl({ table, row, column, value, onChange, inputProps 
   const [uploadError, setUploadError] = useState<string | null>(null)
   const fieldLabel = translate(column.label ?? column.column_name)
   const isImage = column.column_type === 'Attach Image'
+  // Private unless the page asks otherwise or the column says its files are public (#1728).
+  const isPrivate = asked ?? !column.public_files
   // A private file's address carries no credential: the <img>/<a> request is same-origin, so the sign-in cookie
   // authenticates it.
   const url = typeof value === 'string' && value ? value : null
