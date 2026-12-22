@@ -64,6 +64,7 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+export { Tags, tagsPath } from './Tags'
 export { PlatformProvider, PlatformRefusal, pageCalls, pageClient, usePlatform, usePlatformRead, useRefreshPlatformReads, type PlatformCalls } from './platform'
 
 // The shared sidebar
