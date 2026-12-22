@@ -7,7 +7,7 @@
     &open=1                           the Share panel is open
     &pick=<person_id>                 a person is chosen in it
     &shared=<id:view|edit,...>        who has it already
-    &end=1                            the optional end date (the option asked about)
+    &until=<YYYY-MM-DD>               the end date filled in
     &shot=1                           hides the mockup's own bar
   Every name and record is made up.
 -->
@@ -55,7 +55,7 @@
       "already_more": "and everyone in Tickets Support",
       "facts": [ ["Type", "Payroll Question"], ["Days on the payslip", "23"], ["Days worked", "26"], ["What happened", "I worked 26 days in November. The payslip says 23. I was at the Hill Road store from the 4th to the 6th."] ] },
     { "key": "agreement", "table": "Vendor Agreement", "row_id": "VA-0032", "title": "Northline Traders, 2027 terms", "state": "Draft", "private": false, "from": "Admin",
-      "sharer": "HO-00388", "helper": "HO-00361",
+      "sharer": "HO-00388", "helper": "HO-00361", "reader": "RB-20417",
       "already": [ { "person_id": "HO-00388", "why": "made it" } ],
       "already_more": "and everyone whose role reads Vendor Agreements",
       "facts": [ ["Vendor", "Northline Traders", "Vendor"], ["Starts on", "01-Jan-2027"], ["Payment", "Within 45 days"], ["Notes", "Clause 7 needs a second look before we sign."] ] }
@@ -68,8 +68,8 @@
   const people = new Map(data.people.map((p) => [p.person_id, p]))
   const record = data.records.find((r) => r.key === q.get('record')) || data.records[0]
   const noun = record.table.toLowerCase() === 'ticket' ? 'Ticket' : 'Record'
-  const view = { as: q.get('as') || record.sharer, open: q.has('open'), pick: q.get('pick') || '', find: '', level: 'view', end: q.has('end'), until: q.has('end') ? '2026-12-31' : '', said: '' }
-  const shares = new Map((q.get('shared') || '').split(',').filter(Boolean).map((s) => { const [id, level] = s.split(':'); return [id, { level, by: record.sharer, until: q.has('end') ? '2026-12-31' : '' }] }))
+  const view = { as: q.get('as') || record.sharer, open: q.has('open'), pick: q.get('pick') || '', find: '', level: 'view', until: q.has('until') ? fbLook.date(q.get('until')) : '', said: '' }
+  const shares = new Map((q.get('shared') || '').split(',').filter(Boolean).map((s) => { const [id, level] = s.split(':'); return [id, { level, by: record.sharer, until: q.has('until') ? fbLook.date(q.get('until')) : '' }] }))
 
   const personLabel = (id, stacked = true) => {
     const p = people.get(id), detail = `${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}`
@@ -79,27 +79,29 @@
   const levels = (chosen, name) => `<div class="fb-segmented" role="group" aria-label="${name}">
       <button type="button" aria-pressed="${chosen === 'view'}" data-value="view">View Only</button>
       <button type="button" aria-pressed="${chosen === 'edit'}" data-value="edit">May Edit</button></div>`
-  const mayShare = () => record.already.some((a) => a.person_id === view.as)
+  const readsOnly = () => record.reader === view.as            // opens it by a role that only reads
+  const mayShare = () => readsOnly() || record.already.some((a) => a.person_id === view.as)
+  const manages = (s) => !readsOnly() || s.by === view.as      // an editor changes any share; a reader only their own
   const mayOpen = () => mayShare() || shares.has(view.as)
 
   function panel() {
     const picked = view.pick && people.get(view.pick)
-    const found = view.find ? data.people.filter((p) => p.person.toLowerCase().includes(view.find.toLowerCase()) && !shares.has(p.person_id) && !record.already.some((a) => a.person_id === p.person_id)) : []
+    const found = view.find ? data.people.filter((p) => p.person.toLowerCase().includes(view.find.toLowerCase()) && !shares.has(p.person_id) && p.person_id !== record.reader && !record.already.some((a) => a.person_id === p.person_id)) : []
     return `<section class="panel fb-raised fb-stack" aria-label="Share this ${noun.toLowerCase()}">
       <div class="fb-row fb-row--between"><h2 class="fb-section-title">Share This ${noun}</h2>
         <button type="button" class="fb-icon-button" aria-label="Close" data-do="close"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div>
       ${picked ? `
         ${record.private ? `<div class="fb-notice fb-notice--caution" role="status"><div>This ticket is private. ${esc(picked.person)} will read its details, comments and files. Support’s internal notes stay hidden.</div></div>` : ''}
-        <div class="person-row"><div>${personLabel(view.pick)}</div>${levels(view.level, 'What they may do')}<button type="button" class="fb-icon-button" aria-label="Choose someone else" data-do="unpick"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div>
-        ${view.end ? `<div><label class="fb-label" for="until">Until (optional)</label><input class="fb-input when" id="until" type="text" value="${esc(fbLook.date(view.until))}"><p class="fb-hint">It ends by itself after this day. Leave it empty for no end.</p></div>` : ''}
+        <div class="person-row"><div>${personLabel(view.pick)}</div>${readsOnly() ? '<span class="fb-tag">View Only</span>' : levels(view.level, 'What they may do')}<button type="button" class="fb-icon-button" aria-label="Choose someone else" data-do="unpick"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div>
+        <div><label class="fb-label" for="until">Until (optional)</label><input class="fb-input when" id="until" type="text" placeholder="DD-Mon-YYYY" value="${esc(view.until)}"><p class="fb-hint">It ends by itself after this day. Leave it empty for no end.</p></div>
         <div class="fb-row"><button type="button" class="fb-button fb-button--primary" data-do="share">Share</button></div>`
       : `<div><label class="fb-label" for="find">Person</label><div class="fb-search"><input class="fb-input" id="find" type="search" placeholder="Name or employee code" value="${esc(view.find)}"></div>
           ${found.length ? `<div class="matches">${found.map((p) => `<button type="button" class="fb-button fb-button--quiet" data-pick="${p.person_id}">${esc(p.person)} · ${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}</button>`).join('')}</div>` : ''}</div>`}
       <div class="fb-stack fb-stack--tight"><h3 class="fb-label-text">Shared With</h3>
         ${shares.size ? [...shares].map(([id, s]) => `<div class="person-row"><div>${personLabel(id)}</div>
-            <div data-level="${id}">${levels(s.level, 'What ' + people.get(id).person + ' may do')}</div>
-            <button type="button" class="fb-button fb-button--quiet" data-back="${id}">Take Back</button></div>
-            <p class="fb-small fb-muted">Shared by ${inSentence(s.by)}, ${fbLook.date(data.today)}${s.until ? ` · ends ${fbLook.date(s.until)}` : ''}</p>`).join('')
+            ${manages(s) && !readsOnly() ? `<div data-level="${id}">${levels(s.level, 'What ' + people.get(id).person + ' may do')}</div>` : `<span class="fb-tag">${s.level === 'edit' ? 'May Edit' : 'View Only'}</span>`}
+            ${manages(s) ? `<button type="button" class="fb-button fb-button--quiet" data-back="${id}">Take Back</button>` : '<span></span>'}</div>
+            <p class="fb-small fb-muted">Shared by ${inSentence(s.by)}, ${fbLook.date(data.today)}${s.until ? ` · ends ${esc(s.until)}` : ''}</p>`).join('')
           : '<p class="fb-text fb-muted">Nobody yet.</p>'}</div>
       <div class="fb-stack fb-stack--tight"><h3 class="fb-label-text">Can Already Open It</h3>
         <p class="fb-small fb-muted">${record.already.map((a) => `${inSentence(a.person_id)} (${esc(a.why)})`).join(', ')}, ${esc(record.already_more)}.</p></div>
@@ -108,7 +110,7 @@
 
   function render() {
     const bar = q.has('shot') ? '' : `<div class="fb-notice" role="status"><div class="fb-row">Mockup. Look as
-        <div class="fb-segmented" role="group" aria-label="Look as" id="as">${[record.sharer, record.helper].map((id) => `<button type="button" aria-pressed="${view.as === id}" data-value="${id}">${esc(people.get(id).person)}</button>`).join('')}</div>
+        <div class="fb-segmented" role="group" aria-label="Look as" id="as">${[record.sharer, record.reader, record.helper].filter(Boolean).map((id) => `<button type="button" aria-pressed="${view.as === id}" data-value="${id}">${esc(people.get(id).person)}</button>`).join('')}</div>
         on <div class="fb-segmented" role="group" aria-label="Record" id="which">${data.records.map((r) => `<button type="button" aria-pressed="${r === record}" data-value="${r.key}">${r.from === 'Admin' ? 'A record in the Admin' : 'A private ticket'}</button>`).join('')}</div></div></div>`
     const share = shares.get(view.as)
     document.getElementById('screen').innerHTML = bar + (!mayOpen() && record.private ? `
@@ -124,7 +126,7 @@
           : share.level === 'edit' ? '<button type="button" class="fb-button"><span class="fb-icon fb-icon--pencil" aria-hidden="true"></span>Edit</button>' : ''}
       </div>
       <div class="fb-row fb-status"><span>${esc(record.row_id)}</span><span class="fb-chip fb-chip--compact fb-chip--${record.state === 'Draft' ? 'amber' : 'green'}">${esc(record.state)}</span>${record.private ? '<span class="fb-tag">Private</span>' : ''}</div></header>
-      ${share ? `<div class="fb-notice" role="status"><div>${inSentence(share.by)} shared this with you on ${fbLook.date(data.today)}. You ${share.level === 'edit' ? 'may edit it' : 'can view it, not change it'}.${share.until ? ` It ends on ${fbLook.date(share.until)}.` : ''}</div></div>` : ''}
+      ${share ? `<div class="fb-notice" role="status"><div>${inSentence(share.by)} shared this with you on ${fbLook.date(data.today)}. You ${share.level === 'edit' ? 'may edit it' : 'can view it, not change it'}.${share.until ? ` It ends after ${esc(share.until)}.` : ''}</div></div>` : ''}
       ${view.said ? `<div class="fb-notice fb-notice--positive" role="status"><div>${view.said}</div></div>` : ''}
       <div class="screen-body"><section class="fb-card"><div class="fb-card-header"><h2 class="fb-card-title">Details</h2></div><div class="fb-card-body">
         <div class="facts fb-text">${record.facts.map(([k, v, table]) => `<span class="fb-muted">${esc(k)}</span><span>${table ? `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(v)}"><span class="fb-record-name">${esc(v)}</span></a>` : esc(v)}</span>`).join('')}
@@ -139,10 +141,10 @@
     else if (b.dataset.do === 'open') view.open = !view.open
     else if (b.dataset.do === 'close') view.open = false
     else if (b.dataset.do === 'unpick') view.pick = ''
-    else if (b.dataset.do === 'share') { shares.set(view.pick, { level: view.level, by: view.as, until: view.until }); view.said = `Shared with ${esc(people.get(view.pick).person)}. A notification with the link is on its way.`; view.pick = ''; view.level = 'view' }
+    else if (b.dataset.do === 'share') { shares.set(view.pick, { level: view.level, by: view.as, until: view.until }); view.said = `Shared with ${esc(people.get(view.pick).person)}. A notification with the link is on its way.`; view.pick = ''; view.level = 'view'; view.until = '' }
     render()
   })
-  document.addEventListener('input', (e) => { if (e.target.id === 'find') { view.find = e.target.value; render(); const f = document.getElementById('find'); f.focus(); f.setSelectionRange(f.value.length, f.value.length) } })
+  document.addEventListener('input', (e) => { if (e.target.id === 'until') view.until = e.target.value; if (e.target.id === 'find') { view.find = e.target.value; render(); const f = document.getElementById('find'); f.focus(); f.setSelectionRange(f.value.length, f.value.length) } })
   document.addEventListener('fb:change', (e) => {
     const value = e.target.querySelector('[aria-pressed="true"]').dataset.value, row = e.target.closest('[data-level]')
     if (e.target.id === 'which') { q.set('record', value); q.delete('as'); q.delete('shared'); location.search = q; return }
