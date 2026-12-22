@@ -858,7 +858,7 @@ export function discoverPackages(paths: string[]) {
     const { loaded, failures } = await loadArtifacts(paths)
     for (const [key, pkg] of loaded) artifacts.set(key, pkg)
     for (const failure of failures) {
-      packageFailures.push(failure)
+      packageFailures.push({ path: failure.path, error: failure.error })
       console.warn('[runtime-packages] Artifact rejected:', failure.path, failure.error)
     }
     const installed = await sql`select * from installed_app where runtime_package`
