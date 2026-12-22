@@ -10,26 +10,15 @@ import { RecordLink } from './RecordLink'
 import { pillClasses } from './StatusPill'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
+import { changeable, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
-type Row = Record<string, unknown> & { row_id?: unknown }
-/** The parts of a Table's metadata a board reads. */
-interface BoardMeta {
-  title_column?: string | null
-  /** The columns this person may read, when that is not every column. */
-  readable_columns?: string[] | null
-  columns?: { column_name: string; column_type: string; label?: string | null; choices?: string | null; choice_labels?: Record<string, string> | null }[]
-}
+type Row = ViewRow
 
-const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 /** Where a board reads a Table's choices. */
-export const boardMetaPath = (table: string) => `${tablePath(table)}:meta`
-
-/** Whether this person may read a column: a list asking for one they may not is refused whole. */
-const readable = (meta: BoardMeta | undefined, column: string) => !meta?.readable_columns || meta.readable_columns.includes(column)
+export const boardMetaPath = viewMetaPath
 
 /** The Choice columns a board may group by, in the Table's order: those this person may read. */
-export const boardChoices = (meta: BoardMeta | undefined) =>
-  (meta?.columns ?? []).filter((column) => column.column_type === 'Choice' && readable(meta, column.column_name))
+export const boardChoices = (meta: ViewMeta | undefined) => readableColumnsOf(meta, 'Choice')
 /** A Choice column a board may group by. */
 export type BoardChoice = ReturnType<typeof boardChoices>[number]
 
@@ -58,25 +47,19 @@ export function Board({
 }) {
   const calls = usePlatform()
   const changed = usePlatformChange()
-  const meta = usePlatformRead<BoardMeta>(boardMetaPath(table))
+  const meta = usePlatformRead<ViewMeta>(boardMetaPath(table))
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState<Dragging | null>(null)
 
   const choices = boardChoices(meta.data)
   const field = groupBy && choices.some((column) => column.column_name === groupBy) ? groupBy : choices[0]?.column_name
-  const named = meta.data?.title_column
-  const titleColumn = named && readable(meta.data, named) ? named : 'row_id'
+  const titleColumn = titleColumnOf(meta.data)
 
-  const query = new URLSearchParams()
-  if (field) {
-    if (filters?.length) query.set('filters', JSON.stringify(filters))
-    query.set('fields', JSON.stringify([...new Set(['row_id', 'updated_at', field, titleColumn])]))
-    query.set('writable', JSON.stringify([field]))
-    query.set('order_by', 'updated_at desc')
-    query.set('limit_page_length', '500')
-  }
   // The Table's own path is the topic: a move here redraws every board and list of it in this window.
-  const rows = usePlatformRead<{ data: Row[]; writable?: Record<string, string[]> }>(field ? `${tablePath(table)}?${query}` : null, { topics: [tablePath(table)] })
+  const rows = usePlatformRead<ViewRows>(
+    field ? viewRowsPath(table, { fields: [field, titleColumn], changing: [field], filters, orderBy: 'updated_at desc', limit: 500 }) : null,
+    { topics: [tablePath(table)] },
+  )
 
   if (meta.loading && !meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.error) return <p role="alert" className="text-sm text-negative">This Table could not be read.</p>
@@ -86,7 +69,7 @@ export function Board({
   const grouping = choices.find((column) => column.column_name === field)!
   const options = (grouping.choices ?? '').split('\n').map((option) => option.trim()).filter(Boolean)
   const data = rows.data?.data ?? []
-  const movable = new Set(rows.data?.writable?.[field] ?? [])
+  const movable = changeable(rows.data, field)
   const byColumn = new Map<string, Row[]>(options.map((option) => [option, []]))
   for (const row of data) {
     // A row whose value is not one of the choices still shows, in a column of its own.
@@ -98,17 +81,9 @@ export function Board({
   async function move(row: Row, from: string, to: string) {
     if (from === to) return
     setError(null)
-    try {
-      const at = `${tablePath(table)}/${encodeURIComponent(String(row.row_id))}`
-      // Read first: a row deleted since the board read it is refused here, where a save would make it again.
-      await calls.get(at)
-      // The ordinary save, as of the row the board showed: someone else's change since then is refused, not overwritten.
-      await calls.patch(at, { [field!]: to, updated_at: row.updated_at })
-      await changed(tablePath(table))
-    } catch (err) {
-      // A refusal says why in the platform's words; anything else was not answered.
-      setError((err as { status?: number }).status ? (err as Error).message : 'Move failed')
-    }
+    const refused = await saveAsShown(calls, table, row, { [field!]: to }, 'Move failed')
+    if (refused) setError(refused)
+    else await changed(tablePath(table))
   }
 
   function drop(e: React.PointerEvent) {
