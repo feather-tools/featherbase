@@ -32,11 +32,13 @@ function renderBoard({
   movable = ['J-1', 'J-2', 'J-3'],
   saving = async (_path: string, body: Record<string, unknown>) => body,
   props = {},
+  meta = META as Record<string, unknown>,
 }: {
   rows?: Row[]
   movable?: string[]
   saving?: (path: string, body: Record<string, unknown>) => Promise<unknown>
   props?: Partial<Parameters<typeof Board>[0]>
+  meta?: Record<string, unknown>
 } = {}) {
   const reads: string[] = []
   const patch = vi.fn(async (path: string, body: Record<string, unknown>) => {
@@ -48,10 +50,12 @@ function renderBoard({
   const calls: PlatformCalls = {
     get: async <T,>(path: string) => {
       reads.push(path)
-      if (path.endsWith(':meta')) return META as T
+      if (path.endsWith(':meta')) return meta as T
+      // Read again now, the row says it changed later than when the board read it.
       const one = rows.find((r) => path.endsWith(`/${r.row_id}`))
       if (one) return { ...one, updated_at: '2026-12-22 10:00:00' } as T
-      return { data: rows.map((r) => ({ ...r })), writable: { stage: movable } } as T
+      const field = JSON.parse(new URL(path, 'http://x').searchParams.get('writable') ?? '["stage"]')[0]
+      return { data: rows.map((r) => ({ ...r, updated_at: '2026-12-22 09:00:00' })), writable: { [field]: movable } } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
@@ -94,11 +98,12 @@ test('it groups by the choice the page names, and reads only the rows its filter
   expect(JSON.parse(query.get('writable')!)).toEqual(['size'])
 })
 
-test('moving a card saves the new choice through the ordinary save, and the card shows moved', async () => {
+test('moving a card saves the new choice through the ordinary save, as of when the board read the row, and the card shows moved', async () => {
   const { patch } = renderBoard()
   await column('Open')
   drag('J-1', 'Done')
-  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { stage: 'Done', updated_at: '2026-12-22 10:00:00' }))
+  // The row as the board showed it: someone else's change since then is refused, not overwritten.
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { stage: 'Done', updated_at: '2026-12-22 09:00:00' }))
   await waitFor(async () => expect(within(await column('Done')).getByText('Paint the fence')).toBeInTheDocument())
 })
 
@@ -108,6 +113,23 @@ test('a card dropped where it started is not saved', async () => {
   drag('J-1', 'Open')
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(patch).not.toHaveBeenCalled()
+})
+
+test('a card dropped on the column for rows with no value is not saved', async () => {
+  const { patch } = renderBoard()
+  await column('Open')
+  drag('J-1', 'empty')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(patch).not.toHaveBeenCalled()
+  expect(within(await column('Open')).getByText('Paint the fence')).toBeInTheDocument()
+})
+
+test("someone who can't read the first choice or the title column gets a board of the columns they can read", async () => {
+  const { reads } = renderBoard({ meta: { ...META, readable_columns: ['size'] }, rows: [{ row_id: 'J-1', title: 'Paint the fence', stage: null, size: 'Small' }] })
+  expect(within(await column('Small')).getByText('J-1')).toBeInTheDocument()
+  const fields = JSON.parse(new URL(reads.find((path) => path.startsWith('/api/table/planner.job?'))!, 'http://x').searchParams.get('fields')!)
+  expect(fields).not.toContain('stage')
+  expect(fields).not.toContain('title')
 })
 
 test("a card whose row the server says this person may not change can't be dragged", async () => {
