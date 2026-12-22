@@ -102,8 +102,21 @@ export function unregisterController(controller: TableController) {
   else registry.delete(controller.table)
 }
 
+/** ADR 0030: the events a package's rule on another's Table runs on. On these, the gate (set by
+ *  apps.ts, which this module can't import) names the packages whose rules rest for this save or
+ *  delete, read from their installation; it answers nothing, with no query, for a Table no package
+ *  adds rules to. Another process may have switched a package on or off. */
+const RULE_EVENTS = new Set<HookEvent>(['before_validate', 'on_trash', 'before_rename'])
+let ruleGate: ((table: string) => Promise<Set<string>> | undefined) | undefined
+export function setRuleGate(gate: (table: string) => Promise<Set<string>> | undefined) {
+  ruleGate = gate
+}
+
 export async function runHooks(event: HookEvent, ctx: HookContext) {
+  // Before reading the registry: a package switched on elsewhere is wired by the gate.
+  const resting = RULE_EVENTS.has(event) ? await ruleGate?.(ctx.meta.name) : undefined
   for (const controller of registry.get(ctx.meta.name) ?? []) {
+    if (controller.ruleOf && resting?.has(controller.ruleOf)) continue
     const hook = controller.hooks[event]
     if (hook) await hook(ctx)
   }

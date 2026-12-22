@@ -13,11 +13,12 @@ import { getMeta, invalidateMeta, physicalRowKey } from './meta'
 import { saveDoc, deleteDoc } from './document'
 import { reflectTables } from './sources/reflect'
 import { invalidateSources } from './sources/registry'
-import { activeApps, appOperation, provisionApp } from './app-lifecycle'
+import { activeApps, appOperation, provisionApp, ruleAppRuns } from './app-lifecycle'
 import { cadenceSeconds, jobRegistrant, registerJob, syncScheduledJobs, unregisterAppJobs, type Cadence, type JobHandler } from './jobs'
 import { assertJobClaimable, declaredJobTitle, jobClaimRefusal } from './app-jobs'
 import {
   registerController,
+  setRuleGate,
   unregisterController,
   type TableController,
   type Hook,
@@ -134,6 +135,18 @@ export interface AppManifest {
 const available = new Map<string, AppManifest>()
 // Controllers currently wired for each installed app, for clean removal.
 const wired = new Map<string, TableController[]>()
+
+// ADR 0030: on a Table some package known here adds rules to, each such package's rules run only while
+// its installation says it is on, wherever it was switched (the CLI, another server).
+setRuleGate((table) => {
+  const declarers = [...available.values()].filter((manifest) => manifest.rule_tables?.includes(table)).map((manifest) => manifest.name)
+  if (!declarers.length) return undefined
+  return (async () => {
+    const resting = new Set<string>()
+    for (const app of declarers) if (!(await ruleAppRuns(app))) resting.add(app)
+    return resting
+  })()
+})
 
 export function registerApp(manifest: AppManifest): void {
   available.set(manifest.name, manifest)
