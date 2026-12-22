@@ -22,7 +22,7 @@ const PEOPLE = [
   { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Ben Ortiz' },
 ]
 
-function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused', people = 'ok' as 'ok' | 'refused' | 'broken' } = {}) {
+function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' | 'forbidden' | 'server', people = 'ok' as 'ok' | 'refused' | 'broken' | 'server' } = {}) {
   const reads: string[] = []
   const posts: [string, unknown][] = []
   const calls: PlatformCalls = {
@@ -32,6 +32,7 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
       if (path.startsWith('/api/people/pick')) {
         if (people === 'refused') throw new PlatformRefusal('You may not read Person', 403, 'PermissionError')
         if (people === 'broken') throw new Error('Failed to fetch')
+        if (people === 'server') throw new PlatformRefusal('Internal server error', 500, 'ServerError')
         const q = new URL(path, 'http://x').searchParams.get('q') ?? ''
         return { people: PEOPLE.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())) } as T
       }
@@ -43,6 +44,8 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
       }
       const one = SITES.find((s) => path === `/api/table/planner.site/${s.row_id}`)
       if (one && readRow === 'ok') return one as T
+      if (one && readRow === 'forbidden') throw new PlatformRefusal('You may not read planner.site', 403, 'PermissionError')
+      if (one && readRow === 'server') throw new PlatformRefusal('Internal server error', 500, 'ServerError')
       throw new PlatformRefusal('Not found', 404, 'DoesNotExistError')
     },
     post: async <T,>(path: string, body: unknown) => {
@@ -114,6 +117,7 @@ test('a search the server refuses offers nothing', async () => {
   await waitFor(() => expect(reads.some((path) => path.startsWith('/api/table/planner.site?'))).toBe(true))
   await new Promise((settle) => setTimeout(settle, 50))
   expect(options()).toEqual([])
+  expect(screen.queryByTestId('link-options-site')).not.toBeInTheDocument()
 })
 
 test('a chosen row is shown by its title', async () => {
@@ -198,4 +202,42 @@ test("the page's own words say what a refusal, a failure and finding nobody mean
   fireEvent.focus(box)
   fireEvent.change(box, { target: { value: 'Zed' } })
   expect(await screen.findByText('Nobody found, or they have it already.')).toBeInTheDocument()
+})
+
+test("a person search the server fails to answer says it failed, not that the person may not look people up", async () => {
+  const { calls } = client({ people: 'server' })
+  render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('People could not be read.')
+})
+
+test("a chosen row the person is refused is named neutrally too", async () => {
+  const { calls } = client({ readRow: 'forbidden' })
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  expect(await screen.findByTestId('link-unseen-site')).toHaveTextContent('A row you cannot see')
+})
+
+test("a chosen row the server fails to read keeps its box, so the person can still pick again", async () => {
+  const { calls, reads } = client({ readRow: 'server' })
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  await waitFor(() => expect(reads).toContain('/api/table/planner.site/S-2'))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(screen.queryByTestId('link-unseen-site')).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox')).toBeInTheDocument()
+})
+
+test("the rows the page has already chosen are left out by the server's search, so the ten offered are all new", async () => {
+  const { calls, reads } = client()
+  render(<PlatformProvider calls={calls}><Held exclude={['S-1']} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  await waitFor(() => expect(options()).toEqual(['South Dock']))
+  expect(JSON.parse(listRead(reads).get('filters') ?? '[]')).toContainEqual(['row_id', 'not in', ['S-1']])
+})
+
+test("a picker told the chosen row's name and whether the person may read it doesn't read the row again", async () => {
+  const { calls, reads } = client()
+  render(<PlatformProvider calls={calls}><Held start="S-2" valueLabel="South Dock" unseen={false} /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(reads).not.toContain('/api/table/planner.site/S-2')
 })

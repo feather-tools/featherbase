@@ -1,6 +1,7 @@
-// #1670: the platform's record and person picker on a package's page. The page half is the visit form of
-// test-apps/visits (its client/main.js), the kit's RecordPicker and PersonPicker with a save, mounted with the page's
-// own client and nothing declared; the Admin half is the real Admin form. Both against the in-process server, as a
+// #1670: the platform's record and person picker on a package's page. The page half is a copy of the visit form of
+// test-apps/visits (its client/main.js, which imports the kit and React by bare name, as only the platform's import
+// map resolves them): the kit's RecordPicker and PersonPicker with a save, mounted with the page's own client and
+// nothing declared. The real page is checked in a browser. The Admin half is the real Admin form. Both against the in-process server, as a
 // person with the app's role.
 import { join, resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -28,7 +29,7 @@ afterEach(async () => {
 })
 
 
-/** The visit form of test-apps/visits' page. */
+/** A copy of the visit form of test-apps/visits' page (client/main.js); change both together. */
 function VisitForm({ id }: { id: string }) {
   const calls = usePlatform()
   const at = `/api/table/visits.visit/${id}`
