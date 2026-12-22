@@ -959,8 +959,9 @@ interface SaveOptions {
 }
 
 /**
- * #1728: a file chosen on a record not yet saved was uploaded for its Table only, so as a private file it opens for
- * whoever may read that File row. The save that creates the record ties it to the record, in the same change, so it
+ * #1728: a file chosen on a record not yet saved, or by a page that names no row, was uploaded for its Table only, so as
+ * a private file it opens for whoever may read that File row. The save that creates or changes the record ties it to the
+ * record, in the same change, so it
  * opens for whoever may open the record: only a file this record's own file columns point to, that this person
  * uploaded for this Table, and that no row holds yet. A loose upload, someone else's, or one for another Table stays
  * as it is, and a refused save ties nothing.
@@ -1465,6 +1466,7 @@ async function updateDoc(
         await saveChildren(stx, meta, name, input, user, writeTiers, 'write', String(existing.created_by), !sharedWrite)
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
+      await tieChosenFiles(stx, meta, updated as RowValues, user)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)

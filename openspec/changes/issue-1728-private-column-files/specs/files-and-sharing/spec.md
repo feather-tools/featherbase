@@ -19,13 +19,18 @@ A file put in a record's file column SHALL be private, in the Admin and on any p
 - **WHEN** an app's manifest says a text column's files are public
 - **THEN** the app is refused, saying only a file column's files can be public
 
-### Requirement: A file chosen on a new record opens with the record once it is saved
+### Requirement: A file chosen on a record opens with the record once it is saved
 
-Saving a new record SHALL tie to it, in the same change, each file its own file columns point to that the person saving uploaded for that Table and that no record holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
+Saving a record, new or changed, SHALL tie to it, in the same change, each file its own file columns point to that the person saving uploaded for that Table and that no record holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
 
 #### Scenario: A new note's photo
 
 - **WHEN** a writer chooses a photo for a new inspection note and saves it
+- **THEN** everyone who may read the note opens the photo
+
+#### Scenario: A photo a page chose for a saved note
+
+- **WHEN** an app's page uploads a photo for the notes Table without naming the note, and saves it onto an existing note
 - **THEN** everyone who may read the note opens the photo
 
 #### Scenario: A note that could not be saved
