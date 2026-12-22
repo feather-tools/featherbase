@@ -22,10 +22,21 @@ function rejectSystemClaim(body: Record<string, unknown>) {
     })
 }
 
+// #1728: whether a column's files are public is said by the platform's migrations and an app's manifest, never over
+// the API. A change of a Table may send it back as it is stored, as the Admin's Table editor does.
+const PUBLIC_FILES_REFUSED = "Whether a column's files are public is set by the platform or an app's manifest, not here"
+function rejectPublicFiles(body: Record<string, unknown>, stored: Map<string, boolean> = new Map()) {
+  const columns = Array.isArray(body.columns) ? body.columns as Record<string, unknown>[] : []
+  for (const column of columns)
+    if (column.public_files != null && Boolean(column.public_files) !== (stored.get(String(column.column_name)) ?? false))
+      throw new AppError('ValidationError', 'Invalid Table definition', { public_files: PUBLIC_FILES_REFUSED })
+}
+
 tableDefRoutes.post('/api/table_def', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as Record<string, unknown>
   rejectSystemClaim(body)
+  rejectPublicFiles(body)
   const meta = await createTable(body)
   // #80: a table you build never vanishes from navigation — its module's
   // home page is created on demand and the table's link appended.
@@ -119,6 +130,8 @@ tableDefRoutes.put('/api/table_def/:name', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as Record<string, unknown> & { drop_columns?: boolean; remove_columns?: unknown }
   rejectSystemClaim(body)
+  const stored = await getMeta(await resolveTableName(c.req.param('name')))
+  rejectPublicFiles(body, new Map(stored.columns.map((column) => [column.column_name, Boolean(column.public_files)])))
   const { drop_columns, remove_columns, ...def } = body
   if (remove_columns !== undefined && !(Array.isArray(remove_columns) && remove_columns.every((c) => typeof c === 'string')))
     throw new AppError('ValidationError', 'remove_columns must be a list of column names')

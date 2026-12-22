@@ -89,7 +89,18 @@ export function ColumnsList({ def, mode, open, onOpen, onAdd }: {
           <button type="button" className="text-left text-action hover:underline" onClick={() => onOpen(c.column_name)}
             data-testid={`column-open-${c.column_name}`}>{nameOf(c)}</button>
         ) },
-        { key: 'type', header: 'Type', cell: (c) => typeWords(c.column_type, true) },
+        { key: 'type', header: 'Type', cell: (c) => (
+          <>
+            {typeWords(c.column_type, true)}
+            {/* #1728: the platform's or an app's to say, so shown and not offered. */}
+            {(c.column_type === 'Attach' || c.column_type === 'Attach Image') && (
+              <span className="ml-2 text-xs text-ink-muted" data-testid={`column-files-${c.column_name}`}
+                title={c.public_files ? "Anyone with a file's link opens it, even before signing in. Set by the platform or the app." : 'A file opens for whoever may open its record.'}>
+                {c.public_files ? 'Public files' : 'Private files'}
+              </span>
+            )}
+          </>
+        ) },
         { key: 'details', header: 'Details', cell: (c) => <ColumnDetails column={c} /> },
         // An outside database decides what its rows must hold; a platform Table's rule is the platform's.
         ...(mode !== 'own' ? [] : [{ key: 'reqd', header: 'Required', cell: (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && (
