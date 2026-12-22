@@ -9,5 +9,5 @@
 
 ## 3. Proof
 
-- [ ] 3.1 The planner's page picks a Site and a Lead; scenarios on a package's page
+- [ ] 3.1 The visits app's page picks a site and a lead; scenarios on a package's page
 - [ ] 3.2 Independent headless verifier against the numbered checklist in #1670

@@ -22,7 +22,7 @@ const PEOPLE = [
   { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Ben Ortiz' },
 ]
 
-function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' } = {}) {
+function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused', people = 'ok' as 'ok' | 'refused' | 'broken' } = {}) {
   const reads: string[] = []
   const posts: [string, unknown][] = []
   const calls: PlatformCalls = {
@@ -30,6 +30,8 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
       reads.push(path)
       if (path.endsWith(':meta')) return meta as T
       if (path.startsWith('/api/people/pick')) {
+        if (people === 'refused') throw new PlatformRefusal('You may not read Person', 403, 'PermissionError')
+        if (people === 'broken') throw new Error('Failed to fetch')
         const q = new URL(path, 'http://x').searchParams.get('q') ?? ''
         return { people: PEOPLE.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())) } as T
       }
@@ -48,13 +50,13 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
       if (path === '/api/people/names') return { names: Object.fromEntries(PEOPLE.map((p) => [p.row_id, p.label])) } as T
       return {} as T
     },
-    put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+    put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   return { calls, reads, posts }
 }
 
 /** A picker holding its own value, as a page's form would. */
-function Held({ start = null as string | null, picked = vi.fn(), person = false, ...props }: Record<string, unknown> & { start?: string | null; picked?: ReturnType<typeof vi.fn>; person?: boolean }) {
+function Held({ start = null as string | null, picked = vi.fn(), person = false, ...props }: Record<string, unknown> & { start?: string | null; picked?: (value: string | null, label?: string) => void; person?: boolean }) {
   const [value, setValue] = useState<string | null>(start)
   const onChange = (next: string | null, label?: string) => { setValue(next); picked(next, label) }
   return person
@@ -171,4 +173,29 @@ test('picking a person hands the page their id and name', async () => {
   fireEvent.change(box, { target: { value: 'Ben' } })
   fireEvent.mouseDown(await screen.findByText('Ben Ortiz'))
   expect(picked).toHaveBeenCalledWith('psn_bbbbbbbbbbbbbbbbbbbb', 'Ben Ortiz')
+})
+
+test("a person search the server refuses says so, rather than offering an empty list", async () => {
+  const { calls } = client({ people: 'refused' })
+  render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  expect(await screen.findByRole('alert')).toHaveTextContent("You can't look people up here.")
+  expect(options()).toEqual([])
+})
+
+test("the page's own words say what a refusal, a failure and finding nobody mean there", async () => {
+  const words = { refused: "You can't choose anyone to share with.", failed: 'People could not be read.', none: 'Nobody found, or they have it already.' }
+  for (const [people, said] of [['refused', words.refused], ['broken', words.failed]] as const) {
+    const { calls } = client({ people })
+    render(<PlatformProvider calls={calls}><Held person words={words} /></PlatformProvider>)
+    fireEvent.focus(screen.getByRole('combobox'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(said)
+    cleanup()
+  }
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person words={words} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'Zed' } })
+  expect(await screen.findByText('Nobody found, or they have it already.')).toBeInTheDocument()
 })

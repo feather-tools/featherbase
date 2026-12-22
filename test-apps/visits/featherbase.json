@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "visits",
+  "version": "0.0.1",
+  "title": "Visits",
+  "server": "server.mjs",
+  "client": "client",
+  "entryTable": "visits.visit",
+  "roles": ["Visit Planner"],
+  "tables": [{
+    "name": "visits.site", "label": "Site", "module": "Visits", "id_pattern": "prompt", "title_column": "site_name",
+    "columns": [
+      {"column_name": "site_name", "label": "Site name", "column_type": "Data"},
+      {"column_name": "region", "label": "Region", "column_type": "Data"}
+    ]
+  }, {
+    "name": "visits.visit", "label": "Visit", "module": "Visits", "id_pattern": "prompt", "title_column": "title",
+    "columns": [
+      {"column_name": "title", "label": "Title", "column_type": "Data"},
+      {"column_name": "site", "label": "Site", "column_type": "Reference", "reference_table": "visits.site"},
+      {"column_name": "lead", "label": "Lead", "column_type": "Reference", "reference_table": "Person"}
+    ]
+  }],
+  "permissions": [
+    {"table": "visits.site", "role": "All", "can_read": true},
+    {"table": "visits.visit", "role": "All", "can_read": true},
+    {"table": "visits.site", "role": "Visit Planner", "can_read": true, "can_create": true, "can_write": true},
+    {"table": "visits.visit", "role": "Visit Planner", "can_read": true, "can_create": true, "can_write": true}
+  ]
+}

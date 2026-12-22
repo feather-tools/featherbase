@@ -1,0 +1,7 @@
+{
+  "name": "@featherbase-learning/visits",
+  "type": "module",
+  "featherbase": "featherbase.json",
+  "scripts": { "build": "node -e \"console.log('visits: no build, its page is plain modules')\"" },
+  "files": ["featherbase.json", "server.mjs", "client"]
+}

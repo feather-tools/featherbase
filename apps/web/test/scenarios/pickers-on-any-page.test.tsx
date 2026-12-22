@@ -1,0 +1,116 @@
+// #1670: the platform's record and person picker on a package's page. The page half is the visit form of
+// test-apps/visits (its client/main.js), the kit's RecordPicker and PersonPicker with a save, mounted with the page's
+// own client and nothing declared; the Admin half is the real Admin form. Both against the in-process server, as a
+// person with the app's role.
+import { join, resolve } from 'node:path'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
+import { afterEach } from 'vitest'
+import { tableSlug } from 'shared'
+import { PersonPicker, PlatformProvider, RecordPicker, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
+import { discoverAppLibrary } from 'server/src/app-library'
+import { loadInstalledApps } from 'server/src/apps'
+import { discoverPackages } from 'server/src/runtime-packages'
+import type { TestClient } from 'feather-testing-postgres'
+import { scenarioFor } from 'server/test/scenario'
+import { test, expect, renderApp } from '../pg-test'
+
+const scenario = scenarioFor(test, 'core-forms')
+const VISITS = join(resolve('../..'), 'test-apps/visits')
+const LONG = { timeout: 15_000 }
+
+afterEach(async () => {
+  cleanup()
+  localStorage.removeItem('fc_token')
+  signPageCallsAs({})
+  await discoverAppLibrary([])
+  await loadInstalledApps()
+})
+
+
+/** The visit form of test-apps/visits' page. */
+function VisitForm({ id }: { id: string }) {
+  const calls = usePlatform()
+  const at = `/api/table/visits.visit/${id}`
+  const visit = usePlatformRead<{ title: string; site: string | null; lead: string | null; updated_at: string }>(at)
+  const [site, setSite] = useState<string | null>(null)
+  const [lead, setLead] = useState<string | null>(null)
+  const [said, setSaid] = useState('')
+  useEffect(() => { if (visit.data) { setSite(visit.data.site); setLead(visit.data.lead) } }, [visit.data])
+  if (!visit.data) return <p>Loading…</p>
+  const save = async () => { await calls.patch(at, { site, lead, updated_at: visit.data!.updated_at }); setSaid('Saved') }
+  return (
+    <section data-testid="visit-form">
+      <RecordPicker table="visits.site" name="site" label="Site" value={site} onChange={setSite} />
+      <PersonPicker name="lead" label="Lead" value={lead} onChange={setLead} />
+      <button type="button" onClick={save} data-testid="visit-save">Save</button>
+      {said && <p data-testid="visit-said">{said}</p>}
+    </section>
+  )
+}
+
+async function onThePage(as: TestClient) {
+  cleanup()
+  localStorage.setItem('fc_token', as.token!)
+  signPageCallsAs({})
+  signPageCallsAs({ storedSignIn: true })
+  // pageCalls named: this test process also loads the Admin's client module, which makes the Admin's the default
+  render(<PlatformProvider calls={pageCalls}><VisitForm id="VIS-1" /></PlatformProvider>)
+  await screen.findByTestId('visit-form', {}, LONG)
+}
+
+const offered = () => screen.queryAllByTestId('link-option').map((option) => option.textContent)
+
+function typeInto(picker: number, text: string) {
+  const input = screen.getAllByRole('combobox')[picker]
+  fireEvent.focus(input)
+  fireEvent.change(input, { target: { value: text } })
+}
+
+async function savedAndShownInTheAdmin(as: TestClient, column: string, name: string) {
+  fireEvent.click(screen.getByTestId('visit-save'))
+  await screen.findByTestId('visit-said', {}, LONG)
+  cleanup()
+  await renderApp(`/featherbase/admin/table/${tableSlug('visits.visit')}/row/VIS-1`, as as Parameters<typeof renderApp>[1])
+  await waitFor(() => expect(document.querySelector<HTMLInputElement>(`[data-field=${column}]`)).toHaveValue(name), LONG)
+}
+
+async function theApp(admin: TestClient) {
+  expect(await discoverPackages([VISITS])).toEqual([])
+  await admin.post('/api/install_app', { name: 'visits' })
+  await admin.post('/api/save_row', { table: 'visits.visit', row: { row_id: 'VIS-1', title: 'Check the gate' } })
+}
+
+scenario('A visit\'s site is picked by a few letters on the app\'s page', async ({ admin, createUser }, step) => {
+  let planner: TestClient
+  await step('the app "visits" with the sites "North Yard" and "South Dock"', async () => {
+    await theApp(admin)
+    await admin.post('/api/save_row', { table: 'visits.site', row: { row_id: 'S-NORTH', site_name: 'North Yard' } })
+    await admin.post('/api/save_row', { table: 'visits.site', row: { row_id: 'S-SOUTH', site_name: 'South Dock' } })
+  })
+  await step('a visit planner on the app\'s page for the visit "VIS-1"', async () => {
+    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner'] })
+    await onThePage(planner)
+  })
+  await step('the visit planner types "Yard" into the site picker', () => typeInto(0, 'Yard'))
+  await step('the visit planner is offered only "North Yard"', () => waitFor(() => expect(offered()).toEqual(['North Yard']), LONG))
+  await step('the visit planner picks "North Yard" and saves the visit', () => { fireEvent.mouseDown(screen.getByText('North Yard')) })
+  await step('the visit\'s site is "North Yard" in the Admin', () => savedAndShownInTheAdmin(planner, 'site', 'North Yard'))
+}, 90_000)
+
+scenario('A visit\'s lead is picked by name on the app\'s page', async ({ admin, createUser }, step) => {
+  let planner: TestClient
+  await step('the people "Asha Rao" and "Ben Ortiz"', async () => {
+    await theApp(admin)
+    await createUser({ email: 'asha@example.test', fullName: 'Asha Rao' })
+    await createUser({ email: 'ben@example.test', fullName: 'Ben Ortiz' })
+  })
+  await step('a visit planner on the app\'s page for the visit "VIS-1"', async () => {
+    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner'] })
+    await onThePage(planner)
+  })
+  await step('the visit planner types "Asha" into the lead picker', () => typeInto(1, 'Asha'))
+  await step('the visit planner is offered "Asha Rao" by name', () => waitFor(() => expect(offered()).toEqual(['Asha Rao']), LONG))
+  await step('the visit planner picks "Asha Rao" and saves the visit', () => { fireEvent.mouseDown(screen.getByText('Asha Rao')) })
+  await step('the visit\'s lead is "Asha Rao" in the Admin', () => savedAndShownInTheAdmin(planner, 'lead', 'Asha Rao'))
+}, 90_000)
