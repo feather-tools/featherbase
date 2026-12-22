@@ -83,9 +83,10 @@ scenario("A record's PDF from a package's page", async ({ admin, createUser }, s
     expect(pdf).toContain('Quantity 7')
   })
   await step('the PDF does not carry the cost', async () => {
-    expect(pdf).not.toContain('4200')
+    // The cost in neither its stored nor its printed form (#1707: ₹4,200.00).
+    expect(pdf).not.toMatch(/4,?200/)
     // while the same format, for someone who may read the cost, carries it
-    expect(await (await admin.fetch('/api/print/other.task/TASK-PDF')).text()).toContain('Cost 4200')
+    expect(await (await admin.fetch('/api/print/other.task/TASK-PDF')).text()).toContain('Cost ₹4,200.00')
   })
   await step("someone who may not read Tasks asks for the Task's PDF on the app's page", async () => {
     stranger = await createUser({ email: 'stranger.pdf@example.com', fullName: 'Stranger Sam' })

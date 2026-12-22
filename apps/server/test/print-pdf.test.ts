@@ -118,8 +118,9 @@ describe('Print a row', () => {
     const read = await text(reader)
     expect(read).toContain('Task slip')
     expect(read).toContain('Quantity 7')
-    expect(read).not.toContain('4200')
-    expect(await text(admin)).toContain('Cost 4200')
+    // The cost in neither its stored nor its printed form (#1707: ₹4,200.00).
+    expect(read).not.toMatch(/4,?200/)
+    expect(await text(admin)).toContain('Cost ₹4,200.00')
   }, 60_000)
 
   test('a row the user cannot open cannot be printed either', async ({ admin, createUser }) => {
