@@ -41,15 +41,23 @@ downloaded.
 
 ### Requirement: Values print as text
 
-A value in a row SHALL print exactly as typed, even when it looks like
-markup; it never becomes part of the page, on the print page or in a
-downloaded PDF.
+A value in a row SHALL print as the Admin shows it, in the plain layout, a sub-table, a print format or a letterhead; an instant prints on India's clock. A template SHALL get the value as stored by naming `raw.` and the column. A value is always text: even when it looks like markup, it never becomes part of the page or the PDF.
 
 #### Scenario: A customer name with markup in it
 
 - **WHEN** a row whose customer name contains a picture tag is printed with a
   print format that shows the customer
 - **THEN** the page shows the tag as text, and no picture or script is added
+
+#### Scenario: An amount, a day and a choice
+
+- **WHEN** a bill of 123456.5 rupees due on 2026-12-22 at the stage "shut", labelled "Closed", is printed
+- **THEN** the page and its PDF show ₹1,23,456.50, 22-Dec-2026 and Closed
+
+#### Scenario: A template asks for the value as stored
+
+- **WHEN** a print format shows `{{ amount }}` and `{{ raw.amount }}` for that bill
+- **THEN** the first reads ₹1,23,456.50 and the second the amount as stored
 
 ### Requirement: A print format fixes the layout and wording
 
@@ -107,3 +115,18 @@ used instead of the default, unless the user chooses another or leaves it off.
 - **WHEN** a print format names a branch letterhead while another letterhead
   is the default, and a row is printed with that format
 - **THEN** the branch letterhead appears and the default one does not
+
+### Requirement: A package's page offers a record's PDF as the Admin does
+
+A package's page SHALL be able to offer a record's PDF with the platform's own button, and declare nothing to do it. The PDF SHALL be laid out by the Table's print format and hold only what the person may read, as the Admin's does; a record the person may not read is refused, and the page says so.
+
+#### Scenario: A record's PDF from a package's page
+
+```gherkin
+Given a Task of the app "other" with a restricted cost, and a default print format for Tasks
+When someone who may read Tasks, but not their cost, downloads the Task's PDF on the app's page
+Then the PDF is laid out by the default print format and carries the Task's values
+And the PDF does not carry the cost
+When someone who may not read Tasks asks for the Task's PDF on the app's page
+Then the page says the PDF could not be made, in the platform's words
+```

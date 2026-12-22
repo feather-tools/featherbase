@@ -810,7 +810,7 @@ export async function updateTable(
 // column's in_list_view Metadata Override — otherwise the override would make
 // the "In list" tick do nothing. A flag "changes" when the one sent differs
 // from the stored definition's, or from what the column showed (definition
-// plus override, `shown`): the Edit columns page sends back the merged meta,
+// plus override, `shown`): Table Settings sends back the merged meta,
 // so an untouched column arrives with its override's value, and unticking a
 // column only an override put in the list arrives equal to the stored value.
 // Other properties' overrides, and the overrides of columns whose flag

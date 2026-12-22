@@ -69,7 +69,7 @@ describe('what it finds and checks', () => {
     // The step adds the column labelled Site; the declaration now says otherwise.
     const { root } = repo((edit) => edit(SHELF, (m) => { m.tables[0].columns[3].label = 'Place' }))
     const report = await validate({ paths: [root] })
-    expect(report.errors).toEqual([{ where: 'apps/shelf', message: 'addColumn shelf.item.site does not match column 4 as declared after it' }])
+    expect(report.errors).toEqual([{ where: 'apps/shelf', message: 'step add_site: addColumn shelf.item.site does not match column 4 as declared after it' }])
   })
 
   test('a version no step reaches is an error', async () => {

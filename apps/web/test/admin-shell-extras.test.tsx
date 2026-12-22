@@ -86,7 +86,9 @@ test('someone whose recent actions are all searches finds their frequent list un
     recordAction('Administrator', { kind: 'search', key: `search:ase-${i}`, label: `ase-${i}`, path: '' }, now - i * 1000)
   const app = await renderApp('/featherbase/admin', admin)
   const frequent = await screen.findByTestId('sidebar-frequent', {}, { timeout: 8000 })
-  expect(frequent).toHaveTextContent('Ase Stock')
+  // Its count, and no star: a star means the person starred the record (#1650).
+  expect(frequent).toHaveTextContent(/Ase Stock3×$/)
+  expect(frequent).not.toHaveTextContent('★')
   await userEvent.click(frequent)
   await waitFor(() => expect(pathOf(app)).toBe('/featherbase/admin/table/ase-stock'))
 })

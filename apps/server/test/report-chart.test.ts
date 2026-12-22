@@ -12,6 +12,8 @@ const DT = 'Rc Srv Sale'
 const REPORT = 'Rc Srv Report'
 const DASH = 'Rc Srv Dashboard'
 
+const chart = (admin: TestClient, spec: object) => admin.get<{ data: { label: string; value: number }[] }>(`/api/chart?of=${encodeURIComponent(JSON.stringify(spec))}`)
+
 // Each test rebuilds the Table, rows, report, and dashboard inside its own
 // rolled-back transaction.
 async function setup(admin: TestClient) {
@@ -44,7 +46,7 @@ async function setup(admin: TestClient) {
 describe('RPT-006: report charts', () => {
   test('derives a per-row chart using explicit label/value fields', async ({ admin }) => {
     await setup(admin)
-    const { data } = await admin.post<{ data: { label: string; value: number }[] }>('/api/report_chart', {
+    const { data } = await chart(admin, {
       report: REPORT, label_field: 'region', value_field: 'amount',
     })
     // Order follows list order (modified desc); assert as a set of pairs.
@@ -63,7 +65,7 @@ describe('RPT-006: report charts', () => {
     await setup(admin)
     for (const row_id of ['s4', 's5'])
       await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id, region: null, amount: 7 })
-    const { data } = await admin.post<{ data: { label: string; value: number }[] }>('/api/report_chart', {
+    const { data } = await chart(admin, {
       report: REPORT, group_by: 'region',
     })
     expect(data.sort((a, b) => a.label.localeCompare(b.label))).toEqual([
@@ -74,7 +76,7 @@ describe('RPT-006: report charts', () => {
   test('keeps a row without a label in a per-row chart', async ({ admin }) => {
     await setup(admin)
     await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 's4', region: null, amount: 7 })
-    const { data } = await admin.post<{ data: { label: string; value: number }[] }>('/api/report_chart', {
+    const { data } = await chart(admin, {
       report: REPORT, label_field: 'region', value_field: 'amount',
     })
     expect(data.map((d) => `${d.label}:${d.value}`).sort()).toEqual([':7', 'North:100', 'North:25', 'South:50'])
@@ -94,12 +96,12 @@ describe('RPT-006: report charts', () => {
       table: 'Report',
       row: { row_id: 'Rc Srv Ids', ref_table: DT, report_type: 'Report Builder', config: { columns: [], filters: [] } },
     })
-    const { data } = await admin.post<{ data: { label: string; value: number }[] }>('/api/report_chart', { report: 'Rc Srv Ids' })
+    const { data } = await chart(admin, { report: 'Rc Srv Ids' })
     expect(data.map((d) => `${d.label}:${d.value}`).sort()).toEqual(['s1:0', 's2:0', 's3:0'])
   })
 
   test('a chart with no report named is refused', async ({ admin }) => {
-    await expectApiError(admin.post('/api/report_chart', {}), { status: 417, type: 'ValidationError', message: expect.stringContaining('Expected { report }') })
+    await expectApiError(chart(admin, {}), { status: 417, type: 'ValidationError', message: expect.stringContaining('or { report }') })
   })
 
   test('pins the chart onto the dashboard config (idempotent on label)', async ({ admin }) => {
