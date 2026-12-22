@@ -17,8 +17,10 @@ import type { SessionUser } from './auth'
 import { config } from './config'
 import { ADMIN, adminAddress, matchAddress, type InstanceAddress } from './instance-addresses'
 import { mintHandoffTicket } from './oauth'
-import { getRoles, tableAccessFor } from './permissions'
-import { appCatalog } from './runtime-packages'
+import { sql } from './db'
+import { asNameList, declaresOwnPages } from './installed-app-ledger'
+import { getRoles, isPrivileged, tableAccessFor } from './permissions'
+import { appCatalog, appEntryTable } from './runtime-packages'
 
 /** What a sign-in answer carries besides the session: a path on this address
  *  to open (`landing`), or a URL on another address to go to (`handoff`).
@@ -71,6 +73,15 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
     return { landing: appHref(here.opens) }
   }
 
+  // #659's landing, kept by ADR 0030 until modules replace it: someone whose own roles reach only a
+  // package with pages of its own goes there, handed to its address where it has one. The Admin is
+  // open to them too, when they choose it.
+  const home = await packageHome(person)
+  if (home) {
+    const entry = here && list && handOff ? list.find((e) => e.opens === home) : undefined
+    return entry ? handTo(session, here!, entry) : { landing: appHref(home) }
+  }
+
   if (await canUseAdmin(person)) return {}
 
   // The Admin address: an app that has an address, in the list's order.
@@ -78,9 +89,26 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
     for (const entry of list)
       if (entry.opens !== ADMIN && (await canOpenApp(person, entry.opens))) return handTo(session, here, entry)
 
-  // ADR 0030 took down #659's landing in a package's own pages: a person
-  // with a role of their own on any Table can use the Admin (above).
   return {}
+}
+
+/** #659: the package a person belongs in, when every Table a role of their own reaches is one of an
+ *  installed package with pages of its own (not one it hands to Featherbase's pages in `records`): one
+ *  they can open through a role of their own, the first by title when they have several. A System
+ *  Manager belongs in the Admin. An app open to everyone (All) is no one's in particular, so it never
+ *  claims a person. Chosen from the catalog, so the platform names no app (ADR 0011). */
+export async function packageHome(person: string): Promise<string | undefined> {
+  if (await isPrivileged(person)) return undefined
+  const { readableByOwnRole, ownReach } = await tableAccessFor(person, await getRoles(person))
+  if (!ownReach.length) return undefined
+  const rows = (await sql`select name, tables, runtime_package, manifest from installed_app`).filter(declaresOwnPages)
+  const handed = new Set(rows.flatMap((row) => Object.keys((row.manifest as { records?: Record<string, unknown> } | null)?.records ?? {})))
+  const packageTables = new Set(rows.flatMap((row) => asNameList(row.tables)).filter((table) => !handed.has(table)))
+  if (!ownReach.every((table) => packageTables.has(table))) return undefined
+  const [first] = (await appCatalog(person))
+    .filter((entry) => readableByOwnRole.includes(appEntryTable(entry.name) ?? ''))
+    .sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name))
+  return first?.name
 }
 
 const ADMIN_ROOT = '/featherbase/admin'
