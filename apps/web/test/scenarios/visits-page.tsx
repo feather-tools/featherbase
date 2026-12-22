@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useEffect, useState } from 'react'
 import { afterEach, expect, vi } from 'vitest'
 import { tableSlug } from 'shared'
-import { PersonPicker, PlatformProvider, RecordPicker, forgetOpens, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
+import { ColumnField, PersonPicker, PlatformProvider, PlatformRefusal, RecordPicker, forgetOpens, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -28,20 +28,45 @@ afterEach(async () => {
 
 
 /** A copy of the visit form of test-apps/visits' page (client/main.js); change both together. */
+/** The visit's other columns, each drawn as the Admin's form draws it. */
+const OTHERS = ['visit_date', 'kind', 'done', 'notes', 'photo']
+
 export function VisitForm({ id }: { id: string }) {
   const calls = usePlatform()
   const at = `/api/table/visits.visit/${id}`
-  const visit = usePlatformRead<{ title: string; site: string | null; lead: string | null; updated_at: string }>(at)
+  const visit = usePlatformRead<Record<string, unknown> & { site: string | null; lead: string | null; updated_at: string }>(at)
   const [site, setSite] = useState<string | null>(null)
   const [lead, setLead] = useState<string | null>(null)
+  const [others, setOthers] = useState<Record<string, unknown>>({})
+  const [wrong, setWrong] = useState<Record<string, string>>({})
   const [said, setSaid] = useState('')
-  useEffect(() => { if (visit.data) { setSite(visit.data.site); setLead(visit.data.lead) } }, [visit.data])
+  useEffect(() => {
+    if (!visit.data) return
+    setSite(visit.data.site)
+    setLead(visit.data.lead)
+    setOthers(Object.fromEntries(OTHERS.map((column) => [column, visit.data![column] ?? null])))
+  }, [visit.data])
   if (!visit.data) return <p>Loading…</p>
-  const save = async () => { await calls.patch(at, { site, lead, updated_at: visit.data!.updated_at }); setSaid('Saved') }
+  const save = async () => {
+    setSaid('')
+    setWrong({})
+    try {
+      await calls.patch(at, { site, lead, ...others, updated_at: visit.data!.updated_at })
+      setSaid('Saved')
+    } catch (err) {
+      const refused = err as PlatformRefusal
+      setWrong(refused.fields ?? {})
+      setSaid(refused.status ? refused.message : 'Save failed')
+    }
+  }
   return (
     <section data-testid="visit-form">
       <RecordPicker table="visits.site" name="site" label="Site" value={site} onChange={setSite} />
       <PersonPicker name="lead" label="Lead" value={lead} onChange={setLead} />
+      {OTHERS.map((column) => (
+        <ColumnField key={column} table="visits.visit" column={column} row={id} value={others[column] ?? null} error={wrong[column]}
+          onChange={(value) => setOthers((now) => ({ ...now, [column]: value }))} />
+      ))}
       <button type="button" onClick={save} data-testid="visit-save">Save</button>
       {said && <p data-testid="visit-said">{said}</p>}
     </section>
