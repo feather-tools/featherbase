@@ -323,6 +323,10 @@ test('a linked row the platform does not name is plain words, never its id', asy
   await within(screen.getByTestId('list-rows')).findByRole('link', { name: 'Hillside Farm' })
   const unnamed = screen.getByTestId('list-rows').querySelector('[data-row="SUP-2"]')!
   expect(unnamed.tagName).not.toBe('A')
+  // the Admin's own words for it
+  expect(unnamed).toHaveTextContent('A row you cannot see')
+  // and an item with no supplier says nothing, as in the Admin
+  expect(screen.getByTestId('list-rows').querySelectorAll('tr')[2]!.querySelectorAll('td')[4]).toHaveTextContent(/^$/)
   expect(screen.getByTestId('list-rows')).not.toHaveTextContent('SUP-2')
 })
 
@@ -576,6 +580,24 @@ test('Choose Columns, under Views, switches a column on for the person, as the A
   await userEvent.click(screen.getByTestId('list-col-toggle-note'))
   await waitFor(() => expect(screen.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean)).toEqual(['Item name', 'Shelf', 'Quantity', 'Note']))
   await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { shownCols: ['note'], hiddenCols: [] }))
+})
+
+test('Choose Columns closes on Escape and on a click outside it', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+    await userEvent.click(screen.getByTestId('list-columns'))
+    expect(screen.getByRole('group', { name: 'Choose Columns' })).toBeInTheDocument()
+  }
+  await open()
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('group', { name: 'Choose Columns' })).not.toBeInTheDocument()
+  await open()
+  await userEvent.click(screen.getByTestId('list-col-toggle-shelf'))
+  expect(screen.getByRole('group', { name: 'Choose Columns' })).toBeInTheDocument()
+  await userEvent.click(screen.getByTestId('list-total'))
+  expect(screen.queryByRole('group', { name: 'Choose Columns' })).not.toBeInTheDocument()
 })
 
 test('Compact Rows, under Views, draws the rows close together and is saved for the person', async () => {

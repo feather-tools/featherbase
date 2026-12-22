@@ -1,6 +1,6 @@
 // #738: Choose Columns: which columns one person's list shows, on top of the Table's own. #1665: the UI kit's, so a
 // package's list offers it as the Admin's does. The list keeps the choice; this only draws and changes it.
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { buttonClasses, touchRowClasses } from './Button'
 import { raisedClasses } from './Card'
 import { dataColumns, isShown, listLeader, switchColumn, type ColumnArrangement, type ListColumnDef, type ListTableMeta } from './list-columns'
@@ -30,6 +30,16 @@ export function ColumnChooser({ meta, defaults, arrangement, disabled = false, o
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
+  }, [])
+  // Closed as every menu is: Escape, or a press outside it.
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
+    const onPress = (e: Event) => { if (!box.current?.contains(e.target as Node)) close.current() }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPress)
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPress) }
   }, [])
   const leading = listLeader(meta)
   const choices = dataColumns(meta).filter((c) => c !== leading)
