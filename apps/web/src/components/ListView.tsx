@@ -23,7 +23,7 @@ import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
 import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
-import { ChevronDown, Star } from '@featherbase/ui-kit'
+import { ChevronDown, ListPager, Star, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
@@ -56,7 +56,6 @@ const PAGE = 20
 // (a narrowed window still draws the phone layout), as on any touch screen.
 const PHONE_ROW = 'max-sm:min-h-touch'
 
-/** The pager's "1–20 of 1,23,456", counts Indian-grouped. */
 /** A row a bulk change on a connected Table could not change (#332). */
 interface BulkFailure {
   row_id: string
@@ -64,9 +63,7 @@ interface BulkFailure {
   fields?: Record<string, string>
 }
 
-export function pageRange(start: number, pageSize: number, total: number): string {
-  return `${fmtCount(total === 0 ? 0 : start + 1)}–${fmtCount(Math.min(start + pageSize, total))} of ${fmtCount(total)}`
-}
+export { pageRange }
 
 
 /** The link values a filtered list's new rows start with: each "= one row"
@@ -1346,31 +1343,7 @@ export function ListView({
       {moreToTheRight && <MoreColumnsHint box={tableScroll} />}
       </div>
       )}
-      {/* #1242 (admin-lists 6): "1–50 of 120" on the left, then Prev and Next. #1623: only when there is
-          another page, or this one is not the first (Codex review, round 8); one page needs none of it. */}
-      {(total > PAGE || start > 0) && <div className="mt-3 flex items-center gap-3 text-sm">
-        <span className="text-[13px] text-ink-subtle" data-testid="page-info">
-          {pageRange(start, PAGE, total)}
-        </span>
-        <>
-        <button
-          disabled={start === 0}
-          onClick={() => setStart((s) => Math.max(0, s - PAGE))}
-          data-testid="prev-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Prev
-        </button>
-        <button
-          disabled={start + PAGE >= total}
-          onClick={() => setStart((s) => s + PAGE)}
-          data-testid="next-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Next
-        </button>
-        </>
-      </div>}
+      <ListPager start={start} pageSize={PAGE} total={total} onStart={setStart} />
       </div>
       </div>
       </ListTicksContext.Provider>
