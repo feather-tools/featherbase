@@ -11,6 +11,7 @@ import { fmtInstant } from './format'
 import { Writes } from './LookOnly'
 import { ActingBy } from './PersonLabel'
 import { RecordLink } from './RecordLink'
+import { STARS_TOPIC } from './RecordStar'
 import { StatusPill } from './StatusPill'
 import { rowCapabilitiesPath } from './Tags'
 import { TOP_LAYER_COVER, useTopLayerCover } from './TopLayer'
@@ -26,11 +27,11 @@ export const recordPath = (table: string, row: string) => `${tableRecordsPath(ta
 export interface RetiredRecord { retired_at?: unknown; retired_by?: unknown; retired_reason?: unknown; updated_at?: unknown }
 
 /** Every kit read in the window of the record, of what may be done to it, of its Table's lists (tableRecordsPath) or of
- *  its history draws the change. */
+ *  its history draws the change; so do the person's stars, where a retired record is no longer to do. */
 function useRetirementChanged(table: string, row: string) {
   const changed = usePlatformChange()
   return () => changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table),
-    `/api/activity/${enc(table)}/${enc(row)}`)
+    `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
 }
 
 /** A refusal says why in the platform's words; anything else was not answered. */

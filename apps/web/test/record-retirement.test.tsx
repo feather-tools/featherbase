@@ -3,7 +3,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, PlatformRefusal, RecordRetirement, recordPath, rowCapabilitiesPath, tableRecordsPath, usePlatformRead, type PlatformCalls } from '@featherbase/ui-kit'
+import { PlatformProvider, PlatformRefusal, RecordRetirement, STARS_TOPIC, onPlatformChange, recordPath, rowCapabilitiesPath, tableRecordsPath, usePlatformRead, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 
@@ -53,6 +53,8 @@ const retireBecause = async (reason: string) => {
 
 test('retiring asks why, then says who, when and why, and the lists on the page read again', async () => {
   const onChange = vi.fn()
+  const heard: string[] = []
+  const stop = onPlatformChange((topics) => heard.push(...topics))
   const { sent } = page({}, onChange)
   await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1'))
   await userEvent.click(await screen.findByTestId('record-retire'))
@@ -67,6 +69,9 @@ test('retiring asks why, then says who, when and why, and the lists on the page 
   expect(screen.getByRole('link', { name: 'Priya Nair' })).toHaveAttribute('data-table', 'Person')
   expect(screen.getByTestId('count')).toHaveTextContent('0')
   expect(onChange).toHaveBeenCalledTimes(1)
+  // the sidebar's stars, and the record's history wherever it shows
+  expect(heard).toEqual(expect.arrayContaining([STARS_TOPIC, '/api/activity/Task/T%201']))
+  stop()
 })
 
 test('reactivating puts it back in use, and the lists on the page read again', async () => {
