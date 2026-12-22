@@ -37,7 +37,7 @@ export function RecordPdf({ table, row, format, letterHead }: { table: string; r
       save(file.blob, file.name ?? `${row}.pdf`)
     } catch (e) {
       // A refusal carries the platform's words and status; a PDF that never arrived carries no status.
-      const refused = typeof (e as { status?: unknown }).status === 'number'
+      const refused = typeof (e as { status?: unknown } | null)?.status === 'number'
       setError(refused ? `The PDF could not be made: ${(e as Error).message}` : 'The PDF could not be made. Check your connection and try again.')
     } finally {
       setMaking(false)
