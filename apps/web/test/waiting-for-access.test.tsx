@@ -1,5 +1,5 @@
 // #429, #835, #955: System Managers see who is waiting for access, per app,
-// from a nav item with a count, as the standard Access Request list. Someone
+// from a nav item with a count (#1623: the count on the sidebar's Settings entry, the link on Settings), as the standard Access Request list. Someone
 // who opens Featherbase without access is told an admin has been told.
 import { afterEach, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -8,6 +8,7 @@ import { sql } from 'server/src/db'
 import { requestAccess } from 'server/src/waiting-for-access'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
+import { chooseTreeOfAll, openSettings } from './list-menus'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -23,8 +24,8 @@ test('a System Manager sees the count and the list, with the App, and opens a re
   await waitingPerson('Second Person', 'second.person@staff.example.com')
   await renderApp('/featherbase/admin/waiting-for-access', admin)
 
-  const link = await screen.findByTestId('waiting-for-access-link')
-  await waitFor(() => expect(within(link).getByTestId('waiting-for-access-count')).toHaveTextContent('2'))
+  const link = await screen.findByTestId('settings-link')
+  await waitFor(() => expect(within(link).getByTestId('settings-waiting-count')).toHaveTextContent('2'))
 
   const page = await screen.findByTestId('waiting-for-access')
   // The standard list, under the page's own name, with the full address and the App.
@@ -36,7 +37,7 @@ test('a System Manager sees the count and the list, with the App, and opens a re
   expect(page).toHaveTextContent('Featherbase')
   expect(page.textContent).not.toMatch(/psn_[a-z2-7]{20}/)
   // A list's own tools: filters and column choice.
-  expect(within(page).getByTestId('list-columns')).toBeInTheDocument()
+  expect(within(page).getByRole('button', { name: 'Views' })).toBeInTheDocument()
   // #1173: the name opens the request in a drawer beside the list.
   await userEvent.click(await within(page).findByRole('link', { name: 'Waiting Person' }))
   const drawer = await screen.findByTestId('access-request-drawer', {}, { timeout: 5000 })
@@ -44,13 +45,13 @@ test('a System Manager sees the count and the list, with the App, and opens a re
   expect(screen.getByTestId('waiting-for-access')).toBeInTheDocument()
 })
 
-test('Tree of all on Waiting for access lists each request as a line', async ({ admin }) => {
+test('Tree Of All on Waiting for access lists each request as a line', async ({ admin }) => {
   await waitingPerson('Waiting Person', 'waiting.person@staff.example.com')
   await waitingPerson('Second Person', 'second.person@staff.example.com')
   await renderApp('/featherbase/admin/waiting-for-access', admin)
   const page = await screen.findByTestId('waiting-for-access')
   await waitFor(() => expect(within(page).getByTestId('list-total')).toHaveTextContent('2 total'))
-  await userEvent.click(within(page).getByRole('button', { name: 'Tree of All' }))
+  await chooseTreeOfAll(within(page))
   const tree = await within(page).findByRole('tree')
   await waitFor(() => expect(within(tree).getAllByRole('treeitem').filter((i) => i.getAttribute('aria-level') === '1')).toHaveLength(2))
 })
@@ -73,8 +74,8 @@ test('a filter on Waiting for access is kept in the address', async ({ admin }) 
 test('nobody waiting: an empty state and no badge', async ({ admin }) => {
   await renderApp('/featherbase/admin/waiting-for-access', admin)
   expect(await screen.findByTestId('waiting-empty')).toHaveTextContent('Nobody is waiting.')
-  expect(screen.getByTestId('waiting-for-access-link')).toBeInTheDocument()
-  expect(screen.queryByTestId('waiting-for-access-count')).not.toBeInTheDocument()
+  expect(screen.getByTestId('settings-link')).toBeInTheDocument()
+  expect(screen.queryByTestId('settings-waiting-count')).not.toBeInTheDocument()
 })
 
 test('a request whose person got access since never shows, even from an earlier visit', async ({ admin }) => {
@@ -88,6 +89,7 @@ test('a request whose person got access since never shows, even from an earlier 
   // Away and back within the app: the list it had cached must not come back.
   await userEvent.click(within(page).getByRole('link', { name: 'Home' }))
   await waitFor(() => expect(screen.queryByTestId('waiting-for-access')).not.toBeInTheDocument())
+  await openSettings()
   await userEvent.click(screen.getByTestId('waiting-for-access-link'))
   expect(await screen.findByTestId('waiting-empty')).toBeInTheDocument()
   expect(screen.queryByText('Soon Given')).not.toBeInTheDocument()
@@ -107,6 +109,8 @@ test('someone who is not a System Manager gets no link, no count call and no pag
   await renderApp('/featherbase/admin/waiting-for-access', clerk)
   await screen.findByTestId('all-tables-link')
   expect(screen.queryByTestId('waiting-for-access')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('settings-waiting-count')).not.toBeInTheDocument()
+  await openSettings()
   expect(screen.queryByTestId('waiting-for-access-link')).not.toBeInTheDocument()
   expect(urls.filter((u) => u.includes('waiting_for_access') || u.includes('access_request'))).toEqual([])
 })
@@ -115,8 +119,8 @@ test('saving a Person refreshes the count, so someone given a role leaves the ba
   const a = await waitingPerson('First Waiting', 'first.waiting@staff.example.com')
   const b = await waitingPerson('Second Waiting', 'second.waiting@staff.example.com')
   await renderApp(`/featherbase/admin/table/person/row/${encodeURIComponent(a)}`, admin)
-  const link = await screen.findByTestId('waiting-for-access-link')
-  await waitFor(() => expect(within(link).getByTestId('waiting-for-access-count')).toHaveTextContent('2'))
+  const link = await screen.findByTestId('settings-link')
+  await waitFor(() => expect(within(link).getByTestId('settings-waiting-count')).toHaveTextContent('2'))
 
   // Someone else gives the second person a role; this form's save asks again.
   await sql`insert into has_role (row_id, parent, parenttype, parentfield, role, created_by, updated_by)
@@ -126,7 +130,7 @@ test('saving a Person refreshes the count, so someone given a role leaves the ba
   await userEvent.clear(field)
   await userEvent.type(field, 'First Renamed')
   await userEvent.click(within(form).getByTestId('form-save'))
-  await waitFor(() => expect(within(link).getByTestId('waiting-for-access-count')).toHaveTextContent('1'))
+  await waitFor(() => expect(within(link).getByTestId('settings-waiting-count')).toHaveTextContent('1'))
 })
 
 test('opening Featherbase with no access tells them an admin has been told, and lists them', async ({ admin, createUser }) => {

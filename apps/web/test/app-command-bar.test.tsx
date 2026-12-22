@@ -11,6 +11,7 @@ import { tableHref } from 'shared'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
+import { grantRole } from 'server/test/fixtures'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
@@ -34,6 +35,13 @@ afterEach(() => {
 async function installBarProof(admin: TestClient) {
   expect(await discoverPackages([BAR_PROOF])).toEqual([])
   await admin.post('/api/install_app', { name: 'barproof' })
+}
+
+/** ADR 0030: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
+ *  grant that never opens the Admin; a grant to a role of their own, Bar Reader's included, would open it. */
+async function appOnlyReader(admin: TestClient, createUser: (opts: { roles: string[] }) => Promise<TestClient>) {
+  await grantRole(admin, { table: 'barproof.note', role: 'All', can_read: true })
+  return createUser({ roles: [] })
 }
 
 /** bar-proof's page, signed in as `as`: the bar first, then the app's sidebar. */
@@ -160,7 +168,7 @@ test("someone who can use the Admin finds an Admin page on an app's page", async
 
 test('someone who cannot use the Admin finds their app and account pages', async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const page = openAppPage(reader)
   const { bar, sidebar } = page
   await sidebar.findByTestId('command-field', {}, WAIT)
@@ -173,7 +181,7 @@ test('someone who cannot use the Admin finds their app and account pages', async
 
 test('someone who cannot use the Admin is offered no Table, record or Admin page', async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const search = vi.spyOn(globalThis, 'fetch')
   const page = openAppPage(reader)
   const { bar, sidebar } = page
@@ -193,7 +201,7 @@ test('someone who cannot use the Admin is offered no Table, record or Admin page
 
 test('someone who cannot use the Admin is offered no Admin command', async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const page = openAppPage(reader)
   const { bar, sidebar } = page
   await sidebar.findByTestId('command-field', {}, WAIT)
@@ -266,7 +274,7 @@ test("on an app's own address, a refused hand-off still opens the page asked for
 // time are found from its page; the rows apps declare are found everywhere (command-destinations, server).
 test("someone who cannot use the Admin finds a page inside the app they are in, and it opens there", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   setSidebarRows({ sections: [{ id: 'work', items: [
     { label: 'My Work', address: '#page=work', icon: 'person', count: 3 },
     { label: 'Projects', address: '#page=projects', icon: 'folder', children: [{ label: 'Spring Window Display', address: '#page=projects&project=p1' }] },

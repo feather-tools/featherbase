@@ -9,6 +9,7 @@ import { resolve } from 'node:path'
 import { tableSlug } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { sql } from 'server/src/db'
+import { bothInstalled, removeRulePackages } from 'server/test/package-rules-world'
 
 type Admin = Parameters<typeof renderApp>[1]
 const OLD = 'Twr SAP Plant'
@@ -24,7 +25,7 @@ test('renaming a Table from its list opens it under the new name, with its rows'
   const user = userEvent.setup()
   await seed(admin)
   const app = await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const dialog = await screen.findByTestId('rename-table-dialog')
   expect(dialog).toHaveTextContent(`Rename ${OLD}`)
@@ -43,7 +44,7 @@ test('the list just opened stays in recently opened under the new name', async (
   const user = userEvent.setup()
   await seed(admin)
   await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const input = screen.getByTestId('rename-table-input')
   await user.clear(input)
@@ -60,7 +61,7 @@ test('a name already in use is refused in the dialog, and nothing changes', asyn
   await seed(admin)
   await admin.post('/api/table_def', { name: NEW, columns: [{ column_name: 'code', column_type: 'Data' }] })
   await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const input = screen.getByTestId('rename-table-input')
   await user.clear(input)
@@ -96,7 +97,7 @@ test("an app's Table is renamed from its list and stays the app's", async ({ adm
   await admin.post('/api/install_app', { name: 'tickets' })
   const manager = await createUser({ roles: ['System Manager'] })
   const app = await renderApp(`/featherbase/admin/table/${tableSlug('tickets.ticket')}`, manager)
-  await openListMenu('Table administration', screen, { timeout: 10_000 })
+  await openListMenu('Table Settings', screen, { timeout: 10_000 })
   await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   const input = within(await screen.findByTestId('rename-table-dialog')).getByTestId('rename-table-input')
   await user.clear(input)
@@ -109,7 +110,7 @@ test("an app's Table is renamed from its list and stays the app's", async ({ adm
 async function openRename(admin: Admin) {
   await seed(admin)
   await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
-  await openListMenu('Table administration', screen, { timeout: 10_000 })
+  await openListMenu('Table Settings', screen, { timeout: 10_000 })
   await userEvent.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
   return screen.findByTestId('rename-table-dialog')
 }
@@ -118,7 +119,7 @@ test('Cancel closes the Rename dialog, renaming nothing', async ({ admin }) => {
   const dialog = await openRename(admin)
   await userEvent.click(within(dialog).getByTestId('rename-table-cancel'))
   expect(screen.queryByTestId('rename-table-dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 1, name: OLD })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: `${OLD} Settings` })).toBeInTheDocument()
 })
 
 test('a click outside the Rename dialog while it renames keeps it open', async ({ admin }) => {
@@ -133,4 +134,35 @@ test('a click outside the Rename dialog while it renames keeps it open', async (
   expect(screen.getByTestId('rename-table-dialog')).toBeInTheDocument()
   await act(async () => { renaming.release() })
   expect(await screen.findByRole('heading', { level: 1, name: NEW }, { timeout: 10_000 })).toBeInTheDocument()
+})
+
+// Review of #1632, round 1: a rename stops other packages' rules on the Table, so the dialog names them first.
+test("the rename dialog names the rules from other packages that stop running", async ({ admin }) => {
+  const user = userEvent.setup()
+  try {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    await renderApp('/featherbase/admin/table/shop-store', admin)
+    await openListMenu('Table Settings')
+    await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
+    const dialog = await screen.findByTestId('rename-table-dialog')
+    const stopping = await within(dialog).findByRole('list', { name: 'Rules that stop running' })
+    expect(within(stopping).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Alpha rules: Every store needs a code',
+      'Zeta rules: Marks the trail · Keeps a store that has a code',
+    ])
+    expect(dialog).toHaveTextContent('These rules from other apps stop running under the new name')
+  } finally {
+    await removeRulePackages()
+  }
+})
+
+test('the rename dialog of a Table no package adds rules to names none', async ({ admin }) => {
+  const user = userEvent.setup()
+  await seed(admin)
+  await renderApp('/featherbase/admin/table/twr-sap-plant', admin)
+  await openListMenu('Table Settings')
+  await user.click(await screen.findByTestId('rename-table', undefined, { timeout: 10_000 }))
+  const dialog = await screen.findByTestId('rename-table-dialog')
+  await waitFor(() => expect(within(dialog).queryByRole('list', { name: 'Rules that stop running' })).toBeNull())
+  expect(dialog).not.toHaveTextContent('stop running')
 })

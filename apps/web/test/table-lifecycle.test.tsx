@@ -34,9 +34,9 @@ test('TLC-J1 / TLC-R1 / TLC-I1: declare a table, then reach its first row by cli
   await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('0 total'))
 
   // J1.2 — Report and Import sit behind the toolbar's disclosures; New is in the toolbar.
-  await openListMenu('View')
+  await openListMenu('Views')
   expect(await screen.findByTestId('open-report')).toBeInTheDocument()
-  await openListMenu('View')
+  await openListMenu('Views')
   await openListMenu('List actions')
   expect(await screen.findByTestId('open-import')).toBeInTheDocument()
   await openListMenu('List actions')

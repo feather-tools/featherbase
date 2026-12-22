@@ -50,6 +50,8 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/setup/people': 'redirects to setup/person',
   '/featherbase/admin/home/$name': 'visible Home Pages',
   '/featherbase/admin/all-tables': 'page catalogue',
+  '/featherbase/admin/settings': 'page catalogue (#1623)',
+  '/featherbase/admin/table/$table/settings': 'requires a selected Table (#1623)',
   '/featherbase/admin/source/$name': 'manager readable Data Sources',
   '/featherbase/admin/source/$name/copy': 'requires a selected warehouse database, schema and table',
   '/featherbase/admin/dashboard/$name': 'scoped readable Dashboards',

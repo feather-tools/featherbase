@@ -10,7 +10,7 @@ export function FilterChip({ children, name, onRemove, className, tone }: {
   name: string
   onRemove: () => void
   className?: string
-  /** #1289 option C: a value picked in Click To Narrow reads green, as it is in the panel (board A). */
+  /** #1289 option C: a value picked in Quick Filter reads green, as it is in the panel (board A). */
   tone?: 'picked'
 }) {
   const picked = tone === 'picked'

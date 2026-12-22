@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { tableHref } from 'shared'
 import { createUserWithRole } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
-import { openListMenu } from './list-menus'
+import { chooseStatus, openColumns, openListMenu } from './list-menus'
 
 const T = { timeout: 10_000 }
 const DT = 'Tvd Shelf'
@@ -41,7 +41,7 @@ test("a fresh person opens on the Table's default: its columns, sort and compact
   await waitFor(() => expect(shelves()).toEqual(['Bravo', 'Charlie', 'Alpha']), T)
   expect(headers()).toEqual(['Shelf', 'Bay'])
   // Nothing differs from the default, so there is nothing to reset.
-  expect((await openListMenu('View')).queryByRole('button', { name: "Reset to the Table's Default" })).not.toBeInTheDocument()
+  expect((await openListMenu('Views')).queryByRole('button', { name: "Reset to the Table's Default" })).not.toBeInTheDocument()
 })
 
 // Codex adversarial round 2: a default sorted by a column this reader may not read never breaks their list.
@@ -66,23 +66,24 @@ test("a person's own sort wins; Reset shows, and clears only their own choices",
   for (const who of [reader, other]) await who.fetch(`/api/user_settings/${enc(DT)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sort: { field: 'shelf_name', dir: 'desc' } }) })
   await renderApp(tableHref(DT), reader)
   await waitFor(() => expect(shelves()).toEqual(['Charlie', 'Bravo', 'Alpha']), T)
-  await userEvent.click((await openListMenu('View')).getByRole('button', { name: "Reset to the Table's Default" }))
+  await userEvent.click((await openListMenu('Views')).getByRole('button', { name: "Reset to the Table's Default" }))
   await waitFor(() => expect(shelves()).toEqual(['Bravo', 'Charlie', 'Alpha']), T)
   expect((await other.get<{ settings: { sort?: unknown } }>(`/api/user_settings/${enc(DT)}`)).settings.sort).toEqual({ field: 'shelf_name', dir: 'desc' })
 })
 
-test('Show Retired is remembered, and its toggle reads as on when the list opens again', async ({ admin }) => {
+test('Status is remembered, and reads as chosen when the list opens again', async ({ admin }) => {
   await seed(admin)
   const view = await renderApp(tableHref(DT), admin)
   await waitFor(() => expect(shelves().length).toBe(3), T)
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Show Retired' }, T))
-  await waitFor(async () => expect((await admin.get<{ settings: { showRetired?: boolean } }>(`/api/user_settings/${enc(DT)}`)).settings.showRetired).toBe(true), T)
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), T)
+  await chooseStatus('All', screen, T)
+  await waitFor(async () => expect((await admin.get<{ settings: { status?: string } }>(`/api/user_settings/${enc(DT)}`)).settings.status).toBe('all'), T)
   view.unmount()
   cleanup()
   await renderApp(tableHref(DT), admin)
-  await waitFor(async () => expect(await screen.findByRole('checkbox', { name: 'Show Retired' }, T)).toBeChecked(), T)
+  await waitFor(() => expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true'), T)
   // Showing retired rows differs from the default, so Reset is offered.
-  expect((await openListMenu('View')).getByRole('button', { name: "Reset to the Table's Default" })).toBeInTheDocument()
+  expect((await openListMenu('Views')).getByRole('button', { name: "Reset to the Table's Default" })).toBeInTheDocument()
 })
 
 test("a board's grouping is remembered for the person on that Table", async ({ admin }) => {
@@ -117,8 +118,8 @@ test('Reset waits for a slow earlier save, so the cleared choice stays cleared',
     return real(input, init)
   })
   try {
-    await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
-    await userEvent.click((await openListMenu('View')).getByRole('button', { name: "Reset to the Table's Default" }))
+    await userEvent.click((await openListMenu('Views')).getByRole('button', { name: 'Compact Rows' }))
+    await userEvent.click((await openListMenu('Views')).getByRole('button', { name: "Reset to the Table's Default" }))
     await new Promise((r) => setTimeout(r, 600))
     await waitFor(async () => expect((await admin.get<{ settings: { compact?: boolean } | null }>(`/api/user_settings/${enc(DT)}`)).settings?.compact).toBeUndefined(), T)
   } finally { vi.restoreAllMocks() }
@@ -156,7 +157,7 @@ test("the column switches wait for the person's saved columns, which stay as the
   })
   try {
     await renderApp(tableHref(DT), admin)
-    await userEvent.click(await screen.findByTestId('list-columns', {}, T))
+    await openColumns(screen, T)
     expect(await screen.findByTestId('list-col-toggle-aisle', {}, T)).toBeDisabled()
     release()
     await waitFor(() => expect(screen.getByTestId('list-col-toggle-aisle')).toBeEnabled(), T)
@@ -178,7 +179,7 @@ test("a default made on a phone keeps the person's desktop layout, not the phone
   try {
     await renderApp(tableHref(DT), admin)
     await waitFor(() => expect(screen.getByTestId('list-view')).toBeInTheDocument(), T)
-    await userEvent.click(await waitFor(async () => (await openListMenu('View')).getByRole('button', { name: "Make This the Table's Default…" }), T))
+    await userEvent.click(await waitFor(async () => (await openListMenu('Views')).getByRole('button', { name: "Make This the Table's Default…" }), T))
     const dialog = await screen.findByTestId('table-default-dialog', {}, T)
     expect(within(dialog).getByTestId('table-default-words').children[0]!.textContent).toBe('List And Record')
   } finally { vi.restoreAllMocks() }
@@ -189,7 +190,7 @@ test('the confirm closes on Escape and on a click outside it, saving nothing', a
   await renderApp(tableHref(DT), admin)
   await waitFor(() => expect(shelves().length).toBe(3), T)
   const open = async () => {
-    await userEvent.click(await waitFor(async () => (await openListMenu('View')).getByRole('button', { name: "Make This the Table's Default…" }), T))
+    await userEvent.click(await waitFor(async () => (await openListMenu('Views')).getByRole('button', { name: "Make This the Table's Default…" }), T))
     return screen.findByTestId('table-default-dialog', {}, T)
   }
   await open()
@@ -205,7 +206,7 @@ test("the toast's Undo says so when the save is no longer the default", async ({
   await seed(admin)
   await renderApp(tableHref(DT), admin)
   await waitFor(() => expect(shelves().length).toBe(3), T)
-  await userEvent.click(await waitFor(async () => (await openListMenu('View')).getByRole('button', { name: "Make This the Table's Default…" }), T))
+  await userEvent.click(await waitFor(async () => (await openListMenu('Views')).getByRole('button', { name: "Make This the Table's Default…" }), T))
   await userEvent.click(await screen.findByTestId('table-default-confirm', {}, T))
   await screen.findByTestId('table-default-toast', {}, T)
   // Another save lands first, so this one is no longer the default.
@@ -226,7 +227,7 @@ test('a Reset the server refuses says the list could not be saved', async ({ adm
     return real(input, init)
   })
   try {
-    await userEvent.click((await openListMenu('View')).getByRole('button', { name: "Reset to the Table's Default" }))
+    await userEvent.click((await openListMenu('Views')).getByRole('button', { name: "Reset to the Table's Default" }))
     expect(await screen.findByTestId('list-settings-error', {}, T)).toBeInTheDocument()
   } finally { vi.restoreAllMocks() }
 })

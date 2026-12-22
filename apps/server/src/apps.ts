@@ -4,7 +4,7 @@ import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
 import { readLegacyPermission, type ColumnLevel } from './app-permission-format'
-import { createTable, tableRelation, quoteRelation } from './table-engine'
+import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
 import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
 import { logActivity } from './audit'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
@@ -13,13 +13,14 @@ import { getMeta, invalidateMeta, physicalRowKey } from './meta'
 import { saveDoc, deleteDoc } from './document'
 import { reflectTables } from './sources/reflect'
 import { invalidateSources } from './sources/registry'
-import { activeApps, appOperation, provisionApp } from './app-lifecycle'
+import { activeApps, appOperation, provisionApp, ruleAppRuns } from './app-lifecycle'
 import { cadenceSeconds, jobRegistrant, registerJob, syncScheduledJobs, unregisterAppJobs, type Cadence, type JobHandler } from './jobs'
 import { assertJobClaimable, declaredJobTitle, jobClaimRefusal } from './app-jobs'
 import { linkOptionalColumns } from './optional-links'
 import { grantWords } from './app-permission-format'
 import {
   registerController,
+  setRuleGate,
   unregisterController,
   type TableController,
   type Hook,
@@ -124,6 +125,9 @@ export interface AppManifest {
   // owned by this app — that is the whole point of doc_events (PLAT-002). The
   // "*" key hooks EVERY Table.
   doc_events?: Record<string, Partial<Record<HookEvent, Hook>>>
+  // ADR 0030 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
+  // They run after the Table's own hooks, in package-name order, and stop while the app is off.
+  rule_tables?: string[]
   // Recurring jobs this app schedules. Wired as
   // job handlers + a Scheduled Job row while the app is installed.
   scheduler_events?: SchedulerEvent[]
@@ -133,6 +137,18 @@ export interface AppManifest {
 const available = new Map<string, AppManifest>()
 // Controllers currently wired for each installed app, for clean removal.
 const wired = new Map<string, TableController[]>()
+
+// ADR 0030: on a Table some package known here adds rules to, each such package's rules run only while
+// its installation says it is on, wherever it was switched (the CLI, another server).
+setRuleGate((table) => {
+  const declarers = [...available.values()].filter((manifest) => manifest.rule_tables?.includes(table)).map((manifest) => manifest.name)
+  if (!declarers.length) return undefined
+  return (async () => {
+    const resting = new Set<string>()
+    for (const app of declarers) if (!(await ruleAppRuns(app))) resting.add(app)
+    return resting
+  })()
+})
 
 export function registerApp(manifest: AppManifest): void {
   available.set(manifest.name, manifest)
@@ -179,7 +195,7 @@ function wireHooks(manifest: AppManifest, claimed?: Set<string>): void {
   if (wired.has(manifest.name)) return
   const controllers: TableController[] = []
   for (const [table, hooks] of Object.entries(manifest.doc_events ?? {})) {
-    const controller: TableController = { table, hooks }
+    const controller: TableController = { table, hooks, ...(manifest.rule_tables?.includes(table) ? { ruleOf: manifest.name } : {}) }
     registerController(controller)
     controllers.push(controller)
   }
@@ -805,6 +821,13 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
   for (const t of tables) {
     const [view] = await viewsOf(t)
     if (view) throw new AppError('ValidationError', `Cannot uninstall ${name}: the view ${view.name} is based on ${t}. Delete that view first.`)
+  }
+  // ADR 0030: the same link check deleting a Table makes. A link from a Table that stays (another
+  // package's, the platform's or a hand-made one) would break when the drop below cascades past it.
+  for (const t of tables) {
+    const blockers = await tableLinkBlockers(t, tables)
+    if (blockers.length)
+      throw new AppError('ValidationError', `Cannot uninstall ${name}: ${t} is referenced by ${blockers.map((b) => `${b.parent}.${b.column_name}`).join(', ')}. Remove those links first.`)
   }
 
   // Unwire hooks first so no lifecycle event fires against a half-dropped table.

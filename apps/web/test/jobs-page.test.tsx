@@ -8,6 +8,7 @@ import { sql } from 'server/src/db'
 import { syncScheduledJobs } from 'server/src/jobs'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
+import { openSettings } from './list-menus'
 
 const LAST_RUN = new Date('2026-10-23T04:00:00Z') // 23-Oct-2026 09:30 IST
 
@@ -151,6 +152,7 @@ test('a refused schedule read offers a retry that recovers after access returns'
   await seed()
   const manager = await createUser({ email: 'schedule-reader@example.test', roles: ['System Manager'] })
   await renderApp('/featherbase/admin', manager)
+  await openSettings()
   const jobs = await screen.findByTestId('jobs-link')
   const setRoles = async (roles: { role: string }[]) => {
     const person = await admin.get<Record<string, unknown>>(`/api/table/Person/${manager.user}`)
@@ -166,8 +168,10 @@ test('a refused schedule read offers a retry that recovers after access returns'
   expect(within(schedules).queryByText('The scheduled jobs could not be loaded.')).not.toBeInTheDocument()
 })
 
-test('the sidebar links to Jobs for a System Manager (item 1)', async ({ admin }) => {
+// #1623: Jobs is one of the tools on Settings.
+test('Settings links to Jobs for a System Manager (item 1)', async ({ admin }) => {
   await renderApp('/featherbase/admin', admin)
+  await openSettings({ timeout: 10_000 })
   const link = await screen.findByTestId('jobs-link', {}, { timeout: 10_000 })
   expect(link).toHaveAttribute('href', '/featherbase/admin/jobs')
   expect(link).toHaveTextContent('Jobs')
@@ -181,6 +185,7 @@ test('someone without the System Manager role is sent to the Admin home (item 1)
   await renderApp('/featherbase/admin/jobs', clerk)
   await screen.findByTestId('all-tables-link')
   expect(screen.queryByTestId('jobs-page')).not.toBeInTheDocument()
+  await openSettings()
   expect(screen.queryByTestId('jobs-link')).not.toBeInTheDocument()
 })
 

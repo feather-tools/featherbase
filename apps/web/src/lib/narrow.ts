@@ -1,4 +1,8 @@
-// #1289 option C, Click To Narrow (the QlikView model): a panel beside every
+/** #1623: what a person reads for the side filter: its button, panel, phone sheet and their accessible names.
+ *  Siraj named it on 22-Dec-2026; it was Click To Narrow, then Narrow By. */
+export const QUICK_FILTER = 'Quick Filter'
+
+// #1289 option C, Quick Filter (the QlikView model): a panel beside every
 // list with one list of values per table the list's rows reach, each value with
 // a live count. A tick is never a filter of its own kind: it is the #1276
 // Linked to filter (or, for the list's own rows and its Choice columns, the

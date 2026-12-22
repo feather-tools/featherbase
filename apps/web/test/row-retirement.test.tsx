@@ -75,7 +75,8 @@ test('#859 the list leaves retired rows out until asked, and marks them', async 
   expect(screen.getByTestId('list-rows').textContent).not.toContain('Sample plant')
   expect(screen.getByTestId('list-total').textContent).toContain('1 total')
 
-  await user.click(screen.getByTestId('list-show-retired-toggle'))
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), WAIT)
+  await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
   await waitFor(() => expect(screen.getByTestId('list-rows').textContent).toContain('Sample plant'), WAIT)
   expect(screen.getByTestId('list-total').textContent).toContain('2 total')
   expect(within(screen.getByTestId('list-rows')).getAllByTestId('retired-badge')).toHaveLength(1)

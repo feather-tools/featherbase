@@ -192,7 +192,8 @@ describe('on an address that opens an app', () => {
 type SignedIn = { token: string; user: { row_id: string }; landing?: string; handoff?: string }
 
 /** The role that opens the app at DASH: test-apps/fixtures/dash-stand-in,
- *  installed and opened to this role alone (its manifest opens it to All). */
+ *  installed and opened to this role alone (its manifest opens it to All). Its holders may use the Admin
+ *  too (ADR 0030), but their own roles reach only Dash, so sign-in sends them there (#659's landing, kept). */
 const VIEWER = 'Dash Reader'
 async function viewerRole(admin: TestClient) {
   const [installed] = await sql`select 1 from installed_app where name = 'dash'`
@@ -258,7 +259,7 @@ describe('landing after sign-in', () => {
     expect(body.landing).toBeUndefined()
   })
 
-  test("on the admin address, a person who can only open an app is handed to the app's address", async ({ api, admin }) => {
+  test("on the admin address, a person whose own roles reach only an app is handed to the app's address", async ({ api, admin }) => {
     const viewer = await personWith(admin, 'viewer.handed', [VIEWER])
     const { body } = await signIn(api, ADMIN, viewer.usr)
     expect(body.handoff).toMatch(new RegExp(`^${DASH}/api/handoff/start\\?ticket=`))
