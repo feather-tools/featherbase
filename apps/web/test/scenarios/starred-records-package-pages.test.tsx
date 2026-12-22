@@ -13,7 +13,8 @@ import { test as base, renderApp } from '../pg-test'
 import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
 
 configure({ asyncUtilTimeout: 10_000 })
-const scenario = scenarioFor(base.extend(pinning), 'starred-records')
+const test = base.extend(pinning)
+const scenario = scenarioFor(test, 'starred-records')
 const ALARM = 'Freezer alarm'
 const CALL = 'Call the electrician'
 
@@ -77,7 +78,7 @@ scenario('Someone without the Admin opens a starred ticket', async ({ admin, cre
   })
 })
 
-base.extend(pinning)('a row shared with someone does not send their starred ticket to the Admin', async ({ admin, createUser }) => {
+test('a row shared with someone does not send their starred ticket to the Admin', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
   await makeTable(admin, { name: 'Star Errand', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
@@ -94,7 +95,7 @@ base.extend(pinning)('a row shared with someone does not send their starred tick
   expect(page.getByRole('link', { name: CALL })).toHaveAttribute('href', expect.stringContaining('/admin/table/'))
 })
 
-base.extend(pinning)("a ticket changed in Tickets has the page's sidebar read its stars again", async ({ admin, createUser }) => {
+test("a ticket changed in Tickets has the page's sidebar read its stars again", async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
   asAPackagePage()
