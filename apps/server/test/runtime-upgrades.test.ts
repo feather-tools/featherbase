@@ -1,4 +1,4 @@
-import { expect, describe } from 'vitest'
+import { expect, describe, vi } from 'vitest'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from './pg-test'
@@ -14,6 +14,7 @@ import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
 import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
 import { addLogAsBefore1587, ledgerOf, otherVersion } from './step-checksums-world'
+import { preflightRelease } from '../src/release-preflight'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 
@@ -775,6 +776,31 @@ describe('An app an older platform installed upgrades', () => {
         { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e' },
       ])
     } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  // #1694: a site's deploy checks every app's recorded steps before its first migration, so a refused
+  // upgrade stops the deploy before anything changes.
+  test('a site deploy whose shipped upgrade would refuse a recorded step stops before anything changes', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3', { label: 'Remark' }))
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await expect(preflightRelease({ environment: 'test', instanceDeploy: true })).rejects.toThrow(
+        'Upgrading app other from 0.0.2 to 0.0.3 would be refused: its step add_log changed since this instance applied it (migration checksum history). Nothing has changed yet.')
+      expect(await preflightRelease({ environment: 'test' })).toContain(
+        'WARNING: upgrading app other from 0.0.2 to 0.0.3 would be refused: its step add_log changed since this instance applied it (migration checksum history)')
+    } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  test('a site deploy whose shipped upgrade keeps every recorded step goes ahead', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3'))
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
+    } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
   })
 
   test('a step edited since is refused', async ({ admin }) => {
