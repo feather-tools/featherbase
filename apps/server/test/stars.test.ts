@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
+import { installApp, registerApp, uninstallApp, type AppManifest } from '../src/apps'
 import { viewAsRoute } from '../src/view-as'
 import { test } from './pg-test'
 import { createUserWithRole, expectApiError, grantRole, makeTable } from './fixtures'
@@ -66,6 +67,33 @@ describe('#1650: stars', () => {
     await reader.post('/api/stars/clear_finished', {})
     await grantRole(admin, { table: TASK, role: 'All', can_read: true })
     expect(await ids(reader)).toEqual(['D'])
+  })
+
+  test('moving a star on a record closed since is refused as if it were not starred', async ({ admin, createUser }) => {
+    await tasks(admin)
+    const grants = await grantRole(admin, { table: TASK, role: 'All', can_read: true })
+    const reader = await createUser({ email: 'stars.reader@example.test', roles: [] })
+    for (const id of ['A', 'B']) await star(reader, id)
+    for (const id of grants) await admin.delete(`/api/table/Permission/${id}`)
+    await expectApiError(move(reader, 'A', null), { status: 404, message: expect.stringContaining('Not starred') })
+    await expectApiError(move(reader, 'gone', null), { status: 404, message: expect.stringContaining('Not starred') })
+  })
+
+  test("an uninstalled app's Table leaves no stars for the next install", async ({ admin }) => {
+    const app = { name: 'test-stars-app', tables: [{ name: 'Stars App Item', module: 'Test', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] }] } as AppManifest
+    const add = () => admin.post('/api/save_row', { table: 'Stars App Item', row: { row_id: 'I-1', title: 'first' } })
+    registerApp(app)
+    try {
+      await installApp(app.name)
+      await add()
+      await star(admin, 'I-1', 'Stars App Item')
+      await uninstallApp(app.name)
+      await installApp(app.name)
+      await add()
+      expect(await stars(admin)).toEqual([])
+    } finally {
+      await uninstallApp(app.name).catch(() => {})
+    }
   })
 
   test('a star made through a view is the star of its Table', async ({ admin }) => {

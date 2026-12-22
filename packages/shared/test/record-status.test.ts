@@ -8,6 +8,7 @@ describe('recordStatus', () => {
     ['a status column', [col('title'), col('status', 'Choice')], { status: 'Closed' }, { status: 'Closed', finished: true }],
     ["an app's own state column", [col('ticket_state')], { ticket_state: 'Needs verification' }, { status: 'Needs verification', finished: false }],
     ['a status before a state, wherever it stands', [col('state'), col('task_status')], { state: 'Kerala', task_status: 'done' }, { status: 'done', finished: true }],
+    ['the plain status before a more specific one', [col('payment_status'), col('status')], { payment_status: 'Completed', status: 'Open' }, { status: 'Open', finished: false }],
     ['a ticked done box', [col('is_done', 'Check')], { is_done: true }, { status: null, finished: true }],
     ['a done box not ticked', [col('done', 'Check')], { done: false }, { status: null, finished: false }],
     ['a yes/no column about something else', [col('urgent', 'Check')], { urgent: true }, { status: null, finished: false }],
