@@ -15,7 +15,7 @@ the step an operator runs when new code goes live.
 ### Requirement: One command starts an instance from nothing
 
 A developer with a checkout, a running database server and the language tools
-SHALL be able to start any instance by naming it, on Windows, macOS or Linux.
+SHALL be able to start any instance by naming it, on macOS or Linux.
 The command SHALL create what is missing, and SHALL be safe to run again.
 
 #### Scenario: A new team member starts an instance
