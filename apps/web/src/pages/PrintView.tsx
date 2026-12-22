@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { choiceLabel } from 'shared'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { printedFields, printedValue, type PrintSettings } from 'shared'
 import { api, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import { NO_COLUMN_TYPES, useMeta, type ColumnDef, type TableMeta } from '../lib/meta'
+import { useSettings } from '../lib/settings'
+import { metaQuery, NO_COLUMN_TYPES, type ColumnDef, type TableMeta, useMeta } from '../lib/meta'
 import { buttonClasses, inputClasses } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
@@ -86,8 +87,14 @@ export function PrintView({
   })
   // undefined = auto (default / format-named); 'none' = suppressed; else a name.
   const [letterHeadChoice, setLetterHeadChoice] = useState<string | undefined>(undefined)
+  const settings = useSettings()
+  const { t } = useI18n()
+  // A sub-table's cells print by its own Table's columns (#1707): the page waits for them as for the row.
+  const childTables = (meta.data?.columns ?? []).filter((c) => c.column_type === 'Sub-table' && !c.hidden && c.row_table).map((c) => c.row_table as string)
+  const childMetas = useQueries({ queries: childTables.map((name) => metaQuery(name)) })
+  const childColumns = new Map(childTables.map((name, i) => [name, childMetas[i]?.data?.columns ?? []]))
 
-  if (meta.isLoading || doc.isLoading)
+  if (meta.isLoading || doc.isLoading || childMetas.some((q) => q.isLoading))
     return <p className="p-8 text-sm text-ink-muted">Loading…</p>
   if (meta.isError || doc.isError)
     return <p className="p-8 text-sm text-negative">Cannot load {table} {name}</p>
@@ -103,11 +110,8 @@ export function PrintView({
       ? undefined
       : (format && formatList.find((f) => f.row_id === format)) ||
         (format === undefined ? formatList.find((f) => f.is_default) : undefined)
-  const fmt = (v: unknown) => {
-    if (v == null || v === '') return '—'
-    if (typeof v === 'boolean') return v ? 'Yes' : 'No'
-    return String(v)
-  }
+  // A template reads each column as printed, and raw.<column> as stored: the same as the server's PDF (#1707).
+  const fields = printedFields(m.columns, d, settings, t)
 
   // Resolve the letterhead with the same precedence as the server: explicit
   // choice > format-named > default. 'none' suppresses it.
@@ -178,7 +182,7 @@ export function PrintView({
         <header
           data-testid="letter-head-header"
           className="mb-6 border-b-2 border-ink pb-3"
-          dangerouslySetInnerHTML={{ __html: interpolate(activeLetterHead.header_html, d) }}
+          dangerouslySetInnerHTML={{ __html: interpolate(activeLetterHead.header_html, fields) }}
         />
       )}
 
@@ -186,17 +190,17 @@ export function PrintView({
         <div
           data-testid="print-format-body"
           data-format={active.row_id}
-          dangerouslySetInnerHTML={{ __html: interpolate(active.template ?? '', d) }}
+          dangerouslySetInnerHTML={{ __html: interpolate(active.template ?? '', fields) }}
         />
       ) : (
-        <AutoLayout m={m} d={d} fmt={fmt} />
+        <AutoLayout m={m} d={d} s={settings} childColumns={childColumns} />
       )}
 
       {activeLetterHead?.footer_html && (
         <footer
           data-testid="letter-head-footer"
           className="mt-8 border-t border-border pt-3 text-xs text-ink-muted"
-          dangerouslySetInnerHTML={{ __html: interpolate(activeLetterHead.footer_html, d) }}
+          dangerouslySetInnerHTML={{ __html: interpolate(activeLetterHead.footer_html, fields) }}
         />
       )}
     </div>
@@ -206,11 +210,13 @@ export function PrintView({
 function AutoLayout({
   m,
   d,
-  fmt,
+  s,
+  childColumns,
 }: {
   m: TableMeta
   d: Row
-  fmt: (v: unknown) => string
+  s: PrintSettings
+  childColumns: Map<string, ColumnDef[]>
 }) {
   const { t } = useI18n()
   const scalarColumns = m.columns.filter(
@@ -227,50 +233,53 @@ function AutoLayout({
               {c.label ?? c.column_name}
             </dt>
             <dd className="text-sm" data-print-value={c.column_name}>
-              {c.column_type === 'Choice' && d[c.column_name] != null
-                ? choiceLabel(String(d[c.column_name]), c.choice_labels, t)
-                : fmt(d[c.column_name])}
+              {printedValue(c, d[c.column_name], s, t) || '—'}
             </dd>
           </div>
         ))}
       </dl>
 
-      {subTableColumns.map((tc) => {
-        const rows = (d[tc.column_name] as Row[] | undefined) ?? []
-        const cols = rows.length ? Object.keys(rows[0]).filter((k) => visibleChildCol(k)) : []
-        return (
-          <div key={tc.column_name} className="mt-8" data-testid={`print-table-${tc.column_name}`}>
-            <h2 className="mb-2 text-sm font-semibold">{tc.label ?? tc.column_name}</h2>
-            <table className="w-full border border-border-control text-sm">
-              <thead className="bg-subtle">
-                <tr>
-                  {cols.map((c) => (
-                    <th key={c} className="border border-border px-2 py-1 font-medium">
-                      {c}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={i} data-testid="print-table-row">
-                    {cols.map((c) => (
-                      <td key={c} className="border border-border px-2 py-1">
-                        {fmt(r[c])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td className="px-2 py-2 text-ink-subtle">No rows</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )
-      })}
+      {subTableColumns.map((tc) => (
+        <PrintSubTable key={tc.column_name} column={tc} columns={childColumns.get(tc.row_table ?? '') ?? []} rows={(d[tc.column_name] as Row[] | undefined) ?? []} s={s} />
+      ))}
+    </div>
+  )
+}
+
+function PrintSubTable({ column, columns, rows, s }: { column: ColumnDef; columns: ColumnDef[]; rows: Row[]; s: PrintSettings }) {
+  const { t } = useI18n()
+  const childColumns = new Map(columns.map((c) => [c.column_name, c]))
+  const cols = rows.length ? Object.keys(rows[0]).filter((k) => visibleChildCol(k)) : []
+  return (
+    <div className="mt-8" data-testid={`print-table-${column.column_name}`}>
+      <h2 className="mb-2 text-sm font-semibold">{column.label ?? column.column_name}</h2>
+      <table className="w-full border border-border-control text-sm">
+        <thead className="bg-subtle">
+          <tr>
+            {cols.map((c) => (
+              <th key={c} className="border border-border px-2 py-1 font-medium">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} data-testid="print-table-row">
+              {cols.map((c) => (
+                <td key={c} className="border border-border px-2 py-1">
+                  {printedValue(childColumns.get(c), r[c], s, t) || '—'}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr>
+              <td className="px-2 py-2 text-ink-subtle">No rows</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
     </div>
   )
 }
