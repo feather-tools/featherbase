@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { cx, fmtCount, touchRowClasses, type LucideIcon } from '@featherbase/ui-kit/internal'
+import { cx, fmtCount, touchRowClasses, type LucideIcon } from '@featherbase/ui-kit'
 import { GROUP_TONE, RAIL_ROW, ROW_IDLE, ROW_SELECTED, RailFold, RailMenuItem, RailRule, SIDEBAR_HEADING, useSidebarRail, type GroupTone } from './SidebarRail'
 import { useGoTo } from './go-to'
 import { railMark, sidebarWords } from '../lib/sidebar-rail'

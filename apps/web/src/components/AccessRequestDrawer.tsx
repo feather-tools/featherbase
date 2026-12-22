@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, inputClasses } from '@featherbase/ui-kit/internal'
+import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, inputClasses } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 
 // #1173: one waiting request in a drawer beside the Waiting for access list.

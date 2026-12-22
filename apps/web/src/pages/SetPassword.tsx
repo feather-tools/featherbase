@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useRouter, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, rememberLogin, type SessionUser } from '../lib/api'
-import { buttonClasses, inputClasses, labelClasses, panelClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, inputClasses, labelClasses, panelClasses } from '@featherbase/ui-kit'
 import { openLanding } from './Login'
 
 // #1257: the target of a password invite. Names the account the link is for,

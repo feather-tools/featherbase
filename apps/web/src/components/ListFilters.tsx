@@ -7,7 +7,7 @@ import { NO_COLUMN_TYPES, type ColumnDef, type TableMeta } from '../lib/meta'
 import { NOT_A_LOGIN } from '../lib/not-a-login'
 import { useI18n } from '../lib/i18n'
 import { formatValue, useSettings, type Settings } from '../lib/settings'
-import { FilterChip, RecordLink, SearchInput, buttonClasses, inputClasses, pillClasses } from '@featherbase/ui-kit/internal'
+import { FilterChip, RecordLink, SearchInput, buttonClasses, inputClasses, pillClasses } from '@featherbase/ui-kit'
 import { parseChain } from '../lib/linked-filters'
 import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
 
@@ -105,7 +105,7 @@ export function ListSearch({ meta, filters, onChange, label }: {
           onChange={(e) => setText(e.target.value)}
           data-testid="list-search"
           {...NOT_A_LOGIN}
-          className={active ? 'w-56 pr-9 [&::-webkit-search-cancel-button]:hidden' : 'w-56'}
+          className={active ? 'w-44 pr-9 [&::-webkit-search-cancel-button]:hidden' : 'w-44'}
         />
         {active && (
           <BoxClear name="search" testId="list-search-clear" onClear={() => {

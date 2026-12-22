@@ -8,7 +8,7 @@ import { pageLoad } from '../lib/page-load'
 import { flushPendingEvents } from '../lib/recents'
 import { returnOrLanding } from '../pages/Login'
 import { AccountAvatar, accountWayIn, useBrowserAccounts } from './AccountChooser'
-import { menuItemClasses } from '@featherbase/ui-kit/internal'
+import { menuItemClasses } from '@featherbase/ui-kit'
 
 // #1348: the shared menu rows.
 const MENU_ITEM = menuItemClasses()

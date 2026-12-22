@@ -6,7 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../lib/api'
 import { connectWarehouse, listDatabases } from '../lib/warehouse'
-import { Breadcrumbs, Button, DataList, Field, Notice, SearchableList, StatusPill, TextInput, buttonClasses, cardClasses } from '@featherbase/ui-kit/internal'
+import { Breadcrumbs, Button, DataList, Field, Notice, SearchableList, StatusPill, TextInput, buttonClasses, cardClasses } from '@featherbase/ui-kit'
 import { FormView } from '../components/FormView'
 
 const KINDS = [

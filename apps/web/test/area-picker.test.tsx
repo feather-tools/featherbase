@@ -2,7 +2,7 @@
 // load that answers as the viewer may see them.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { AreaPicker, type AreaAxis, type AreaRow } from '@featherbase/ui-kit/internal'
+import { AreaPicker, type AreaAxis, type AreaRow } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 

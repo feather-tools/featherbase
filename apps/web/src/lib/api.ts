@@ -1,6 +1,7 @@
 import type { SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
+import { forgetPlatformReads, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import { clearVisitJournal } from './recents'
 import { forgetFrames } from './frame-memory'
 import { pageLoad } from './page-load'
@@ -58,6 +59,8 @@ export function clearSession() {
   forgetFrames()
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
+  // #1653: after the token is gone, so nothing held is read again as the departing person.
+  forgetPlatformReads()
   setViewedPerson(null)
   // #380: whoever uses this browser next sees their device's theme, not the
   // departing person's choice. Every sign-out path ends here.
@@ -71,6 +74,9 @@ export function setSession(token: string, user: SessionUser) {
   runtimeSnapshot = undefined
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
+  // #1653: the UI kit's components hold their answers apart; a new person must not see the last one's. After the
+  // token is written, so what is read again is read as the new person.
+  forgetPlatformReads()
 }
 
 // #1255 D9: tabs share localStorage. When another tab changes the signed-in
@@ -191,6 +197,9 @@ export const api = {
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 }
+
+// #1653: every UI kit component in the Admin, and in the bar, reads and writes through this client.
+platformCallsForThisPage(platformCallsOf(api))
 
 type LoginResponse = { token: string; user: SessionUser; landing?: string; handoff?: string; apps?: string[] }
 

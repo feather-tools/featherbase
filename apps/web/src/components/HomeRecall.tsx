@@ -4,7 +4,7 @@ import { useGoTo } from './go-to'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, recentActions, type RecentEntry } from '../lib/recents'
 import { EntryLabel } from '../lib/row-titles'
-import { buttonClasses, cardClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses } from '@featherbase/ui-kit'
 
 // #101 Phase 5: the Home Page's first job becomes resuming. ResumeStrip
 // offers the last row / list / search as one-click tiles (instant, straight

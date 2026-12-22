@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, listResource } from '../lib/api'
 import { useCanReadTable } from '../lib/session'
 import { PrincipalLink } from '../lib/people'
-import { buttonClasses, cardClasses, inputClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, inputClasses } from '@featherbase/ui-kit'
 
 interface ToDoRow {
   row_id: string

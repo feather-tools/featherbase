@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DrillPane, PaneSection, RecordLink, RoundTick, Select, buttonClasses, labelClasses } from '@featherbase/ui-kit/internal'
+import { DrillPane, PaneSection, RecordLink, RoundTick, Select, buttonClasses, labelClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import type { TableMeta } from '../lib/meta'
 import { SettingsList } from './SettingsList'

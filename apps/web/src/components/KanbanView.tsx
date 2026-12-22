@@ -4,8 +4,8 @@ import { Link as RouterLink } from '@tanstack/react-router'
 import { choiceLabel } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
 import { useMeta } from '../lib/meta'
-import { buttonClasses, inputClasses, pillClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { buttonClasses, inputClasses, pillClasses } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 import { useI18n } from '../lib/i18n'
 
 type Row = Record<string, unknown>

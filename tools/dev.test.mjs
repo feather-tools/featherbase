@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { DevError, apiWatchArguments, assertLocal, buildApp, buildFingerprint, chooseInstance, repoName, repositoryOf, assertMadeUpDataAllowed, instanceEnvironment, listInstances, localStatus, madeUpSecrets, parseCommand, postgresHelp, resolveInstance, verify, watchApp, watchedApp } from './dev.mjs'
 
 function repoWith(site) {
@@ -372,21 +374,47 @@ test('a client repository is installed once, at its root, and each package is bu
   assert.deepEqual(runs.slice(3), [['.', 'ci --ignore-scripts'], ['board', 'run build'], ['todo', 'run build']])
 })
 
+// #1675: the kit's one code file, its formatters, is packed into the client repository. A pack made from
+// another platform version would format numbers differently, so it is refused, not used.
+const PLATFORM_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const kitSources = () => Object.fromEntries(['packages/shared/src/dates.ts', 'packages/ui-kit/src/format.ts']
+  .map((file) => [file, createHash('sha256').update(readFileSync(join(PLATFORM_ROOT, file))).digest('hex')]))
+function packedKit(repo, sources, version = '0.1.0') {
+  const stage = mkdtempSync(join(tmpdir(), 'kit-'))
+  mkdirSync(join(stage, 'package'))
+  writeFileSync(join(stage, 'package', 'package.json'), JSON.stringify({ name: '@featherbase/ui-kit', version, ...(sources ? { featherbasePlatform: { sources } } : {}) }))
+  mkdirSync(join(repo, '.featherbase'), { recursive: true })
+  execFileSync('tar', ['-czf', join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), '-C', stage, 'package'])
+  rmSync(stage, { recursive: true, force: true })
+}
+
+test("start refuses a packed UI kit made from another platform version's formatters (#1675)", (t) => {
+  const { repo, build } = repoBuild(t)
+  const current = kitSources()
+  packedKit(repo, current)
+  assert.deepEqual(build(), [true, true])
+  packedKit(repo, { ...current, 'packages/ui-kit/src/format.ts': '0'.repeat(64) })
+  assert.throws(build, (error) => error instanceof DevError && /featherbase-ui-kit\.tgz was packed from another platform version: its number and date formats differ from this platform's\. In a platform checkout at the commit acme-apps pins, run pnpm apps:pack <acme-apps>\/\.featherbase, then npm update @featherbase\/sdk @featherbase\/ui-kit @featherbase\/app-test-kit in acme-apps/s.test(error.message)
+    // Not a path on this machine: in an image build it would be the container's.
+    && !error.message.includes(repo))
+  packedKit(repo, null)
+  assert.throws(build, /was packed from another platform version/)
+})
+
 const sha512 = (text) => `sha512-${createHash('sha512').update(text).digest('base64')}`
 
 test('a packed platform package is checked against the lockfile: a new one is refused until npm update records it', (t) => {
   const { repo, apps, runs, build } = repoBuild(t)
-  mkdirSync(join(repo, '.featherbase'))
-  writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types one')
+  packedKit(repo, kitSources(), 'one')
   writeFileSync(join(repo, 'board', 'package.json'), JSON.stringify({ name: '@acme/board', dependencies: { '@featherbase/ui-kit': 'file:../.featherbase/featherbase-ui-kit.tgz' } }))
-  const lock = (text) => writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/@featherbase/ui-kit': { resolved: 'file:.featherbase/featherbase-ui-kit.tgz', integrity: sha512(text) } } }))
-  lock('types one')
+  const lock = () => writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/@featherbase/ui-kit': { resolved: 'file:.featherbase/featherbase-ui-kit.tgz', integrity: sha512(readFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'))) } } }))
+  lock()
   assert.deepEqual(build(), [true, true])
   const before = buildFingerprint(apps[0])
   // Packed again at a new pin: npm install would keep the old one, so start says what records it.
-  writeFileSync(join(repo, '.featherbase', 'featherbase-ui-kit.tgz'), 'types two')
+  packedKit(repo, kitSources(), 'two')
   assert.throws(build, /\.featherbase\/featherbase-ui-kit\.tgz is not the file its package-lock\.json was written for: run npm update @featherbase\/ui-kit at .*acme-apps, then commit its package-lock\.json/)
-  lock('types two')
+  lock()
   assert.deepEqual(build(), [true, true])
   assert.notEqual(buildFingerprint(apps[0]), before)
   assert.deepEqual(runs.filter(([, command]) => command.startsWith('ci')).length, 2)
@@ -427,6 +455,15 @@ test('a package delivered on its own is installed with its repository', (t) => {
   const { repo } = clientRepo(t)
   assert.equal(repositoryOf(join(repo, 'board')), repo)
   assert.equal(repositoryOf(join(platform, 'example-apps', 'tickets')), undefined)
+})
+
+test('start and the image build refuse an inherited skill edited by hand (#1648)', (t) => {
+  const { repo, build } = repoBuild(t)
+  mkdirSync(join(repo, '.featherbase'), { recursive: true })
+  mkdirSync(join(repo, '.claude', 'skills', 'made-up-skill'), { recursive: true })
+  writeFileSync(join(repo, '.claude', 'skills', 'made-up-skill', 'SKILL.md'), 'changed here')
+  writeFileSync(join(repo, '.featherbase', 'shared-skills.json'), JSON.stringify({ platformCommit: 'abc1234', skills: { 'made-up-skill': { files: { 'SKILL.md': '0'.repeat(64) } } } }))
+  assert.throws(build, /\.claude\/skills\/made-up-skill\/SKILL\.md was changed\. made-up-skill comes from Featherbase \(abc1234\): change it there/)
 })
 
 test('workspaces may name the packages by a pattern', (t) => {

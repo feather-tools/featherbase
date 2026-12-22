@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { buttonClasses, ExternalLink } from '@featherbase/ui-kit/internal'
+import { buttonClasses, ExternalLink } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { useWhoAmI } from '../lib/session'
 

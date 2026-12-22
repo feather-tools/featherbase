@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
-import { List } from '@featherbase/ui-kit/internal'
+import { List } from '@featherbase/ui-kit'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'

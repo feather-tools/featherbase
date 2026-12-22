@@ -18,13 +18,14 @@ import { AppSwitcher, useOpenAdmin } from './AppSwitcher'
 import { Logo } from './Logo'
 import { KeyboardShortcutsItem, ShortcutTeachingHost } from './ShortcutTeaching'
 import { ViewAsBanner, ViewAsButton } from './ViewAs'
-import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit/internal'
-import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit/internal'
+import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
+import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit'
 import { COMMAND_SHORTCUT, SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, listenForSidebarKeys, offerPickerSlot, usePickerSlot, useSidebar, useSidebarSlots } from '../lib/sidebar-collapsed'
 import { APP_ICON } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
 import { NotificationBell, SidebarRecall, SidebarSavedViews } from './SidebarDefaults'
+import { SidebarStarred } from './SidebarStarred'
 import { SidebarRailContext } from './SidebarRail'
 import { AppSidebarSections } from './AppSidebarSections'
 
@@ -291,6 +292,7 @@ export function TopBar({
             gate these two on a `hide` list in the app's sidebar declaration, here. */}
         {caps && slots.defaults && createPortal(
           <SidebarRailContext.Provider value={rail}>
+            <SidebarStarred />
             <SidebarRecall />
             {canUseAdmin && <SidebarSavedViews />}
           </SidebarRailContext.Provider>,

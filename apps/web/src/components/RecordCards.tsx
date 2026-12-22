@@ -3,7 +3,8 @@ import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { Settings } from '../lib/settings'
 import { usePrincipalLabels } from '../lib/people'
 import { ListCell, cell, isPrincipalTable } from './ListRows'
-import { cx } from '@featherbase/ui-kit/internal'
+import { RowStar } from './RowStar'
+import { cx } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 
@@ -14,8 +15,10 @@ type Row = Record<string, unknown>
  * to its row. The open card is tinted, with no outline (minimal lines); the
  * arrow keys move between cards and the record follows.
  */
-export function RecordCards({ table, titleColumn, rows, columns, settings, open, onOpen }: {
+export function RecordCards({ table, starTable, titleColumn, rows, columns, settings, open, onOpen }: {
   table: string
+  /** #1650: the Table whose records these are: a view's rows are its base Table's. */
+  starTable: string
   titleColumn: string | null | undefined
   rows: Row[]
   columns: ListColumn[]
@@ -49,7 +52,8 @@ export function RecordCards({ table, titleColumn, rows, columns, settings, open,
           <li key={id} data-row-id={id} data-testid="record-card"
             className={cx('relative flex flex-col gap-0.5 rounded-lg px-3 py-2', on ? 'bg-action-tint' : 'hover:bg-subtle')}>
             {/* The title opens the record; the card around it answers to the click too. */}
-            <span className={cx('flex min-w-0 gap-2', ticks.length ? 'items-center' : 'items-baseline')}>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="relative z-[1] flex shrink-0"><RowStar table={starTable} rowId={id} name={shown(titleValue(row)) || id} /></span>
               {ticks.map((col) => <span key={col.column_name} title={col.label} className="relative z-[1] shrink-0"><ListCell row={row} col={col} table={table} settings={settings} first={false} /></span>)}
               <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onOpen(id)}
                 className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-ink after:absolute after:inset-0 after:rounded-lg focus-visible:outline-2 focus-visible:outline-focus">

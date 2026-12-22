@@ -435,6 +435,18 @@ package names them as `file:../.featherbase/<tarball>`:
 }
 ```
 
+Outside a page there is no import map. So a component test gets the kit's
+and the SDK's real code from `@featherbase/app-test-kit`, which carries their
+source: name it as a devDependency
+(`"@featherbase/app-test-kit": "file:../.featherbase/featherbase-app-test-kit.tgz"`).
+The preset points both names at that source under Vitest, with the package's
+own copy of React, so one `vite.config` serves the page build and the tests.
+A server bundle that imports a formatter (`fmtINR`, `fmtCount` and the others
+in `format.ts`) gets code from the kit's tarball, which carries that one file,
+bundled. Start and the image build refuse a tarball packed from other
+formatters than the platform's, so a number never reads differently in a job
+than on a page.
+
 When the repository moves its pinned platform commit, pack again and record
 the new tarballs in the lockfile, in the same commit as the new pin. It is
 `npm update`, naming the packed packages: `npm install` keeps the checksums
@@ -444,8 +456,19 @@ refuse a tarball the lockfile was not written for, naming the command.
 ```bash
 cd ~/work/featherbase && git checkout <the new commit> && pnpm install
 pnpm apps:pack ~/work/acme-apps/.featherbase
-cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit
+cd ~/work/acme-apps && npm update @featherbase/sdk @featherbase/ui-kit @featherbase/app-test-kit
 ```
+
+The same `apps:pack` brings the platform's **shared Claude skills** of that
+version (#1648), `explain-diff` first: each skill `tools/shared-skills.mjs` lists is copied, as
+plain files, into the repository's `.claude/skills/<name>/`, and
+`.featherbase/shared-skills.json` records the platform commit and each file's
+checksum. Commit them with the tarballs; whoever pulls has the skills, cloud
+sessions too. A shared skill is changed only in Featherbase: start and the
+image build refuse one edited by hand, naming the file. The repository's own
+skills are never touched. A folder of its own with a shared skill's name is
+refused, not overwritten, and a skill the platform stops sharing is removed
+when it was not edited.
 
 A repository laid out the way it was before, with a lockfile in each package
 and no root `package.json`, is refused by start and by the image build, saying

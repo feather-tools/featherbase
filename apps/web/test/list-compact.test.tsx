@@ -18,17 +18,17 @@ test('a list shows every one of its columns by default', async ({ admin }) => {
   await seedSites(admin)
   await renderApp(tableHref(SITE), admin)
   expect((await compactRows())).toHaveAttribute('aria-pressed', 'false')
-  await waitFor(() => expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on']))
+  await waitFor(() => expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on']))
 })
 
 test('Compact Rows keeps every column the list shows', async ({ admin }) => {
   await seedSites(admin)
   await admin.put(`/api/user_settings/${encodeURIComponent(SITE)}`, { shownCols: ['rent'] })
   await renderApp(tableHref(SITE), admin)
-  await waitFor(() => expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on', 'Rent']))
+  await waitFor(() => expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on', 'Rent']))
   fireEvent.click(await compactRows())
   await waitFor(() => expect((screen.getByRole('button', { name: 'Compact Rows' }))).toHaveAttribute('aria-pressed', 'true'))
-  expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on', 'Rent'])
+  expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on', 'Rent'])
 })
 
 test('the compact choice is kept for that table alone, after signing in again', async ({ admin }) => {
