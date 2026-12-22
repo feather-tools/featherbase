@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { test as pgTest } from './pg-test'
-import { expectStatus, grantRole } from './fixtures'
+import { expectStatus } from './fixtures'
 import { sql } from '../src/db'
 import { loadInstalledApps } from '../src/apps'
 import { discoverPackages } from '../src/runtime-packages'
@@ -17,8 +17,6 @@ const world = async (admin: ConstructorParameters<typeof Tickets>[0], createUser
   await x.world({ link })
   return x
 }
-/** Read on Data Quality Row for everyone signed in (All), who all see the ticket. */
-const everyoneReads = (admin: Parameters<typeof grantRole>[0]) => grantRole(admin, { role: 'All', table: 'Data Quality Row', can_read: true })
 
 describe('a ticket lists the rows it covers (#1230)', () => {
   test('without read on Data Quality Row nobody gets the list, and support is told how to show it', async ({ admin, createUser }) => {
@@ -37,7 +35,7 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test('with read on Data Quality Row for everyone, the raiser, the assignee and any other reader see the same rows: open first, then fixed', async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
-    await everyoneReads(admin)
+    await x.everyoneReads()
     for (const actor of ['Anjali', 'Bala', 'Colleague']) {
       const covered = await x.covered(actor)
       expect(covered, actor).toMatchObject({ total: 3, fixed: 1 })
@@ -51,7 +49,7 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test("another ticket's rows, and columns the page does not show, are never sent", async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
-    await everyoneReads(admin)
+    await x.everyoneReads()
     const text = JSON.stringify(await x.t.open('Colleague'))
     expect(text).not.toContain('OTHER-TICKET-ROW-1230')
     expect(text).not.toContain('FIXER-SECRET-1230')
@@ -60,7 +58,7 @@ describe('a ticket lists the rows it covers (#1230)', () => {
 
   test('a row links only for a viewer who may read it as themself, and only when it exists', async ({ admin, createUser }) => {
     const x = await world(admin, createUser)
-    await everyoneReads(admin)
+    await x.everyoneReads()
     const links = async (actor: string) => (await x.covered(actor))!.rows.map(r => [r.row, r.link])
     // Bala (Tickets support) reads Section; the Merchandise Assignment line names no row of a linked Table.
     expect(await links('Bala')).toEqual([['Every buyer row with no person', false], [x.sections['North Grocery'], true], [x.sections['South Fashion'], true]])

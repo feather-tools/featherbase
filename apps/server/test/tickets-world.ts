@@ -441,6 +441,8 @@ export class TicketCoveredRows {
   other = ''
   /** Lets Tickets support open Data Quality Row records themselves (nobody may, until then). */
   grantRows: () => Promise<unknown> = async () => {}
+  /** #1634: read on Data Quality Row for everyone signed in (All), who all see the ticket. */
+  everyoneReads: () => Promise<unknown> = async () => {}
   constructor(readonly t: Tickets) { this.transitions = new TicketTransitions(t) }
 
   private save(table: string, row: object) { return this.t.admin.post<any>('/api/save_row', { table, row }) }
@@ -453,6 +455,7 @@ export class TicketCoveredRows {
     await makeTable(admin, { name: this.affected, id_pattern: 'field:section', title_column: 'section', columns: [{ column_name: 'section', column_type: 'Data', reqd: true }] })
     await grantRole(admin, { role: 'Tickets Support', table: this.affected, can_read: true })
     this.grantRows = () => grantRole(admin, { role: 'Tickets Support', table: this.table, can_read: true })
+    this.everyoneReads = () => grantRole(admin, { role: 'All', table: this.table, can_read: true })
     for (const name of ['North Grocery', 'South Fashion']) this.sections[name] = (await this.save(this.affected, { section: name })).row_id
     await makeTable(admin, { name: this.table, columns: this.columns })
     await this.save(this.table, { ticket: ticket.row_id, affected_table: this.affected, affected_row: this.sections['South Fashion'],

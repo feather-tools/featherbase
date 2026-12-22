@@ -137,6 +137,7 @@ describe('tickets-data-quality-rules: the rows a ticket covers', () => {
   scenario('A row links to its record only for someone who may read it', async ({ admin, createUser }, step) => {
     const x = new TicketCoveredRows(new Tickets(admin, createUser))
     await step('Anjali\'s Data Quality Issue covers the Section "North Grocery", which only Tickets support may read', () => x.world())
+    await step('everyone signed in may read Data Quality Row', () => x.everyoneReads())
     await step('Bala opens the ticket', () => openCovered(x, 'Bala'))
     await step('"North Grocery" links to its Section record', () => {
       expect(within(covered()).getByText('3 records · 1 fixed')).toBeInTheDocument()
