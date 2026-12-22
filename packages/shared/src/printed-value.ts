@@ -1,6 +1,6 @@
 import { fmtCurrency, fmtNumber } from './amounts'
 import { choiceLabel } from './choice-label'
-import { fmtCalendarDay, fmtInstantIST } from './dates'
+import { calendarDay, fmtCalendarDay, fmtInstantIST } from './dates'
 
 // #1707: a printed record reads as the Admin shows it. One definition for the server's PDF and the Admin's
 // print page, so the file and the page shown agree. An instant prints on India's clock, as the server's
@@ -59,7 +59,8 @@ export function printedFields(
   for (const [key, value] of Object.entries(row)) {
     const column = byName.get(key)
     fields[key] = column && typeof value !== 'boolean' && column.column_type !== 'Sub-table' ? printedValue(column, value, s, t) : value
-    fields[`raw.${key}`] = value instanceof Date ? value.toISOString() : value
+    // A day is stored as a day: the driver's UTC-midnight Date reads back as YYYY-MM-DD.
+    fields[`raw.${key}`] = value instanceof Date ? (column?.column_type === 'Date' ? calendarDay(value) : value.toISOString()) : value
   }
   return fields
 }

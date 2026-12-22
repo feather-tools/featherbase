@@ -57,7 +57,7 @@ A value in a row SHALL print as the Admin shows it, in the plain layout, a sub-t
 #### Scenario: A template asks for the value as stored
 
 - **WHEN** a print format shows `{{ amount }}` and `{{ raw.amount }}` for that bill
-- **THEN** the first reads ₹1,23,456.50 and the second 123456.5
+- **THEN** the first reads ₹1,23,456.50 and the second the amount as stored
 
 ### Requirement: A print format fixes the layout and wording
 
