@@ -19,7 +19,12 @@
     "columns": [
       {"column_name": "title", "label": "Title", "column_type": "Data"},
       {"column_name": "site", "label": "Site", "column_type": "Reference", "reference_table": "visits.site"},
-      {"column_name": "lead", "label": "Lead", "column_type": "Reference", "reference_table": "Person"}
+      {"column_name": "lead", "label": "Lead", "column_type": "Reference", "reference_table": "Person"},
+      {"column_name": "visit_date", "label": "Date", "column_type": "Date"},
+      {"column_name": "kind", "label": "Kind", "column_type": "Choice", "choices": "Inspection\nRepair"},
+      {"column_name": "done", "label": "Done", "column_type": "Check"},
+      {"column_name": "notes", "label": "Notes", "column_type": "Long Text", "description": "What was found, for whoever goes next"},
+      {"column_name": "photo", "label": "Photo", "column_type": "Attach Image"}
     ]
   }],
   "permissions": [

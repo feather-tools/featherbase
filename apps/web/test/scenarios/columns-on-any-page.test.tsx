@@ -12,7 +12,8 @@ import { LONG, onThePage, theApp } from './visits-page'
 
 const scenario = scenarioFor(test, 'core-forms')
 
-const box = (label: string) => screen.findByRole(label === 'Done' ? 'checkbox' : label === 'Kind' ? 'combobox' : 'textbox', { name: label }, LONG)
+/** A field's box by its label, as a person finds it. */
+const box = (label: string) => screen.findByLabelText(label, {}, LONG)
 
 async function saved() {
   fireEvent.click(screen.getByTestId('visit-save'))
