@@ -1,11 +1,12 @@
 // ADR 0030 §4, "The surface is enforced": `featherbase validate` refuses an import of a name that
 // @featherbase/ui-kit or @featherbase/sdk does not export, so no package comes to depend on the
-// platform's private parts. The names are read from the two packages' entry files, which list every
-// name they export, so the list and the check cannot drift apart.
+// platform. The names are read from the two packages' entry files, following each `export * from
+// './…'`, so the list and the check cannot drift apart.
 //
 // A package's page gets these packages at run time from the platform (platform-modules.ts), so a
-// private name would not even be there: this says so before the page is built.
-import { readFileSync, readdirSync } from 'node:fs'
+// name they do not export would not even be there: this says so before the page is built. A rename
+// is made outright (ADR 0030 §4), so a client that moves its pin learns here what to fix.
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,14 +24,24 @@ const CONFIG_FILE = /(^|\/)vite\.config\.[cm]?[jt]s$/
 const GONE: Record<string, string> = {
   '@featherbase/shop-floor': '@featherbase/ui-kit',
   '@featherbase/app-sdk': '@featherbase/sdk',
+  '@featherbase/ui-kit/internal': '@featherbase/ui-kit',
 }
 
-/** The names an entry file exports: each `export { a, type B, c as d } from '…'` and `export type { … }`. */
-export function exportedNames(source: string): Set<string> {
-  const names = new Set<string>()
+/** The names an entry file exports: each `export { a, type B, c as d } from '…'`, `export type { … }` and
+ *  `export function a` (or const, class, type…), and every name of a file it passes on whole with
+ *  `export * from './…'`. */
+export function exportedNames(file: string, names = new Set<string>()): Set<string> {
+  const source = readFileSync(file, 'utf8')
   for (const [, list] of source.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g))
     for (const item of list!.split(','))
       if (item.trim()) names.add(item.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())
+  for (const [, name] of source.matchAll(/^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([\w$]+)/gm)) names.add(name!)
+  for (const [, from] of source.matchAll(/export\s+(?:type\s+)?\*\s+from\s+['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    const base = join(dirname(file), from!)
+    const target = ['.ts', '.tsx', '/index.ts', '/index.tsx', ''].map((end) => base + end).find((path) => existsSync(path) && !path.endsWith('/'))
+    if (!target) throw new Error(`${file} passes on ${from}, which is not there`)
+    exportedNames(target, names)
+  }
   return names
 }
 
@@ -38,7 +49,7 @@ let surface: Map<string, Set<string>> | null = null
 /** What each platform package exports, read from the platform's own files. */
 export function platformSurface(): Map<string, Set<string>> {
   surface ??= new Map([
-    ...Object.entries(PLATFORM_PACKAGES).map(([name, file]) => [name, exportedNames(readFileSync(join(platformRoot, file), 'utf8'))] as const),
+    ...Object.entries(PLATFORM_PACKAGES).map(([name, file]) => [name, exportedNames(join(platformRoot, file))] as const),
   ])
   return surface
 }
@@ -89,7 +100,7 @@ export function importProblem(use: PlatformImport, surface = platformSurface()):
   if (use.names.includes('*')) return `${where} imports all of ${use.specifier}: import the names it uses, so each one is checked`
   const unknown = use.names.filter((name) => !exported.has(name))
   if (!unknown.length) return null
-  return `${where} imports ${unknown.join(', ')} from ${use.specifier}, which does not export ${unknown.length === 1 ? 'it' : 'them'}. Only the names in ${PLATFORM_PACKAGES[use.specifier]} are the platform's promise; ask for one there`
+  return `${where} imports ${unknown.join(', ')} from ${use.specifier}, which does not export ${unknown.length === 1 ? 'it' : 'them'}: renamed or removed at this platform commit? ${PLATFORM_PACKAGES[use.specifier]} lists what it exports`
 }
 
 function sourceFiles(folder: string, prefix = ''): string[] {
