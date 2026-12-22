@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError } from '../lib/api'
-import { buttonClasses, cardClasses, columnAlignClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, columnAlignClasses } from '@featherbase/ui-kit'
 
 // SET-003: edit the Permission matrix (roles × actions) for a Table at
 // the basic level. System-Manager-only; changes take effect immediately because

@@ -1,6 +1,6 @@
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query'
 import { SYSTEM_ACTOR_LABELS } from 'shared'
-import { RecordLink } from '@featherbase/ui-kit/internal'
+import { RecordLink } from '@featherbase/ui-kit'
 import { api } from './api'
 import { useCapabilities } from './session'
 

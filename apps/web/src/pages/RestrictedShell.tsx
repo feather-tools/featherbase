@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { getSessionUser } from '../lib/api'
 import { TopBar } from '../components/TopBar'
-import { Card, EmptyState, Skeleton, buttonClasses } from '@featherbase/ui-kit/internal'
+import { Card, EmptyState, Skeleton, buttonClasses } from '@featherbase/ui-kit'
 import { useCapabilities } from '../lib/session'
 import { useAccessRequest } from '../lib/access-request'
 

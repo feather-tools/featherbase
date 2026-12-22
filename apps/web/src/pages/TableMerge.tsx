@@ -23,8 +23,8 @@ import { ApiError, api, listResource } from '../lib/api'
 import { type TableMeta } from '../lib/meta'
 import { useCapabilities } from '../lib/session'
 import { sendImportRun, type ImportFailure } from '../lib/import-run'
-import { buttonClasses, cardClasses, inputClasses, labelClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, inputClasses, labelClasses } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 
 // Columns a merge can carry: real storage, and not the platform's own.
 const SKIP_TYPES = ['Section Break', 'Column Break', 'Sub-table']
