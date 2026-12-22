@@ -198,10 +198,14 @@ describe('declared transactional runtime actions', () => {
       expect(await sql`select title from actionproof2.destination`).toEqual([{ title: '53 / destination' }])
       const manifestPath = resolve(second, 'featherbase.json')
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
-      for (const actions of [{ ...manifest.actions, version: 3 }, { ...manifest.actions, names: ['transform'] }, { ...manifest.actions, names: ['transform', 'discard', 'probe', 'absent'] }, { ...manifest.actions, tables: ['Undeclared Shared'] }]) {
+      for (const actions of [{ ...manifest.actions, version: 3 }, { ...manifest.actions, names: ['transform'] }, { ...manifest.actions, names: ['transform', 'discard', 'probe', 'absent'] }]) {
         await writeFile(manifestPath, JSON.stringify({ ...manifest, actions }))
         expect(await discoverPackages([second])).toHaveLength(1)
       }
+      // ADR 0030: an instance Table among an action's Tables needs no permission the package declares; the
+      // acting person's grants decide when it runs (another-apps-tables.test.ts, the Shop Note action).
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, actions: { ...manifest.actions, tables: [...manifest.actions.tables, 'Undeclared Shared'] } }))
+      expect(await discoverPackages([second])).toEqual([])
     } finally { await rm(second, { recursive: true, force: true }) }
   })
 

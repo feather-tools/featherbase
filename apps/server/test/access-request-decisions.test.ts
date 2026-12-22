@@ -333,15 +333,19 @@ describe("an app's own access in the drawer (#1173)", () => {
     expect(await response.json()).toEqual({ dismissed: id })
   })
 
-  test("an opener that is not one of the app's own roles is refused", async () => {
+  // ADR 0030: the opener may be any role, another package's included, but it is given to people, so never a platform role.
+  test.each([
+    ['System Manager', "The app's access opener is given to people, so it cannot be the platform role System Manager"],
+    ['Tickets Support', undefined],
+  ])('an opener of %s: refused only when it is a platform role', async (opener, error) => {
     const copy = await mkdtemp(join(tmpdir(), 'grant-opener-'))
     try {
       await cp(resolve('../..', 'test-apps/grant-proof'), copy, { recursive: true })
       const manifest = JSON.parse(await readFile(join(copy, 'featherbase.json'), 'utf8'))
-      manifest.access.grant.opener = 'System Manager'
+      manifest.access.grant.opener = opener
       await writeFile(join(copy, 'featherbase.json'), JSON.stringify(manifest))
-      expect(await discoverPackages([copy])).toEqual([
-        expect.objectContaining({ error: "The app's access opener must be one of its own roles: System Manager" })])
+      const [found] = await discoverPackages([copy])
+      expect((found as { error?: string } | undefined)?.error).toBe(error)
     } finally { await rm(copy, { recursive: true, force: true }) }
   })
 

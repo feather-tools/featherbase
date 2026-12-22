@@ -11,7 +11,7 @@ import { useAccessRequest } from '../lib/access-request'
 // capabilities the server computed for this session.
 //
 //   admin        a System Manager, or anyone holding a Table grant -> the Admin
-//                outside the Tables of apps with pages of their own (#659)
+//                (ADR 0030: a package's Tables count like any other)
 //   no-access    no role of use yet                               -> a plain page
 //
 // #489: every one of them wears the shared top bar; signing out and the
@@ -38,7 +38,7 @@ export function ManageOnly({ children }: { children: React.ReactNode }) {
   return caps.manage ? <>{children}</> : <Navigate to="/featherbase/admin" replace />
 }
 
-/** Found on staging (10-Nov-2026): someone who belongs in an app is sent there, never told "no access". */
+/** The root sends a person to a page the server serves (an app's address), by a full page load. */
 export function GoingToApp({ path }: { path: string }) {
   useEffect(() => { window.location.assign(path) }, [path])
   return (
@@ -50,9 +50,9 @@ export function GoingToApp({ path }: { path: string }) {
 
 export function NoAccessPage() {
   const name = personName()
-  // #955: opening Featherbase with no access is the request for it, unless they belong in an app.
+  // #955: opening Featherbase with no access is the request for it.
   const asked = useAccessRequest('featherbase')
-  // Nothing until the answer is in: they may belong in an app, and "no access" must never flash.
+  // Nothing until the answer is in: they may have apps open to everyone, and "no access" must never flash.
   if (asked === undefined)
     return (
       <div className="flex min-h-screen flex-col bg-canvas">
@@ -60,8 +60,7 @@ export function NoAccessPage() {
         <Waiting />
       </div>
     )
-  // The server names `home` with `elsewhere`, and `apps` with `apps`.
-  if (asked?.state === 'elsewhere') return <GoingToApp path={asked.home!} />
+  // The server names `apps` with `apps`.
   if (asked?.state === 'apps')
     return (
       <div className="flex min-h-screen flex-col bg-canvas">

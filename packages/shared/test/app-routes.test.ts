@@ -72,11 +72,12 @@ test('only the System Manager pages need manage (#465, #476 recents rule)', () =
 // #380 task 4.4: an interim app's tabs are typed only, not validated like a
 // manifest's, so the same rules are pinned here.
 describe('interim app tabs', () => {
-  test('tab paths allow lower-case relative segments, never a route outside the app', () => {
-    for (const path of ['', 'inbox', '1', 'my-work/2026_10', 'reports/daily']) {
+  // ADR 0030: a tab may open any page of this site, another package's or the Admin, never another site's.
+  test('tab paths allow lower-case relative segments or a path on this site, never another site', () => {
+    for (const path of ['', 'inbox', '1', 'my-work/2026_10', 'reports/daily', '/tickets/', '/featherbase/admin/table/site']) {
       expect(path).toMatch(APP_TAB_PATH)
     }
-    for (const path of ['/inbox', '../admin', 'inbox/../admin', 'inbox/', 'inbox//daily', 'Inbox', 'a/B', '_private', 'a/_private', 'a?b', 'a#b', 'a\nb']) {
+    for (const path of ['//evil.example/inbox', '/\\evil.example', 'https://evil.example/', '/in box', '../admin', 'inbox/../admin', 'inbox/', 'inbox//daily', 'Inbox', 'a/B', '_private', 'a/_private', 'a?b', 'a#b', 'a\nb']) {
       expect(path).not.toMatch(APP_TAB_PATH)
     }
   })
@@ -86,5 +87,7 @@ describe('interim app tabs', () => {
       .toEqual([{ label: 'Today', icon: 'home', href: '/other/' }, { label: 'Targets', icon: 'target', href: '/other/targets' }])
     expect(appTabLinks('/other', [{ label: 'Report', icon: 'report', path: '' }, { label: 'Me', icon: 'person', path: 'me' }]))
       .toEqual([{ label: 'Report', icon: 'report', href: '/other' }, { label: 'Me', icon: 'person', href: '/other/me' }])
+    expect(appTabLinks('/other/', [{ label: 'Tickets', icon: 'inbox', path: '/tickets/' }]))
+      .toEqual([{ label: 'Tickets', icon: 'inbox', href: '/tickets/' }])
   })
 })

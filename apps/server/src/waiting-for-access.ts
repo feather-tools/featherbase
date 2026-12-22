@@ -10,7 +10,7 @@ import { queueEmail, type MailMessage } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
-import { canOpenApp, canUseAdmin, homeApp } from './landing'
+import { canOpenApp, canUseAdmin } from './landing'
 import { accessApprovers, appCatalog, servedApp } from './runtime-packages'
 import { errorMessage } from './errors'
 
@@ -53,12 +53,8 @@ export async function canOpen(person: string, app: string): Promise<boolean> {
  *  goes once this answers. */
 async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
   if (await canOpen(person, target.name)) return { state: 'open', title: target.title }
-  // Found on staging (10-Nov-2026): someone who belongs in an app, sent to the Admin, isn't waiting
-  // for it. Their app is named so the page sends them there; nothing is recorded or mailed.
   if (target.name === FEATHERBASE_APP.name) {
-    const home = await homeApp(person)
-    if (home) return { state: 'elsewhere', title: target.title, home }
-    // Only apps open to everyone: shown them, and nobody is told.
+    // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
     const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
     if (apps.length) return { state: 'apps', title: target.title, apps }
   }
@@ -88,11 +84,9 @@ export async function countWaitingForAccess(): Promise<number> {
 
 export interface AccessAnswer {
   /** `open`: they can open it after all. `waiting`: an admin has been told.
-   *  `elsewhere`: they belong in the app at `home`, and nobody was told.
    *  `declined`: an admin declined it (#1173); nobody is told again. */
-  state: 'open' | 'waiting' | 'elsewhere' | 'apps' | 'declined'
+  state: 'open' | 'waiting' | 'apps' | 'declined'
   title: string
-  home?: string
   /** `apps`: the apps they can open, each open to everyone (#659: none of them is theirs). */
   apps?: { name: string; title: string; href: string }[]
 }

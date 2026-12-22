@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { buttonClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { tableSlug } from 'shared'
@@ -16,6 +16,13 @@ export function RenameTable({ table, noun, className = buttonClasses() }: { tabl
   const [name, setName] = useState(table)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // ADR 0030: other packages' rules on this Table name it by its old name, so a rename stops them.
+  const rules = useQuery({
+    queryKey: ['table-rules', table],
+    queryFn: () => api.get<{ rules: { app: string; title: string; validate?: string; guard?: string }[] }>(`/api/table_def/${encodeURIComponent(table)}/rules`),
+    enabled: open,
+  })
+  const stopping = rules.data?.rules ?? []
 
   function close() {
     if (busy) return
@@ -77,6 +84,16 @@ export function RenameTable({ table, noun, className = buttonClasses() }: { tabl
             <p className="mb-3 text-sm text-ink-muted">
               Its rows, history, comments, permissions and links from other Tables move to the new name. Its address changes too.
             </p>
+            {stopping.length > 0 && (
+              <div className="mb-3 text-sm text-ink" data-testid="rename-table-rules">
+                <p id="rename-table-rules-title" className="mb-1">These rules from other apps stop running under the new name:</p>
+                <ul aria-label="Rules that stop running" className="list-disc pl-5 text-ink-muted">
+                  {stopping.map((rule) => (
+                    <li key={rule.app}>{`${rule.title}: ${[rule.validate, rule.guard].filter(Boolean).join(' · ')}`}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <label className="mb-1 block text-sm text-ink" htmlFor="rename-table-input">
               New name
             </label>

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { copyShipped } from './build-instance-apps.mjs'
-import { buildApp, DevError } from './dev.mjs'
+import { buildApp, DevError, repositoryOf } from './dev.mjs'
 
 /** Every file under `folder`, as the instance takes them: relative path and base64. */
 export function filesOf(folder, under = '') {
@@ -28,7 +28,8 @@ async function main([appFolder, address]) {
   if (!key) throw new DevError('APP_DELIVERY_TOKEN is not set: the instance\'s deploy key')
   const root = resolve(appFolder)
   const started = Date.now()
-  buildApp({ root }, process.env)
+  // A client's package is installed with its repository (#1625).
+  buildApp({ root, repo: repositoryOf(root) }, process.env)
   const output = mkdtempSync(join(tmpdir(), 'deliver-'))
   try {
     const { name, version, target } = copyShipped(root, output)

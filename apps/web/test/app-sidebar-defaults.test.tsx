@@ -12,6 +12,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { tableHref } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
+import { grantRole } from 'server/test/fixtures'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
@@ -48,6 +49,13 @@ afterEach(() => {
 async function installBarProof(admin: TestClient) {
   expect(await discoverPackages([BAR_PROOF])).toEqual([])
   await admin.post('/api/install_app', { name: 'barproof' })
+}
+
+/** ADR 0030: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
+ *  grant that never opens the Admin; a grant to a role of their own, Bar Reader's included, would open it. */
+async function appOnlyReader(admin: TestClient, createUser: (opts: { roles: string[] }) => Promise<TestClient>) {
+  await grantRole(admin, { table: 'barproof.note', role: 'All', can_read: true })
+  return createUser({ roles: [] })
 }
 
 /** bar-proof's page, signed in as `as`: the bar first, then the app's sidebar with one row of its own. */
@@ -143,7 +151,7 @@ function recordCalls(): string[] {
 // #1549: Recently Opened and Frequent are everyone's (app-recents.test.tsx); the bell and Saved Views are the Admin's.
 test("someone who cannot use the Admin gets no bell or saved views on an app's page", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const { inside } = openAppPage(reader)
   // The page is drawn: its Search or Command field is there.
   await inside.findByTestId('command-field', {}, WAIT)
@@ -153,7 +161,7 @@ test("someone who cannot use the Admin gets no bell or saved views on an app's p
 
 test("an app's page asks nothing for the bell or saved views of someone who cannot use the Admin", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const urls = recordCalls()
   const { inside } = openAppPage(reader)
   await inside.findByTestId('command-field', {}, WAIT)
