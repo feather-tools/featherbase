@@ -253,4 +253,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (!existsSync(path.join(root, 'packages/shared/package.json'))) throw new Error(`not a platform source tree: ${root}`)
   for (const { name, tarball } of pack(path.resolve(output))) console.log(`packed ${name} -> ${path.join(output, tarball)}`)
+  // A client repository's .featherbase/: its shared skills come with the same platform version (#1648).
+  const { SHARED_SKILLS, skillsRepositoryFor, syncSharedSkills } = await import('./shared-skills.mjs')
+  const repo = skillsRepositoryFor(output)
+  if (repo) {
+    let commit = process.env.FEATHERBASE_SHA || null
+    try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch {}
+    try {
+      const { copied, removed } = syncSharedSkills({ platform: root, repo, skills: SHARED_SKILLS, commit })
+      console.log(`shared skills -> ${path.join(repo, '.claude', 'skills')}: ${copied.join(', ') || '(none listed)'}${removed.length ? `; removed ${removed.join(', ')}` : ''}`)
+    } catch (error) {
+      console.error(`!! ${error.message}`)
+      process.exit(1)
+    }
+  }
 }
