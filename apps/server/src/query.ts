@@ -227,10 +227,24 @@ export async function scopedWhere(
     else if (op === 'not related') {
       const { frag } = await relatedCond(field, value)
       condition = { frag: sql`not coalesce(${frag}, false)` }
-    } else condition = { frag: plainCond(field, op, value) }
+    } else {
+      assertPlainValue(field, op, value)
+      condition = { frag: plainCond(field, op, value) }
+    }
     return { frag: creatorColumns.has(field)
       ? sql`(${sql(tbl)}.created_by = ${user} and ${condition.frag})`
       : condition.frag }
+  }
+
+  // An address can carry any JSON: a value that is no text, number, true/false or empty (a list of them for
+  // in and not in) is the caller's mistake, said as one, not a failure of the read.
+  function assertPlainValue(field: string, op: string, value: unknown) {
+    if (op === 'is blank' || op === 'is not blank') return
+    const plain = (v: unknown) => v === null || v instanceof Date || ['string', 'number', 'bigint', 'boolean'].includes(typeof v)
+    const ok = op === 'in' || op === 'not in' ? Array.isArray(value) && value.every(plain) : plain(value)
+    if (!ok) throw new AppError('BadRequestError', op === 'in' || op === 'not in'
+      ? `${field}'s filter value must be a list of text, numbers, true or false`
+      : `${field}'s filter value must be text, a number, true or false, or null`)
   }
 
   function plainCond(logicalField: string, op: string, value: unknown): ReturnType<typeof sql> {
