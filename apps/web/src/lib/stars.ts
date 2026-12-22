@@ -48,6 +48,8 @@ export function moved(list: Star[], ref: Ref, above: Ref | null): Star[] {
 // While a change is on its way, an answer to an earlier one may not know it yet: the list is asked for again once the
 // last of them has landed.
 let onTheWay = 0
+// One save at a time, in the order they were made: two quick moves, or a star put on and off, never cross.
+let lastSave: Promise<unknown> = Promise.resolve()
 
 /** The changes a person makes to their stars. Each shows at once, and is taken back with a message if it fails. */
 export function useStarChange() {
@@ -61,7 +63,9 @@ export function useStarChange() {
       const before = queryClient.getQueryData<Star[]>(KEY)
       queryClient.setQueryData<Star[]>(KEY, (list) => list && next(list))
       try {
-        await save()
+        const saving = lastSave.then(save)
+        lastSave = saving.catch(() => {})
+        await saving
       } catch (err) {
         queryClient.setQueryData(KEY, before)
         toast({ tone: 'negative', message: `Your stars were not changed: ${err instanceof ApiError ? err.message : 'the server could not be reached.'}` })

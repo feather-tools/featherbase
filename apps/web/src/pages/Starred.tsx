@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit/internal'
 import { Indicator } from '../components/Indicator'
 import { RowStar } from '../components/RowStar'
@@ -34,8 +34,8 @@ export function Starred() {
           body="Star a record on its page or on its row in a list, and it shows here." />
       )}
       {finished.length > 0 && (
-        <Card className="p-2">
-          <div className="flex items-center justify-between gap-2">
+        <Card className="px-0 py-2">
+          <div className="flex items-center justify-between gap-2 px-2">
             <button type="button" aria-expanded={finishedOpen} onClick={() => setFinishedOpen(!finishedOpen)}
               className="flex items-center gap-2 rounded-control px-2 py-1 text-sm text-ink hover:text-action focus-visible:outline-2 focus-visible:outline-focus">
               <Fold aria-hidden size={16} className="text-ink-subtle" />
@@ -60,9 +60,9 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
   const [drag, setDrag] = useState<{ star: Star; order: Star[] } | null>(null)
   const [said, setSaid] = useState('')
   const list = useRef<HTMLUListElement>(null)
-  // A row moved by the keyboard keeps the focus, so it can be moved again.
+  // A row moved by the keyboard keeps the focus, before the next key can arrive, so it can be moved again.
   const refocus = useRef<string | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!refocus.current) return
     list.current?.querySelector<HTMLElement>(`[data-star-key="${CSS.escape(refocus.current)}"] [data-handle]`)?.focus()
     refocus.current = null
