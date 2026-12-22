@@ -145,21 +145,6 @@ test("a colleague's change made just after the page's own save is told", async (
   expect(title).toHaveValue('mine')
 })
 
-test("a save over someone else's change is refused, keeps what was typed and shows the notice", async ({ admin }) => {
-  await seed(admin)
-  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-late', title: 'before' })
-  // no socket: only the refused save can tell the page
-  const user = userEvent.setup()
-  const title = await openRow(admin, 'rt-late', 'before')
-  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
-  await user.clear(title)
-  await user.type(title, 'mine')
-  await user.click(screen.getByTestId('form-save'))
-  expect(await screen.findByTestId('stale-banner', {}, { timeout: 8000 })).toHaveTextContent('This record was changed in another session.')
-  expect(title).toHaveValue('mine')
-  expect(screen.queryByText(/has been modified after you loaded it/)).toBeNull()
-})
-
 test('Refresh with unsaved edits asks first, and keeping them keeps what was typed', async ({ admin }) => {
   await seed(admin)
   const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-ask', title: 'before' })
@@ -198,4 +183,21 @@ test('RT-003: an @mention shows the mentioned person an unread count with no rel
   await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: DT, ref_name: 'rt-mention', content: 'ping @rt.user ' } })
   const badge = await screen.findByTestId('unread-count', {}, { timeout: 8000 })
   expect(badge.textContent).toMatch(/[1-9]/)
+})
+
+test("a save over someone else's change is refused, keeps what was typed and shows the notice", async ({ admin }) => {
+  await seed(admin)
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-late', title: 'before' })
+  // No socket, so only the refused save can tell the page. Last in the file: the Admin's one socket is left on the
+  // stand-in that never connects, and a later test's bridge would never be dialled.
+  const user = userEvent.setup()
+  const title = await openRow(admin, 'rt-late', 'before')
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  await user.clear(title)
+  await user.type(title, 'mine')
+  expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
+  await user.click(screen.getByTestId('form-save'))
+  expect(await screen.findByTestId('stale-banner', {}, { timeout: 8000 })).toHaveTextContent('This record was changed in another session.')
+  expect(title).toHaveValue('mine')
+  expect(screen.queryByText(/has been modified after you loaded it/)).toBeNull()
 })

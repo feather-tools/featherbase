@@ -11,7 +11,6 @@ import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
 import { RowTitle } from '../lib/row-titles'
 import { useRowCapabilities } from '../lib/row-capabilities'
 import { useWhoAmI } from '../lib/session'
-import { useRealtime } from '../lib/realtime'
 import { isRowsReadOnly, isSourceReadOnly, tableLabel, useMeta, type ColumnDef } from '../lib/meta'
 import { useSettings } from '../lib/settings'
 import { useClientScripts, type Frm } from '../lib/client-scripts'
@@ -56,7 +55,7 @@ import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
-import { LeaveWarning } from '@featherbase/ui-kit'
+import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -191,7 +190,9 @@ export function FormView({
   const [deleteOffersRetire, setDeleteOffersRetire] = useState(false)
   const [retiring, setRetiring] = useState(false)
   const [purging, setPurging] = useState(false)
-  const [staleBanner, setStaleBanner] = useState(false)
+  // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
+  const [refusedStale, setRefusedStale] = useState(false)
+  const [ownChange, setOwnChange] = useState(false)
   const [scriptError, setScriptError] = useState<string | null>(null)
   // #910 / #800: the row's areas. Form, Map and Tree are part of the path,
   // so a step brings back the view it showed.
@@ -232,13 +233,11 @@ export function FormView({
   const onloadFiredFor = useRef<string | null>(null)
   const rowKey = `${table}/${name}`
 
-  // RT-002: another session saving this document shows a refresh banner.
-  // The user's own save is suppressed via a short window (their save
-  // triggers a local refetch already).
-  const suppressStaleUntil = useRef(0)
-  useRealtime(isNew ? [] : [`row:${table}:${name}`], (e) => {
-    if (e.event === 'updated' && Date.now() > suppressStaleUntil.current) setStaleBanner(true)
-  })
+  // RT-002, #1671: someone else's change to this row is told. The row is read apart from the form's own query, so
+  // reading its new stamp never redraws the form; a later stamp than the form holds is someone else's, so the page's
+  // own save (or retire) needs no muting, and a colleague's change just after it is told.
+  const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : doc.data })
+  const staleNotice = !saving && !ownChange && (changedElsewhere || refusedStale)
 
   const baseline = useMemo(() => {
     if (isNew) return {}
@@ -487,7 +486,6 @@ export function FormView({
       } else {
         delete payload.row_id
       }
-      suppressStaleUntil.current = Date.now() + 2000
       // A typed-in ID is a create, never an upsert: through save_row an ID
       // already in use would be read as an update of that row (#324).
       const saved = asksRowId
@@ -522,6 +520,8 @@ export function FormView({
         setSavedAt(new Date())
       }
     } catch (err) {
+      // #1671: refused over someone else's change: what was typed stays, and the notice says why.
+      if (err instanceof ApiError && err.status === 409 && err.message.includes('has been modified after you loaded it')) { setRefusedStale(true); return }
       if (err instanceof ApiError && err.fields) setErrors(err.fields)
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
@@ -791,12 +791,14 @@ export function FormView({
               onClick={async () => {
                 setRecordActionsOpen(false)
                 setBanner(null)
-                suppressStaleUntil.current = Date.now() + 2000
+                setOwnChange(true)
                 try {
                   await reactivateRow(queryClient, table, name)
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
+                } finally {
+                  setOwnChange(false)
                 }
               }}
               data-testid="form-reactivate"
@@ -1020,8 +1022,8 @@ export function FormView({
           table={table}
           name={name}
           // The person's own retire is not someone else's change (RT-002).
-          onSubmit={() => { suppressStaleUntil.current = Date.now() + 2000 }}
-          onClose={() => setRetiring(false)}
+          onSubmit={() => setOwnChange(true)}
+          onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
       {!isNew && <RetiredNotice row={baseline} table={table} />}
@@ -1078,27 +1080,12 @@ export function FormView({
           </button>
         </p>
       )}
-      {staleBanner && (
-        <div
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-caution-tint px-3 py-2 text-sm"
-          data-testid="stale-banner"
-        >
-          <span className="text-ink">
-            This document was changed in another session.
-          </span>
-          <button
-            onClick={async () => {
-              await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
-              await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
-              setStaleBanner(false)
-            }}
-            data-testid="stale-refresh"
-            className={buttonClasses()}
-          >
-            Refresh
-          </button>
-        </div>
-      )}
+      <ChangedElsewhere open={staleNotice} unsaved={unsaved} t={t}
+        onRefresh={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
+          await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
+          setRefusedStale(false)
+        }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">
           {overrideTarget.isError ? 'Cannot load the selected Table. Choose another Table or try again.' : 'Loading the selected Table…'}

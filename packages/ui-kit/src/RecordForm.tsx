@@ -8,6 +8,7 @@
 //   <SaveState form={form} />                              // "Not saved" or "✓ Saved"
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { buttonClasses } from './Button'
+import { UnsavedDialog } from './LeaveWarning'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 type Row = Record<string, unknown>
@@ -28,14 +29,14 @@ export interface RecordForm<T extends Row = Row> {
   errors: Partial<Record<keyof T & string, string>>
   /** A refusal of the last save that is about no one field. */
   refusal: string | null
-  /** Someone else changed the record while the form had unsaved edits, or a save was refused for it. */
+  /** Someone else changed the record since the form showed it, or a save was refused for it. */
   changedElsewhere: boolean
   /** The record could not be read. */
   error: Error | undefined
   /** Saves the values with the record's stamp; true when saved. */
   save(): Promise<boolean>
   /** Drops the edits and shows the record as it is now. */
-  refresh(): void
+  refresh(): Promise<void>
 }
 
 const stampOf = (row: Row | undefined) => (row ? row.updated_at : undefined)
@@ -50,43 +51,54 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** The platform's refusal of a save made over someone else's change; its other 409s (an upgraded app) are not. */
 const STALE = 'has been modified after you loaded it'
 
+const rowPath = (table: string, row: string) => `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
+
+/** #1671: whether someone else changed one record since the version a form `holds`: the record is read live, apart
+ *  from whatever the form reads it through, and a read with a later stamp than the form's counts. The form's own save
+ *  gives it the new stamp, so nothing need be muted after it; a read that left before the save is earlier. Nothing is
+ *  watched while `row` is null (a record not yet made). */
+export function useChangedElsewhere({ table, row, holds }: { table: string; row: string | null; holds: Row | undefined }): boolean {
+  const read = usePlatformRead<Row>(row === null ? null : rowPath(table, row), row === null ? {} : { live: { table, row } })
+  return !!read.data && !!holds && later(read.data, holds)
+}
+
 /** One record of `table`, edited and saved as the Admin's form does it. */
 export function useRecordForm<T extends Row = Row>({ table, row }: { table: string; row: string }): RecordForm<T> {
   const calls = usePlatform()
   const changed = usePlatformChange()
-  const path = `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
+  const path = rowPath(table, row)
   const read = usePlatformRead<T>(path, { live: { table, row } })
+  const newest = useRef(read.data)
+  newest.current = read.data
   const [record, setRecord] = useState<T>()
   const [values, setValues] = useState<T>()
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [errors, setErrors] = useState<Partial<Record<keyof T & string, string>>>({})
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [changedElsewhere, setChangedElsewhere] = useState(false)
+  const [refusedStale, setRefusedStale] = useState(false)
   // A form moved to another row starts afresh: nothing of the last row is shown or saved under this one.
   const [shownPath, setShownPath] = useState(path)
   if (shownPath !== path) {
     setShownPath(path); setRecord(undefined); setValues(undefined); setSavedAt(null)
-    setErrors({}); setRefusal(null); setChangedElsewhere(false)
+    setErrors({}); setRefusal(null); setRefusedStale(false)
   }
   // What the form holds now, for a save to find what was typed while it was out.
   const latest = useRef(values)
   latest.current = values
   const dirty = record !== undefined && !same(values, record)
+  // Someone else's version is told, never taken unasked (core-forms, "See a change made while the row is open").
+  const newer = !!read.data && !!record && later(read.data, record)
+  const changedElsewhere = !saving && (newer || refusedStale)
 
   const show = useCallback((next: T) => {
-    setRecord(next); setValues(next); setErrors({}); setRefusal(null); setChangedElsewhere(false); setSavedAt(null)
+    setRecord(next); setValues(next); setErrors({}); setRefusal(null); setRefusedStale(false); setSavedAt(null)
   }, [])
 
-  // A newer version read: taken when nothing is unsaved, else the person is told and keeps their edits.
+  // The record's first read is shown; a later one waits for Refresh.
   useEffect(() => {
-    const next = read.data
-    if (!next || saving) return
-    if (!record) { show(next); return }
-    if (!later(next, record)) return
-    if (dirty) setChangedElsewhere(true)
-    else show(next)
-  }, [read.data, record, saving, dirty, show])
+    if (read.data && !record) show(read.data)
+  }, [read.data, record, show])
 
   // Leaving or reloading with unsaved edits asks first. In-app moves are the page's own router's to guard.
   useEffect(() => {
@@ -112,7 +124,8 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
       return true
     } catch (e) {
       const { status, fields, message } = (e ?? {}) as { status?: number; fields?: Record<string, string>; message?: string }
-      if (status === 409 && message?.includes(STALE)) setChangedElsewhere(true)
+      // Refused over someone else's change: what was typed stays, and the notice says why.
+      if (status === 409 && message?.includes(STALE)) setRefusedStale(true)
       else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
       else setRefusal(message || 'That did not save. Try again.')
       return false
@@ -131,21 +144,46 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
     dirty, saving, savedAt, errors, refusal, changedElsewhere,
     error: read.error,
     save,
-    refresh: () => { if (read.data) show(read.data); void changed(path) },
+    refresh: async () => {
+      await changed(path)
+      if (newest.current) show(newest.current)
+    },
   }
+}
+
+/** "This record was changed in another session.", with Refresh to bring in the latest version: the Admin's form's and
+ *  a package's. With unsaved edits Refresh asks first, saying they will be lost. `t` gives the page's own words. */
+export function ChangedElsewhere({ open, unsaved, onRefresh, t = (text) => text }: {
+  open: boolean
+  unsaved: boolean
+  onRefresh: () => void | Promise<void>
+  t?: (text: string) => string
+}) {
+  const [asking, setAsking] = useState(false)
+  if (!open) return null
+  return (
+    <>
+      <div role="status" data-testid="stale-banner"
+        className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-caution-tint px-3 py-2 text-sm">
+        <span className="text-ink">{t('This record was changed in another session.')}</span>
+        <button type="button" data-testid="stale-refresh" className={buttonClasses()}
+          onClick={() => { if (unsaved) setAsking(true); else void onRefresh() }}>
+          {t('Refresh')}
+        </button>
+      </div>
+      <UnsavedDialog open={asking} testId="unsaved-refresh-dialog"
+        title={t('Refresh and lose your changes?')}
+        body={t('What you typed here will be lost, and the record shown as it is now.')}
+        stay={t('Keep editing')} go={t('Refresh and lose changes')}
+        onStay={() => setAsking(false)} onGo={() => { setAsking(false); void onRefresh() }} />
+    </>
+  )
 }
 
 /** The form's notices: someone else changed the record (with Refresh to take their version), or a refusal of the
  *  last save that is about no one field. Nothing when there is neither. */
 export function SaveNotice({ form }: { form: RecordForm<any> }) {
-  if (form.changedElsewhere)
-    return (
-      <div role="status" data-testid="changed-elsewhere"
-        className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-caution-tint px-3 py-2 text-sm">
-        <span className="text-ink">This record was changed in another session.</span>
-        <button type="button" onClick={form.refresh} className={buttonClasses()}>Refresh</button>
-      </div>
-    )
+  if (form.changedElsewhere) return <ChangedElsewhere open unsaved={form.dirty} onRefresh={form.refresh} />
   if (form.refusal)
     return <div role="alert" data-testid="save-refusal" className="mb-3 rounded-control bg-negative-tint px-3 py-2 text-sm text-ink">{form.refusal}</div>
   return null
