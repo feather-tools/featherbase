@@ -1,0 +1,240 @@
+<!doctype html>
+<!--
+  Mockup (#1650): a star on every record, drawn with the look kit on top of the agreed list view (#1623).
+  Each state opens with ?state=<name>:
+    list-stay · list-top · list-starred        question 1, on the list
+    side-one · side-grouped                    question 2, in the sidebar
+    done-stay · done-leave · done-fold         question 3, a finished record
+    record                                     a record's own page
+    tickets                                    inside a package that draws its own screens
+  All names and figures are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Any Record</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .list-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; }
+  .list-tools-left { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; flex: 1 1 20rem; }
+  .list-tools-right { display: flex; align-items: flex-end; gap: 0.5rem; margin-left: auto; }
+  .field-box { width: 8rem; }
+  .search-box { width: 10rem; }
+  .pick { width: 1.25rem; }
+  .fb-table .pick + .pick { padding-left: 0; padding-right: 0; }
+  .one-line { white-space: nowrap; }
+  .star { font-size: 1.125rem; line-height: 1; background: none; border: 0; padding: 0.25rem; cursor: pointer; }
+  .title-row { display: flex; align-items: center; gap: 0.5rem; }
+  .side { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; gap: 1rem; padding: 1rem; }
+  .side-group { display: flex; flex-direction: column; gap: 0.375rem; }
+  .side-foot { margin-top: auto; }
+  .entry { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .entry .fb-record-link, .entry .fb-link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { padding-left: 0.5rem; }
+  .tile { flex: none; width: 2rem; text-align: center; padding-left: 0; padding-right: 0; }
+  .split { display: grid; grid-template-columns: 22rem 1fr; gap: 1rem; align-items: start; }
+  .ticket { display: grid; grid-template-columns: auto 1fr auto; gap: 0.25rem 0.5rem; align-items: center; padding: 0.625rem; }
+  .ticket .meta { grid-column: 2 / 4; }
+  .facts { display: grid; grid-template-columns: 8rem 1fr; gap: 0.5rem 1rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder side" aria-label="Featherbase shell" id="side"></aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+
+<script type="application/json" id="fb-data">
+{
+  "people": [
+    { "person_id": "PR-1002", "person": "Kavitha Ram", "role": "Team Lead", "place": "Head Office" },
+    { "person_id": "PR-1007", "person": "Priya Raman", "role": "Planner", "place": "Head Office" }
+  ],
+  "tasks": [
+    { "row_id": "TASK-0021", "title": "Book the venue", "done": false, "due_on": "2026-12-22", "state": "Open", "owner": "PR-1002", "starred": false },
+    { "row_id": "TASK-0022", "title": "Send the invitations", "done": false, "due_on": "2026-12-23", "state": "Waiting", "owner": "PR-1002", "starred": false },
+    { "row_id": "TASK-0023", "title": "Order the cake", "done": false, "due_on": "2026-12-24", "state": "Open", "owner": "PR-1007", "starred": true },
+    { "row_id": "TASK-0024", "title": "Confirm the caterer", "done": false, "due_on": "2026-12-26", "state": "Open", "owner": "PR-1002", "starred": false },
+    { "row_id": "TASK-0025", "title": "Pay the florist", "done": false, "due_on": "2026-12-27", "state": "Open", "owner": "PR-1002", "starred": true },
+    { "row_id": "TASK-0026", "title": "Print name cards", "done": false, "due_on": "2026-12-28", "state": "Open", "owner": "PR-1007", "starred": false },
+    { "row_id": "TASK-0027", "title": "Test the sound system", "done": false, "due_on": "2026-12-29", "state": "Open", "owner": "PR-1007", "starred": false },
+    { "row_id": "TASK-0028", "title": "Hire a photographer", "done": false, "due_on": "2026-12-30", "state": "Open", "owner": "PR-1002", "starred": true }
+  ],
+  "starred_elsewhere": [
+    { "table": "Ticket", "row_id": "FT-00041", "title": "Printer on floor 2 is jammed", "state": "In progress" },
+    { "table": "Ticket", "row_id": "FT-00038", "title": "New laptop for Priya", "state": "New" },
+    { "table": "Person", "row_id": "PR-1007", "title": "Priya Raman", "state": null }
+  ],
+  "starred_order": ["TASK-0025", "FT-00041", "TASK-0023", "TASK-0028", "FT-00038", "PR-1007"],
+  "finished": ["TASK-0023"],
+  "tickets": [
+    { "row_id": "FT-00041", "title": "Printer on floor 2 is jammed", "kind": "Repair", "state": "In progress", "assigned": "Kavitha Ram", "starred": true },
+    { "row_id": "FT-00040", "title": "Badge does not open the side door", "kind": "Access", "state": "New", "assigned": "Unassigned", "starred": false },
+    { "row_id": "FT-00038", "title": "New laptop for Priya", "kind": "Purchase", "state": "New", "assigned": "Kavitha Ram", "starred": true },
+    { "row_id": "FT-00035", "title": "Meeting room screen flickers", "kind": "Repair", "state": "In progress", "assigned": "Priya Raman", "starred": false }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data()
+  const esc = fbLook.escape
+  const people = new Map(data.people.map((p) => [p.person_id, p]))
+  const state = new URLSearchParams(location.search).get('state') || 'list-stay'
+  const showDone = state.startsWith('done-')
+  const chipOf = { Open: 'green', 'In progress': 'green', Waiting: 'amber', New: 'amber', Closed: 'grey' }
+
+  // The star each person put on a record: kept beside the data, so a click in the mockup works.
+  const stars = new Set(data.starred_order)
+  // In the "finished" states the cake is ordered: its task is Closed.
+  const tasks = data.tasks.map((t) => showDone && data.finished.includes(t.row_id) ? { ...t, state: 'Closed', done: true } : t)
+  if (state === 'done-leave') data.finished.forEach((id) => stars.delete(id))
+  const view = { starredOnly: state === 'list-starred' }
+
+  const records = new Map([
+    ...tasks.map((t) => [t.row_id, { ...t, table: 'Task' }]),
+    ...data.starred_elsewhere.map((r) => [r.row_id, r]),
+  ])
+
+  const recordLink = (table, row, name) =>
+    `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(row)}"><span class="fb-record-name">${esc(name)}</span></a>`
+  const chip = (s) => (s ? `<span class="fb-chip fb-chip--compact fb-chip--${chipOf[s]}">${esc(s)}</span>` : '')
+  function personLink(id) {
+    const p = people.get(id)
+    return `<span class="fb-person"><a class="fb-record-link" href="#" data-table="Person" data-row="${esc(id)}"><span class="fb-record-name">${esc(p.person)}</span> <span class="fb-record-detail">· ${esc(id)} · ${esc(p.role)} · ${esc(p.place)}</span></a></span>`
+  }
+  /** The star: the same two marks a shared saved view uses today, ★ on and ☆ off. */
+  function star(row, title) {
+    const on = stars.has(row)
+    return `<button type="button" class="star ${on ? 'fb-caution' : 'fb-subtle'}" data-star="${esc(row)}" aria-pressed="${on}" aria-label="${on ? 'Remove the star from' : 'Star'} ${esc(title)}">${on ? '★' : '☆'}</button>`
+  }
+
+  // ==== The sidebar ====
+  function entry(id) {
+    const r = records.get(id)
+    return `<div class="entry"><span class="fb-tag tile" title="${esc(r.table)}">${esc(r.table.slice(0, 2))}</span>${recordLink(r.table, r.row_id, r.title)}</div>`
+  }
+  function starredGroup() {
+    const ids = data.starred_order.filter((id) => stars.has(id))
+      .concat([...stars].filter((id) => !data.starred_order.includes(id) && records.has(id)))
+    if (!ids.length) return ''
+    if (state === 'side-grouped') {
+      const byTable = new Map()
+      ids.forEach((id) => { const t = records.get(id).table; byTable.set(t, [...(byTable.get(t) || []), id]) })
+      return `<div class="side-group"><p class="fb-label-text fb-muted">Starred</p>${[...byTable].map(([t, list]) => `
+        <p class="fb-small fb-muted sub">${esc(t)} · ${list.length}</p>
+        ${list.map((id) => `<div class="entry sub">${recordLink(t, id, records.get(id).title)}</div>`).join('')}`).join('')}</div>`
+    }
+    const fold = state === 'done-fold' ? ids.filter((id) => data.finished.includes(id)) : []
+    const shown = ids.filter((id) => !fold.includes(id))
+    return `<div class="side-group"><p class="fb-label-text fb-muted">Starred</p>
+      ${shown.map(entry).join('')}
+      ${fold.length ? `<div class="entry"><a class="fb-link fb-small" href="#">${fold.length} Finished</a><a class="fb-small fb-subtle" href="#">Clear</a></div>` : ''}
+    </div>`
+  }
+  function sidebar() {
+    const app = state === 'tickets'
+    const places = app ? ['All Tickets', 'Assigned To Me', 'My Requests'] : ['Tasks', 'People', 'System']
+    document.getElementById('side').innerHTML = `
+      <strong class="fb-text">${app ? 'Tickets' : 'Featherbase'}</strong>
+      <div class="fb-search"><input class="fb-input" type="search" placeholder="Search or Command"></div>
+      <div class="side-group"><p class="fb-label-text fb-muted">${app ? 'Tickets' : 'Modules'}</p>
+        ${places.map((p, i) => `<a class="fb-link fb-text ${i ? '' : 'fb-strong'}" href="#">${esc(p)}</a>`).join('')}</div>
+      ${starredGroup()}
+      <div class="side-group"><p class="fb-label-text fb-muted">Recently Opened</p>
+        <div class="entry"><a class="fb-link fb-text" href="#">${app ? 'All Tickets' : 'Task'}</a><span class="fb-small fb-subtle">now</span></div></div>
+      <div class="side-group"><p class="fb-label-text fb-muted">Saved Views</p>
+        <a class="fb-link fb-text" href="#">Due This Week</a></div>
+      ${app ? '' : '<div class="side-foot"><a class="fb-link fb-text fb-strong" href="#">Settings</a></div>'}`
+  }
+
+  // ==== The list ====
+  function rows() {
+    const list = view.starredOnly ? tasks.filter((t) => stars.has(t.row_id)) : [...tasks]
+    if (state === 'list-top') list.sort((a, b) => stars.has(b.row_id) - stars.has(a.row_id))
+    return list
+  }
+  function list() {
+    const shown = rows()
+    const starred = tasks.filter((t) => stars.has(t.row_id)).length
+    return `
+      <header class="fb-page-header"><div class="fb-page-header-row">
+        <div class="fb-page-header-lead"><h1 class="fb-title">Task</h1><div class="fb-count"><span>${view.starredOnly ? `${shown.length} of ${tasks.length}` : `${tasks.length} total`}</span></div></div>
+        <div class="fb-actions">
+          <a href="#new" class="fb-button fb-button--primary"><span class="fb-icon fb-icon--plus" aria-hidden="true"></span>New</a>
+          <button type="button" class="fb-button">More <span class="fb-icon fb-icon--16 fb-icon--chevron-down" aria-hidden="true"></span></button>
+        </div></div></header>
+      <div class="list-tools">
+        <div class="list-tools-left">
+          <div class="search-box"><label class="fb-label" for="q">Search</label><div class="fb-search"><input class="fb-input" id="q" type="search" placeholder="Search Task"></div></div>
+          <div class="field-box"><label class="fb-label" for="f-state">State</label><div class="fb-select"><select class="fb-input" id="f-state"><option>All</option></select></div></div>
+          <div><span class="fb-label" id="status-label">Status</span>
+            <div class="fb-segmented" role="group" aria-labelledby="status-label"><button type="button" aria-pressed="true">Active</button><button type="button" aria-pressed="false">Retired</button><button type="button" aria-pressed="false">All</button></div></div>
+          <button type="button" class="fb-button ${view.starredOnly ? 'fb-button--primary' : ''}" id="starred" aria-pressed="${view.starredOnly}">${view.starredOnly ? '★' : '☆'} Starred ${starred}</button>
+          <button type="button" class="fb-button">Add Filter</button>
+        </div>
+        <div class="list-tools-right"><button type="button" class="fb-button">Quick Filter</button><button type="button" class="fb-button">Views</button></div>
+      </div>
+      <div class="fb-table-scroll" role="region" aria-label="Task rows" tabindex="0"><table class="fb-table">
+        <thead><tr><th scope="col" class="pick"><input type="checkbox" aria-label="Select all"></th><th scope="col" class="pick"><span aria-label="Star"></span></th>
+          <th scope="col">Title</th><th scope="col">Done</th><th scope="col">Due On ↑</th><th scope="col">State</th><th scope="col">Owner</th></tr></thead>
+        <tbody>${shown.map((r) => `
+          <tr><td class="pick"><input type="checkbox" aria-label="Select ${esc(r.title)}"></td>
+            <td class="pick">${star(r.row_id, r.title)}</td>
+            <th scope="row" class="one-line">${recordLink('Task', r.row_id, r.title)}</th>
+            <td><span role="checkbox" aria-checked="${r.done}" aria-label="Done: ${esc(r.title)}" class="fb-icon fb-icon--20 fb-icon--circle-check ${r.done ? 'fb-positive' : 'fb-subtle'}"></span></td>
+            <td class="one-line">${fbLook.date(r.due_on)}</td><td>${chip(r.state)}</td><td class="one-line">${personLink(r.owner)}</td></tr>`).join('')}</tbody>
+      </table></div>`
+  }
+
+  // ==== A record's own page ====
+  function record() {
+    const r = records.get('TASK-0025')
+    return `
+      <header class="fb-page-header">
+        <nav class="fb-breadcrumb"><a class="fb-link" href="#">Tasks</a> / <a class="fb-link" href="#">Task</a> / ${esc(r.title)}</nav>
+        <div class="fb-page-header-row">
+          <div class="fb-page-header-lead title-row"><h1 class="fb-title">${esc(r.title)}</h1>${star(r.row_id, r.title)}</div>
+          <div class="fb-actions"><button type="button" class="fb-button">Record Actions</button><button type="button" class="fb-button fb-button--primary">Save</button></div>
+        </div></header>
+      <section class="fb-card"><div class="fb-card-body facts fb-text">
+        <span class="fb-muted">Row ID</span><span>${esc(r.row_id)}</span>
+        <span class="fb-muted">State</span><span>${chip(r.state)}</span>
+        <span class="fb-muted">Due On</span><span>${fbLook.date(r.due_on)}</span>
+        <span class="fb-muted">Owner</span><span>${personLink(r.owner)}</span></div></section>`
+  }
+
+  // ==== Inside Tickets, a package that draws its own screens ====
+  function tickets() {
+    const open = data.tickets[0]
+    return `
+      <header class="fb-page-header"><div class="fb-page-header-row">
+        <div class="fb-page-header-lead"><h1 class="fb-title">All Tickets</h1><div class="fb-count">${data.tickets.length}</div></div>
+        <div class="fb-actions"><button type="button" class="fb-button fb-button--primary">New Ticket</button></div></div></header>
+      <div class="split">
+        <div class="fb-stack fb-stack--tight">${data.tickets.map((t) => `
+          <div class="fb-card ticket">${star(t.row_id, t.title)}<span class="fb-text">${recordLink('Ticket', t.row_id, t.title)}</span>${chip(t.state)}
+            <span class="fb-small fb-muted meta">${esc(t.row_id)} · ${esc(t.kind)} · ${t.assigned === 'Unassigned' ? 'Unassigned' : recordLink('Person', data.people.find((p) => p.person === t.assigned).person_id, t.assigned)}</span></div>`).join('')}</div>
+        <section class="fb-card"><div class="fb-card-body fb-stack">
+          <div class="title-row"><h2 class="fb-title">${esc(open.title)}</h2>${star(open.row_id, open.title)}</div>
+          <div class="facts fb-text"><span class="fb-muted">Ticket</span><span>${esc(open.row_id)}</span><span class="fb-muted">Type</span><span>${esc(open.kind)}</span><span class="fb-muted">State</span><span>${chip(open.state)}</span></div>
+        </div></section>
+      </div>`
+  }
+
+  function render() {
+    sidebar()
+    document.getElementById('screen').innerHTML = `${state === 'record' ? record() : state === 'tickets' ? tickets() : list()}
+      <p class="fb-small"><span class="fb-tag">not in the kit</span> the star; the sidebar's outline; the round tick and the square row box, as in #1623</p>`
+  }
+  document.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-star]')
+    if (button) { const id = button.dataset.star; stars.has(id) ? stars.delete(id) : stars.add(id); render() }
+    if (e.target.closest('#starred')) { view.starredOnly = !view.starredOnly; render() }
+  })
+  render()
+</script>
+</body>
+</html>
