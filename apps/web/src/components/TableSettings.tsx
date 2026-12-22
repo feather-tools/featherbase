@@ -54,7 +54,7 @@ export function TableSettings({ table }: { table: string }) {
     enabled: Boolean(meta.data),
     queryFn: () => api.post<{ count: number }>('/api/dashboard/count', { table }),
   })
-  const rules = usePackageRules(table)
+  const rules = usePackageRules(table, Boolean(meta.data))
 
   if (meta.isLoading) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.isError || !meta.data)
