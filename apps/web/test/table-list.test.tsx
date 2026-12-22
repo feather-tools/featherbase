@@ -744,3 +744,22 @@ test("a page that turns to another Table shows that Table's list as the person l
   await userEvent.click(screen.getByRole('button', { name: 'Views' }))
   expect(screen.getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('the rows picked are let go once the list shows other rows, and none can be picked on a Table nobody may change here', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('20 selected')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Item 25' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('19 selected')
+  // This person may neither change nor delete any of them: nothing is offered but to let them go.
+  expect(screen.queryByTestId('bulk-delete')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('bulk-edit-field')).not.toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
+  cleanup()
+  meta = { ...META, system_written: true } as typeof META
+  renderList()
+  await rowsShown(['Item 24'])
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+})

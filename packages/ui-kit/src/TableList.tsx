@@ -11,6 +11,7 @@
 // the Table, in the same place the Admin's list keeps them, so the two open alike.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
+import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
 import { tagClasses } from './Chip'
@@ -36,6 +37,7 @@ import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './Retirement'
 import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
+import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
 import { ViewsMenu } from './ViewsMenu'
@@ -138,7 +140,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
 function OneTableList({ table, name, fresh }: { table: string; name: string; fresh: boolean }) {
   const calls = usePlatform()
   const at = encodeURIComponent(table)
-  const meta = usePlatformRead<ListTableMeta>(`/api/table/${at}:meta`)
+  const meta = usePlatformRead<ListTableMeta & RowsWritableMeta>(`/api/table/${at}:meta`)
   const display = usePlatformRead<DisplaySettings>('/api/settings')
   const own = usePlatformRead<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`)
   const tableDefault = usePlatformRead<{ default: { settings?: TableViewSettings } | null }>(`/api/table_view_default/${at}`)
@@ -197,6 +199,8 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   // Retired's own filter narrows the rows and is never a chip.
   const ownFilters: Filter[] = retirable && status === 'retired' ? [['retired_at', '!=', null]] : []
   const asked: Filter[] = [...(filters ?? []), ...ownFilters]
+  // UI-012: the rows picked for the bulk bar, none once the list shows other rows.
+  const { selected, select, toggle } = useRowSelection(JSON.stringify([asked, withRetired, start]))
   if (asked.length) query.set('filters', JSON.stringify(asked))
   query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : [])])]))
   if (withRetired) query.set('with_retired', 'true')
@@ -276,6 +280,8 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
   const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
   const settings = display.data
+  // EDS-13: rows nobody may change here have no boxes and no bar.
+  const selectable = !isRowsReadOnly(meta.data)
   const viewDiffers = ownSettled && listDiffers(meta.data, td, { arrangement, shownSort, compact, status, narrowOpen: mine.narrowOpen === true })
   const density = compact ? 'compact' : 'comfortable'
   // #1276: the column a list totals: money first, then other measures.
@@ -378,12 +384,19 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
       {filters !== null && addFilterOpen && (
         <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} onLinkedAdded={() => setAddFilterOpen(false)} />
       )}
+      <BulkBar table={table} meta={meta.data} selected={selected} onSelect={select}
+        nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />
       <QuickFilterBeside panel={quickFilter.panel}>
       <div className="relative">
       <div className="featherbase-scroll overflow-auto" ref={setTableScroll} data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>
           <thead className="sticky top-0 z-[2]">
             <tr>
+              {selectable && (
+                <th className={headCellClasses({ first: true, className: 'w-8' })}>
+                  <SelectAllRows ids={rows.map((r) => String(r.row_id))} selected={selected} onSelect={select} />
+                </th>
+              )}
               {columns.map((column, i) => <SortHeading key={column.column_name} column={column} first={i === 0} sort={shownSort} onSort={sortBy} />)}
               {/* Takes the spare width, so columns stay as wide as their content. */}
               <td aria-hidden className={headCellClasses({ last: true, className: 'w-full p-0' })} />
@@ -393,6 +406,11 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
           <tbody data-testid="list-rows">
             {rows.map((row) => (
               <tr key={String(row.row_id)} className="group" data-row-id={String(row.row_id)}>
+                {selectable && (
+                  <td className={cellClasses({ density, first: true })}>
+                    <SelectRow title={nameOf(row)} selected={selected.has(String(row.row_id))} onToggle={() => toggle(String(row.row_id))} />
+                  </td>
+                )}
                 {columns.map((column, i) => (
                   <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), density, className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
                     <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
@@ -410,7 +428,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
             ))}
             {!rows.length && (
               <tr>
-                <td colSpan={columns.length + 1} className={`px-3 py-8 text-center ${list.error ? 'text-negative' : 'text-ink-subtle'}`}
+                <td colSpan={columns.length + (selectable ? 2 : 1)} className={`px-3 py-8 text-center ${list.error ? 'text-negative' : 'text-ink-subtle'}`}
                   data-testid={list.error ? 'list-rows-error' : undefined}>
                   {noRows}
                 </td>
