@@ -27,7 +27,7 @@ const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', '
 /** The suppliers the Items link to, as the platform's picker searches them. */
 const SUPPLIERS = [{ row_id: 'SUP-1', supplier_name: 'Hillside Farm' }, { row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }]
 function answerSuppliers(path: string) {
-  if (path === '/api/table/pantry.supplier:meta') return { name: 'pantry.supplier', title_column: 'supplier_name', columns: [{ column_name: 'supplier_name' }] }
+  if (path === '/api/table/pantry.supplier:meta') return { ...META, name: 'pantry.supplier', label: 'Supplier', title_column: 'supplier_name', columns: [column('supplier_name', 'Data')] }
   const one = SUPPLIERS.find((s) => path === `/api/table/pantry.supplier/${s.row_id}`)
   if (one) return one
   const like = (JSON.parse(new URL(path, 'http://x').searchParams.get('filters') ?? '[]') as [string, string, string][])
@@ -68,13 +68,13 @@ let titles: { table: string; row_id: string; title: string }[] = []
 /** Quick Filter's counts: each list's values, under the filters asked with it. */
 function answerNarrow(path: string) {
   const q = new URL(path, 'http://x').searchParams
-  const lists = JSON.parse(q.get('lists')!) as { path: { column: string }[]; pick?: [string, string, string[]] }[]
+  const lists = JSON.parse(q.get('lists')!) as { path: { column: string }[]; pick?: unknown }[]
   const count = (rows: Record<string, unknown>[], column: string) => {
     const by = new Map<string | null, number>()
     for (const row of rows) by.set((row[column] ?? null) as string | null, (by.get((row[column] ?? null) as string | null) ?? 0) + 1)
     return [...by].map(([value, n]) => ({ value, count: n })).sort((a, b) => b.count - a.count)
   }
-  return { lists: lists.map((l) => ({ values: count(ROWS, l.path[0].column) })) }
+  return { lists: lists.map((l) => ({ values: count(ROWS, l.path[0]?.column ?? 'row_id') })) }
 }
 
 function renderList() {
@@ -528,15 +528,22 @@ test('Add filter offers Linked to…, which keeps the rows linked to the ones pi
   await userEvent.click(screen.getByTestId('filter-toggle'))
   await screen.findByRole('option', { name: 'Linked to…' })
   await userEvent.selectOptions(screen.getByTestId('filter-field'), 'Linked to…')
-  await screen.findByRole('option', { name: 'pantry.supplier' }).catch(() => null)
-  await waitFor(() => expect(within(screen.getByTestId('linked-table')).getAllByRole('option').length).toBeGreaterThan(1))
-  await userEvent.selectOptions(screen.getByTestId('linked-table'), within(screen.getByTestId('linked-table')).getAllByRole('option')[1])
+  await userEvent.selectOptions(screen.getByTestId('linked-table'), await within(screen.getByTestId('linked-table')).findByRole('option', { name: 'Supplier' }))
   await userEvent.click(await screen.findByRole('checkbox', { name: /Hillside Farm/ }))
   await userEvent.click(screen.getByTestId('linked-add'))
   await waitFor(() => expect(names()).toEqual(['Item 25']))
-  expect(await screen.findByText(/^Linked to .*: Hillside Farm$/)).toBeInTheDocument()
+  // What Quick Filter could have picked reads as its pick does, as in the Admin.
+  await waitFor(() => expect(screen.getByTestId('filter-chip')).toHaveTextContent('Supplier: Hillside Farm'))
   // Added: the Add filter row closes, as in the Admin.
   expect(screen.queryByTestId('filter-field')).not.toBeInTheDocument()
+})
+
+test('a chip words a filter that follows links as its steps, never as its raw value', async () => {
+  meta = WITH_SUPPLIER
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  own = { filters: [['supplier', 'not related', { table: 'pantry.supplier', filters: [['row_id', 'in', ['SUP-1']]] }]] }
+  renderList()
+  await waitFor(() => expect(screen.getByTestId('filter-chip')).toHaveTextContent('Not linked to Supplier: Hillside Farm'))
 })
 
 test('Choose Columns, under Views, switches a column on for the person, as the Admin saves it', async () => {

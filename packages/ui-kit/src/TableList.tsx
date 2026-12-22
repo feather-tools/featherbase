@@ -17,26 +17,31 @@ import { tagClasses } from './Chip'
 import { Indicator, isSourceColumn } from './Indicator'
 import { cellText, type DisplaySettings } from './display-values'
 import { EmptyState } from './EmptyState'
+import { useFitToWindow } from './fit-to-window'
 import { fmtCount } from './format'
 import { ChevronDown } from './icons'
-import { listDefaultsWith, listFields, listOrder, viewColumns, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { listDefaultsWith, listFields, listOrder, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
 import { AddFilterRow, FilterChips } from './ListFilterChips'
-import { ListSearch, StandardFilters, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
+import { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 import { ListPager } from './ListPager'
+import { ListTotal, summableColumn } from './ListTotal'
 import { Notice } from './Notice'
-import { OneLine } from './OneLine'
+import { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 import { usePlatform, usePlatformRead } from './platform'
+import { useRowTitles, type RowRef } from './platform-reads'
+import { QuickFilterBeside, useQuickFilter } from './QuickFilter'
 import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './Retirement'
 import { Segmented } from './Segmented'
-import { cellClasses, headCellClasses, kindOfColumnType, TABLE_CLASSES } from './TableLook'
+import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
+import { ViewsMenu } from './ViewsMenu'
 
 const PAGE = 20
 
 /** What the person keeps for themselves on a Table's list (`/api/user_settings/<table>`), as far as this list reads it. */
-interface OwnSettings { sort?: ListSort | null; shownCols?: unknown; hiddenCols?: unknown; filters?: unknown; status?: unknown }
+interface OwnSettings { sort?: ListSort | null; shownCols?: unknown; hiddenCols?: unknown; filters?: unknown; status?: unknown; compact?: unknown; narrowOpen?: unknown }
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
 
@@ -89,22 +94,9 @@ function useListAddress(name: string) {
 
 /** The names of the rows the shown links point at, as the platform answers them for this person: only rows they may
  *  read have one. */
-function useLinkNames(refs: { table: string; row_id: string }[]): Map<string, string> {
-  const calls = usePlatform()
-  const [names, setNames] = useState(new Map<string, string>())
-  const asked = JSON.stringify(refs)
-  useEffect(() => {
-    if (!refs.length) return
-    let live = true
-    calls.post<{ titles?: { table: string; row_id: string; title: string }[] }>('/api/row_titles', { rows: refs })
-      .then((answer) => {
-        if (live) setNames(new Map((answer?.titles ?? []).map((t) => [`${t.table}\u0000${t.row_id}`, t.title])))
-      })
-      .catch(() => { /* a link with no name reads as one the person can't open */ })
-    return () => { live = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calls, asked])
-  return names
+function useLinkNames(refs: RowRef[]): Map<string, string> {
+  const titles = useRowTitles(refs)
+  return new Map(refs.flatMap((ref, i) => (titles[i] == null ? [] : [[`${ref.table}\u0000${ref.row_id}`, titles[i]] as const])))
 }
 
 const blank = (value: unknown) => value == null || value === ''
@@ -134,13 +126,18 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   const address = useListAddress(name)
   const [unsaved, setUnsaved] = useState(false)
   const [addFilterOpen, setAddFilterOpen] = useState(false)
-  const [chosenStatus, setChosenStatus] = useState<ListStatus | null>(null)
+  // What the person chose here since the page opened, over what they had saved.
+  const [chosen, setChosen] = useState<OwnSettings>({})
+  const [tableScroll, setTableScroll] = useState<HTMLDivElement | null>(null)
+  const moreToTheRight = useMoreToTheRight(tableScroll)
+  // #1249: the table fits the window, so its scroll bar and the pager stay in view.
+  useFitToWindow(tableScroll)
   const saves = useRef(Promise.resolve())
 
   // The person's own settings, and the Table's default, decide the first view: the rows wait for both.
   const ownSettled = own.data !== undefined || own.error !== undefined
   const defaultSettled = tableDefault.data !== undefined || tableDefault.error !== undefined
-  const mine: OwnSettings = own.data?.settings ?? {}
+  const mine: OwnSettings = { ...own.data?.settings, ...chosen }
   const td: TableViewSettings = tableDefault.data?.default?.settings ?? {}
   // #1228: a bare open shows the filters this person last left on, as the Admin's list does; the address then says so.
   const remembered = Array.isArray(mine.filters) ? parseFilters(JSON.stringify(mine.filters)) : []
@@ -156,12 +153,13 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   // #859, #1623: retired rows are left out unless the person asks to see them; Status reads Active, Retired or All,
   // remembered for the person on the Table with their list settings (#1282 A4), as the Admin's list keeps it.
   const retirable = canRetire(meta.data)
-  const status: ListStatus = chosenStatus ?? (LIST_STATUSES.includes(mine.status as ListStatus) ? mine.status as ListStatus : 'active')
+  const status: ListStatus = LIST_STATUSES.includes(mine.status as ListStatus) ? mine.status as ListStatus : 'active'
   const withRetired = retirable && status !== 'active'
 
-  const columns = meta.data
-    ? viewColumns(meta.data, { shownCols: strings(mine.shownCols), hiddenCols: strings(mine.hiddenCols) }, listDefaultsWith(meta.data, td))
-    : []
+  const arrangement: Required<ColumnArrangement> = { shownCols: strings(mine.shownCols), hiddenCols: strings(mine.hiddenCols) }
+  const defaults = meta.data ? listDefaultsWith(meta.data, td) : new Set<string>()
+  const columns = meta.data ? viewColumns(meta.data, arrangement, defaults) : []
+  const compact = typeof mine.compact === 'boolean' ? mine.compact : td.compact ?? false
   const { shownSort, orderBy } = listOrder(meta.data, address.sort ?? mine.sort ?? null, td.sort)
   const start = (address.page - 1) * PAGE
   // A page the address names as no whole number of 1 or more is written back as the page shown.
@@ -173,7 +171,8 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
 
   const query = new URLSearchParams()
   // Retired's own filter narrows the rows and is never a chip.
-  const asked: Filter[] = [...(filters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
+  const ownFilters: Filter[] = retirable && status === 'retired' ? [['retired_at', '!=', null]] : []
+  const asked: Filter[] = [...(filters ?? []), ...ownFilters]
   if (asked.length) query.set('filters', JSON.stringify(asked))
   query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : [])])]))
   if (withRetired) query.set('with_retired', 'true')
@@ -204,17 +203,29 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
       .then(() => calls.put(`/api/user_settings/${at}`, change))
       .then(() => { if (said) setUnsaved(false) }, () => { if (said) setUnsaved(true) })
   }
-  function changeFilters(next: Filter[]) {
-    address.write({ filters: JSON.stringify(next), page: null }, 'push')
+  function changeFilters(next: Filter[], how: 'push' | 'replace' = 'push') {
+    address.write({ filters: JSON.stringify(next), page: null }, how)
     keep({ filters: next }, false)
   }
-  function showStatus(next: ListStatus) {
-    // Not before this person's saved settings are here, which then decide it.
+  /** A choice of how the list shows, kept for this person as the Admin's list keeps it: not before their saved
+   *  settings are here, which then decide it. */
+  function choose(change: OwnSettings) {
     if (!ownSettled) return
-    setChosenStatus(next)
-    address.write({ page: null }, 'replace')
-    keep({ status: next }, true)
+    setChosen((was) => ({ ...was, ...change }))
+    keep(change, true)
   }
+  function showStatus(next: ListStatus) {
+    if (!ownSettled) return
+    address.write({ page: null }, 'replace')
+    choose({ status: next })
+  }
+  const quickFilter = useQuickFilter({
+    table, meta: meta.data, filters: filters ?? [], withRetired, enabled: filters !== null,
+    pageFilters: ownFilters,
+    open: mine.narrowOpen === true,
+    onOpenChange: (open) => choose({ narrowOpen: open }),
+    onChange: (next) => changeFilters(next, 'replace'),
+  })
   function sortBy(field: string) {
     const next = nextSort(shownSort, field)
     address.write({ sort: `${next.field} ${next.dir}`, page: null }, 'replace')
@@ -227,6 +238,9 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   // #1289: a filter a box shows has no chip; every other one has, so no filter narrows the list unseen.
   const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
   const settings = display.data
+  const density = compact ? 'compact' : 'comfortable'
+  // #1276: the column a list totals: money first, then other measures.
+  const sumColumn = summableColumn(columns)
   const words = (column: ListColumn, row: Record<string, unknown>): string => {
     const value = row[column.column_name]
     if (column.column_type === 'Choice' && !blank(value)) return choiceLabel(String(value), column.choice_labels)
@@ -275,38 +289,50 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
           </Notice>
         </div>
       )}
-      <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="list-filter-row">
-        {filters !== null && (
-          <>
-            <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
-            <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />
-          </>
-        )}
-        {/* #1623: Status, labelled like the boxes beside it: which rows show by whether they are retired. */}
-        {retirable && (
-          <div className="flex flex-col gap-0.5">
-            <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
-            <Segmented label="Status" value={status}
-              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]}
-              onChange={showStatus} />
-          </div>
-        )}
-        {filters !== null && (
-          <>
-            <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
-              Add filter
-              <ChevronDown aria-hidden data-chevron size={18} />
-            </Button>
-            {/* #1289: the active filters as big chips, in this same row. */}
-            <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} flow />
-          </>
-        )}
-        <span className="ml-auto pb-2 text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
+      {/* #1289: the filters (and their chips) wrap inside the left part, so the count and Views keep the first line. */}
+      <div className="mb-2 flex flex-wrap items-start gap-2" data-testid="list-filter-row">
+        <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-end gap-2">
+          {filters !== null && (
+            <>
+              <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
+              <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />
+            </>
+          )}
+          {/* #1623: Status, labelled like the boxes beside it: which rows show by whether they are retired. */}
+          {retirable && (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
+              <Segmented label="Status" value={status}
+                options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]}
+                onChange={showStatus} />
+            </div>
+          )}
+          {filters !== null && (
+            <>
+              <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
+                Add filter
+                <ChevronDown aria-hidden data-chevron size={18} />
+              </Button>
+              {quickFilter.button}
+              {/* #1289: the active filters as big chips, in this same row. */}
+              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} flow />
+            </>
+          )}
+        </div>
+        {/* Level with the boxes' controls, below their labels (a text-xs line and gap-0.5). */}
+        <div className={`ml-auto flex max-w-full flex-wrap items-center gap-3 ${filters !== null && hasFieldBoxes(meta.data) ? 'mt-[1.125rem]' : ''}`} data-testid="list-view-tools">
+          <span className="text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
+          {sumColumn && settings && filters !== null && !withRetired && <ListTotal table={table} filters={filters} column={sumColumn} settings={settings} />}
+          <ViewsMenu compact={compact} onCompact={(next) => choose({ compact: next })}
+            columns={{ meta: meta.data, defaults, arrangement, disabled: !ownSettled, onChange: (next) => choose({ ...next }) }} />
+        </div>
       </div>
       {filters !== null && addFilterOpen && (
-        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} />
+        <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} onLinkedAdded={() => setAddFilterOpen(false)} />
       )}
-      <div className="featherbase-scroll overflow-auto" data-testid="list-table-scroll">
+      <QuickFilterBeside panel={quickFilter.panel}>
+      <div className="relative">
+      <div className="featherbase-scroll overflow-auto" ref={setTableScroll} data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>
           <thead className="sticky top-0 z-[2]">
             <tr>
@@ -315,11 +341,12 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
               <td aria-hidden className={headCellClasses({ last: true, className: 'w-full p-0' })} />
             </tr>
           </thead>
+          <RowDensityContext.Provider value={density}>
           <tbody data-testid="list-rows">
             {rows.map((row) => (
               <tr key={String(row.row_id)} className="group" data-row-id={String(row.row_id)}>
                 {columns.map((column, i) => (
-                  <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
+                  <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), density, className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
                     <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
                       {i === 0
                         ? <>
@@ -330,7 +357,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
                     </OneLine>
                   </td>
                 ))}
-                <td aria-hidden className={cellClasses({ last: true, className: 'p-0' })} />
+                <td aria-hidden className={cellClasses({ last: true, density, className: 'p-0' })} />
               </tr>
             ))}
             {!rows.length && (
@@ -342,9 +369,14 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
               </tr>
             )}
           </tbody>
+          </RowDensityContext.Provider>
         </table>
       </div>
+      {moreToTheRight && <MoreColumnsHint box={tableScroll} />}
+      </div>
       <ListPager start={start} pageSize={PAGE} total={total} onStart={(next) => address.write({ page: next > 0 ? String(next / PAGE + 1) : null }, 'replace')} />
+      </QuickFilterBeside>
+      {quickFilter.sheet}
     </div>
   )
 }
