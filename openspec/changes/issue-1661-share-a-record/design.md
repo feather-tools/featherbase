@@ -1,0 +1,35 @@
+## Decisions
+
+### D1. One database view says which shares are in force
+
+Every check of who may open a record reads the view `share_in_force`, which leaves out a share whose last day has passed. A test fails if server code decides access from the `share` table itself. The day is the instance's own (its time zone setting). Rejected: a nightly job that deletes ended shares, because a late or failed job would leave a record open. Rejected: repeating the date check in each query, because seven places read shares and the eighth would forget it.
+
+```mermaid
+flowchart LR
+  P[A person shares a record] --> S[(share)]
+  A[An app names its readers] --> S
+  S --> V{{share_in_force}}
+  V --> R[Open, list files and comments, change, name people]
+```
+
+### D2. A share knows whether an app or a person gave it
+
+An app replaces the readers it named as a set: Tickets does so whenever a ticket's assignee changes. Shares people give are marked apart, so that step leaves them alone. Rejected: telling them apart by who made them or what they allow, which is today's guess and would take a person's share away with the old assignee's.
+
+Read-only shares already on an app's Tables are marked as the app's, because that is how the app treats them today.
+
+### D3. Whoever can open the record without a person's share may share it
+
+The server opens the record as the sharer, with every share a person gave left out, through the same code that opens any record. If it opens, they may share it. That one rule gives both answers the owner chose: anyone who can open it may share, and a share stops with the person it was given to. A ticket's assignee counts as able to open it, since the app named them. Rejected: a "may share on" tick on each share, which the platform had and nothing used.
+
+### D4. Nobody shares more than they see
+
+A share shows the whole record, columns marked sensitive included. So someone from whom part of the record is hidden can't share it, and only someone who may change all of it can let others edit. Rejected: limiting a share to the sharer's columns, because each share would then need its own column list, kept right as roles change. That can come later without changing what is stored now.
+
+### D5. A person who reads through a share gets no link that works by itself
+
+A private file normally opens through a link that works for a few minutes without a check. Someone who reaches the file only through a share gets its plain address instead, which is checked every time, as already happens while viewing as someone. Rejected: keeping the short-lived link, because a share taken back would leave its files open.
+
+### D6. Sharing is written in the record's own history
+
+Each share, change and take-back is an entry in the record's history, beside its edits. An app reads it with the rest of the history, so Tickets shows it without keeping a second copy. Rejected: an entry in Tickets' own log, because the platform gives the share and an app's log could miss one.
