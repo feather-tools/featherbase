@@ -185,8 +185,8 @@ The Narrow By panel (Click To Narrow) SHALL be closed whenever a list opens, and
 #### Scenario: Closed each time
 
 ```gherkin
-Given the user opened Narrow By on the list of sections
-When the user opens the list of sections again
+Given the table "Task" with a choice column "State" and the user opened Narrow By on its list
+When the user opens the list of tasks again
 Then Narrow By is closed and its button reads "Narrow By"
 ```
 

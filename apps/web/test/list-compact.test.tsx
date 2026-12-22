@@ -6,12 +6,13 @@ import { vi } from 'vitest'
 import { tableHref } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { PLANT, SITE, seedSites } from './relational-fixture'
+import { openViews } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
 const headers = () => within(screen.getByTestId('list-table-scroll')).getAllByRole('columnheader').map((h) => h.textContent?.replace(/[↑↓]/g, '').trim())
-/** #1259: density is one Compact Rows button (Table names a list's view now). */
-const compactRows = () => screen.findByRole('button', { name: 'Compact Rows' })
+/** #1259: density is one Compact Rows button (Table names a list's view now); #1623: under Rows in Views. */
+const compactRows = async () => (await openViews()).findByRole('button', { name: 'Compact Rows' })
 
 test('a list shows every one of its columns by default', async ({ admin }) => {
   await seedSites(admin)

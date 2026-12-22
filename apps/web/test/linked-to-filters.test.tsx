@@ -293,6 +293,6 @@ test('Explore is gone from the sidebar and the list’s View menu', async ({ adm
   await renderApp(listPath(VEHICLE), admin)
   await screen.findByText('Truck 2')
   expect(screen.queryByTestId('explore-link')).not.toBeInTheDocument()
-  await userEvent.click(await screen.findByRole('button', { name: /^View$/ }))
+  await userEvent.click(await screen.findByRole('button', { name: /^Views$/ }))
   expect(screen.queryByTestId('open-explore')).not.toBeInTheDocument()
 })

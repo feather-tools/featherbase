@@ -35,6 +35,8 @@ import { ReportView } from './components/ReportView'
 import { ScriptReportView } from './components/ScriptReportView'
 import { PermissionManager } from './components/PermissionManager'
 import { TableNaming } from './components/TableNaming'
+import { TableSettings } from './components/TableSettings'
+import { SettingsPage } from './pages/Settings'
 import { ActionPreview } from './components/ActionPreview'
 import { DashboardView } from './components/DashboardView'
 import { HomePageView } from './components/HomePageView'
@@ -1007,6 +1009,30 @@ function DashboardPage() {
   )
 }
 
+// #1623: the Admin's tools on one page, opened from Settings at the sidebar's foot.
+const settingsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'settings',
+  component: SettingsPage,
+})
+
+// #1623: a Table's design on a page of its own, reached from More on its list (static first segment).
+const tableSettingsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'table/$table/settings',
+  ...tableAddress,
+  component: tablePage(TableSettingsPage),
+})
+
+function TableSettingsPage() {
+  const { table } = useTableAddress()
+  return (
+    <div data-testid="table-page">
+      <TableSettings key={table} table={table} />
+    </div>
+  )
+}
+
 // NAM-001: id-pattern editor for an existing Table (static first segment).
 const namingRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1188,5 +1214,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, columnsRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, permissionsRoute, namingRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, columnsRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, permissionsRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

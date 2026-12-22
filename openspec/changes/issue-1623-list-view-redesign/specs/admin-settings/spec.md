@@ -1,4 +1,4 @@
-# App Navigation
+# Admin Settings
 
 ## ADDED Requirements
 

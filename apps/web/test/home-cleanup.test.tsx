@@ -8,6 +8,7 @@ import { grantRole, makePerson } from 'server/test/fixtures'
 import { recordAction } from '../src/lib/recents'
 import { test, expect, renderApp } from './pg-test'
 import { currentApp } from './app-switcher'
+import { openSettings } from './list-menus'
 
 type Client = Parameters<typeof renderApp>[1]
 const MERCH = 'Home Merch Map'
@@ -145,21 +146,21 @@ test('the sidebar heads its list "Recently opened", and each item leads with its
 const groupLinks = (testid: string) =>
   within(screen.getByTestId(testid)).getAllByRole('link').map((a) => a.textContent?.trim())
 
-test('a System Manager sees Data and People & Access in Title Case, each link with its group’s coloured icon', async ({ admin }) => {
+// #1623: the sidebar lists places to go (Data holds All Tables) and Settings at its foot; the tools are on Settings.
+test('a System Manager sees Data and Settings in the sidebar, each link with its group’s coloured icon, and the tools on Settings', async ({ admin }) => {
   await renderApp('/featherbase/admin', admin)
   await screen.findByTestId('sidebar-group-data')
   const data = screen.getByTestId('sidebar-group-data')
   expect(within(data).getByTestId('sidebar-group-heading')).toHaveTextContent(/^Data$/)
   expect(within(data).getByTestId('sidebar-group-heading').tagName).toBe('H2')
-  expect(groupLinks('sidebar-group-data')).toEqual(['All Tables', 'New Table', 'Import Data', 'Glossary', 'Past Imports'])
-  const access = screen.getByTestId('sidebar-group-access')
-  expect(within(access).getByTestId('sidebar-group-heading')).toHaveTextContent(/^People & Access$/)
-  // #489 item 6: Sign-In Methods is in the Account menu only.
-  expect(groupLinks('sidebar-group-access')).toEqual(['Access Tokens', 'Waiting For Access', 'Leavers Who Can Still Sign In', 'Link MotherDuck Accounts'])
+  expect(groupLinks('sidebar-group-data')).toEqual(['All Tables'])
+  expect(groupLinks('sidebar-group-settings')).toEqual(['Settings'])
   for (const link of within(screen.getByTestId('admin-sidebar')).getAllByRole('link').filter((a) => a.closest('[data-testid^="sidebar-group-"]')))
     expect(within(link).getByTestId('sidebar-item-icon').getAttribute('class')).toMatch(/\btext-group-[a-z]+\b/)
-  // Past imports is a normal nav link.
-  expect(screen.getByTestId('past-imports-link')).not.toHaveClass('underline')
+  await openSettings()
+  expect(groupLinks('settings-group-data')).toEqual(['New Table', 'Import Data', 'Past Imports', 'Glossary'])
+  // #489 item 6: Sign-In Methods is in the Account menu only.
+  expect(groupLinks('settings-group-access')).toEqual(['Access Tokens', 'Waiting For Access', 'Leavers Who Can Still Sign In', 'Link MotherDuck Accounts'])
 })
 
 test('a person with only a Table grant keeps today’s links, and no management ones', async ({ admin, createUser }) => {
@@ -169,8 +170,10 @@ test('a person with only a Table grant keeps today’s links, and no management 
   const clerk = await createUser({ email: 'home.clerk@example.com', roles: ['Home Shelf Clerk'] })
   await renderApp('/featherbase/admin', clerk)
   await screen.findByTestId('sidebar-group-data')
-  expect(groupLinks('sidebar-group-data')).toEqual(['All Tables', 'Glossary'])
-  expect(groupLinks('sidebar-group-access')).toEqual(['Access Tokens'])
+  expect(groupLinks('sidebar-group-data')).toEqual(['All Tables'])
+  await openSettings()
+  expect(groupLinks('settings-group-data')).toEqual(['Glossary'])
+  expect(groupLinks('settings-group-access')).toEqual(['Access Tokens'])
 })
 
 test('Team: a sign-in reads "<person> signed in", the verb styled like every other verb', async ({ admin }) => {

@@ -31,9 +31,13 @@ export const tableViewSettingsSchema = z.object({
   links: z.object({ as: z.enum(['sections', 'tree']).optional(), fields: z.boolean().optional() }).strict().optional(),
 }).strict()
 export type TableViewSettings = z.infer<typeof tableViewSettingsSchema>
+/** #1623: which rows a list shows by whether they are retired: Active (the default), Retired or All. */
+export const LIST_STATUSES = ['active', 'retired', 'all'] as const
+export type ListStatus = (typeof LIST_STATUSES)[number]
+
 /** The keys "Reset to the Table's Default" clears from a person's own settings for a Table: the view the default
- *  sets, and the person-only Show Retired, board grouping and hidden Click To Narrow. Their form arrangement stays. */
-export const VIEW_SETTING_KEYS = ['layout', 'shownCols', 'hiddenCols', 'sort', 'compact', 'links', 'showRetired', 'groupBy', 'narrowHidden'] as const
+ *  sets, and the person-only Status and board grouping. Their form arrangement stays. */
+export const VIEW_SETTING_KEYS = ['layout', 'shownCols', 'hiddenCols', 'sort', 'compact', 'links', 'status', 'groupBy'] as const
 
 /** GET /api/table_view_default/:table: the Table's default view, or none; who set it and when. */
 export interface TableViewDefault { id: string; settings: TableViewSettings; by: string; at: string; undoes?: string }

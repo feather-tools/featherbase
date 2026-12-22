@@ -15,6 +15,7 @@ import { grantRole, patchDoc } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { SITE, listColumns, readerRoles, seedOrganisation } from '../organisation-fixture'
+import { openColumns } from '../list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -137,8 +138,8 @@ const settingsOf = async (as: Client, table: string) =>
     `/api/user_settings/${enc(table)}`)).settings ?? {}
 
 async function openMenu() {
-  if (!screen.queryByTestId('list-columns-popup')) fireEvent.click(screen.getByTestId('list-columns'))
-  return screen.findByTestId('list-columns-popup')
+  await openColumns()
+  return screen.getByTestId('list-columns-popup')
 }
 /** The "Show columns" menu, opened, for the Session DSL. */
 const inMenu = async (fn: Parameters<ReturnType<typeof onScreen>['within']>[1]) => {
@@ -187,7 +188,7 @@ async function switchOffEverything(as: Client, table: string) {
 /** #1282 A4: the System Manager makes their whole view the Table's default from the View menu and confirms it; the
  *  default then shows each wanted column (Table's list columns, switched on and off by the default) or not. */
 async function makeDefaultForEveryone(admin: Client, table: string, want: Record<string, boolean>) {
-  const view = screen.getByRole('button', { name: /^View$/ })
+  const view = screen.getByRole('button', { name: /^Views$/ })
   if (view.getAttribute('aria-expanded') !== 'true') fireEvent.click(view)
   fireEvent.click(await screen.findByTestId('make-table-default'))
   fireEvent.click(await screen.findByTestId('table-default-confirm'))
@@ -267,10 +268,14 @@ async function namelessCustomer(admin: Client, rowId: string, item: string) {
 
 /** A list layout: "Table" and "Compact" in its group, and the list header's "Tree of all" (#910 checklist 19).
  *  Found by role and name, so its aria-pressed is read raw: the DSL's attribute verbs need a selector. */
-const layout = (name: 'Compact' | 'Tree') => name === 'Tree'
-  ? screen.getByRole('button', { name: /^Tree( of All)?$/ })
-  // #1259: density is one Compact Rows button; "Table" names a list's view.
-  : screen.getByRole('button', { name: 'Compact Rows' })
+const layout = (name: 'Compact' | 'Tree') => {
+  // #1623: both sit in the Views menu.
+  if (!screen.queryByRole('group', { name: 'Views' })) fireEvent.click(screen.getByRole('button', { name: 'Views' }))
+  return name === 'Tree'
+    ? screen.getByRole('button', { name: 'Tree Of All' })
+    // #1259: density is one Compact Rows button; "Table" names a list's view.
+    : screen.getByRole('button', { name: 'Compact Rows' })
+}
 const columnHeaders = () => within(screen.getByRole('main')).getAllByRole('columnheader').map((h) => (h.textContent ?? '').replace(/[↑↓]/g, '').trim())
 
 describe('list-view', () => {
@@ -494,7 +499,7 @@ describe('list-view', () => {
     await step("someone who is not a System Manager tries to make their view a Table's default", async () => {
       given = await sectionMapping(admin, createUser as CreateUser, DEFAULT_LIST)
       await openList(given.user, given.table)
-      fireEvent.click(screen.getByRole('button', { name: /^View$/ }))
+      fireEvent.click(screen.getByRole('button', { name: /^Views$/ }))
       expect(screen.queryByTestId('make-table-default')).toBeNull()
       const tried = await given.user.fetch(`/api/table_view_default/${enc(given.table)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings: { compact: true } }) })
       expect(tried.status).toBe(403)
@@ -512,7 +517,7 @@ describe('list-view', () => {
       await waitFor(() => expect(sections()).toEqual(['Sarees', 'Kids Wear']))
     })
     await step("the colleague resets to the Table's default", () => {
-      fireEvent.click(screen.getByRole('button', { name: /^View$/ }))
+      fireEvent.click(screen.getByRole('button', { name: /^Views$/ }))
       fireEvent.click(screen.getByTestId('reset-table-default'))
     })
     await step('their list is sorted by Floor', () => waitFor(() => expect(sections()).toEqual(['Kids Wear', 'Sarees'])))
@@ -522,18 +527,18 @@ describe('list-view', () => {
 
   scenario('Retired rows still show next time', async ({ admin, createUser }, step) => {
     let given!: Given
-    await step('the user turned on Show Retired in the list of "Section Mapping"', async () => {
+    await step('the user chose All under Status in the list of "Section Mapping"', async () => {
       given = await sectionMapping(admin, createUser as CreateUser, DEFAULT_LIST)
       await admin.post(`/api/table/${enc(given.table)}/SM-2:retire`, { reason: 'Moved upstairs' })
       await openList(given.user, given.table)
       await waitFor(() => expect(sections()).toEqual(['Sarees']))
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Show Retired' }))
-      await waitFor(async () => expect((await given.user.get<{ settings: { showRetired?: boolean } }>(`/api/user_settings/${enc(given.table)}`)).settings.showRetired).toBe(true))
+      fireEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+      await waitFor(async () => expect((await given.user.get<{ settings: { status?: string } }>(`/api/user_settings/${enc(given.table)}`)).settings.status).toBe('all'))
     })
     await step('the user reopens that list', () => openList(given.user, given.table))
-    await step('retired rows show and Show Retired reads as on', async () => {
-      await waitFor(() => expect(sections()).toContain('Kids Wear'))
-      expect(screen.getByRole('checkbox', { name: 'Show Retired' })).toBeChecked()
+    await step('retired rows show and Status reads All', async () => {
+      await waitFor(() => expect(sections()).toEqual(expect.arrayContaining(['Sarees', 'Kids Wear'])))
+      expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
     })
   })
 
@@ -845,6 +850,125 @@ describe('A yes/no column ticked in the list', () => {
     })
     await step('the list shows "Call the plumber before noon"', async () => {
       expect(await tickOf('Call the plumber before noon')).not.toBeChecked()
+    })
+  })
+})
+
+// ---- #1623: the redesigned list ----
+
+/** The table "Task" in the module "Tasks": a title, a yes/no and a State choice, readable by "the user". */
+async function redesignTask(admin: Client, createUser: CreateUser, tasks: string[] = []) {
+  await admin.post('/api/table_def', {
+    name: TASK, module: 'Tasks', id_pattern: 'TASK-.###', title_column: 'title',
+    columns: [
+      { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
+      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true },
+      { column_name: 'state', label: 'State', column_type: 'Choice', choices: 'Open\nClosed', in_list_view: true },
+    ],
+  })
+  for (const title of tasks) await addTask(admin, title)
+  await grantRole(admin, { role: 'Task Reader', table: TASK, can_read: true })
+  return createUser({ email: 'the.user@example.com', roles: ['Task Reader'] })
+}
+const openViews = () => fireEvent.click(screen.getByRole('button', { name: /^Views$/ }))
+const openMore = () => fireEvent.click(within(screen.getByTestId('list-toolbar')).getByRole('button', { name: /^More$/ }))
+
+describe('#1623: the redesigned list', () => {
+  scenario('The Task list', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" in the module "Tasks"', async () => {
+      await admin.post('/api/table_def', { name: TASK, module: 'Tasks', columns: [{ column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true }] })
+      await grantRole(admin, { role: 'Task Writer', table: TASK, can_read: true, can_create: true })
+      user = await (createUser as CreateUser)({ email: 'the.user@example.com', roles: ['Task Writer'] })
+    })
+    await step('the user opens its list', () => openList(user, TASK))
+    await step('the title reads "Task" with no "Tasks / Task" above it', () => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Task/)
+      expect(screen.queryByTestId('list-breadcrumb')).toBeNull()
+      expect(screen.queryByText('Tasks / Task')).toBeNull()
+    })
+    await step('the create button reads "New"', () => expect(screen.getByTestId('list-new')).toHaveTextContent(/^New$/))
+  })
+
+  scenario('A flat Table has no tree', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" with no links to or from another Table', async () => { user = await redesignTask(admin, createUser as CreateUser, ['Buy milk']) })
+    await step('the user opens Views on its list', async () => { await openList(user, TASK); openViews() })
+    await step('it offers Table, List And Record and Table With Panel, Comfortable and Compact Rows, and Choose Columns', () => {
+      const menu = screen.getByRole('group', { name: 'Views' })
+      for (const name of ['Table', 'List And Record', 'Table With Panel', 'Comfortable', 'Compact Rows', 'Choose Columns…'])
+        expect(within(menu).getByRole('button', { name })).toBeInTheDocument()
+    })
+    await step('it does not offer Tree Of All', () => expect(screen.queryByRole('button', { name: 'Tree Of All' })).toBeNull())
+  })
+
+  scenario('A linked Table has its tree', async ({ admin }, step) => {
+    await step('the table "Store" that the table "Section" links to', async () => {
+      await admin.post('/api/table_def', { name: 'Store', columns: [{ column_name: 'store_name', label: 'Store Name', column_type: 'Data', in_list_view: true }] })
+      await admin.post('/api/table_def', { name: 'Section', columns: [
+        { column_name: 'section_name', label: 'Section Name', column_type: 'Data', in_list_view: true },
+        { column_name: 'store', label: 'Store', column_type: 'Reference', reference_table: 'Store', in_list_view: true },
+      ] })
+      await admin.post('/api/table/Store', { store_name: 'Lakeside' })
+    })
+    await step('the user opens Views on the list of stores', async () => { await openList(admin, 'Store'); openViews() })
+    await step('it offers Tree Of All', async () => expect(await within(screen.getByRole('group', { name: 'Views' })).findByRole('button', { name: 'Tree Of All' })).toBeInTheDocument())
+  })
+
+  scenario('Closed each time', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" with a choice column "State" and the user opened Narrow By on its list', async () => {
+      user = await redesignTask(admin, createUser as CreateUser, ['Buy milk'])
+      await openList(user, TASK)
+      expect(screen.queryByTestId('narrow-panel')).toBeNull()
+      fireEvent.click(await screen.findByRole('button', { name: 'Narrow By' }))
+      await screen.findByTestId('narrow-panel')
+    })
+    await step('the user opens the list of tasks again', () => openList(user, TASK))
+    await step('Narrow By is closed and its button reads "Narrow By"', async () => {
+      expect(await screen.findByRole('button', { name: 'Narrow By' })).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('narrow-panel')).toBeNull()
+    })
+  })
+
+  scenario('A manager finds the design on Table Settings', async ({ admin, createUser }, step) => {
+    await step('a System Manager on the list of "Task"', async () => { await redesignTask(admin, createUser as CreateUser, ['Buy milk']); await openList(admin, TASK) })
+    await step('the user opens More', () => openMore())
+    await step('it offers Import and Table Settings, and not Edit Columns, Permissions or Delete Table', () => {
+      expect(screen.getByTestId('open-import')).toBeInTheDocument()
+      expect(screen.getByTestId('open-table-settings')).toBeInTheDocument()
+      for (const id of ['open-columns', 'open-permissions', 'delete-table']) expect(screen.queryByTestId(id)).toBeNull()
+    })
+    await step('the user chooses Table Settings', () => fireEvent.click(screen.getByTestId('open-table-settings')))
+    await step('the page "Task Settings" offers Edit Columns, Change Naming, Edit Permissions, Rename, Archive and Delete Table', async () => {
+      expect(await screen.findByRole('heading', { level: 1, name: 'Task Settings' })).toBeInTheDocument()
+      for (const id of ['open-columns', 'open-naming', 'open-permissions', 'rename-table', 'archive-table', 'delete-table'])
+        expect(screen.getByTestId(id)).toBeInTheDocument()
+    })
+  })
+
+  scenario('A reader has no Table Settings', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the user can only read the table "Task"', async () => { user = await redesignTask(admin, createUser as CreateUser, ['Buy milk']) })
+    await step('the user opens More on its list', async () => {
+      await openList(user, TASK)
+      const more = within(screen.getByTestId('list-toolbar')).queryByRole('button', { name: /^More$/ })
+      if (more) fireEvent.click(more)
+    })
+    await step('it does not offer Table Settings', () => expect(screen.queryByTestId('open-table-settings')).toBeNull())
+  })
+
+  scenario('Five tasks', async ({ admin, createUser }, step) => {
+    let user!: Client
+    await step('the table "Task" with five tasks', async () => {
+      user = await redesignTask(admin, createUser as CreateUser, ['Book the venue', 'Send the invitations', 'Order the cake', 'Confirm the caterer', 'Print name cards'])
+    })
+    await step('the user opens its list', () => openList(user, TASK))
+    await step('it shows no "1–5 of 5" and no Prev or Next', () => {
+      expect(screen.queryByTestId('page-info')).toBeNull()
+      expect(screen.queryByText('1–5 of 5')).toBeNull()
+      expect(screen.queryByTestId('prev-page')).toBeNull()
+      expect(screen.queryByTestId('next-page')).toBeNull()
     })
   })
 })

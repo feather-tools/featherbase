@@ -91,7 +91,7 @@ test('Controls are clearly named: no two controls in a Table\'s list toolbar sha
   await renderApp('/featherbase/admin/table/named-thing', admin)
   await screen.findByTestId('list-view', {}, { timeout: 8000 })
   const toolbar = screen.getByTestId('list-toolbar')
-  await openListMenu('Table administration', within(toolbar))
+  await openListMenu('Table Settings', within(toolbar))
   await within(toolbar).findByRole('link', { name: 'Edit columns' })
   // #1242: the header's controls and the toolbar's view controls, together.
   const tools = screen.getByTestId('list-view-tools')

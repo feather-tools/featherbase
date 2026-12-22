@@ -40,7 +40,7 @@ async function openReport(admin: Admin) {
 test('RPT-001: the list\'s view menu opens the report, with every row and the grand total', async ({ admin }) => {
   await seed(admin)
   const { router } = await renderApp(`/featherbase/admin/table/${tableSlug(DT)}`, admin)
-  await openListMenu('View', screen, WAIT)
+  await openListMenu('Views', screen, WAIT)
   await userEvent.click(await screen.findByTestId('open-report'))
   await screen.findByTestId('report-view', {}, WAIT)
   expect((router.state as { location: { pathname: string } }).location.pathname).toBe(`/featherbase/admin/table/${tableSlug(DT)}/view/report`)

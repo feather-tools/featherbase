@@ -18,11 +18,12 @@ ADR 0030 says most packages have no screen code: the platform's own screens draw
 
 ### New Capabilities
 
+- `admin-settings`: the Admin sidebar holds places to go, and one Settings page holds the tools. Not `app-navigation`, whose scenarios are tested in a client's repository.
+
 ### Modified Capabilities
 
 - `list-view`: the title, Views, Status, Narrow By on demand, Table Settings, a tick on every yes/no column, page controls.
 - `tables-and-fields`: the `tick_in_list` setting is removed.
-- `app-navigation`: the Admin sidebar holds places and Settings holds tools.
 - `external-data-sources`: data sources are found on Settings.
 
 ## Impact

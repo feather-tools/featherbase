@@ -108,14 +108,11 @@ test("the count row says the app's heading as given, and its peek names an untit
   expect(card).not.toHaveTextContent(NOTE_TAG)
 })
 
-// #1340 (verifier round 4): the first crumb is the Table's module and opens that module's home page, on the list, the
-// record and the action's preview alike.
-test("the module crumb opens the module's home page on the list, the record and the preview", async ({ admin }) => {
+// #1340 (verifier round 4): the first crumb is the Table's module and opens that module's home page, on the record
+// and the action's preview alike. #1623: the list has no crumbs; its sidebar names the module.
+test("the module crumb opens the module's home page on the record and the preview", async ({ admin }) => {
   await installFacts(admin)
   const home = /^\/featherbase\/admin\/home\/[^/?]+$/
-  const view = await renderApp(tableHref(NOTE), admin)
-  await waitFor(() => expect(within(screen.getByTestId('list-breadcrumb')).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(home)))
-  view.unmount()
   const record = await openRecord(admin)
   await waitFor(() => expect(screen.getByTestId('breadcrumb-module')).toHaveAttribute('href', expect.stringMatching(home)))
   record.unmount()

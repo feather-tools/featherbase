@@ -23,7 +23,6 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/components/CalendarView.tsx': 1,
   'apps/web/src/components/ChangeRecord.tsx': 1,
   'apps/web/src/components/CopySchedule.tsx': 1,
-  'apps/web/src/components/DataSourcesSidebar.tsx': 1,
   'apps/web/src/components/FormView.tsx': 3,
   'apps/web/src/components/GanttView.tsx': 1,
   'apps/web/src/components/HomePageView.tsx': 1,

@@ -42,7 +42,11 @@ export interface AppFrame {
 const rowOfTarget = (target: EventTarget | null) =>
   (target instanceof Element && !target.closest('[role="menu"]') ? target.closest<HTMLElement>('a, button') : null) ?? null
 
-export function SidebarAside({ testid, user, app, children }: { testid: string; user: string | undefined; app?: AppFrame; children?: ReactNode }) {
+export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
+  testid: string; user: string | undefined; app?: AppFrame; children?: ReactNode
+  /** #1623: an entry kept at the sidebar's foot, above the account (the Admin's Settings). */
+  foot?: ReactNode
+}) {
   useRegisterSidebar(user)
   const { collapsed: choice, drawerOpen, setDrawerOpen, toggleCollapsed } = useSidebar(user)
   const isDrawer = useMediaQuery(SIDEBAR_DRAWER_QUERY)
@@ -126,6 +130,7 @@ export function SidebarAside({ testid, user, app, children }: { testid: string; 
           {app && <div ref={sections} className="-mx-2 shrink-0" data-testid="sidebar-slot-sections" />}
           {app && <div ref={defaults} className="sidebar-defaults -mx-2 shrink-0" data-testid="sidebar-slot-defaults" />}
         </div>
+        {footEntry && <div className="-mb-2 shrink-0" data-testid="sidebar-foot-entry">{footEntry}</div>}
         <div className="shrink-0 p-2">
           <div ref={foot} data-testid="sidebar-slot-foot" />
           {/* #1248: the control is the sidebar's own: its footer row, and its edge. */}

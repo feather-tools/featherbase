@@ -59,7 +59,7 @@ test('the Naming page opens from the Table administration menu of the list', asy
   const user = userEvent.setup()
   await seed(admin)
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(T))}`, admin)
-  await openListMenu('Table administration', screen, { timeout: 8000 })
+  await openListMenu('Table Settings', screen, { timeout: 8000 })
   await user.click(screen.getByTestId('open-naming'))
   expect(await screen.findByTestId('table-naming', {}, { timeout: 8000 })).toBeInTheDocument()
 })
