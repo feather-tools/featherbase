@@ -117,7 +117,7 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
           return (
             <tbody key={item.row_id} data-testid="collected-item">
               <tr className="group">
-                <th scope="row" className={`${cell(0)} w-2/5 min-w-48 text-left font-normal`}>
+                <th scope="row" className={`${cell(0)} w-2/5 min-w-48 font-normal`}>
                   <div className="flex items-start gap-2">
                     {asks && <button type="button" aria-expanded={shown} aria-label={shown ? 'Close this question' : 'Open this question'} onClick={() => toggle(item.row_id)}
                       className="grid size-6 shrink-0 place-items-center rounded-control text-ink-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"><Fold aria-hidden size={16} /></button>}
