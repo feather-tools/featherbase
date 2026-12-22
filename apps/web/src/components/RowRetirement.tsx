@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { canRetire } from 'shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { StatusPill, activityPath, rowCapabilitiesPath, usePlatformChange, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { StatusPill, buttonClasses, fmtInstant, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink } from '../lib/people'
 import { ActingBy, useActingMarks } from './ActAs'
@@ -13,7 +13,6 @@ import { useTableLabel } from '../lib/meta'
 // reactivate, a reason required); these only ask and show.
 
 type Row = Record<string, unknown>
-type PlatformChanged = ReturnType<typeof usePlatformChange>
 
 /** Whether a Table's rows can be retired: the server's own rule. */
 export const tableCanRetire = canRetire
@@ -22,11 +21,10 @@ const rowUrl = (table: string, name: string) =>
   `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}`
 
 /** What a retire or reactivate changes: the row, its list, its history, its advice. */
-export async function refreshAfterRetirement(queryClient: ReturnType<typeof useQueryClient>, changed: PlatformChanged, table: string, name: string) {
+export async function refreshAfterRetirement(queryClient: ReturnType<typeof useQueryClient>, table: string, name: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['doc', table] }),
     queryClient.invalidateQueries({ queryKey: ['list', table] }),
-    changed(activityPath(table, name), rowCapabilitiesPath(table, name)),
     queryClient.invalidateQueries({ queryKey: ['row-capabilities'] }),
     // #959: the Recent chips over the list ask again whether it is retired.
     queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] }),
@@ -58,7 +56,6 @@ export function RetiredNotice({ row, table }: { row: Row; table?: string }) {
 export function RetireDialog({ table, name, onClose, onSubmit }: { table: string; name: string; onClose: () => void; onSubmit?: () => void }) {
   const label = useTableLabel(table)
   const queryClient = useQueryClient()
-  const changed = usePlatformChange()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -70,7 +67,7 @@ export function RetireDialog({ table, name, onClose, onSubmit }: { table: string
     onSubmit?.()
     try {
       await api.post(`${rowUrl(table, name)}:retire`, { reason: reason.trim() })
-      await refreshAfterRetirement(queryClient, changed, table, name)
+      await refreshAfterRetirement(queryClient, table, name)
       onClose()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Retire failed')
@@ -126,7 +123,7 @@ export function RetireDialog({ table, name, onClose, onSubmit }: { table: string
   )
 }
 
-export async function reactivateRow(queryClient: ReturnType<typeof useQueryClient>, changed: PlatformChanged, table: string, name: string) {
+export async function reactivateRow(queryClient: ReturnType<typeof useQueryClient>, table: string, name: string) {
   await api.post(`${rowUrl(table, name)}:reactivate`, {})
-  await refreshAfterRetirement(queryClient, changed, table, name)
+  await refreshAfterRetirement(queryClient, table, name)
 }

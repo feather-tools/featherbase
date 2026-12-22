@@ -181,3 +181,39 @@ Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
 When Ravi tries to close the question
 Then it is refused, and the question stays answered
 ```
+
+### Requirement: The same conversation on a package's page and in the Admin
+
+The platform SHALL offer one panel with a record's comments and history, which any package can put on its page. It is one conversation, wherever it is read or written. Where the Table's discussion is off, or the person may not comment, the panel shows what was said and offers no writing.
+
+#### Scenario: A question asked on a package's page is answered in the Admin
+
+```gherkin
+Given a Task of the app "other", whose Table offers discussion
+When the user asks Ravi "Is it cold enough?" on the app's page
+Then the Admin's form for the Task shows the question, waiting for Ravi
+When Ravi answers "Yes, since noon" in the Admin
+Then the app's page shows the question as answered with "Yes, since noon"
+```
+
+#### Scenario: Discussion is switched off
+
+```gherkin
+Given a comment "Moved to shelf 4" on a Task of the app "other"
+When the Table's discussion is switched off
+Then the app's page still shows "Moved to shelf 4"
+And it offers no way to write or reply
+```
+
+### Requirement: Read a change in words
+
+A change to a record SHALL read in words between its comments, with who made it and when. A person it names is named only to someone who may open that person; anyone else reads "Someone".
+
+#### Scenario: A change that names a person
+
+```gherkin
+Given the order "Racks" changed from Ravi to Dev
+When Asha, who may not open people's records, reads its history
+Then the change names neither Ravi nor Dev
+And a System Manager reads both names
+```

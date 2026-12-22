@@ -135,7 +135,9 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
-  const visibleFields = new Set(Object.keys(visibleDoc))
+  // #1654: a hidden column is the Table's own bookkeeping: that the record was edited is said, not its values.
+  const bookkeeping = new Set((await getMeta(table)).columns.filter((column) => column.hidden).map((column) => column.column_name))
+  const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, versions] = await Promise.all([
     // #1469: with who really wrote it, for a comment made by a tester acting as its author.
     sql`select ${COMMENT_COLUMNS()}, a.tester, a.person from comment

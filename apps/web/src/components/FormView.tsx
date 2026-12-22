@@ -55,7 +55,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, activityPath, rowCapabilitiesPath, usePlatformChange, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -144,7 +144,8 @@ export function FormView({
     queryFn: () =>
       api.get<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}`),
   })
-  const rowChanged = usePlatformChange()
+  // #1654: the glance, the comments and history: read again whatever changed the record.
+  useRecordChanged(table, name, doc.data?.updated_at as string | undefined)
   const access = useRowCapabilities(table, name, !isNew && doc.isSuccess, doc.data?.updated_at)
   const session = useWhoAmI()
 
@@ -495,7 +496,6 @@ export function FormView({
         : await api.post<Row>('/api/save_row', { table, row: payload })
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
-      if (!isNew) await rowChanged(activityPath(table, name), rowCapabilitiesPath(table, name))
       // #1257: a Person's email change cancels their invites on the server; the
       // Sign-in methods panel reads them again rather than show them as live.
       if (table === 'Person') await queryClient.invalidateQueries({ queryKey: ['user-identities', name] })
@@ -793,7 +793,7 @@ export function FormView({
                 setBanner(null)
                 suppressStaleUntil.current = Date.now() + 2000
                 try {
-                  await reactivateRow(queryClient, rowChanged, table, name)
+                  await reactivateRow(queryClient, table, name)
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')

@@ -1,7 +1,7 @@
 // #1654: a record's comments and history, the same conversation in the Admin and on any package's page. It reads and
 // writes through the page's PlatformCalls (platform.ts), as Tags does; the server decides who sees what, and what the
 // person may do. Conversation.tsx draws it.
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Conversation, type ConversationComment, type ConversationPeople, type FollowMode } from './Conversation'
 import { changesOf, plainFormat, type ChangeFormat, type RecordVersion } from './ConversationChanges'
 import type { FoundMention, FoundPerson } from './ConversationParts'
@@ -22,12 +22,26 @@ export interface RecordActivity {
   follow: FollowMode
   people: ConversationPeople
 }
-interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string; hidden?: boolean }[] }
+interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
 
-/** One record's comments and history. `format`: how the page writes values, where it has its own way. */
-export function Comments({ table, row, format }: { table: string; row: string; format?: ChangeFormat }) {
+/** Reads a record's history, and what the person may do on it, again when the record's own last change moves on. */
+export function useRecordChanged(table: string, row: string, changedAt: string | null | undefined) {
+  const changed = usePlatformChange()
+  const seen = useRef({ record: '', at: changedAt })
+  useEffect(() => {
+    const record = activityPath(table, row)
+    if (seen.current.record === record && seen.current.at && changedAt && seen.current.at !== changedAt) void changed(record, rowCapabilitiesPath(table, row))
+    seen.current = { record, at: changedAt }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `changed` is a new function each render
+  }, [table, row, changedAt])
+}
+
+/** One record's comments and history. `changedAt`: the record's updated_at where the page has it, so a change made
+ *  elsewhere on the page shows here at once. `format`: how the page writes values, where it has its own way. */
+export function Comments({ table, row, changedAt, format }: { table: string; row: string; changedAt?: string | null; format?: ChangeFormat }) {
   const calls = usePlatform()
   const changed = usePlatformChange()
+  useRecordChanged(table, row, changedAt)
   const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC] })
   const may = usePlatformRead<{ comment?: boolean }>(rowCapabilitiesPath(table, row))
   const described = usePlatformRead<TableDescription>(`/api/table/${encodeURIComponent(table)}:meta`)
@@ -39,10 +53,7 @@ export function Comments({ table, row, format }: { table: string; row: string; f
     ? <Notice tone="negative">Comments and history could not be read.</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
 
-  const { comments, created, follow, people } = activity.data
-  // A hidden column is the Table's own bookkeeping: that the record was edited is said, its values are not.
-  const hidden = new Set(described.data?.columns.filter((column) => column.hidden).map((column) => column.column_name))
-  const versions = activity.data.versions.map((version) => ({ ...version, data: version.data && { ...version.data, changed: version.data.changed?.filter(([column]) => !hidden.has(column)) } }))
+  const { comments, versions, created, follow, people } = activity.data
   /** Sends a change; every place showing comments has the new answer when it resolves. */
   const sent = async (call: Promise<unknown>) => {
     // A refusal says why in the platform's words; anything else was not answered, and says no more than that.
@@ -54,7 +65,8 @@ export function Comments({ table, row, format }: { table: string; row: string; f
   const question = (id: string) => `/api/questions/${encodeURIComponent(id)}`
   const find = async <T,>(query: string, more = '') => (await calls.get<{ people: T[] }>(`${on}/people?q=${encodeURIComponent(query)}${more}`)).people
   return (
-    <Conversation
+    // a draft belongs to its record: another record starts afresh
+    <Conversation key={`${table}/${row}`}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
       mayComment={open && may.data?.comment === true}

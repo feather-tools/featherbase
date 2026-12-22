@@ -231,7 +231,7 @@ export async function peopleToAsk(record: Record_, q: string, user: string) {
   return people
 }
 
-/** People to name with an @: those the user may find. `mention` is what to write after the @: their username, or their
+/** People to name with an @: those the user may find, who still sign in. `mention` is what to write after the @: their username, or their
  *  name where they have none the user may see. `sharing` is how many people have that name: a mention of a shared name
  *  reaches nobody (controllers/comment.ts). */
 export async function peopleToMention(record: Record_, q: string, user: string) {
@@ -239,13 +239,14 @@ export async function peopleToMention(record: Record_, q: string, user: string) 
   const people: { row_id: string; label: string; mention: string; sharing: number }[] = []
   for (const person of await pickPeople(q, user, 50)) {
     if (people.length === 6) break
+    const [named] = await sql`select trim(p.full_name) as name, (select count(*)::int from person o where o.enabled and not o.built_in
+        and lower(regexp_replace(trim(o.full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(p.full_name), '\\s+', ' ', 'g'))) as sharing
+      from person p where p.row_id = ${person.row_id} and p.enabled`
+    if (!named) continue
     const username = person.label.split(' · ').at(-1)!
     if (username.startsWith('@')) { people.push({ ...person, mention: username.slice(1), sharing: 1 }); continue }
-    const [named] = await sql`select trim(full_name) as name, (select count(*)::int from person o where o.enabled and not o.built_in
-        and lower(regexp_replace(trim(o.full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(p.full_name), '\\s+', ' ', 'g'))) as sharing
-      from person p where row_id = ${person.row_id}`
     // Nobody is offered by an address alone: a mention names a person.
-    if (named?.name && person.label.startsWith(String(named.name))) people.push({ ...person, mention: `[${String(named.name)}]`, sharing: Number(named.sharing) })
+    if (named.name && person.label.startsWith(String(named.name))) people.push({ ...person, mention: `[${String(named.name)}]`, sharing: Number(named.sharing) })
   }
   return people
 }
