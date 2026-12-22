@@ -1,4 +1,9 @@
+import { signPageCallsAs } from '@featherbase/ui-kit'
 import { version } from '../featherbase.json'
+
+// The kit's own calls (a ticket's star) go out as this page's do: the tab's sign-in, and the version of this code.
+signPageCallsAs({ storedSignIn: true, app: `tickets@${version}` })
+
 export type Ticket = {
   row_id: string
   title: string
