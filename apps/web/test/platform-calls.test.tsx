@@ -15,6 +15,35 @@ const VERSIONS = '/api/runtime_app_versions'
 
 // ---- the page client ----
 
+const pdf = (name: string) => new Response('%PDF-1.7 BIN-1', { status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${name}"` } })
+
+test("a file comes as the person may read it: with the page's sign-in and versions, its bytes and the name the platform gave it", async () => {
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0']) : pdf('BIN-1.pdf'))
+  vi.stubGlobal('fetch', fetch)
+  localStorage.setItem('fc_token', 'tab-token')
+  const file = await pageClient({ storedSignIn: true }).download('/api/print/shelves.bin/BIN-1')
+  expect(fetch.mock.calls[1][0]).toBe('/api/print/shelves.bin/BIN-1')
+  expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: 'same-origin', headers: { Authorization: 'Bearer tab-token', 'X-Featherbase-App-Version': 'shelves@2.0.0' } })
+  expect([file.name, file.blob.type, await file.blob.text()]).toEqual(['BIN-1.pdf', 'application/pdf', '%PDF-1.7 BIN-1'])
+})
+
+test("a file the platform refuses says why, in its words and status, and is not taken for the file", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : json({ error: { message: 'Not permitted to read shelves.bin', type: 'PermissionError' } }, 403)))
+  const refused = await pageClient().download('/api/print/shelves.bin/BIN-1').then(() => null, (e: PlatformRefusal) => e)
+  expect([refused?.message, refused?.status, refused?.type]).toEqual(['Not permitted to read shelves.bin', 403, 'PermissionError'])
+})
+
+test('a file named in any script keeps its name: the UTF-8 name is taken over the plain one', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : new Response('x', {
+    headers: { 'content-disposition': `attachment; filename="Bill - Chennai.pdf"; filename*=UTF-8''${encodeURIComponent('Bill – சென்னை.pdf')}` } })))
+  expect((await pageClient().download('/api/file/bill')).name).toBe('Bill – சென்னை.pdf')
+})
+
+test("a file the platform names nothing for has no name, and the page's shared client fetches files too", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json([]) : new Response('x')))
+  expect((await pageCalls.download('/api/file/plan')).name).toBeNull()
+})
+
 test("the page client names every installed app at the version of the page's first call, once, on every kind of call", async () => {
   const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({ ok: true }))
   vi.stubGlobal('fetch', fetch)
@@ -44,7 +73,7 @@ test('an upload is private unless the caller says otherwise in words, through th
   const forms: FormData[] = []
   const admin = platformCallsOf({
     get: async <T,>() => ({}) as T, post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
-    delete: async <T,>() => ({}) as T, upload: async <T,>(form: FormData) => { forms.push(form); return ({}) as T },
+    delete: async <T,>() => ({}) as T, upload: async <T,>(form: FormData) => { forms.push(form); return ({}) as T }, download: async () => new Response(''),
   })
   await admin.upload({ file: new Blob(['x']), name: 'plan.pdf' })
   await admin.upload({ file: new Blob(['x']), name: 'poster.png', private: false })
@@ -130,7 +159,7 @@ function fakeServer(answers: Record<string, unknown>) {
   const calls: PlatformCalls = {
     get: async <T,>(path: string) => { reads(path); return structuredClone(answers[path]) as T },
     post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
-    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   return { calls, reads, answers }
 }
@@ -141,7 +170,7 @@ function slowServer() {
   const calls: PlatformCalls = {
     get: <T,>() => new Promise<T>((resolve) => { waiting.push(resolve as (answer: unknown) => void) }),
     post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
-    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
   return { calls, waiting }
 }

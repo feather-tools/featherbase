@@ -1,6 +1,6 @@
 // #1653: the UI kit on a package's page, against an app that has had a migration. Once it has, the server refuses a
 // call that does not name the app's version (409, "reload"); the kit's own page client names it, so a record's tags
-// still read and change there. In-process server, test-apps/other upgraded to 2.0.0 with a column added.
+// still read and change there, and its PDF downloads (#1662). In-process server, test-apps/other upgraded to 2.0.0 with a column added.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -25,7 +25,7 @@ afterEach(async () => {
   if (upgraded) await rm(upgraded, { recursive: true, force: true })
 })
 
-test("a kit component on a package's page reads and changes an upgraded app's row: it names the app's version", async ({ admin }) => {
+test("a kit component on a package's page reads and changes an upgraded app's row, and fetches its PDF: it names the app's version", async ({ admin }) => {
   upgraded = await mkdtemp(resolve('test/.upgrade-'))
   await cp(OTHER, upgraded, { recursive: true })
   const manifest = JSON.parse(await readFile(join(upgraded, 'featherbase.json'), 'utf8'))
@@ -61,4 +61,9 @@ test("a kit component on a package's page reads and changes an upgraded app's ro
   await userEvent.type(await within(panel).findByTestId('tag-input', {}, LONG), 'fragile')
   await userEvent.click(within(panel).getByTestId('tag-add'))
   await waitFor(() => expect(within(panel).getAllByTestId('tag-chip').map((c) => c.firstChild?.textContent)).toEqual(['cold', 'fragile']), LONG)
+
+  // A file too (#1662): the record's PDF comes through the kit's page client; a plain link to it is refused.
+  expect((await admin.fetch('/api/print/other.task/TASK-UP')).status).toBe(409)
+  const pdf = await pageCalls.download('/api/print/other.task/TASK-UP')
+  expect([pdf.name, (await pdf.blob.text()).slice(0, 5)]).toEqual(['TASK-UP.pdf', '%PDF-'])
 }, 90_000)

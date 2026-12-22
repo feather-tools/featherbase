@@ -16,12 +16,12 @@ const at = (row: string) => `/api/files/${encodeURIComponent(TABLE)}/${row}`
 interface Listed { row_id: string; file_name: string; file_url: string; may_remove: boolean }
 const filesOf = async (who: TestClient, row: string) => (await who.get<{ files: Listed[] }>(at(row))).files
 
-async function attach(who: TestClient, row: string, name: string) {
+async function attach(who: TestClient, row: string, name: string, type = 'text/plain') {
   const form = new FormData()
   form.append('ref_table', TABLE)
   form.append('ref_name', row)
   form.append('is_private', '1')
-  form.append('file', new File(['the content'], name, { type: 'text/plain' }))
+  form.append('file', new File(['the content'], name, { type }))
   const res = await who.fetch('/api/upload_file', { method: 'POST', body: form })
   if (res.status === 201) {
     const { file_url } = (await res.clone().json()) as { file_url: string }
@@ -134,6 +134,18 @@ describe("a record's files", () => {
     await admin.post('/api/table_def', { name: 'Rf Kumar Orders', kind: 'view', view_of: TABLE, view_filters: [['customer', '=', 'Kumar Stores']] })
     const { files } = await admin.get<{ files: Listed[] }>('/api/files/Rf%20Kumar%20Orders/O-1')
     expect(files.map((f) => f.file_name)).toEqual(['receipt.txt'])
+  })
+
+  test('that are a web page or an SVG are saved, never opened as part of the app', async ({ admin }) => {
+    await orders(admin)
+    await order(admin, 'O-1')
+    for (const [name, type, served] of [['page.html', 'text/html', 'application/octet-stream'], ['drawing.svg', 'image/svg+xml', 'image/svg+xml']] as const) {
+      await expectStatus(await attach(admin, 'O-1', name, type), 201)
+      const file = (await filesOf(admin, 'O-1')).find((f) => f.file_name === name)
+      const opened = await admin.fetch(file!.file_url)
+      expect(opened.headers.get('content-disposition')).toBe(`attachment; filename="${name}"`)
+      expect(opened.headers.get('content-type')).toBe(served)
+    }
   })
 
   // A link in a page names no app version, and a file is content, not a shape the page must know.

@@ -19,12 +19,15 @@ function renderFiles({ files = [QUOTE, NOTES], upload = true, readOnly = false, 
   })
   const made: PlatformCalls = {
     get: get as unknown as PlatformCalls['get'], post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
-    delete: vi.fn(async () => ({})) as unknown as PlatformCalls['delete'], upload: vi.fn(async () => ({})) as unknown as PlatformCalls['upload'], ...calls,
+    delete: vi.fn(async () => ({})) as unknown as PlatformCalls['delete'], upload: vi.fn(async () => ({})) as unknown as PlatformCalls['upload'],
+    download: async () => ({ blob: new Blob(), name: null }), ...calls,
   }
   render(<PlatformProvider calls={made}><Files table="Customer" row="C-1" readOnly={readOnly} /></PlatformProvider>)
   return { ...made, get }
 }
 
+// The address, never a copy of the file made in the page: only then do the server's headers decide that an uploaded
+// web page or SVG is saved and never runs as the app (apps/server/test/record-files.test.ts).
 test('each file opens at its own address, with nothing of the sign-in in it', async () => {
   renderFiles()
   expect(await screen.findByRole('link', { name: 'quote.pdf' })).toHaveAttribute('href', '/private/files/ab_quote.pdf')
