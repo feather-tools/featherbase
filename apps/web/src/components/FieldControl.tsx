@@ -183,7 +183,7 @@ export function FieldControl({
     }
     default:
       // The kit's control for the column's kind (#1670), as on any package's page. The Admin's uploads stay public, as
-      // they were: the server's default when the form names neither.
+      // they were before it (#1728 makes them private).
       return wrap(
         <ColumnControl
           table={meta.name}
