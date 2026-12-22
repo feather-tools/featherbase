@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { tableSlug } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { sql } from 'server/src/db'
-import { columnsToAdd, ANY_TABLE_LINK } from '../src/pages/ColumnEditor'
+import { columnsToAdd, ANY_TABLE_LINK } from '../src/components/ColumnParts'
 
 type Admin = Parameters<typeof renderApp>[1]
 
