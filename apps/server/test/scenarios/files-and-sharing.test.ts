@@ -2,7 +2,8 @@
 // server. Each test is one scenario of openspec/specs/files-and-sharing/spec.md,
 // step by step: someone who may change a row attaches a photo to it without
 // any access to files in general; someone who may only read it is refused,
-// and nothing is stored.
+// and nothing is stored. #1657: everyone who can open a row sees its files, and
+// nobody else lists or opens them.
 import { describe, expect, onTestFinished } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { deleteStored } from '../../src/storage'
@@ -36,12 +37,12 @@ async function filesOn(admin: TestClient, orderId: string) {
   return (await admin.get<{ data: { file_url: string }[] }>(`/api/table/File?filters=${filters}&fields=${fields}`)).data
 }
 
-async function attachPhoto(user: TestClient, orderId: string) {
+async function attachPhoto(user: TestClient, orderId: string, name = 'counter.png') {
   const form = new FormData()
   form.append('ref_table', TABLE)
   form.append('ref_name', orderId)
   form.append('is_private', '1')
-  form.append('file', new File([PHOTO], 'counter.png', { type: 'image/png' }))
+  form.append('file', new File([PHOTO], name, { type: 'image/png' }))
   const res = await user.fetch('/api/upload_file', { method: 'POST', body: form })
   if (res.status === 201) {
     const { file_url } = (await res.clone().json()) as { file_url: string }
@@ -84,6 +85,58 @@ describe('files-and-sharing', () => {
     await step('the upload is refused and nothing is stored', async () => {
       await expectRefused(response, 403)
       expect(await filesOn(admin, 'SO-0001'), 'no file on the order').toEqual([])
+    })
+  })
+
+  const recordFiles = `/api/files/${encodeURIComponent(TABLE)}/SO-0001`
+
+  scenario('A reader of the record sees its files', async ({ admin, createUser }, step) => {
+    let user: TestClient
+    let listed: { file_name: string; file_url: string; may_remove: boolean }[] = []
+    await step('the private file "quote.pdf" on the order "SO-0001"', async () => {
+      user = await orderFor(admin, createUser, 'SO-0001', { can_read: true })
+      await expectStatus(await attachPhoto(admin, 'SO-0001', 'quote.pdf'), 201)
+    })
+    await step('the user may read the order but has no access to files in general', async () => {
+      await expectStatus(await user.fetch(orderUrl('SO-0001')), 200)
+      await expectRefused(user.fetch('/api/table/File'), 403)
+    })
+    await step("the user looks at the order's files", async () => {
+      listed = (await user.get<{ files: typeof listed }>(recordFiles)).files
+    })
+    await step('"quote.pdf" is listed and opens', async () => {
+      expect(listed.map((f) => f.file_name)).toEqual(['quote.pdf'])
+      expect(listed[0]!.file_url).toMatch(/^\/private\/files\//)
+      const opened = await user.fetch(listed[0]!.file_url)
+      await expectStatus(opened, 200)
+      expect(Buffer.from(await opened.arrayBuffer())).toEqual(PHOTO)
+    })
+    await step('the user is not offered to add or remove a file', async () => {
+      expect(listed[0]!.may_remove).toBe(false)
+      expect(await user.get(`${orderUrl('SO-0001')}:capabilities`)).toMatchObject({ upload: false })
+    })
+  })
+
+  scenario("Someone who can't open the record", async ({ admin, createUser }, step) => {
+    let user: TestClient
+    let address = ''
+    let list: Response
+    let file: Response
+    await step('the private file "quote.pdf" on the order "SO-0001"', async () => {
+      await orderFor(admin, createUser, 'SO-0001', { can_read: true })
+      address = ((await (await attachPhoto(admin, 'SO-0001', 'quote.pdf')).json()) as { file_url: string }).file_url
+    })
+    await step("the user can't open the order", async () => {
+      user = await createUser({ roles: [] })
+      await expectRefused(user.fetch(orderUrl('SO-0001')), 403)
+    })
+    await step('the user asks for the order\'s files, and for "quote.pdf" by its address', async () => {
+      list = await user.fetch(recordFiles)
+      file = await user.fetch(address)
+    })
+    await step('both are refused', async () => {
+      await expectRefused(list, 403)
+      await expectRefused(file, 403)
     })
   })
 })
