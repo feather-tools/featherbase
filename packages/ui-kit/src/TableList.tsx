@@ -12,6 +12,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { choiceLabel, parseFilters, rowDisplayTitle, type ListFilter as Filter, type TableViewSettings } from 'shared'
 import { Button } from './Button'
+import { panelClasses } from './Card'
+import { tagClasses } from './Chip'
+import { Indicator, isSourceColumn } from './Indicator'
 import { cellText, type DisplaySettings } from './display-values'
 import { EmptyState } from './EmptyState'
 import { fmtCount } from './format'
@@ -71,6 +74,8 @@ function useListAddress(name: string) {
   }
   return {
     filters: filters === null ? null : parseFilters(filters),
+    /** The page as the address wrote it, to write back whole when it isn't. */
+    pageAsWritten: params.get(key('page')),
     sort: sortOf(params.get(key('sort'))),
     page: pageOf(params.get(key('page'))),
     write,
@@ -139,6 +144,12 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
     : []
   const { shownSort, orderBy } = listOrder(meta.data, address.sort ?? mine.sort ?? null, td.sort)
   const start = (address.page - 1) * PAGE
+  // A page the address names as no whole number of 1 or more is written back as the page shown.
+  const pageWritten = address.page > 1 ? String(address.page) : null
+  useEffect(() => {
+    if (address.pageAsWritten !== null && address.pageAsWritten !== pageWritten) address.write({ page: pageWritten }, 'replace')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address.pageAsWritten, pageWritten])
 
   const query = new URLSearchParams()
   if (filters?.length) query.set('filters', JSON.stringify(filters))
@@ -203,7 +214,13 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   }
   const cellOf = (column: ListColumn, row: Record<string, unknown>): ReactNode => {
     const into = linkTable(column, row)
-    if (!into || blank(row[column.column_name])) return words(column, row)
+    const value = row[column.column_name]
+    // #1348: a Choice value is a chip, a source a plain tag, as in the Admin's list.
+    if (column.column_type === 'Choice' && !blank(value))
+      return isSourceColumn(column.column_name)
+        ? <span className={tagClasses()}>{words(column, row)}</span>
+        : <Indicator value={String(value)} label={words(column, row)} />
+    if (!into || blank(value)) return words(column, row)
     const linked = String(row[column.column_name])
     const linkedName = linkNames.get(`${into}\u0000${linked}`)
     // A row the person may not read has no name from the platform: plain words, never its id.
@@ -221,7 +238,8 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
     ) : <EmptyState title="No rows" body={undefined} />
 
   return (
-    <div data-testid="table-list">
+    // The page's one white panel, as the Admin's list sits on (#1348).
+    <div className={panelClasses('p-4 sm:px-7 sm:py-6')} data-testid="table-list">
       {unsaved && (
         <div className="mb-3" data-testid="list-settings-error">
           <Notice tone="negative">
@@ -257,7 +275,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
           </thead>
           <tbody data-testid="list-rows">
             {rows.map((row) => (
-              <tr key={String(row.row_id)} data-row-id={String(row.row_id)}>
+              <tr key={String(row.row_id)} className="group" data-row-id={String(row.row_id)}>
                 {columns.map((column, i) => (
                   <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
                     <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
