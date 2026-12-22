@@ -103,7 +103,7 @@ function ThisTable({ def, label, may, rows }: { def: TableMeta; label: string; m
   const views = (usePickableTables() ?? []).filter((t) => t.kind === 'view' && t.view_of === table)
   const labelOf = (column: string) => def.columns.find((c) => c.column_name === column)?.label || column
   const lines = ([
-    may.rename && { what: 'Name', now: table, action: <RenameTable table={table} noun={isView(def) ? 'view' : 'Table'} className={ACTION} /> },
+    may.rename && { what: 'Name', now: <RecordLink table="Table" rowId={table} name={table} href={tableHref(table)} />, action: <RenameTable table={table} noun={isView(def) ? 'view' : 'Table'} className={ACTION} /> },
     may.naming && { what: 'Row IDs', now: namingPreview(def.id_pattern, labelOf), action: <Link to="/featherbase/admin/table/$table/naming" params={{ table }} className={ACTION} data-testid="open-naming">Change…</Link> },
     may.views && { what: 'Views', action: <SaveAsView table={table} filters={[]} className={ACTION} />,
       now: views.length ? <span className="flex flex-wrap gap-x-3">{views.map((v) => <RecordLink key={v.row_id} table="Table" rowId={v.row_id} name={v.row_id} href={tableHref(v.row_id)} />)}</span>
