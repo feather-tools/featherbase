@@ -41,6 +41,38 @@ test("every subpath the UI kit exports is packed, or named as the platform's own
   assert.deepEqual(own.filter((name) => !packedNames.includes(name) && !platformOnly.includes(name)), [], 'a new subpath of the kit must be packed or named platform-only')
   // validate refuses both to a package: ./icons has no run-time module, and a page would bundle its own copy of ./format.
   for (const name of ['./icons', './format']) assert.ok(!packedNames.includes(name) && platformOnly.includes(name), name)
+  // A name kept here after its subpath went is a stale list, not a decision.
+  assert.deepEqual(platformOnly.filter((name) => !own.includes(name)), [], 'every platform-only name is a subpath the kit still exports')
+})
+
+// The source files an entry reaches through local imports, read from the source, not from what TypeScript wrote.
+function reachedSources(entry) {
+  const reached = new Set()
+  const resolve = (from, spec) => {
+    const base = path.join(path.dirname(from), spec).replace(/\.(js|mjs|ts|tsx)$/, '')
+    return [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((file) => { try { return readFileSync(file) && true } catch { return false } })
+  }
+  const visit = (file) => {
+    if (reached.has(file)) return
+    reached.add(file)
+    const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '') // comments name no imports
+    for (const [, spec] of text.matchAll(/(?:\bfrom|\bimport\(?)\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const found = resolve(file, spec)
+      assert.ok(found, `${path.relative(root, file)} imports ${spec}, which is no source file`)
+      visit(found)
+    }
+  }
+  visit(entry)
+  return [...reached]
+}
+
+test('every source file a types-only package reaches is a root of the declaration emit, wherever it sits (#1680)', () => {
+  const roots = packing.declarationRoots?.() ?? []
+  const entries = ['packages/shared/src/index.ts', 'packages/ui-kit/src/index.ts', 'packages/sdk/src/index.ts'].map((file) => path.join(root, file))
+  const missing = [...new Set(entries.flatMap(reachedSources))].filter((file) => !roots.includes(file)).map((file) => path.relative(root, file))
+  assert.deepEqual(missing, [], 'a file reached only through an import is not always written by TypeScript 7')
+  assert.ok(roots.includes(path.join(root, 'packages/ui-kit/hierarchy/index.ts')), 'a folder beside src is covered')
+  assert.ok(!roots.some((file) => /[/\\](look-kit|node_modules)[/\\]/.test(file)), 'no look kit, no installed packages')
 })
 
 test('a checksum of a platform file reads the same whatever line endings the checkout has', () => {
