@@ -54,7 +54,7 @@ export function Timeline({
   // The Table's own path is the topic: a change here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
     startField && endField
-      ? viewRowsPath(table, { fields: [startField, endField, titleColumn], changing: [endField], filters, orderBy: startField, limit: 1000 })
+      ? viewRowsPath(table, meta.data, { fields: [startField, endField, titleColumn], changing: [endField], filters, orderBy: startField, limit: 1000 })
       : null,
     { topics: [tablePath(table)] },
   )

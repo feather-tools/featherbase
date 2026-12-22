@@ -54,8 +54,11 @@ function renderBoard({
       // Read again now, the row says it changed later than when the board read it.
       const one = rows.find((r) => path.endsWith(`/${r.row_id}`))
       if (one) return { ...one, updated_at: '2026-12-22 10:00:00' } as T
-      const field = JSON.parse(new URL(path, 'http://x').searchParams.get('writable') ?? '["stage"]')[0]
-      return { data: rows.map((r) => ({ ...r, updated_at: '2026-12-22 09:00:00' })), writable: { [field]: movable } } as T
+      const query = new URL(path, 'http://x').searchParams
+      const field = JSON.parse(query.get('writable') ?? '["stage"]')[0]
+      // A row has a change time only when it was asked for, as the server answers.
+      const asked = (JSON.parse(query.get('fields') ?? '[]') as string[]).includes('updated_at')
+      return { data: rows.map((r) => ({ ...r, ...(asked ? { updated_at: '2026-12-22 09:00:00' } : {}) })), writable: { [field]: movable } } as T
     },
     post: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     patch: patch as PlatformCalls['patch'], upload: async <T,>() => ({}) as T,
@@ -167,4 +170,20 @@ test('a Table with no choice says so', async () => {
   }
   render(<PlatformProvider calls={calls}><Board table="plain" /></PlatformProvider>)
   expect(await screen.findByTestId('kanban-no-select')).toHaveTextContent('This Table has no Choice column to group by.')
+})
+
+test("a Table from an outside source that keeps no change time is read without one, and its cards still move", async () => {
+  const { reads, patch } = renderBoard({ meta: { ...META, data_source: 'warehouse', external_modified: null } })
+  await column('Open')
+  const fields = JSON.parse(new URL(reads.find((path) => path.startsWith('/api/table/planner.job?'))!, 'http://x').searchParams.get('fields')!)
+  expect(fields).not.toContain('updated_at')
+  drag('J-1', 'Done')
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/table/planner.job/J-1', { stage: 'Done' }))
+})
+
+test('a Table from an outside source that names its change time is read with it', async () => {
+  const { reads } = renderBoard({ meta: { ...META, data_source: 'warehouse', external_modified: 'modified_at' } })
+  await column('Open')
+  const fields = JSON.parse(new URL(reads.find((path) => path.startsWith('/api/table/planner.job?'))!, 'http://x').searchParams.get('fields')!)
+  expect(fields).toContain('updated_at')
 })

@@ -57,7 +57,7 @@ export function Board({
 
   // The Table's own path is the topic: a move here redraws every board and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
-    field ? viewRowsPath(table, { fields: [field, titleColumn], changing: [field], filters, orderBy: 'updated_at desc', limit: 500 }) : null,
+    field ? viewRowsPath(table, meta.data, { fields: [field, titleColumn], changing: [field], filters, orderBy: 'updated_at desc', limit: 500 }) : null,
     { topics: [tablePath(table)] },
   )
 

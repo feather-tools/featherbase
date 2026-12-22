@@ -48,7 +48,7 @@ export function Calendar({
   const titleColumn = titleColumnOf(meta.data)
   // The Table's own path is the topic: a move here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
-    field ? viewRowsPath(table, { fields: [field, titleColumn], changing: [field], filters, orderBy: field, limit: 1000 }) : null,
+    field ? viewRowsPath(table, meta.data, { fields: [field, titleColumn], changing: [field], filters, orderBy: field, limit: 1000 }) : null,
     { topics: [tablePath(table)] },
   )
 

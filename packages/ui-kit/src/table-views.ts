@@ -10,6 +10,9 @@ export interface ViewMeta {
   title_column?: string | null
   /** The columns this person may read, when that is not every column. */
   readable_columns?: string[] | null
+  /** An outside source's Table, and its column for when a row last changed, if it has one. */
+  data_source?: string | null
+  external_modified?: string | null
   columns?: { column_name: string; column_type: string; label?: string | null; choices?: string | null; choice_labels?: Record<string, string> | null }[]
 }
 
@@ -19,6 +22,10 @@ export interface ViewRows { data: ViewRow[]; writable?: Record<string, string[]>
 export const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 /** Where a view reads a Table's columns. */
 export const viewMetaPath = (table: string) => `${tablePath(table)}:meta`
+
+/** Whether the Table keeps when each row last changed: one of the platform's own does; an outside source's, only when it
+ *  names a column for it. Asking for `updated_at` where there is none is refused. */
+export const keepsChangeTime = (meta: ViewMeta | undefined) => !meta?.data_source || !!meta.external_modified
 
 /** Whether this person may read a column: a list asking for one they may not is refused whole. */
 export const readable = (meta: ViewMeta | undefined, column: string) => !meta?.readable_columns || meta.readable_columns.includes(column)
@@ -34,13 +41,14 @@ export function titleColumnOf(meta: ViewMeta | undefined): string {
 }
 
 /** The list read a view makes: the fields it shows, the rows its filters keep, and which rows this person may change in
- *  the `changing` columns. `updated_at` comes with every row, so a save is as of what the view showed. */
-export function viewRowsPath(table: string, { fields, changing, filters, orderBy, limit }: {
+ *  the `changing` columns. `updated_at` comes with every row where the Table keeps it, so a save is as of what the view
+ *  showed. */
+export function viewRowsPath(table: string, meta: ViewMeta | undefined, { fields, changing, filters, orderBy, limit }: {
   fields: string[]; changing: string[]; filters?: unknown[]; orderBy: string; limit: number
 }): string {
   const query = new URLSearchParams()
   if (filters?.length) query.set('filters', JSON.stringify(filters))
-  query.set('fields', JSON.stringify([...new Set(['row_id', 'updated_at', ...fields])]))
+  query.set('fields', JSON.stringify([...new Set(['row_id', ...(keepsChangeTime(meta) ? ['updated_at'] : []), ...fields])]))
   query.set('writable', JSON.stringify(changing))
   query.set('order_by', orderBy)
   query.set('limit_page_length', String(limit))
@@ -59,7 +67,8 @@ export async function saveAsShown(calls: PlatformCalls, table: string, row: View
   const at = `${tablePath(table)}/${encodeURIComponent(String(row.row_id))}`
   try {
     await calls.get(at)
-    await calls.patch(at, { ...changes, updated_at: row.updated_at })
+    // A Table that keeps no change time saves with none, as the Admin's form does.
+    await calls.patch(at, { ...changes, ...(row.updated_at === undefined ? {} : { updated_at: row.updated_at }) })
     return null
   } catch (err) {
     // A refusal says why in the platform's words; anything else was not answered.
