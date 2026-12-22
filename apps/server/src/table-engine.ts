@@ -738,7 +738,6 @@ export async function updateTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
-        needs_column: f.needs_column ?? null,
         read_only: f.read_only ?? false,
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,
@@ -747,6 +746,9 @@ export async function updateTable(
       // source_column is kept when the update leaves it out.
       const sourceColumn = f.source_column ?? (old ? old.source_column : null)
       if (sourceColumn != null) row.source_column = sourceColumn
+      // needs-column (0195): written when set or when clearing one, so a Table made by an earlier migration
+      // never names the column before it exists.
+      if (f.needs_column || old?.needs_column != null) row.needs_column = f.needs_column ?? null
       // Likewise a description (0121): kept when the update leaves it out,
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
@@ -1158,13 +1160,13 @@ export async function createTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
-        needs_column: f.needs_column ?? null,
         read_only: f.read_only ?? false,
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,
         tier: f.tier ?? 'basic',
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
+      if (f.needs_column) columnRow.needs_column = f.needs_column
       if (f.description != null) columnRow.description = f.description
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`
     }
