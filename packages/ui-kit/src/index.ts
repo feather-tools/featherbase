@@ -60,6 +60,7 @@ export { Calendar } from './Calendar'
 export { Timeline } from './Timeline'
 export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
 export { FindingCard, type FindingTone } from './FindingCard'
+export { RecordRetirement, RetiredBadge, RetiredNotice, RetireDialog, recordPath, tableRecordsPath, useReactivate, type RetiredRecord } from './Retirement'
 // Still changing: the table look, with the list view redesign (#1623).
 export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fmtColumn, headCellClasses, isNumberKind, kindOfColumnType, kindOfValues, RowDensityContext, TABLE_CLASSES, useRowDensity, type ColumnKind, type RowDensity } from './TableLook'
 export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
