@@ -33,6 +33,23 @@ export interface PlatformCalls {
   delete<T>(path: string): Promise<T>
   /** A file, to /api/upload_file: private unless the caller says otherwise. */
   upload<T>(upload: PlatformUpload): Promise<T>
+  /** A file the platform serves (a record's PDF, an attachment), with the same sign-in and versions as every call, so
+   *  it holds what the person may read. A plain link carries neither, and is refused once an app has had a migration. */
+  download(path: string): Promise<PlatformFile>
+}
+
+/** A file from the platform: its bytes, and the name the platform gave it, when it gave one. */
+export interface PlatformFile { blob: Blob; name: string | null }
+
+/** The file in an answer the platform did not refuse. Its name in any script (`filename*=UTF-8''…`) is taken over
+ *  the plain one. */
+async function fileOf(response: Response): Promise<PlatformFile> {
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  const plain = /filename="([^"]+)"/.exec(disposition)
+  let name = plain?.[1] ?? null
+  if (utf8) try { name = decodeURIComponent(utf8[1].trim()) } catch { /* a malformed name: the plain one stands */ }
+  return { blob: await response.blob(), name }
 }
 
 /** A file to upload, and the row it is attached to. `private` is the default: a public file is served to anyone with
@@ -49,12 +66,16 @@ function uploadForm({ file, name, table, row, private: isPrivate = true }: Platf
   return form
 }
 
-/** PlatformCalls from a client whose upload takes the form itself (the Admin's `api`). Make it once, at module load:
- *  the kit keeps one store of answers per calls object. */
-export function platformCallsOf(client: Omit<PlatformCalls, 'upload'> & { upload<T>(form: FormData): Promise<T> }): PlatformCalls {
+/** PlatformCalls from a client whose upload takes the form itself and whose download answers with the response it was
+ *  not refused (the Admin's `api`). Make it once, at module load: the kit keeps one store of answers per calls object. */
+export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download'> & {
+  upload<T>(form: FormData): Promise<T>
+  download(path: string): Promise<Response>
+}): PlatformCalls {
   return {
     get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
     put: (path, body) => client.put(path, body), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
+    download: async (path) => fileOf(await client.download(path)),
   }
 }
 
@@ -91,7 +112,8 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     const named = list.filter((v): v is string => typeof v === 'string' && (!own || v.slice(0, v.lastIndexOf('@')) !== own))
     return (app ? [app, ...named] : named).join(', ')
   })().catch((error: unknown) => { versions = undefined; throw error })
-  async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** The answer to one call the platform did not refuse. */
+  async function answer(method: string, path: string, body?: unknown): Promise<Response> {
     const named = await pinned()
     const file = body instanceof FormData
     const response = await fetch(path, {
@@ -100,7 +122,10 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
       ...(body === undefined ? {} : { body: file ? body : JSON.stringify(body) }),
     })
     if (!response.ok) await refused(response)
-    return await response.json().catch(() => null) as T
+    return response
+  }
+  async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return await (await answer(method, path, body)).json().catch(() => null) as T
   }
   return {
     get: (path) => send('GET', path),
@@ -109,6 +134,7 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     put: (path, body) => send('PUT', path, body),
     delete: (path) => send('DELETE', path),
     upload: (upload) => send('POST', '/api/upload_file', uploadForm(upload)),
+    download: async (path) => fileOf(await answer('GET', path)),
   }
 }
 
@@ -138,6 +164,7 @@ export const pageCalls: PlatformCalls = {
   put: (path, body) => page().put(path, body),
   delete: (path) => page().delete(path),
   upload: (body) => page().upload(body),
+  download: (path) => page().download(path),
 }
 
 /** How the page's own client signs in, and its own app at the version its code was built for, so the kit's calls are
@@ -179,15 +206,19 @@ class Reads {
     return read
   }
   /** Reads `path`. A read already on its way is reused unless `again`: a change's refresh must not take an answer
-   *  sent before the change. */
+   *  sent before the change. A read overtaken by a newer one is done when that one is, so whoever waits for it finds
+   *  the newest answer drawn. */
   load(path: string, again = true): Promise<void> {
     const read = this.entry(path)
     if (read.out && !again) return read.out
     read.stale = false
-    const out = read.out = this.calls.get(path).then(
+    const out: Promise<void> = read.out = this.calls.get(path).then(
       (data) => { if (read.out === out) { read.data = data; read.error = undefined } },
       (error: unknown) => { if (read.out === out) read.error = error instanceof Error ? error : new Error(String(error)) },
-    ).finally(() => { if (read.out === out) { read.out = undefined; read.seen++; read.listeners.forEach((l) => l()) } })
+    ).then(() => {
+      if (read.out !== out) return read.out
+      read.out = undefined; read.seen++; read.listeners.forEach((l) => l())
+    })
     read.listeners.forEach((l) => l())
     return out
   }

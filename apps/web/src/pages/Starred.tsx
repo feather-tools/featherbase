@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit'
+import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit'
 import { Indicator } from '../components/Indicator'
 import { RowStar } from '../components/RowStar'
+import { StarredLink } from '../components/StarredLink'
 import { useGoTo } from '../components/go-to'
 import { tableLabel, useMeta } from '../lib/meta'
 import { usePageTitle } from '../lib/page-title'
@@ -139,7 +140,7 @@ function StarredRecord({ star }: { star: Star }) {
   return (
     <>
       <RowStar table={star.table} rowId={star.row_id} name={star.title} />
-      <RecordLink table={star.table} rowId={star.row_id} name={star.title} onNavigate={go} className="justify-self-start truncate" />
+      <StarredLink star={star} onNavigate={go} className="justify-self-start truncate" />
       <span className="truncate text-ink-muted" data-testid="star-table">{tableLabel(star.table, useMeta(star.table).data)}</span>
       <span data-testid="star-status">{star.status && <Indicator value={star.status} label={star.status} />}</span>
     </>

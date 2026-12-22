@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { THEME_CHANGE_EVENT, paintTheme, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
+import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -71,6 +71,7 @@ function App() {
     [create, setCreate] = useState(false),
     [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
   const [phone, setPhone] = useState<'list' | 'ticket'>(() => (new URLSearchParams(window.location.search).get('ticket') ? 'ticket' : 'list'))
   const queueSequence = useRef(0),
@@ -183,6 +184,8 @@ function App() {
         updated_at: detail.ticket.updated_at,
       })
       setNotice('Saved.')
+      // A starred ticket's title and whether it is finished show in the sidebar's Starred row too (#1683).
+      void changed(STARS_TOPIC)
       setReload((n) => n + 1)
       return true
     } catch (e) {
@@ -390,8 +393,10 @@ function App() {
               </div>
             )}
             {visible.map((ticket) => (
+              // The star stands beside the button that opens the ticket: a button may not hold another.
+              <div className="ticket-row" key={ticket.row_id}>
+              <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} /></span>
               <button
-                key={ticket.row_id}
                 className={`ticket${selected === ticket.row_id || under[selected] === ticket.row_id ? ' selected' : ''}${isDone(ticket) ? ' done' : ''}`}
                 aria-pressed={selected === ticket.row_id || under[selected] === ticket.row_id}
                 onClick={() => {
@@ -415,6 +420,7 @@ function App() {
                     .map((part, i) => <span key={i}>{i > 0 && ' · '}<span className={i === 2 && !ticket.assigned_to ? 'meta-part unassigned' : 'meta-part'}>{part}</span></span>)}
                 </span>
               </button>
+              </div>
             ))}
           </div>
           <article className="detail" aria-busy={detailLoading || busy}>
