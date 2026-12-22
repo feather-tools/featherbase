@@ -24,9 +24,23 @@ export function filterValueLabel(op: string, value: unknown): string {
   }
   if (Array.isArray(value))
     return value.length > 3
-      ? `${value.slice(0, 3).map(String).join(', ')} +${value.length - 3}`
-      : value.map(String).join(', ')
-  return String(value)
+      ? `${value.slice(0, 3).map(asText).join(', ')} +${value.length - 3}`
+      : value.map(asText).join(', ')
+  return asText(value)
+}
+
+// An address can carry any JSON as a filter's value; one String can't turn into text, such as
+// {"toString":1}, is drawn as written rather than breaking the page.
+function asText(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    try {
+      return JSON.stringify(value) ?? ''
+    } catch {
+      return ''
+    }
+  }
 }
 
 // #1196: no value or empty text; they take no value. Only the platform's own
