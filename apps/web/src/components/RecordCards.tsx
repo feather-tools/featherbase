@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { ListColumn } from '../lib/list-view-columns'
+import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { Settings } from '../lib/settings'
 import { usePrincipalLabels } from '../lib/people'
 import { ListCell, cell, isPrincipalTable } from './ListRows'
@@ -25,12 +25,12 @@ export function RecordCards({ table, titleColumn, rows, columns, settings, open,
 }) {
   const titleCol =
     columns.find((c) => c.column_name === titleColumn) ??
-    (isPrincipalTable(table) ? columns[0] : (columns.slice(1).find((c) => !c.tick_in_list) ?? columns[0]))
+    (isPrincipalTable(table) ? columns[0] : (columns.slice(1).find((c) => !isTickColumn(c)) ?? columns[0]))
   // A tick leads the title, on every card, as it does in a to-do list.
-  const ticks = columns.filter((c) => c !== titleCol && c.tick_in_list)
+  const ticks = columns.filter((c) => c !== titleCol && isTickColumn(c))
   // The card's date sits on the title's line, on the right; a Choice reads as a chip.
   const dateCol = columns.find((c) => c !== titleCol && (c.column_type === 'Date' || c.column_type === 'Datetime'))
-  const detail = columns.filter((c) => c !== titleCol && c !== dateCol && !c.tick_in_list && c.column_name !== 'row_id').slice(0, 3)
+  const detail = columns.filter((c) => c !== titleCol && c !== dateCol && !isTickColumn(c) && c.column_name !== 'row_id').slice(0, 3)
   const filled = (row: Row, col: ListColumn) => row[col.column_name] !== null && row[col.column_name] !== undefined && row[col.column_name] !== ''
   const titleValue = (row: Row) => (titleCol ? cell(row[titleCol.column_name], titleCol.column_type, settings) : String(row.row_id))
   const shown = usePrincipalLabels(rows.map(titleValue))

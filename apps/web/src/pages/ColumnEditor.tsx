@@ -34,13 +34,6 @@ import { tableOptionLabel, usePickableTables } from '../lib/session'
 // whatever its type or if hidden, so the page always says what the title is.
 const TITLE_CHOICE_TYPES = new Set(['Data', 'Text', 'Choice', 'Int'])
 
-/** What the list does with a column, each saved the moment it is ticked. */
-type ListFlag = 'in_list_view' | 'tick_in_list'
-const LIST_FLAG_SAVED: Record<ListFlag, (column: string, on: boolean) => string> = {
-  in_list_view: (column, on) => (on ? `Put ${column} in the list` : `Took ${column} out of the list`),
-  tick_in_list: (column, on) => (on ? `${column} is now ticked in the list` : `${column} is no longer ticked in the list`),
-}
-
 interface NewColumn {
   label: string
   column_name: string
@@ -278,7 +271,7 @@ export function ColumnEditor({ table }: { table: string }) {
   const [saved, setSaved] = useState<string | null>(null)
   // The tick being saved shows its new state at once; it settles to the
   // Table's flag when the save returns (or back, if the save fails).
-  const [listFlagSaving, setListFlagSaving] = useState<{ column: string; flag: ListFlag; on: boolean } | null>(null)
+  const [inListSaving, setInListSaving] = useState<{ column: string; inList: boolean } | null>(null)
 
   const meta = useQuery({
     queryKey: ['meta', table],
@@ -360,21 +353,19 @@ export function ColumnEditor({ table }: { table: string }) {
   }
 
   // #738 (point 9): the Table's list for everyone, saved at once. The server
-  // clears the column's own override of the flag with it, so the tick always
+  // clears the column's in_list_view override with it, so the tick always
   // does what it says.
-  function saveListFlag(columnName: string, flag: ListFlag, on: boolean) {
-    setListFlagSaving({ column: columnName, flag, on })
+  function saveInList(columnName: string, inList: boolean) {
+    setInListSaving({ column: columnName, inList })
     put.mutate(
-      def.columns.map((c) => (c.column_name === columnName ? { ...c, [flag]: on } : c)),
+      def.columns.map((c) => (c.column_name === columnName ? { ...c, in_list_view: inList } : c)),
       {
-        onSuccess: () => setSaved(LIST_FLAG_SAVED[flag](columnName, on)),
-        onSettled: () => setListFlagSaving(null),
+        onSuccess: () =>
+          setSaved(inList ? `Put ${columnName} in the list` : `Took ${columnName} out of the list`),
+        onSettled: () => setInListSaving(null),
       },
     )
   }
-  const listFlag = (column: TableMeta['columns'][number], flag: ListFlag) =>
-    listFlagSaving?.column === column.column_name && listFlagSaving.flag === flag ? listFlagSaving.on : Boolean(column[flag])
-  const canTickInList = def.columns.some((c) => c.column_type === 'Check' && !c.hidden)
 
   return (
     <div data-testid="column-editor" className="max-w-4xl">
@@ -449,7 +440,6 @@ export function ColumnEditor({ table }: { table: string }) {
                 <th className="py-1">Label</th>
                 <th>Column name</th>
                 <th>Type</th>
-                {canTickInList && <th className="whitespace-nowrap px-2 py-1" title="Changed with one click in the list">Tick in list</th>}
                 <th />
               </tr>
             </thead>
@@ -469,9 +459,13 @@ export function ColumnEditor({ table }: { table: string }) {
                           type="checkbox"
                           aria-label={`In list: ${column.label ?? column.column_name}`}
                           data-testid={`ce-in-list-${column.column_name}`}
-                          checked={listFlag(column, 'in_list_view')}
+                          checked={
+                            inListSaving?.column === column.column_name
+                              ? inListSaving.inList
+                              : Boolean(column.in_list_view)
+                          }
                           disabled={def.system || put.isPending}
-                          onChange={(e) => saveListFlag(column.column_name, 'in_list_view', e.target.checked)}
+                          onChange={(e) => saveInList(column.column_name, e.target.checked)}
                         />
                       </label>
                     )}
@@ -519,22 +513,6 @@ export function ColumnEditor({ table }: { table: string }) {
                   </td>
                   <td className="pr-2 font-mono text-xs text-ink-muted">{column.column_name}</td>
                   <td className="pr-2 text-xs text-ink-muted">{column.column_type}</td>
-                  {canTickInList && (
-                    <td className="px-2">
-                      {column.column_type === 'Check' && !column.hidden && (
-                        <label className="inline-flex size-control cursor-pointer items-center justify-center max-sm:size-touch">
-                          <input
-                            type="checkbox"
-                            aria-label={`Tick in list: ${column.label ?? column.column_name}`}
-                            data-testid={`ce-tick-in-list-${column.column_name}`}
-                            checked={listFlag(column, 'tick_in_list')}
-                            disabled={def.system || put.isPending}
-                            onChange={(e) => saveListFlag(column.column_name, 'tick_in_list', e.target.checked)}
-                          />
-                        </label>
-                      )}
-                    </td>
-                  )}
                   <td className="text-xs">
                     {!def.system && (
                       <span className="inline-flex flex-wrap items-center gap-3">

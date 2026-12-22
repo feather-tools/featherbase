@@ -8,7 +8,7 @@ import { UNSEEN_ROW, useLinkTitle } from '../lib/relations'
 import { useNavigation } from '../lib/navigation'
 import { push } from '../lib/nav-path'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
-import type { ListColumn } from '../lib/list-view-columns'
+import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import { useI18n } from '../lib/i18n'
 import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
@@ -150,7 +150,7 @@ export function ListRow({
         {columns.map((col, i) => (
           <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, first: i === 0 && !selectable && !expandable, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
             {/* A tick is never clipped: its target reaches past the circle. */}
-            {i > 0 && col.tick_in_list ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
+            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
             </OneLine>}
             {i > 0 && <LinkCellActions row={row} col={col} />}
@@ -247,7 +247,7 @@ export function ListCell({
       {row.retired_at != null && <RetiredBadge className="-my-1 ml-2 shrink-0 align-middle" />}
       </>
     )
-  if (col.tick_in_list) return <TickCell row={row} column={col} />
+  if (isTickColumn(col)) return <TickCell row={row} column={col} />
   const value = row[col.column_name]
   return (
     <span
@@ -408,10 +408,10 @@ export function PhoneList({
   // card's quiet meta line.
   const titleCol =
     columns.find((c) => c.column_name === titleColumn) ??
-    (isPrincipalTable(table) ? columns[0] : (columns.slice(1).find((c) => !c.tick_in_list) ?? columns[0]))
+    (isPrincipalTable(table) ? columns[0] : (columns.slice(1).find((c) => !isTickColumn(c)) ?? columns[0]))
   const statusColumn = columns.find((c) => c !== titleCol && c.column_type === 'Choice')
   // A tick leads the card's values, so it never waits behind "N more".
-  const cardColumns: DataColumn<Record<string, unknown>>[] = [...columns].sort((a, b) => Number(Boolean(b.tick_in_list)) - Number(Boolean(a.tick_in_list))).map((col) => ({
+  const cardColumns: DataColumn<Record<string, unknown>>[] = [...columns].sort((a, b) => Number(isTickColumn(b)) - Number(isTickColumn(a))).map((col) => ({
     key: col.column_name,
     header: col.label,
     phone: col === titleCol ? 'title' : col === statusColumn ? 'status' : col.column_name === 'row_id' ? 'meta' : 'value',

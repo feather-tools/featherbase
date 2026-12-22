@@ -18,7 +18,7 @@ async function seed(admin: Admin, extra: object[] = [], def: object = {}) {
     columns: [
       { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
       ...extra,
-      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true, tick_in_list: true },
+      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true },
     ],
   })
   for (const [row_id, title, done] of [['a', 'Buy milk', false], ['b', 'Send the invoice', true]])
@@ -126,11 +126,12 @@ test('picking rows and bulk edit work as before beside the ticks', async ({ admi
   expect(await done(admin, 'a')).toBe(true)
 })
 
-test('a yes/no column nobody marked still reads Yes or No', async ({ admin }) => {
+test('#1623: every yes/no column is a tick, and the square box only picks the row', async ({ admin }) => {
   await seed(admin, [{ column_name: 'paid', label: 'Paid', column_type: 'Check', in_list_view: true, default_value: '1' }])
   await open(admin)
-  expect(screen.getAllByTestId('cell-paid').map((c) => c.textContent)).toEqual(['Yes', 'Yes'])
-  expect(screen.queryByRole('checkbox', { name: 'Paid: Buy milk' })).toBeNull()
+  expect(await screen.findByRole('checkbox', { name: 'Paid: Buy milk' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Select Buy milk' })).not.toBeChecked()
+  expect(screen.queryAllByTestId('cell-paid')).toEqual([])
 })
 
 describe('where a list is cards', () => {

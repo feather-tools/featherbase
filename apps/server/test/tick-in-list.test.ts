@@ -1,5 +1,5 @@
-// tick-in-list (D1, D2): the column setting, and the list's own answer about
-// which cells the caller may change. That answer is only worth having if it
+// tick-in-list: the list's own answer about which cells the caller may change.
+// Every yes/no column is ticked in the list (#1623). That answer is only worth having if it
 // never disagrees with a save, so each case compares it with real saves, row
 // by row, for the same person.
 import { afterAll, beforeAll, describe, expect } from 'vitest'
@@ -8,9 +8,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { runViewingAs } from '../src/view-as-context'
 import { writableCells } from '../src/document'
-import { getMeta } from '../src/meta'
-import { operationSchema, replayForward } from '../src/runtime-migrations'
-import { tableDefSchema, tableRelation } from '../src/table-engine'
+import { tableRelation } from '../src/table-engine'
 import { EXTERNAL_DATABASE_URL } from './external-database'
 import { expectRefused, grantRole, makeTable, tableRef } from './fixtures'
 import { patchDoc, test } from './pg-test'
@@ -19,9 +17,9 @@ const TASK = 'Tick Task'
 const task = tableRef(TASK)
 const COLUMNS = [
   'title',
-  { column_name: 'done', label: 'Done', column_type: 'Check', tick_in_list: true, in_list_view: true },
-  { column_name: 'checked', label: 'Checked', column_type: 'Check', tick_in_list: true, tier: 'restricted' },
-  { column_name: 'synced', label: 'Synced', column_type: 'Check', tick_in_list: true, read_only: true },
+  { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true },
+  { column_name: 'checked', label: 'Checked', column_type: 'Check', tier: 'restricted' },
+  { column_name: 'synced', label: 'Synced', column_type: 'Check', read_only: true },
 ]
 const CELLS = ['done', 'checked', 'synced']
 type List = { data: { row_id: string; updated_at: string | null }[]; writable?: Record<string, string[]> }
@@ -163,37 +161,6 @@ describe('a tick is an ordinary save', () => {
   })
 })
 
-describe('the column setting', () => {
-  test('is kept through a definition read back and saved, and cleared by false', async ({ admin }) => {
-    await makeTable(admin, { name: TASK, columns: COLUMNS })
-    const marks = async () => Object.fromEntries((await getMeta(TASK)).columns.map((c) => [c.column_name, c.tick_in_list]))
-    const def = await admin.get<{ columns: { column_name: string }[] }>(task.metaUrl)
-    await admin.put(task.defUrl, def)
-    expect(await marks()).toEqual({ title: false, done: true, checked: true, synced: true })
-    await admin.put(task.defUrl, { ...def, columns: def.columns.map((c) => c.column_name === 'done' ? { ...c, tick_in_list: false } : c) })
-    expect(await marks()).toMatchObject({ done: false, checked: true })
-    await expectRefused(makeTable(admin, { name: 'Tick Bad', columns: [{ column_name: 'title', column_type: 'Data', tick_in_list: true }] }), 417)
-  })
-
-  test('an instance may turn it on or off for itself, on a yes/no column only, and saving the definition ends that', async ({ admin }) => {
-    await makeTable(admin, { name: TASK, columns: ['title', 'done:Check'] })
-    const override = (column_name: string) => admin.post('/api/table/Metadata%20Override', { table_name: TASK, column_name, property: 'tick_in_list', value: 'true' })
-    const done = async () => (await getMeta(TASK)).columns.find((c) => c.column_name === 'done')!.tick_in_list
-    await expectRefused(override('title'), 417, 'Title')
-    await override('done')
-    expect(await done()).toBe(true)
-    const def = await admin.get<{ columns: { column_name: string }[] }>(task.metaUrl)
-    await admin.put(task.defUrl, { ...def, columns: def.columns.map((c) => ({ ...c, tick_in_list: false })) })
-    expect(await done()).toBe(false)
-  })
-
-  test('an app\'s upgrade step is refused on any other column, before anything runs', () => {
-    const table = tableDefSchema.parse({ name: 'chores.task', label: 'Task', columns: [{ column_name: 'due', column_type: 'Date' }] })
-    const step = operationSchema.parse({ kind: 'alterColumn', table: 'chores.task', column: 'due', from: { tick_in_list: null }, to: { tick_in_list: true } })
-    expect(() => replayForward('chores', [table], [step])).toThrow('alterColumn chores.task.due: Due is a Date column')
-  })
-})
-
 describe('a Table connected to an outside database', () => {
   let outside: ReturnType<typeof postgres>
   beforeAll(async () => {
@@ -211,7 +178,7 @@ describe('a Table connected to an outside database', () => {
   test('its rows may be ticked only where the source takes changes', async ({ admin, createUser }) => {
     await admin.post('/api/table/Data%20Source', { row_id: 'tick-src', engine: 'postgres', url_env: 'TICK_FIXTURE_URL', access: 'read_write', default_schema: 'tick_fixture' })
     await admin.post('/api/table_def', { name: 'Tick Chore', data_source: 'tick-src', external_schema: 'tick_fixture', external_table: 'chore',
-      external_pk: 'code', external_modified: 'updated_at', columns: [{ column_name: 'done', column_type: 'Check', tick_in_list: true }] })
+      external_pk: 'code', external_modified: 'updated_at', columns: [{ column_name: 'done', column_type: 'Check' }] })
     const chore = tableRef('Tick Chore')
     await grantRole(admin, { role: 'Tick Chore Reader', table: 'Tick Chore', can_read: true })
     const reader = await createUser({ roles: ['Tick Chore Reader'] })

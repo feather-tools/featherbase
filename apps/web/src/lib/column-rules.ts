@@ -41,8 +41,6 @@ export interface BuilderColumn {
   target: string
   reqd: boolean
   in_list_view: boolean
-  /** Ticked straight from the list; offered on, and sent for, a yes/no column only. */
-  tick_in_list?: boolean
   source_index: number | null
   // Has the user (or an import) claimed column_name? Until then it follows
   // the label via slugify().

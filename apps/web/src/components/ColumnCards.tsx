@@ -148,17 +148,6 @@ export function ColumnCards({
                 />
                 Show in the list
               </label>
-              {c.column_type === 'Check' && (
-                <label className="flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={c.tick_in_list ?? false}
-                    onChange={(e) => onPatch(i, { tick_in_list: e.target.checked })}
-                    className="accent-action"
-                  />
-                  Tick in the list
-                </label>
-              )}
               {c.column_name.trim() && !verdict && (
                 <span
                   className="ml-auto font-mono text-xs text-ink-subtle"

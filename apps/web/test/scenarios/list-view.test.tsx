@@ -722,7 +722,7 @@ describe('list-view', () => {
 // ---- tick-in-list: a yes/no column ticked straight from the list ----
 
 const TASK = 'Task'
-const TASK_GIVEN = 'the table "Task" whose "Done" column is marked to be ticked in the list'
+const TASK_GIVEN = 'the table "Task" with a yes/no column "Done"'
 
 /** The Task table, whose people may change every task. */
 async function taskTable(admin: Client, createUser: CreateUser) {
@@ -730,7 +730,7 @@ async function taskTable(admin: Client, createUser: CreateUser) {
     name: TASK, id_pattern: 'TASK-.###', title_column: 'title',
     columns: [
       { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
-      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true, tick_in_list: true },
+      { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true },
     ],
   })
   await grantRole(admin, { role: 'Task Editor', table: TASK, can_read: true, can_write: true, can_create: true })

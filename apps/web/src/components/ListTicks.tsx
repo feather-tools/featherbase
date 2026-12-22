@@ -3,11 +3,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
 import { Notice, RecordLink, RoundTick } from '@featherbase/shop-floor'
 import { ApiError, api, type ListResult } from '../lib/api'
-import type { ListColumn } from '../lib/list-view-columns'
+import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { TableMeta } from '../lib/meta'
 import { usePrincipalLabels } from '../lib/people'
 
-// tick-in-list: a yes/no column its Table's maker marked is ticked straight
+// tick-in-list (#1623: every yes/no column): a yes/no column is ticked straight
 // from the list. ListView asks for `fields` and `columns`, and wraps its rows
 // in ListTicksContext; ListCell draws a TickCell; everything between a click
 // and the saved row happens here.
@@ -28,7 +28,7 @@ export const ListTicksContext = createContext<ListTicks | null>(null)
 /** What the list's request adds so its ticks can be drawn and saved: nothing where no column is ticked. */
 export function tickRequest(meta: TableMeta | undefined, columns: ListColumn[]): { fields: string[]; columns: string[] } {
   // The leading column is the link to the row, never a tick.
-  const ticked = columns.slice(1).filter((c) => c.tick_in_list).map((c) => c.column_name)
+  const ticked = columns.slice(1).filter((c) => isTickColumn(c)).map((c) => c.column_name)
   // A save carries the version on screen, so a change made since is refused rather than overwritten. A connected
   // Table has one only when its source keeps a modified time.
   const versioned = ticked.length > 0 && !(meta?.data_source && !meta.external_modified)

@@ -284,7 +284,6 @@ export function TableBuilder() {
             row_table: c.column_type === 'Sub-table' ? target : undefined,
             reqd: c.reqd,
             in_list_view: c.in_list_view,
-            tick_in_list: c.column_type === 'Check' && c.tick_in_list ? true : undefined,
           }
         }),
       }
@@ -614,18 +613,7 @@ export function TableBuilder() {
                       </select>
                     </td>
                     <td className="px-2 py-2">
-                      {c.column_type === 'Check' ? (
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap py-1 text-sm text-ink-muted">
-                          <input
-                            type="checkbox"
-                            checked={c.tick_in_list ?? false}
-                            onChange={(e) => setColumn(i, { tick_in_list: e.target.checked })}
-                            data-rowfield="tick_in_list"
-                            className="accent-action"
-                          />
-                          Tick in the list
-                        </label>
-                      ) : <input
+                      <input
                         value={c.target}
                         onChange={(e) => setColumn(i, { target: e.target.value })}
                         onBlur={() => markTouched(i)}
@@ -641,7 +629,7 @@ export function TableBuilder() {
                         }
                         disabled={!TARGET_REQUIRED_TYPES.includes(c.column_type)}
                         className={`${CELL_INPUT} disabled:border-transparent disabled:bg-transparent`}
-                      />}
+                      />
                     </td>
                     <td className="px-2 py-2 align-middle">
                       <label className={`cursor-pointer ${PHONE_TICK}`}>

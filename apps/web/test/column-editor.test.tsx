@@ -237,25 +237,6 @@ test('unticking "In list" takes the column out of the list at once', async ({ ad
   expect(pop.in_list_view).toBe(false)
 })
 
-test('"Tick in list" is offered on yes/no columns only, and saves at once', async ({ admin }) => {
-  const user = userEvent.setup()
-  await admin.post('/api/table_def', { name: DT, columns: [
-    { column_name: 'title', label: 'Title', column_type: 'Data', in_list_view: true },
-    { column_name: 'done', label: 'Done', column_type: 'Check', in_list_view: true },
-  ] })
-  const marked = async () => (await meta(admin)).columns.map((c) => (c as { tick_in_list?: boolean }).tick_in_list)
-  await openEditor(admin)
-  const done = await screen.findByRole('checkbox', { name: 'Tick in list: Done' })
-  expect(screen.queryByRole('checkbox', { name: 'Tick in list: Title' })).toBeNull()
-  await user.click(done)
-  await waitFor(() => expect(screen.getByTestId('ce-saved')).toHaveTextContent('done is now ticked in the list'))
-  expect(await marked()).toEqual([false, true])
-  await waitFor(() => expect(done).toBeEnabled())
-  await user.click(done)
-  await waitFor(() => expect(screen.getByTestId('ce-saved')).toHaveTextContent('done is no longer ticked in the list'))
-  expect(await marked()).toEqual([false, false])
-})
-
 test('a system Table\'s "In list" ticks cannot be changed', async ({ admin }) => {
   await openEditor(admin, 'Import Log')
   await screen.findByTestId('ce-row-file_name')

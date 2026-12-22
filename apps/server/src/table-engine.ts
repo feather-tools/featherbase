@@ -161,8 +161,6 @@ export const columnSchema = z.object({
   read_only: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   hidden: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   in_list_view: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
-  // tick-in-list: the list draws this yes/no column as a tick that saves at once.
-  tick_in_list: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   tier: z.enum(['basic', 'restricted']).nullish().transform((v) => v ?? undefined).optional(),
   // #473: one plain line every form shows under the control.
   description: optionalString,
@@ -233,13 +231,6 @@ export const tableDefSchema = z.object({
 })
 
 export type TableDef = z.infer<typeof tableDefSchema>
-
-/** Why a column may not be ticked in the list, or null: only a yes/no has one obvious other value. */
-export function tickInListProblem(column: { column_name: string; label?: string | null; column_type: string; tick_in_list?: boolean | null }): string | null {
-  return column.tick_in_list && column.column_type !== 'Check'
-    ? `${column.label ?? prettifyLabel(column.column_name)} is a ${column.column_type} column; only a yes/no (Check) column can be ticked in the list`
-    : null
-}
 
 // NAM-001: the id_pattern kinds resolveName() (document.ts) understands. A
 // series prefix may not itself contain the '.' that separates it from the
@@ -368,8 +359,6 @@ function validateDef(def: TableDef) {
       errs[f.column_name] = `${f.column_type} column requires ${f.column_type === 'Reference' ? 'reference_table' : 'row_table'}`
     if (f.column_type === 'Choice' && !f.choices)
       errs[f.column_name] = 'Choice column needs at least one choice'
-    const tick = tickInListProblem(f)
-    if (tick) errs[f.column_name] = tick
     if (f.table_column) {
       // #881: a link to a row of any Table names the column of this Table
       // that holds the Table, a link to Table, and no fixed target of its own.
@@ -736,8 +725,6 @@ export async function updateTable(
         tier: f.tier ?? 'basic',
       }
       // source_column is kept when the update leaves it out.
-      // Only where the definition has it: migrations before 0191 update Tables too.
-      if (f.tick_in_list || (old && 'tick_in_list' in old)) row.tick_in_list = f.tick_in_list ?? false
       const sourceColumn = f.source_column ?? (old ? old.source_column : null)
       if (sourceColumn != null) row.source_column = sourceColumn
       // Likewise a description (0121): kept when the update leaves it out,
@@ -812,29 +799,29 @@ export async function updateTable(
 // so an untouched column arrives with its override's value, and unticking a
 // column only an override put in the list arrives equal to the stored value.
 // Other properties' overrides, and the overrides of columns whose flag
-// matches both, stay. tick_in_list, set on the same page, follows the same rule.
+// matches both, stay.
 async function clearChangedListOverrides(
   tx: TxSql,
   name: string,
-  columns: { column_name: string; in_list_view?: boolean; tick_in_list?: boolean }[],
-  shown: Map<string, { in_list_view?: boolean | null; tick_in_list?: boolean | null }>,
+  columns: { column_name: string; in_list_view?: boolean }[],
+  shown: Map<string, { in_list_view?: boolean | null }>,
 ): Promise<void> {
-  // Every column: a database migrating through an older version has no tick_in_list yet.
-  const rows = await tx<{ column_name: string; in_list_view: boolean; tick_in_list?: boolean }[]>`
-    select * from column_def where parent = ${name}`
-  const stored = new Map(rows.map((r) => [r.column_name, r]))
-  for (const property of ['in_list_view', 'tick_in_list'] as const) {
-    const changed = columns
-      .filter((f) => stored.has(f.column_name))
-      .filter((f) => {
-        const sent = Boolean(f[property])
-        return sent !== Boolean(stored.get(f.column_name)![property]) || sent !== Boolean(shown.get(f.column_name)?.[property])
-      })
-      .map((f) => f.column_name)
-    if (!changed.length) continue
-    await tx`delete from metadata_override
-      where table_name = ${name} and property = ${property} and column_name in ${tx(changed)}`
-  }
+  const stored = new Map(
+    (
+      await tx<{ column_name: string; in_list_view: boolean }[]>`
+        select column_name, in_list_view from column_def where parent = ${name}`
+    ).map((r) => [r.column_name, Boolean(r.in_list_view)]),
+  )
+  const changed = columns
+    .filter((f) => stored.has(f.column_name))
+    .filter((f) => {
+      const sent = Boolean(f.in_list_view)
+      return sent !== stored.get(f.column_name) || sent !== Boolean(shown.get(f.column_name)?.in_list_view)
+    })
+    .map((f) => f.column_name)
+  if (!changed.length) return
+  await tx`delete from metadata_override
+    where table_name = ${name} and property = 'in_list_view' and column_name in ${tx(changed)}`
 }
 
 // Serialize the ownership check with its metadata write, including nested
@@ -1154,7 +1141,6 @@ export async function createTable(
         tier: f.tier ?? 'basic',
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
-      if (f.tick_in_list) columnRow.tick_in_list = true
       if (f.description != null) columnRow.description = f.description
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`
     }

@@ -19,7 +19,6 @@ export const METADATA_OVERRIDE_PROPERTIES = {
     reqd: 'boolean',
     read_only: 'boolean',
     in_list_view: 'boolean',
-    tick_in_list: 'boolean',
     default_value: 'text',
     choices: 'text',
   },
