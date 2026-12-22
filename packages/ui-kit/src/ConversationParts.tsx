@@ -3,17 +3,10 @@ import { Button } from './Button'
 import { raisedClasses } from './Card'
 import { cx } from './cx'
 import { Field, inputClasses } from './Field'
-import { fmtClockTime, fmtDate, timelineDayKey } from './format'
 import { WRITE_ATTRIBUTE } from './LookOnly'
 import { menuClasses, menuItemClasses } from './Menu'
 
 // The small pieces of the comments and history panel (Conversation.tsx, #1654).
-
-/** "21-Dec-2026, 09:40", on the reader's clock. */
-export function when(iso: string): string {
-  const d = new Date(iso)
-  return `${fmtDate(timelineDayKey(d))}, ${fmtClockTime(d)}`
-}
 
 /** A person's first name, for a sentence about them. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0]!
@@ -46,8 +39,81 @@ export function filledIn(form: HTMLElement | null): boolean {
   return [...form!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].every((field) => field.reportValidity())
 }
 
-export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={inputClasses(cx('min-h-20 resize-y py-2', className))} {...rest} />
+/** A person to name with an @: `mention` goes after the @. `sharing`: how many have
+ *  that name; a name several share reaches nobody. */
+export interface FoundMention extends FoundPerson { mention: string; sharing: number }
+
+/** A box to write in that suggests people after an @. */
+export function MentionArea({ value, onText, findMentions, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
+  value: string
+  onText: (text: string) => void
+  findMentions?: (query: string) => Promise<FoundMention[]>
+}) {
+  const box = useRef<HTMLTextAreaElement>(null)
+  /** The @word being typed, up to the caret. */
+  const [naming, setNaming] = useState<{ query: string; at: number } | null>(null)
+  const [found, setFound] = useState<FoundMention[]>([])
+  const [active, setActive] = useState(0)
+  const [shared, setShared] = useState<{ name: string; sharing: number } | null>(null)
+  const list = useId()
+  const query = naming?.query
+
+  useEffect(() => {
+    if (query === undefined || !findMentions) return setFound([])
+    let live = true
+    const timer = setTimeout(() => {
+      // Somebody who may not look people up can still write; they get no suggestions.
+      findMentions(query).catch(() => []).then((people) => { if (live) { setFound(people); setActive(0) } })
+    }, 150)
+    return () => { live = false; clearTimeout(timer) }
+    // A page may pass a new function on every render; only a new query looks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query])
+
+  function choose(person: FoundMention) {
+    const { query, at } = naming!
+    onText(`${value.slice(0, at)}@${person.mention} ${value.slice(at + query.length + 1)}`)
+    setShared(person.sharing > 1 ? { name: person.mention.slice(1, -1), sharing: person.sharing } : null)
+    setNaming(null)
+    const caret = at + person.mention.length + 2
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(caret, caret) })
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (!naming || !found.length) return
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (step) setActive((active + step + found.length) % found.length)
+    else if (event.key === 'Enter' || event.key === 'Tab') choose(found[active]!)
+    else if (event.key === 'Escape') setNaming(null)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div className="relative">
+      <textarea ref={box} className={inputClasses('min-h-20 resize-y py-2')} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
+        aria-activedescendant={naming && found.length ? `${list}-${active}` : undefined}
+        onKeyDown={onKeyDown} onBlur={() => setNaming(null)}
+        onChange={(event) => {
+          const { value: text, selectionStart: caret } = event.target
+          onText(text)
+          if (!text) setShared(null)
+          const word = text.slice(0, caret).match(/(?<![\w.@-])@([\w.@-]*)$/)
+          setNaming(word ? { query: word[1]!, at: caret - word[0].length } : null)
+        }} />
+      {naming && found.length > 0 && (
+        <div role="listbox" id={list} aria-label="People to name" data-testid="mention-list" className={raisedClasses('absolute top-full z-20 mt-1 w-80 max-w-full overflow-hidden p-1.5')}>
+          {found.map((person, i) => (
+            <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active} data-testid="mention-option"
+              // The press must not take the focus from the box, which would close the list first.
+              onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
+              className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+              {person.label}
+            </div>
+          ))}
+        </div>
+      )}
+      {shared && <p role="status" data-testid="mention-warning" className="mt-1 text-xs text-caution">{shared.sharing} people are named {shared.name}, so this mention will notify nobody. Ask them to set a username, or name them by it.</p>}
+    </div>
+  )
 }
 
 export interface MenuItem {

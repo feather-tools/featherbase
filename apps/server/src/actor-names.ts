@@ -48,8 +48,11 @@ export async function actorNames(ids: Iterable<unknown>): Promise<Map<string, st
     from person where row_id = any(${wanted})
     union all
     select row_id, null, null, label, display_name, 'service_account' from service_account where row_id = any(${wanted})`
-  for (const r of rows)
+  for (const r of rows) {
+    // Administrator reads as that until it is given a name, not as someone unnamed.
+    if (r.kind === 'person' && !String(r.full_name ?? '').trim() && !r.username && out.has(String(r.row_id))) continue
     out.set(String(r.row_id), r.kind === 'person' ? displayName(r) : serviceAccountName(r))
+  }
   return out
 }
 

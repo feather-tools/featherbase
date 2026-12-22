@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { closeQuestion, followConversation, passQuestionOn, peopleToAsk } from './conversation'
+import { closeQuestion, followConversation, passQuestionOn, peopleToAsk, peopleToMention } from './conversation'
 import { questionsAndNotes, waitingQuestions } from './questions-and-notes'
 import { who, type Env } from './route-context'
 
@@ -11,7 +11,7 @@ const body = (c: { req: { json: () => Promise<unknown> } }) => c.req.json().then
 conversationRoutes.post('/api/conversation/:table/:name/follow', async (c) =>
   c.json(await followConversation({ table: c.req.param('table'), row_id: c.req.param('name') }, (await body(c)).mode, who(c))))
 conversationRoutes.get('/api/conversation/:table/:name/people', async (c) =>
-  c.json({ people: await peopleToAsk({ table: c.req.param('table'), row_id: c.req.param('name') }, c.req.query('q') ?? '', who(c)) }))
+  c.json({ people: await (c.req.query('for') === 'mention' ? peopleToMention : peopleToAsk)({ table: c.req.param('table'), row_id: c.req.param('name') }, c.req.query('q') ?? '', who(c)) }))
 conversationRoutes.post('/api/questions/:id/pass_on', async (c) => c.json(await passQuestionOn(c.req.param('id'), await body(c), who(c))))
 conversationRoutes.post('/api/questions/:id/close', async (c) => c.json(await closeQuestion(c.req.param('id'), who(c))))
 

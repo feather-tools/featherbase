@@ -1,8 +1,6 @@
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ActorName } from '../lib/people'
-import { cardClasses, fmtInstant } from '@featherbase/ui-kit'
-import { activityQuery, AuthorInitials, type VersionRow } from './Comments'
+import { ActorName, isOpaqueId, usePrincipalName } from '../lib/people'
+import { COMMENTS_TOPIC, activityPath, cardClasses, fmtInstant, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
 import { useChangeFormat } from '../lib/change-format'
 import { AgentMark } from './AgentMark'
 import { ActingBy, type ActingMark } from './ActAs'
@@ -22,7 +20,8 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   /** #1267: a glance: only the newest this many events, newest first. */
   latest?: number
 }) {
-  const activity = useQuery(activityQuery(table, name))
+  // The same read as the comments and history panel's: a comment made there is drawn here too.
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC] })
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = []
@@ -83,8 +82,8 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
           Activity
         </div>
       )}
-      {activity.isError && <p role="alert" className="text-sm text-negative">Activity could not be read.</p>}
-      {activity.isSuccess && entries.length === 0 && !activity.data?.created?.created_at && (
+      {activity.error && <p role="alert" className="text-sm text-negative">Activity could not be read.</p>}
+      {activity.data && entries.length === 0 && !activity.data?.created?.created_at && (
         <p className="text-xs text-ink-subtle">No activity yet</p>
       )}
       <ol className="space-y-3">
@@ -133,3 +132,22 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
 }
 
 const isBareCreation = (v: VersionRow) => Boolean(v.data?.created && !v.data.changed?.length)
+
+const initialsOf = (name: string) =>
+  name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+
+/** The author's initials — from their name, never from an opaque id. */
+function AuthorInitials({ id, name: given }: { id: string; name?: string }) {
+  // #1224: the server's name for the author first; the viewer's lookup only without it.
+  const looked = usePrincipalName(given ? null : id)
+  // A placeholder for someone with no name makes no initials.
+  const name = given === 'Unnamed person' ? null : (given ?? looked)
+  return (
+    <span
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action text-xs font-semibold text-action-ink"
+      data-testid="comment-initials"
+    >
+      {name ? initialsOf(name) : isOpaqueId(id) ? '·' : initialsOf(id)}
+    </span>
+  )
+}

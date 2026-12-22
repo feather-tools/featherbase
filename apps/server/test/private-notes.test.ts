@@ -5,7 +5,7 @@ import { sql } from '../src/db'
 import { countDocs } from '../src/query'
 import { evaluateWebhooks } from '../src/webhooks'
 import { actAsWorld, removeActAsApps, start } from './act-as-app'
-import { READER, activity, ask, collected, conversationWorld, say, seen, toldOf } from './conversation-world'
+import { activity, ask, collected, conversationWorld, say, seen, toldOf } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: a note kept "only me" is its writer's alone. Every way of reading a comment, or what hangs on one, is tried
@@ -110,14 +110,6 @@ test('someone only viewing as a person is offered nothing, sees no private note 
   await ask(arun, record, meena, 'Is it counted?')
   await start(ravi, meena.user)
   const shown = await activity(ravi, record)
-  expect(shown.may_comment).toBe(false)
   expect(shown.comments.map((c) => [c.content, c.may])).toEqual([['Is it counted?', []]])
   await expectRefused(say(ravi, record, 'x'), 403)
-})
-
-test('someone who may read a record and not comment is told so', async ({ admin, createUser }) => {
-  const { racks } = await conversationWorld(admin, createUser)
-  const reader = await createUser({ email: 'only-reads-1654@example.test', roles: [READER] })
-  expect((await activity(admin, racks)).may_comment).toBe(true)
-  expect((await activity(reader, racks)).may_comment).toBe(false)
 })

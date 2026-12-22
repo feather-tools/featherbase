@@ -3,10 +3,10 @@ import { Button } from './Button'
 import { cardClasses } from './Card'
 import { Chip, statusHue, tagClasses, type ChipHue } from './Chip'
 import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
-import { MenuButton, PersonField, TextArea, filledIn, firstName, useCall, when, type FoundPerson, type MenuItem } from './ConversationParts'
+import { MenuButton, MentionArea, PersonField, filledIn, firstName, useCall, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
 import { Field, TextInput } from './Field'
-import { fmtDate } from './format'
+import { fmtDate, fmtInstant } from './format'
 import { WRITE_ATTRIBUTE, Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
@@ -26,25 +26,34 @@ export function PersonLink({ person, people }: { person: ConversationPerson; peo
   return <RecordLink table="Person" rowId={person.row_id} name={person.name} canOpen={people[person.row_id]?.can_open ?? true} />
 }
 
+/** The tester who made this while acting as the person beside it. */
+export function ActingMark({ acting, beside, people }: { acting: NonNullable<ConversationComment['acting']>; beside: string; people: ConversationPeople }) {
+  const who = (id: string, name?: string) => ({ id, name: name ?? 'Unknown person', can_open: people[id]?.can_open ?? true })
+  // A change the system made in another's name during the request says whom the tester acted as.
+  return <ActingBy tester={who(acting.tester, acting.tester_name)} person={acting.person_name ?? 'Unknown person'} actedAs={beside === acting.person ? undefined : who(acting.person, acting.person_name)} />
+}
+
 /** A person with who they are beside the name, where the page knows it. */
 function Who({ person, people, acting }: { person: ConversationPerson; people: ConversationPeople; acting?: ConversationComment['acting'] }) {
   const known = people[person.row_id]
-  const canOpen = (id: string) => people[id]?.can_open ?? true
   return (
     <span className="text-sm">
-      <PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={canOpen(person.row_id)} layout="inline" className="[container-type:normal]" />
-      {acting && <ActingBy tester={{ id: acting.tester, name: acting.tester_name ?? 'Unknown person', can_open: canOpen(acting.tester) }} person={person.name} />}
+      <PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={known?.can_open ?? true} layout="inline" className="[container-type:normal]" />
+      {acting && <ActingMark acting={acting} beside={person.row_id} people={people} />}
     </span>
   )
 }
 
+/** A person named with an @, by username or as `@[Full Name]`; an @ inside an address names nobody. */
+const MENTION = /((?<![\w.@-])@\[[^\]\n]{1,140}\]|(?<![\w.@-])@[\w.-]+)/
+
 /** The words as written, with web addresses as links; punctuation that ends a sentence is not part of the address. */
 function Words({ text, strong = false }: { text: string; strong?: boolean }) {
   return (
-    <p className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
+    <p data-testid="comment-content" className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
       {text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)\]'"])/).map((part, i) => i % 2
         ? <a key={i} href={part} target="_blank" rel="noreferrer" className="rounded-control text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">{part}</a>
-        : part)}
+        : part.split(MENTION).map((words, j) => j % 2 ? <span key={j} className="font-medium text-action">{words}</span> : words))}
     </p>
   )
 }
@@ -55,8 +64,8 @@ function Head({ comment, people }: { comment: ConversationComment; people: Conve
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
       {hue && <Chip hue={hue}>{comment.kind}</Chip>}
       {comment.reply_as === 'Answer' && <Chip hue="green">Answer</Chip>}
-      <Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} />
-      <span className="text-xs text-ink-muted">{when(comment.created_at)}</span>
+      <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
+      <span className="text-xs whitespace-nowrap text-ink-muted" data-testid="activity-time">{fmtInstant(comment.created_at)}</span>
       {comment.only_me && <span className={tagClasses()}>Only you</span>}
     </div>
   )
@@ -90,7 +99,7 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
       </div>
       {question.passes.map((pass) => (
         <p key={pass.at} className="text-xs text-ink-muted">
-          <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, {when(pass.at)}
+          <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, {fmtInstant(pass.at)}
           {pass.words && <>: “{pass.words}”</>}
         </p>
       ))}
@@ -99,7 +108,7 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
 }
 
 type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'change_kind' | 'ticket'
-type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople'>
+type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
 
 /** The kinds a comment may change between; a question is asked, never made from one. */
 const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
@@ -160,7 +169,7 @@ function EntryForm({ kind, comment, actions, onDone, onCancel }: {
           <Field label={form.label} hint={form.hint}>
             {kind === 'ticket'
               ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
-              : <TextArea {...field} onChange={(event) => setText(event.target.value)} />}
+              : <MentionArea {...field} onText={setText} findMentions={actions.findMentions} />}
           </Field>
         )}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
@@ -215,7 +224,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden, o
   // A quiet button's words, not its unseen edge, line up with the text above.
   const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }
   return (
-    <article id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
+    <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
       className={cx('flex flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
       <Head comment={comment} people={people} />
       <Words text={comment.content} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />

@@ -65,6 +65,8 @@ window.matchMedia = (query: string) =>
 afterEach(() => {
   cleanup()
   act(() => unmountPages())
+  // Each test is a page of its own: the kit's answers from the last one are not this one's.
+  window.dispatchEvent(new Event('featherbase:platform-data-forget'))
   localStorage.clear()
   // A spy one test leaves on would be the next test's "real" function, and
   // Vitest 4+ re-spies a spy in place instead of wrapping it, so a pass-through

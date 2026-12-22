@@ -29,8 +29,8 @@ test('#830: a Person\'s Activity shows a role granted and a role removed, by who
   // Activity uses the metadata label, as for every other change (#421, #825).
   await waitFor(() => {
     const diffs = within(timeline).getAllByTestId('activity-diff').map((d) => d.textContent)
-    expect(diffs).toContainEqual(expect.stringContaining('Roles: Rh Clerk → Rh Clerk, Rh Auditor'))
-    expect(diffs).toContainEqual(expect.stringContaining('Roles: Rh Clerk, Rh Auditor → Rh Clerk'))
+    expect(diffs).toContainEqual(expect.stringContaining('changed Roles from Rh Clerk to Rh Clerk, Rh Auditor'))
+    expect(diffs).toContainEqual(expect.stringContaining('changed Roles from Rh Clerk, Rh Auditor to Rh Clerk'))
   })
   expect(timeline).toHaveTextContent('Administrator')
 })

@@ -54,7 +54,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, activityPath, rowCapabilitiesPath, usePlatformChange, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -143,6 +143,7 @@ export function FormView({
     queryFn: () =>
       api.get<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}`),
   })
+  const rowChanged = usePlatformChange()
   const access = useRowCapabilities(table, name, !isNew && doc.isSuccess, doc.data?.updated_at)
   const session = useWhoAmI()
 
@@ -493,7 +494,7 @@ export function FormView({
         : await api.post<Row>('/api/save_row', { table, row: payload })
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
-      await queryClient.invalidateQueries({ queryKey: ['activity', table, name] })
+      if (!isNew) await rowChanged(activityPath(table, name), rowCapabilitiesPath(table, name))
       // #1257: a Person's email change cancels their invites on the server; the
       // Sign-in methods panel reads them again rather than show them as live.
       if (table === 'Person') await queryClient.invalidateQueries({ queryKey: ['user-identities', name] })
@@ -785,7 +786,7 @@ export function FormView({
                 setBanner(null)
                 suppressStaleUntil.current = Date.now() + 2000
                 try {
-                  await reactivateRow(queryClient, table, name)
+                  await reactivateRow(queryClient, rowChanged, table, name)
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
@@ -1135,9 +1136,8 @@ export function FormView({
         { id: 'Map', label: 'Map', content: <RowMap table={table} name={name} /> },
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
           {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
-          <div className="max-w-3xl space-y-4">
-            <ActivityTimeline table={table} name={name} />
-            {m.enable_discussion && access.data?.comment && <Comments table={table} name={name} />}
+          <div className="max-w-4xl">
+            <Comments table={table} name={name} />
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">

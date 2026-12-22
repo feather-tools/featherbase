@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { PersonLabel } from 'shared'
 import { Button } from './Button'
 import { cardClasses } from './Card'
-import { ConversationEntry, PersonLink, commentAnchor } from './ConversationEntry'
-import { MenuButton, PersonField, TextArea, filledIn, useCall, when, type FoundPerson } from './ConversationParts'
+import { ActingMark, ConversationEntry, PersonLink, commentAnchor } from './ConversationEntry'
+import { MentionArea, MenuButton, PersonField, filledIn, useCall, type FoundMention, type FoundPerson } from './ConversationParts'
 import { Field, Select, TextInput } from './Field'
+import { fmtInstant } from './format'
 import { ChevronDown } from './icons'
 import { Writes } from './LookOnly'
 import { Notice } from './Notice'
@@ -50,10 +51,20 @@ export interface ConversationComment {
 }
 
 /** A change to the record, already in words: "changed Status from New to In progress". */
-export interface ConversationChange { key: string; by: ConversationPerson; at: string; content: ReactNode }
+export interface ConversationChange {
+  key: string
+  by: ConversationPerson
+  at: string
+  content: ReactNode
+  /** Under the line: each of several changes, a reason. */
+  details?: ReactNode
+  acting?: ConversationComment['acting']
+  /** Made by an agent, with the access token of this name (#1101). */
+  agent?: string
+}
 
 /** By person: who they are beside the name (#1345), and whether the viewer may open them (yes, unless said). */
-export type ConversationPeople = Record<string, { label?: PersonLabel; can_open?: boolean } | undefined>
+export type ConversationPeople = Record<string, { label?: PersonLabel; can_open?: boolean; name?: string } | undefined>
 
 export interface ConversationProps {
   comments: ConversationComment[]
@@ -70,6 +81,8 @@ export interface ConversationProps {
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */
   findPeople: (query: string) => Promise<FoundPerson[]>
+  /** People to suggest after an @; none are suggested without it. */
+  findMentions?: (query: string) => Promise<FoundMention[]>
   /** Only where tickets can be made: "Turn Into A Ticket" is offered when it is given. */
   onMakeTicket?: (commentId: string, title: string) => Promise<unknown>
 }
@@ -81,7 +94,7 @@ const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
   Decision: { placeholder: 'What was decided?', button: 'Record Decision' },
 }
 
-function Composer({ onComment, findPeople, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople'> & { onStart: () => void; onPosted: () => void }) {
+function Composer({ onComment, findPeople, findMentions, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions'> & { onStart: () => void; onPosted: () => void }) {
   const box = useRef<HTMLElement>(null)
   const { busy, refusal, run } = useCall()
   const [kind, setKind] = useState<CommentKind>('Comment')
@@ -105,7 +118,7 @@ function Composer({ onComment, findPeople, onStart, onPosted }: Pick<Conversatio
   return (
     <section ref={box} aria-label="Write" className={cardClasses('flex flex-col gap-2 px-4 py-3.5')}>
       <Segmented label="Kind" value={kind} onChange={setKind} options={(Object.keys(KINDS) as CommentKind[]).map((value) => ({ value, label: value }))} />
-      <TextArea aria-label={placeholder} placeholder={placeholder} required readOnly={busy} value={text} onChange={(event) => setText(event.target.value)} />
+      <MentionArea aria-label={placeholder} placeholder={placeholder} required readOnly={busy} data-testid="comment-input" value={text} onText={setText} findMentions={findMentions} />
       {kind === 'Question' && (
         <>
           <div className="grid grid-cols-[1fr_12rem] gap-3">
@@ -123,7 +136,7 @@ function Composer({ onComment, findPeople, onStart, onPosted }: Pick<Conversatio
           <option value="all">Seen by: Everyone who can open this</option>
           {kind === 'Note' && <option value="me">Seen by: Only me</option>}
         </Select>
-        <Button variant="primary" loading={busy} onClick={post}>{button}</Button>
+        <Button variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
       </div>
     </section>
   )
@@ -138,7 +151,7 @@ const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
 type Shown = 'Everything' | 'Questions' | 'Notes' | 'Decisions' | 'Changes'
 const SHOWN: Record<Shown, CommentKind | 'Change' | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
 
-export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, ...actions }: ConversationProps) {
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, ...actions }: ConversationProps) {
   const title = useId()
   const [show, setShow] = useState<Shown>('Everything')
   const [said, setSaid] = useState<string | null>(null)
@@ -162,7 +175,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   }, [comments])
 
   return (
-    <section aria-labelledby={title} className="flex max-w-4xl flex-col gap-3">
+    <section aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
         <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
@@ -171,14 +184,17 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
       <Segmented label="Show" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
       {lines.map(({ key, kind, comment, change }) => comment
-        ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople }} hidden={!inView(kind)} onSaid={setSaid} />
+        ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(kind)} onSaid={setSaid} />
         : (
-          <p key={key} hidden={!inView(kind)} className="px-4 text-xs text-ink-muted">
-            <PersonLink person={change.by} people={people} /> {change.content} · {when(change.at)}
-          </p>
+          <div key={key} hidden={!inView(kind)} data-testid={change.key === 'created' ? 'activity-created' : 'activity-version'} className="px-4 text-xs text-ink-muted">
+            <PersonLink person={change.by} people={people} />
+            {change.acting && <ActingMark acting={change.acting} beside={change.by.row_id} people={people} />}{' '}
+            {change.content}{change.agent && <>{' '}<span data-testid="activity-via" className="rounded-full bg-subtle px-1.5 py-px text-ink-subtle wrap-anywhere">via {change.agent}</span></>} · <span className="whitespace-nowrap" data-testid="activity-time">{fmtInstant(change.at)}</span>
+            {change.details}
+          </div>
         ))}
       {!lines.some((line) => inView(line.kind)) && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
-      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
+      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} findMentions={findMentions} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
       {said && <Notice tone="positive">{said}</Notice>}
     </section>
   )

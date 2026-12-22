@@ -93,7 +93,7 @@ test('service accounts are listed by name, never by their svc_ id', async ({ adm
   expect(row.textContent).not.toContain(account.row_id)
 })
 
-test('names, not ids: a comment by a person shows their name and initials', async ({ admin, createUser }) => {
+test('names, not ids: a comment by a person shows their name', async ({ admin, createUser }) => {
   const asha = await createUser({ email: 'asha.names@example.com', fullName: 'Asha Kumar' })
   await admin.post('/api/table_def', { name: 'Names Row', columns: [{ column_name: 'title', column_type: 'Data' }] })
   await grantRole(admin, { table: 'Names Row', role: 'All', can_read: true })
@@ -104,7 +104,6 @@ test('names, not ids: a comment by a person shows their name and initials', asyn
   await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
   const author = await screen.findByTestId('comment-author')
   await waitFor(() => expect(author).toHaveTextContent('Asha Kumar'))
-  expect(screen.getByTestId('comment-initials')).toHaveTextContent('AK')
   // An address is not highlighted as a mention.
   const highlighted = [...screen.getByTestId('comment-content').querySelectorAll('span[class*="text-action"]')]
   expect(highlighted.some((e) => e.textContent?.includes('@'))).toBe(false)

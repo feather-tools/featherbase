@@ -44,7 +44,7 @@ describe('agent-access', () => {
       const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
       await waitFor(() => {
         change = within(timeline).getAllByTestId('activity-version').find((e) => e.textContent?.includes('Chennai → Madurai'))!
-        expect(within(change).getByTestId('principal-name')).toHaveTextContent('Meena Iyer')
+        expect(within(change).getByRole('link', { name: 'Meena Iyer' })).toBeInTheDocument()
       })
     })
     await step('the history reads "edited via Claude on my laptop" after the user\'s name', () =>

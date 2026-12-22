@@ -39,7 +39,10 @@ async function openRow(admin: Admin, rowId: string) {
   await renderApp(`/featherbase/admin/table/${tableSlug(DT)}/row/${rowId}`, admin)
   await screen.findByTestId('form-view')
   fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
-  return screen.findByTestId('activity-timeline')
+  const panel = await screen.findByTestId('activity-timeline')
+  // the box is offered once the server has said this person may comment
+  await screen.findByTestId('comment-input')
+  return panel
 }
 
 const input = () => screen.getByTestId('comment-input') as HTMLTextAreaElement
@@ -160,33 +163,34 @@ test('a person with neither a username nor a name is never offered, so a mention
   expect(shown.some((t) => /psn_|Unnamed/.test(t) || t.trim() === '')).toBe(false)
 })
 
-// #909: the box names the person writing by their name, never by an id.
-test('the comment box says who is commenting by name', async ({ admin, createUser }) => {
+// #909: a comment names its writer by their name, never by an id.
+test('a new comment says who wrote it by name', async ({ admin, createUser }) => {
   const rowId = await seedRow(admin)
   const priya = await createUser({ email: 'priya.cmt@example.com', fullName: 'Priya Commenter', roles: ['System Manager'] })
   expect(priya.user).toMatch(/^psn_/)
   await openRow(priya, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Comment as Priya Commenter… use @ to mention'))
-  expect(input().placeholder).not.toContain('psn_')
+  await submit('Shelf counted')
+  await waitFor(() => expect(screen.getByTestId('comment-author')).toHaveTextContent('Priya Commenter'))
+  expect(screen.getByTestId('activity-timeline').textContent).not.toContain('psn_')
 })
 
-test('for a person with no name the comment box asks for a comment without naming them, and their comment shows no initials made from an id', async ({ admin, createUser, db }) => {
+test('a comment by a person with no name never shows their id', async ({ admin, createUser, db }) => {
   const rowId = await seedRow(admin)
   const nameless = await createUser({ email: 'nameless.cmt@example.com', roles: ['System Manager'] })
   await (db as Sql)`update person set full_name = null, username = null, email = null where row_id = ${nameless.user}`
   await openRow(nameless, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Write a comment… use @ to mention'))
   await submit('From nobody in particular')
   const timeline = screen.getByTestId('activity-timeline')
   await waitFor(() => expect(timeline).toHaveTextContent('From nobody in particular'))
-  expect(within(timeline).getAllByTestId('comment-initials').at(-1)).toHaveTextContent('·')
+  expect(timeline.textContent).not.toContain('psn_')
 })
 
 test('Administrator, whose id is a name, comments under it', async ({ admin, db }) => {
   const rowId = await seedRow(admin)
   await (db as Sql)`update person set full_name = null where row_id = 'Administrator'`
   await openRow(admin, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Comment as Administrator… use @ to mention'))
+  await submit('Checked')
+  await waitFor(() => expect(screen.getByTestId('comment-author')).toHaveTextContent('Administrator'))
 })
 
 test('a mention by a name two people share warns that it will notify nobody', async ({ admin }) => {
@@ -210,6 +214,6 @@ test('a comment the network drops says the comment failed and keeps the draft', 
       ? Promise.reject(new TypeError('Failed to fetch'))
       : bridge(input, init))
   await submit('lost words')
-  expect(await screen.findByText('Comment failed')).toBeInTheDocument()
+  expect(await screen.findByText('That did not go through. Try again.')).toBeInTheDocument()
   expect(input()).toHaveValue('lost words')
 })

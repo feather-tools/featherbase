@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { Conversation, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
-import { LookOnly } from '@featherbase/ui-kit/internal'
+import { LookOnly } from '@featherbase/ui-kit'
 
 const KAVITHA = { row_id: 'psn_kavitha', name: 'Kavitha Ram' }
 const PRIYA = { row_id: 'psn_priya', name: 'Priya Raman' }
@@ -165,7 +165,7 @@ describe('a conversation', () => {
     const words = screen.getByRole('region', { name: 'Comments And History' }).textContent!
     expect(words.indexOf('It jams.')).toBeLessThan(words.indexOf('changed Status'))
     expect(words.indexOf('changed Status')).toBeLessThan(words.indexOf('Replace it.'))
-    expect(words).toContain('Arun Das changed Status from New to In progress · 21-Dec-2026, 09:58')
+    expect(words).toContain('Arun Das changed Status from New to In progress · 21-Dec-2026 09:58')
     for (const p of [KAVITHA, PRIYA, ARUN]) expect(screen.getByRole('link', { name: p.name })).toHaveAttribute('href', rowHref('Person', p.row_id))
   })
 
@@ -242,8 +242,8 @@ describe('a question', () => {
     const q = entry('Question by Priya Raman')
     expect(q).toHaveTextContent('Waiting for an answer')
     expect(q).toHaveTextContent(/For\s*Meena Joseph\s*· needed by 24-Dec-2026/)
-    expect(q).toHaveTextContent('Arun Das passed it on to Meena Joseph, 21-Dec-2026, 10:30: “Accounts keeps the bills.”')
-    expect(q).toHaveTextContent('Priya Raman passed it on to Arun Das, 21-Dec-2026, 10:20')
+    expect(q).toHaveTextContent('Arun Das passed it on to Meena Joseph, 21-Dec-2026 10:30 IST: “Accounts keeps the bills.”')
+    expect(q).toHaveTextContent('Priya Raman passed it on to Arun Das, 21-Dec-2026 10:20 IST')
   })
 
   test.each([

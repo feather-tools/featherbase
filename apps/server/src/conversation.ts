@@ -30,7 +30,7 @@ const recordOf = (comment: Row): Record_ => ({ table: String(comment.ref_table),
 const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING) }
 const overdue = () => sql`(question_state = 'Open' and needed_by < (now() at time zone 'Asia/Kolkata')::date)`
 
-export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
+const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
 
 /** Someone a question can be with: a working account that can open the record and comment on it. */
 async function canBeAsked(person: string, record: Record_): Promise<boolean> {
@@ -231,10 +231,29 @@ export async function peopleToAsk(record: Record_, q: string, user: string) {
   return people
 }
 
+/** People to name with an @: those the user may find. `mention` is what to write after the @: their username, or their
+ *  name where they have none the user may see. `sharing` is how many people have that name: a mention of a shared name
+ *  reaches nobody (controllers/comment.ts). */
+export async function peopleToMention(record: Record_, q: string, user: string) {
+  await getDoc(record.table, record.row_id, user)
+  const people: { row_id: string; label: string; mention: string; sharing: number }[] = []
+  for (const person of await pickPeople(q, user, 50)) {
+    if (people.length === 6) break
+    const username = person.label.split(' · ').at(-1)!
+    if (username.startsWith('@')) { people.push({ ...person, mention: username.slice(1), sharing: 1 }); continue }
+    const [named] = await sql`select trim(full_name) as name, (select count(*)::int from person o where o.enabled and not o.built_in
+        and lower(regexp_replace(trim(o.full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(p.full_name), '\\s+', ' ', 'g'))) as sharing
+      from person p where row_id = ${person.row_id}`
+    // Nobody is offered by an address alone: a mention names a person.
+    if (named?.name && person.label.startsWith(String(named.name))) people.push({ ...person, mention: `[${String(named.name)}]`, sharing: Number(named.sharing) })
+  }
+  return people
+}
+
 // ---- What a reader is shown ----
 
 /** The columns shapeComments needs, whatever else a query adds. */
-export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.kind, comment.reply_to, comment.reply_as,
+export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
   comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, ${overdue()} as overdue`
 
 /** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. While
@@ -259,7 +278,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     ]
   }
   return rows.map((row) => ({
-    row_id: String(row.row_id), content: row.content, created_by: row.created_by, created_at: row.created_at,
+    row_id: String(row.row_id), content: row.content, created_by: row.created_by, created_at: row.created_at, updated_at: row.updated_at,
     author_name: person(row.created_by).name,
     kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as, only_me: row.only_me,
     question: row.kind !== 'Question' ? null : {

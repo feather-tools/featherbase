@@ -7,7 +7,8 @@ import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames } from './actor-names'
-import { COMMENT_COLUMNS, followOf, mayComment, shapeComments } from './conversation'
+import { personLabels } from './person-labels'
+import { COMMENT_COLUMNS, followOf, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
 import type { ActingMark } from './view-as-context'
 
@@ -173,8 +174,20 @@ export async function documentActivity(table: string, name: string, user: string
   // #829: who made the row, and when, opens its Activity.
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
   const shaped = await shapeComments(comments, user)
+  // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
+  // whoever may open them; to anyone else the change says only that it was someone.
+  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
+  const shown = [...ids, ...acted.flatMap((mark) => [mark.tester, mark.person]),
+    ...shaped.flatMap((comment) => [String(comment.created_by), ...(comment.question ? [comment.question.with.row_id, ...comment.question.passes.flatMap((pass) => [pass.from.row_id, pass.to.row_id])] : [])])]
+  const labels = await personLabels([...shown, ...changedPeople], user)
+  const changedNames = await actorNames(changedPeople.filter((id) => labels.has(id)))
+  const people = Object.fromEntries([
+    ...shown.map((id) => [id, { can_open: false }] as const),
+    ...changedPeople.map((id) => [id, { can_open: false, name: 'Someone' }] as const),
+    ...[...labels].map(([id, label]) => [id, { can_open: true, label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
+  ])
   return {
-    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), may_comment: await mayComment(user),
+    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,
     comments: comments.map(({ tester, person }, i) => ({ ...shaped[i], ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })),
   }
 }
