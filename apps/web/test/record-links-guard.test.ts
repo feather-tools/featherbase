@@ -27,7 +27,6 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/components/GanttView.tsx': 1,
   'apps/web/src/components/HomePageView.tsx': 1,
   'apps/web/src/components/ImportConflicts.tsx': 1,
-  'apps/web/src/components/KanbanView.tsx': 1,
   'apps/web/src/components/LinkControl.tsx': 1,
   'apps/web/src/components/ListRows.tsx': 2,
   'apps/web/src/components/CommandPalette.tsx': 1,
