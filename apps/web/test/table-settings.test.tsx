@@ -155,3 +155,17 @@ test('This Table holds Name, Row IDs, Views, Merge, Archive and Delete for a Sys
   expect(lines.getByTestId('archive-table')).toBeInTheDocument()
   await waitFor(() => expect(table).toHaveTextContent(`Removes ${SHELF} and its 1 row for good.`))
 })
+
+// needs-column: the column's pane names the column it needs filled first, and saves the choice at once.
+test("a column's pane sets and clears the column it needs", async ({ admin }) => {
+  await seed(admin)
+  await openSettings(admin)
+  await userEvent.click(await list('Columns').findByRole('button', { name: 'Bay' }, W))
+  const needs = await pane('Bay').findByRole('combobox', { name: 'Needs' }, W)
+  expect(needs).toHaveValue('')
+  expect(within(needs).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nothing', 'Code', 'Aisle'])
+  await userEvent.selectOptions(needs, 'aisle')
+  await waitFor(async () => expect((await columnOf(admin, 'bay') as { needs_column?: string })?.needs_column).toBe('aisle'))
+  await userEvent.selectOptions(pane('Bay').getByRole('combobox', { name: 'Needs' }), '')
+  await waitFor(async () => expect((await columnOf(admin, 'bay') as { needs_column?: string | null })?.needs_column ?? null).toBeNull())
+})
