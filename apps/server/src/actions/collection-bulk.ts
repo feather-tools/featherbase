@@ -48,7 +48,7 @@ function valuesOf(args: Record<string, unknown>): Record<string, unknown> {
 
 // The row's current stamp, read through the caller's own permissions (so a
 // bulk change, like the list it starts from, needs read access). Every
-// update must echo one, and a connected Table's delete too; echoing what we
+// update must echo one, and a delete on a connected Table or an app's own (#1665) too; echoing what we
 // just read makes each write a plain single-row save. On a connected Table a
 // row that moves between the read and the write still conflicts.
 async function stampOf(table: string, name: string, user: SessionUser): Promise<unknown> {
@@ -60,8 +60,8 @@ async function editRow(table: string, name: string, values: Record<string, unkno
   await saveDoc(table, { ...values, [ROW_KEY]: name, updated_at }, user.row_id)
 }
 
-async function deleteRow(table: string, name: string, user: SessionUser, bound: boolean) {
-  const stamp = bound ? await stampOf(table, name, user) : null
+async function deleteRow(table: string, name: string, user: SessionUser, stamped: boolean) {
+  const stamp = stamped ? await stampOf(table, name, user) : null
   await deleteDoc(table, name, user.row_id, {
     expectUpdatedAt: stamp == null ? null : stamp instanceof Date ? stamp.toISOString() : String(stamp),
   })
@@ -102,7 +102,7 @@ async function runBulk(
         await apply(name)
       } catch (err) {
         if (!(err instanceof AppError)) throw err
-        throw new AppError(err.type, `No rows were ${verb}. ${name}: ${err.message}`, err.fields)
+        throw Object.assign(new AppError(err.type, `No rows were ${verb}. ${name}: ${err.message}`, err.fields), { row: name })
       }
     }
   })
@@ -130,8 +130,9 @@ registerCollectionAction('bulk-delete', {
     'All-or-nothing on a platform Table; on a connected Table every row is tried and failures are listed ({ deleted, failed }).',
   handler: async ({ table, args, user }) => {
     const rows = rowsOf(args)
-    const bound = isBound(await getMeta(table))
-    const { done, failed } = await runBulk(table, rows, 'deleted', (name) => deleteRow(table, name, user, bound))
+    const meta = await getMeta(table)
+    const stamped = isBound(meta) || Boolean(meta.owner_app)
+    const { done, failed } = await runBulk(table, rows, 'deleted', (name) => deleteRow(table, name, user, stamped))
     return failed ? { deleted: done, failed } : { deleted: done }
   },
 })
