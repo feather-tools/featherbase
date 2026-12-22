@@ -25,6 +25,7 @@ import { APP_ICON } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
 import { NotificationBell, SidebarRecall, SidebarSavedViews } from './SidebarDefaults'
+import { SidebarStarred } from './SidebarStarred'
 import { SidebarRailContext } from './SidebarRail'
 import { AppSidebarSections } from './AppSidebarSections'
 
@@ -291,6 +292,7 @@ export function TopBar({
             gate these two on a `hide` list in the app's sidebar declaration, here. */}
         {caps && slots.defaults && createPortal(
           <SidebarRailContext.Provider value={rail}>
+            <SidebarStarred />
             <SidebarRecall />
             {canUseAdmin && <SidebarSavedViews />}
           </SidebarRailContext.Provider>,

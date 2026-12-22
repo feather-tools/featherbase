@@ -57,6 +57,8 @@ export interface NavStep {
   compact?: boolean
   // #1259: a saved view's own view, kept while the walk goes on from it
   layout?: ListLayout
+  // #1650: the list shows only the rows this person starred; a link shows each person their own
+  starred?: true
 }
 
 export interface NavPath {
@@ -151,7 +153,7 @@ function readPane(v: unknown): NavPane | null {
   return pane
 }
 
-const STEP_KEYS = ['screen', 'table', 'row', 'filters', 'pane', 'view', 'linksAs', 'expanded', 'place', 'compact', 'layout'] as const
+const STEP_KEYS = ['screen', 'table', 'row', 'filters', 'pane', 'view', 'linksAs', 'expanded', 'place', 'compact', 'layout', 'starred'] as const
 
 // A valid step, rebuilt in a fixed key order (so equal steps encode the
 // same), or null.
@@ -202,6 +204,10 @@ function readStep(v: unknown): NavStep | null {
   if (v.layout !== undefined) {
     if (!oneOf(v.layout, LIST_LAYOUTS)) return null
     step.layout = v.layout
+  }
+  if (v.starred !== undefined) {
+    if (v.starred !== true) return null
+    step.starred = true
   }
   return step
 }
