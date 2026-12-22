@@ -13,6 +13,7 @@ import {
   encodePath,
   forward,
   go,
+  pathPlaces,
   push,
   rememberPath,
   replace,
@@ -291,6 +292,37 @@ describe('replace', () => {
   it('a step that comes to show what the step before it shows merges into it', () => {
     const selected: NavStep = { ...sites, pane: { table: 'Site', row: 'site-1' } }
     expect(replace(walk(sites, selected), sites)).toEqual(walk(sites))
+  })
+})
+
+// #1678 (owner's choice B): the path row names where the person has been, so steps that only filter one list,
+// or one record in its pane, are one place.
+describe('pathPlaces', () => {
+  const store: NavStep = { screen: 'row', table: 'Store', row: 'north-street' }
+  const tickets: NavStep = { screen: 'list', table: 'Ticket', filters: [['store', '=', 'north-street']] }
+  const open: NavStep = { screen: 'list', table: 'Ticket', filters: [['store', '=', 'north-street'], ['status', '=', 'Open']] }
+
+  it('a list only filtered is one place, however many filters', () => {
+    const kl2: NavStep = { screen: 'list', table: 'Site', filters: [['state', '=', 'KL'], ['zone', '=', 'South']] }
+    expect(pathPlaces(walk(sites, kerala, kl2))).toEqual([{ first: 0, last: 2 }])
+  })
+
+  it('a record opened from a list is a second place', () => {
+    expect(pathPlaces(walk(sites, kerala, supermarket))).toEqual([{ first: 0, last: 1 }, { first: 2, last: 2 }])
+  })
+
+  it('filtering the last list of a walk adds no place', () => {
+    expect(pathPlaces(walk(store, tickets, open))).toEqual([{ first: 0, last: 0 }, { first: 1, last: 2 }])
+  })
+
+  it("filtering under one record's pane stays one place; another record is another", () => {
+    const filtered: NavStep = { ...supermarket, filters: [['state', '=', 'TN']] }
+    const other: NavStep = { ...kerala, pane: { table: 'Plant', row: 'plant-8' } }
+    expect(pathPlaces(walk(sites, supermarket, filtered, other))).toEqual([{ first: 0, last: 0 }, { first: 1, last: 2 }, { first: 3, last: 3 }])
+  })
+
+  it('the empty path has no places', () => {
+    expect(pathPlaces(EMPTY_PATH)).toEqual([])
   })
 })
 
