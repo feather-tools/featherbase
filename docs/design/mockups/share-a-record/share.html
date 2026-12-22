@@ -1,0 +1,157 @@
+<!doctype html>
+<!--
+  Mockup (#1661): share one record with a person, drawn with the look kit. It works: share, change, take back.
+  Address options:
+    ?record=ticket | agreement        a private ticket in Tickets, or a record in the Admin
+    &as=<person_id>                   who is looking
+    &open=1                           the Share panel is open
+    &pick=<person_id>                 a person is chosen in it
+    &shared=<id:view|edit,...>        who has it already
+    &end=1                            the optional end date (the option asked about)
+    &shot=1                           hides the mockup's own bar
+  Every name and record is made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share One Record</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .anchor { position: relative; }
+  .panel { position: absolute; z-index: 5; right: 0; top: calc(100% + 0.5rem); width: 37rem; padding: 1.25rem; }
+  .person-row { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; }
+  .give { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+  .facts { display: grid; grid-template-columns: 9rem 1fr; gap: 0.5rem 1rem; }
+  .matches { padding: 0.375rem; display: flex; flex-direction: column; }
+  .matches .fb-button { justify-content: flex-start; text-align: left; height: auto; padding-block: 0.375rem; }
+  .when { width: 11rem; }
+  .screen-body { min-height: 34rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell">
+    <strong>Featherbase shell</strong>
+    <span>The platform draws the sidebar here.</span>
+  </aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+<script type="application/json" id="fb-data">
+{
+  "today": "2026-12-22",
+  "people": [
+    { "person_id": "RB-20433", "person": "Meena Joseph", "role": "Cashier", "place": "Riverbend" },
+    { "person_id": "HO-00388", "person": "Lakshmi Varadan", "role": "Payroll", "place": "Head Office" },
+    { "person_id": "HO-00352", "person": "Suresh Babu", "role": "Attendance Desk", "place": "Head Office" },
+    { "person_id": "RB-20417", "person": "Divya Natarajan", "role": "Team Leader", "place": "Riverbend" },
+    { "person_id": "HO-00361", "person": "Suresh Iyer", "role": "Legal", "place": "Head Office" }
+  ],
+  "records": [
+    { "key": "ticket", "table": "Ticket", "row_id": "FT-00214", "title": "A question about my November payslip", "state": "In progress", "private": true, "from": "Tickets",
+      "sharer": "HO-00388", "helper": "HO-00352",
+      "already": [ { "person_id": "RB-20433", "why": "raised it" }, { "person_id": "HO-00388", "why": "assigned to it" } ],
+      "already_more": "and everyone in Tickets Support",
+      "facts": [ ["Type", "Payroll Question"], ["Days on the payslip", "23"], ["Days worked", "26"], ["What happened", "I worked 26 days in November. The payslip says 23. I was at the Hill Road store from the 4th to the 6th."] ] },
+    { "key": "agreement", "table": "Vendor Agreement", "row_id": "VA-0032", "title": "Northline Traders, 2027 terms", "state": "Draft", "private": false, "from": "Admin",
+      "sharer": "HO-00388", "helper": "HO-00361",
+      "already": [ { "person_id": "HO-00388", "why": "made it" } ],
+      "already_more": "and everyone whose role reads Vendor Agreements",
+      "facts": [ ["Vendor", "Northline Traders", "Vendor"], ["Starts on", "01-Jan-2027"], ["Payment", "Within 45 days"], ["Notes", "Clause 7 needs a second look before we sign."] ] }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data(), esc = fbLook.escape, q = new URLSearchParams(location.search)
+  const people = new Map(data.people.map((p) => [p.person_id, p]))
+  const record = data.records.find((r) => r.key === q.get('record')) || data.records[0]
+  const noun = record.table.toLowerCase() === 'ticket' ? 'Ticket' : 'Record'
+  const view = { as: q.get('as') || record.sharer, open: q.has('open'), pick: q.get('pick') || '', find: '', level: 'view', end: q.has('end'), until: q.has('end') ? '2026-12-31' : '', said: '' }
+  const shares = new Map((q.get('shared') || '').split(',').filter(Boolean).map((s) => { const [id, level] = s.split(':'); return [id, { level, by: record.sharer, until: q.has('end') ? '2026-12-31' : '' }] }))
+
+  const personLabel = (id, stacked = true) => {
+    const p = people.get(id), detail = `${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}`
+    return `<span class="fb-person"><a class="fb-record-link ${stacked ? 'fb-record-link--two-lines' : ''}" href="#" data-table="Person" data-row="${esc(id)}"><span class="fb-record-name">${esc(p.person)}</span>${stacked ? '' : ' '}<span class="fb-record-detail">${stacked ? '' : '· '}${detail}</span></a></span>`
+  }
+  const inSentence = (id) => `<a class="fb-record-link" href="#" data-table="Person" data-row="${esc(id)}"><span class="fb-record-name">${esc(people.get(id).person)}</span></a>`
+  const levels = (chosen, name) => `<div class="fb-segmented" role="group" aria-label="${name}">
+      <button type="button" aria-pressed="${chosen === 'view'}" data-value="view">View Only</button>
+      <button type="button" aria-pressed="${chosen === 'edit'}" data-value="edit">May Edit</button></div>`
+  const mayShare = () => record.already.some((a) => a.person_id === view.as)
+  const mayOpen = () => mayShare() || shares.has(view.as)
+
+  function panel() {
+    const picked = view.pick && people.get(view.pick)
+    const found = view.find ? data.people.filter((p) => p.person.toLowerCase().includes(view.find.toLowerCase()) && !shares.has(p.person_id) && !record.already.some((a) => a.person_id === p.person_id)) : []
+    return `<section class="panel fb-raised fb-stack" aria-label="Share this ${noun.toLowerCase()}">
+      <div class="fb-row fb-row--between"><h2 class="fb-section-title">Share This ${noun}</h2>
+        <button type="button" class="fb-icon-button" aria-label="Close" data-do="close"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div>
+      ${picked ? `
+        ${record.private ? `<div class="fb-notice fb-notice--caution" role="status"><div>This ticket is private. ${esc(picked.person)} will read its details, comments and files. Support’s internal notes stay hidden.</div></div>` : ''}
+        <div class="person-row"><div>${personLabel(view.pick)}</div>${levels(view.level, 'What they may do')}<button type="button" class="fb-icon-button" aria-label="Choose someone else" data-do="unpick"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div>
+        ${view.end ? `<div><label class="fb-label" for="until">Until (optional)</label><input class="fb-input when" id="until" type="text" value="${esc(fbLook.date(view.until))}"><p class="fb-hint">It ends by itself after this day. Leave it empty for no end.</p></div>` : ''}
+        <div class="fb-row"><button type="button" class="fb-button fb-button--primary" data-do="share">Share</button></div>`
+      : `<div><label class="fb-label" for="find">Person</label><div class="fb-search"><input class="fb-input" id="find" type="search" placeholder="Name or employee code" value="${esc(view.find)}"></div>
+          ${found.length ? `<div class="matches">${found.map((p) => `<button type="button" class="fb-button fb-button--quiet" data-pick="${p.person_id}">${esc(p.person)} · ${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}</button>`).join('')}</div>` : ''}</div>`}
+      <div class="fb-stack fb-stack--tight"><h3 class="fb-label-text">Shared With</h3>
+        ${shares.size ? [...shares].map(([id, s]) => `<div class="person-row"><div>${personLabel(id)}</div>
+            <div data-level="${id}">${levels(s.level, 'What ' + people.get(id).person + ' may do')}</div>
+            <button type="button" class="fb-button fb-button--quiet" data-back="${id}">Take Back</button></div>
+            <p class="fb-small fb-muted">Shared by ${inSentence(s.by)}, ${fbLook.date(data.today)}${s.until ? ` · ends ${fbLook.date(s.until)}` : ''}</p>`).join('')
+          : '<p class="fb-text fb-muted">Nobody yet.</p>'}</div>
+      <div class="fb-stack fb-stack--tight"><h3 class="fb-label-text">Can Already Open It</h3>
+        <p class="fb-small fb-muted">${record.already.map((a) => `${inSentence(a.person_id)} (${esc(a.why)})`).join(', ')}, ${esc(record.already_more)}.</p></div>
+    </section>`
+  }
+
+  function render() {
+    const bar = q.has('shot') ? '' : `<div class="fb-notice" role="status"><div class="fb-row">Mockup. Look as
+        <div class="fb-segmented" role="group" aria-label="Look as" id="as">${[record.sharer, record.helper].map((id) => `<button type="button" aria-pressed="${view.as === id}" data-value="${id}">${esc(people.get(id).person)}</button>`).join('')}</div>
+        on <div class="fb-segmented" role="group" aria-label="Record" id="which">${data.records.map((r) => `<button type="button" aria-pressed="${r === record}" data-value="${r.key}">${r.from === 'Admin' ? 'A record in the Admin' : 'A private ticket'}</button>`).join('')}</div></div></div>`
+    const share = shares.get(view.as)
+    document.getElementById('screen').innerHTML = bar + (!mayOpen() && record.private ? `
+      <header class="fb-page-header"><div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">${esc(record.title)}</h1></div></div>
+      <div class="fb-row fb-status"><span>${esc(record.row_id)}</span><span class="fb-chip fb-chip--compact fb-chip--green">${esc(record.state)}</span><span class="fb-tag">Private</span></div></header>
+      <div class="fb-notice" role="status"><div>This ticket’s details are private. Only the person who raised it, the person it is assigned to, support, and people it is shared with can read them.</div></div>` : !mayOpen() ? `
+      <div class="fb-empty"><span class="fb-icon fb-icon--info" aria-hidden="true"></span>
+        <h1 class="fb-empty-title">You Can’t Open This ${noun}</h1>
+        <p class="fb-empty-body">It isn’t shared with you. Ask the person who sent you the link.</p></div>` : `
+      <header class="fb-page-header"><div class="fb-page-header-row">
+        <div class="fb-page-header-lead"><h1 class="fb-title">${esc(record.title)}</h1></div>
+        ${mayShare() ? `<div class="anchor"><button type="button" class="fb-button" aria-haspopup="dialog" aria-expanded="${view.open}" data-do="open"><span class="fb-icon fb-icon--user-round" aria-hidden="true"></span>Share${shares.size ? ` · ${shares.size}` : ''}</button>${view.open ? panel() : ''}</div>`
+          : share.level === 'edit' ? '<button type="button" class="fb-button"><span class="fb-icon fb-icon--pencil" aria-hidden="true"></span>Edit</button>' : ''}
+      </div>
+      <div class="fb-row fb-status"><span>${esc(record.row_id)}</span><span class="fb-chip fb-chip--compact fb-chip--${record.state === 'Draft' ? 'amber' : 'green'}">${esc(record.state)}</span>${record.private ? '<span class="fb-tag">Private</span>' : ''}</div></header>
+      ${share ? `<div class="fb-notice" role="status"><div>${inSentence(share.by)} shared this with you on ${fbLook.date(data.today)}. You ${share.level === 'edit' ? 'may edit it' : 'can view it, not change it'}.${share.until ? ` It ends on ${fbLook.date(share.until)}.` : ''}</div></div>` : ''}
+      ${view.said ? `<div class="fb-notice fb-notice--positive" role="status"><div>${view.said}</div></div>` : ''}
+      <div class="screen-body"><section class="fb-card"><div class="fb-card-header"><h2 class="fb-card-title">Details</h2></div><div class="fb-card-body">
+        <div class="facts fb-text">${record.facts.map(([k, v, table]) => `<span class="fb-muted">${esc(k)}</span><span>${table ? `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(v)}"><span class="fb-record-name">${esc(v)}</span></a>` : esc(v)}</span>`).join('')}
+        ${record.private ? `<span class="fb-muted">Raised by</span><span>${personLabel(record.already[0].person_id, false)}</span><span class="fb-muted">Assigned to</span><span>${personLabel(record.sharer, false)}</span>` : ''}</div>
+      </div></section></div>`)
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-do],[data-pick],[data-back]'); if (!b) return
+    if (b.dataset.pick) { view.pick = b.dataset.pick; view.find = '' }
+    else if (b.dataset.back) { view.said = `${esc(people.get(b.dataset.back).person)} can no longer open this ${noun.toLowerCase()} through sharing.`; shares.delete(b.dataset.back) }
+    else if (b.dataset.do === 'open') view.open = !view.open
+    else if (b.dataset.do === 'close') view.open = false
+    else if (b.dataset.do === 'unpick') view.pick = ''
+    else if (b.dataset.do === 'share') { shares.set(view.pick, { level: view.level, by: view.as, until: view.until }); view.said = `Shared with ${esc(people.get(view.pick).person)}. A notification with the link is on its way.`; view.pick = ''; view.level = 'view' }
+    render()
+  })
+  document.addEventListener('input', (e) => { if (e.target.id === 'find') { view.find = e.target.value; render(); const f = document.getElementById('find'); f.focus(); f.setSelectionRange(f.value.length, f.value.length) } })
+  document.addEventListener('fb:change', (e) => {
+    const value = e.target.querySelector('[aria-pressed="true"]').dataset.value, row = e.target.closest('[data-level]')
+    if (e.target.id === 'which') { q.set('record', value); q.delete('as'); q.delete('shared'); location.search = q; return }
+    if (e.target.id === 'as') { view.as = value; view.open = false; view.said = '' }
+    else if (row) shares.get(row.dataset.level).level = value
+    else view.level = value
+    render()
+  })
+  render()
+</script>
+</body>
+</html>
