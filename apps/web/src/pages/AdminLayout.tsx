@@ -22,9 +22,9 @@ import { WAITING_COUNT_QUERY_KEY } from './WaitingForAccess'
 import { HealthBanner, INSTANCE_HEALTH_PATH, SETUP_PERSON_LABEL, SETUP_PERSON_PATH, SetupBanner, useSetupNeeded } from './InstanceHealth'
 import { GLOSSARY_PATH } from '../lib/glossary'
 import { useSetupOffer } from './FirstRunSetup'
-import { StatusPill } from '@featherbase/ui-kit/internal'
-import { BookOpen, Cable, CalendarClock, Plus, Search, Upload, Compass, Eye, History, Key, Link2, ListChecks, LogIn, Table, UserRoundSearch, type LucideIcon } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { StatusPill } from '@featherbase/ui-kit'
+import { BookOpen, Cable, CalendarClock, Plus, Search, Upload, Compass, Eye, History, Key, Link2, ListChecks, LogIn, Table, UserRoundSearch, type LucideIcon } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 import { ADMIN_HOME_SHORTCUT_DEF, NEW_ROW_SHORTCUT_DEF, noteShortcutUse, useShortcut } from '../lib/shortcuts'
 
 

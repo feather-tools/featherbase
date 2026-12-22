@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Button, panelClasses } from '@featherbase/ui-kit/internal'
+import { Button, panelClasses } from '@featherbase/ui-kit'
 import { api, getToken, loginHref } from '../lib/api'
 import { Logo } from '../components/Logo'
 import { usePageTitle } from '../lib/page-title'

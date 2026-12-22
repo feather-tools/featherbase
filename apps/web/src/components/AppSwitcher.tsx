@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import { useWhoAmI } from '../lib/session'
 import { APP_ICON } from '../lib/app-icons'
 import { Logo } from './Logo'
-import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit/internal'
+import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 
 /** Keep the server's cross-address sign-in handoff when leaving an app. */

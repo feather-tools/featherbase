@@ -26,7 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, type TableMeta } from '../lib/meta'
 import { RESERVED, SNAKE, TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, inputClasses, labelClasses, touchLinkClasses } from '@featherbase/ui-kit'
 import { tableOptionLabel, usePickableTables } from '../lib/session'
 
 // #1024: what can be chosen as a title. A link's value is the other row's id, so

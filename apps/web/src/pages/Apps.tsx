@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { api } from '../lib/api'
-import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit/internal'
+import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit'
 
 /** "Opens for: Tasker Member", "Opens for everyone", "No role opens it yet", with
  *  the app's own further check when it has one. */

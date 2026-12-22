@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Notice, buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { Notice, buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { describeViewFilters, isView, type TableMeta } from '../lib/meta'
 

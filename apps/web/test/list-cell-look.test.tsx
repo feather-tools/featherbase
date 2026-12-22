@@ -3,7 +3,7 @@
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
-import { RowDensityContext } from '@featherbase/ui-kit/internal'
+import { RowDensityContext } from '@featherbase/ui-kit'
 import { ListCell } from '../src/components/ListRows'
 import type { ListColumn } from '../src/lib/list-view-columns'
 import { DEFAULT_SETTINGS } from '../src/lib/settings'

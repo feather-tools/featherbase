@@ -11,7 +11,7 @@ import { vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { test, expect, renderApp } from './pg-test'
 import { dayLabel } from '../src/components/ChecklistView'
-import { timelineDayKey } from '@featherbase/ui-kit/internal'
+import { timelineDayKey } from '@featherbase/ui-kit'
 
 const T = 'Cr Opening'
 const ENC = encodeURIComponent(T)
