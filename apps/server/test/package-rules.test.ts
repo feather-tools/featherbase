@@ -33,6 +33,12 @@ describe('what loading a package checks of its rules', () => {
       .toBe("The app's rules name alpha.note, one of its own Tables, whose validators and guards need no rule")
   })
 
+  // Review of #1632, round 1: "*" would run on every Table, and no Table's list would show it.
+  test('a rule names one Table, never every Table', async () => {
+    expect(await problem(await rulePackage('alpha', "export const validators = { '*'(ctx) {} }", { rules: { '*': { validate: 'Checks every row' } } })))
+      .toBe("The app's rules name *, every Table: a rule names the one Table it checks")
+  })
+
   test('a rule says what it does', async () => {
     expect(await problem(await rulePackage('alpha', ALPHA, { rules: { 'Shop Store': {} } }))).toMatch(/a rule says what its validator checks/)
   })
