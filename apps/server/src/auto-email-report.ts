@@ -11,6 +11,8 @@ import { queueEmail } from './email'
 interface ReportResult {
   columns: string[]
   rows: Record<string, unknown>[]
+  /** The Table the rows are of. */
+  from: string
 }
 
 // Run a saved Report Builder report and return uniform columns+rows: a
@@ -33,7 +35,7 @@ export async function runReportRows(
   const args = { fields: columns, filters: cfg.filters ?? [], limit_page_length: PAGE }
   if (!allRows) {
     const { data } = await getList(refTable, args, user)
-    return { columns, rows: data as Record<string, unknown>[] }
+    return { columns, rows: data as Record<string, unknown>[], from: refTable }
   }
   // Paged by Row ID, each page after the last one seen: a unique key, so no
   // row is skipped or repeated, even if rows are added or removed meanwhile.
@@ -42,7 +44,7 @@ export async function runReportRows(
     const after: [string, string, unknown][] = rows.length ? [[ROW_KEY, '>', rows[rows.length - 1][ROW_KEY]]] : []
     const { data } = await getList(refTable, { ...args, filters: [...args.filters, ...after], order_by: `${ROW_KEY} asc` }, user)
     rows.push(...(data as Record<string, unknown>[]))
-    if (data.length < PAGE) return { columns, rows }
+    if (data.length < PAGE) return { columns, rows, from: refTable }
   }
 }
 

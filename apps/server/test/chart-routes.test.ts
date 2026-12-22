@@ -1,0 +1,63 @@
+// #1664: GET /api/chart, the one read behind every chart: what each reader may see of the bars and of the records
+// they stand for. The counting itself is in dashboard.test.ts and report-chart.test.ts.
+import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
+import { sql } from '../src/db'
+import { tableRelation } from '../src/table-engine'
+import { test } from './pg-test'
+import { expectApiError, grantRole, makeTable } from './fixtures'
+
+const JOB = 'Crt Job'
+const SHOP = 'Crt Shop'
+type Answer = { data: { label: string; value: number; row_id?: string }[]; table?: string }
+const chart = (as: TestClient, spec: object) => as.get<Answer>(`/api/chart?of=${encodeURIComponent(JSON.stringify(spec))}`)
+
+async function jobs(admin: TestClient) {
+  await makeTable(admin, { name: SHOP, id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+  await admin.post('/api/save_row', { table: SHOP, row: { row_id: 'S-1', title: 'Lakeside' } })
+  await makeTable(admin, { name: JOB, id_pattern: 'prompt', columns: ['title', { column_name: 'shop', column_type: 'Reference', reference_table: SHOP }] })
+  await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-1', title: 'Fix the door', shop: 'S-1' } })
+  await admin.post('/api/save_row', { table: JOB, row: { row_id: 'J-2', title: 'No shop' } })
+}
+const report = (admin: TestClient, config: object) => admin.post('/api/save_row', { table: 'Report', row: { row_id: 'Crt jobs', ref_table: JOB, report_type: 'Report Builder', config } })
+
+describe('GET /api/chart', () => {
+  test('a bar that stands for a record carries its name and its id, from a Table and from a report', async ({ admin }) => {
+    await jobs(admin)
+    await report(admin, { columns: ['shop'], filters: [] })
+    const want = { table: SHOP, data: expect.arrayContaining([{ label: 'Lakeside', value: 1, row_id: 'S-1' }, { label: '', value: 1 }]) }
+    expect(await chart(admin, { table: JOB, group_by: 'shop' })).toEqual(want)
+    expect(await chart(admin, { report: 'Crt jobs', group_by: 'shop' })).toEqual(want)
+  })
+
+  test("a reader who may not read the shops gets neither a shop's name nor a way to open it", async ({ admin, createUser }) => {
+    await jobs(admin)
+    await grantRole(admin, { role: 'Crt Reader', table: JOB, can_read: true })
+    const reader = await createUser({ roles: ['Crt Reader'] })
+    const { data } = await chart(reader, { table: JOB, group_by: 'shop' })
+    expect(data).toEqual(expect.arrayContaining([{ label: 'S-1', value: 1 }, { label: '', value: 1 }]))
+    expect(JSON.stringify(data)).not.toContain('Lakeside')
+  })
+
+  test('a chart counting the rows of a report counts all of them, past the first 500', async ({ admin }) => {
+    await makeTable(admin, { name: JOB, columns: ['state'] })
+    await report(admin, { columns: ['state'], filters: [] })
+    await sql`insert into ${sql(await tableRelation(JOB))} (row_id, state, created_by, updated_by)
+      select 'J-' || n, 'Open', 'Administrator', 'Administrator' from generate_series(1, 501) n`
+    expect((await chart(admin, { report: 'Crt jobs', group_by: 'state' })).data).toEqual([{ label: 'Open', value: 501 }])
+  }, 60_000)
+
+  test('someone who may not read the Table, or the report, is refused', async ({ admin, createUser }) => {
+    await jobs(admin)
+    await report(admin, { columns: ['shop'], filters: [] })
+    const stranger = await createUser({})
+    await expectApiError(chart(stranger, { table: JOB, group_by: 'shop' }), { status: 403 })
+    await expectApiError(chart(stranger, { report: 'Crt jobs', group_by: 'shop' }), { status: 403 })
+  })
+
+  test('a chart that says nothing to draw, or is not JSON, is refused in words', async ({ admin }) => {
+    await expectApiError(admin.get('/api/chart'), { status: 417, type: 'ValidationError' })
+    await expectApiError(admin.get('/api/chart?of=%7B'), { status: 417, type: 'ValidationError' })
+    await expectApiError(chart(admin, { table: JOB }), { status: 417, type: 'ValidationError' })
+  })
+})

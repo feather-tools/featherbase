@@ -35,13 +35,14 @@ function pickFields(
 
 // Run the report and shape its rows into chart points. With `group_by`, rows are
 // aggregated into per-group counts; otherwise each row becomes a bar
-// (label_field → value_field). Permissions are enforced by runReportRows.
+// (label_field → value_field). Permissions are enforced by runReportRows. `from`
+// and `column` say which Table's Column the labels are.
 export async function runReportChart(
   spec: ReportChartSpec,
   user: string,
-): Promise<{ data: { label: string; value: number }[] }> {
-  if (!spec.report) throw new AppError('ValidationError', 'Expected { report }')
-  const { columns, rows } = await runReportRows(spec.report, user)
+): Promise<{ data: { label: string; value: number }[]; from: string; column: string }> {
+  // A chart that counts rows counts all of them; one that draws a bar for each row draws the report's first page.
+  const { columns, rows, from } = await runReportRows(spec.report, user, { allRows: !!spec.group_by })
 
   if (spec.group_by) {
     if (!columns.includes(spec.group_by))
@@ -51,11 +52,12 @@ export async function runReportChart(
       const key = r[spec.group_by] == null ? '' : String(r[spec.group_by])
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
-    return { data: [...counts.entries()].map(([label, value]) => ({ label, value })) }
+    return { from, column: spec.group_by, data: [...counts.entries()].map(([label, value]) => ({ label, value })) }
   }
 
   const { labelField, valueField } = pickFields(columns, rows, spec)
   return {
+    from, column: labelField,
     data: rows.map((r) => ({
       label: r[labelField] == null ? '' : String(r[labelField]),
       value: isNumeric(r[valueField]) ? Number(r[valueField]) : 0,
