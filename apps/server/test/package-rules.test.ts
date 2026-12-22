@@ -78,6 +78,23 @@ describe("a package's rules on another's Table", () => {
     expect((await reader.get<{ rules: unknown[] }>(path)).rules).toHaveLength(2)
   })
 
+  // Review of #1632, round 1: shown, not refused.
+  test("renaming the Table answers with the rules that stop running, and they stop", async ({ admin }) => {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    const renamed = await admin.post<{ name: string; stopped_rules: unknown[] }>(`/api/table_def/${encodeURIComponent('Shop Store')}/rename`, { to: 'Shop Outlet' })
+    expect([renamed.name, renamed.stopped_rules]).toEqual(['Shop Outlet', [
+      expect.objectContaining({ app: 'alpha', title: 'Alpha rules', validate: 'Every store needs a code' }),
+      expect.objectContaining({ app: 'zeta', title: 'Zeta rules', validate: 'Marks the trail', guard: 'Keeps a store that has a code' }),
+    ]])
+    expect((await admin.post<{ trail: string | null }>('/api/save_row', { table: 'Shop Outlet', row: { trail: '' } })).trail).toBe('')
+    expect((await admin.get<{ rules: unknown[] }>(`/api/table_def/${encodeURIComponent('Shop Outlet')}/rules`)).rules).toEqual([])
+  })
+
+  test("renaming a Table no package adds rules to answers with none", async ({ admin }) => {
+    await shopStore(admin)
+    expect((await admin.post<{ stopped_rules: unknown[] }>(`/api/table_def/${encodeURIComponent('Shop Store')}/rename`, { to: 'Shop Outlet' })).stopped_rules).toEqual([])
+  })
+
   test('a Table no package adds rules to lists none', async ({ admin }) => {
     await shopStore(admin)
     expect(await admin.get(`/api/table_def/${encodeURIComponent('Shop Store')}/rules`)).toEqual({ table: 'Shop Store', rules: [] })
