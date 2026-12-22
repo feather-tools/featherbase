@@ -3,7 +3,7 @@ import { narrowLists, pickFilter, readPick, splitPicks, togglePick, type NarrowL
 import { chainFilter, parseChain } from '../src/lib/linked-filters'
 import type { TableMeta } from '../src/lib/meta'
 
-// #1289 option C, Click To Narrow: which lists a list's panel shows, and how
+// #1289 option C, Quick Filter: which lists a list's panel shows, and how
 // a tick becomes the #1276 Linked to filter. Made-up store layout:
 // Store ← Section → Floor; Section ← Section Subcategory → Subcategory → Category → Division.
 

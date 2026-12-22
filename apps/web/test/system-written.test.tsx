@@ -36,10 +36,10 @@ test('the Activity Log list offers no way to write, even to the Administrator', 
   await screen.findByTestId('list-view')
   // The list itself still reads: the seeded row and the report view are there.
   expect(await screen.findByText('seeded for the read-only form')).toBeInTheDocument()
-  await openListMenu('View')
+  await openListMenu('Views')
   expect(screen.getByTestId('open-report')).toBeInTheDocument()
   // Permissions stay, so read access can still be granted.
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   expect(screen.getByTestId('open-permissions')).toBeInTheDocument()
   expect(await hasListMenu('List actions')).toBe(false)
   for (const id of WRITE_CONTROLS) expect(screen.queryByTestId(id), id).toBeNull()

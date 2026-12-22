@@ -66,9 +66,10 @@ async function openTable(page: Page, label: string): Promise<void> {
 }
 
 async function openColumns(page: Page): Promise<void> {
-  // #1242 (admin-lists 2): Table administration is a group in the list's More menu.
+  // #1623: the Table's design is on Table Settings, reached from the list's More menu.
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('group', { name: 'Table administration' }).getByRole('link', { name: 'Edit columns' }).click()
+  await page.getByTestId('open-table-settings').click()
+  await page.getByTestId('table-settings').getByRole('link', { name: 'Edit Columns' }).click()
   await expect(page.getByTestId('column-editor')).toBeVisible()
 }
 

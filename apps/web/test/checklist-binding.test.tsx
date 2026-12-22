@@ -76,7 +76,7 @@ test('discovery reaches a checklist in the third Sub-table, past two near-misses
 
   // The switcher offers it…
   await renderApp('/featherbase/admin/table/third-sub-parent', admin)
-  await openListMenu('View')
+  await openListMenu('Views')
   expect(await screen.findByTestId('open-checklist')).toBeInTheDocument()
 
   // …and the run pane binds `steps`, the one carrying `done` — not the
@@ -141,7 +141,7 @@ test('the shipped Checklist Template is a standard, not a runnable checklist', a
 
   const templateList = await renderApp('/featherbase/admin/table/checklist-template', admin)
   await screen.findByTestId('list-view')
-  await openListMenu('View')
+  await openListMenu('Views')
   await waitFor(() => expect(screen.queryByTestId('open-checklist')).not.toBeInTheDocument())
   templateList.unmount()
 
@@ -152,7 +152,7 @@ test('the shipped Checklist Template is a standard, not a runnable checklist', a
 
   // The run, by contrast, still qualifies.
   await renderApp('/featherbase/admin/table/checklist-run', admin)
-  await openListMenu('View')
+  await openListMenu('Views')
   expect(await screen.findByTestId('open-checklist')).toBeInTheDocument()
 })
 

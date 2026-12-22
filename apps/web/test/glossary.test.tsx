@@ -11,6 +11,7 @@ import { sql } from 'server/src/db'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
+import { openSettings } from './list-menus'
 
 const shelves = resolve(process.cwd(), '../..', 'test-apps/fixtures/shelves-v1')
 
@@ -102,6 +103,8 @@ test('an editor can add and edit terms; a reader cannot (items 1, 8)', async ({ 
   const { unmount } = await renderApp('/featherbase/admin/glossary', admin)
   expect(await screen.findByRole('link', { name: 'Add a term' })).toHaveAttribute('href', '/featherbase/admin/table/glossary-term/new')
   await waitFor(() => expect(screen.getAllByRole('link', { name: /^Edit / })).toHaveLength(2))
+  // #1623: the Glossary is one of the tools on Settings.
+  await openSettings()
   expect(screen.getByTestId('glossary-link')).toHaveAttribute('href', '/featherbase/admin/glossary')
   unmount()
   // A person with any grant of their own enters the Admin (#410); none on Glossary Term.
@@ -177,6 +180,7 @@ test('a term saved elsewhere shows when the glossary is opened again (Codex revi
   const user = userEvent.setup()
   await user.click(screen.getByTestId('all-tables-link'))
   await addTerm(admin, { term: 'Planogram', definition: 'The drawing of what goes on each shelf.' })
+  await openSettings()
   await user.click(await screen.findByTestId('glossary-link'))
   expect(await screen.findByRole('heading', { level: 3, name: 'Planogram' })).toBeInTheDocument()
 })

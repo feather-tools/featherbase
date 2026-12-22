@@ -18,7 +18,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'
-import { ANY_TABLE_LINK } from '../src/pages/ColumnEditor'
+import { ANY_TABLE_LINK } from '../src/components/ColumnParts'
 import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
 import { openListMenu } from './list-menus'
@@ -332,12 +332,12 @@ test('a refused title shows why, and the stored choice stays selected', async ({
 
 // Moved from e2e/column-editor.spec.ts (#1080): the editor is reached from
 // the Table's own list.
-test("the Table's list opens its column editor from Table administration", async ({ admin }) => {
+test("the Table's list opens its column editor from Table Settings", async ({ admin }) => {
   const user = userEvent.setup()
   await seed(admin)
   const { router } = await renderApp(`/featherbase/admin/table/${tableSlug(DT)}`, admin)
-  await openListMenu('Table administration', screen, { timeout: 8000 })
-  await user.click(await screen.findByRole('link', { name: 'Edit columns' }))
+  await openListMenu('Table Settings', screen, { timeout: 8000 })
+  await user.click(await screen.findByRole('link', { name: 'Edit Columns' }))
   expect(await screen.findByTestId('column-editor')).toBeInTheDocument()
   expect(await screen.findByTestId('ce-row-glor')).toBeInTheDocument()
   expect((router.state as { location: { pathname: string } }).location.pathname).toBe(`/featherbase/admin/table/${tableSlug(DT)}/columns`)

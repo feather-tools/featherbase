@@ -26,7 +26,7 @@ test('a refused name is said in the dialog, which stays open when focus leaves i
   await seed(admin)
   const filters = encodeURIComponent(JSON.stringify([['is_store', '=', 1]]))
   await renderApp(`/featherbase/admin/table/vwd-site?filters=${filters}`, admin)
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   fireEvent.click(await screen.findByTestId('save-as-view'))
   const name = await screen.findByTestId('save-as-view-name')
   // A busy button gives up focus, as does a click on the dialog's own words.
@@ -44,7 +44,7 @@ const STORES = encodeURIComponent(JSON.stringify([['is_store', '=', 1]]))
 async function openNewView(admin: Admin, filters = STORES) {
   await seed(admin)
   await renderApp(`/featherbase/admin/table/vwd-site?filters=${filters}`, admin)
-  await openListMenu('Table administration', screen, T)
+  await openListMenu('Table Settings', screen, T)
   fireEvent.click(await screen.findByTestId('save-as-view'))
   return screen.findByTestId('save-as-view-dialog')
 }

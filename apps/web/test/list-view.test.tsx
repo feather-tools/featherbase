@@ -102,7 +102,8 @@ test('Browse a table\'s rows: each listed column is headed by its label', async 
   expect(screen.getByTestId('col-active')).toHaveTextContent('Active')
 })
 
-test('Browse a table\'s rows: a ticked yes/no reads Yes, an unticked one No (#1348 board 2)', async ({ admin }) => {
+// #1623: every yes/no column is a round tick in the list (it read Yes or No before).
+test('Browse a table\'s rows: a ticked yes/no shows ticked, an unticked one not', async ({ admin }) => {
   await admin.post('/api/table_def', {
     name: 'Lv Ticks',
     columns: [
@@ -114,10 +115,8 @@ test('Browse a table\'s rows: a ticked yes/no reads Yes, an unticked one No (#13
   await admin.post('/api/save_row', { table: 'Lv Ticks', row: { city: 'unticked', active: false } })
   await openList(admin, 'Lv Ticks')
   await waitFor(() => expect(cellTexts('city')).toHaveLength(2))
-  const activeOf = (city: string) =>
-    within(within(rowsEl()).getByText(city).closest('tr') as HTMLElement).getByTestId('cell-active').textContent
-  expect(activeOf('ticked')).toBe('Yes')
-  expect(activeOf('unticked')).toBe('No')
+  expect(await screen.findByRole('checkbox', { name: 'Active: ticked' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Active: unticked' })).not.toBeChecked()
 })
 
 test('Browse a table\'s rows: opening a row takes the user to its full form', async ({ admin }) => {
@@ -575,7 +574,7 @@ test('a date-and-time cell reads the viewer\'s day and time on one line', async 
 
 // Codex review, round 8 (#1242): emptying the last page goes back a page, never
 // to an empty list with no way back.
-test('deleting the only row of the last page shows the page before it, with its pager', async ({ admin }) => {
+test('deleting the only row of the last page shows the page before it', async ({ admin }) => {
   await seedTickets(admin, 'Lv Shrink', 21)
   await openList(admin, 'Lv Shrink')
   await waitFor(() => expect(cellTexts('title')).toHaveLength(20))
@@ -584,6 +583,7 @@ test('deleting the only row of the last page shows the page before it, with its 
   fireEvent.click(screen.getAllByTestId('row-check')[0]!)
   fireEvent.click(await screen.findByTestId('bulk-delete'))
   fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
-  await waitFor(() => expect(screen.getByTestId('page-info')).toHaveTextContent('1–20 of 20'), { timeout: 8000 })
-  await waitFor(() => expect(cellTexts('title')).toHaveLength(20))
+  await waitFor(() => expect(cellTexts('title')).toHaveLength(20), { timeout: 8000 })
+  // #1623: twenty rows are one page, which needs no page controls.
+  expect(screen.queryByTestId('page-info')).toBeNull()
 })

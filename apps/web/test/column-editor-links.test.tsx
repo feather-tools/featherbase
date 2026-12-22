@@ -7,7 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'
-import { ANY_TABLE_LINK } from '../src/pages/ColumnEditor'
+import { ANY_TABLE_LINK } from '../src/components/ColumnParts'
 
 type Admin = Parameters<typeof renderApp>[1]
 const FLOOR = 'Cel Floor'

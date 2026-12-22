@@ -18,6 +18,7 @@ import { scenarioFor } from 'server/test/scenario'
 import { clearSession } from '../../src/lib/import-session'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { openListMenu } from '../list-menus'
+import { openColumns } from '../list-menus'
 
 const scenario = scenarioFor(test, 'tables-and-fields')
 const WAIT = { timeout: 15_000 }
@@ -89,8 +90,8 @@ async function columnValues(column: string) {
 }
 
 async function openColumnsMenu() {
-  if (!screen.queryByTestId('list-columns-popup')) fireEvent.click(screen.getByTestId('list-columns'))
-  return screen.findByTestId('list-columns-popup')
+  await openColumns()
+  return screen.getByTestId('list-columns-popup')
 }
 
 /** Switches one column of this person's view, waiting until it is saved. */
@@ -597,7 +598,7 @@ describe('tables-and-fields', () => {
     })
     await step('the System Manager renames the table to "Plant"', async () => {
       const app = await openList(admin, SAP_PLANT)
-      await openListMenu('Table administration')
+      await openListMenu('Table Settings')
       await user.click(await screen.findByTestId('rename-table'))
       const dialog = await screen.findByTestId('rename-table-dialog')
       await user.clear(within(dialog).getByTestId('rename-table-input'))
