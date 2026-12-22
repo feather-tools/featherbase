@@ -3,19 +3,13 @@
 // this person: the list read for most Tables, the people search for people. `pickers.ts` says how each Table is
 // searched and named.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { SYSTEM_ACTOR_LABELS } from 'shared'
+import { NOT_A_LOGIN, OPAQUE_ID, SYSTEM_ACTOR_LABELS, UNSEEN_ROW } from 'shared'
 import { inputClasses } from './Field'
 import { ChevronDown } from './icons'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
 import { useCanOpen, useRecordHref } from './RecordLink'
 
-/** What a row the viewer cannot read is called: never its id (#910 D3). */
-const UNSEEN_ROW = 'A row you cannot see'
-/** Keeps password managers from taking a search box for a sign-in. */
-const NOT_A_LOGIN = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' }
-/** A person's or service account's id is opaque (`psn_…`): it is never shown where a name exists. */
-const OPAQUE = /^(psn|svc)_[a-z2-7]{20}$/
 
 const status = (err: unknown) => (err as { status?: number } | undefined)?.status
 /** The server said no to this person; a missing row, a conflict or its own failure is something else. */
@@ -52,7 +46,7 @@ const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 /** A chosen person's name, read through the page's calls: "…" while it comes, "Unnamed person" when there is none. */
 function usePersonName(id: string | null, given: string | null | undefined): string | null {
   const calls = usePlatform()
-  const opaque = Boolean(id && OPAQUE.test(id))
+  const opaque = Boolean(id && OPAQUE_ID.test(id))
   const [named, setNamed] = useState<{ id: string; name: string | null } | null>(null)
   useEffect(() => {
     if (given !== undefined || !opaque || !id) return

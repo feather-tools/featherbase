@@ -9,7 +9,7 @@ import {
 } from '../lib/linked-filters'
 import { linkRowsTable, metaQuery, tableLabel, useMeta, useTableLabel, type TableMeta } from '../lib/meta'
 import { filterRowName, groupOrder, rowNameText, useRowName, useRowNames } from '../lib/relations'
-import { NOT_A_LOGIN } from '../lib/not-a-login'
+import { NOT_A_LOGIN } from 'shared'
 import { searchColumn } from './ListFilters'
 import { Button, SearchInput, X, cardClasses, fmtCount, inputClasses } from '@featherbase/ui-kit'
 
