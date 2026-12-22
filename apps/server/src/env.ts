@@ -170,7 +170,7 @@ export const VARIABLES = [
   { name: 'RAILWAY_GIT_COMMIT_MESSAGE', secret: false, required: 'optional', purpose: 'set by Railway: that commit\'s message, shown with it' },
   { name: 'RAILWAY_GIT_REPO_OWNER', secret: false, required: 'optional', purpose: 'set by Railway: the GitHub owner, for links to the commit and its issues' },
   { name: 'RAILWAY_GIT_REPO_NAME', secret: false, required: 'optional', purpose: 'set by Railway: the GitHub repository, for the same links' },
-  { name: 'FEATHERBASE_INSTANCE', secret: false, required: 'optional', purpose: 'the client instance this image was built for (`<client>/<instance>`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its apps and applies its settings. See [A client instance](#a-client-instance)' },
+  { name: 'FEATHERBASE_INSTANCE', secret: false, required: 'optional', purpose: 'the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its packages and applies its settings. See [A client site](#a-client-site)' },
   { name: 'JOB_POLL_MS', secret: false, required: 'optional', default: '`500`', purpose: 'background worker poll interval' },
   { name: 'SERVER_URL', secret: false, required: 'optional', default: '`http://localhost:8000`', purpose: 'the server `pnpm smoke` probes' },
   // ---- MotherDuck
