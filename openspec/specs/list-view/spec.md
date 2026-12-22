@@ -939,7 +939,7 @@ Then it shows no "1–5 of 5" and no Prev or Next
 
 ### Requirement: Table Settings shows the rules other packages add
 
-Table Settings SHALL list the rules other packages add to the Table, in the order they run after the Table's own (#1623). Each names its package, as a link to it, what it checks on each save and what it refuses. A rule whose package is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no package adds a rule to has none.
+Table Settings SHALL list the rules other packages add to the Table, in the order they run after the Table's own (#1623). Each names its package, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose package is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no package adds a rule to has none.
 
 #### Scenario: Two packages' rules on Shop Store
 
