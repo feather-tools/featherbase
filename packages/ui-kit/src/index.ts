@@ -53,6 +53,7 @@ export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedAre
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
+export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
 export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './LinkLine'
 export { FindingCard, type FindingTone } from './FindingCard'
 // Still changing: the table look, with the list view redesign (#1623).
@@ -67,8 +68,7 @@ export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
-export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
