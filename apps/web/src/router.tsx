@@ -33,7 +33,6 @@ import { FormView } from './components/FormView'
 import { metaQuery, useMeta, type TableMeta } from './lib/meta'
 import { ReportView } from './components/ReportView'
 import { ScriptReportView } from './components/ScriptReportView'
-import { PermissionManager } from './components/PermissionManager'
 import { TableNaming } from './components/TableNaming'
 import { TableSettings } from './components/TableSettings'
 import { SettingsPage } from './pages/Settings'
@@ -65,7 +64,6 @@ import { PrintView } from './pages/PrintView'
 import { TableBuilder } from './pages/TableBuilder'
 import { ImportWizard } from './pages/ImportWizard'
 import { ImportBatches } from './pages/ImportBatches'
-import { ColumnEditor } from './pages/ColumnEditor'
 import { TableMerge } from './pages/TableMerge'
 import { AllTablesPage } from './pages/AllTables'
 import SourceBrowser from './pages/SourceBrowser'
@@ -433,20 +431,6 @@ const importBatchesRoute = createRoute({
       <ManageOnly><ImportBatches /></ManageOnly>
     </div>
   ),
-})
-
-// #209: change a Table's columns after its rows are in. A child of $table
-// rather than a sibling: the columns belong to that Table, and the URL says
-// so.
-const columnsRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'table/$table/columns',
-  ...tableAddress,
-  component: tablePage(() => (
-    <div data-testid="table-page">
-      <ManageOnly><ColumnEditor table={useTableAddress().table} /></ManageOnly>
-    </div>
-  )),
 })
 
 // #208: merge this Table's rows into another, column by column.
@@ -1069,23 +1053,6 @@ function ActionPreviewPage() {
   )
 }
 
-// SET-003: role & permission manager for a Table (static first segment).
-const permissionsRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'table/$table/permissions',
-  ...tableAddress,
-  component: tablePage(PermissionsPage),
-})
-
-function PermissionsPage() {
-  const { table } = useTableAddress()
-  return (
-    <div data-testid="table-page">
-      <PermissionManager key={table} table={table} />
-    </div>
-  )
-}
-
 // #100: `prefill` seeds a NEW row's initial values (JSON object of column →
 // value) — the "+ New Attendance from this Employee" affordance. Validated
 // like filters: URLs are user input, so anything that isn't a plain object
@@ -1214,5 +1181,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, columnsRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, permissionsRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

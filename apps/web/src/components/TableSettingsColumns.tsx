@@ -12,7 +12,7 @@ import { SettingsList } from './SettingsList'
 // #1623: Table Settings' Columns list, and the pane a column opens in beside it. On a Table of the instance's own the
 // pane offers label, Rename, Make link / Make text, the title, Required and Remove Column, which the server takes in
 // the same PUT; on other Tables, what ColumnsMode allows. In List, Required and the title save at once; the label and choices
-// save with Save. Every save sends the Table's whole definition back, as the Columns page does.
+// save with Save. Every save sends the Table's whole definition back.
 
 /** How much of a Table's columns may be changed here, as the server allows it:
  *  - own: everything (a Table of this instance's own);
@@ -127,7 +127,7 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
   const change = (patch: Partial<ColumnDef>, message?: string) =>
     save.mutate({ columns: def.columns.map((c) => (c.column_name === column.column_name ? { ...c, ...patch } : c)) },
       { onSuccess: () => setDone(message ?? null) })
-  // #1024: the title is saved on its own, as the Columns page saves it; row titles are cached, so they are read again.
+  // #1024: the title is saved on its own; row titles are cached, so they are read again.
   const title = useMutation({
     mutationFn: (title_column: string | null) => api.put<TableMeta>(`/api/table_def/${encodeURIComponent(def.name)}`, { title_column }),
     onSettled: async () => {
@@ -237,7 +237,7 @@ function RemoveColumn({ def, column, onCancel, onRemoved }: { def: TableMeta; co
   )
 }
 
-/** Add Column, in the same pane: the Columns page's form and rules. The new column opens when it is added. */
+/** Add Column, in the same pane, with the new-column rules of ColumnParts. The new column opens when it is added. */
 export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClose: () => void; onAdded: (column: string) => void }) {
   const save = useColumnsSave(def)
   const [adding, setAdding] = useState<NewColumn>(blank())

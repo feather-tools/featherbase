@@ -1,5 +1,5 @@
-// #209, #911, #1024: the parts of changing a Table's columns that both the Columns page and Table Settings'
-// column pane use (#1623): the new-column rules, Rename and Make link / Make text.
+// #209, #911, #1024: the parts of changing a Table's columns that Table Settings' Add Column and column panes use
+// (#1623): the new-column rules, Rename and Make link / Make text.
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'

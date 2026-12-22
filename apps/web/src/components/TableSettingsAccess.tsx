@@ -5,8 +5,8 @@ import { ApiError, api } from '../lib/api'
 import type { TableMeta } from '../lib/meta'
 import { SettingsList } from './SettingsList'
 
-// #1623: Table Settings' Who Can Use It list, and the pane a role opens in beside it. It draws today's rights, as the
-// Permissions page does: Read, Change, Add and Delete, and on a Table whose rows are submitted, Submit, Cancel and
+// #1623: Table Settings' Who Can Use It list, and the pane a role opens in beside it. It draws today's rights:
+// Read, Change, Add and Delete, and on a Table whose rows are submitted, Submit, Cancel and
 // Amend. A tick saves that role's rights at once (POST /api/permissions/:table); the server refuses what it must and
 // the tick goes back. The list of rights is one array, so a new permission model changes it in one place.
 
@@ -36,7 +36,7 @@ export function usePermissions(table: string) {
   })
 }
 
-/** Saves one role's rights, every one of them, as the Permissions page does. */
+/** Saves one role's rights, every one of them. */
 function useGrantSave(table: string) {
   const queryClient = useQueryClient()
   return useMutation({

@@ -24,7 +24,7 @@ import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
 /** What this person may do to the Table's design, as the list's More offered it. */
 export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: boolean } | null | undefined, isSystemManager: boolean) {
   const own = Boolean(meta && !meta.system && !isSystemWritten(meta) && !meta.data_source && !isView(meta))
-  // #1623: platform and outside Tables keep the Columns list the old Columns page gave them, as far as each allows.
+  // #1623: platform and outside Tables have a Columns list too, as far as each allows.
   const columnsMode = caps?.manage ? columnsModeOf(meta) : null
   const naming = isSystemManager && !isSystemWritten(meta) && !isView(meta)
   const permissions = isSystemManager && !isView(meta)
