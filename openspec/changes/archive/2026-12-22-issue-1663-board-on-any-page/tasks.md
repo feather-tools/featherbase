@@ -11,4 +11,4 @@
 ## 3. Proof
 
 - [x] 3.1 `test-apps/planner` and the scenarios on a package's page and in the Admin
-- [ ] 3.2 Independent headless verifier against the numbered checklist in #1663
+- [x] 3.2 Independent headless verifier against the numbered checklist in #1663
