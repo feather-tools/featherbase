@@ -119,9 +119,10 @@ export async function readFiltered<T>(filters: Filter[] | undefined, read: () =>
     return await read()
   } catch (error) {
     const { code, message = '' } = error as { code?: string; message?: string }
-    if (error instanceof AppError || !code || !MISFIT_CODES.has(code)) throw error
+    if (!code || !MISFIT_CODES.has(code)) throw error
     const values = plainValues(filters)
-    const misfit = values.find(({ value }) => message.includes(`"${String(value)}"`)) ?? values.find(({ value }) => String(value).includes('\u0000'))
+    // Postgres quotes the value "abc", DuckDB 'abc'.
+    const misfit = values.find(({ value }) => message.includes(`"${String(value)}"`) || message.includes(`'${String(value)}'`)) ?? values.find(({ value }) => String(value).includes('\u0000'))
     if (!misfit) throw error
     throw new AppError('BadRequestError', `${misfit.field}'s filter value ${JSON.stringify(misfit.value)} does not suit the column`)
   }

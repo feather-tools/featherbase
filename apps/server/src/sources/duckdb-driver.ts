@@ -13,6 +13,7 @@ import type {
   SourceRow,
   SourceTypeFamily,
 } from './types'
+import { REFUSAL_CODE } from './types'
 import { orderClause } from './order'
 
 // M3: the duckdb/MotherDuck driver — strictly read-only (the warehouse
@@ -129,10 +130,12 @@ function wrapError(cfg: SourceConfig, err: unknown, secret?: string): never {
   if (err instanceof AppError) throw err
   const message = errorMessage(err)
   secret ??= cfg.url_env ? readNamedVariable(cfg.url_env) : undefined
-  throw new AppError(
+  const failure = new AppError(
     'DataSourceError',
     `Data source ${cfg.name} failed: ${secret ? message.split(secret).join(cfg.engine === 'motherduck' ? '[token]' : `$${cfg.url_env}`) : message}`,
   )
+  // A value its column can't take, under the code every driver gives it (types.ts), so a filtered read can say so.
+  throw message.startsWith('Conversion Error') ? Object.assign(failure, { code: REFUSAL_CODE.invalidText }) : failure
 }
 
 // JSON-safe rows: getRowObjectsJson() renders BIGINT/DECIMAL as strings and

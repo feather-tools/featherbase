@@ -11,7 +11,7 @@ import { test } from './pg-test'
 import { getSource, invalidateSources } from '../src/sources/registry'
 import { duckdbDriver, run } from '../src/sources/duckdb-driver'
 import type { Binding, SourceFilter } from '../src/sources/types'
-import { expectStatus } from './fixtures'
+import { expectApiError, expectStatus } from './fixtures'
 
 const DUCK_URL_ENV = 'DUCK_FIXTURE_URL'
 let dir: string
@@ -143,6 +143,14 @@ describe('M3: duckdb read-only source', () => {
     const doc = (await admin.get(`/api/table/${enc}/TVM`)) as Record<string, unknown>
     expect(doc.qty).toBe('7')
     expect(doc.submission_status).toBe('draft')
+  })
+
+  test('a filter value its column cannot take is refused, naming the column, not blamed on the warehouse', async ({ admin }) => {
+    const enc = encodeURIComponent(await makeDuckSource(admin))
+    for (const field of ['qty', 'business_date'])
+      await expectApiError(admin.get(`/api/table/${enc}?filters=${encodeURIComponent(JSON.stringify([[field, '=', 'abc']]))}`), {
+        status: 400, type: 'BadRequestError', message: expect.stringContaining(`${field}'s filter value`),
+      })
   })
 
   test('every write path is rejected — the driver has no write capability', async ({ admin }) => {

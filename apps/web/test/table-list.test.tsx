@@ -125,9 +125,10 @@ function renderList() {
     post: post as PlatformCalls['post'], patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
-  const place = () => render(<PlatformProvider calls={calls}><TableList table={TABLE} /></PlatformProvider>)
-  place()
-  return { get, put, post, place }
+  const list = (table: string) => <PlatformProvider calls={calls}><TableList table={table} /></PlatformProvider>
+  const place = () => render(list(TABLE))
+  const { rerender } = place()
+  return { get, put, post, place, show: (table: string) => rerender(list(table)) }
 }
 
 /** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
@@ -696,3 +697,28 @@ test("Reset to the Table's Default takes the person's own choices off, and is of
   expect(screen.queryByRole('button', { name: "Reset to the Table's Default" })).not.toBeInTheDocument()
 })
 
+
+test("a page that turns to another Table shows that Table's list as the person left it, with nothing of the first's", async () => {
+  own = { compact: true }
+  const { show, get } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.selectOptions(screen.getByTestId('std-filter-shelf'), 'Top')
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  const answer = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => {
+    if (path === '/api/user_settings/pantry.supplier') return { settings: { filters: [['supplier_name', 'like', 'mill']] } } as never
+    if (path === '/api/table_view_default/pantry.supplier') return { default: null } as never
+    if (path.startsWith('/api/table/pantry.supplier?')) return { data: [{ row_id: 'SUP-2', supplier_name: 'Riverbank Mill' }], total: 1 } as never
+    return answer(path) as never
+  })
+  show('pantry.supplier')
+  await rowsShown(['Riverbank Mill'])
+  expect(address().get('list.filters')).toBe(JSON.stringify([['supplier_name', 'like', 'mill']]))
+  expect(address().get('list.sort')).toBeNull()
+  expect(address().get('shelfView')).toBe('wide')
+  const asked = get.mock.calls.map(([path]) => path).filter((path) => path.startsWith('/api/table/pantry.supplier?'))
+  expect(asked.every((path) => !path.includes('shelf') && !path.includes('quantity+asc'))).toBe(true)
+  // The first list's own choices stay its own.
+  await userEvent.click(screen.getByRole('button', { name: 'Views' }))
+  expect(screen.getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true')
+})
