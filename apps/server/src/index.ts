@@ -76,7 +76,7 @@ import { renderPdf, renderPrintHtml } from './print'
 import { availableActions, currentState, getActiveWorkflow } from './workflow'
 import { reapplyCustomFields } from './custom-fields'
 import { enqueue, loadJobs, retryJob, startWorker, stopWorker, syncScheduledJobs } from './jobs'
-import { attachRealtime, closeSessionSockets, publishDocEvent, publishUserEvent } from './realtime'
+import { attachRealtime, closeSessionSockets, publishDocEvent, publishRowEvent, publishUserEvent } from './realtime'
 import { ACCOUNTS_PATH, accountRoutes } from './browser-accounts'
 import { createAssignment } from './assign'
 import { assignmentRoutes } from './assignment-routes'
@@ -1869,6 +1869,8 @@ app.post('/api/tags', async (c) => {
   await sql`
     insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: tag.trim(), created_by: who(c) })}
     on conflict do nothing`
+  // #1672: pages watching this row show its tags afresh.
+  publishRowEvent(table, name, 'tagged')
   return c.json({ ok: true }, 201)
 })
 
@@ -1877,6 +1879,7 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
       and ref_name = ${c.req.param('name')} and tag = ${c.req.param('tag')}`
+  publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
   return c.json({ ok: true })
 })
 

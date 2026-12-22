@@ -22,7 +22,7 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
   const calls = usePlatform()
   // The row's own tags path is the topic: every place showing them, the platform's bar included, draws a change.
   const path = tagsPath(table, row)
-  const tags = usePlatformRead<{ tags: string[] }>(path)
+  const tags = usePlatformRead<{ tags: string[] }>(path, { live: { table, row } })
   const may = usePlatformRead<{ tag?: boolean }>(readOnly ? null : rowCapabilitiesPath(table, row))
   // Nothing is offered until the server has said yes.
   const offered = !readOnly && may.data?.tag === true

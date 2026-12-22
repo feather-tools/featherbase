@@ -59,6 +59,8 @@ scenario("A task shared on its app's page", async ({ admin, createUser }, step) 
     expect(within(box).getByRole('button', { name: 'View Only' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(within(box).getByTestId('share-give'))
     await within(box).findByText(/Shared with Suresh Example\./, {}, LONG)
+    // The box comes back empty and is not focused: focusing it would open the list of people over who has it.
+    expect(await within(box).findByLabelText('Person', {}, LONG)).not.toHaveFocus()
     expect(await opens()).toBe(200)
     // Suresh reads who shared it, and is offered no Share button.
     await onThePage(suresh)
