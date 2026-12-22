@@ -571,9 +571,11 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
       throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
   }
   // ADR 0030 §1: rules are for Tables that are not the package's own; its own Tables' validators need no line.
-  for (const table of Object.keys(manifest.rules ?? {}))
+  for (const table of Object.keys(manifest.rules ?? {})) {
+    if (table === '*') throw new Error("The app's rules name *, every Table: a rule names the one Table it checks")
     if (names.has(table) || table.startsWith(`${manifest.name}.`))
       throw new Error(`The app's rules name ${table}, one of its own Tables, whose validators and guards need no rule`)
+  }
   // #1282 G1–G6: each level of an area hangs from the one above it, and the first from none.
   for (const area of manifest.areas ?? []) {
     const [first, ...below] = area.levels
