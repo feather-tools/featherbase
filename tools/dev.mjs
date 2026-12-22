@@ -36,6 +36,7 @@ import { basename, dirname, join, posix, relative, resolve, sep } from 'node:pat
 import { fileURLToPath } from 'node:url'
 import { hintFor, InstanceAppError, REPO_FILE, RepoNameError, repoNameOf, resolveApp, resolveEntry } from './instance-apps.mjs'
 import { formerLayout, readSite, SiteFileError, siteFile, sitesIn, SITES_FOLDER } from './site-file.mjs'
+import { assertSharedSkillsUnedited, SharedSkillsError } from './shared-skills.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
@@ -543,6 +544,11 @@ export function assertOneInstall(app) {
   if (!existsSync(join(repo, 'package-lock.json')))
     throw refuse(`${repo} has no package-lock.json at its root: run npm install there and commit it`)
   assertPackedMatchLock(repo)
+  // The skills it inherited with the packed packages are the platform's to change (#1648).
+  try { assertSharedSkillsUnedited(repo) } catch (error) {
+    if (error instanceof SharedSkillsError) throw new DevError(error.message)
+    throw error
+  }
 }
 
 /**

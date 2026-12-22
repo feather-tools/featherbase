@@ -429,6 +429,15 @@ test('a package delivered on its own is installed with its repository', (t) => {
   assert.equal(repositoryOf(join(platform, 'example-apps', 'tickets')), undefined)
 })
 
+test('start and the image build refuse an inherited skill edited by hand (#1648)', (t) => {
+  const { repo, build } = repoBuild(t)
+  mkdirSync(join(repo, '.featherbase'), { recursive: true })
+  mkdirSync(join(repo, '.claude', 'skills', 'made-up-skill'), { recursive: true })
+  writeFileSync(join(repo, '.claude', 'skills', 'made-up-skill', 'SKILL.md'), 'changed here')
+  writeFileSync(join(repo, '.featherbase', 'shared-skills.json'), JSON.stringify({ platformCommit: 'abc1234', skills: { 'made-up-skill': { files: { 'SKILL.md': '0'.repeat(64) } } } }))
+  assert.throws(build, /\.claude\/skills\/made-up-skill\/SKILL\.md was changed\. made-up-skill comes from Featherbase \(abc1234\): change it there/)
+})
+
 test('workspaces may name the packages by a pattern', (t) => {
   const { runs, build } = repoBuild(t, { workspaces: ['*'] })
   assert.deepEqual(build(), [true, true])
