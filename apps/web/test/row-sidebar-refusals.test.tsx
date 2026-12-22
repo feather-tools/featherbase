@@ -55,7 +55,8 @@ test('a tag typed and entered on a row deleted meanwhile is refused, and nothing
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
   await waitFor(() => expect(panel).toHaveTextContent('No tags'))
-  await user.type(within(panel).getByTestId('tag-input'), '   {Enter}')
+  // the add box is offered once the server says this person may tag the row
+  await user.type(await within(panel).findByTestId('tag-input'), '   {Enter}')
   expect(within(panel).queryAllByTestId('tag-chip')).toHaveLength(0)
   expect(within(panel).queryByTestId('tag-error')).not.toBeInTheDocument()
   await user.clear(within(panel).getByTestId('tag-input'))
@@ -163,8 +164,9 @@ test('a tag the network drops says adding the tag failed', async ({ admin }) => 
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
   await waitFor(() => expect(panel).toHaveTextContent('No tags'))
+  const input = await within(panel).findByTestId('tag-input')
   dropNetwork('/api/tags')
-  await user.type(within(panel).getByTestId('tag-input'), 'urgent{Enter}')
+  await user.type(input, 'urgent{Enter}')
   expect(await within(panel).findByTestId('tag-error')).toHaveTextContent('Add tag failed')
 })
 

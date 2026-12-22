@@ -3,11 +3,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
-  PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageClient, signPageCallsAs, usePlatformChange, usePlatformRead,
-  type PlatformCalls,
+  PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsOf, signPageCallsAs, usePlatformChange,
+  usePlatformRead, type PlatformCalls,
 } from '@featherbase/ui-kit'
+import { appClient } from '@featherbase/sdk'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.removeItem('fc_token'); signPageCallsAs({ storedSignIn: false }) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.removeItem('fc_token'); signPageCallsAs({}) })
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const VERSIONS = '/api/runtime_app_versions'
@@ -23,8 +24,7 @@ test("the page client names every installed app at the version of the page's fir
   await calls.patch('/api/board/shelves.bin', { moved: 'BIN-1' })
   await calls.put('/api/board/shelves.bin', { lanes: [] })
   await calls.delete('/api/tags/shelves.bin/BIN-1/cold')
-  const form = new FormData(); form.append('file', new Blob(['x']), 'x.txt')
-  await calls.upload(form)
+  await calls.upload({ file: new Blob(['x']), name: 'x.txt', table: 'shelves.bin', row: 'BIN-1' })
   expect(fetch.mock.calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
     `GET ${VERSIONS}`, 'GET /api/tags/shelves.bin/BIN-1', 'POST /api/tags', 'PATCH /api/board/shelves.bin', 'PUT /api/board/shelves.bin',
     'DELETE /api/tags/shelves.bin/BIN-1/cold', 'POST /api/upload_file',
@@ -33,10 +33,38 @@ test("the page client names every installed app at the version of the page's fir
     expect(init?.headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@2.0.0, orders@1.4.0' })
     expect(init?.credentials).toBe('same-origin')
   }
-  // a file goes as it is, with the browser's own content type
+  // a file goes as a form, with the browser's own content type, attached to its row and private
   const upload = fetch.mock.calls.at(-1)![1]!
-  expect(upload.body).toBe(form)
   expect(upload.headers).not.toHaveProperty('Content-Type')
+  const form = upload.body as FormData
+  expect([form.get('is_private'), form.get('ref_table'), form.get('ref_name'), (form.get('file') as File).name]).toEqual(['1', 'shelves.bin', 'BIN-1', 'x.txt'])
+})
+
+test('an upload is private unless the caller says otherwise in words, through the Admin\'s client too', async () => {
+  const forms: FormData[] = []
+  const admin = platformCallsOf({
+    get: async <T,>() => ({}) as T, post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
+    delete: async <T,>() => ({}) as T, upload: async <T,>(form: FormData) => { forms.push(form); return ({}) as T },
+  })
+  await admin.upload({ file: new Blob(['x']), name: 'plan.pdf' })
+  await admin.upload({ file: new Blob(['x']), name: 'poster.png', private: false })
+  expect(forms.map((f) => [(f.get('file') as File).name, f.get('is_private')])).toEqual([['plan.pdf', '1'], ['poster.png', '0']])
+})
+
+test("the page's own app is sent at the version its code was built for, not the version the instance moved to", async () => {
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({}))
+  vi.stubGlobal('fetch', fetch)
+  await pageClient({ app: 'shelves@1.0.0' }).get('/api/table/shelves.bin')
+  expect(fetch.mock.calls[1][1]?.headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@1.0.0, orders@1.4.0' })
+})
+
+test("the SDK's client tells the kit how the page signs in and which version the page is", async () => {
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({}))
+  vi.stubGlobal('fetch', fetch)
+  localStorage.setItem('fc_token', 'tab-token')
+  appClient('shelves', '1.0.0', { storedSignIn: true })
+  await pageCalls.get('/api/tags/shelves.bin/BIN-1')
+  expect(fetch.mock.calls.at(-1)![1]?.headers).toMatchObject({ Authorization: 'Bearer tab-token', 'X-Featherbase-App-Version': 'shelves@1.0.0, orders@1.4.0' })
 })
 
 test("when the versions can't be read the call fails, nothing is sent without them, and the next call asks again", async () => {
@@ -105,6 +133,17 @@ function fakeServer(answers: Record<string, unknown>) {
     delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
   }
   return { calls, reads, answers }
+}
+
+/** A client whose every read waits until the test answers it, in any order. */
+function slowServer() {
+  const waiting: Array<(answer: unknown) => void> = []
+  const calls: PlatformCalls = {
+    get: <T,>() => new Promise<T>((resolve) => { waiting.push(resolve as (answer: unknown) => void) }),
+    post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
+    delete: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T,
+  }
+  return { calls, waiting }
 }
 
 const THREAD = '/api/comments/shelves.bin/BIN-1'
@@ -216,4 +255,30 @@ test("on a package's page, the SDK changing how the page signs in drops what was
   act(() => signPageCallsAs({ storedSignIn: true }))
   expect(screen.getByTestId('thread')).not.toHaveTextContent("Meena's note")
   await waitFor(() => expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note"))
+})
+
+test('an answer sent before a change and arriving after it is never drawn over the newer one', async () => {
+  const server = slowServer()
+  const page = () => <PlatformProvider calls={server.calls}><Thread /><Answer /></PlatformProvider>
+  const { rerender } = render(page())
+  await waitFor(() => expect(server.waiting).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+  await waitFor(() => expect(server.waiting).toHaveLength(2))
+  await act(async () => { server.waiting[1](['Is BIN-1 cold?', 'Yes, 4°']) })
+  await act(async () => { server.waiting[0](['Is BIN-1 cold?']) })
+  rerender(page()) // whatever draws next draws what the read holds
+  expect(screen.getByTestId('thread')).toHaveTextContent('Yes, 4°')
+})
+
+test("a read still on its way when the person changes is never drawn: only the new person's answer is", async () => {
+  const server = slowServer()
+  const page = () => <PlatformProvider calls={server.calls}><Thread /></PlatformProvider>
+  const { rerender } = render(page())
+  await waitFor(() => expect(server.waiting).toHaveLength(1))
+  act(() => forgetPlatformReads())
+  await waitFor(() => expect(server.waiting).toHaveLength(2))
+  await act(async () => { server.waiting[1](["Priya's note"]) })
+  await act(async () => { server.waiting[0](["Meena's note"]) })
+  rerender(page())
+  expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note")
 })

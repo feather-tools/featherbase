@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach } from 'vitest'
 import { tableSlug } from 'shared'
-import { Tags, signPageCallsAs } from '@featherbase/ui-kit'
+import { PlatformProvider, Tags, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -20,7 +20,7 @@ const LONG = { timeout: 15_000 }
 afterEach(async () => {
   cleanup()
   localStorage.removeItem('fc_token')
-  signPageCallsAs({ storedSignIn: false })
+  signPageCallsAs({})
   await discoverAppLibrary([])
   await loadInstalledApps()
 })
@@ -32,9 +32,10 @@ scenario("A record's tags are the same on a package's page and in the Admin", as
   const onThePage = async (as: Admin) => {
     cleanup()
     localStorage.setItem('fc_token', as.token!)
-    signPageCallsAs({ storedSignIn: false })
+    signPageCallsAs({})
     signPageCallsAs({ storedSignIn: true })
-    render(<Tags table="other.task" row={row} />)
+    // pageCalls named: this test process also loads the Admin's client module, which makes the Admin's the default
+    render(<PlatformProvider calls={pageCalls}><Tags table="other.task" row={row} /></PlatformProvider>)
     return screen.findByTestId('tags-panel', {}, LONG)
   }
   const inTheAdmin = async (as: Admin) => {
@@ -45,7 +46,7 @@ scenario("A record's tags are the same on a package's page and in the Admin", as
     return screen.findByTestId('tags-panel', {}, LONG)
   }
   const tag = async (panel: HTMLElement, word: string) => {
-    await userEvent.type(within(panel).getByTestId('tag-input'), word)
+    await userEvent.type(await within(panel).findByTestId('tag-input', {}, LONG), word)
     await userEvent.click(within(panel).getByTestId('tag-add'))
   }
   const chips = (panel: HTMLElement) => within(panel).queryAllByTestId('tag-chip').map((chip) => chip.firstChild?.textContent)
