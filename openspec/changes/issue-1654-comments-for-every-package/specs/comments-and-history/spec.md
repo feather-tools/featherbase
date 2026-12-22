@@ -1,0 +1,125 @@
+# Comments and History
+
+## ADDED Requirements
+
+### Requirement: Say what a comment is
+
+The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment.
+
+#### Scenario: A decision is kept as a decision
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha comments "We buy the cheaper racks" on "Racks" as a decision
+Then Ravi sees it on "Racks" as a decision by Asha
+```
+
+### Requirement: Keep a note only for yourself
+
+A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, System Managers included, and nobody is told about it.
+
+#### Scenario: Asha's own note
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks" only for herself
+Then Asha sees the note on "Racks"
+And Ravi does not see it, and is told nothing
+And a System Manager does not see it
+```
+
+#### Scenario: Only the writer hides a comment
+
+```gherkin
+Given Asha kept the note "Supplier's number" on the order "Racks" for everyone
+When a System Manager tries to make that note visible only to its writer
+Then it is refused, and Ravi still sees the note
+```
+
+### Requirement: Answer a comment in a thread
+
+A reply SHALL sit in one thread under the comment it answers. A reply to a reply joins the same thread. A comment with replies is not deleted, so a thread never loses its start.
+
+#### Scenario: A reply to a reply
+
+```gherkin
+Given Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"
+When Asha replies "Noted" to Ravi's reply
+Then "By two days" and "Noted" are both in the thread under "The racks came late", in that order
+```
+
+#### Scenario: A comment with replies
+
+```gherkin
+Given Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"
+When a System Manager deletes "The racks came late"
+Then it is refused because the comment has replies, and both stay
+```
+
+### Requirement: Ask someone a question
+
+A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of someone who can open the record and comment on it. Anyone who may comment there can answer.
+
+#### Scenario: Ravi answers
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Ravi answers "The second one"
+Then the question is answered, with "The second one" as its answer
+```
+
+#### Scenario: Someone who can't open the record
+
+```gherkin
+Given Meena can't open the order "Racks"
+When Asha asks Meena "Which supplier?" on "Racks"
+Then it is refused because Meena can't open it, and nothing is asked
+```
+
+### Requirement: Pass a question on
+
+The person a question is with SHALL be able to pass it on to someone else, with a word for them. Everyone who can open the record sees who passed it to whom.
+
+#### Scenario: Ravi passes it to Dev
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"
+When Ravi passes the question on to Dev with the words "You signed the bill"
+Then the question is with Dev, and shows that Ravi passed it on with "You signed the bill"
+```
+
+#### Scenario: Only the person it is with passes it on
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"
+When Dev tries to pass the question on to Dev
+Then it is refused, and the question is still with Ravi
+```
+
+### Requirement: The person who asked closes a question
+
+Only the person who asked SHALL close an answered question, or ask again by saying what is still missing, which opens it once more.
+
+#### Scenario: Asha is satisfied
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Asha closes the question
+Then the question is closed
+```
+
+#### Scenario: The answer isn't enough
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Asha asks again "What did it cost?"
+Then the question is open again with Ravi, and "What did it cost?" is in its thread
+```
+
+#### Scenario: Ravi can't close Asha's question
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Ravi tries to close the question
+Then it is refused, and the question stays answered
+```

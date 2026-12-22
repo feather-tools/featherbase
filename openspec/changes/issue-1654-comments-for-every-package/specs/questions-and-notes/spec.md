@@ -1,0 +1,72 @@
+# Questions and Notes
+
+## ADDED Requirements
+
+### Requirement: Questions waiting for me
+
+The user SHALL find every open question that is with them in one place, whichever record it was asked on, with a count of them. A question leaves the list once it is answered or passed on.
+
+#### Scenario: Two questions wait for Ravi
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks" and "Who has the key?" on the store "Lakeside"
+When Ravi looks at the questions to him
+Then both questions are there, each naming its record, and the count is 2
+```
+
+#### Scenario: Ravi answers one
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks" and "Who has the key?" on the store "Lakeside"
+When Ravi answers "Which supplier?"
+Then only "Who has the key?" waits for him, and the count is 1
+```
+
+### Requirement: Questions I asked
+
+The user SHALL find every question they asked, with who it is with now and whether it is open, answered or closed.
+
+#### Scenario: Asha follows up
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Ravi passed it on to Dev
+When Asha looks at the questions she asked
+Then "Which supplier?" is there, open, and with Dev
+```
+
+### Requirement: My notes
+
+The user SHALL find every note they wrote, on any record, and be able to search them by their words.
+
+#### Scenario: Asha finds a link again
+
+```gherkin
+Given Asha kept the note "Repair form: https://example.com/form" on the store "Lakeside" and the note "Call before noon" on the order "Racks"
+When Asha searches her notes for "repair"
+Then she finds the note on "Lakeside" and not the other
+```
+
+### Requirement: Decisions
+
+The user SHALL find the decisions made on the records they follow, and on request those on every record they can open.
+
+#### Scenario: Asha follows one of two records
+
+```gherkin
+Given Asha follows the order "Racks" and not the store "Lakeside", and each has a decision by Ravi
+When Asha looks at decisions
+Then she finds the one on "Racks"
+And when she asks for every record she can open, she finds both
+```
+
+### Requirement: Nothing from a record you can't open
+
+The collected lists and the count SHALL leave out everything on a record the user can't open, even what they wrote there or were asked there before.
+
+#### Scenario: Ravi loses access to the store
+
+```gherkin
+Given Asha asked Ravi "Who has the key?" on the store "Lakeside"
+When Ravi can no longer open "Lakeside"
+Then the question is not among the questions to him, and the count is 0
+```
