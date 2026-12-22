@@ -1,1 +1,8 @@
-{ "name": "pantry", "private": true, "type": "module", "featherbase": "featherbase.json" }
+{
+  "name": "pantry",
+  "private": true,
+  "type": "module",
+  "featherbase": "featherbase.json",
+  "files": ["featherbase.json", "client"],
+  "scripts": { "build": "node --check client/main.js" }
+}
