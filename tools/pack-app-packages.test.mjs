@@ -122,7 +122,7 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     for (const f of ['package/platform/ui-kit/src/index.ts', 'package/platform/ui-kit/package.json', 'package/platform/sdk/src/index.ts']) assert.ok(kit.includes(f), f)
     assert.ok(!kit.some((f) => /^package\/platform\/.*\.(stories|test)\./.test(f)), 'no stories or tests')
     const kitManifest = JSON.parse(execFileSync('tar', ['-xzOf', path.join(first, 'featherbase-ui-kit.tgz'), 'package/package.json'], { encoding: 'utf8' }))
-    assert.match(kitManifest.featherbasePlatform?.formatSource ?? '', /^[0-9a-f]{64}$/, 'the pack records which format.ts it was made from')
+    assert.deepEqual(Object.keys(kitManifest.featherbasePlatform?.sources ?? {}), ['packages/shared/src/dates.ts', 'packages/ui-kit/src/format.ts'], 'the pack records which files its code was made from')
     for (const f of ['package/vitest.mjs', 'package/node_modules/server/src/index.ts', 'package/node_modules/server/test/pg-test-shared.ts', 'package/node_modules/shared/src/index.ts']) assert.ok(kit.includes(f), f)
     assert.ok(kit.some((f) => f.startsWith('package/node_modules/server/migrations/')), 'migrations')
     assert.deepEqual(execFileSync('tar', ['-tzf', path.join(first, 'tickets.tgz')], { encoding: 'utf8' }).split('\n').filter(Boolean).sort(), ['package/package.json', 'package/src/report-feedback.ts'])

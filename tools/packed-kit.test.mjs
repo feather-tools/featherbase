@@ -40,6 +40,8 @@ before(() => {
   unpack('featherbase-app-test-kit.tgz', '@featherbase/app-test-kit')
   for (const name of ['react', 'react-dom', 'vitest', 'jsdom', '@testing-library/react', '@testing-library/dom', 'vite']) link(web, name)
   for (const name of ['lucide-react', '@fontsource-variable/inter']) link(kitModules, name)
+  // What npm installs with the test kit for the shared it carries.
+  link(path.join(root, 'packages/shared/node_modules'), 'zod')
 })
 after(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -78,6 +80,8 @@ test("a client's server bundle formats numbers with the platform's own code", as
   const out = path.join(client, 'dist', 'server.mjs')
   await esbuild.build({ absWorkingDir: client, entryPoints: ['server.mjs'], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'silent' })
   const printed = JSON.parse(execFileSync(process.execPath, [out], { encoding: 'utf8' }))
-  const platform = await import(pathToFileURL(path.join(root, 'packages/ui-kit/src/format.ts')).href)
+  // The platform's own formatters, from its source (tsx resolves shared's imports as the platform does).
+  const { tsImport } = await import(pathToFileURL(createRequire(path.join(root, 'apps/server/package.json')).resolve('tsx/esm/api')).href)
+  const platform = await tsImport(path.join(root, 'packages/ui-kit/src/format.ts'), import.meta.url)
   assert.deepEqual(printed, [platform.fmtINR(1234567.8), platform.fmtCount(12345)])
 })

@@ -5,9 +5,10 @@
  *
  *   node tools/pack-app-packages.mjs <output folder>
  *
- *   <output>/featherbase-ui-kit.tgz   @featherbase/ui-kit   the UI kit's types, and its tokens (theme.css)
+ *   <output>/featherbase-ui-kit.tgz   @featherbase/ui-kit   the UI kit's types, its tokens (theme.css) and its formatters
  *   <output>/featherbase-sdk.tgz      @featherbase/sdk      the SDK's types, and the Vite preset
- *   <output>/featherbase-app-test-kit.tgz @featherbase/app-test-kit the real server for an app's platform tests
+ *   <output>/featherbase-app-test-kit.tgz @featherbase/app-test-kit the real server for an app's platform tests,
+ *                                     and the kit's and the SDK's source for its component tests
  *   <output>/tickets.tgz                  tickets                   Tickets' contract for other apps
  *
  * It needs Node, npm and an installed checkout (the TypeScript that writes the
@@ -22,16 +23,20 @@
  * package's page gets their code from the platform at run time, so a client
  * repository holds none of it, only the .d.ts files of the pinned commit to
  * typecheck against. Of their code only the Vite preset ships, the one file a
- * package's build runs. The test kit and Tickets ship TypeScript source, built
+ * package's build runs, and the kit's formatters, bundled into one pure file
+ * for a server bundle (#1675). A test runs outside a page, so the test kit
+ * carries both packages' source for it (platform/). The test kit and Tickets ship TypeScript source, built
  * by the app's own compiler and bundler. `shared` and `server` are workspace
  * packages with no name of their own outside, so each tarball that uses one
  * carries it inside (bundleDependencies) and lists what it needs.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -39,15 +44,39 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const APP_PACKAGES = [
   {
     folder: 'packages/ui-kit', tarball: 'featherbase-ui-kit.tgz',
-    types: { exports: { '.': { types: './src/index.d.ts' }, './theme.css': './src/theme.css' }, ships: ['src/theme.css'] },
+    types: {
+      exports: {
+        // A page gets the kit at run time (the preset leaves it out of the build). Outside a page, in a
+        // server bundle, the kit's name has code for its pure formatters only, so a number reads the same
+        // on a page and in a job (#1675). Any other name there is a bundler error, not a silent stub.
+        '.': { types: './src/index.d.ts', default: './src/format.mjs' },
+        './format': { types: './src/format.d.ts', default: './src/format.mjs' },
+        './icons': { types: './src/icons.d.ts' },
+        './theme.css': './src/theme.css',
+      },
+      entries: ['src/index.ts', 'src/icons.ts'],
+      ships: ['src/theme.css'],
+      // The one code file: format.ts, bundled with the one file of shared it uses (fmtInstantIST, from
+      // dates.ts; shared's index would bring zod). A name from elsewhere in shared stops the pack. Each
+      // source file's checksum is recorded, and start refuses a pack made from others (dev.mjs).
+      code: { 'src/format.mjs': { entry: 'packages/ui-kit/src/format.ts', shared: 'packages/shared/src/dates.ts' } },
+    },
   },
   {
     folder: 'packages/sdk', tarball: 'featherbase-sdk.tgz',
     types: { exports: { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } }, ships: ['vite.mjs', 'vite.d.mts'] },
   },
-  { folder: 'packages/app-test-kit', tarball: 'featherbase-app-test-kit.tgz' },
+  // The test kit also carries the kit's and the SDK's source, under platform/: a client's component tests
+  // run the real thing, with no platform checkout (#1675, vitest.mjs platformModules).
+  { folder: 'packages/app-test-kit', tarball: 'featherbase-app-test-kit.tgz', carriesSource: ['packages/ui-kit', 'packages/sdk'] },
   { folder: 'example-apps/tickets', tarball: 'tickets.tgz' },
 ]
+
+/** The UI kit's subpaths only the platform's own screens use: never packed. A new subpath is packed or named here. */
+export const KIT_PLATFORM_ONLY = ['./internal', './styles.css', './theme', './hierarchy', './sidebar']
+
+/** The checksum of a platform file a pack was made from. */
+export const sourceDigest = (file) => createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex')
 
 const NOT_SHIPPED = [/(^|\/)(node_modules|dist|coverage|test|e2e)\//, /\.(stories|test)\.[cm]?[jt]sx?$/, /(^|\/)(vitest|vite)\.[^/]*config\.[cm]?[jt]s$/, /(^|\/)tsconfig[^/]*\.json$/, /(^|\/)package-lock\.json$/]
 
@@ -136,7 +165,7 @@ function copyFiles(from, to, files) {
  *  package (ui-kit/, sdk/, shared/), each mirroring its package. Only what the public entries reach. */
 export function emitDeclarations(out) {
   const config = path.join(out, 'tsconfig.json')
-  const files = ['packages/shared/src/index.ts', ...APP_PACKAGES.filter((p) => p.types).map((p) => `${p.folder}/src/index.ts`)]
+  const files = ['packages/shared/src/index.ts', ...APP_PACKAGES.filter((p) => p.types).flatMap((p) => (p.types.entries ?? ['src/index.ts']).map((entry) => `${p.folder}/${entry}`))]
   writeJson(config, {
     compilerOptions: {
       declaration: true, emitDeclarationOnly: true, jsx: 'react-jsx', module: 'ESNext', moduleResolution: 'bundler',
@@ -205,6 +234,11 @@ export function pack(output) {
         // What the carried shared's types import is installed with this package too.
         const imported = ownImports.includes('shared') ? importedPackages([...texts(own, files), ...texts(shared, declarationFiles(shared))]) : ownImports
         const manifest = typesManifest(pkg, types, imported, workspace)
+        for (const [to, from] of Object.entries(types.code ?? {})) {
+          const { text, inputs } = bundled(from)
+          writeFileSync(path.join(stage, to), text)
+          manifest.featherbasePlatform = { ...manifest.featherbasePlatform, sources: Object.fromEntries(inputs.map((file) => [file, sourceDigest(file)])) }
+        }
         writeJson(path.join(stage, 'package.json'), manifest)
         if (manifest.bundleDependencies) {
           const inside = path.join(stage, 'node_modules', 'shared')
@@ -214,6 +248,7 @@ export function pack(output) {
       } else {
         const manifest = packedManifest(pkg, workspace, isApp(pkg) ? readJson(path.join(source, pkg.featherbase ?? 'featherbase.json')) : undefined)
         copyFiles(source, stage, isApp(pkg) ? contractFiles(pkg) : walk(source).filter((file) => file !== 'package.json'))
+        for (const carriedFolder of APP_PACKAGES.find((p) => p.folder === folder).carriesSource ?? []) carrySource(stage, manifest, carriedFolder)
         writeJson(path.join(stage, 'package.json'), manifest)
         carry(stage, manifest, workspace)
       }
@@ -228,6 +263,29 @@ export function pack(output) {
     rmSync(staging, { recursive: true, force: true })
   }
   return packed
+}
+
+/** A platform package's source, carried under platform/<name>/ for tests, with what it needs from the registry. */
+function carrySource(stage, manifest, folder) {
+  const from = path.join(root, folder)
+  const into = path.join(stage, 'platform', path.basename(folder))
+  const pkg = readJson(path.join(from, 'package.json'))
+  copyFiles(from, into, walk(from).filter((file) => file !== 'package.json'))
+  writeJson(path.join(into, 'package.json'), { name: pkg.name, type: pkg.type, exports: pkg.exports })
+  // The source is TypeScript with React's automatic JSX; Vite reads this to compile it.
+  writeJson(path.join(stage, 'platform', 'tsconfig.json'), { compilerOptions: { jsx: 'react-jsx', target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler' } })
+  const registry = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => !String(spec).startsWith('workspace:'))
+  manifest.dependencies = sorted({ ...manifest.dependencies, ...Object.fromEntries(registry) })
+}
+
+/** A pure TypeScript file and the one file of shared it uses, as one JavaScript module, and the platform files it was made from. */
+function bundled({ entry, shared }) {
+  const esbuild = createRequire(path.join(realpathSync(path.join(root, 'apps/web/node_modules/vite')), 'package.json'))('esbuild')
+  const result = esbuild.buildSync({
+    absWorkingDir: root, entryPoints: [entry], bundle: true, format: 'esm', platform: 'neutral', write: false, metafile: true,
+    alias: { shared: `./${shared}` }, logLevel: 'error', legalComments: 'none',
+  })
+  return { text: result.outputFiles[0].text, inputs: Object.keys(result.metafile.inputs).sort() }
 }
 
 /** The workspace packages a source package carries, copied inside it. */
