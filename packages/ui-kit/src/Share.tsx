@@ -1,11 +1,10 @@
 // Sharing one record with one person (#1661), the same in the Admin and on any package's page (#1653). It reads and
 // writes through the page's PlatformCalls (platform.ts). Who may share, how much and with whom is the server's answer.
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useId, useRef, useState, type RefObject } from 'react'
 import type { RecordShares, ShareMay } from 'shared'
 import { Button, buttonClasses, iconButtonClasses } from './Button'
 import { raisedClasses } from './Card'
 import { tagClasses } from './Chip'
-import { cx } from './cx'
 import { inputClasses, labelClasses } from './Field'
 import { fmtDate } from './format'
 import { UserRound, X } from './icons'
@@ -14,6 +13,7 @@ import { Notice } from './Notice'
 import { PersonLabel } from './PersonLabel'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { RecordLink, useCanOpen } from './RecordLink'
+import { PersonPicker } from './RecordPicker'
 import { useTopLayer } from './TopLayer'
 import { Segmented } from './Segmented'
 
@@ -172,27 +172,16 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
   )
 }
 
-/** Finds a person as the viewer may look people up; whoever has the record already is left out. */
+/** Finds a person as the viewer may look people up, with the platform's person picker (#1670); whoever has the record
+ *  already is left out. Its list floats over the page, so the panel's edge can't cut it off. */
 function FindPerson({ taken, onPick }: { taken: string[]; onPick: (person: { row_id: string; label: string }) => void }) {
-  const [text, setText] = useState('')
-  const [asked, setAsked] = useState('')
   const input = useId()
-  useEffect(() => {
-    const wait = setTimeout(() => setAsked(text.trim()), 200)
-    return () => clearTimeout(wait)
-  }, [text])
-  const found = usePlatformRead<{ people: { row_id: string; label: string }[] }>(asked ? `/api/people/pick?q=${encodeURIComponent(asked)}` : null)
-  const people = found.data?.people.filter((p) => !taken.includes(p.row_id))
   return (
     <div>
       <label className={labelClasses()} htmlFor={input}>Person</label>
-      <input id={input} type="search" autoFocus autoComplete="off" placeholder="Name or employee code" value={text} onChange={(e) => setText(e.target.value)} className={inputClasses('w-full')} />
-      {asked && found.error && <p role="alert" className="mt-1 text-xs text-negative">{(found.error as { status?: number }).status === 403 ? 'You can’t look people up here, so you can’t choose anyone to share with.' : 'People could not be read.'}</p>}
-      {asked && people && !found.error && (people.length === 0
-        ? <p className="mt-1 text-xs text-ink-muted" role="status">Nobody found, or they have it already.</p>
-        : <ul className="mt-1 flex flex-col" data-testid="share-matches">
-          {people.map((p) => <li key={p.row_id}><button type="button" onClick={() => onPick(p)} className={buttonClasses({ variant: 'quiet', className: cx('h-auto w-full justify-start py-1.5 text-left') })}>{p.label}</button></li>)}
-        </ul>)}
+      <PersonPicker name="share-person" label="Person" value={null} exclude={taken} floating pickOnly inputProps={{ id: input, autoFocus: true }}
+        onChange={(person, label) => { if (person) onPick({ row_id: person, label: label ?? person }) }}
+        words={{ none: 'Nobody found, or they have it already.', refused: 'You can’t look people up here, so you can’t choose anyone to share with.' }} />
     </div>
   )
 }
