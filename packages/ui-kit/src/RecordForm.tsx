@@ -6,7 +6,7 @@
 //   <Field label="Quantity" error={form.errors.quantity}><TextInput … onChange={(e) => form.set('quantity', …)} /></Field>
 //   <button onClick={() => void form.save()} disabled={!form.dirty || form.saving}>Save</button>
 //   <SaveState form={form} />                              // "Not saved" or "✓ Saved"
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { buttonClasses } from './Button'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
@@ -47,6 +47,8 @@ function later(next: Row, held: Row): boolean {
   return Number.isNaN(at(a)) || Number.isNaN(at(b)) ? true : at(a) > at(b)
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** The platform's refusal of a save made over someone else's change; its other 409s (an upgraded app) are not. */
+const STALE = 'has been modified after you loaded it'
 
 /** One record of `table`, edited and saved as the Admin's form does it. */
 export function useRecordForm<T extends Row = Row>({ table, row }: { table: string; row: string }): RecordForm<T> {
@@ -61,6 +63,15 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
   const [errors, setErrors] = useState<Partial<Record<keyof T & string, string>>>({})
   const [refusal, setRefusal] = useState<string | null>(null)
   const [changedElsewhere, setChangedElsewhere] = useState(false)
+  // A form moved to another row starts afresh: nothing of the last row is shown or saved under this one.
+  const [shownPath, setShownPath] = useState(path)
+  if (shownPath !== path) {
+    setShownPath(path); setRecord(undefined); setValues(undefined); setSavedAt(null)
+    setErrors({}); setRefusal(null); setChangedElsewhere(false)
+  }
+  // What the form holds now, for a save to find what was typed while it was out.
+  const latest = useRef(values)
+  latest.current = values
   const dirty = record !== undefined && !same(values, record)
 
   const show = useCallback((next: T) => {
@@ -89,14 +100,19 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
     if (!record || !values) return false
     setSaving(true); setErrors({}); setRefusal(null)
     try {
-      const saved = await calls.post<T>('/api/save_row', { table, row: { ...values, row_id: row, updated_at: record.updated_at } })
+      const sent = values
+      const saved = await calls.post<T>('/api/save_row', { table, row: { ...sent, row_id: row, updated_at: record.updated_at } })
+      // What was typed while the save was out stays, unsaved.
+      const now = latest.current ?? sent
+      const typed = Object.fromEntries(Object.entries(now).filter(([key, value]) => !same(value, sent[key])))
       show(saved)
+      if (Object.keys(typed).length) setValues({ ...saved, ...typed })
       setSavedAt(new Date())
       void changed(path)
       return true
     } catch (e) {
       const { status, fields, message } = (e ?? {}) as { status?: number; fields?: Record<string, string>; message?: string }
-      if (status === 409 && !message?.startsWith('View as')) setChangedElsewhere(true)
+      if (status === 409 && message?.includes(STALE)) setChangedElsewhere(true)
       else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
       else setRefusal(message || 'That did not save. Try again.')
       return false
