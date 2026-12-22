@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Choice page for #1650 (a star on every record). Pictures are of star.html, drawn with the look kit. Made-up names only. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Any Record: Question 1 Of 3</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .read { max-width: 60rem; display: grid; gap: 1.25rem; }
+  .shot { width: 100%; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .side-shot { width: 15rem; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .beside { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+  .beside > :last-child { flex: 1 1 18rem; }
+  ul.fb-text { padding-left: 1.25rem; display: grid; gap: 0.375rem; }
+</style>
+</head>
+<body>
+<main class="fb-page fb-page--alone"><div class="read">
+  <header class="fb-page-header">
+    <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">Star Any Record: Question 1 Of 3</h1></div></div>
+    <div class="fb-status">You have a to-do list and star the three things to work on. Where do those three go? This page shows the options as they were asked; the agreed design is on <a class="fb-link" href="index.html">How It Works Everywhere</a>.</div>
+  </header>
+  <h2 class="fb-section-title">A. They Stay Where They Are <span class="fb-pill fb-pill--positive">Recommended</span></h2>
+  <ul class="fb-text"><li>Starring only fills the star. The list keeps its order, here by due date.</li><li>You can go down the list and star as you read. Nothing moves under your finger.</li><li>One tap on <strong>Starred 3</strong> shows only your picks (the second picture).</li></ul>
+  <img class="shot" src="shots/list-stay-page.png" alt="The Task list in due date order, three rows starred in place">
+  <img class="shot" src="shots/list-starred-page.png" alt="The same list with the Starred filter on: only the three starred tasks">
+  <h2 class="fb-section-title">B. They Come To The Top</h2>
+  <ul class="fb-text"><li>Your picks are always first, with no tap.</li><li>Each row jumps to the top as you star it, so you lose your place while picking.</li><li>The due date order breaks: here 24, 27 and 30 December come before 22 December.</li></ul>
+  <img class="shot" src="shots/list-top-page.png" alt="The Task list with the three starred rows first">
+  <h2 class="fb-section-title">Why A</h2>
+  <p class="fb-text">Picking and working are two moments. While you pick, the list should hold still. While you work, one tap leaves only your picks on the screen, and they are in the sidebar on every page too.</p>
+</div></main>
+</body>
+</html>

@@ -171,8 +171,10 @@ describe('a copy follows its app', () => {
   test('a dataset the app stops declaring goes', async ({ admin }) => {
     const first = await installed(admin, [lines(), dailySales(warehouse.schema)])
     expect(await load(LINES)).toMatchObject({ status: 'loaded' })
+    await sql`insert into starred_record ${sql({ person: 'Administrator', ref_table: LINES, ref_name: 'any', place: 1 })}`
     await upgrade(admin, first, await writeApp([dailySales(warehouse.schema)], '1.1.0'), '1.1.0')
     expect(await sql`select 1 from table_def where name = ${LINES}`).toEqual([])
+    expect(await sql`select 1 from starred_record where ref_table = ${LINES}`).toEqual([])
     expect(await sql`select 1 from pg_class where relname = 'copyproof__forecast_line_day'`).toEqual([])
     expect(await parts()).toBe(0)
     expect(await sql`select 1 from scheduled_job where description like '%copyproof.forecast_line_day%'`).toEqual([])

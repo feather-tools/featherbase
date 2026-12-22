@@ -60,7 +60,7 @@ describe('list-view', () => {
     await step("the user switches it to List And Record and chooses Anitha's card", async () => {
       await userEvent.click(switcher().getByRole('button', { name: 'List And Record' }))
       const card = (await screen.findAllByTestId('record-card')).find((c) => c.textContent?.includes('Anitha'))!
-      await userEvent.click(within(card).getAllByRole('button')[0])
+      await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
     })
     await step("Anitha's record shows beside the cards", async () => {
       await waitFor(async () => expect(await panel()).toHaveAccessibleName('Anitha'))
@@ -68,7 +68,7 @@ describe('list-view', () => {
     })
     await step('the cards stay where they were', () => {
       expect(screen.getAllByTestId('record-card').map((c) => c.textContent?.match(/Anitha|Bala|Chitra/)?.[0])).toEqual(expect.arrayContaining(PEOPLE))
-      expect(within(screen.getAllByTestId('record-card').find((c) => c.textContent?.includes('Anitha'))!).getAllByRole('button')[0]).toHaveAttribute('aria-current', 'true')
+      expect(within(screen.getAllByTestId('record-card').find((c) => c.textContent?.includes('Anitha'))!).getAllByRole('button', { name: /^(?!Star: )/ })[0]).toHaveAttribute('aria-current', 'true')
     })
   })
 

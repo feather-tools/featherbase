@@ -56,6 +56,8 @@ export const ACCOUNT_ROOT = '/featherbase/account'
 export const ACCOUNT_SIGN_IN_METHODS_PATH = `${ACCOUNT_ROOT}/sign-in-methods`
 // mcp-oauth-connect (#1207): the agents a person connected.
 export const ACCOUNT_CONNECTED_APPS_PATH = `${ACCOUNT_ROOT}/connected-apps`
+/** #1650: the person's starred records, on every address, with or without the Admin. */
+export const STARRED_PATH = '/featherbase/starred'
 /** #1508: the signed-in tester's own Act as sessions, each with its changes and Undo. */
 export const ACCOUNT_ACT_AS_SESSIONS_PATH = `${ACCOUNT_ROOT}/act-as-sessions`
 

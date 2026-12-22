@@ -847,6 +847,8 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     const tbl = quoteRelation(await tableRelation(t))
     await sql`delete from column_def where parent = ${t}`
     await sql`delete from table_def where name = ${t}`
+    // #1650: people's stars on its rows, which a later install's rows must not inherit.
+    await sql`delete from starred_record where ref_table = ${t}`
     await sql.unsafe(`drop table if exists ${tbl} cascade`)
     invalidateMeta(t)
   }

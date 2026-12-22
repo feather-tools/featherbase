@@ -20,6 +20,7 @@ export { ProblemPage, type ProblemKind } from './ProblemPage'
 export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, TextInput } from './Field'
 export { Notice } from './Notice'
 export { Skeleton } from './Skeleton'
+export { StarButton } from './StarButton'
 export { pillClasses, StatusPill, type StatusTone } from './StatusPill'
 export { TOAST_MS, ToastProvider, useToast } from './Toast'
 export { DataCards, DataList, NARROW_QUERY, type DataColumn } from './DataList'
@@ -64,6 +65,10 @@ export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
+
+// How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
