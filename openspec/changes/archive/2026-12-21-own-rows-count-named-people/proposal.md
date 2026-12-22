@@ -25,6 +25,6 @@ Grants that name no such column behave as before.
 ## Impact
 
 - Server: `own-rows.ts` (new, the one definition), `permissions.ts` and its callers, `query.ts`, `row-readers.ts`, `realtime.ts`, `apps.ts`, the Permission controller.
-- Data: Permission gets a second list of columns (migration `0192`), stored in the existing Permission Column table. No row changes.
+- Data: Permission gets a second list of columns (migration `0193`), stored in the existing Permission Column table. No row changes.
 - Web: two wordings on the access page and one in the app's permission list. The Permission form shows the new list by itself.
 - Not here: a rule for every Table, places, or rows reached through another row (draft PR 1464).

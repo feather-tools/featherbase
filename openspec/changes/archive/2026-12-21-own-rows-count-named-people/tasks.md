@@ -7,7 +7,7 @@
 ## 2. Server
 
 - [x] 2.1 `own-rows.ts`: the one definition, on a row and in SQL
-- [x] 2.2 Permission's `person_columns` (migration 0192) and its checks
+- [x] 2.2 Permission's `person_columns` (migration 0193) and its checks
 - [x] 2.3 Grants carry their people; the row checks take the stored row
 - [x] 2.4 Lists, history, line items, titles and imports use the shared rule
 - [x] 2.5 Live updates for grants that name people
