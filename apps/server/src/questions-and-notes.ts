@@ -69,7 +69,11 @@ async function concerning(which: ReturnType<typeof sql>, user: string): Promise<
 /** Every record the reader can open: the scoping a list of comments has. It leaves out a connected database's Table
  *  where the reader's rows are narrowed, so the latest of those are looked up. */
 async function anywhere(which: ReturnType<typeof sql>, user: string): Promise<Fragment> {
-  const mine = standing(which, user)
+  const all = standing(which, user)
+  // Someone who may read every Table is given those of a package that is off too, and none of its records opens.
+  const tables = (await sql`select distinct ref_table from comment where ${all}`).map((row) => String(row.ref_table))
+  const open = await Promise.all(tables.map((table) => getMeta(table).then(() => [table], () => [])))
+  const mine = sql`${all} and ref_table = any(${open.flat()}::text[])`
   const { frag } = await attachedRowScopeCond('Comment', user, [])
   const connected = (await sql`select name from table_def where data_source is not null`).map((row) => String(row.name))
   if (!connected.length) return { frag: sql`${mine} and ${frag}` }

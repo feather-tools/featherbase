@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from './pg-test'
 import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
+import { onEvent } from '../src/realtime'
 import { invalidateSources } from '../src/sources/registry'
 import { answer, ask, close, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
@@ -196,4 +197,24 @@ describe('on a record kept in a connected database', () => {
     expect((await collected(w.ravi, 'to_me')).items.map((q) => q.content)).toEqual(['Open on Sunday?'])
     expect(await waiting(w.ravi)).toBe(1)
   })
+})
+
+// The number beside Questions And Notes is counted again on this event, so it must reach whoever's number moved.
+test('the person asked and the asker hear that a question moved, whoever moved it, and nobody else does', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+  const heard = async (move: () => Promise<unknown>) => {
+    const people = new Set<string>()
+    const stop = onEvent((e) => { if (e.channel.startsWith('user:') && ['conversation', 'notification'].includes(e.event)) people.add(e.channel.slice(5)) })
+    try { await move() } finally { stop() }
+    return [...people].sort()
+  }
+  const both = [w.asha.user!, w.ravi.user!].sort()
+  let given!: string
+  // Dev answers a question that was with Ravi.
+  expect(await heard(async () => { given = await answer(w.dev, w.racks, question, 'The second one') })).toEqual(both)
+  expect(await waiting(w.ravi)).toBe(0)
+  // Dev takes the answer back, so the question waits for Ravi again.
+  expect(await heard(async () => { expect((await w.dev.fetch(`/api/table/Comment/${given}`, { method: 'DELETE' })).ok).toBe(true) })).toEqual(both)
+  expect(await waiting(w.ravi)).toBe(1)
 })

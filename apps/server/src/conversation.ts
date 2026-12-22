@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { actingNames } from './acting-note'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
 import { actorNames } from './actor-names'
+import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
 import { sql } from './db'
 import { getDoc } from './document'
@@ -32,7 +33,7 @@ const recordOf = (comment: Row): Record_ => ({ table: String(comment.ref_table),
 const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING) }
 const overdue = () => sql`(question_state = 'Open' and needed_by < (now() at time zone 'Asia/Kolkata')::date)`
 
-const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
+export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
 
 /** Someone a question can be with: a working account that can open the record and comment on it. */
 async function canBeAsked(person: string, record: Record_): Promise<boolean> {
@@ -110,13 +111,15 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
 }
 
 /** A thread never loses its start. Removing a question's only answer opens it again. */
-export async function checkDeletedComment({ row, tx }: HookContext): Promise<void> {
+export async function checkDeletedComment({ row, user, tx }: HookContext): Promise<void> {
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
   if (row.reply_as !== 'Answer') return
   notWhileActing()
-  await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
-    and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})`
+  const [reopened] = await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
+    and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})
+    returning asked_of, created_by`
+  if (reopened) await questionMoved([reopened.created_by, reopened.asked_of], user)
 }
 
 /** After a comment is written: move its question on, follow the record, and tell the people it concerns.
@@ -134,6 +137,7 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
     const [question] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
     const to = String(answered ? question!.created_by : question!.asked_of)
     if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
+    await questionMoved([question!.created_by, question!.asked_of], user)
   }
   if (row.only_me !== true) {
     const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
@@ -160,6 +164,11 @@ async function writerName(user: string, tx: Db): Promise<string> {
   return String(actor?.name ?? user)
 }
 
+/** Whoever has a question in a list sees it move, once it has; the event itself says nothing. */
+const questionMoved = (people: unknown[], by: string) => afterDocumentCommit(async () => {
+  for (const person of new Set(people.map(String))) if (person !== by) publishUserEvent(person, 'conversation')
+})
+
 async function tell(told: Map<string, string>, record: Record_, by: string, tx: Db) {
   const notices = [...told].map(([person, words]) => ({ person, subject: words.length > 140 ? `${words.slice(0, 139)}…` : words }))
   for (const { person, subject } of notices)
@@ -180,11 +189,8 @@ async function onQuestion(id: string, user: string, change: (question: Row) => P
     if (question?.kind !== 'Question' || question.retired_at) throw wrong('This is not a question')
     await change(question)
     const [after] = await sql`select asked_of from comment where row_id = ${id}`
-    await afterDocumentCommit(async () => {
-      publishDocEvent('Comment', id, 'updated')
-      // Whoever has it in a list sees it move; the event itself says nothing.
-      for (const person of new Set([question.created_by, question.asked_of, after!.asked_of].map(String))) if (person !== user) publishUserEvent(person, 'conversation')
-    })
+    await afterDocumentCommit(async () => publishDocEvent('Comment', id, 'updated'))
+    await questionMoved([question.created_by, question.asked_of, after!.asked_of], user)
   })
   return { row_id: id }
 }
@@ -267,22 +273,26 @@ export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, commen
 export const TICKETS_APP = 'tickets'
 const TICKET = 'tickets.ticket'
 
-/** Whether this person can turn a comment into a ticket: Tickets is installed and on, and they may raise one. */
-export async function mayMakeTickets(user: string): Promise<boolean> {
-  if (actingAs()) return false
-  const [on] = await sql`select 1 from installed_app where name = ${TICKETS_APP} and enabled and not activation_pending`
-  return on !== undefined && await hasPermission(user, TICKET, 'create')
+/** Runs `work` on Tickets' records as its installed version, since a comment's page may be any package's and names only
+ *  its own; `without` is the answer where Tickets isn't installed and on. */
+export async function withTickets<T>(work: () => Promise<T>, without: T): Promise<T> {
+  const [on] = await sql`select package_version from installed_app where name = ${TICKETS_APP} and enabled and not activation_pending`
+  return on ? withAppIdentity(TICKETS_APP, String(on.package_version), work) : without
 }
+
+/** Whether this person can turn a comment into a ticket: they may comment and raise tickets, and Tickets is on. */
+export const mayMakeTickets = (user: string): Promise<boolean> => actingAs() ? Promise.resolve(false)
+  : withTickets(async () => await mayComment(user) && await hasPermission(user, TICKET, 'create'), false)
 
 /** The tickets each comment became, of those this person may open. */
 async function ticketsFrom(comments: string[], user: string) {
   const made = comments.length ? await sql`select comment, ticket from comment_ticket where comment = any(${comments}) order by made_at, ticket` : []
   const found = new Map<string, { table: string; row_id: string; name: string; status: string }[]>()
-  for (const { comment, ticket } of made) {
+  if (made.length) await withTickets(async () => { for (const { comment, ticket } of made) {
     if (!await readsRow(user, TICKET, String(ticket))) continue
     const doc = await getDoc(TICKET, String(ticket), user)
     found.set(String(comment), [...(found.get(String(comment)) ?? []), { table: TICKET, row_id: String(ticket), name: String(doc.title), status: String(doc.ticket_state) }])
-  }
+  } }, undefined)
   return found
 }
 
@@ -316,7 +326,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
       ...(editor && mine ? ['edit'] : []),
-      ...(commenter && ticketer ? ['make_ticket'] : []),
+      ...(ticketer ? ['make_ticket'] : []),
     ]
   }
   return rows.map((row) => ({
