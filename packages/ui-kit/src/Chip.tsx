@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { isFinishedWord } from 'shared'
 import { cx } from './cx'
 
 // #1348 chips with meaning (board 1, "Chips With Meaning"). A status is green when live, amber when not yet and
@@ -34,14 +35,13 @@ export function chipHue(value: string): ChipHue {
 // A good outcome (Success, OK) reads green too, never a category tint that could look like an error.
 const LIVE = new Set(['open', 'active', 'live', 'running', 'in progress', 'enabled', 'approved', 'current', 'success', 'succeeded', 'ok', 'passed'])
 const NOT_YET = new Set(['planned', 'draft', 'pending', 'not started', 'new', 'waiting', 'on hold', 'scheduled', 'queued', 'proposed'])
-const FINISHED = new Set(['closed', 'inactive', 'done', 'cancelled', 'canceled', 'completed', 'archived', 'retired', 'resolved', 'ended', 'disabled', 'expired'])
 
 /** A Status column's colour: green live, amber not yet, grey finished; null for a word that is none of these. */
 export function statusHue(value: string): 'green' | 'amber' | 'grey' | null {
   const word = value.trim().toLowerCase()
   if (LIVE.has(word)) return 'green'
   if (NOT_YET.has(word)) return 'amber'
-  if (FINISHED.has(word)) return 'grey'
+  if (isFinishedWord(word)) return 'grey'
   return null
 }
 
