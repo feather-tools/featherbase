@@ -123,7 +123,10 @@ const scalar = (v: unknown) => (typeof v === 'string' || typeof v === 'number') 
  * A box shows only the first filter it can show exactly; any other filter, and every filter added with Add
  * filter on a column with no box, is a chip. So no filter is shown twice.
  */
-export function heldByBoxes(meta: ListTableMeta, filters: Filter[]): Set<number> {
+export function heldByBoxes(meta: ListTableMeta, filters: Filter[], { linkBoxes = true }: {
+  /** Whether the list draws a link column's box (StandardFilters given a linkBox); without one, no box holds it. */
+  linkBoxes?: boolean
+} = {}): Set<number> {
   const held = new Set<number>()
   const take = (match: (f: Filter) => boolean) => {
     const i = filters.findIndex((f, j) => !held.has(j) && match(f))
@@ -132,7 +135,9 @@ export function heldByBoxes(meta: ListTableMeta, filters: Filter[]): Set<number>
   const search = searchColumn(meta)
   if (search) take(([c, op, v]) => c === search && op === SEARCH_OP && typeof v === 'string' && CONTAINS.test(v))
   for (const f of standardColumns(meta)) {
-    if ((f.column_type === 'Reference' && f.reference_table) || f.column_type === 'Choice')
+    const link = f.column_type === 'Reference' && Boolean(f.reference_table)
+    if (link && !linkBoxes) continue
+    if (link || f.column_type === 'Choice')
       take(([c, op, v]) => c === f.column_name && op === '=' && scalar(v))
     else take(([c, op, v]) => c === f.column_name && op === 'like' && typeof v === 'string' && CONTAINS.test(v))
   }

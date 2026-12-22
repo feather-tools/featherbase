@@ -16,7 +16,7 @@ import { cellText, type DisplaySettings } from './display-values'
 import { EmptyState } from './EmptyState'
 import { fmtCount } from './format'
 import { listDefaultsWith, listFields, listOrder, viewColumns, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
-import { ListSearch, StandardFilters } from './ListFilterBoxes'
+import { ListSearch, StandardFilters, heldByBoxes } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 import { ListPager } from './ListPager'
 import { Notice } from './Notice'
@@ -36,6 +36,12 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 function sortOf(raw: string | null): ListSort | null {
   const [field, dir] = (raw ?? '').split(' ')
   return field && (dir === 'asc' || dir === 'desc') ? { field, dir } : null
+}
+
+/** A page as the address holds it: a whole number of 1 or more, else the first page. */
+function pageOf(raw: string | null): number {
+  const page = Math.floor(Number(raw))
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1
 }
 
 /** The list's own part of the page's address. `filters` is null until the address names them (a bare open). */
@@ -66,7 +72,7 @@ function useListAddress(name: string) {
   return {
     filters: filters === null ? null : parseFilters(filters),
     sort: sortOf(params.get(key('sort'))),
-    page: Math.max(1, Math.floor(Number(params.get(key('page')))) || 1),
+    page: pageOf(params.get(key('page'))),
     write,
   }
 }
@@ -177,6 +183,10 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   if (meta.error) return <p className="text-sm text-negative" data-testid="list-error">{meta.error.message}</p>
   if (!meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   const label = meta.data.label?.trim() || table
+  // Filters the list has no box for (a remembered "Quantity > 3", a link, a "Linked to…" from the Admin) still narrow
+  // it: they are said, with a way to take them off, never left unseen.
+  const held = filters ? heldByBoxes(meta.data, filters, { linkBoxes: false }) : new Set<number>()
+  const unseen = (filters ?? []).filter((_, i) => !held.has(i))
   const settings = display.data
   const words = (column: ListColumn, row: Record<string, unknown>): string => {
     const value = row[column.column_name]
@@ -225,6 +235,14 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
             <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
             <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} />
           </>
+        )}
+        {unseen.length > 0 && (
+          <span className="flex items-center gap-2 pb-1 text-[13px] text-ink-muted" data-testid="list-more-filters">
+            {fmtCount(unseen.length)} more {unseen.length === 1 ? 'filter narrows' : 'filters narrow'} this list
+            <Button onClick={() => changeFilters(filters!.filter((_, i) => held.has(i)))} data-testid="list-more-filters-clear">
+              Clear {unseen.length === 1 ? 'It' : 'Them'}
+            </Button>
+          </span>
         )}
         <span className="ml-auto pb-2 text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
       </div>
