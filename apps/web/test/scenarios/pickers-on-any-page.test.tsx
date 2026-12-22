@@ -6,9 +6,9 @@
 import { join, resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
-import { afterEach } from 'vitest'
-import { tableSlug } from 'shared'
-import { PersonPicker, PlatformProvider, RecordPicker, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
+import { afterEach, vi } from 'vitest'
+import { rowHref, tableSlug } from 'shared'
+import { PersonPicker, PlatformProvider, RecordPicker, forgetOpens, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -22,6 +22,8 @@ const LONG = { timeout: 15_000 }
 
 afterEach(async () => {
   cleanup()
+  vi.restoreAllMocks()
+  forgetOpens()
   localStorage.removeItem('fc_token')
   signPageCallsAs({})
   await discoverAppLibrary([])
@@ -52,6 +54,13 @@ function VisitForm({ id }: { id: string }) {
 
 async function onThePage(as: TestClient) {
   cleanup()
+  // Which Tables the person may open is asked by the page's sign-in cookie, which a browser sends on its own; the test
+  // server carries no cookies, so the page's own sign-in goes with that one question here.
+  forgetOpens()
+  const bridged = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => String(input) === '/api/navigable_tables'
+    ? bridged(input, { ...init, headers: { Authorization: `Bearer ${as.token}` } })
+    : bridged(input, init))
   localStorage.setItem('fc_token', as.token!)
   signPageCallsAs({})
   signPageCallsAs({ storedSignIn: true })
@@ -105,6 +114,27 @@ scenario('A visit\'s site is picked by a few letters on the app\'s page', async 
   await step('the visit planner is offered only "North Yard"', () => waitFor(() => expect(offered()).toEqual(['North Yard']), LONG))
   await step('the visit planner picks "North Yard" and saves the visit', () => { fireEvent.mouseDown(screen.getByText('North Yard')) })
   await step('the visit\'s site is "North Yard" in the Admin', () => savedAndShownInTheAdmin(planner, 'site', 'North Yard'))
+}, 90_000)
+
+scenario('A visit\'s chosen site opens from beside its box', async ({ admin, createUser }, step) => {
+  let planner: TestClient
+  await step('the app "visits" with the site "North Yard"', async () => {
+    expect(await discoverPackages([VISITS])).toEqual([])
+    await admin.post('/api/install_app', { name: 'visits' })
+    await admin.post('/api/save_row', { table: 'visits.site', row: { row_id: 'S-NORTH', site_name: 'North Yard' } })
+  })
+  await step('the visit "VIS-1" at "North Yard"', async () => {
+    await admin.post('/api/save_row', { table: 'visits.visit', row: { row_id: 'VIS-1', title: 'Check the gate', site: 'S-NORTH' } })
+  })
+  await step('a visit planner opens the app\'s page for the visit "VIS-1"', async () => {
+    planner = await createUser({ email: 'planner@example.test', roles: ['Visit Planner'] })
+    await onThePage(planner)
+  })
+  await step('beside the site picker is a way to open "North Yard"', async () => {
+    const way = await screen.findByTestId('link-open-site', {}, LONG)
+    await waitFor(() => expect(way).toHaveAccessibleName('Open North Yard'), LONG)
+    expect(way).toHaveAttribute('href', rowHref('visits.site', 'S-NORTH'))
+  })
 }, 90_000)
 
 scenario('A visit\'s lead is picked by name on the app\'s page', async ({ admin, createUser }, step) => {
