@@ -8,7 +8,7 @@
 //     it emptied, unless this save picked the value.
 // The checks of where it is declared (neededColumnProblems) run for a Table's
 // definition and for an app's declaration alike.
-import { prettifyLabel } from 'shared'
+import { isEmptyFor, pickFirstMessage, prettifyLabel } from 'shared'
 import { AppError } from './errors'
 
 type Column = { column_name: string; column_type: string; label?: string | null; reqd?: boolean | null; needs_column?: string | null }
@@ -45,16 +45,9 @@ export function neededColumnProblems(columns: readonly Column[]): Record<string,
   return problems
 }
 
-const isEmpty = (column: Column | undefined, value: unknown) =>
-  value == null || value === '' || (column?.column_type === 'Check' && (value === false || value === 0 || value === '0'))
+const isEmpty = (column: Column, value: unknown) => isEmptyFor(column.column_type, value)
 const emptyValue = (column: Column) => (column.column_type === 'Check' ? false : null)
 const same = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
-
-/** The message a refused save shows on the column: "Pick a project first". */
-export function pickFirstMessage(needed: Column): string {
-  const label = labelOf(needed).toLowerCase()
-  return `Pick ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label} first`
-}
 
 /**
  * Judge a row about to be saved, in place: refuse a value picked while its
@@ -78,7 +71,7 @@ export function applyNeededColumns(columns: readonly Column[], row: Row, old: Ro
       const picked = old === null || !same(row[c.column_name], old[c.column_name])
       const neededEmptiedNow = emptied.has(needed.column_name) || (old !== null && !isEmpty(needed, old[needed.column_name]))
       if (picked && !neededEmptiedNow) {
-        errors[c.column_name] = pickFirstMessage(needed)
+        errors[c.column_name] = pickFirstMessage(labelOf(needed))
         continue
       }
       row[c.column_name] = emptyValue(c)

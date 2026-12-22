@@ -21,6 +21,8 @@ export interface ColumnDef {
   reqd: boolean
   unique: boolean
   default_value: string | null
+  /** needs-column: the column of this Table that must be filled before this one. */
+  needs_column?: string | null
   read_only: boolean
   hidden: boolean
   in_list_view: boolean
