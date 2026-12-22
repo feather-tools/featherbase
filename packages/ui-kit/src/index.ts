@@ -29,6 +29,7 @@ export { useMediaQuery } from './useMediaQuery'
 
 export * from './icons'
 export * from './format'
+export * from '../hierarchy'
 export { Breadcrumbs } from './Breadcrumbs'
 export { PageHeader } from './PageHeader'
 export { FilterChip } from './FilterChip'
