@@ -119,6 +119,7 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { starRoutes } from './star-routes'
+import { fileRoutes } from './file-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -1454,6 +1455,7 @@ app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
 app.route('/', starRoutes)
+app.route('/', fileRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }

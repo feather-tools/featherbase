@@ -2246,8 +2246,9 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       }
     })
     const retirable = canRetire(meta)
+    const write = await maySaveRow(meta, name, row, user)
     return {
-      write: await maySaveRow(meta, name, row, user),
+      write,
       retire: retirable && row.retired_at == null && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),
@@ -2259,7 +2260,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       assign: await createIn('ToDo'),
       tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
-      upload: await createIn('File'),
+      upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
   })
 }
