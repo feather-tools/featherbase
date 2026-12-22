@@ -1,9 +1,9 @@
 ---
-name: explain-change
-description: Explain a code change as one HTML page the owner can read. Small mode (the default) explains a finished diff, branch or PR. Big mode starts before any code, as a brief that turns the owner's problem into the problem, the output and done-when, and finishes the same page as the hand-off. Use when the owner asks to explain a change, diff, branch or PR, asks for a brief, or asks for a change that shapes the design.
+name: explain-diff
+description: Explain a code change as one HTML page the owner can read. Small mode (the default) explains a finished diff, branch or PR. Big mode starts before any code, as a brief that turns the owner's problem into the problem, the output and done-when, and finishes the same page as the hand-off. Use when the owner asks to explain a change, diff, branch or PR, asks for a brief, or asks for a change that shapes the design. In this repository, use this one rather than a personal explain-diff-html skill.
 ---
 
-# Explain Change
+# Explain Diff
 
 One page per change, for a reader who will own it.
 

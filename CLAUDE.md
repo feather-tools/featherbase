@@ -174,7 +174,7 @@ change lands:
 
 ### How a piece of work goes
 
-Changes are explained with the `explain-change` skill, which has two modes.
+Changes are explained with the `explain-diff` skill, which has two modes.
 **Small** is the default: once the change is built, one page explains it. For
 work that shapes the design, recommend **big**: the page starts before any code
 as a brief. It turns the owner's problem into the problem, the final output and
