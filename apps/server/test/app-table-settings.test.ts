@@ -138,3 +138,22 @@ test("a take-over says in words that it applied the app's order", () => {
     { property: 'sort_order', instance: 'desc', app: 'asc', applied: true },
   ] })).toBe('Site: sort_order was desc here, now asc as the app declares.')
 })
+
+describe("a take-over moves the Table into the app's module", () => {
+  scenario("A taken-over Site moves into the app's module", async ({ admin }, step) => {
+    let result: Awaited<ReturnType<typeof install>>
+    await step('a hand-made Site in the Organisation module', async () => {
+      await createTable({ name: 'Site', module: 'Organisation', id_pattern: 'prompt', columns: [{ column_name: 'site_name', label: 'Name', column_type: 'Data' }] })
+    })
+    await step('the user installs an app that declares Site in its Places module', async () => {
+      const site = { name: 'Site', label: 'Site', module: 'Places', id_pattern: 'prompt', columns: [{ column_name: 'site_name', label: 'Name', column_type: 'Data' }] }
+      result = await install(admin, [await appPackage('places', '0.1.0', [site])], 'places')
+    })
+    await step('Site is in the Places module', async () => {
+      expect(await sql`select module from table_def where name = 'Site'`).toEqual([{ module: 'Places' }])
+    })
+    await step('the install lists the module as different here', () => {
+      expect(result.adopted![0].differences).toEqual([{ property: 'module', instance: 'Organisation', app: 'Places', applied: true }])
+    })
+  })
+})

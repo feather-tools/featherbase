@@ -74,7 +74,8 @@ describe('an app takes over an existing Table that belongs to no app', () => {
     const result = await install(admin, await appPackage('places', '0.1.0', [declaredSite]), 'places')
 
     const [table] = await sql`select owner_app, module, label from table_def where name = 'Site'`
-    expect(table).toMatchObject({ owner_app: 'places', module: 'Organisation' })
+    // #1589: it moves into the app's module.
+    expect(table).toMatchObject({ owner_app: 'places', module: 'Places' })
     // No row changed, moved or deleted.
     expect(await sql`select row_id, site_name, region from featherbase.site order by row_id`).toEqual(before)
     const columns = await sql`select column_name, label from column_def where parent = 'Site' order by position`
@@ -90,7 +91,7 @@ describe('an app takes over an existing Table that belongs to no app', () => {
     expect(result.adopted).toEqual([{
       table: 'Site', addedColumns: ['opened_on'], instanceColumns: ['region'],
       differences: [
-        { property: 'module', instance: 'Organisation', app: 'Places' },
+        { property: 'module', instance: 'Organisation', app: 'Places', applied: true },
         { column: 'site_name', property: 'label', instance: 'Site Name', app: 'Name' },
       ],
     }])
@@ -143,7 +144,7 @@ describe('an app takes over an existing Table that belongs to no app', () => {
     expect(catalog.find((c) => c.name === 'places')!.adoption).toEqual([{
       table: 'Site', addedColumns: ['opened_on'], instanceColumns: ['region'],
       differences: [
-        { property: 'module', instance: 'Organisation', app: 'Places' },
+        { property: 'module', instance: 'Organisation', app: 'Places', applied: true },
         { column: 'site_name', property: 'label', instance: 'Site Name', app: 'Name' },
       ],
       // #1566: no installed app reads it.
@@ -166,7 +167,7 @@ describe('an app takes over an existing Table that belongs to no app', () => {
     const health = await admin.get<{ checks: { key: string; ok: boolean; title: string; message: string; severity: string }[] }>('/api/instance-health')
     const check = health.checks.find((c) => c.key === 'app-tables-match:places')!
     expect(check).toMatchObject({ ok: false, severity: 'warning', title: 'Tables match the app: places' })
-    expect(check.message).toBe('Site: region is the instance\'s own column; module is Organisation here, Places in the app; site_name label is Site Name here, Name in the app.')
+    expect(check.message).toBe('Site: region is the instance\'s own column; site_name label is Site Name here, Name in the app.')
   })
 
   test('an upgrade that adds a plainly named Table takes over the hand-made one, shown in its preview', async ({ admin }) => {
@@ -246,7 +247,7 @@ describe('what counts as a difference, and what is refused', () => {
       const out = captureIO()
       const { main } = await import('../src/cli')
       expect(await main(['install-app', 'places'], out.io)).toBe(0)
-      expect(out.stdout()).toContain('places took over Site: added opened_on; kept the instance\'s region; module is Organisation here, Places in the app; site_name label is Site Name here, Name in the app.')
+      expect(out.stdout()).toContain('places took over Site: added opened_on; kept the instance\'s region; module was Organisation here, now Places as the app declares; site_name label is Site Name here, Name in the app.')
     } finally { vi.unstubAllEnvs() }
   })
 })

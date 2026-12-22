@@ -17,6 +17,7 @@ import { activeApps, appOperation, provisionApp } from './app-lifecycle'
 import { cadenceSeconds, jobRegistrant, registerJob, syncScheduledJobs, unregisterAppJobs, type Cadence, type JobHandler } from './jobs'
 import { assertJobClaimable, declaredJobTitle, jobClaimRefusal } from './app-jobs'
 import { linkOptionalColumns } from './optional-links'
+import { grantWords } from './app-permission-format'
 import {
   registerController,
   unregisterController,
@@ -260,7 +261,7 @@ async function dropAppJobs(name: string): Promise<void> {
 // only what this install genuinely CREATED — adopted (pre-existing) roles
 // and grants are not recorded, so uninstall can never remove something that
 // predated the app.
-async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]; perms: string[] }> {
+async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]; perms: string[]; waiting: AppPermission[] }> {
   return provisionGrants(manifest, manifest.permissions ?? [])
 }
 
@@ -270,7 +271,7 @@ async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]
 export async function provisionGrants(
   manifest: Pick<AppManifest, 'name' | 'roles' | 'runtime_package'>,
   permissions: AppPermission[],
-): Promise<{ roles: string[]; perms: string[] }> {
+): Promise<{ roles: string[]; perms: string[]; waiting: AppPermission[] }> {
   const roles: string[] = []
   for (const role of manifest.roles ?? []) {
     const [have] = await sql`select 1 from role where row_id = ${role}`
@@ -279,7 +280,11 @@ export async function provisionGrants(
     roles.push(role)
   }
   const perms: string[] = []
+  // #1589: a grant on a Table not here yet (another app's) waits for it.
+  const waiting: AppPermission[] = []
   for (const p of permissions) {
+    const [here] = await sql`select 1 from table_def where name = ${p.table}`
+    if (!here) { waiting.push(p); continue }
     const [role] = await sql`select 1 from role where row_id = ${p.role}`
     if (!role)
       throw new AppError(
@@ -328,8 +333,26 @@ export async function provisionGrants(
       await provision(p.table, selection)
     }
   }
-  return { roles, perms }
+  return { roles, perms, waiting }
 }
+
+/** #1589: after an install or upgrade, each app's waiting grant whose Table is
+ *  now here is applied, recorded as the app's, and taken off its list. */
+export async function applyWaitingGrants(actor: string): Promise<void> {
+  const apps = await sql<{ name: string; waiting_grants: AppPermission[] }[]>`
+    select name, waiting_grants from installed_app where jsonb_array_length(waiting_grants) > 0 order by name`
+  for (const app of apps) {
+    const { perms, waiting } = await provisionGrants({ name: app.name, roles: [], runtime_package: true }, app.waiting_grants)
+    if (waiting.length === app.waiting_grants.length) continue
+    await sql`update installed_app set perms = perms || ${sql.json(perms)}, waiting_grants = ${sql.json(waiting as never)} where name = ${app.name}`
+    for (const p of app.waiting_grants.filter((g) => !waiting.includes(g)))
+      await logActivity(actor, `app_grant_added ${app.name}: ${grantWords(p)}`.slice(0, 140))
+  }
+}
+
+/** #1589: in words, a grant set aside until its Table is here. */
+export const waitingLine = (app: string, version: string, p: AppPermission) =>
+  `app_grant_waits ${app}@${version}: ${grantWords(p)}, until that Table is here`.slice(0, 140)
 
 // Remove the grants an install created, then any of its roles that nothing
 // references any more — a role survives while any Permission still links to
@@ -573,6 +596,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
     await (await import('./read-only-copy')).syncAppCopies(manifest.name, selectedDatasets(manifest.name))
   }
   const access = await provisionAccess(manifest)
+  for (const p of access.waiting)
+    await logActivity('Administrator', waitingLine(manifest.name, manifest.runtime_identity?.version ?? '', p))
   // Wire its doc_events, scheduler jobs, and method overrides BEFORE the
   // fixtures materialize, so fixture saves run under the app's own hooks the
   // same way any later save would. (A declarative manifest has none of these
@@ -594,9 +619,9 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // Cast the JSON text to jsonb explicitly — passing a JS string to a jsonb
   // column would otherwise double-encode it as a JSON string.
   await sql`
-    insert into installed_app (name, tables, roles, perms, fixtures, sources, manifest)
+    insert into installed_app (name, tables, roles, perms, waiting_grants, fixtures, sources, manifest)
     values (${manifest.name}, ${sql.json(created)}, ${sql.json(access.roles)},
-            ${sql.json(access.perms)}, ${sql.json(fixtures as never)},
+            ${sql.json(access.perms)}, ${sql.json(access.waiting as never)}, ${sql.json(fixtures as never)},
             ${sql.json(provisioned.sources)},
             ${stored == null ? null : sql.json(stored as never)})`
   // After the ledger row: a runtime app's job runs only while its app is
@@ -605,6 +630,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // #1587: its Tables may be what another app's optional links wait for, and
   // its own optional links may already find theirs.
   await linkOptionalColumns('Administrator')
+  // #1589: its Tables may be what another app's waiting grants wait for.
+  await applyWaitingGrants('Administrator')
   return {
     name: manifest.name,
     tables: created,
