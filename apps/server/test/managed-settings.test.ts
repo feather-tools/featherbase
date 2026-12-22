@@ -12,7 +12,7 @@ import { applyInstanceSettings, managedScope } from '../src/instance-settings'
 import { BREAK_GLASS_ACTOR, INSTANCE_SETTINGS_ACTOR, assertFieldNotManaged, assertNoManagedReference, assertRowNotManaged, lastApply, managedFieldsOf } from '../src/managed-settings'
 import { getMeta } from '../src/meta'
 import { runAsSystemActor } from '../src/system-actor'
-import { deleteDoc, getDoc, renameDoc, saveDoc } from '../src/document'
+import { deleteDoc, getDoc, reactivateDoc, renameDoc, saveDoc } from '../src/document'
 import { expectApiError, expectRefused, patchDoc } from './fixtures'
 import { applySeedPack } from '../src/seed-packs'
 import { CORE_PEOPLE_REVIEW_JSON } from '../src/person-identifiers'
@@ -180,6 +180,12 @@ describe('Admin saves of a locked field are refused (D5)', () => {
     await apply()
     await expect(deleteDoc('Scheduled Job', 'disable_leavers', 'Administrator')).rejects.toMatchObject(LOCKED_ROW)
     await expect(renameDoc('Scheduled Job', 'disable_leavers', 'renamed_job', 'Administrator')).rejects.toMatchObject(LOCKED_ROW)
+    // #1660: nor retired or put back, and what may be done to it says so.
+    const may = () => admin.get('/api/table/Scheduled%20Job/disable_leavers:capabilities')
+    expect(await may()).toMatchObject({ retire: false, reactivate: false })
+    await sql`update scheduled_job set retired_at = now() where row_id = 'disable_leavers'`
+    expect(await may()).toMatchObject({ retire: false, reactivate: false })
+    await expect(reactivateDoc('Scheduled Job', 'disable_leavers', 'Administrator')).rejects.toMatchObject(LOCKED_ROW)
     await expectRefused(admin.post('/api/table/Scheduled%20Job/disable_leavers:rename', { new_name: 'renamed_job' }), 403)
     await sql`delete from scheduled_job where row_id = 'disable_leavers'`
     await expect(saveDoc('Scheduled Job', { row_id: 'disable_leavers', method: 'disable_leavers', cadence: 'daily', enabled: true }, 'Administrator', 'insert'))

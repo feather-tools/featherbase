@@ -402,7 +402,6 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/upload_file': 'creates a File row through the guarded save',
     'POST /api/dashboard/count': 'read',
     'POST /api/dashboard/chart': 'read',
-    'POST /api/report_chart': 'read',
     'POST /api/pin_chart_to_dashboard': 'dashboards',
     'POST /api/permissions/:table': 'grants; a grant never makes an audit table writable',
     'POST /api/app_actions/:app/:action': 'app actions refuse system tables',

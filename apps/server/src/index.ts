@@ -97,7 +97,7 @@ import { mcpHandler, mcpMethodNotAllowed } from './mcp'
 import { agentAuthPublicRoutes, agentAuthRoutes } from './agent-auth-routes'
 import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth-rate-limit'
 import { deliverAutoEmailReport } from './auto-email-report'
-import { runReportChart, pinChartToDashboard } from './report-chart'
+import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
 import { packageTitle, appCatalog, appAsset } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
@@ -121,6 +121,7 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { starRoutes } from './star-routes'
+import { chartRoutes } from './chart-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -457,7 +458,7 @@ const GOOGLE: RedirectProvider = {
   off: GOOGLE_OFF,
   available: googleAvailable,
   authorizeUrl: (m, state, redirectUri, challenge, c) =>
-    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }),
+    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier) => exchangeCode(c.req.query('code'), redirectUri, m.client_id, verifier),
 }
 
@@ -467,7 +468,7 @@ const MICROSOFT: RedirectProvider = {
   callbackPath: MICROSOFT_CALLBACK_PATH,
   off: MICROSOFT_OFF,
   available: microsoftAvailable,
-  authorizeUrl: (m, state, redirectUri, challenge) => microsoftAuthorizeUrl(m, state, redirectUri, challenge),
+  authorizeUrl: (m, state, redirectUri, challenge, c) => microsoftAuthorizeUrl(m, state, redirectUri, challenge, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier, state) => exchangeMicrosoftCode(c.req.query('code'), redirectUri, m, verifier, state),
   stillAdmits: (m, v) => assertTenantAdmits(m, v.subject),
 }
@@ -1457,6 +1458,7 @@ app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
 app.route('/', starRoutes)
+app.route('/', chartRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }
@@ -1611,19 +1613,6 @@ app.post('/api/dashboard/chart', async (c) => {
   }
   if (!table || !group_by) throw new AppError('ValidationError', 'Expected { table, group_by }')
   return c.json({ data: await groupCount(table, group_by, filters ?? [], who(c)) })
-})
-
-// RPT-006: a chart series derived from a saved report's rows (permission-scoped
-// through the report). Used for both the report-page preview and the pinned
-// dashboard widget.
-app.post('/api/report_chart', async (c) => {
-  const spec = (await c.req.json().catch(() => ({}))) as {
-    report?: string
-    label_field?: string
-    value_field?: string
-    group_by?: string
-  }
-  return c.json(await runReportChart({ report: spec.report ?? '', label_field: spec.label_field, value_field: spec.value_field, group_by: spec.group_by }, who(c)))
 })
 
 // RPT-006: pin a report chart onto a Dashboard (write permission on Dashboard

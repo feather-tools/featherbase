@@ -345,6 +345,26 @@ describe('a newer version in the image', () => {
     await expect(assertInstalledAppsShipped({ followFiles: true })).rejects.toThrow(/does not ship it/)
   })
 
+  // Jeyarama's rehearsal of #1694: a newer version whose history disagrees with its own declaration can't be loaded.
+  // The deploy is refused, as before, but with the loader's reason, the app, its version and the step, never "does not
+  // ship it", which sent the reader looking for a missing folder.
+  test('a newer version the image holds but cannot load is refused with the loader reason and the step', async () => {
+    await pretendTo('dev')
+    await deploy()
+    const manifest = readJson(manifestFile)
+    const [first] = manifest.tables
+    const nextVersion = '99.0.0'
+    writeFileSync(manifestFile, JSON.stringify({
+      ...manifest, version: nextVersion,
+      migrations: [...(manifest.migrations ?? []), { id: 'to_next', fromVersion: version, toVersion: nextVersion,
+        operations: [{ kind: 'addTable', table: { ...first, label: 'Relabelled after the fact' } }] }],
+    }))
+    const refused = assertInstalledAppsShipped({ followFiles: true })
+    await expect(refused).rejects.toThrow(new RegExp(`App ${name} ${nextVersion}.*can't be loaded`))
+    await expect(refused).rejects.toThrow(/step to_next: addTable .* does not match the Table as declared after it/)
+    await expect(refused).rejects.not.toThrow(/does not ship it/)
+  })
+
   // #1169: an upgrade applies the access its version declares with nobody reviewing it, so the
   // deploy's own output says what it gave.
   test('names each grant an upgrade gives in what the deploy prints', async () => {
