@@ -19,17 +19,21 @@ const ROWS = Array.from({ length: 25 }, (_, i) => ({
   row_id: `ITEM-${String(i + 1).padStart(2, '0')}`, item_name: i === 0 ? 'Apricots' : i === 1 ? 'Beans' : `Item ${i + 1}`,
   shelf: i % 2 ? 'Top' : 'Bottom', quantity: i + 1, note: 'n', supplier: i === 24 ? 'SUP-1' : i === 23 ? 'SUP-2' : null, lead_source: 'Walk-in',
 }))
+/** An item no longer in use: retired, so a list leaves it out unless asked (#859). */
+const RETIRED = { row_id: 'ITEM-26', item_name: 'Old Figs', shelf: 'Top', quantity: 0, note: 'n', supplier: null, lead_source: 'Walk-in', retired_at: '2026-12-01T00:00:00Z' }
 /** The Items with a link to their supplier, a row of another Table. */
 const WITH_SUPPLIER = { ...META, columns: [...META.columns, column('supplier', 'Reference', { reference_table: 'pantry.supplier' })] }
 
 /** The rows a list read asks for, answered as the server would: filters, order and page. */
 function answerRows(path: string) {
   const q = new URL(path, 'http://x').searchParams
-  const filters = JSON.parse(q.get('filters') ?? '[]') as [string, string, string][]
-  let rows = ROWS.filter((r) => filters.every(([c, op, v]) => op === 'like'
-    ? String(r[c as keyof typeof r]).toLowerCase().includes(v.replace(/%/g, '').toLowerCase())
-    : op === '>' ? Number(r[c as keyof typeof r]) > Number(v)
-    : String(r[c as keyof typeof r]) === String(v)))
+  const filters = JSON.parse(q.get('filters') ?? '[]') as [string, string, string | null][]
+  const stored: Record<string, unknown>[] = q.get('with_retired') === 'true' ? [...ROWS, RETIRED] : ROWS
+  let rows = stored.filter((r) => filters.every(([c, op, v]) => op === '!=' && v === null ? r[c] != null
+    : op === 'like'
+    ? String(r[c]).toLowerCase().includes(String(v).replace(/%/g, '').toLowerCase())
+    : op === '>' ? Number(r[c]) > Number(v)
+    : String(r[c]) === String(v)))
   const [field, dir] = (q.get('order_by') ?? 'row_id asc').split(' ')
   rows = [...rows].sort((a, b) => {
     const x = (a[field as keyof typeof a] ?? "") as string | number, y = (b[field as keyof typeof b] ?? "") as string | number
@@ -336,4 +340,46 @@ test("the list sits on the page's white panel, as the Admin's list does", async 
   renderList()
   await rowsShown(['Item 25'])
   expect(screen.getByTestId('table-list').className).toMatch(/\bbg-surface\b/)
+})
+
+test('Status Retired shows only the retired rows', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await waitFor(() => expect(names()).toEqual(['Old Figs']))
+})
+
+test('Status All shows the retired rows beside the rest', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+})
+
+test('a retired row is marked Retired', async () => {
+  own = { status: 'retired' }
+  renderList()
+  await rowsShown(['Old Figs'])
+  expect(within(screen.getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent('Retired')
+})
+
+test("Status is the person's own: it is saved for them, as the Admin's list saves it", async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { status: 'retired' }))
+})
+
+test('a bare open shows the Status the person last chose', async () => {
+  own = { status: 'retired' }
+  renderList()
+  await rowsShown(['Old Figs'])
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test("a Table whose rows can't be retired offers no Status", async () => {
+  meta = { ...META, data_source: 'warehouse' } as typeof META
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.queryByRole('group', { name: 'Status' })).not.toBeInTheDocument()
 })
