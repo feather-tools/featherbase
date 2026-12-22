@@ -39,11 +39,11 @@ When the user narrows the app's list to the shelf "Top"
 Then the list says "Σ Quantity: 7"
 ```
 
-### Requirement: A list read refuses a filter value that isn't plain
+### Requirement: A list read refuses a filter value its column can't take
 
-A list read SHALL answer 400, naming the column, when a filter's value is not text, a number, true, false or empty (or, for "in" and "not in", a list of those).
+A list read SHALL answer 400, naming the column, when a filter's value is not text, a number, true, false or empty (or, for "in" and "not in", a list of those), or when it is none of the values its column can hold.
 
 #### Scenario: A hand-made filter value
 
-- **WHEN** a list is read with a filter whose value is an object
+- **WHEN** a list is read with a filter whose value is an object, or the text "abc" on a whole-number column
 - **THEN** the answer is 400 and its message names the filter's column

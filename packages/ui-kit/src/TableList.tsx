@@ -28,7 +28,7 @@ import { ListPager } from './ListPager'
 import { ListTotal, summableColumn } from './ListTotal'
 import { Notice } from './Notice'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
-import { usePlatform, usePlatformRead } from './platform'
+import { storeOf, usePlatform, usePlatformRead } from './platform'
 import { useRowTitles, type RowRef } from './platform-reads'
 import { QuickFilterBeside, useQuickFilter } from './QuickFilter'
 import { RecordLink } from './RecordLink'
@@ -135,7 +135,10 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   const saves = useRef(Promise.resolve())
 
   // The person's own settings, and the Table's default, decide the first view: the rows wait for both.
-  const ownSettled = own.data !== undefined || own.error !== undefined
+  // An answer held from an earlier visit to this list may be old, so the first view waits for the one on its way.
+  const ownRead = useRef(false)
+  if (!own.loading) ownRead.current = true
+  const ownSettled = ownRead.current && (own.data !== undefined || own.error !== undefined)
   const defaultSettled = tableDefault.data !== undefined || tableDefault.error !== undefined
   const mine: OwnSettings = { ...own.data?.settings, ...chosen }
   const td: TableViewSettings = tableDefault.data?.default?.settings ?? {}
@@ -201,6 +204,7 @@ export function TableList({ table, name = 'list' }: { table: string; name?: stri
   function keep(change: OwnSettings, said: boolean) {
     saves.current = saves.current
       .then(() => calls.put(`/api/user_settings/${at}`, change))
+      .then(() => storeOf(calls).saved<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`, (held) => ({ ...held, settings: { ...held.settings, ...change } })))
       .then(() => { if (said) setUnsaved(false) }, () => { if (said) setUnsaved(true) })
   }
   function changeFilters(next: Filter[], how: 'push' | 'replace' = 'push') {
