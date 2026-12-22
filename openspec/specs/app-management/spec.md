@@ -12,23 +12,23 @@ rewriting the app's packaged declarations.
 A System Manager SHALL be able to inspect the apps available on the server,
 what each adds and may access, and the setup it needs before installing it.
 
-#### Scenario: Tasker is available but not installed
+#### Scenario: An available app is not installed until chosen
 
 ```gherkin
 Given the user is a System Manager on an instance with no installed apps
-And Tasker is available on the server
-When the user inspects Tasker
+And Tickets is available on the server
+When the user inspects Tickets
 Then the user sees its version, required platform version, additions, permissions and setup requirements
-And Tasker is identified as not installed
+And Tickets is identified as not installed
 ```
 
 #### Scenario: A client app can be inspected without being installed
 
 ```gherkin
 Given the user is a System Manager on an instance with no installed apps
-And the checkout includes unbuilt Tasker and client app Dash packages
+And the checkout includes unbuilt Tickets and client app Dash packages
 When the user inspects the available apps
-Then both Tasker and Dash can be inspected
+Then both Tickets and Dash can be inspected
 And the user can tell that each package needs preparation before installation
 And neither app is installed automatically
 And test fixtures are not offered as user apps
@@ -38,8 +38,8 @@ And test fixtures are not offered as user apps
 
 ```gherkin
 Given the user is a System Manager viewing the available app list
-When the user chooses Tasker from the list
-Then Tasker's declarations and installation state are shown alongside the list
+When the user chooses Tickets from the list
+Then Tickets' declarations and installation state are shown alongside the list
 And the applicable preparation or installation action is clear
 ```
 
@@ -56,40 +56,40 @@ Then the user is told how an operator makes a trusted app available
 A System Manager SHALL be able to explicitly install an available app and see
 the result, including any setup still needed before it can be used.
 
-#### Scenario: Tasker is installed by choice
+#### Scenario: An app is installed by choice
 
 ```gherkin
 Given the user is a System Manager on an instance with no installed apps
-And Tasker is available on the server
-When the user chooses to install Tasker
-Then Tasker is identified as installed
+And Tickets is available on the server
+When the user chooses to install Tickets
+Then Tickets is identified as installed
 And the user can reach its instance configuration
 ```
 
 #### Scenario: A source-only app is prepared by explicit choice
 
 ```gherkin
-Given the user is a System Manager viewing an unbuilt Tasker package
-When the user explicitly chooses to prepare and install Tasker
-Then preparation progress is shown and Tasker is installed only after preparation succeeds
+Given the user is a System Manager viewing an unbuilt Tickets package
+When the user explicitly chooses to prepare and install Tickets
+Then preparation progress is shown and Tickets is installed only after preparation succeeds
 ```
 
 #### Scenario: Failed preparation leaves an app uninstalled
 
 ```gherkin
-Given the user is a System Manager viewing a Tasker package that cannot be built
-When the user explicitly chooses to prepare and install Tasker
-Then Tasker remains uninstalled and the failure explains what to do next
+Given the user is a System Manager viewing a Tickets package that cannot be built
+When the user explicitly chooses to prepare and install Tickets
+Then Tickets remains uninstalled and the failure explains what to do next
 ```
 
-#### Scenario: A colleague cannot install Tasker
+#### Scenario: A colleague cannot install an app
 
 ```gherkin
 Given the user is a colleague without System Manager access
-And Tasker is available on the server
-When the user tries to install Tasker
+And Tickets is available on the server
+When the user tries to install Tickets
 Then the user is refused
-And Tasker remains uninstalled
+And Tickets remains uninstalled
 ```
 
 ### Requirement: Configure the instance without rewriting the app
@@ -137,8 +137,8 @@ A System Manager SHALL see, on the Apps page, the commit the instance was built 
 
 #### Scenario: See what changed in an app
 
-- **WHEN** a System Manager chooses Tasker on the Apps page
-- **THEN** they see what changed in each Tasker version, newest first
+- **WHEN** a System Manager chooses an app on the Apps page
+- **THEN** they see what changed in each of its versions, newest first
 - **AND** each issue a change names links to that issue
 
 #### Scenario: Others cannot see it
@@ -148,13 +148,13 @@ A System Manager SHALL see, on the Apps page, the commit the instance was built 
 
 ### Requirement: A System Manager can tell an installed app is closed to them
 
-A System Manager SHALL see, on Admin → Apps, the roles that open each installed app ("Opens for: Tasker Member"). Everyone's app switcher, a System Manager's included, SHALL list only the apps they can open. Anyone who isn't a System Manager SHALL be refused the list of closed apps. This SHALL NOT change who can open an app.
+A System Manager SHALL see, on Admin → Apps, the roles that open each installed app ("Opens for: Gift Reader"). Everyone's app switcher, a System Manager's included, SHALL list only the apps they can open. Anyone who isn't a System Manager SHALL be refused the list of closed apps. This SHALL NOT change who can open an app.
 
 #### Scenario: A System Manager without the app's role
 
-- **WHEN** a System Manager without the Tasker Member role opens Admin → Apps on an instance with Tasker installed
-- **THEN** Tasker's row says it opens for Tasker Member
-- **AND** their app switcher does not list Tasker
+- **WHEN** a System Manager without the Gift Reader role opens Admin → Apps on an instance with an app installed that opens only for Gift Reader
+- **THEN** that app's row says it opens for Gift Reader
+- **AND** their app switcher does not list that app
 
 #### Scenario: Someone who isn't a System Manager
 

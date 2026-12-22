@@ -93,36 +93,6 @@ export async function ensureAdminReaderRole(request: APIRequestContext): Promise
   return ADMIN_READER_ROLE
 }
 
-/** Explicit scenario admission: installing Tasker never grants membership. */
-export async function admitTaskerAdmin(request: APIRequestContext): Promise<void> {
-  const headers = await adminAuth(request)
-  const response = await request.get('/api/table/Person/Administrator', { headers })
-  if (!response.ok()) throw new Error(`read Tasker fixture administrator: ${response.status()} ${await response.text()}`)
-  const person = await response.json() as { row_id: string; updated_at: string; roles: { role: string }[] }
-  if (person.roles.some(entry => entry.role === 'Tasker Member')) return
-  const saved = await request.post('/api/save_row', {
-    headers, data: { table: 'Person', row: { row_id: person.row_id, updated_at: person.updated_at, roles: [...person.roles, { role: 'Tasker Member' }] } },
-  })
-  if (saved.status() !== 201) throw new Error(`admit Tasker fixture administrator: ${saved.status()} ${await saved.text()}`)
-}
-
-export async function ensureRuntimeApp(
-  request: APIRequestContext,
-  name: string,
-): Promise<{ Authorization: string; 'X-Featherbase-App-Version': string }> {
-  const auth = await adminAuth(request)
-  let versions = (await (await request.get('/api/runtime_app_versions', { headers: auth })).json()) as string[]
-  if (!versions.some((version) => version.startsWith(`${name}@`))) {
-    const installed = await request.post('/api/install_app', { headers: auth, data: { name } })
-    if (![201, 409].includes(installed.status()))
-      throw new Error(`install ${name}: ${installed.status()} ${await installed.text()}`)
-    versions = (await (await request.get('/api/runtime_app_versions', { headers: auth })).json()) as string[]
-  }
-  if (!versions.some((version) => version.startsWith(`${name}@`)))
-    throw new Error(`runtime app ${name} is not active after installation`)
-  return { ...auth, 'X-Featherbase-App-Version': versions.join(', ') }
-}
-
 /**
  * Interactive sign-in through the real login form. The one implementation the
  * suite has: specs used to carry ~70 subtly different copies of it, half

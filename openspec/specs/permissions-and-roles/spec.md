@@ -504,26 +504,26 @@ A System Manager SHALL be able to name, in System Settings, roles that every per
 #### Scenario: A newcomer holds the role everyone holds
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
+Given System Settings gives "Notes Member" to everyone who signs in
 When a person with no roles of their own signs in
-Then they can do what Tasker Member may do
+Then they can do what Notes Member may do
 ```
 
 #### Scenario: Someone who signs in later holds it too, and a service account does not
 
 ```gherkin
-Given System Settings names "Tasker Member" for everyone who signs in
+Given System Settings names "Notes Member" for everyone who signs in
 When a person signs in for the first time
-Then they hold Tasker Member
+Then they hold Notes Member
 And a service account still doesn't
 ```
 
 #### Scenario: Removing the role takes it only from those who held it that way
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
+Given System Settings gives "Notes Member" to everyone who signs in
 And one person holds it only through the setting, and another was given it directly
-When "Tasker Member" is removed from the setting
+When "Notes Member" is removed from the setting
 Then the first no longer holds it
 And the second still does
 ```
@@ -539,12 +539,12 @@ Then the save is refused with "System Manager cannot be given to everyone"
 #### Scenario: A person's pages say where the role comes from
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
-And a person holds Tasker Member only through the setting
+Given System Settings gives "Notes Member" to everyone who signs in
+And a person holds Notes Member only through the setting
 When a System Manager opens the person's access page
 Then it says "everyone who signs in has it"
 When a System Manager opens the person's Person form
-Then it says "Everyone who signs in also holds Tasker Member, set in System Settings."
+Then it says "Everyone who signs in also holds Notes Member, set in System Settings."
 ```
 
 ### Requirement: A table names what narrows it

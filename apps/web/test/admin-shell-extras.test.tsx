@@ -1,4 +1,3 @@
-import { admitTasker } from '../../server/test/tasker-client'
 // The Admin shell's paths the merged web coverage report (ADR 0012) showed no
 // test taking: the command bar sending a name that matches nothing, its New
 // Table command, picking a Table it suggests, the phone drawer's backdrop,
@@ -121,12 +120,11 @@ test('when the server cannot say what the person may use, the Admin says so and 
 })
 
 test('choosing another application in the switcher goes to its address', async ({ admin }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-  if (await isInstalled('tasker')) await uninstallApp('tasker')
-  await installApp('tasker')
-  await admitTasker(admin)
+  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
+  if (await isInstalled('tickets')) await uninstallApp('tickets')
+  await installApp('tickets')
   const reports = navigationReports()
   await renderApp('/featherbase/admin', admin)
-  await chooseApp(screen, 'Tasker', { timeout: 8000 })
+  await chooseApp(screen, 'Tickets', { timeout: 8000 })
   expect(reports()).toHaveLength(1)
 })

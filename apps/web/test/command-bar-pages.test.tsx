@@ -6,7 +6,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { installApp, isInstalled, uninstallApp } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
-import { admitTasker } from '../../server/test/tasker-client'
 import { flushPendingEvents, recordAction } from '../src/lib/recents'
 import { test, expect, renderApp } from './pg-test'
 
@@ -119,13 +118,12 @@ test("Ctrl-click on a page in the command bar is left to the browser, a new tab"
 })
 
 test("an app's page chosen in the command bar loads in full", async ({ admin }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-  if (await isInstalled('tasker')) await uninstallApp('tasker')
-  await installApp('tasker')
-  await admitTasker(admin)
+  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
+  if (await isInstalled('tickets')) await uninstallApp('tickets')
+  await installApp('tickets')
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   const { bar } = await openBar(admin)
-  fireEvent.change(bar, { target: { value: 'Tasker' } })
+  fireEvent.change(bar, { target: { value: 'Tickets' } })
   const pages = await screen.findAllByTestId('awesomebar-page', {}, T)
   fireEvent.click(pages[0])
   // jsdom cannot load another document; it reports the attempt instead.

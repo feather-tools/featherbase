@@ -2,8 +2,8 @@
 /**
  * Proves an app builds outside a platform checkout (#1538):
  *
- *   node tools/prove-app-builds-alone.mjs example-apps/tasker [--keep]
- *   node tools/prove-app-builds-alone.mjs client-apps/jeyarama/dash --repo client-apps/jeyarama
+ *   node tools/prove-app-builds-alone.mjs example-apps/tickets [--keep]
+ *   node tools/prove-app-builds-alone.mjs client-apps/acme/board --repo client-apps/acme
  *
  * --repo names the folder that stands for the app's own repository, when the
  * app shares one with its client's other apps and instances (default: the app
@@ -40,7 +40,8 @@ export function pointAtTarballs(pkg, appFolder, kit = '.featherbase') {
   const unpacked = []
   for (const field of ['dependencies', 'devDependencies']) {
     for (const [name, spec] of Object.entries(out[field] ?? {})) {
-      if (!spec.startsWith('file:')) continue
+      // Already a tarball of the kit: pointing an app twice changes nothing.
+      if (!spec.startsWith('file:') || spec.startsWith(`file:${kit}/`)) continue
       const target = path.posix.normalize(path.posix.join(appFolder, spec.slice('file:'.length)))
       const tarball = tarballOf.get(target)
       if (tarball) out[field][name] = `file:${kit}/${tarball}`

@@ -67,7 +67,7 @@ built and are dropped. What shipped is Your sections in Dash (design D5).*
 - [ ] 4.1 Scope entries carry section and mapping confirmation status. Built in B2 (2.1), so D needs no shape change.
 - [x] 4.2 Your sections: a person sees their jobs' sections and subcategories and proposes a move, an addition or a different section for their job (`propose_move`, `propose_add`, `propose_section`), refused outside their own job and store.
 - [x] 4.3 The job's manager, or else a Master Data Editor (`FALLBACK_ROLE`), sees what waits for them and approves or rejects it (`decide`); an approval writes dated rows through the platform's approval path; nobody decides their own, a System Manager included.
-- [x] 4.4 Tests: refused outside one's own job and store; the maker and a System Manager cannot decide; a Master Data Editor decides when the manager has no sign-in; a changed row goes to Needs fresh review (`client-apps/jeyarama/dash/platform-test/my-sections.test.ts`).
+- [x] 4.4 Tests: refused outside one's own job and store; the maker and a System Manager cannot decide; a Master Data Editor decides when the manager has no sign-in; a changed row goes to Needs fresh review (Dash's `platform-test/my-sections.test.ts`, in the client's repository).
 - [ ] 4.5 Upgrade dev, then prod with approval, in the go-live cut-over (5.1).
 
 ## 5. Go-live cut-over (owner decision 27-Oct-2026)

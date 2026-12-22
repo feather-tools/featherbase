@@ -4,6 +4,7 @@
 // Their grants still reach the app's Tables through the app; only the Admin
 // screens, and the endpoints that lead into them, refuse them.
 import { resolve } from 'node:path'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
@@ -304,11 +305,26 @@ test("a disabled app's Tables still do not count towards Admin", async ({ admin,
 })
 
 
+/** The `other` test app, which has its own pages, copied with a member role
+ *  that the app grants on the core Comment Table. */
+const copies: string[] = []
+afterEach(async () => { for (const copy of copies.splice(0)) await rm(copy, { recursive: true, force: true }) })
+async function installAppGrantingComment(admin: TestClient) {
+  const directory = await mkdtemp(resolve('test/.core-grant-app-'))
+  copies.push(directory)
+  await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+  const file = resolve(directory, 'featherbase.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify({ ...manifest, roles: ['Other Member'], permissions: [...manifest.permissions,
+    { table: 'Comment', role: 'Other Member', can_read: true, can_write: true, can_create: true }] }))
+  expect(await discoverPackages([directory])).toEqual([])
+  await admin.post('/api/install_app', { name: 'other' })
+}
+
 describe('core grants contributed by an app with its own pages', () => {
   async function member(admin: TestClient, createUser: CreateUserFn) {
-    expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-    await admin.post('/api/install_app', { name: 'tasker' })
-    return createUser({ email: 'tasker.core.grant@example.com', roles: ['Tasker Member'] })
+    await installAppGrantingComment(admin)
+    return createUser({ email: 'other.core.grant@example.com', roles: ['Other Member'] })
   }
 
   test('app membership does not grant the Admin shell through core collaboration tables', async ({ admin, createUser }) => {
@@ -320,11 +336,10 @@ describe('core grants contributed by an app with its own pages', () => {
 
 
 test('an explicit operator core grant still opens Admin beside app-contributed grants', async ({ admin, createUser }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tasker')])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
+  await installAppGrantingComment(admin)
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Core Reviewer' } })
   await grantRole(admin, { table: 'Comment', role: 'Core Reviewer', can_read: true })
-  const reader = await createUser({ email: 'core.operator.grant@example.com', roles: ['Tasker Member', 'Core Reviewer'] })
+  const reader = await createUser({ email: 'core.operator.grant@example.com', roles: ['Other Member', 'Core Reviewer'] })
   expect(await capsOf(reader)).toMatchObject({ admin: true, own_grant: true })
 })
 

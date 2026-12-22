@@ -70,17 +70,17 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 
 | What | Where |
 |---|---|
-| Setup, commands, source map | `README.md` (one instance: `pnpm dev jeyarama/dash`; boot and smoke-test: `./init.sh`) |
+| Setup, commands, source map | `README.md` (one instance: `pnpm dev example/tickets`; boot and smoke-test: `./init.sh`) |
 | Behaviour: what the system promises | `openspec/specs/`, the sole authority |
 | Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
 | Words and the words they retire | `CONTEXT.md` |
 | How tests are built and run | `docs/TESTING.md` |
 | Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
 | Issues, ratings and labels | the `issue-workflow` skill; `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
-| Apps shipped with the platform (Tasker); packages the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
+| Apps shipped with the platform (Tickets); packages the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
 | What an app may use from the platform | `@featherbase/shop-floor` (UI) and `@featherbase/app-sdk` (every name listed in `packages/app-sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`). Packed for another repository by `pnpm apps:pack <folder>` ([ADR 0029](adr/0029-apps-depend-on-named-packages-packed-at-a-commit.md)) |
-| Apps built for one client (`jeyarama/dash` is Dash) | `client-apps/<client>/<app>/`, run with `pnpm dev <client>/<instance>`; the client's conventions in `client-apps/<client>/CLAUDE.md` |
-| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites while the folder is here, and they leave with the client. The platform's own tests use made-up apps from `test-apps/` and the instance `example/tasker`, never a client's folder |
+| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<instance>`. This repository keeps only `client-apps/example/`, the instance `example/tickets` |
+| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the instance `example/tickets`, never a client's folder |
 
 Don't add a document when a spec, test, ADR or PR body can carry it. A claim
 about the code that no check can verify drifts; don't write it down as fact.
@@ -97,6 +97,11 @@ about the code that no check can verify drifts; don't write it down as fact.
 5. **Platform, apps and instances are separate layers.** Where each lives is
    [ADR 0014](adr/0014-one-repo-for-platform-and-apps.md). Checks enforce
    the boundaries.
+6. **Packages are trusted, not sandboxed.** A wall between packages stays only
+   if it stops two packages breaking each other on install or upgrade. Who may
+   read or change what is decided by the person's roles, never by which
+   package asks. Don't add a wall that only keeps one package from another's
+   data, screens or roles ([ADR 0030](adr/0030-packages-and-modules.md)).
 
 ### Design principles
 
@@ -111,32 +116,34 @@ Use these principles when you design or change anything here:
 3. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
    wide interface over little.
 
-### Trial: push to main without a PR (2026-11-09 to 2026-11-23)
+### Landing a change: the merge queue (#1596)
 
-For two weeks the owner is trying direct pushes to `main` instead of a PR per
-change. The "main requires CI" ruleset is paused for the trial. Until the trial
-ends, this section overrides the PR steps elsewhere (the `change-modes` and
-`issue-workflow` skills, step 5 below):
+Since 17-Dec-2026 every change reaches `main` through GitHub's merge queue, and
+nothing else can: the ruleset "main requires CI" refuses direct pushes. This
+replaces the push-to-main trial. It overrides the PR-review steps elsewhere
+(the `change-modes` and `issue-workflow` skills, step 5 below) only in how a
+change lands:
 
-1. **Still a branch and a worktree per issue.** Build and commit there as before.
-2. **Before every push**, run the fast checks for what you changed: both
+1. **A branch and a worktree per issue**, as before. Push to the branch and
+   its PR as often as you like, alone or with collaborators. A PR push runs no
+   real CI: `test` passes through in seconds so the PR can enter the queue.
+   Mark unfinished work as a **draft PR**; a draft cannot enter the queue.
+2. **Before queueing**, run the fast checks for what you changed: both
    typechecks, the test files you touched, `pnpm check:scenarios`, and
    `pnpm check:specs` / `pnpm check:unarchived-changes` when specs changed.
-   Archive a finished OpenSpec change before pushing it.
-3. **Bring `main` in, then push to `main`**: `git fetch origin main && git merge
-   origin/main`, rerun the fast checks if the merge brought changes, then
-   `git push origin HEAD:main`. A rejected push means someone pushed first:
-   merge again and retry. Never force-push `main`.
-4. **CI runs on `main` after each push.** Watch the run for your commit. When it
-   goes red, the pusher fixes it at once or reverts their commit with
-   `git revert` and pushes the revert. Others do not build on a red `main`.
-5. **Hand off in the issue** instead of a PR body: what was done, the commands
-   that verify it, how to try it, and the commit.
+   Archive a finished OpenSpec change first. For CI feedback while
+   iterating, add the `run-ci` label: it runs the merge path, the same as the
+   queue. The guards and coverage run nightly; a red nightly opens an issue.
+3. **Queue it**: `gh pr merge <n> --merge --auto`. The queue runs `test` once,
+   with everything, on latest `main` plus the change, and lands it only if
+   green. A red run drops it from the queue; fix it and queue it again. `main`
+   gets no run of its own: each commit there was tested at the same SHA.
+4. **The image follows**: `publish-image` publishes each commit that landed
+   with green `unit` and `e2e`.
+5. **Hand off in the PR body**: what was done, the commands that verify it,
+   how to try it.
 6. **Still the owner's call**: merging client work to a release branch,
    deployments, and anything destructive.
-
-When the trial ends the owner decides whether to keep it, and the ruleset is
-turned back on if not.
 
 ### How a piece of work goes
 
