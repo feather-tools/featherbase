@@ -10,7 +10,7 @@
 // so a reload, Back or a shared link shows the same list. The person's sort and filters are remembered for them on
 // the Table, in the same place the Admin's list keeps them, so the two open alike.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
+import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
 import { Button } from './Button'
 import { panelClasses } from './Card'
 import { tagClasses } from './Chip'
@@ -101,11 +101,11 @@ function useListAddress(name: string, fresh: boolean) {
   }
 }
 
-/** The names of the rows the shown links point at, as the platform answers them for this person: only rows they may
- *  read have one. */
-function useLinkNames(refs: RowRef[]): Map<string, string> {
+/** The names of the rows the shown links point at, as the platform answers them for this person: null for a row they
+ *  may not read, none while its name is on its way. */
+function useLinkNames(refs: RowRef[]): Map<string, string | null> {
   const titles = useRowTitles(refs)
-  return new Map(refs.flatMap((ref, i) => (titles[i] == null ? [] : [[`${ref.table}\u0000${ref.row_id}`, titles[i]] as const])))
+  return new Map(refs.flatMap((ref, i) => (titles[i] === undefined ? [] : [[`${ref.table}\u0000${ref.row_id}`, titles[i]] as const])))
 }
 
 const blank = (value: unknown) => value == null || value === ''
@@ -283,11 +283,13 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
       return isSourceColumn(column.column_name)
         ? <span className={tagClasses()}>{words(column, row)}</span>
         : <Indicator value={String(value)} label={words(column, row)} />
+    if (column.column_type === 'Reference' && blank(value)) return null
     if (!into || blank(value)) return words(column, row)
     const linked = String(row[column.column_name])
     const linkedName = linkNames.get(`${into}\u0000${linked}`)
-    // A row the person may not read has no name from the platform: plain words, never its id.
-    return <RecordLink table={into} rowId={linked} name={linkedName} canOpen={linkedName ? 'ask' : false} />
+    if (linkedName === undefined) return <span className="text-ink-subtle">…</span>
+    // A row the person may not read has no name from the platform: the platform's plain words, never its id.
+    return <RecordLink table={into} rowId={linked} name={linkedName ?? UNSEEN_ROW} canOpen={linkedName !== null && 'ask'} />
   }
 
   const noRows: ReactNode = list.error ? list.error.message
