@@ -17,12 +17,19 @@ interface BoardMeta {
   title_column?: string | null
   /** The columns this person may read, when that is not every column. */
   readable_columns?: string[] | null
+  /** An outside source's Table, and its column for when a row last changed, if it has one. */
+  data_source?: string | null
+  external_modified?: string | null
   columns?: { column_name: string; column_type: string; label?: string | null; choices?: string | null; choice_labels?: Record<string, string> | null }[]
 }
 
 const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 /** Where a board reads a Table's choices. */
 export const boardMetaPath = (table: string) => `${tablePath(table)}:meta`
+
+/** Whether the Table keeps when each row last changed: one of the platform's own does; an outside source's, only when it
+ *  names a column for it. Asking for `updated_at` where there is none is refused. */
+const keepsChangeTime = (meta: BoardMeta | undefined) => !meta?.data_source || !!meta.external_modified
 
 /** Whether this person may read a column: a list asking for one they may not is refused whole. */
 const readable = (meta: BoardMeta | undefined, column: string) => !meta?.readable_columns || meta.readable_columns.includes(column)
@@ -70,7 +77,7 @@ export function Board({
   const query = new URLSearchParams()
   if (field) {
     if (filters?.length) query.set('filters', JSON.stringify(filters))
-    query.set('fields', JSON.stringify([...new Set(['row_id', 'updated_at', field, titleColumn])]))
+    query.set('fields', JSON.stringify([...new Set(['row_id', ...(keepsChangeTime(meta.data) ? ['updated_at'] : []), field, titleColumn])]))
     query.set('writable', JSON.stringify([field]))
     query.set('order_by', 'updated_at desc')
     query.set('limit_page_length', '500')
@@ -103,7 +110,8 @@ export function Board({
       // Read first: a row deleted since the board read it is refused here, where a save would make it again.
       await calls.get(at)
       // The ordinary save, as of the row the board showed: someone else's change since then is refused, not overwritten.
-      await calls.patch(at, { [field!]: to, updated_at: row.updated_at })
+      // A Table that keeps no change time saves with none, as the Admin's form does.
+      await calls.patch(at, { [field!]: to, ...(row.updated_at === undefined ? {} : { updated_at: row.updated_at }) })
       await changed(tablePath(table))
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
