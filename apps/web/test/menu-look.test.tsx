@@ -38,14 +38,16 @@ describe('the shared menu item', () => {
   })
 })
 
-/** Every action in an open menu, ignoring the inline forms some items open. */
-const items = (menu: HTMLElement) => Array.from(menu.querySelectorAll<HTMLElement>('a, button')).filter((el) => !el.closest('form, [role="dialog"]'))
+/** Every action in an open menu, ignoring the inline forms some items open and (#1623) the segmented switches
+ *  in Views (Layout, Rows, Status), whose options are pills on one track, not rows. */
+const segmented = (el: HTMLElement) => el.parentElement?.getAttribute('role') === 'group' && el.parentElement.classList.contains('bg-fill')
+const items = (menu: HTMLElement) => Array.from(menu.querySelectorAll<HTMLElement>('a, button')).filter((el) => !el.closest('form, [role="dialog"]') && !segmented(el))
 
 describe("the real menus draw their items as rows", () => {
   test('the list\'s View and More menus', async ({ admin }) => {
     await seedSites(admin)
     await renderApp(tableHref(SITE), admin)
-    for (const label of ['View', 'More']) {
+    for (const label of ['Views', 'More']) {
       fireEvent.click(await screen.findByRole('button', { name: label }))
       const menu = screen.getByRole('group', { name: label })
       expect(classes(menu.className)).toEqual(expect.arrayContaining(['w-max', 'min-w-[200px]']))

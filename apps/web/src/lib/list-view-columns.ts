@@ -23,6 +23,9 @@ export interface ListColumn {
   choice_labels?: Record<string, string> | null
 }
 
+/** #1623: every yes/no column is drawn as a round tick the person changes in the list. */
+export const isTickColumn = (c: { column_type: string }): boolean => c.column_type === 'Check'
+
 export const ROW_ID_COLUMN: ListColumn = { column_name: 'row_id', label: 'Row ID', column_type: 'Data' }
 
 function toListColumn(c: ColumnDef): ListColumn {

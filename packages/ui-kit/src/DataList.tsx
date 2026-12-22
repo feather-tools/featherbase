@@ -38,6 +38,7 @@ export function DataList<Row>({
   columns,
   rowKey,
   rowTestId,
+  selected,
   layout = 'auto',
   state = 'ready',
   error,
@@ -52,6 +53,8 @@ export function DataList<Row>({
   rowKey: (row: Row) => string
   /** A test id for each row's card or table row. */
   rowTestId?: (row: Row) => string
+  /** The row open beside the list (#1623), tinted and marked `aria-current`. Wide tables only. */
+  selected?: (row: Row) => boolean
   layout?: 'auto' | 'table' | 'cards'
   state?: 'loading' | 'error' | 'ready'
   error?: ReactNode
@@ -114,7 +117,8 @@ export function DataList<Row>({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={rowKey(row)} data-testid={rowTestId?.(row)} className="group">
+            <tr key={rowKey(row)} data-testid={rowTestId?.(row)} aria-current={selected?.(row) || undefined}
+              className={cx('group', selected?.(row) && 'bg-action-tint')}>
               {columns.map((c, i) => {
                 const cls = cellClasses({ kind: c.kind, first: i === 0, last: i === columns.length - 1, className: cx('text-ink wrap-break-word [&_*]:wrap-break-word', i === 0 && 'font-medium') })
                 // The first cell names its row for screen readers.

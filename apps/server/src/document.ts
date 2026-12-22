@@ -1,5 +1,5 @@
 import { rowInPlaces } from './place-scope'
-import { readOnce } from './permission-reads'
+import { readOnce, withStablePermissionReads } from './permission-reads'
 import { randomBytes } from 'node:crypto'
 import { opaqueId } from './opaque-id'
 import { DEFAULT_ID_PATTERN, idFromColumn, namingColumn, tableSchemaToZod, zodFieldErrors, type RowCapabilities } from 'shared'
@@ -35,8 +35,8 @@ import { assertNotView, linkTargetNames, rowsInView } from './views'
 import { scopedWhere } from './query'
 import { agentMark } from './agent-context'
 import { noteTarget } from './request-context'
-import { assertManagedUnchanged, assertNoManagedReference, assertRowNotManaged, holdManagedSet } from './managed-settings'
-import { assertSecurityWriter, isSecurityTable, securityRefusal } from './security-tables'
+import { assertManagedUnchanged, assertNoManagedReference, assertRowNotManaged, holdManagedSet, managedFieldsOf } from './managed-settings'
+import { assertSecurityWriter, directWriteRestriction, isSecurityTable, securityRefusal } from './security-tables'
 import {
   assertDocPermission,
   assertPermission,
@@ -48,6 +48,7 @@ import {
   isSharedWith,
   ALL_COLUMNS,
   includesColumn,
+  permissionScope,
   permittedColumns,
   sameStoredValue,
   stripUnwritableFields,
@@ -56,6 +57,7 @@ import {
 import {
   assertBoundScope,
   boundFetchDoc,
+  boundFetchRows,
   explainRefusal,
   isBound,
   mapRowOut,
@@ -2123,6 +2125,89 @@ export function rowCapabilities(table: string, name: string, user: string): Prom
   return rowCapabilitiesFor(table, name, user)
 }
 
+const allowed = (check: () => Promise<void>): Promise<boolean> =>
+  orWhenRefused(async () => { await check(); return true }, () => false, ['PermissionError'])
+
+type RowAction = 'write' | 'delete' | 'submit' | 'cancel' | 'amend'
+/** Whether `user` passes the checks on one stored row that `action` runs. `shared`: a write share already looked up. */
+function mayTakeRowAction(meta: TableMeta, name: string, row: RowValues, user: string, action: RowAction, shared?: boolean): Promise<boolean> {
+  const table = meta.name
+  return allowed(async () => {
+    assertRowsWritable(meta, 'changed')
+    await assertSecurityWriter(table, user)
+    if (isBound(meta) && (action === 'write' || action === 'delete')) {
+      await writableContext(meta)
+      await assertBoundScope(meta, user, action)
+    } else if (meta.kind === 'settings' && action === 'write') {
+      await assertPermission(user, table, action)
+      return
+    } else if (action === 'write' && (shared ?? await isSharedWith(user, table, name, 'write'))) {
+      return
+    } else {
+      await assertDocPermission(user, table, action, String(row.created_by))
+    }
+    if (action !== 'amend') await assertUserPermissions(user, meta, row)
+    if (action === 'delete' && ROW_ATTACHED_TABLES.has(table)) await assertAttachedRowReadable(table, row, user)
+  })
+}
+
+/** Whether a save of this row gets past its row checks: a row's capabilities and the list's ticks both ask here. */
+async function maySaveRow(meta: TableMeta, name: string, row: RowValues, user: string, shared?: boolean): Promise<boolean> {
+  return !ENGINE_MANAGED.has(meta.name) && row.submission_status !== 'submitted' && row.submission_status !== 'cancelled'
+    && mayTakeRowAction(meta, name, row, user, 'write', shared)
+}
+
+/**
+ * tick-in-list (D2): for each named column, which of these rows `user` may save a change of it on. Advice for the
+ * list's ticks, as `rowCapabilities` is for a row's page: the save decides again. Row and column are judged together,
+ * since a grant may reach a column only on the rows a person added.
+ */
+export function writableCells(table: string, columns: string[], rowIds: string[], user: string): Promise<Record<string, string[]>> {
+  // It only reads, so what each row asks about the person and the Table is read once.
+  return appOperation(() => withStablePermissionReads(async () => {
+    const meta = await getMeta(table)
+    const asked = columns.map((name) => {
+      const column = meta.columns.find((c) => c.column_name === name && !NO_COLUMN_TYPES.has(c.column_type))
+      if (!column) throw new AppError('ValidationError', `Unknown writable field ${name}`, { [name]: `Unknown field ${name}` })
+      return column
+    })
+    const cells: Record<string, string[]> = Object.fromEntries(columns.map((name) => [name, []]))
+    // #1222: while viewing as someone nothing is offered. #1021: nothing is saved through a view.
+    const as = viewingAs()
+    if (!rowIds.length || (as && !as.acting) || meta.kind === 'view') return cells
+
+    // Columns with a rule of their own, whatever the grant.
+    const workflow = await getActiveWorkflow(meta.name)
+    const privileged = await isPrivileged(user)
+    const open: typeof asked = []
+    for (const column of asked) {
+      if (column.read_only || (workflow && stateField(workflow) === column.column_name)) continue
+      if (!privileged && await directWriteRestriction(meta.name, column.column_name) === 'access') continue
+      open.push(column)
+    }
+    if (!open.length) return cells
+
+    const rows: RowValues[] = isBound(meta) ? await boundFetchRows(meta, rowIds)
+      : await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} in ${sql(rowIds)}`
+    const shares = new Set((isBound(meta) ? [] : await sql<{ share_name: string }[]>`
+      select share_name from share where share_table = ${meta.name} and share_name in ${sql(rowIds)}
+        and (person = ${user} or service_account = ${user}) and write = true`).map((s) => s.share_name))
+    // Without a grant only a shared row can be changed, so the others need no check each.
+    const granted = await permissionScope(user, meta.name, 'write') !== 'none'
+    for (const row of rows) {
+      const id = String(row[meta.row_key])
+      const shared = shares.has(id)
+      if (!(granted || shared) || !(await maySaveRow(meta, id, row, user, shared))) continue
+      const reach = shared ? ALL_COLUMNS : await permittedColumns(user, meta.name, 'write', String(row.created_by ?? ''))
+      // #465, #1505: a value the settings file or an app sets.
+      const locked = new Set(await managedFieldsOf(meta.name, id))
+      for (const column of open)
+        if (includesColumn(reach, column) && !locked.has(column.column_name)) cells[column.column_name]!.push(id)
+    }
+    return cells
+  }))
+}
+
 function rowCapabilitiesFor(table: string, name: string, user: string): Promise<RowCapabilities> {
   return appOperation(async () => {
     const readable = await getDoc(table, name, user)
@@ -2136,25 +2221,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       ? await boundFetchDoc(meta, name)
       : (await sql`select * from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${name}`)[0]
     if (!row) throw new AppError('NotFoundError', `${table} ${name} not found`)
-    const allowed = (check: () => Promise<void>): Promise<boolean> =>
-      orWhenRefused(async () => { await check(); return true }, () => false, ['PermissionError'])
-    const rowGrant = (action: 'write' | 'delete' | 'submit' | 'cancel' | 'amend') => allowed(async () => {
-      assertRowsWritable(meta, 'changed')
-      await assertSecurityWriter(table, user)
-      if (isBound(meta) && (action === 'write' || action === 'delete')) {
-        await writableContext(meta)
-        await assertBoundScope(meta, user, action)
-      } else if (meta.kind === 'settings' && action === 'write') {
-        await assertPermission(user, table, action)
-        return
-      } else if (action === 'write' && await isSharedWith(user, table, name, 'write')) {
-        return
-      } else {
-        await assertDocPermission(user, table, action, String(row.created_by))
-      }
-      if (action !== 'amend') await assertUserPermissions(user, meta, row)
-      if (action === 'delete' && ROW_ATTACHED_TABLES.has(table)) await assertAttachedRowReadable(table, row, user)
-    })
+    const rowGrant = (action: RowAction) => mayTakeRowAction(meta, name, row, user, action)
     // Rename deliberately does NOT inherit update's write-share exception.
     const rename = !isBound(meta) && meta.kind === 'table' && !ENGINE_MANAGED.has(table)
       && !meta.id_pattern?.startsWith('opaque:') && await allowed(async () => {
@@ -2179,7 +2246,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     })
     const retirable = canRetire(meta)
     return {
-      write: !ENGINE_MANAGED.has(table) && row.submission_status !== 'submitted' && row.submission_status !== 'cancelled' && await rowGrant('write'),
+      write: await maySaveRow(meta, name, row, user),
       retire: retirable && row.retired_at == null && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),

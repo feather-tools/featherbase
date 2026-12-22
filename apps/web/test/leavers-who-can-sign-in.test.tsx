@@ -8,6 +8,7 @@ import { configureDelegated } from 'server/test/identity-fixtures'
 import { grantRole } from 'server/test/fixtures'
 import { rowHref } from 'shared'
 import { test, expect, renderApp } from './pg-test'
+import { openSettings } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -113,8 +114,9 @@ test('a rebuild that failed before any worked says so', async ({ admin }) => {
   expect(await screen.findByTestId('leaver-refresh-failed')).toHaveTextContent(/failed: warehouse down\. No rebuild has worked yet\.$/)
 })
 
-test('a System Manager is offered the list under People and access', async ({ admin }) => {
+test('a System Manager is offered the list under People And Access on Settings', async ({ admin }) => {
   await renderApp('/featherbase/admin', admin)
+  await openSettings()
   expect(await screen.findByTestId('leavers-link')).toHaveAttribute('href', '/featherbase/admin/leavers-who-can-sign-in')
 })
 
@@ -123,7 +125,8 @@ test('someone who is not a System Manager is not offered it', async ({ admin, cr
   await grantRole(admin, { table: 'Person', role: 'Person Reader 1271', can_read: true })
   const reader = await createUser({ email: 'reader.1271@example.com', roles: ['Person Reader 1271'] })
   await renderApp('/featherbase/admin', reader)
-  await screen.findByTestId('sidebar-group-access')
+  await openSettings()
+  await screen.findByTestId('settings-group-access')
   expect(screen.queryByTestId('leavers-link')).not.toBeInTheDocument()
 })
 

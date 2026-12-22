@@ -183,7 +183,7 @@ test('the merge screen opens from the source Table\'s administration menu', asyn
   const user = userEvent.setup()
   await seed(admin)
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(SRC))}`, admin)
-  await openListMenu('Table administration', screen, { timeout: 8000 })
+  await openListMenu('Table Settings', screen, { timeout: 8000 })
   await user.click(screen.getByTestId('open-merge'))
   expect(await screen.findByTestId('table-merge', {}, { timeout: 8000 })).toBeInTheDocument()
 })

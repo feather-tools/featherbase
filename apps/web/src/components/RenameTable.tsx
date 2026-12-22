@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
 import { tableSlug } from 'shared'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { renameTableInRecents } from '../lib/recents'
 
 // #871, #1523: rename a custom or an app's Table. The server carries its rows, history, links,
 // permissions and saved views; the list reopens under the new name.
-export function RenameTable({ table, noun }: { table: string; noun: 'Table' | 'view' }) {
+/** `className` styles the trigger: a button by default, an action on Table Settings' This Table list (#1623). */
+export function RenameTable({ table, noun, className = buttonClasses() }: { table: string; noun: 'Table' | 'view'; className?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -54,7 +55,7 @@ export function RenameTable({ table, noun }: { table: string; noun: 'Table' | 'v
           setName(table)
           setOpen(true)
         }}
-        className={menuItemClasses()}
+        className={className}
         data-testid="rename-table"
       >
         Rename {noun}
