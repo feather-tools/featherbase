@@ -147,6 +147,8 @@ describe('spreadsheet-import', () => {
     expect((await adder.post<Check>(path, { ...run, dry_run: true })).failed).toEqual([{ index: 0, message: 'You may not change the row this matches', forbidden: true }])
     expect((await changer.post<Check>(path, { ...run, dry_run: true })).failed).toEqual([{ index: 1, message: 'This matches no row, and you may not add one', forbidden: true }])
     await expectApiError(reader.post(path, { ...run, dry_run: true }), { status: 403 })
+    // Refused before its rows are looked at, so a file with only unusable keys is no way round it.
+    await expectApiError(reader.post(path, { ...run, rows: [{ note: 'no code' }], dry_run: true }), { status: 403 })
     for (const person of [adder, changer, reader]) await expectApiError(person.post(path, run), { status: 403 })
     expect((await sql`select code, note from featherbase.imp_rights_list`).map((r) => [r.code, r.note])).toEqual([['A', 'old']])
   })
