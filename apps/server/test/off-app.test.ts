@@ -67,6 +67,14 @@ describe.for(WAYS)('while Depot is %s', (way) => {
       const [{ updated_at }] = await sql`select updated_at from featherbase."order" where row_id = 'O1'`
       await expectRefused(admin.post('/api/save_row', { table: 'Order', row: { row_id: 'O1', updated_at, ...link } }), 403, 'PermissionError: App depot')
     })
+
+  test('a page naming its Table and another app\'s is saved, and the other app\'s columns are still checked', async ({ admin }) => {
+    const { stop } = await depotAndShop(admin)
+    await stop(way)
+    const page = (html: string) => admin.post('/api/table/Page', { row_id: 'yard', title: 'Yard', module: 'Yard', draft_html: html })
+    await expectRefused(page('<fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="titel"></fb-list>'), 417, 'The page has a mistake. Nothing was saved.')
+    await page('<h2>Today</h2><fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="title"></fb-list>')
+  })
 })
 
 test('a failure that is no switched-off app still shows in the list of Tables', async ({ admin }) => {
