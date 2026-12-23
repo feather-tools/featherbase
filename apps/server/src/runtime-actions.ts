@@ -162,6 +162,8 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       // Comment's Table pointer is authorized through its concrete target,
       // not by granting callers broad access to platform Table metadata.
       if (table === 'Comment' && column.column_name === 'ref_table') continue
+      // #1771: anyone may name any person. That they exist, and a Data Scope on Person, are checked as for every save.
+      if (column.reference_table === 'Person') continue
       const value = saved[column.column_name]
       if (column.column_type === 'Reference' && column.reference_table && value != null && value !== '')
         await getDoc(column.reference_table, String(value), user)
