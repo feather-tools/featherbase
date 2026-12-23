@@ -18,7 +18,9 @@ const NAME = 'Priya Hidden', EMAIL = 'priya-found@example.test'
 const HIDDEN = {
   username: 'prhandle77', language: 'pr-lang', theme: 'pr-theme', user_image: '/files/pr-face.png'
 }
-const SECRETS = [...Object.values(HIDDEN), 'PRC-7788', '9000011122', 'Pr Cashier', 'Pr Lakeside', 'Pr Secret Role']
+/** Someone with a username and no name, found by their email address: a record that names them must not say it. */
+const NAMELESS = 'prnameless9'
+const SECRETS = [NAMELESS, ...Object.values(HIDDEN), 'PRC-7788', '9000011122', 'Pr Cashier', 'Pr Lakeside', 'Pr Secret Role']
 
 /** Where a person's email address, or their name with nothing asked about a record that names them, is meant to show. */
 const SAYS_EMAIL = ['GET /api/people/pick', 'GET /api/conversation/:table/:name/people']
@@ -32,7 +34,7 @@ afterEach(async () => {
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
 
-interface World { priya: string; other: string; task: string; asha: TestClient }
+interface World { priya: string; other: string; task: string; own: string; asha: TestClient }
 async function world(admin: TestClient, createUser: CreateUserFn): Promise<World> {
   await makeTable(admin, { name: TASK, title_column: 'title', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
   await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: TASK, property: 'enable_assignments', value: 'true' } })
@@ -53,8 +55,15 @@ async function world(admin: TestClient, createUser: CreateUserFn): Promise<World
   await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: TASK, ref_name: task, content: `For @[${NAME}]` } })
   await admin.post('/api/assign', { table: TASK, row_id: task, assign_to: priya })
   const asha = await createUser({ email: 'asha-pr@example.test', fullName: 'Asha Rao', roles: ['Pr Worker'] })
+  // Asha names someone who has no name in every way she can.
+  const nameless = await makePerson({ email: 'pr-nameless@example.test', username: NAMELESS })
+  await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values ('pr-nameless-role', ${nameless}, 'Person', 'roles', 'Pr Worker')`
+  const own = await asha.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: TASK, row: { title: 'Count shelf 5', lead: priya } })
+  await asha.post('/api/save_row', { table: TASK, row: { row_id: own.row_id, updated_at: own.updated_at, lead: nameless } })
+  await asha.post('/api/assign', { table: TASK, row_id: own.row_id, assign_to: nameless })
+  await asha.post('/api/save_row', { table: 'Comment', row: { ref_table: TASK, ref_name: own.row_id, content: 'Done?', kind: 'Question', asked_of: nameless } })
   expect((await asha.fetch(`/api/table/Person/${priya}`)).status).toBe(403)
-  return { priya, other, task, asha }
+  return { priya, other, task, own: own.row_id, asha }
 }
 
 const encode = encodeURIComponent
@@ -62,7 +71,7 @@ const encode = encodeURIComponent
 function addresses(path: string, w: World): string[] {
   const at = (table: string, row: string) => path.replace(/:(\w+)(?:\{[^}]*\})?/g, (_, name: string) =>
     encode(name === 'table' || (name === 'name' && !path.includes(':table')) ? table : ['app'].includes(name) ? 'barproof' : row))
-  return [...new Set([at('Person', w.priya), at(TASK, w.task), at(TASK, w.priya)])]
+  return [...new Set([at('Person', w.priya), at(TASK, w.task), at(TASK, w.own), at(TASK, w.priya)])]
 }
 /** What a list is asked: plainly, for a column by name, sorted and narrowed by what Priya's record hides. */
 const asks = (w: World) => {
@@ -75,7 +84,7 @@ const asks = (w: World) => {
 const bodies = (w: World) => [
   { table: 'Person', row_id: w.priya, name: w.priya, id: w.priya, ids: [w.priya], people: [w.priya], persons: [w.priya], person: w.priya, rows: [w.priya],
     columns: ['username'], q: 'Priya', filters: [['username', '=', HIDDEN.username]], payload: { ids: [w.priya] } },
-  { table: TASK, row_id: w.task, rows: [w.task], columns: ['lead'], ids: [w.priya], refs: [{ table: 'Person', row_id: w.priya }],
+  { table: TASK, row_id: w.task, rows: [w.task, w.own], columns: ['lead'], ids: [w.priya], refs: [{ table: 'Person', row_id: w.priya }],
     titles: [{ table: 'Person', row_id: w.priya }], group_by: 'lead', column: 'lead', filters: [] },
 ]
 

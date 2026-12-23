@@ -46,6 +46,9 @@ describe('the people directory', () => {
     await grantRole(admin, { table: 'Person', role: 'People Automation', can_read: true })
     await admin.post(`/api/service_accounts/${account}/roles`, { roles: ['People Automation'] })
     expect(await asks(account)).toEqual([1, [person], person, 'Findable'])
+    // One kept to certain people keeps to them.
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { service_account: account, allow_table: 'Person', for_value: await makePerson({ full_name: 'Someone Else' }) } })
+    expect(await asks(account)).toEqual([0, [], null, null])
   })
 
   test('a search answers a short list, whatever it is asked for', async ({ createUser }) => {
