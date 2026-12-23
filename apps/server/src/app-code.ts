@@ -110,7 +110,8 @@ export async function appAsCode(user: string, name: string): Promise<AppCode> {
   const screens = shown.map((item) => item.kind === 'Page'
     ? `  ${JSON.stringify(keyOf(item))}: () => <${componentName(item.name)} />,`
     : `  ${JSON.stringify(keyOf(item))}: () => <TableScreen table=${JSON.stringify(item.name)} title=${JSON.stringify(labelOf(item))} />,`)
-  const main = `// ${title}: the app's one page. featherbase.json lists the sidebar's rows; each opens one of the screens below.
+  const main = `/// <reference types="vite/client" />
+// ${title}: the app's one page. featherbase.json lists the sidebar's rows; each opens one of the screens below.
 // Saved as code from the app made inside Featherbase (ADR 0034). The pages in ./pages are the same files.
 import { createElement, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'

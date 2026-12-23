@@ -18,7 +18,7 @@
 
 - [x] 3.1 The app as a folder; the zip; the agent's tool
 - [x] 3.2 Installing takes the made app's place with its rows
-- [ ] 3.3 One saved app really builds and installs
+- [x] 3.3 One saved app really builds and installs
 
 ## 4. Checks
 

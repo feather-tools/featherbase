@@ -140,6 +140,8 @@ describe('an app\'s sidebar, below the scenarios', () => {
       expect(fileOf(code, 'src/pages/reorder-plan.tsx')).toBe(REORDER)
       // The main file draws it, and the sidebar is the builder's, in order.
       expect(fileOf(code, 'src/main.tsx')).toContain("import ReorderPlanPage from './pages/reorder-plan'")
+      // Its stylesheet import typechecks only with Vite's own types named (found by building a saved app for real).
+      expect(fileOf(code, 'src/main.tsx')!.startsWith('/// <reference types="vite/client" />\n')).toBe(true)
       expect(JSON.parse(fileOf(code, 'featherbase.json')!).sidebar.sections[0].items).toEqual([
         { label: 'Reorder Plan', icon: 'clipboard', address: '?page=reorder-plan' },
         { label: 'Lines', icon: 'table', address: '?table=Reorder%20Line' },
