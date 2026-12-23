@@ -3,7 +3,7 @@
 // and the page supplies them:
 //
 //   the Admin       platformCallsForThisPage(platformCallsOf(api)), once, in its client module (lib/api.ts)
-//   an app page  nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
+//   an app page     nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
 //   a part of a page that needs another client: <PlatformProvider calls={…}>
 //
 // The server decides who sees what: a component shows exactly what a read answered and never filters it, so nothing a
