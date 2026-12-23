@@ -2,6 +2,7 @@
 // an installed app's entry document (apps/server/src/runtime-shell.ts).
 import { mountBar } from './mount'
 import { FeatherbaseSidebar } from './sidebar'
+import { standIn } from './stand-in'
 import { installDeployWait } from '../lib/deploy-wait'
 import { installRequestTrail } from '../lib/request-trail'
 
@@ -21,3 +22,4 @@ if (!customElements.get('featherbase-bar')) customElements.define('featherbase-b
 // Upgrade the bar first: a sidebar already present in the app's HTML can
 // immediately follow its theme, before React renders the bar's controls.
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
+standIn()

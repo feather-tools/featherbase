@@ -5,6 +5,7 @@ import {
   defaultStringifySearch,
 } from '@tanstack/react-router'
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { routeTree } from './router'
 import { ApiError, getSessionUser } from './lib/api'
@@ -62,10 +63,12 @@ declare module '@tanstack/react-router' {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
+// #1768: the route is known before the first draw, and that draw is done at once, so the page's first paint has the
+// sidebar in it. A route that fails to load is the router's to show.
+void router.load().catch(() => {}).then(() => flushSync(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
-)
+)))

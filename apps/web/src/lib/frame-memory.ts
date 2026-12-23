@@ -106,6 +106,13 @@ export function useRemembered<T>(key: string, value: T | undefined): T | undefin
 export const historySettled = (user: string | undefined): boolean => Boolean(user && read(user).shown.history)
 export const rememberHistorySettled = (user: string) => { if (!historySettled(user)) write(user, (memory) => { memory.shown.history = true }) }
 
+/** Whether the page at this address had a sidebar when this tab last showed it (bar/stand-in.ts). */
+const sidebarKey = (path: string) => `sidebar:${path}`
+export const hadSidebar = (user: string | undefined, path: string): boolean => Boolean(user && read(user).shown[sidebarKey(path)])
+export function rememberSidebar(user: string | undefined, path: string, has: boolean): void {
+  if (user && hadSidebar(user, path) !== has) write(user, ({ shown }) => { if (has) shown[sidebarKey(path)] = true; else delete shown[sidebarKey(path)] })
+}
+
 /** Signing out forgets every person's frame in this tab. */
 export function forgetFrames() {
   try {
