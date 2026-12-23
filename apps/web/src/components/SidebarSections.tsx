@@ -67,6 +67,18 @@ function worded(section: ShownSection): ShownSection {
   }
 }
 
+/** #1768: what a row is, whatever its address and count become: its id, else its words. So it stays the same element,
+ *  with the focus on it, when only those change. Rows of one name are told apart by their order. */
+function withKeys<T extends ShownChild & { id?: string }>(rows: T[]): { key: string; row: T }[] {
+  const seen = new Map<string, number>()
+  return rows.map((row) => {
+    const name = row.id ? `id:${row.id}` : row.label
+    const nth = seen.get(name) ?? 0
+    seen.set(name, nth + 1)
+    return { key: nth ? `${name}:${nth}` : name, row }
+  })
+}
+
 /** Slice 5: a long list of one kind (Tasker's projects) shows this many, then Show More. */
 const LIST_START = 8
 
@@ -78,7 +90,7 @@ function Children({ rows, links, tone, go }: { rows: ShownChild[]; links: Sectio
   const hidden = rows.length - start.length
   return (
     <>
-      {shown.map((child) => <Row key={child.address + child.label} item={child} links={links} tone={tone} rail={false} go={go} nested />)}
+      {withKeys(shown).map(({ key, row }) => <Row key={key} item={row} links={links} tone={tone} rail={false} go={go} nested />)}
       {hidden > 0 && (
         <button type="button" onClick={() => setAll(!all)} className={cx(touchRowClasses('flex w-full items-center rounded-md px-2 py-1 pl-9 text-left text-xs text-ink-muted'), ROW_IDLE)}>
           {all ? 'Show Fewer' : `Show ${hidden} More`}
@@ -101,8 +113,8 @@ function SidebarSection({ section, links }: { section: ShownSection; links: Sect
   const testid = section.testid ?? `sidebar-section-${section.id}`
   if (rail && section.fold && section.title) return (
     <RailFold label={section.title} icon={section.fold} testid={testid} tone={section.tone}>
-      {(close) => section.items.flatMap((item) => [item, ...(item.children ?? [])]).map((row) => (
-        <RailMenuItem key={row.address + row.label} close={close} current={row.current} onSelect={() => go(row.address)}>
+      {(close) => withKeys(section.items.flatMap((item) => [item, ...(item.children ?? [])])).map(({ key, row }) => (
+        <RailMenuItem key={key} close={close} current={row.current} onSelect={() => go(row.address)}>
           <span className="truncate">{row.label}</span>
           {Boolean(row.count) && <span className="text-ink-subtle tabular-nums">{fmtCount(row.count!)}</span>}
         </RailMenuItem>
@@ -114,8 +126,8 @@ function SidebarSection({ section, links }: { section: ShownSection; links: Sect
       {section.title && (rail
         ? !section.first && <RailRule heading={section.title} />
         : <h2 className={SIDEBAR_HEADING} data-testid="sidebar-group-heading">{section.title}</h2>)}
-      {section.items.map((item) => (
-        <div key={item.address + item.label} className="contents">
+      {withKeys(section.items).map(({ key, row: item }) => (
+        <div key={key} className="contents">
           <Row item={item} links={links} tone={tone} rail={rail} go={go} />
           {!rail && item.children && <Children rows={item.children} links={links} tone={tone} go={go} />}
         </div>

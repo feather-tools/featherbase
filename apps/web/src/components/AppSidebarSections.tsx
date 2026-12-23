@@ -4,6 +4,7 @@ import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebar
 import { List } from '@featherbase/ui-kit'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
+import { onHistoryWrite } from '../lib/bar-address'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'
 import { SIDEBAR_ICON } from '../lib/app-icons'
 import { useAppVisits } from '../lib/app-visits'
@@ -33,7 +34,9 @@ function usePageHref(): string {
     const follow = () => setHref(window.location.href)
     window.addEventListener('hashchange', follow)
     window.addEventListener('popstate', follow)
+    const unhear = onHistoryWrite(follow)
     return () => {
+      unhear()
       window.removeEventListener('hashchange', follow)
       window.removeEventListener('popstate', follow)
     }
