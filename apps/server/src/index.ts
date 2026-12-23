@@ -118,6 +118,7 @@ import { who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { assertMayOpenFile, recordOf, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
@@ -1525,8 +1526,10 @@ app.post('/api/upload_file', async (c) => {
   // the storage object exists, so a refused upload leaves nothing behind.
   // Read, not write: an own-rows grant may give create without write, and
   // its holders legitimately attach to their own rows.
-  const refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
-  const refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
+  let refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
+  let refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
+  // #1735: a file for a saved sub-table row goes on the row's record, and is judged there.
+  if (refTable && refName) ({ table: refTable, row: refName } = await recordOf(refTable, refName))
   // A ref_table with no ref_name attaches to the TABLE rather than to any
   // one row (DEL-R7 registers such files so deleting the Table sweeps them),
   // so the Table's own read grant is what there is to check.
@@ -1581,24 +1584,24 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name from file where file_url = ${fileUrl}`
+    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {
-    await getDoc(String(row.ref_table), String(row.ref_name), user)
+    await assertMayOpenFile(row, user)
     return c.json({ signed_url: fileUrl })
   }
   if (fileUrl.startsWith('/private/files/')) {
-    if (row.ref_table && row.ref_name)
-      await getDoc(row.ref_table as string, row.ref_name as string, user)
-    else await getDoc('File', row.row_id as string, user)
+    const opened = await assertMayOpenFile(row, user)
     // #1222: a signed link would outlive the View as that allowed it. While viewing, the plain
     // address: the browser's session opens it, checked as the person viewed, file by file.
-    if (c.get('viewingAs')) return c.json({ signed_url: fileUrl })
+    // #1735: nor may it outlive the moment the file is put on a record its uploader may not open.
+    if (c.get('viewingAs') || opened === 'uploader') return c.json({ signed_url: fileUrl })
     // #1661: nor may it outlive a share: someone who reaches the file only through one gets the plain
     // address too, checked each time it is opened.
-    const byShareOnly = !(await countingShares('none', () => row.ref_table && row.ref_name
-      ? readsRow(user, String(row.ref_table), String(row.ref_name)) : readsRow(user, 'File', String(row.row_id))))
+    const record = await recordOfFile(row)
+    const byShareOnly = !(await countingShares('none', () => record
+      ? readsRow(user, record.table, record.row) : readsRow(user, 'File', String(row.row_id))))
     if (byShareOnly) return c.json({ signed_url: fileUrl })
     return c.json({ signed_url: signFileUrl(fileUrl) })
   }

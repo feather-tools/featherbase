@@ -969,16 +969,32 @@ interface SaveOptions {
  * columns point to, that this person uploaded for this Table, and that no row holds yet. A public file (every one
  * uploaded before #1728 too), a loose upload, someone else's, or one for another Table stays as it is, and a refused
  * save ties nothing.
+ *
+ * #1735: so for the files the record's sub-table rows point to, as stored by this save, uploaded for the sub-table or
+ * for this Table. They are tied to the record, never to the row, which has no standing of its own.
  */
 async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, user: string) {
-  const urls = meta.columns
-    .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image')
-    .map((column) => row[column.column_name])
-    .filter((value): value is string => typeof value === 'string' && value !== '')
-  if (!urls.length) return
-  await tx`update file set ref_name = ${String(row[meta.row_key])}
-    where file_url in ${tx(urls)} and ref_table = ${meta.name} and ref_name is null and created_by = ${user} and is_private`
+  const id = String(row[meta.row_key])
+  const tie = async (rows: RowValues[], columns: string[], uploadedFor: string[]) => {
+    const urls = rows.flatMap((held) => columns.map((column) => held[column]))
+      .filter((value): value is string => typeof value === 'string' && value !== '')
+    if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}
+      where file_url in ${tx(urls)} and ref_table in ${tx(uploadedFor)} and ref_name is null and created_by = ${user} and is_private`
+  }
+  await tie([row], fileColumns(meta), [meta.name])
+  for (const grid of meta.columns.filter((column) => column.column_type === 'Sub-table')) {
+    const lineMeta = await getMeta(grid.row_table!)
+    const columns = fileColumns(lineMeta)
+    if (!columns.length) continue
+    const lines = await tx`select ${tx(columns)} from ${tx(await tableRelation(lineMeta.name))}
+      where parent = ${id} and parenttype = ${meta.name} and parentfield = ${grid.column_name}`
+    await tie(lines as unknown as RowValues[], columns, [lineMeta.name, meta.name])
+  }
 }
+
+/** The columns that hold a file's address. */
+export const fileColumns = (meta: TableMeta) => meta.columns
+  .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image').map((column) => column.column_name)
 
 function assertStoredFileUrl(meta: TableMeta, row: RowValues, allowed: unknown) {
   if (meta.name === 'File' && String(row.file_url ?? '') !== String(allowed ?? ''))
