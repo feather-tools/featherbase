@@ -36,7 +36,7 @@ for exact-identity upgrade planning but SHALL NOT acquire a default policy.
 #### Scenario: absent_policy_requires_explicit_upgrade
 - **WHEN** an exact installed historical action artifact has no policy declaration
 - **THEN** actions fail with an operator-visible upgrade requirement and stored
-  data/results remain intact for an explicit reviewed package upgrade
+  data/results remain intact for an explicit reviewed app upgrade
 
 ### Requirement: action_helpers_preserve_caller_authority
 
@@ -49,7 +49,7 @@ raw SQL transaction or caller override.
 Helpers SHALL restrict access to declared tables (the app's own or another
 app's), ordinary caller table, row, field and reference permissions, and
 current app availability. On Featherbase's own tables the caller's permissions
-SHALL decide, as on any other; the package declares no permissions for them.
+SHALL decide, as on any other; the app declares no permissions for them.
 Bound sources and privileged platform configuration SHALL be refused. Activity
 reads SHALL require document read access and redact inaccessible version fields.
 Comment helpers SHALL be append-only; discussion reads SHALL use the authorized

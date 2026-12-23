@@ -1,5 +1,5 @@
-// #1654: a record's comments and history are one conversation on a package's page and in the Admin. As in
-// ui-kit-data.test.tsx (#1653): the package's page is the kit's Comments alone, the Admin is its real form.
+// #1654: a record's comments and history are one conversation on an app's page and in the Admin. As in
+// ui-kit-data.test.tsx (#1653): the app's page is the kit's Comments alone, the Admin is its real form.
 import { join, resolve } from 'node:path'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -51,7 +51,7 @@ async function inTheAdmin(as: TestClient, row: string) {
   return screen.findByTestId('activity-timeline', {}, LONG)
 }
 
-scenario("A question asked on a package's page is answered in the Admin", async ({ admin, createUser }, step) => {
+scenario("A question asked on an app's page is answered in the Admin", async ({ admin, createUser }, step) => {
   let row = ''
   const ravi = await createUser({ email: 'ravi-panel@example.test', fullName: 'Ravi Nair', roles: ['System Manager'] })
   const question = (panel: HTMLElement) => within(panel).findAllByTestId('activity-comment', {}, LONG).then(([first]) => first!)

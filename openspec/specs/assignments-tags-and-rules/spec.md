@@ -181,11 +181,11 @@ When the user asks who the Task is assigned to
 Then the user is refused
 ```
 
-### Requirement: Assign a row on any package's page
+### Requirement: Assign a row on any app's page
 
-A package's page SHALL be able to show who a row is assigned to and let the user assign it, with nothing for the package to declare. It is the same list as in Featherbase's own screens, and the same people may assign.
+An app's page SHALL be able to show who a row is assigned to and let the user assign it, with nothing for the app to declare. It is the same list as in Featherbase's own screens, and the same people may assign.
 
-#### Scenario: A row assigned on a package's page is assigned in the Admin too
+#### Scenario: A row assigned on an app's page is assigned in the Admin too
 
 ```gherkin
 Given a Task of the app "other", whose Table offers assigning

@@ -5,7 +5,7 @@ import { panelClasses } from './Card'
 import { Conversation, type ConversationComment, type ConversationPeople, type ConversationProps } from './Conversation'
 
 /**
- * **The comments and history of one record (#1654)**, the same panel in the Admin and on a package's page: comments,
+ * **The comments and history of one record (#1654)**, the same panel in the Admin and on an app's page: comments,
  * questions, notes and decisions with the record's own changes between them, in the order they happened, and the box
  * to write the next.
  *

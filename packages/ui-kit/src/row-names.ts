@@ -1,5 +1,5 @@
 // #910 D5: a row as people read it: its name first, then the code people use. #1665: the UI kit's, so a filter's words,
-// Quick Filter and Linked to… name rows alike in the Admin and on a package's page.
+// Quick Filter and Linked to… name rows alike in the Admin and on an app's page.
 import { OPAQUE_ID, UNSEEN_ROW } from 'shared'
 import type { ListTableMeta } from './list-columns'
 import { metaPath, usePlatformReads, useRowTitles, type RowRef } from './platform-reads'

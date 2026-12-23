@@ -198,7 +198,7 @@ A heading in an app's sidebar, with the pages under it.
 _Avoid_: module, group
 
 **Product app**:
-An app meant for any client, shipped with Featherbase as a first-party package.
+An app meant for any client, shipped with Featherbase itself.
 A client's values reach it as settings or instance setup; it never hard-codes one
 client's values. Worth it when the same app serves many clients. For example,
 Feather Tickets.

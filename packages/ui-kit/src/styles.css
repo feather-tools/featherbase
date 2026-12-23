@@ -1,6 +1,6 @@
 @import '@fontsource-variable/inter';
 @import 'tailwindcss';
-/* The tokens, on their own so a package's Tailwind can reference them without this file's sources (ADR 0030 §4). */
+/* The tokens, on their own so an app's Tailwind can reference them without this file's sources (ADR 0030 §4). */
 @import './theme.css';
 
 /* Shop Floor's own class names, wherever the package sits: a workspace folder, or

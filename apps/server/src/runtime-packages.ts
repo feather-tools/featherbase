@@ -34,7 +34,7 @@ import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVe
 import { syncDeclaredRows } from './app-reference-rows'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
-// Public v1 hook contract is structural: packages never import core classes.
+// Public v1 hook contract is structural: apps never import core classes.
 interface PackageHookContext {
   readonly now: string
   readonly timeZone: string
@@ -166,7 +166,7 @@ const manifestSchema = z.object({
   // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
-  // ADR 0030 §1: rules on another package's (or the instance's) Table, declared so the Table's settings
+  // ADR 0030 §1: rules on another app's (or the instance's) Table, declared so the Table's settings
   // page can list them: for each such Table, what its validator checks and what its destructive guard
   // refuses, in a line each. The server module exports the functions under the same Table names.
   rules: z.record(z.string().min(1), z.object({
@@ -307,10 +307,10 @@ export const packageFailures: { path: string; error: string }[] = []
 
 function namedFunctions<H>(value: unknown, names: string[]): Map<string, H> {
   const exported = value ?? {}
-  if (!exported || typeof exported !== 'object' || Array.isArray(exported)) throw new Error('Expected named package functions')
+  if (!exported || typeof exported !== 'object' || Array.isArray(exported)) throw new Error('Expected named app functions')
   const entries = Object.entries(exported)
   if (entries.length !== new Set(names).size || entries.some(([name, handler]) => !names.includes(name) || typeof handler !== 'function'))
-    throw new Error('Package handlers and authorization callbacks must match declared names')
+    throw new Error('App handlers and authorization callbacks must match declared names')
   return new Map(entries as [string, H][])
 }
 
@@ -320,11 +320,11 @@ export function availableRuntimeVersions() {
 }
 
 async function contained(root: string, name: string): Promise<string> {
-  if (isAbsolute(name)) throw new Error('Package paths must be relative')
+  if (isAbsolute(name)) throw new Error('App paths must be relative')
   const target = await realpath(resolve(root, name))
   const rel = relative(root, target)
   if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-    throw new Error('Package path escapes its declared root')
+    throw new Error('App path escapes its declared root')
   return target
 }
 
@@ -380,7 +380,7 @@ export async function repinToFolder(name: string, development: boolean): Promise
   return 'repinned'
 }
 
-/** #912: why the installed package row is not the one this server holds,
+/** #912: why the installed app row is not the one this server holds,
  *  from the artifacts already loaded (no disk read): null when it matches. */
 export function installedPackageDifference(row: Record<string, unknown>): 'files' | 'manifest' | 'version' | 'absent' | null {
   const name = String(row.name)
@@ -506,7 +506,7 @@ export async function readPackageDeclaration(directory: string) {
   // stands on an instance ("Site"), which installing takes over if present.
   for (const table of manifest.tables) {
     if ((table.name.includes('.') && !table.name.startsWith(`${manifest.name}.`)) || !table.label || table.system || table.data_source)
-      throw new Error('Package Tables require the app\'s own prefix or a plain name, a label and local storage')
+      throw new Error('App Tables require the app\'s own prefix or a plain name, a label and local storage')
   }
   return { root, pkg: pkg as { name: string; version: string }, manifest }
 }
@@ -565,13 +565,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
     if (barKeys.has(control.sets)) throw new Error(`Two bar controls set ${control.sets}; each sets its own key`)
     barKeys.add(control.sets)
   }
-  // ADR 0030: a package may show a row of any Table on any page of this site; whether the person
+  // ADR 0030: an app may show a row of any Table on any page of this site; whether the person
   // may open the row is their permissions' answer. A page on another site is never one.
   for (const [table, address] of Object.entries(manifest.recordPages ?? {})) {
     if (!isSidebarAddress(address))
       throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
   }
-  // ADR 0030 §1: rules are for Tables that are not the package's own; its own Tables' validators need no line.
+  // ADR 0030 §1: rules are for Tables that are not the app's own; its own Tables' validators need no line.
   for (const table of Object.keys(manifest.rules ?? {})) {
     if (table === '*') throw new Error("The app's rules name *, every Table: a rule names the one Table it checks")
     if (names.has(table) || table.startsWith(`${manifest.name}.`))
@@ -615,8 +615,8 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   if (manifest.access?.gate && !Object.hasOwn(readOperations, manifest.access.gate))
     throw new Error(`The app's gate is its read ${manifest.access.gate}, which is not one of the app's reads`)
   // ADR 0030: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
-  // another package's: holding the role is what decides. The opener is different: it is given to people,
-  // and a package never hands out a platform role.
+  // another app's: holding the role is what decides. The opener is different: it is given to people,
+  // and an app never hands out a platform role.
   const opener = manifest.access?.grant?.opener
   if (opener && PLATFORM_ROLES.includes(opener)) throw new Error(`The app's access opener is given to people, so it cannot be the platform role ${opener}`)
   if (manifest.viewAs?.actRole && manifest.viewAs.actRole === manifest.viewAs.role)
@@ -640,8 +640,8 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const role of manifest.orgChartRoles ?? [])
     if (!(manifest.roles ?? []).includes(role) || PLATFORM_ROLES.includes(role))
       throw new Error(`orgChartRoles names ${role}, which is not one of the app's own roles`)
-  // #1523, ADR 0030: any Table an operation names, the platform's or another package's, is reached as the
-  // person acting, under their own permissions. The package declares no permission for it.
+  // #1523, ADR 0030: any Table an operation names, the platform's or another app's, is reached as the
+  // person acting, under their own permissions. The app declares no permission for it.
   for (const declaration of [manifest.actions, manifest.reads])
     if (declaration && !manifest.server) throw new Error('Declared operations require a server module')
 }
@@ -684,7 +684,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     authorizers = namedFunctions(module.authorizers, allOperations.flatMap(o => o.authorization.kind === 'product' ? [o.authorization.name] : []))
     providers = namedFunctions(module.scopeProviders, provider ? [provider.name] : [])
     jobHandlers = namedFunctions(module.jobs, (manifest.jobs ?? []).map(job => job.name))
-    // ADR 0030 §1: a validator or guard on a Table that is not the package's own is a rule, declared in `rules`.
+    // ADR 0030 §1: a validator or guard on a Table that is not the app's own is a rule, declared in `rules`.
     const rules = manifest.rules ?? {}
     const declaredRule = (kind: 'validate' | 'guard', table: string) => {
       if (names.has(table)) return false
@@ -694,7 +694,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     for (const [table, kind] of Object.entries(rules).flatMap(([table, rule]) => [...(rule.validate ? [[table, 'validate'] as const] : []), ...(rule.guard ? [[table, 'guard'] as const] : [])]))
       if (typeof (kind === 'validate' ? module.validators : module.destructiveGuards)?.[table] !== 'function')
         throw new Error(`The app's rules say it ${kind === 'validate' ? 'validates' : 'guards'} ${table}, but its server module exports no ${kind === 'validate' ? 'validator' : 'destructive guard'} for it`)
-    // Every refusal a rule causes names its package.
+    // Every refusal a rule causes names its app.
     const refusal = (rule: boolean, message: string) => rule ? `Rule from ${manifest.title}: ${message}` : message
     for (const [table, validator] of Object.entries(module.validators ?? {})) {
       if (typeof validator !== 'function') throw new Error('Validators must be functions')
@@ -795,7 +795,7 @@ async function loadArtifacts(paths: string[]) {
     try {
       const pkg = await loadArtifact(directory)
       const key = `${pkg.name}@${pkg.version}`
-      if (duplicates.has(key)) refuse('Duplicate different artifacts for one package version')
+      if (duplicates.has(key)) refuse('Duplicate different artifacts for one app version')
       const duplicate = loaded.get(key)
       if (duplicate) {
         if (duplicate.digest === pkg.digest) continue
@@ -811,7 +811,7 @@ async function loadArtifacts(paths: string[]) {
         }
         loaded.delete(key)
         duplicates.add(key)
-        refuse('Duplicate different artifacts for one package version')
+        refuse('Duplicate different artifacts for one app version')
       }
       loaded.set(key, pkg)
     } catch (error) {
@@ -871,10 +871,10 @@ export function discoverPackages(paths: string[]) {
   }, true)
 }
 
-/** Add only the explicitly chosen package. Boot discovery clears the registry;
+/** Add only the explicitly chosen app. Boot discovery clears the registry;
  *  using it during preparation would unwire every already-running app. Its one
  *  caller has just checked, in the same operation, that the declaration is the
- *  reviewed one, so the package is `name`. */
+ *  reviewed one, so the app is `name`. */
 export function registerPreparedPackage(directory: string, name: string) {
   return appOperation(async () => {
     if ((await listInstalledApps()).some(app => app.name === name))
@@ -893,7 +893,7 @@ export function runPackageAction(app: string, action: string, input: unknown, us
   return executeRuntimeAction(app, action, input, user, () => packages.get(app)?.actions)
 }
 
-/** The page a package shows a row of its own Table on; undefined where it declares none. */
+/** The page an app shows a row of its own Table on; undefined where it declares none. */
 export function ownRecordPage(table: string, row: string): string | undefined {
   return packages.get(table.split('.')[0]!)?.manifest.recordPages?.[table]?.replace('{row}', encodeURIComponent(row))
 }
@@ -1177,7 +1177,7 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
 export function activateAppUpgrade(name: string, version: string) {
   return appOperation(async () => {
     const [row] = await sql`select * from installed_app where name = ${name} and runtime_package`
-    if (!row || row.package_version !== version) refuse('Activate requires the committed package version')
+    if (!row || row.package_version !== version) refuse('Activate requires the committed app version')
     const target = await verifyArtifact(artifacts.get(`${name}@${version}`))
     if (!matchesInstalled(target, row)) refuse('Restore the exact committed artifact before activation')
     if (row.enabled) await assertOnlyScopeProvider(target)
@@ -1259,8 +1259,8 @@ export async function installedAppDatasets(name: string) {
   return row && pkg ? pkg.manifest.datasets ?? [] : undefined
 }
 
-/** A discovered app package's title, for an address that opens it (#488). */
-/** #1418: the selected package's declared datasets, parsed. */
+/** A discovered app's title, for an address that opens it (#488). */
+/** #1418: the selected app's declared datasets, parsed. */
 export function selectedDatasets(name: string) {
   return packages.get(name)?.manifest.datasets ?? []
 }
@@ -1269,7 +1269,7 @@ export function packageTitle(name: string): string | undefined {
   return packages.get(name)?.title
 }
 
-/** The Table that opens an app (its catalog gate), for a loaded package. */
+/** The Table that opens an app (its catalog gate), for a loaded app. */
 export function appEntryTable(name: string): string | undefined {
   return packages.get(name)?.entryTable
 }

@@ -1,4 +1,4 @@
-// The field for any column of a Table (#1670), as the Admin's form draws it, for any package's page: its label, a
+// The field for any column of a Table (#1670), as the Admin's form draws it, for any app's page: its label, a
 // required mark, its description, the control for its type and the server's error. Naming the Table and the column is
 // enough: the Table's details are read through the page's own client. The Admin's form draws the same control inside
 // what only the Admin shows (glossary help, a setting from the instance's file, an unlinked source, System Settings'

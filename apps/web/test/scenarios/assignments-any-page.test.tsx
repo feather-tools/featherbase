@@ -1,4 +1,4 @@
-// #1658: who a record is assigned to, on a package's page and in the Admin. The page is the kit's Assignments mounted
+// #1658: who a record is assigned to, on an app's page and in the Admin. The page is the kit's Assignments mounted
 // alone, with nothing declared, as a page of test-apps/other mounts it; the Admin is the real Admin's form.
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -61,7 +61,7 @@ const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee')
 /** What the bell tells a person. */
 const told = async (person: Admin) => (await person.get<{ count: number }>('/api/unread_count')).count
 
-scenario("A row assigned on a package's page is assigned in the Admin too", async ({ admin, createUser }, step) => {
+scenario("A row assigned on an app's page is assigned in the Admin too", async ({ admin, createUser }, step) => {
   let row = ''
   const priya = await createUser({ email: 'priya-aap@example.com', fullName: 'Priya Aap', roles: [] })
   const alex = await createUser({ email: 'alex-aap@example.com', fullName: 'Alex Aap', roles: [] })

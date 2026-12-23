@@ -1,4 +1,4 @@
-// Sharing one record with one person (#1661), the same in the Admin and on any package's page (#1653). It reads and
+// Sharing one record with one person (#1661), the same in the Admin and on any app's page (#1653). It reads and
 // writes through the page's PlatformCalls (platform.ts). Who may share, how much and with whom is the server's answer.
 import { useId, useRef, useState, type RefObject } from 'react'
 import type { RecordShares, ShareMay } from 'shared'

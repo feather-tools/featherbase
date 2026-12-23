@@ -1,5 +1,5 @@
 // #1289 option C, #1623: Quick Filter as a list places it: its button, its lists beside the table (a sheet on a phone),
-// and one green chip per picked value. #1665: the UI kit's, so the Admin's list and a package's place the same one; the
+// and one green chip per picked value. #1665: the UI kit's, so the Admin's list and an app's place the same one; the
 // list keeps the filters and whether it is open.
 import { useState, type ReactNode } from 'react'
 import type { ListFilter as Filter } from 'shared'

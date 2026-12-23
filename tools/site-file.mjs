@@ -66,7 +66,7 @@ export function readSite(file) {
     throw new SiteFileError(`has "${key}", which a site file does not hold. It holds ${SITE_KEYS.map((k) => `"${k}"`).join(', ')}`)
   }
   const { packages = [], settings = {}, environments, madeUpData } = site
-  if (!Array.isArray(packages) || packages.some((entry) => typeof entry !== 'string')) throw new SiteFileError('has "packages" that is not a list of package folders, as in ["todo", "platform:example-apps/tickets"]')
+  if (!Array.isArray(packages) || packages.some((entry) => typeof entry !== 'string')) throw new SiteFileError('has "packages" that is not a list of app folders, as in ["todo", "platform:example-apps/tickets"]')
   if (environments !== undefined) {
     if (!environments || typeof environments !== 'object' || Array.isArray(environments)) throw new SiteFileError('has "environments" that is not an object of environments, as in { "dev": { "settings": {} } }')
     if (Object.hasOwn(environments, 'prod')) throw new SiteFileError('names an environment "prod": it is called "production" now')

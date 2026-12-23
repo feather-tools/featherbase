@@ -1,26 +1,26 @@
-// ADR 0030 §4 ("way 3"): a package's screens get the platform's UI at run time.
+// ADR 0030 §4 ("way 3"): an app's screens get the platform's UI at run time.
 //
-// A package's build leaves React, @featherbase/ui-kit and @featherbase/sdk out (the preset,
+// An app's build leaves React, @featherbase/ui-kit and @featherbase/sdk out (the preset,
 // packages/sdk/vite.mjs). The platform builds one module for each of those names
 // (apps/web/vite.modules.config.ts, into apps/web/dist-modules) and this module:
 //   - serves them under /featherbase/modules/<version>/, the version being the build's own (the
 //     platform's commit and the files' hash), so they are cached for good and one page never mixes
 //     two builds' modules;
-//   - writes into a package's index.html, first in its head, an import map that points each name at
+//   - writes into an app's index.html, first in its head, an import map that points each name at
 //     those modules, and the platform's stylesheet, once, in a cascade layer declared before the
-//     package's own, so whatever the package writes wins over it.
-// One copy, shared with the platform's own screens: a UI fix reaches every package at the next
+//     app's own, so whatever the app writes wins over it.
+// One copy, shared with the platform's own screens: a UI fix reaches every app at the next
 // deploy, with no rebuild.
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context, Hono } from 'hono'
 
-/** Where the modules are served. On an address that opens a package this is served too (instance-addresses.ts). */
+/** Where the modules are served. On an address that opens an app this is served too (instance-addresses.ts). */
 export const MODULES_ROUTE = '/featherbase/modules'
 /** The file the modules build writes last (apps/web/vite.modules.config.ts). */
 export const MODULES_MANIFEST = 'featherbase-modules.json'
-/** The cascade layer the platform's stylesheet sits in, below every layer a package declares. */
+/** The cascade layer the platform's stylesheet sits in, below every layer an app declares. */
 export const PLATFORM_LAYER = 'featherbase'
 
 // (The '' arm is the web suite's, which imports index.ts, and so this, under jsdom.)
@@ -29,7 +29,7 @@ const builtModules = import.meta.url.startsWith('file:') ? path.resolve(path.dir
 export interface ModulesManifest {
   /** The build's version: in every module's address. */
   version: string
-  /** Each name a package imports, and its module's file. */
+  /** Each name an app imports, and its module's file. */
   imports: Record<string, string>
   /** The platform's stylesheet's file. */
   stylesheet: string
@@ -64,18 +64,18 @@ export function modulesManifest(dir: string = builtModules): ModulesManifest | n
 
 const moduleAddress = (version: string, file: string) => `${MODULES_ROUTE}/${version}/${file}`
 
-/** The import map and the stylesheet, as the markup that goes first in a package's head. */
+/** The import map and the stylesheet, as the markup that goes first in an app's head. */
 export function platformModulesMarkup(manifest: ModulesManifest): string {
   const imports = Object.fromEntries(Object.entries(manifest.imports).map(([name, file]) => [name, moduleAddress(manifest.version, file)]))
   // `<` can't end the script early, whatever a name holds.
   const map = JSON.stringify({ imports }).replace(/</g, '\\u003c')
-  // Declaring the layer first puts it below the layers the package's own stylesheet declares later,
-  // and anything the package writes outside a layer wins over every layer.
+  // Declaring the layer first puts it below the layers the app's own stylesheet declares later,
+  // and anything the app writes outside a layer wins over every layer.
   const styles = `@layer ${PLATFORM_LAYER};@import url("${moduleAddress(manifest.version, manifest.stylesheet)}") layer(${PLATFORM_LAYER});`
   return `<script type="importmap">${map}</script><style data-featherbase-platform>${styles}</style>`
 }
 
-/** A package's served index.html with the platform's modules: the markup first in its head, ahead of every
+/** An app's served index.html with the platform's modules: the markup first in its head, ahead of every
  *  module script (the shared bar's included), as an import map must be. Unchanged when the modules are not built. */
 export function withPlatformModules(html: string, manifest: ModulesManifest | null = modulesManifest()): string {
   if (!manifest) return html

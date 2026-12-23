@@ -237,11 +237,11 @@ When Ravi tries to close the question
 Then it is refused, and the question stays answered
 ```
 
-### Requirement: The same conversation on a package's page and in the Admin
+### Requirement: The same conversation on an app's page and in the Admin
 
-The platform SHALL offer one panel with a record's comments and history, which any package can put on its page. It is one conversation, wherever it is read or written. Where the Table's discussion is off, or the person may not comment, the panel shows what was said and offers no writing.
+The platform SHALL offer one panel with a record's comments and history, which any app can put on its page. It is one conversation, wherever it is read or written. Where the Table's discussion is off, or the person may not comment, the panel shows what was said and offers no writing.
 
-#### Scenario: A question asked on a package's page is answered in the Admin
+#### Scenario: A question asked on an app's page is answered in the Admin
 
 ```gherkin
 Given a Task of the app "other", whose Table offers discussion
@@ -275,7 +275,7 @@ And a System Manager reads both names
 
 ### Requirement: Turn a comment into a ticket
 
-Where the Tickets package is installed, the user SHALL be able to turn a comment they can read into a ticket, if they may comment and raise tickets. The comment's words are the request, and the ticket links back to the comment. The comment then shows the ticket to everyone who may open that ticket. Where Tickets isn't installed, nothing is offered.
+Where the Tickets app is installed, the user SHALL be able to turn a comment they can read into a ticket, if they may comment and raise tickets. The comment's words are the request, and the ticket links back to the comment. The comment then shows the ticket to everyone who may open that ticket. Where Tickets isn't installed, nothing is offered.
 
 #### Scenario: A comment is real work
 

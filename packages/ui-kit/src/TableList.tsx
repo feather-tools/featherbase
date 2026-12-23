@@ -1,4 +1,4 @@
-// #1665: the list of one Table, as the Admin draws it, on any package's page: the columns the Table's list
+// #1665: the list of one Table, as the Admin draws it, on any app's page: the columns the Table's list
 // arrangement and the person's own give it, its sort, its Search and field boxes, and its pages. A page places it
 // with the Table's name and declares nothing else:
 //
@@ -127,7 +127,7 @@ export function linkTable(column: ListColumn, row: Record<string, unknown>): str
   return column.column_type === 'Reference' ? column.reference_base ?? column.reference_table ?? null : null
 }
 
-/** One Table's list, the same as the Admin's, for a package's page. `name`: the list's part of the page's address,
+/** One Table's list, the same as the Admin's, for an app's page. `name`: the list's part of the page's address,
  *  for a page that places two lists. */
 export function TableList({ table, name = 'list' }: { table: string; name?: string }) {
   // A page may turn its list to another Table (tabs): that is another list, with its own choices, saves and address.

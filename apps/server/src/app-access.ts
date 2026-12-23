@@ -77,8 +77,8 @@ export interface DeclaredAppOperation {
 }
 
 // Validation uses the artifact's own Table definitions, before they exist in DB. ADR 0030: a dimension or
-// fact Table may be any package's or the platform's; one the package does not declare is checked when an
-// operation reads it (localTable below), since another package's upgrade may have reshaped it since.
+// fact Table may be any app's or the platform's; one the app does not declare is checked when an
+// operation reads it (localTable below), since another app's upgrade may have reshaped it since.
 export function validateOperationFacts(operation: AppOperationDeclaration, tables: TableDef[]) {
   const declared = (table: string) => {
     const def = tables.find(t => t.name === table)

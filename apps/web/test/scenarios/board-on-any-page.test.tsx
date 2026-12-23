@@ -1,4 +1,4 @@
-// #1663: the platform's board on a package's page and in the Admin, on the same Table. The package's page is the
+// #1663: the platform's board on an app's page and in the Admin, on the same Table. The app's page is the
 // kit's Board mounted alone, with no provider of its own and nothing declared, as a page of test-apps/planner would
 // mount it; the Admin is the real Admin's board. Both against the in-process server, as a person with the app's roles.
 // jsdom has no layout, so where a dragged card lands is stubbed.
@@ -64,7 +64,7 @@ async function aJob(admin: TestClient) {
   await admin.post('/api/save_row', { table: JOBS, row: { row_id: 'JOB-FENCE', title: 'Paint the fence', stage: 'Open' } })
 }
 
-scenario('A card moved on a package\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
+scenario('A card moved on an app\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
   let planner: TestClient
   await step('a Job of the app "planner" in the stage "Open"', async () => {
     await aJob(admin)

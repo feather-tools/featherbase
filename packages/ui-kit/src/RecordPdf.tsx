@@ -1,4 +1,4 @@
-// #1662: a record's PDF, from the Admin's print page or any package's page. It downloads through the kit's calls, so
+// #1662: a record's PDF, from the Admin's print page or any app's page. It downloads through the kit's calls, so
 // it goes with the page's sign-in and app versions and holds only what the person may read; a plain link carries
 // neither and is refused once an app has had a migration. Not a write: downloading changes nothing.
 import { useState } from 'react'

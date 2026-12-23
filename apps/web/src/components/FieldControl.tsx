@@ -182,7 +182,7 @@ export function FieldControl({
       )
     }
     default:
-      // The kit's control for the column's kind (#1670), as on any package's page. A file put in a column is private unless
+      // The kit's control for the column's kind (#1670), as on any app's page. A file put in a column is private unless
       // the column says its files are public (#1728).
       return wrap(
         <ColumnControl
