@@ -1,5 +1,5 @@
 // A list's column heading: a click sorts by the column, a second click reverses it (#1665: the UI kit's, so the
-// Admin's list and a package page's list sort alike).
+// Admin's list and an app page's list sort alike).
 import { kindOfColumnType, columnJustifyClasses, headCellClasses } from './TableLook'
 import type { ListSort } from './list-columns'
 import { OneLine } from './OneLine'

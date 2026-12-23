@@ -1,5 +1,5 @@
 // #859 (ADR 0019), #1660: retiring a record takes it out of use without deleting it, and it can be put back. These
-// parts are the same in the Admin and on any package's page (#1653): they read and write through the page's
+// parts are the same in the Admin and on any app's page (#1653): they read and write through the page's
 // PlatformCalls (platform.ts). The server owns every rule (the delete right to retire, the write right to reactivate,
 // a reason required); these only ask and show.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -213,7 +213,7 @@ interface RecordRetirementProps {
   onChange?: () => unknown
 }
 
-/** One record's retirement, for a package's page: Retire while it is in use; once retired, who retired it, when and
+/** One record's retirement, for an app's page: Retire while it is in use; once retired, who retired it, when and
  *  why, and Reactivate. Each is offered only when the server says this person may do it to this record. A record in
  *  use that this person may not retire shows nothing. */
 export function RecordRetirement(props: RecordRetirementProps) {

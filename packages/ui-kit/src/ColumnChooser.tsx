@@ -1,5 +1,5 @@
-// #738: Choose Columns: which columns one person's list shows, on top of the Table's own. #1665: the UI kit's, so a
-// package's list offers it as the Admin's does. The list keeps the choice; this only draws and changes it.
+// #738: Choose Columns: which columns one person's list shows, on top of the Table's own. #1665: the UI kit's, so an
+// app's list offers it as the Admin's does. The list keeps the choice; this only draws and changes it.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { buttonClasses, touchRowClasses } from './Button'
 import { raisedClasses } from './Card'

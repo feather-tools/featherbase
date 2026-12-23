@@ -22,7 +22,7 @@ appRoutes.get('/api/apps', async (c) => {
   await assertSystemManager(who(c))
   c.header('Cache-Control', 'no-store')
   return c.json({ build: buildInfo(), available: getAvailableApps(), installed: await listInstalledApps(), versions: availableRuntimeVersions(), actions: declaredPackageActions(), catalog: await appLibraryCatalog(),
-    failures: packageFailures.map(() => ({ error: 'A configured artifact failed validation. Restore a compatible immutable package and inspect the server discovery log' })) })
+    failures: packageFailures.map(() => ({ error: 'A configured artifact failed validation. Restore a compatible, unchanged copy of the app and inspect the server discovery log' })) })
 })
 appRoutes.post('/api/apps/prepare-install', async c => {
   await assertSystemManager(who(c))

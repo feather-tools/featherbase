@@ -75,7 +75,7 @@ describe('what it finds and checks', () => {
   test('a version no step reaches is an error', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const report = await validate({ paths: [root] })
-    expect(messages(report.errors)).toContain('Migration history does not reach the package version')
+    expect(messages(report.errors)).toContain('Migration history does not reach the app\'s version')
   })
 
   test('only the folders under the given paths are checked', async () => {
@@ -185,10 +185,10 @@ describe('instances', () => {
     expect(report.errors).toEqual([{ where: 'nowhere', message: 'No such folder' }])
   })
 
-  test('a site that lists no packages is an error', async () => {
+  test('a site that lists no apps is an error', async () => {
     const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = [] }))
     const report = await validate({ paths: [root] })
-    expect(report.errors[0]).toEqual({ where: 'sites/main.json', message: 'lists no packages' })
+    expect(report.errors[0]).toEqual({ where: 'sites/main.json', message: 'lists no apps in its "packages"' })
   })
 
   test('a link to a Table no app declares, in an override or a sign-in roster, is listed', async () => {
@@ -198,7 +198,7 @@ describe('instances', () => {
     }))
     const report = await validate({ paths: [root] })
     expect(report.errors).toEqual([])
-    expect(messages(report.listed)).toContain('links Employee, Person: declared by none of its packages')
+    expect(messages(report.listed)).toContain('links Employee, Person: declared by none of its apps')
   })
 
   test('a settings file that names no environments is listed, not refused', async () => {
@@ -472,7 +472,7 @@ describe('the report people read', () => {
     edit(SHELF, (m) => { m.permissions.push({ table: 'shelf.item', role: 'Stock Keeper', operations: { read: '*' } }) })
     const text = formatReport(await validate({ paths: [root], since: 'HEAD' }))
     expect(text).toMatch(/✓ shelf 0\.2\.0 +apps\/shelf +1 upgrade step replays/)
-    expect(text).toMatch(/✓ sites\/main\.json +2 packages; environments: local, production/)
+    expect(text).toMatch(/✓ sites\/main\.json +2 apps; environments: local, production/)
     expect(text).toContain('Listed, not errors')
     expect(text).toContain('Needs an owner (changed since HEAD)')
     expect(text).toContain('grant added: Stock Keeper on shelf.item (read)')
@@ -505,7 +505,7 @@ describe('the report people read', () => {
   test('errors are shown under the folder they are in, and the result counts them', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const text = formatReport(await validate({ paths: [root] }))
-    expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the package version/)
+    expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the app's version/)
     expect(text).toContain('Not valid: 1 error.')
   })
 })
@@ -582,8 +582,8 @@ describe("the platform's UI and SDK", () => {
       'src/b.ts:1 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
       'src/c.ts:1 imports @featherbase/shop-floor, which is gone: use @featherbase/ui-kit',
       'src/c.ts:2 imports @featherbase/app-sdk, which is gone: use @featherbase/sdk',
-      'src/d.ts:1 imports @featherbase/ui-kit/theme: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
-      'src/e.ts:1 imports @featherbase/sdk/vite: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/d.ts:1 imports @featherbase/ui-kit/theme: an app uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/e.ts:1 imports @featherbase/sdk/vite: an app uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
     ])
   })
 
@@ -623,7 +623,7 @@ describe("the platform's UI and SDK", () => {
     ])
   })
 
-  test("a package's tests may use the platform's test kit; its screens may not", async () => {
+  test("an app's tests may use the platform's test kit; its screens may not", async () => {
     const root = withSource({
       'platform-test/rows.test.ts': `import { adminClient } from '@featherbase/app-test-kit'\n`,
       'frontend-test/setup.ts': `import { renderPage } from '@featherbase/app-test-kit'\n`,
@@ -632,7 +632,7 @@ describe("the platform's UI and SDK", () => {
       'src/App.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
     })
     expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
-      "src/App.tsx:1 imports @featherbase/app-test-kit, which is for a package's tests: a test file, a folder ending in -test, or a vitest config",
+      "src/App.tsx:1 imports @featherbase/app-test-kit, which is for an app's tests: a test file, a folder ending in -test, or a vitest config",
     ])
   })
 

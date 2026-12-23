@@ -1,4 +1,4 @@
-// #1665: picking several rows of the kit's list on a package's page and acting on them all, against the in-process
+// #1665: picking several rows of the kit's list on an app's page and acting on them all, against the in-process
 // server, which checks each row against the person's own permission.
 import { waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -28,7 +28,7 @@ const shelves = async (admin: TestClient) => Object.fromEntries(
   (await admin.get<{ data: { item_name: string; shelf: string }[] }>(`/api/table/${encodeURIComponent(TABLE)}?fields=${encodeURIComponent('["item_name","shelf"]')}`))
     .data.map((row) => [row.item_name, row.shelf]))
 
-scenario("Several rows changed on a package's page", async ({ admin, createUser }, step) => {
+scenario("Several rows changed on an app's page", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots" and "Beans" on the shelf "Top" and "Cumin" on the shelf "Bottom"', async () => {
@@ -85,7 +85,7 @@ scenario('One picked row the user may not change', async ({ admin, createUser },
   })
 }, 90_000)
 
-scenario("Several rows deleted on a package's page", async ({ admin, createUser }, step) => {
+scenario("Several rows deleted on an app's page", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots", "Beans" and "Cumin", which the user may delete', async () => {

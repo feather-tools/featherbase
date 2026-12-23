@@ -22,7 +22,7 @@ import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 installDeployWait(window, document)
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
-// #1703: a record link here opens in the Admin this person is using; the bar on a package's page asks who they are.
+// #1703: a record link here opens in the Admin this person is using; the bar on an app's page asks who they are.
 thisPageIsTheAdmin()
 
 // Client errors (401/403/404/417) are definitive — retrying them just

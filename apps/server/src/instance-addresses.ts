@@ -167,7 +167,7 @@ const SERVED_EVERYWHERE = [
   ACCOUNT_ROOT,
   STARRED_PATH,
   BAR_SCRIPT,
-  // ADR 0030 §4: the platform's modules, which a package's page on its own address imports.
+  // ADR 0030 §4: the platform's modules, which an app's page on its own address imports.
   MODULES_ROUTE,
   // #1328: where an address nothing answers is sent; sending it back to the app's root would loop (Codex).
   UNAVAILABLE_PATH,

@@ -1,5 +1,5 @@
 // UI-022: a Table's rows on a timeline, a bar from each row's start to its end, the same in the Admin and on any
-// package's page (#1663). It reads and saves through the page's PlatformCalls (platform.ts), and asks the list read
+// app's page (#1663). It reads and saves through the page's PlatformCalls (platform.ts), and asks the list read
 // which rows this person may change on their end column, with their own rights (table-views.ts).
 import { useState, type ReactNode } from 'react'
 import { Writes } from './LookOnly'

@@ -1,6 +1,6 @@
-// UI-026, #1664: numbers, bar charts and whole saved dashboards, the same in the Admin and on any package's page. Each is
+// UI-026, #1664: numbers, bar charts and whole saved dashboards, the same in the Admin and on any app's page. Each is
 // computed when it is shown, by the server, from the rows and columns its reader may read. They read through the page's
-// PlatformCalls (platform.ts), so a package places one and declares nothing.
+// PlatformCalls (platform.ts), so an app places one and declares nothing.
 import type { ReactNode } from 'react'
 import { Button } from './Button'
 import { cardClasses } from './Card'

@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Mockup, for #1623 item 11a: Rules From Other Packages on Table Settings, as #1632 records them.
-  A package declares one rule entry per Table: what it checks on each save (validate) and what it refuses
+  Mockup, for #1623 item 11a: Rules From Other Apps on Table Settings, as #1632 records them.
+  An app declares one rule entry per Table: what it checks on each save (validate) and what it refuses
   (guard: a delete or a rename). It has no title of its own, so the agreed board's Rule column has nothing to
   show; this drawing leaves it out and gives the two descriptions a column each. All names are made up.
 -->
@@ -9,7 +9,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Task Settings: Rules From Other Packages</title>
+<title>Task Settings: Rules From Other Apps</title>
 <link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
 <style>
   /* Layout only. */
@@ -44,11 +44,11 @@
     </header>
     <p class="fb-small fb-muted">… Columns and Who Can Use It, as built …</p>
     <section class="fb-stack fb-stack--tight" aria-labelledby="rules">
-      <div class="fb-page-header-row"><h2 class="fb-card-title" id="rules">Rules From Other Packages</h2><span class="fb-count"><span>${data.rules.length}</span></span></div>
-      <p class="fb-text fb-muted">Other packages check Task too, after its own rules, in this order. A paused one belongs to a package that is off, and does not run.</p>
-      <div class="fb-table-scroll" role="region" aria-label="Rules From Other Packages" tabindex="0">
+      <div class="fb-page-header-row"><h2 class="fb-card-title" id="rules">Rules From Other Apps</h2><span class="fb-count"><span>${data.rules.length}</span></span></div>
+      <p class="fb-text fb-muted">Other apps check Task too, after its own rules, in this order. A paused one belongs to an app that is off, and does not run.</p>
+      <div class="fb-table-scroll" role="region" aria-label="Rules From Other Apps" tabindex="0">
         <table class="fb-table fb-table--compact">
-          <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">Package</th><th scope="col">Checks On Each Save</th><th scope="col">Refuses</th><th scope="col"></th></tr></thead>
+          <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">App</th><th scope="col">Checks On Each Save</th><th scope="col">Refuses</th><th scope="col"></th></tr></thead>
           <tbody>${data.rules.map((r) => `<tr>
             <td class="fb-num">${r.order}</td>
             <th scope="row"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.app)}"><span class="fb-record-name">${esc(r.app)}</span></a></th>
@@ -60,8 +60,8 @@
       </div>
     </section>
     <p class="fb-small fb-muted">… This Table, as built …</p>
-    <p class="fb-small fb-muted note">Who sees it: anyone who may open Table Settings. Left out when no package adds a rule to the Table.
-    Different from the agreed board: no Rule column (a package's rule on a Table has no title of its own), and what it checks and what it refuses get a column each instead of one joined with “;”.</p>`
+    <p class="fb-small fb-muted note">Who sees it: anyone who may open Table Settings. Left out when no app adds a rule to the Table.
+    Different from the agreed board: no Rule column (an app's rule on a Table has no title of its own), and what it checks and what it refuses get a column each instead of one joined with “;”.</p>`
 </script>
 </body>
 </html>

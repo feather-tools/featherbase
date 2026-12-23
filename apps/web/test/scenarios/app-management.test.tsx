@@ -3,7 +3,7 @@
 // library. Each test is one fenced scenario of
 // openspec/specs/app-management/spec.md, step by step.
 //
-// An unbuilt package is a disposable checkout holding copies of Tickets and
+// An unbuilt app is a disposable checkout holding copies of Tickets and
 // Dash without their built files; preparing it runs Tickets' real build.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
@@ -47,7 +47,7 @@ async function library(paths: string[] = [], repository?: string | null) {
 let scratch: string | null = null
 /** A checkout with Tickets and Dash as source only; `broken` damages Tickets' compiler configuration. */
 async function sourceCheckout(broken = false) {
-  // Inside the test folder: the server imports the built package from it, and
+  // Inside the test folder: the server imports the built app from it, and
   // the test runner loads modules only from inside the checkout.
   scratch = await mkdtemp(resolve('test/.app-management-'))
   await mkdir(join(scratch, '.git'))
@@ -61,7 +61,7 @@ async function sourceCheckout(broken = false) {
   // never reach the checkout's own through a link.
   await cp(join(TICKETS, 'node_modules'), join(scratch, 'example-apps/tickets/node_modules'),
     { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
-  // A damaged package: its declarations are untouched, but the compiler
+  // A damaged app: its declarations are untouched, but the compiler
   // configuration its build needs is gone. (Removing the file would let the
   // compiler find the web app's own, above this folder.)
   if (broken) await writeFile(join(scratch, 'example-apps/tickets/tsconfig.json'), JSON.stringify({ extends: './missing-tsconfig.json' }))
@@ -167,7 +167,7 @@ describe('app-management', () => {
         await library()
         await noInstalledApps(admin)
       })
-      await step('the checkout includes unbuilt Tickets and client app Dash packages', () => sourceCheckout())
+      await step('the checkout includes Tickets and the client app Dash, both unbuilt', () => sourceCheckout())
       await step('the user inspects the available apps', () => openApps(admin))
       await step('both Tickets and Dash can be inspected', async () => {
         await inspect(admin)
@@ -175,7 +175,7 @@ describe('app-management', () => {
         await inspect(admin, 'dash')
         await detailsContain('Dash', 'Dash')
       })
-      await step('the user can tell that each package needs preparation before installation', async () => {
+      await step('the user can tell that each app needs preparation before installation', async () => {
         for (const name of [/Tickets/, /Dash/]) expect(within(nav()).getByRole('button', { name })).toHaveTextContent(/Needs preparation/)
         for (const a of await catalog(admin)) if (['tickets', 'dash'].includes(a.name)) expect(a.preparation.state).toBe('needed')
       })
@@ -209,13 +209,13 @@ describe('app-management', () => {
     } finally { await resetLibrary() }
   })
 
-  scenario('No additional app packages are available', async ({ admin }, step) => {
+  scenario('No additional apps are available', async ({ admin }, step) => {
     try {
       await step('the user is a System Manager on an instance with no available apps', () => library([], null))
       await step('the user inspects the available apps', () => renderApp(APPS, admin))
       await step('the user is told how an operator makes a trusted app available', async () => {
         expect(await screen.findByText(/No apps available/, {}, LONG)).toBeInTheDocument()
-        expect(screen.getByText(/operator to supply a trusted app package/)).toBeInTheDocument()
+        expect(screen.getByText(/operator to supply a trusted app on this server/)).toBeInTheDocument()
       })
     } finally { await resetLibrary() }
   })
@@ -243,7 +243,7 @@ describe('app-management', () => {
   scenario('A source-only app is prepared by explicit choice', async ({ admin }, step) => {
     let answer!: { answer: Promise<Response> }
     try {
-      await step('the user is a System Manager viewing an unbuilt Tickets package', async () => {
+      await step('the user is a System Manager viewing an unbuilt Tickets app', async () => {
         await sourceCheckout()
         await openApps(admin)
         await inspect(admin)
@@ -252,14 +252,14 @@ describe('app-management', () => {
         answer = await chooseInstall(admin)
       })
       await step('preparation progress is shown and Tickets is installed only after preparation succeeds', async () => {
-        expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('Preparing the package'))).toBe(true)
+        expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('Preparing the app'))).toBe(true)
         // Read in this process: the test's requests to the server run one at a time.
         const building = await waitFor(async () => {
           const tickets = (await appLibraryCatalog()).find((a) => a.name === 'tickets')!
           expect(tickets.preparation.state).toBe('preparing')
           return tickets
         }, LONG)
-        expect(building.installed, 'the package must not be installed while its build is running').toBe(false)
+        expect(building.installed, 'the app must not be installed while its build is running').toBe(false)
         await finishInstall(admin, answer)
         expect((await app(admin)).preparation.state).toBe('ready')
       })
@@ -269,7 +269,7 @@ describe('app-management', () => {
   scenario('Failed preparation leaves an app uninstalled', async ({ admin }, step) => {
     let answer!: { answer: Promise<Response> }
     try {
-      await step('the user is a System Manager viewing a Tickets package that cannot be built', async () => {
+      await step('the user is a System Manager viewing a Tickets app that cannot be built', async () => {
         await sourceCheckout(true)
         await openApps(admin)
         await inspect(admin)
