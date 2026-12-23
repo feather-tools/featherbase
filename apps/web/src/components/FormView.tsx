@@ -52,6 +52,7 @@ import { GlossaryHelp } from './GlossaryHelp'
 import { ReadingPresentation } from './ReadingPresentation'
 import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
+import { RecordLevelActions } from './RecordLevelActions'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
@@ -736,6 +737,7 @@ export function FormView({
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {!isNew && <RecordNav table={table} name={name} />}
           {!isNew && <OpenInApp table={table} row={name} />}
+          {!isNew && <RecordLevelActions table={table} row={name} updatedAt={doc.data?.updated_at as string | undefined} />}
           {!isNew && <ShareButton table={table} row={name} />}
           {table === 'Data Source' && !isNew && (
             <RouterLink
