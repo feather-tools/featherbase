@@ -5,7 +5,7 @@
 import type { NamedPerson, RowPeople, RowPerson } from 'shared'
 import { AppError } from './errors'
 import { actingByColumn, stampsOf } from './act-as'
-import { actorNames } from './actor-names'
+import { namesFor } from './actor-names'
 import { getList } from './query'
 import { getMeta, ROW_KEY } from './meta'
 import { personLabels } from './person-labels'
@@ -27,10 +27,10 @@ export async function rowPeople(table: unknown, rows: unknown, columns: unknown,
   if (!readable.length) return {}
   const byRow = new Map(readable.map((r) => [String(r[ROW_KEY]), r]))
   const marks = await actingByColumn(meta.name, byRow, people)
-  const ids = new Set<string>()
-  for (const r of readable) for (const c of people) if (typeof r[c] === 'string' && r[c]) ids.add(r[c] as string)
-  for (const m of marks.values()) for (const x of Object.values(m)) ids.add(x.tester)
-  const [names, labels] = await Promise.all([actorNames(ids), personLabels([...ids], viewer)])
+  const [actors, chosen] = [new Set<string>(), new Set<string>()]
+  for (const r of readable) for (const c of people) if (typeof r[c] === 'string' && r[c]) (stamps.includes(c) ? actors : chosen).add(r[c] as string)
+  for (const m of marks.values()) for (const x of Object.values(m)) actors.add(x.tester)
+  const [names, labels] = await Promise.all([namesFor(viewer, actors, chosen), personLabels([...actors, ...chosen], viewer)])
   const named = (id: string): NamedPerson => ({ id, name: names.get(id) ?? 'Unknown person', ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: labels.has(id) })
   const out: RowPeople = {}
   for (const [rowId, r] of byRow) {

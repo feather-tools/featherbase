@@ -262,15 +262,15 @@ function kind(ctx: ReadContext, value: unknown, types: Map<string, TicketType>, 
   return value
 }
 // A configured type's values are checked against its current fields.
-async function typedDetails(ctx: ReadContext, type: TicketType, values: Row, asked = intakeFields(type), allRequired = false): Promise<Row> {
+async function typedDetails(ctx: ReadContext, type: TicketType, values: Row, asked = intakeFields(type), allRequired = false, kept: Row = {}): Promise<Row> {
   const known = new Map(type.fields.map(field => [field.name, field]))
   const unknown = Object.keys(values).find(key => !known.has(key))
   if (unknown) ctx.reject(`${type.label} has no field ${unknown}`)
   const notAsked = Object.keys(values).find(key => !asked.some(field => field.name === key))
   if (notAsked) ctx.reject(`${known.get(notAsked)!.label} is recorded by an action, not here`)
-  // A person field takes any Person the caller may see (the Person permission applies).
+  // A person field takes whoever the person picker offers, and keeps someone it already names who has since left.
   const personIds = asked.filter(f => f.type === 'person').map(f => values[f.name]).filter((v): v is string => typeof v === 'string' && !!v.trim()).map(v => v.trim())
-  const visible = personIds.length ? await ctx.people.names(personIds) : {}
+  const offered = personIds.length ? await ctx.people.enabled(personIds) : []
   const out: Row = {}
   for (const field of asked) {
     const raw = values[field.name]
@@ -282,7 +282,7 @@ async function typedDetails(ctx: ReadContext, type: TicketType, values: Row, ask
     if (typeof value !== 'string') return ctx.reject(`${field.label} must be text`)
     if (field.type === 'choice' && !field.choices.includes(value)) ctx.reject(`${field.label} must be one of: ${field.choices.join(', ')}`)
     if (field.type === 'date' && !(/^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)))) ctx.reject(`${field.label} must be a date (YYYY-MM-DD)`)
-    if (field.type === 'person' && !visible[value]) ctx.reject(`${field.label} must be a person you can see`)
+    if (field.type === 'person' && !offered.includes(value) && value !== kept[field.name]) ctx.reject(`${field.label} must be someone who still signs in`)
     if (field.type === 'link' && !(await linkRows(ctx, field, [['row_id', '=', value]])).length) ctx.reject(`${field.label} must be one of its listed rows`)
     out[field.name] = value
   }
@@ -655,7 +655,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
       if (changed) ctx.reject(`${type.fields.find(f => f.name === changed)!.label} is recorded by an action, not here`)
     }
     const intake = type ? Object.fromEntries(Object.entries(merged).filter(([key]) => !actionFieldNames(type).has(key))) : merged
-    const checked = type ? (p.details === undefined && category === ticket.kind ? structured : { ...await typedDetails(ctx, type, intake), ...recorded })
+    const checked = type ? (p.details === undefined && category === ticket.kind ? structured : { ...await typedDetails(ctx, type, intake, undefined, undefined, structured), ...recorded })
       // #1240: feedback on a report keeps its checked shape whoever edits it, and whatever it was before.
       : category === REPORT_FEEDBACK ? (p.details === undefined && category === ticket.kind ? structured : reportFeedbackDetails(merged, ctx.reject))
       : p.details === undefined ? structured : { ...structured, ...details(ctx, p.details) }

@@ -14,7 +14,7 @@ Someone who may read the whole Person Table gets the same picker as everyone els
 
 ### An automation still needs the right to read people
 
-"Anyone signed in" is a person. A service account finds and names people only where it may read the Person Table, as today.
+"Anyone signed in" is a person. A service account finds and names only the people whose name and email it may read in the Person Table, as today: one kept to certain people keeps to them.
 
 ### One of two namesakes is mentioned by name and email
 
@@ -22,4 +22,4 @@ A mention is kept as the words written, and a name two people share tells nobody
 
 ### Who has which username stays closed
 
-A comment can be written with a username typed by hand. The person it names is shown only to a reader who may open them, as today, so a comment is no way to find out who has a username.
+Anyone can put a person on a record, so someone without a name whom a record names (assigned, shared with, asked, in a column) reads as "Unnamed person", and as their username only to a reader who may read it. Whoever did something is still named to those who see it done, by their username where they have no name, as before. A comment can be written with a username typed by hand. The person it names is shown only to a reader who may open them, as today, so a comment is no way to find out who has a username.

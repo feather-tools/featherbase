@@ -9,7 +9,7 @@ import { sql } from './db'
 import { AppError } from './errors'
 import { scopedWhere } from './query'
 import { getMeta } from './meta'
-import { assertPermission, getRolesMany, hasPermission } from './permissions'
+import { assertPermission, getRolesMany } from './permissions'
 import { serviceAccountName } from './actor-names'
 import { DESCRIBE_WAIT_MS, within } from './person-labels'
 import { describePeople } from './person-standing'
@@ -32,12 +32,15 @@ export async function ownDisplayName(user: string): Promise<string> {
   return person ? displayName(person) : account ? serviceAccountName(account) : UNNAMED
 }
 
-/** Who the directory answers: a person who is signed in. An automation, or a step of the system, only where it may
- *  read Person; someone who isn't signed in, never. */
-async function mayFindPeople(viewer: string): Promise<boolean> {
-  if (viewer === 'Guest') return false
+/** Which people the directory answers this viewer about. A person who is signed in: everyone. An automation, or a step
+ *  of the system: those whose name and email it may read in Person. Someone who isn't signed in: null, nobody. Wrapped, for a query that is awaited is a query that is run. */
+async function peopleFor(viewer: string) {
+  if (viewer === 'Guest') return null
   const [person] = await sql`select 1 from person where row_id = ${viewer} and enabled`
-  return Boolean(person) || hasPermission(viewer, 'Person', 'read')
+  if (person) return { only: sql`true` }
+  const scoped = await readableTable('Person', viewer, [])
+  return scoped?.cols.has('full_name') && scoped.cols.has('email')
+    ? { only: sql`row_id in (select row_id from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>})` } : null
 }
 
 /** The people offered: working accounts, never a built-in, merged-away or retired one. A service account is no person. */
@@ -80,8 +83,10 @@ export async function principalNames(ids: unknown, viewer: string): Promise<Reco
   const wanted = [...new Set(ids as string[])].slice(0, MAX_NAMES)
   const out: Record<string, string | null> = Object.fromEntries(wanted.map((id) => [id, null]))
   if (!wanted.length) return out
-  if (await mayFindPeople(viewer)) {
-    const names = await fullNames(wanted)
+  const theirs = await peopleFor(viewer)
+  if (theirs) {
+    const named = await sql`select row_id from person where row_id = any(${wanted}) and ${theirs.only}`
+    const names = await fullNames(named.map((r) => String(r.row_id)))
     const handles = await openablePeople([...names].flatMap(([id, name]) => (name ? [] : [id])), viewer)
     for (const [id, full_name] of names) out[id] = displayName({ full_name, username: handles.get(id) })
   }
@@ -105,15 +110,17 @@ export async function principalNames(ids: unknown, viewer: string): Promise<Reco
 /** #963: which of these ids are people the viewer would be offered. */
 export async function enabledPeople(ids: string[], viewer: string): Promise<string[]> {
   const wanted = [...new Set(ids)].slice(0, MAX_NAMES)
-  if (!wanted.length || !(await mayFindPeople(viewer))) return []
-  const rows = await sql`select row_id from person where row_id = any(${wanted}) and ${offered()} order by row_id`
+  const theirs = wanted.length ? await peopleFor(viewer) : null
+  if (!theirs) return []
+  const rows = await sql`select row_id from person where row_id = any(${wanted}) and ${offered()} and ${theirs.only} order by row_id`
   return rows.map((row) => String(row.row_id))
 }
 
 /** The person offered whose email address this is, in any letter case. */
 export async function personByEmail(address: string, viewer: string): Promise<string | null> {
-  if (!(await mayFindPeople(viewer))) return null
-  const [row] = await sql`select row_id from person where ${offered()} and lower(trim(email)) = lower(${address.trim()}) order by row_id limit 1`
+  const theirs = await peopleFor(viewer)
+  if (!theirs) return null
+  const [row] = await sql`select row_id from person where ${offered()} and ${theirs.only} and lower(trim(email)) = lower(${address.trim()}) order by row_id limit 1`
   return row ? String(row.row_id) : null
 }
 
@@ -134,16 +141,17 @@ const MOST_FOUND = 50
 
 /** Finds people by part of their name or email address, for anyone signed in; everyone gets the same answer. */
 export async function findPeople(q: string, viewer: string, limit = 10): Promise<FoundPerson[]> {
-  if (!(await mayFindPeople(viewer))) return []
+  const theirs = await peopleFor(viewer)
+  if (!theirs) return []
   const like = `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
   const rows = await sql`
     select row_id, trim(full_name) as name, email, ${nameKey()} as key from person
-    where ${offered()} and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like})
+    where ${offered()} and ${theirs.only} and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like})
     order by coalesce(nullif(${nameKey()}, ''), lower(email)), lower(email), row_id
     limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
   const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
   const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person
-    where ${offered()} and ${nameKey()} = any(${keys}) group by 1` : []).map((r) => [String(r.key), Number(r.people)]))
+    where ${offered()} and ${theirs.only} and ${nameKey()} = any(${keys}) group by 1` : []).map((r) => [String(r.key), Number(r.people)]))
   const found = rows.map((r) => ({ row_id: String(r.row_id), name: String(r.name ?? ''), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1 }))
   const alike = found.filter((p) => p.sharing > 1).map((p) => p.row_id)
   // An app that is off, late or failing says nothing: the email still tells them apart.

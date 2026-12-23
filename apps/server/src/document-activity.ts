@@ -6,7 +6,7 @@ import { tableRelation } from './table-engine'
 import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
-import { actorNames } from './actor-names'
+import { actorNames, namesFor } from './actor-names'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
@@ -168,7 +168,7 @@ export async function documentActivity(table: string, name: string, user: string
   const marks = new Map(acted.map((mark) => [mark.tester + mark.person, { tester: mark.tester, person: mark.person,
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
   // #1661: whom the row was shared with, by name.
-  const sharedNames = await actorNames(versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
+  const sharedNames = await namesFor(user, [], versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
   const visibleVersions = versions.map((version) => {
     const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
@@ -197,7 +197,7 @@ export async function documentActivity(table: string, name: string, user: string
   const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const labels = await personLabels([...shown, ...changedPeople], user)
-  const changedNames = await actorNames(changedPeople)
+  const changedNames = await namesFor(user, [], changedPeople)
   const people = Object.fromEntries([
     ...shown.map((id) => [id, { can_open: false }] as const),
     ...changedPeople.map((id) => [id, { can_open: false, name: changedNames.get(id) ?? 'Unknown person' }] as const),

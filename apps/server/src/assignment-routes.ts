@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { actorNames } from './actor-names'
+import { namesFor } from './actor-names'
 import { sql } from './db'
 import { getDoc } from './document'
 import { getMeta } from './meta'
@@ -22,6 +22,6 @@ assignmentRoutes.get('/api/assignments/:table/:name', async (c) => {
     where ref_table = ${meta.view_of ?? table} and reference_name = ${name} and todo_status = 'Open' and retired_at is null and allocated_to is not null
     order by created_at, row_id`
   const ids = todos.map((t) => String(t.allocated_to))
-  const [names, openable] = [await actorNames(ids), await openablePeople(ids, viewer)]
+  const [names, openable] = [await namesFor(viewer, [], ids), await openablePeople(ids, viewer)]
   return c.json({ assignees: ids.map((id) => ({ id, name: names.get(id) ?? 'Unnamed person', can_open: openable.has(id) })) })
 })

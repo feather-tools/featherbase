@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { actingNames } from './acting-note'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
-import { actorNames } from './actor-names'
+import { actorNames, namesFor } from './actor-names'
 import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
 import { sql } from './db'
@@ -297,7 +297,8 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const open = await openablePeople([...mentioned.values()], user)
   const mentions = (content: string) => [...mentioned].filter(([text, id]) => (text.startsWith('@[') || open.has(id)) && content.includes(text))
     .map(([text, id]) => ({ text, ...person(id), can_open: open.has(id) }))
-  const names = await actorNames([...mentioned.values(), ...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
+  const names = await namesFor(user, [...rows.map((row) => row.created_by), ...passes.map((pass) => pass.from_person)],
+    [...mentioned.values(), ...rows.map((row) => row.asked_of), ...passes.map((pass) => pass.to_person)])
   // #1469: who really wrote one made by a tester acting as its author.
   const acted = rows.length ? await sql`select ref_name, tester, person from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
   const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
@@ -356,10 +357,10 @@ export async function remindUnansweredQuestions(): Promise<number> {
     const late = await sql`update comment set reminded_at = now()
       where row_id in (select row_id from comment where kind = 'Question' and ${overdue()} and reminded_at is null and retired_at is null for update skip locked)
       returning ref_table, ref_name, created_by, asked_of`
-    const names = await actorNames(late.flatMap((question) => [question.created_by, question.asked_of]))
     for (const question of late) {
       const record = recordOf(question)
       const [asker, asked] = [String(question.created_by), String(question.asked_of)]
+      const names = await namesFor(asker, [asker], [asked])
       const told = new Map<string, string>()
       if (await readsRow(asker, record.table, record.row_id)) told.set(asker, `${names.get(asked) ?? 'Nobody'} has not answered your question yet`)
       if (await readsRow(asked, record.table, record.row_id)) told.set(asked, `${names.get(asker) ?? 'Someone'} still waits for your answer to a question`)

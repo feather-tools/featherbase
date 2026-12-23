@@ -15,7 +15,7 @@ import { scopedWhere } from './query'
 import { canRetire, tableRelation } from './table-engine'
 import { getMeta } from './meta'
 import { isBound } from './sources/dispatch'
-import { displayName, fullNames, principalNames } from './people-directory'
+import { displayName, fullNames, openablePeople, principalNames } from './people-directory'
 import { ROSTER_LINK_ACTOR } from './roster-link-actor'
 import { DECLARATION_ACTOR_PREFIX, INSTANCE_SETTINGS_ACTOR } from './managed-settings'
 
@@ -31,10 +31,11 @@ export const ACTOR_LABELS: Readonly<Record<string, string>> = {
 export { serviceAccountName } from './service-account-name'
 import { serviceAccountName } from './service-account-name'
 
-/** Names for actor ids: people (display name), service accounts, system
- *  steps. An id that names nobody is absent from the map; the caller decides
+/** Names for actor ids: people (full name), service accounts, system
+ *  steps. A person without a name reads as their @username, which is for
+ *  whoever sees what they DID; for people a record only names, see `namesFor`. An id that names nobody is absent from the map; the caller decides
  *  what to show (never the opaque id). */
-export async function actorNames(ids: Iterable<unknown>): Promise<Map<string, string>> {
+export async function actorNames(ids: Iterable<unknown>, viewer?: string): Promise<Map<string, string>> {
   const wanted = [...new Set([...ids].filter((id): id is string => typeof id === 'string' && id !== ''))]
   const out = new Map<string, string>()
   if (!wanted.length) return out
@@ -49,12 +50,21 @@ export async function actorNames(ids: Iterable<unknown>): Promise<Map<string, st
     from person where row_id = any(${wanted})
     union all
     select row_id, null, null, label, display_name, 'service_account' from service_account where row_id = any(${wanted})`
+  const nameless = rows.filter((r) => r.kind === 'person' && r.username && !String(r.full_name ?? '').trim()).map((r) => String(r.row_id))
+  const handles = viewer && nameless.length ? await openablePeople(nameless, viewer) : undefined
   for (const r of rows) {
     // Administrator reads as that until it is given a name, not as someone unnamed.
     if (r.kind === 'person' && !String(r.full_name ?? '').trim() && !r.username && out.has(String(r.row_id))) continue
-    out.set(String(r.row_id), r.kind === 'person' ? displayName(r) : serviceAccountName(r))
+    out.set(String(r.row_id), r.kind === 'person' ? displayName({ full_name: r.full_name, username: viewer ? handles?.get(String(r.row_id)) : r.username }) : serviceAccountName(r))
   }
   return out
+}
+
+/** Names on a record: of those who did something to it (`actors`), and of the people it only names (`chosen`: assigned,
+ *  shared with, asked, put in a column). Anyone can be chosen by anyone (#1771), so a chosen person without a name
+ *  reads as "Unnamed person" unless the viewer may read their username. */
+export async function namesFor(viewer: string, actors: Iterable<unknown>, chosen: Iterable<unknown>): Promise<Map<string, string>> {
+  return new Map([...await actorNames(chosen, viewer), ...await actorNames(actors)])
 }
 
 /** #1224 (Codex adversarial round 1): an app names people (#1771), and of the
