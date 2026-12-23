@@ -1,0 +1,84 @@
+// #1673: a person's own choices in an app, as the server keeps them: only ever the signed-in person's, also while they
+// view as or act as someone, and small. A page's own calls are in apps/web/test/scenarios/own-choices-in-an-app.test.tsx.
+import { afterEach, describe, expect } from 'vitest'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { test } from '../pg-test'
+import { scenarioFor } from '../scenario'
+import { actAsWorld, answer, exit, removeActAsApps, send, start } from '../act-as-app'
+
+const scenario = scenarioFor(test, 'personal-preferences')
+afterEach(removeActAsApps)
+
+const APP = 'actionproof'
+const at = (name = 'layout', app = APP) => `/api/app_choices/${app}/${encodeURIComponent(name)}`
+const save = (as: TestClient, value: unknown, name?: string, app?: string) => answer(send(as, 'PUT', at(name, app), { value }))
+const kept = async (as: TestClient, name?: string) => (await as.get<{ value: unknown }>(at(name))).value
+const LARGEST = 8 * 1024
+/** Text whose JSON is `bytes` long. */
+const text = (bytes: number) => 'x'.repeat(bytes - 2)
+
+// The spec's "other" is any app; this suite's is the one with View as and Act as declared.
+describe('personal-preferences', () => {
+  scenario('Choices stay one\'s own while viewing as someone', async ({ admin, createUser }, step) => {
+    const { ravi: tester, meena: bala } = await actAsWorld(admin, createUser)
+    await step('Bala\'s choice "layout" in "other" is "Table" and the tester\'s is "List"', async () => {
+      expect([await save(bala, 'Table'), await save(tester, 'List')]).toEqual([[200, ''], [200, '']])
+    })
+    await step('the tester views as Bala', async () => expect(await answer(start(tester, bala.user))).toEqual([200, '']))
+    await step('the page of "other" reads the tester\'s "List"', async () => expect(await kept(tester)).toBe('List'))
+    await step('the tester saves "Tiles" while viewing as Bala', async () => expect(await save(tester, 'Tiles')).toEqual([200, '']))
+    await step('the tester\'s choice is "Tiles" and Bala\'s is still "Table"', async () => {
+      expect([await kept(tester), await kept(bala)]).toEqual(['Tiles', 'Table'])
+      await exit(tester)
+      expect(await kept(tester)).toBe('Tiles')
+    })
+  })
+
+  scenario('A choice that is too large is refused', async ({ admin, createUser }, step) => {
+    const { meena: asha } = await actAsWorld(admin, createUser)
+    let refused!: readonly [number, string]
+    await step('Asha\'s choice "layout" in "other" is "Tiles"', () => save(asha, 'Tiles'))
+    await step('a page saves a choice "layout" of more than 8 KB for Asha', async () => { refused = await save(asha, text(LARGEST + 1)) })
+    await step('it is refused, saying how large a choice may be', () => expect(refused).toEqual([417, 'A choice may hold up to 8 KB']))
+    await step('Asha\'s choice "layout" is still "Tiles"', async () => expect(await kept(asha)).toBe('Tiles'))
+  })
+})
+
+describe('an app\'s choices (#1673)', () => {
+  const asha = async (admin: TestClient, createUser: CreateUserFn) => (await actAsWorld(admin, createUser)).meena
+
+  test('while acting as someone they are the tester\'s own too', async ({ admin, createUser }) => {
+    const { priya, meena } = await actAsWorld(admin, createUser)
+    await save(meena, 'Table')
+    expect(await answer(start(priya, meena.user))).toEqual([200, ''])
+    expect(await kept(priya)).toBeNull()
+    expect(await save(priya, 'Tiles')).toEqual([200, ''])
+    expect([await kept(priya), await kept(meena)]).toEqual(['Tiles', 'Table'])
+  })
+
+  test('each choice is kept beside the others, whatever it holds, and null clears one', async ({ admin, createUser }) => {
+    const as = await asha(admin, createUser)
+    for (const [name, value] of [['layout', 'Tiles'], ['open', false], ['columns', ['a', 'b']], ['__proto__', { wide: true }]] as const)
+      expect(await save(as, value, name)).toEqual([200, ''])
+    expect([await kept(as), await kept(as, 'open'), await kept(as, 'columns'), await kept(as, '__proto__')]).toEqual(['Tiles', false, ['a', 'b'], { wide: true }])
+    expect(await save(as, null)).toEqual([200, ''])
+    expect([await kept(as), await kept(as, 'open'), await kept(as, 'constructor')]).toEqual([null, false, null])
+  })
+
+  test('one app\'s choices for a person stop at 64 KB, and clearing one makes room', async ({ admin, createUser }) => {
+    const as = await asha(admin, createUser)
+    for (let i = 0; i < 7; i++) expect(await save(as, text(LARGEST), `big ${i}`)).toEqual([200, ''])
+    expect(await save(as, text(LARGEST), 'one too many')).toEqual([417, 'This app\'s choices for you are full: they may hold up to 64 KB together'])
+    expect([await kept(as, 'one too many'), await kept(as, 'big 0')]).toEqual([null, text(LARGEST)])
+    await save(as, null, 'big 0')
+    expect(await save(as, text(LARGEST), 'one too many')).toEqual([200, ''])
+  })
+
+  test('an app that isn\'t running here, a name too long and a save with no value are refused', async ({ admin, createUser }) => {
+    const as = await asha(admin, createUser)
+    expect(await answer(as.fetch(at('layout', 'no_such_app')))).toEqual([404, 'No such app'])
+    expect(await save(as, 'Tiles', 'layout', 'no_such_app')).toEqual([404, 'No such app'])
+    expect(await save(as, 'Tiles', 'n'.repeat(81))).toEqual([417, 'A choice\'s name may be up to 80 characters'])
+    expect(await answer(send(as, 'PUT', at(), {}))).toEqual([400, 'Expected { value }'])
+  })
+})

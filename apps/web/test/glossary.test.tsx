@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from 'server/src/db'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -111,6 +112,7 @@ test('an editor can add and edit terms; a reader cannot (items 1, 8)', async ({ 
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Glossary Reader' } })
   await grantRole(admin, { table: 'Person', role: 'Glossary Reader', can_read: true })
   const reader = await createUser({ email: 'reader@example.test', roles: ['Glossary Reader'] })
+  forgetPlatformReads() // as signing in does
   await renderApp('/featherbase/admin/glossary', reader)
   await waitFor(() => expect(screen.getAllByTestId('glossary-term')).toHaveLength(2))
   expect(screen.queryByRole('link', { name: 'Add a term' })).not.toBeInTheDocument()
@@ -229,6 +231,7 @@ test('a term\'s name opens its record for someone who may open it, and is plain 
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Glossary Reader' } })
   await grantRole(admin, { table: 'Person', role: 'Glossary Reader', can_read: true })
   const reader = await createUser({ email: 'reader@example.test', roles: ['Glossary Reader'] })
+  forgetPlatformReads() // as signing in does
   const readers = await renderApp('/featherbase/admin/glossary', reader)
   expect(await screen.findByRole('link', { name: 'Planogram' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Edit Planogram' })).not.toBeInTheDocument()
@@ -238,6 +241,7 @@ test('a term\'s name opens its record for someone who may open it, and is plain 
   await sql`delete from permission where ref_table = 'Glossary Term' and operation = 'read'`
   await grantRole(admin, { table: 'Glossary Term', role: 'Glossary Reader', can_read: true, can_create: true, own_rows_only: true })
   await addTerm(reader, { term: 'Facing', definition: 'One item seen from the aisle.' })
+  forgetPlatformReads()
   await renderApp('/featherbase/admin/glossary', reader)
   expect(await screen.findByRole('link', { name: 'Facing' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 3, name: 'Planogram' })).toBeInTheDocument()

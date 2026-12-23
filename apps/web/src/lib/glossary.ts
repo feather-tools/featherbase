@@ -1,31 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { api } from './api'
+import { usePlatformRead, type GlossaryTerm } from '@featherbase/ui-kit'
 
 // #629: the glossary, as GET /api/glossary answers it: the terms of every
 // installed, turned-on app, then the instance's own, and whether this person
-// may edit them. Shared by the Glossary page and every "?".
-
-export interface GlossaryTerm {
-  id: string
-  /** Whether this person may open the term's record. */
-  canOpen: boolean
-  term: string
-  /** The app that ships the term, or null for the instance's own. */
-  app: string | null
-  appTitle: string | null
-  definition: string
-  examples: string[]
-  avoid: { word: string; reason: string | null }[]
-  /** columnLabel: the column's label, as forms show it. */
-  describes: { table: string; column: string | null; columnLabel: string | null }[]
-  /** #1037: the file URL of a picture shown with the definition, such as a
-   *  diagram of how words relate; null when there is none. */
-  picture: string | null
-  /** An app's term someone here reworded. */
-  editedHere: boolean
-  /** …and the app has since shipped different wording of its own. */
-  appWordingChanged: boolean
-}
+// may edit them, for the Glossary page. Every "?" is the UI kit's (#1674).
 
 export interface Glossary {
   /** A write grant: rewording a term. */
@@ -35,25 +12,13 @@ export interface Glossary {
   terms: GlossaryTerm[]
 }
 
-export const GLOSSARY_QUERY_KEY = ['glossary'] as const
+export const GLOSSARY_TOPIC = 'glossary'
 export const GLOSSARY_PATH = '/featherbase/admin/glossary'
 export const GLOSSARY_TABLE = 'Glossary Term'
 
-export function useGlossary() {
-  return useQuery({
-    queryKey: GLOSSARY_QUERY_KEY,
-    queryFn: () => api.get<Glossary>('/api/glossary'),
-    // Fetched afresh on each page that shows it: a term saved in the
-    // ordinary form shows on the next page without any cache to clear.
-    retry: false,
-  })
-}
-
-/** The terms that describe `table` itself (no column given) or one of its
- *  columns. */
-export function termsDescribing(terms: readonly GlossaryTerm[] | undefined, table: string, column?: string): GlossaryTerm[] {
-  return (terms ?? []).filter((t) => t.describes.some((d) => d.table === table && d.column === (column ?? null)))
-}
+/** The read every "?" shares. A term saved in the ordinary form shows on the next page that shows the glossary, which
+ *  reads it again. */
+export const useGlossary = () => usePlatformRead<Glossary>('/api/glossary', { topics: [GLOSSARY_TOPIC] })
 
 /** Does the term match a search? Its name, its words to avoid and its
  *  definition, ignoring case. */

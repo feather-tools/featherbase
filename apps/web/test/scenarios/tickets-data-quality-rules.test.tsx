@@ -93,7 +93,6 @@ describe('tickets-data-quality-rules', () => {
     let session!: Session
     await step(WITH_RULE, () => x.withRule())
     await step('Bala switches the Rules card to "Tiles"', async () => {
-      localStorage.removeItem('tickets.rules.layout');
       ({ session } = await openAs(x, 'Bala'))
       expect(within(card()).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
       await session.within('.rules', (rules) => rules.clickButton('Table'))
@@ -104,9 +103,16 @@ describe('tickets-data-quality-rules', () => {
       expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toHaveTextContent('3 of 3 left')
       expect(within(card()).getByRole('progressbar', { name: 'Buyer is blank fixed' })).toHaveAttribute('aria-valuenow', '0')
     })
-    await step('the ticket page opens with tiles next time', async () => {
+    await step('the ticket page opens with tiles for Bala on another device', async () => {
+      // Another device: nothing in this browser but her sign-in, which openAs stores. Anjali's page comes between, as
+      // the page's modules outlive a test's page and would still hold Bala's: hers is the list.
+      const kept = async () => (await x.t.people.Bala!.get<{ value: unknown }>('/api/app_choices/tickets/rules.layout')).value
+      await waitFor(async () => expect(await kept()).toBe('Tiles'))
+      localStorage.clear()
+      await openAs(x, 'Anjali')
+      await waitFor(() => expect(within(card()).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true'))
       await openAs(x, 'Bala')
-      expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true')
+      await waitFor(() => expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true'))
       expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toBeInTheDocument()
     })
   })
