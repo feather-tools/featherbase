@@ -202,3 +202,30 @@ test('the rest of a long group, asked for by keyboard: focus goes on to the firs
   await focus()
   expect(screen.getByRole('link', { name: 'Visit 2' })).toHaveFocus()
 })
+
+test('the rest of a group whose rows read by what they link to: focus goes to the first of them, its name in or not', async () => {
+  const posting = described('Posting', [link('site', 'Site'), link('person', 'Person')])
+  const rows = Array.from({ length: 12 }, (_, i) => ({ row_id: `P-${i + 1}`, site: 'BAY', person: `E-${i + 1}` }))
+  show({ meta: { Site: SITE, Posting: posting, Person: described('Person', [], titled) }, record: bayside, connections: [from('Posting', 12)], rows: { Posting: rows },
+    titles: Object.fromEntries(rows.map((r, i) => [r.person, `Person ${i + 1}`])) })
+  ;(await screen.findByRole('button', { name: 'Show all 12' })).focus()
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(screen.getAllByTestId('linked-row')).toHaveLength(12))
+  await waitFor(() => expect(screen.getAllByTestId('linked-row')[10]!.contains(document.activeElement)).toBe(true))
+})
+
+test.each([
+  ['with no title', null],
+  ['titled by its own id', 'row_id'],
+])('records %s and no words of their own are told apart by their code, after the label of their kind', async (_, title_column) => {
+  const bin = described('stock.bin', [link('site', 'Site')], { label: 'Bin', id_pattern: 'prompt', title_column })
+  show({ meta: { Site: SITE, 'stock.bin': bin }, record: bayside, connections: [from('stock.bin', 1)], rows: { 'stock.bin': [{ row_id: 'B-01', site: 'BAY' }] } })
+  expect(await screen.findByRole('link', { name: 'Bin · B-01' })).toBeInTheDocument()
+})
+
+test('a record titled by a link to any Table never reads by the id it holds', async () => {
+  const note = described('Note', [column('about', 'Reference', { table_column: 'about_table' }), column('text')], { title_column: 'about' })
+  show({ meta: { Site: SITE, Note: note }, record: bayside, connections: [from('Note', 1, 'about')], rows: { Note: [{ row_id: 'N-1', about: 'BAY', text: 'Call first' }] } })
+  expect(await screen.findByRole('link', { name: 'Call first' })).toBeInTheDocument()
+  expect(screen.getByTestId('linked-row')).not.toHaveTextContent('BAY')
+})
