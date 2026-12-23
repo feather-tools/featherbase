@@ -1,4 +1,4 @@
-// #1657: a record's files on a package's page and in the Admin, on the same record. The package's page is the kit's
+// #1657: a record's files on an app's page and in the Admin, on the same record. The app's page is the kit's
 // Files mounted alone, with nothing declared, as a page of test-apps/other mounts it; the Admin is the real Admin's
 // form. Both against the in-process server. Who may read them is proved on the server
 // (apps/server/test/scenarios/files-and-sharing.test.ts).
@@ -66,7 +66,7 @@ const lists = (panel: HTMLElement, names: string[]) => waitFor(() => {
   for (const link of links) stored.add(link.getAttribute('href')!)
 }, LONG)
 
-scenario("A file added on a package's page and one added in the Admin", async ({ admin }, step) => {
+scenario("A file added on an app's page and one added in the Admin", async ({ admin }, step) => {
   let row = ''
   await step('a Task of the app "other", whose Table offers files', async () => { row = await aTask(admin) })
   await step('"photo.png" is added to the Task on the app\'s page', async () => {

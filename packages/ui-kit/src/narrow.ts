@@ -9,7 +9,7 @@ export const QUICK_FILTER = 'Quick Filter'
 // plain `in` / `is blank` filter), so the address, saved views and the filter
 // chips keep working, and there is one filter model, not two.
 //
-// #1665: the UI kit's, so a package's list offers the same lists as the Admin's.
+// #1665: the UI kit's, so an app's list offers the same lists as the Admin's.
 import { MAX_RELATED_DEPTH } from 'shared'
 import { chainFilter, linkKey, parseChain, type Backlink, type ChainStep, type Filter, type Link } from './linked-filters'
 import { dataColumns, isLinkTable, linkRowsTable, readableLinks, tableLabel, type ListTableMeta as TableMeta } from './list-columns'

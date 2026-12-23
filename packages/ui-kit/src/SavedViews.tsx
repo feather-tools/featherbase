@@ -1,4 +1,4 @@
-// #1665: a list's saved views, the same in the Admin and on any package's page. It reads and writes through the page's
+// #1665: a list's saved views, the same in the Admin and on any app's page. It reads and writes through the page's
 // PlatformCalls (platform.ts); the server decides which views the person sees, and who may share or delete one.
 import { NAVIGATION_SETTINGS, type ListFilter as Filter, type ListLayout } from 'shared'
 import { useEffect, useRef, useState } from 'react'

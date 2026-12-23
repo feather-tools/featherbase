@@ -70,7 +70,7 @@ async function concerning(which: ReturnType<typeof sql>, user: string): Promise<
  *  where the reader's rows are narrowed, so the latest of those are looked up. */
 async function anywhere(which: ReturnType<typeof sql>, user: string): Promise<Fragment> {
   const all = standing(which, user)
-  // Someone who may read every Table is given those of a package that is off too, and none of its records opens.
+  // Someone who may read every Table is given those of an app that is off too, and none of its records opens.
   const tables = (await sql`select distinct ref_table from comment where ${all}`).map((row) => String(row.ref_table))
   const open = await Promise.all(tables.map((table) => getMeta(table).then(() => [table], () => [])))
   const mine = sql`${all} and ref_table = any(${open.flat()}::text[])`

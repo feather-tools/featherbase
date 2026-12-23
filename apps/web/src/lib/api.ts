@@ -227,7 +227,7 @@ export const api = {
 }
 
 // #1653: every UI kit component in the Admin, and in the bar, reads and writes through this client.
-// #1672: with the Admin's socket, so a kit read in the Admin stays current as on a package's page.
+// #1672: with the Admin's socket, so a kit read in the Admin stays current as on an app's page.
 platformCallsForThisPage(platformCallsOf(api, (channels, heard) => listen(channels, heard)))
 
 type LoginResponse = { token: string; user: SessionUser; landing?: string; handoff?: string; apps?: string[] }

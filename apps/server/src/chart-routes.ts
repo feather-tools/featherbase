@@ -22,7 +22,7 @@ const chart = z.union([table, report])
 
 interface Bar { label: string; value: number; row_id?: string }
 
-/** #1664: one chart's bars, for the Admin's dashboards and any package's page, counted from what this reader may
+/** #1664: one chart's bars, for the Admin's dashboards and any app's page, counted from what this reader may
  *  read. `of`: a Table grouped by a Column, or a saved report. Where the bars stand for records of one Table, `table`
  *  names it; a bar then says the record's name, and its `row_id` when this reader may open it. */
 export async function chartBars(of: unknown, user: string): Promise<{ data: Bar[]; table?: string }> {

@@ -1,15 +1,15 @@
 # Live updates
 
 ## Purpose
-An open page, the Admin's or a package's, shows a record or a list as it is now: when someone else changes it, the page reads it again without a reload, and after a dropped connection it catches up. Each person is told only about rows they may read at the moment of each change.
+An open page, the Admin's or an app's, shows a record or a list as it is now: when someone else changes it, the page reads it again without a reload, and after a dropped connection it catches up. Each person is told only about rows they may read at the moment of each change.
 
 ## Requirements
 
-### Requirement: A package's page stays current as the Admin does
+### Requirement: An app's page stays current as the Admin does
 
-A package's page SHALL be able to show a record or a list that is read again on its own when it changes elsewhere, with the platform's own reads and nothing declared. A dropped connection SHALL reconnect and read again what the page shows, so nothing changed meanwhile is missed.
+An app's page SHALL be able to show a record or a list that is read again on its own when it changes elsewhere, with the platform's own reads and nothing declared. A dropped connection SHALL reconnect and read again what the page shows, so nothing changed meanwhile is missed.
 
-#### Scenario: A Task kept current on a package's page
+#### Scenario: A Task kept current on an app's page
 
 ```gherkin
 Given a Task of the app "other" open on the app's page, with its tags

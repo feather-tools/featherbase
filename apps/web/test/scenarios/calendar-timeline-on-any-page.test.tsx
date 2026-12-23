@@ -1,4 +1,4 @@
-// #1663: the platform's calendar and timeline on a package's page and in the Admin, on the same Table. The package's
+// #1663: the platform's calendar and timeline on an app's page and in the Admin, on the same Table. The app's
 // page is the kit's Calendar or Timeline mounted alone, with no provider of its own and nothing declared, as the page
 // of test-apps/planner mounts them; the Admin is the real Admin's view. Both against the in-process server, as a person
 // with the app's roles. jsdom has no layout, so where a dragged event lands is stubbed.
@@ -71,7 +71,7 @@ async function aJob(admin: TestClient, row: Record<string, unknown>) {
   await admin.post('/api/save_row', { table: JOBS, row: { row_id: 'JOB-FENCE', title: 'Paint the fence', ...row } })
 }
 
-scenario('An event moved on a package\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
+scenario('An event moved on an app\'s page shows moved in the Admin, and the other way round', async ({ admin, createUser }, step) => {
   let planner: TestClient
   await step('a Job of the app "planner" that starts on the 3rd of this month', async () => {
     await aJob(admin, { starts_on: day(3) })
@@ -97,7 +97,7 @@ scenario('An event moved on a package\'s page shows moved in the Admin, and the 
   })
 }, 90_000)
 
-scenario('A bar stretched on a package\'s page shows stretched in the Admin', async ({ admin, createUser }, step) => {
+scenario('A bar stretched on an app\'s page shows stretched in the Admin', async ({ admin, createUser }, step) => {
   let planner: TestClient
   await step('a Job of the app "planner" from the 3rd to the 5th of this month', async () => {
     await aJob(admin, { starts_on: day(3), ends_on: day(5) })

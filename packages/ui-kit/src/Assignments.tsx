@@ -1,4 +1,4 @@
-// EML-006 / UI-017: who a row is assigned to, the same in the Admin and on any package's page (#1658). Assigning adds
+// EML-006 / UI-017: who a row is assigned to, the same in the Admin and on any app's page (#1658). Assigning adds
 // a to-do to the person's own list and tells them. It reads and writes through the page's PlatformCalls (platform.ts).
 import { useState } from 'react'
 import { buttonClasses } from './Button'

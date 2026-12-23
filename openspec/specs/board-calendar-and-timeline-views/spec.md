@@ -116,11 +116,11 @@ When a table lacks what a view needs, a column of choices for the board, a date 
 - **WHEN** the user opens the calendar of a table with no date column
 - **THEN** the page says the table has no date column
 
-### Requirement: A package's page shows a board as the Admin does
+### Requirement: An app's page shows a board as the Admin does
 
-A package's page SHALL be able to show the rows of any Table the person can read as a board, with the platform's own component, naming only the Table and, if it wants, the choice column to group by and filters on the rows. It SHALL declare nothing to do it. The cards it shows and the moves made there SHALL be the same as on the Admin's board.
+An app's page SHALL be able to show the rows of any Table the person can read as a board, with the platform's own component, naming only the Table and, if it wants, the choice column to group by and filters on the rows. It SHALL declare nothing to do it. The cards it shows and the moves made there SHALL be the same as on the Admin's board.
 
-#### Scenario: A card moved on a package's page shows moved in the Admin, and the other way round
+#### Scenario: A card moved on an app's page shows moved in the Admin, and the other way round
 
 ```gherkin
 Given a Job of the app "planner" in the stage "Open"
@@ -144,11 +144,11 @@ Then the Job is shown under "Open"
 And its card can't be dragged
 ```
 
-### Requirement: A package's page shows a calendar and a timeline as the Admin does
+### Requirement: An app's page shows a calendar and a timeline as the Admin does
 
-A package's page SHALL be able to show the rows of any Table the person can read on a calendar and on a timeline, with the platform's own components, naming only the Table and, if it wants, the date columns and filters on the rows. It SHALL declare nothing to do it. What they show and the changes made there SHALL be the same as on the Admin's calendar and timeline.
+An app's page SHALL be able to show the rows of any Table the person can read on a calendar and on a timeline, with the platform's own components, naming only the Table and, if it wants, the date columns and filters on the rows. It SHALL declare nothing to do it. What they show and the changes made there SHALL be the same as on the Admin's calendar and timeline.
 
-#### Scenario: An event moved on a package's page shows moved in the Admin, and the other way round
+#### Scenario: An event moved on an app's page shows moved in the Admin, and the other way round
 
 ```gherkin
 Given a Job of the app "planner" that starts on the 3rd of this month
@@ -158,7 +158,7 @@ When the planner moves the Job to the 12th in the Admin
 Then the app's page shows the Job on the 12th
 ```
 
-#### Scenario: A bar stretched on a package's page shows stretched in the Admin
+#### Scenario: A bar stretched on an app's page shows stretched in the Admin
 
 ```gherkin
 Given a Job of the app "planner" from the 3rd to the 5th of this month

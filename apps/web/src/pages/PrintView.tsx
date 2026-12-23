@@ -176,7 +176,7 @@ export function PrintView({
           <button onClick={() => window.print()} className={buttonClasses()} data-testid="print-button">
             Print
           </button>
-          {/* #1662: the same PDF a package's page offers, of the page shown here: its format and letterhead, or the
+          {/* #1662: the same PDF an app's page offers, of the page shown here: its format and letterhead, or the
               plain layout and none when this person can't read the formats. Offered once both lists are known. */}
           {!formats.isLoading && !letterHeads.isLoading && (
             <RecordPdf table={table} row={name} format={active?.row_id ?? 'standard'} letterHead={activeLetterHead?.row_id ?? 'none'} />

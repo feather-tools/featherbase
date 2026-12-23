@@ -248,15 +248,15 @@ latest time. The same action separated by something else stays separate.
 - **WHEN** the user opens the same page twice in a row
 - **THEN** their trail shows one row for it, marked as two times
 
-### Requirement: Numbers and charts on any package's page
+### Requirement: Numbers and charts on any app's page
 
-A package's page SHALL be able to show a whole dashboard by its name, one number, or one chart, with the platform's own component and nothing declared. It SHALL be the same as in the Admin, and every kind of number and chart SHALL be computed only from rows and columns the reader may read.
+An app's page SHALL be able to show a whole dashboard by its name, one number, or one chart, with the platform's own component and nothing declared. It SHALL be the same as in the Admin, and every kind of number and chart SHALL be computed only from rows and columns the reader may read.
 
-#### Scenario: A dashboard on a package's page
+#### Scenario: A dashboard on an app's page
 
 ```gherkin
 Given the dashboard "Shop floor" with the number "All tasks" and the chart "Tasks by quantity"
-When the user opens the package's page that shows "Shop floor"
+When the user opens the app's page that shows "Shop floor"
 Then the page shows the same number and the same bars as the Admin
 ```
 

@@ -9,7 +9,7 @@ export function QuestionsAndNotes() {
   const question = useRouterState({ select: (s) => s.location.hash.replace(/^#/, '') || null })
   return (
     <div className="flex flex-col gap-4" data-testid="questions-and-notes-page">
-      <PageHeader title="Questions And Notes" status="From every Table and every package. Only from records you can open." />
+      <PageHeader title="Questions And Notes" status="From every Table and every app. Only from records you can open." />
       <RecordPagesProvider pageFor={useOwnRecordPages()}><Lists question={question} /></RecordPagesProvider>
     </div>
   )
