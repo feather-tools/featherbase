@@ -136,8 +136,9 @@ about the code that no check can verify drifts; don't write it down as fact.
    data, screens or roles. A wall stays only if it stops two apps breaking each
    other on install or upgrade ([ADR 0030](adr/0030-packages-and-modules.md)).
 7. **A person stays in the app they're in.** Opening a record keeps them there,
-   whoever owns its Table. Today a record the app has no page for still opens in
-   the Admin: a known gap, not a pattern to copy.
+   whoever owns its Table: a record the app has no page for opens inside the app
+   too. A known gap, not a pattern to copy: the sidebar's word "Starred" opens
+   the platform's own Starred page, whose records open in the Admin.
 8. **The word is "app"**, in documents, specs and screens: not "package" or
    "module". A heading in an app's sidebar is a section. Names in code stay as
    they are, and so does a Table's Module field.
