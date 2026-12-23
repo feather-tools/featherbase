@@ -1190,5 +1190,5 @@ Then the app's page shows "cold" and "fragile"
 ## Deferred
 
 Marketplace discovery, code signing, isolating untrusted code, running more
-than one server at once, removing an app or deleting its data outright, and
-letting an app remember its own settings are not built yet.
+than one server at once, and letting an app remember its own settings are not
+built yet.
