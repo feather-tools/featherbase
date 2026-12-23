@@ -23,7 +23,7 @@ function TermCard({ term, canEdit }: { term: GlossaryTerm; canEdit: boolean }) {
     <Card id={termAnchor(term.id)} data-testid="glossary-term" className="scroll-mt-4 p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <h3 className="min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">
-          <RecordLink table={GLOSSARY_TABLE} rowId={term.id} name={term.term} canOpen={term.canOpen} onNavigate={(href) => void navigate({ href })} />
+          <RecordLink table={GLOSSARY_TABLE} rowId={term.id} name={term.term} canOpen={term.canOpen} className="[&>span]:font-semibold" onNavigate={(href) => void navigate({ href })} />
         </h3>
         <div className="flex items-center gap-2">
           {term.editedHere && <StatusPill tone="neutral">Edited here</StatusPill>}
