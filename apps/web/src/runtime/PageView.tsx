@@ -63,7 +63,7 @@ export function PageView({ name, search, onSearch }: {
     void client.invalidateQueries({ queryKey: ['home-pages'] })
   }
   return (
-    <div className="flex min-h-[calc(100vh-5rem)] flex-col">
+    <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 5rem)' }}>
       <PageHeader className="mb-3" title={shown.title}
         count={shown.draft ? <span className={tagClasses()}>Draft</span> : undefined}
         actions={actions.length > 0 && actions.map((action, i) => (
