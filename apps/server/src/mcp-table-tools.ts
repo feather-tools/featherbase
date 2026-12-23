@@ -386,30 +386,19 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
     })
 
   tool('list_imports',
-    'The imports into a Table, newest first, each with its run_id, file name, rows added, updated and refused, and when it was undone.',
+    'The imports into a Table that you may see, newest first (up to 100), each with its run_id, file name, rows added, updated and refused, and when it was undone. '
+    + 'Counts are of rows you can read; other_rows says it wrote others.',
     { table: tableArg }, READS,
     async ({ table }) => {
       const def = await definition(table)
-      const query = new URLSearchParams({
-        fields: JSON.stringify(['run_id', 'file_name', 'inserted', 'updated', 'failed', 'reverted_at', 'created_at']),
-        // An import from before runs had ids cannot be undone, so it is not listed.
-        filters: JSON.stringify([['ref_table', '=', def.name], ['run_id', '!=', null]]),
-        order_by: 'created_at desc',
-        limit_page_length: '500',
-      })
-      const { data } = (await api('GET', `${tablePath('Import Log')}?${query}`)) as { data: Json[] }
-      const runs = new Map<string, Json & { inserted: number; updated: number; failed: number }>()
-      for (const part of data) {
-        const id = String(part.run_id)
-        const run = runs.get(id) ?? { run_id: id, file_name: part.file_name, at: part.created_at, inserted: 0, updated: 0, failed: 0, undone_at: null }
-        // Number(null) is 0: a part that wrote nothing of a kind.
-        run.inserted += Number(part.inserted)
-        run.updated += Number(part.updated)
-        run.failed += Number(part.failed)
-        run.undone_at ??= part.reverted_at
-        runs.set(id, run)
+      const { runs } = (await api('GET', `${tablePath(def.name)}:import-runs?limit=100`)) as { runs: Json[] }
+      return {
+        table: def.name,
+        imports: runs.map((run) => ({
+          run_id: run.run_id, file_name: run.file_name, at: run.at, inserted: run.inserted, updated: run.updated, failed: run.failed,
+          other_rows: run.others, undone_at: run.reverted_at,
+        })),
       }
-      return { table: def.name, imports: [...runs.values()] }
     })
 
   tool('undo_import',

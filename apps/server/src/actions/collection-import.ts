@@ -167,7 +167,7 @@ const keyDefinition = (meta: TableMeta, keyColumn: string) => meta.columns.find(
 
 /** #1667: which of these rows this person can read, their value in the key column included. The rows any list would
  *  show them, by the list's own rule, and any shared with them. */
-async function rowsSeenBy(person: string, meta: TableMeta, keyColumn: string, found: { row_id: string; created_by: string }[]): Promise<Set<string>> {
+export async function rowsSeenBy(person: string, meta: TableMeta, keyColumn: string, found: { row_id: string; created_by: string }[]): Promise<Set<string>> {
   const seen = new Set<string>()
   if (!found.length) return seen
   if (await hasPermission(person, meta.name, 'read')) {

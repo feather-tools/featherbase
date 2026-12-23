@@ -60,6 +60,7 @@ import {
 import './actions/core-row-actions'
 import './actions/collection-import'
 import './actions/collection-import-options'
+import './actions/collection-import-runs'
 import './actions/collection-import-revert'
 import './actions/source-actions'
 import './actions/motherduck-actions'
