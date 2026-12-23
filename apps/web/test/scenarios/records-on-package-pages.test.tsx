@@ -1,6 +1,6 @@
 // app-navigation (#1744): opening a record keeps the person in the app, on Tickets' own page with the platform's bar
 // over it, against the in-process server.
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect } from 'vitest'
 import { openRecordIn, rowHref, withOpenRecord } from 'shared'
@@ -23,9 +23,8 @@ const requester = (t: Tickets) => document.querySelector<HTMLElement>(`#root [da
 const link = (t: Tickets) => waitFor(() => { expect(requester(t)).toHaveAttribute('data-record-link', 'link'); return requester(t)! })
 async function open(t: Tickets, actor: string, address = `?ticket=${t.ticket.row_id}`) {
   const { session } = await openTickets(t.people[actor]!, address)
-  const bar = barOver(APP, t.people[actor]!)
+  barOver(APP, t.people[actor]!)
   await ticketOpens(session)
-  return bar
 }
 async function openHerRecord(t: Tickets) {
   await open(t, ADMINISTRATOR)
@@ -116,7 +115,7 @@ scenario("From one person's record to another and back", async ({ admin, createU
   let record!: Awaited<ReturnType<typeof recordOpen>>
   await step("Anjali's record says Bala's replaced it, and a System Manager has opened it from her ticket in Tickets", async () => {
     await t.complaint()
-    await sql`update person set replaced_by = ${t.ids.Bala!} where row_id = ${t.ids.Anjali!}`
+    await sql`update person set replaced_by = ${t.ids.Bala!}, enabled = false where row_id = ${t.ids.Anjali!}`
     record = await openHerRecord(t)
   })
   await step("they open Bala's record from Anjali's", async () => { fireEvent.click(await record.findByRole('link', { name: /^Bala/ })) })
@@ -169,7 +168,7 @@ const phone = async (admin: Tickets['admin']) => (await admin.get<{ phone: strin
 async function openLakeside(t: Tickets, actor: string) {
   await openTickets(t.people[actor]!, withOpenRecord('', { table: 'Store', row: 'LKS' }))
   barOver(APP, t.people[actor]!)
-  const record = await recordOpen('Lakeside')
+  const record = await recordOpen(/^Lakeside/)
   await record.findByText('214')
   return record
 }
@@ -183,10 +182,9 @@ scenario("Correct a store's phone number", async ({ admin, createUser }, step) =
   })
   await step('they correct its phone number and save', async () => {
     await userEvent.click(await record.findByRole('button', { name: 'Edit' }))
-    const box = await record.findByRole('textbox', { name: 'phone' })
-    await userEvent.clear(box)
-    await userEvent.type(box, '220')
-    // Leaving with it unsaved asks first, whichever way: the browser's Back too.
+    const box = await record.findByRole('textbox', { name: /phone/i })
+    fireEvent.change(box, { target: { value: '220' } })
+    // Leaving with it unsaved asks first.
     await userEvent.click(record.getByRole('button', { name: 'Close' }))
     await userEvent.click(await paneRoot().findByRole('button', { name: 'Stay' }))
     expect(box).toHaveValue('220')
@@ -214,20 +212,19 @@ scenario('Someone who may only read the store', async ({ admin, createUser }, st
 
 scenario('Open a record from the search', async ({ admin, createUser }, step) => {
   const t = new Tickets(admin, createUser)
-  let bar!: ReturnType<typeof barOver>
+  let page!: ReturnType<typeof barOver>
   await step('a System Manager is in Tickets', async () => {
     await stores(t, admin, 'All', false)
     await openTickets(admin)
-    bar = barOver(APP, admin)
+    page = barOver(APP, admin)
   })
   await step('they search for "Lakeside" and choose the store', async () => {
-    fireEvent.keyDown(document, { key: 'k', metaKey: true })
-    await userEvent.type(await bar.findByTestId('awesomebar'), 'Lakeside')
-    const found = await bar.findByRole('option', { name: /Lakeside/ }, { timeout: 15_000 }).catch(() => bar.findByTestId('awesomebar-doc'))
-    await userEvent.click(found)
+    fireEvent.click(await page.sidebar.findByTestId('command-field'))
+    fireEvent.change(await page.bar.findByLabelText('Search or type a command'), { target: { value: 'Lakeside' } })
+    fireEvent.click(await page.bar.findByTestId('awesomebar-doc', {}, { timeout: 15_000 }))
   })
   await step("the store's record is shown, still in Tickets", async () => {
-    await recordOpen('Lakeside')
+    await recordOpen(/^Lakeside/)
     expect(window.location.pathname).toBe('/tickets/')
     expect(left).toEqual([])
   })

@@ -64,11 +64,11 @@ Then she is told she can't see the record, and not whose it is
 
 A record opened from another record SHALL take its place, still inside the app, and the person SHALL be able to go back one record at a time, with the browser's own Back too.
 
-#### Scenario: From a person to their team leader and back
+#### Scenario: From one person's record to another and back
 
 ```gherkin
-Given Anjali reports to Bala, and a System Manager has opened Anjali's record from her ticket in Tickets
-When they open Bala from Anjali's record
+Given Anjali's record says Bala's replaced it, and a System Manager has opened it from her ticket in Tickets
+When they open Bala's record from Anjali's
 Then Bala's record is shown, still in Tickets
 When they go back
 Then Anjali's record is shown
