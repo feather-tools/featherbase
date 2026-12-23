@@ -9,7 +9,7 @@
   The agreed design (list-stay, list-starred, record, tickets, and these):
     starred-open                               the sidebar's Starred row unfolded
     starred-page · starred-finished            the Starred page; its Finished group opened
-    tickets                                    inside a package that draws its own screens
+    tickets                                    inside an app that draws its own screens
   All names and figures are made up.
 -->
 <html lang="en" data-theme="light">
@@ -237,7 +237,7 @@
         <span class="fb-muted">Owner</span><span>${personLink(r.owner)}</span></div></section>`
   }
 
-  // ==== Inside Tickets, a package that draws its own screens ====
+  // ==== Inside Tickets, an app that draws its own screens ====
   function tickets() {
     const open = data.tickets[0]
     return `
