@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-// How a site file is read and names its packages: the readers local start and the image build use too.
+// How a site file is read and names its apps: the readers local start and the image build use too.
 import { InstanceAppError, RepoNameError, repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
 import { filesRoot, formerLayout, readSite, SiteFileError, SITES_FOLDER, siteSettings } from '../../../tools/site-file.mjs'
 import { checkSettingsFile, type InstanceSettingsFile } from './instance-settings'
@@ -191,8 +191,8 @@ export interface ValidateOptions {
   /** In place of a commit, where no history is at hand (a deploy): each app as
    *  it was, by name, and what to call that state in the report. */
   earlier?: { label: string; manifest: (app: string) => unknown }
-  /** The folders of every site's packages, in place of the paths its site
-   *  file lists: an image holds its packages where it built them. */
+  /** The folders of every site's apps, in place of the paths its site
+   *  file lists: an image holds its apps where it built them. */
   instanceApps?: string[]
 }
 
@@ -236,7 +236,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
   }
 
-  // 2. Each site: its packages, its settings, the Tables it links.
+  // 2. Each site: its apps, its settings, the Tables it links.
   const instances: (ValidateReport['instances'][number] & { folder: string; file?: InstanceSettingsFile })[] = []
   // Each repository of apps holding an instance is named, once, reported at
   // its first instance: its folder inside the platform, else its featherbase-repo.json.
@@ -263,7 +263,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
       continue
     }
     try {
-      if (!options.instanceApps && !site.packages.length) fail('lists no packages')
+      if (!options.instanceApps && !site.packages.length) fail('lists no apps in its "packages"')
       const context = { root: filesRoot(folder), platform: platformRoot }
       if (!options.instanceApps) nameRepository(context.root, where)
       for (const path of options.instanceApps ?? site.packages) {
@@ -295,9 +295,9 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
         listed.push({ where, message: 'names no environments: every environment gets the same settings' })
       const links = checked.file && complete ? linkedTables(checked.file).filter((table) => !tables.has(table)) : []
       for (const table of new Set(links.filter(appOf)))
-        fail(`links the Table ${table}, which none of the site's packages declares`)
+        fail(`links the Table ${table}, which none of the site's apps declares`)
       const plain = links.filter((table) => !appOf(table))
-      if (plain.length) listed.push({ where, message: `links ${and(plain)}: declared by none of its packages (the platform's own, or made on the site)` })
+      if (plain.length) listed.push({ where, message: `links ${and(plain)}: declared by none of its apps (the platform's own, or made on the site)` })
     } catch (error) { fail(errorMessage(error)) }
   }
 
@@ -414,7 +414,7 @@ export function formatReport(report: ValidateReport): string {
   if (report.instances.length) lines.push('Sites')
   for (const instance of report.instances) {
     if (errorsAt(instance.path).length) { failed(instance.path); continue }
-    lines.push(`  ✓ ${instance.path}  ${count(instance.apps.length, 'package')}; environments: ${instance.environments.join(', ') || 'none named'}`)
+    lines.push(`  ✓ ${instance.path}  ${count(instance.apps.length, 'app')}; environments: ${instance.environments.join(', ') || 'none named'}`)
   }
   if (report.listed.length) lines.push('Listed, not errors', ...report.listed.map((entry) => `  - ${entry.where}: ${entry.message}`))
   if (report.needsOwner?.length) {

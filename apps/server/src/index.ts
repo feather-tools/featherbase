@@ -2277,7 +2277,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
-servePlatformModules(app) // ADR 0030 §4: the modules a package's page imports by name
+servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
 /** Boot this process as the server: refuse a bad configuration, listen on

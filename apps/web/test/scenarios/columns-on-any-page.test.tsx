@@ -1,4 +1,4 @@
-// #1670: the platform's field for any column on a package's page (test-apps/visits, ./visits-page): naming the Table
+// #1670: the platform's field for any column on an app's page (test-apps/visits, ./visits-page): naming the Table
 // and the column is enough, and each kind of column gets the Admin's control. What the page saves is read back in the
 // real Admin form. Against the in-process server, as a person with the app's role.
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'

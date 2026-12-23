@@ -6,7 +6,7 @@ import { getMeta } from './meta'
 import { principalNames } from './people-directory'
 import { who, type Env } from './route-context'
 
-// #1658: who a row is assigned to, for everyone who can open the row (the Admin and any package's page). The name
+// #1658: who a row is assigned to, for everyone who can open the row (the Admin and any app's page). The name
 // needs no right to read people, as a row's "changed by" doesn't (#1224); nothing else about the person or their
 // to-do is said. `can_open`: whether the viewer may open that person. Assigning is POST /api/assign (index.ts).
 export const assignmentRoutes = new Hono<Env>()

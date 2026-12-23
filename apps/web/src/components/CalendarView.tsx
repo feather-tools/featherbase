@@ -1,4 +1,4 @@
-// UI-021: the Admin's calendar. The calendar is the UI kit's (#1663), the same one a package's page shows; it reads and
+// UI-021: the Admin's calendar. The calendar is the UI kit's (#1663), the same one an app's page shows; it reads and
 // saves through the Admin's client (lib/api.ts names it for the kit) and asks the server which events this person may
 // move. The heading and the way back to the list stay the Admin's.
 import { Link as RouterLink, useNavigate } from '@tanstack/react-router'

@@ -244,7 +244,7 @@ describe('app registry: install lifecycle', () => {
         })
         await expectStatus(response, 417)
         expect(await response.json()).toEqual({ error: {
-          type: 'ValidationError', message: 'Enable/disable requires an installed runtime package',
+          type: 'ValidationError', message: 'Enable/disable requires an app installed from its own files',
         } })
         expect(await state()).toEqual(before)
       }
@@ -325,7 +325,7 @@ describe('app registry: legacy row tolerance', () => {
     await loadInstalledApps()
   })
 
-  test('each installed runtime package says how to recover it when it cannot run as recorded', async () => {
+  test('each installed runtime app says how to recover it when it cannot run as recorded', async () => {
     const row = (name: string, version: string | null, pending: boolean) =>
       sql`insert into installed_app (name, tables, runtime_package, package_version, activation_pending)
           values (${name}, ${sql.json([])}, true, ${version}, ${pending})`

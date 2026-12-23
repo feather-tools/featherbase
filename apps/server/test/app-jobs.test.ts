@@ -492,7 +492,7 @@ describe('a job name belongs to one owner', () => {
     const failures = async (jobs: Job[]) => (await discoverPackages([await writeApp({ jobs })])).map((f) => f.error)
     expect((await failures([{ ...sweep, cadence: 'fortnightly' }]))[0]).toContain("A job's cadence must be one of every minute, every 15 minutes, hourly, every 4 hours, daily")
     expect((await failures([{ ...sweep, grants: ['delete_everything'] }]))[0]).toContain('A job grant must be one of read_people, disable_people, email_system_managers')
-    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['Package handlers and authorization callbacks must match declared names'])
+    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['App handlers and authorization callbacks must match declared names'])
     expect(await failures([{ ...overreach, grants: [], identifiers: [SYSTEM] }])).toEqual(['The job overreach names identifier systems, which only a job granted read_people reads'])
   })
 })

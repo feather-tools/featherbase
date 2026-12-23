@@ -2,7 +2,7 @@
 <!--
   Mockup, after: the Table Settings page, for a Table's managers. Opened from More → Table Settings on the list.
   It holds what More's "Table administration" held: columns, naming, permissions, merge, new view, rename, archive, delete.
-  The walls stream may add "Rules From Other Packages". All names and figures are made up.
+  The walls stream may add "Rules From Other Apps". All names and figures are made up.
 -->
 <html lang="en" data-theme="light">
 <head>
@@ -91,11 +91,11 @@
           </table>
         </div>`,
         '<a href="#permissions" class="fb-button">Edit Permissions</a>', 'wide')}
-      ${card('c-rules', 'Rules From Other Packages', `
-        <p class="fb-text fb-muted">Other packages check Task too, after its own rules, in this order. A paused one belongs to a package that is off.</p>
-        <div class="fb-table-scroll" role="region" aria-label="Rules from other packages" tabindex="0">
+      ${card('c-rules', 'Rules From Other Apps', `
+        <p class="fb-text fb-muted">Other apps check Task too, after its own rules, in this order. A paused one belongs to an app that is off.</p>
+        <div class="fb-table-scroll" role="region" aria-label="Rules from other apps" tabindex="0">
           <table class="fb-table fb-table--compact">
-            <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">Package</th><th scope="col">Rule</th><th scope="col">What It Checks</th><th scope="col"></th></tr></thead>
+            <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">App</th><th scope="col">Rule</th><th scope="col">What It Checks</th><th scope="col"></th></tr></thead>
             <tbody>${data.rules.map((r) => `<tr>
               <td class="fb-num">${r.order}</td>
               <th scope="row"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.app)}"><span class="fb-record-name">${esc(r.app)}</span></a></th>
@@ -112,7 +112,7 @@
         <p class="fb-text">Archive hides Task from lists and menus and keeps its rows; you can bring it back. Delete removes Task and its ${fbLook.count(data.rows)} rows for good.</p>
         <div class="fb-row"><button type="button" class="fb-button">Rename…</button><button type="button" class="fb-button">Archive</button><button type="button" class="fb-button fb-button--danger">Delete Table…</button></div>`)}
     </div>
-    <p class="fb-small fb-muted">Who sees what: Columns for anyone who may shape this Table's columns; the rest for System Managers, as in More today. A card with nothing this person may do is left out. Rules From Other Packages shows to anyone who may read the Table, and is left out when no package has a rule on it.</p>`
+    <p class="fb-small fb-muted">Who sees what: Columns for anyone who may shape this Table's columns; the rest for System Managers, as in More today. A card with nothing this person may do is left out. Rules From Other Apps shows to anyone who may read the Table, and is left out when no app has a rule on it.</p>`
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// #1663: a package's page showing the platform's board, calendar and timeline of its Jobs. No build: React and the kit
+// #1663: an app's page showing the platform's board, calendar and timeline of its Jobs. No build: React and the kit
 // come from the platform's import map, and the kit's page client signs in by the cookie. The page names only the Table.
 import { createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'

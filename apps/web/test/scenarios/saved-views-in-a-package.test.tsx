@@ -1,4 +1,4 @@
-// #1665: a Table's saved views on a package's page and in the Admin's list, on the same rows, against the in-process
+// #1665: a Table's saved views on an app's page and in the Admin's list, on the same rows, against the in-process
 // server.
 import { cleanup, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -13,7 +13,7 @@ afterEach(leavePantry)
 
 const TWO_SHELVES = [['Apricots', 'Top', 5], ['Cumin', 'Bottom', 1]] as const
 
-scenario("A view saved in the Admin opens on a package's page", async ({ admin, createUser }, step) => {
+scenario("A view saved in the Admin opens on an app's page", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots" on the shelf "Top" and "Cumin" on the shelf "Bottom"', async () => {
@@ -42,7 +42,7 @@ scenario("A view saved in the Admin opens on a package's page", async ({ admin, 
   })
 }, 90_000)
 
-scenario("A view saved on a package's page opens in the Admin", async ({ admin, createUser }, step) => {
+scenario("A view saved on an app's page opens in the Admin", async ({ admin, createUser }, step) => {
   let user = admin
   await step('the items "Apricots" on the shelf "Top" and "Cumin" on the shelf "Bottom"', async () => {
     user = await pantry(admin, createUser, TWO_SHELVES)
@@ -75,7 +75,7 @@ scenario("A view saved on a package's page opens in the Admin", async ({ admin, 
   })
 }, 90_000)
 
-scenario("Reset on a package's page brings back the Table's default list", async ({ admin, createUser }, step) => {
+scenario("Reset on an app's page brings back the Table's default list", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the item "Apricots" on the shelf "Top", and the user took the column "Shelf" off their list', async () => {

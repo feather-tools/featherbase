@@ -1,5 +1,5 @@
 // #1242 (admin-lists 6): a list's pages, "1–20 of 120" on the left, then Prev and Next. #1665: the UI kit's, so the
-// Admin's list and a package page's list turn their pages alike.
+// Admin's list and an app page's list turn their pages alike.
 import { buttonClasses } from './Button'
 import { fmtCount } from './format'
 

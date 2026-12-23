@@ -1,4 +1,4 @@
-// dashboards-and-home-pages (#1664): numbers, charts and a whole dashboard on a package's page. The page is the kit's
+// dashboards-and-home-pages (#1664): numbers, charts and a whole dashboard on an app's page. The page is the kit's
 // part mounted alone, with nothing declared, as a page of test-apps/other mounts it, against the in-process server.
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -26,7 +26,7 @@ afterEach(async () => {
   await loadInstalledApps()
 })
 
-/** A package's page holding `parts`, signed in as the page's own client is (here, the tab's stored sign-in). */
+/** An app's page holding `parts`, signed in as the page's own client is (here, the tab's stored sign-in). */
 function onThePage(as: TestClient, parts: ReactNode) {
   cleanup()
   localStorage.setItem('fc_token', as.token!)
@@ -55,14 +55,14 @@ async function tasks(admin: TestClient) {
 }
 const save = (as: TestClient, row_id: string, more: object = {}) => as.post('/api/save_row', { table: ERRAND, row: { row_id, title: row_id, ...more } })
 
-scenario("A dashboard on a package's page", async ({ admin }, step) => {
+scenario("A dashboard on an app's page", async ({ admin }, step) => {
   await step(/^the dashboard "Shop floor"/, async () => {
     await tasks(admin)
     await admin.post('/api/save_row', { table: 'Dashboard', row: { row_id: 'Shop floor', label: 'Shop floor', config: {
       cards: [{ label: 'All tasks', table: 'other.task' }], charts: [{ label: 'Tasks by quantity', table: 'other.task', group_by: 'quantity' }] } } })
   })
   let page: unknown
-  await step(/opens the package's page/, async () => {
+  await step(/opens the app's page/, async () => {
     onThePage(admin, <Dashboard name="Shop floor" />)
     page = [await number('All tasks'), await bars('Tasks by quantity')]
     expect(page).toEqual(['3', ['3: 2', '5: 1']])
