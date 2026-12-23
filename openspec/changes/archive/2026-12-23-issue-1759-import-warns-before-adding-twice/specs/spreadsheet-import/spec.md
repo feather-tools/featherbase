@@ -2,7 +2,7 @@
 
 ### Requirement: A fully overlapping append is deliberate
 
-When the user chooses no matching column and every incoming row is already there, the import SHALL warn that appending adds another set and require explicit acknowledgement before proceeding. The rows are already there when each has a distinct nonblank value matching exactly one readable existing row in an eligible mapped column whose values the user may read, or when each is held, once or more, by a readable row with every value it gives in the columns the user may read. The user SHALL be able to choose a matching column instead; deliberate append remains available, and an inability to check overlap SHALL NOT be treated as proof that no rows overlap.
+When the user chooses no matching column and every incoming row is already there, the import SHALL warn that appending adds another set and require explicit acknowledgement before proceeding. The user SHALL be able to choose a matching column instead; deliberate append remains available, and an inability to check overlap SHALL NOT be treated as proof that no rows overlap.
 
 #### Scenario: Appending the identical file waits for acknowledgement
 
@@ -30,6 +30,22 @@ When the user checks overlap before appending the identical zones file
 Then all 61 rows are reported as overlapping without an available matching key
 ```
 
+## REMOVED Requirements
+
+### Requirement: An import on an app's page adds no row twice unasked
+
+**Reason**: The Admin now keeps the same promise.
+**Migration**: See "A stopped import adds no row twice unasked".
+
+## ADDED Requirements
+
+### Requirement: Rows count as already there by value
+
+A file's rows are already there when each has a distinct nonblank value matching
+exactly one readable existing row in an eligible mapped column whose values the
+user may read. They SHALL also count as there when each is held, once or more,
+by a readable row with every value it gives in the columns the user may read.
+
 #### Scenario: Rows that are there twice are still warned about
 
 - **WHEN** a file's rows are in the table twice already and the user imports the
@@ -41,15 +57,6 @@ Then all 61 rows are reported as overlapping without an available matching key
 
 - **WHEN** the user imports one new item for a shelf that already holds items
 - **THEN** the import adds it without a warning
-
-## REMOVED Requirements
-
-### Requirement: An import on an app's page adds no row twice unasked
-
-**Reason**: The Admin now keeps the same promise.
-**Migration**: See "A stopped import adds no row twice unasked".
-
-## ADDED Requirements
 
 ### Requirement: A stopped import adds no row twice unasked
 
