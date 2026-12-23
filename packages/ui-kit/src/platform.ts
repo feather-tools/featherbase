@@ -326,6 +326,9 @@ export function usePlatformChange(): (...topics: string[]) => Promise<void> {
   }
 }
 
+/** #1410: the same for code outside React, whose components read through `calls`. */
+export function platformChanged(calls: PlatformCalls, ...topics: string[]): Promise<void> { return storeOf(calls).changed(topics) }
+
 /** Drops every answer the kit holds in this window, in every store: for a page whose person changed in place. The
  *  Admin calls it when its session is set or cleared. */
 export function forgetPlatformReads(): void {

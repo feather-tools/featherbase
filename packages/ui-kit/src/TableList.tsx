@@ -9,8 +9,16 @@
 // the list's own names (`list.filters`, `list.sort`, `list.page`), leaving the page's path and other parameters alone,
 // so a reload, Back or a shared link shows the same list. The person's sort and filters are remembered for them on
 // the Table, in the same place the Admin's list keeps them, so the two open alike.
+//
+// #1410: a page may take pieces off the list and add to it:
+//
+//   <TableList table="pantry.item" without={['bulk', 'views']} where={[['status', '!=', 'Done']]}
+//     rowActions={(row) => <Button …>Mark Done</Button>} extraColumns={[{ label: 'Days Left', value: daysLeft }]} />
+//
+// A list made to a page's own shape opens the way the page says, for everyone: what a person last chose on the
+// Admin's list of the same Table neither shapes it nor is changed by it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
+import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
 import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
@@ -21,7 +29,7 @@ import { EmptyState } from './EmptyState'
 import { useFitToWindow } from './fit-to-window'
 import { fmtCount } from './format'
 import { ChevronDown } from './icons'
-import { listDefaultsWith, listDiffers, listFields, listOrder, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { listDefaultsWith, listDiffers, listFields, listOrder, namedColumns, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
 import { AddFilterRow, FilterChips } from './ListFilterChips'
 import { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
@@ -107,42 +115,71 @@ function useListAddress(name: string, fresh: boolean) {
 
 /** The names of the rows the shown links point at, as the platform answers them for this person: null for a row they
  *  may not read, none while its name is on its way. */
-function useLinkNames(refs: RowRef[]): Map<string, string | null> {
+export function useLinkNames(refs: RowRef[]): Map<string, string | null> {
   const titles = useRowTitles(refs)
   return new Map(refs.flatMap((ref, i) => (titles[i] === undefined ? [] : [[`${ref.table}\u0000${ref.row_id}`, titles[i]] as const])))
 }
 
+const LAYOUT = new Set(['Section Break', 'Column Break', 'Sub-table'])
+/** Every column the person may read that holds a value on the row itself. */
+const readableColumns = (meta: (ListTableMeta & { readable_columns?: string[] }) | undefined): string[] =>
+  (meta?.columns ?? []).filter((column) => !LAYOUT.has(column.column_type) && (!meta?.readable_columns || meta.readable_columns.includes(column.column_name))).map((column) => column.column_name)
+
 const blank = (value: unknown) => value == null || value === ''
 
 /** A link column's filter box: the platform's picker (#1670), which offers only the rows this person may read. */
-const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
+export const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
   <RecordPicker table={field.reference_table ?? ''} rowsTable={field.reference_base ?? field.reference_table ?? ''} value={value}
     onChange={(picked) => onChange(picked)} name={field.column_name} label={field.label ?? field.column_name}
     placeholder={`Reference: ${field.reference_table ?? ''}`} className={className} inputProps={{ 'data-testid': testId }} forFilter />
 )
 
 /** The Table a link column points into, for this row (#881: a link to a row of any Table names it in another column). */
-function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
+export function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
   if (column.table_column) return blank(row[column.table_column]) ? null : String(row[column.table_column])
   return column.column_type === 'Reference' ? column.reference_base ?? column.reference_table ?? null : null
 }
 
+type ListRow = Record<string, unknown>
+/** What a page changes about the platform's list. */
+export interface TableListShape {
+  /** The pieces to draw the list without. */
+  without?: readonly ListPiece[]
+  /** Conditions the list always keeps: the person sees no chip for them and can't take them off. */
+  where?: readonly Filter[]
+  /** The columns to show, in this order, instead of the Table's own. */
+  columns?: readonly string[]
+  /** How the list is sorted until the person sorts it. */
+  sort?: ListSort
+  /** The page's own columns, after the Table's. `value` is given the whole row, as far as the person may read it. */
+  extraColumns?: readonly { label: string; value: (row: ListRow) => ReactNode }[]
+  /** The page's own buttons on each row, at its end. */
+  rowActions?: (row: ListRow) => ReactNode
+  /** Draws no panel of its own: the page has one already. */
+  plain?: boolean
+}
+const shaped = (shape: TableListShape) => Object.values(shape).some((part) => (Array.isArray(part) ? part.length > 0 : part !== undefined))
+
 /** One Table's list, the same as the Admin's, for an app's page. `name`: the list's part of the page's address,
  *  for a page that places two lists. */
-export function TableList({ table, name = 'list' }: { table: string; name?: string }) {
+export function TableList({ table, name = 'list', ...shape }: { table: string; name?: string } & TableListShape) {
   // A page may turn its list to another Table (tabs): that is another list, with its own choices, saves and address.
   const first = useRef(table)
   const turned = useRef(false)
   if (first.current !== table) turned.current = true
-  return <OneTableList key={`${name}\u0000${table}`} table={table} name={name} fresh={turned.current} />
+  return <OneTableList key={`${name}\u0000${table}`} table={table} name={name} fresh={turned.current} shape={shape} />
 }
 
-function OneTableList({ table, name, fresh }: { table: string; name: string; fresh: boolean }) {
+function OneTableList({ table, name, fresh, shape }: { table: string; name: string; fresh: boolean; shape: TableListShape }) {
+  // #1410: a list a page has shaped is the page's, not the person's: nothing is read from or kept in their settings.
+  const personal = !shaped(shape)
+  const has = (piece: ListPiece) => !shape.without?.includes(piece)
+  const always: Filter[] = [...(shape.where ?? [])]
   const calls = usePlatform()
   const at = encodeURIComponent(table)
   const meta = usePlatformRead<ListTableMeta & RowsWritableMeta>(`/api/table/${at}:meta`)
   const display = usePlatformRead<DisplaySettings>('/api/settings')
-  const own = usePlatformRead<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`)
+  const own = usePlatformRead<{ settings: OwnSettings | null }>(personal ? `/api/user_settings/${at}` : null)
   const tableDefault = usePlatformRead<{ default: { settings?: TableViewSettings } | null }>(`/api/table_view_default/${at}`)
   const address = useListAddress(name, fresh)
   const [unsaved, setUnsaved] = useState(false)
@@ -161,7 +198,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   // An answer held from an earlier visit to this list may be old, so the first view waits for the one on its way.
   const ownRead = useRef(false)
   if (!own.loading) ownRead.current = true
-  const ownSettled = ownRead.current && (own.data !== undefined || own.error !== undefined)
+  const ownSettled = !personal || ownRead.current && (own.data !== undefined || own.error !== undefined)
   const defaultSettled = tableDefault.data !== undefined || tableDefault.error !== undefined
   const mine: OwnSettings = { ...own.data?.settings, ...chosen }
   const td: TableViewSettings = tableDefault.data?.default?.settings ?? {}
@@ -172,7 +209,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   useEffect(() => {
     if (settledAddress.current || !ownSettled) return
     settledAddress.current = true
-    if (address.filters === null) address.write({ filters: JSON.stringify(remembered) }, 'replace')
+    if (personal && address.filters === null) address.write({ filters: JSON.stringify(remembered) }, 'replace')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownSettled])
 
@@ -184,9 +221,12 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
 
   const arrangement: Required<ColumnArrangement> = { shownCols: strings(mine.shownCols), hiddenCols: strings(mine.hiddenCols) }
   const defaults = meta.data ? listDefaultsWith(meta.data, td) : new Set<string>()
-  const columns = meta.data ? viewColumns(meta.data, arrangement, defaults) : []
+  const columns = !meta.data ? [] : shape.columns?.length
+    ? namedColumns(meta.data, shape.columns)
+    : viewColumns(meta.data, arrangement, defaults)
+  const added = Boolean(shape.extraColumns?.length || shape.rowActions)
   const compact = typeof mine.compact === 'boolean' ? mine.compact : td.compact ?? false
-  const { shownSort, orderBy } = listOrder(meta.data, address.sort ?? mine.sort ?? null, td.sort)
+  const { shownSort, orderBy } = listOrder(meta.data, address.sort ?? mine.sort ?? null, shape.sort ?? td.sort)
   const start = (address.page - 1) * PAGE
   // A page the address names as no whole number of 1 or more is written back as the page shown.
   const pageWritten = address.page > 1 ? String(address.page) : null
@@ -196,11 +236,13 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   }, [address.pageAsWritten, pageWritten])
 
   const query = new URLSearchParams()
-  // Retired's own filter narrows the rows and is never a chip.
-  const ownFilters: Filter[] = retirable && status === 'retired' ? [['retired_at', '!=', null]] : []
+  // Retired's own filter, and the page's, narrow the rows and are never a chip.
+  const ownFilters: Filter[] = [...always, ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
   const asked: Filter[] = [...(filters ?? []), ...ownFilters]
   if (asked.length) query.set('filters', JSON.stringify(asked))
-  query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : [])])]))
+  query.set('fields', JSON.stringify([...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : []),
+    // The page's own columns and buttons are given the whole row, with the stamp a save of it takes.
+    ...(added ? [...readableColumns(meta.data), 'updated_at'] : [])])]))
   if (withRetired) query.set('with_retired', 'true')
   if (orderBy) query.set('order_by', orderBy)
   query.set('limit_start', String(start))
@@ -228,6 +270,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   /** Keeps a choice for this person, in the order it was made. `said`: a failure is said (the sort, as the Admin's
    *  list says it); a filter that wasn't remembered still shows, as the Admin's does. */
   function keep(change: OwnSettings, said: boolean) {
+    if (!personal) return
     saves.current = saves.current
       .then(() => calls.put(`/api/user_settings/${at}`, change))
       .then(() => storeOf(calls).saved<{ settings: OwnSettings | null }>(`/api/user_settings/${at}`, (held) => ({ ...held, settings: { ...held.settings, ...change } })))
@@ -247,6 +290,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   /** Reset to the Table's Default: after every save on its way, so none lands later and brings a choice back. The
    *  filters stay, as in the Admin. */
   async function resetView() {
+    if (!personal) { setChosen({}); address.write({ sort: null, page: null }, 'replace'); return }
     const before = chosen
     saves.current = saves.current
       .then(() => calls.post(`/api/user_settings/${at}/reset`, {}))
@@ -263,7 +307,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
     choose({ status: next })
   }
   const quickFilter = useQuickFilter({
-    table, meta: meta.data, filters: filters ?? [], withRetired, enabled: filters !== null,
+    table, meta: meta.data, filters: filters ?? [], withRetired, enabled: filters !== null && has('quick-filter'),
     pageFilters: ownFilters,
     open: mine.narrowOpen === true,
     onOpenChange: (open) => choose({ narrowOpen: open }),
@@ -282,7 +326,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
   const held = filters ? heldByBoxes(meta.data, filters) : new Set<number>()
   const settings = display.data
   // EDS-13: rows nobody may change here have no boxes and no bar.
-  const selectable = !isRowsReadOnly(meta.data)
+  const selectable = has('bulk') && !isRowsReadOnly(meta.data)
   const viewDiffers = ownSettled && listDiffers(meta.data, td, { arrangement, shownSort, compact, status, narrowOpen: mine.narrowOpen === true })
   const density = compact ? 'compact' : 'comfortable'
   // #1276: the column a list totals: money first, then other measures.
@@ -297,7 +341,11 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
     const id = String(row.row_id)
     if (lead.column_name === 'row_id' || blank(row[lead.column_name])) return id
     const into = linkTable(lead, row)
-    if (into) return linkNames.get(`${into}\u0000${String(row[lead.column_name])}`) ?? rowDisplayTitle(meta.data!, row, id)
+    if (into) {
+      const linked = linkNames.get(`${into}\u0000${String(row[lead.column_name])}`)
+      // Not to be named to this person: said plainly, since the row's own words would read as this column's value.
+      return linked === null ? UNSEEN_ROW : linked ?? rowDisplayTitle(meta.data!, row, id)
+    }
     return words(lead, row)
   }
   const cellOf = (column: ListColumn, row: Record<string, unknown>): ReactNode => {
@@ -329,7 +377,7 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
 
   return (
     // The page's one white panel, as the Admin's list sits on (#1348).
-    <div className={panelClasses('p-4 sm:px-7 sm:py-6')} data-testid="table-list">
+    <div className={shape.plain ? undefined : panelClasses('p-4 sm:px-7 sm:py-6')} data-testid="table-list">
       {unsaved && (
         <div className="mb-3" data-testid="list-settings-error">
           <Notice tone="negative">
@@ -337,18 +385,18 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
           </Notice>
         </div>
       )}
-      {filters !== null && <SavedViewsBar table={table} filters={filters} onApply={(next) => changeFilters(next)} naming={namingView} onNamingChange={setNamingView} />}
+      {filters !== null && has('views') && <SavedViewsBar table={table} filters={filters} onApply={(next) => changeFilters(next)} naming={namingView} onNamingChange={setNamingView} />}
       {/* #1289: the filters (and their chips) wrap inside the left part, so the count and Views keep the first line. */}
       <div className="mb-2 flex flex-wrap items-start gap-2" data-testid="list-filter-row">
         <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-end gap-2">
           {filters !== null && (
             <>
-              <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />
-              <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />
+              {has('search') && <ListSearch meta={meta.data} filters={filters} onChange={changeFilters} label={label} />}
+              {has('filters') && <StandardFilters meta={meta.data} filters={filters} onChange={changeFilters} linkBox={pickerBox} />}
             </>
           )}
           {/* #1623: Status, labelled like the boxes beside it: which rows show by whether they are retired. */}
-          {retirable && (
+          {retirable && has('status') && (
             <div className="flex flex-col gap-0.5">
               <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
               <Segmented label="Status" value={status}
@@ -358,35 +406,37 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
           )}
           {filters !== null && (
             <>
-              <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
-                Add filter
-                <ChevronDown aria-hidden data-chevron size={18} />
-              </Button>
-              {quickFilter.button}
+              {has('add-filter') && (
+                <Button aria-expanded={addFilterOpen} onClick={() => setAddFilterOpen((open) => !open)} data-testid="filter-toggle">
+                  Add filter
+                  <ChevronDown aria-hidden data-chevron size={18} />
+                </Button>
+              )}
+              {has('quick-filter') && quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
-              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined} flow />
+              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
             </>
           )}
         </div>
         {/* Level with the boxes' controls, below their labels (a text-xs line and gap-0.5). */}
         <div className={`ml-auto flex max-w-full flex-wrap items-center gap-3 ${filters !== null && hasFieldBoxes(meta.data) ? 'mt-[1.125rem]' : ''}`} data-testid="list-view-tools">
-          <span className="text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>
-          {sumColumn && settings && filters !== null && !withRetired && <ListTotal table={table} filters={filters} column={sumColumn} settings={settings} />}
-          <ViewsMenu compact={compact} onCompact={(next) => choose({ compact: next })}
+          {has('total') && <span className="text-[13px] text-ink-subtle" data-testid="list-total">{fmtCount(total)} total</span>}
+          {has('total') && sumColumn && settings && filters !== null && !withRetired && <ListTotal table={table} filters={[...filters, ...always]} column={sumColumn} settings={settings} />}
+          {has('views') && <ViewsMenu compact={compact} onCompact={(next) => choose({ compact: next })}
             columns={{ meta: meta.data, defaults, arrangement, disabled: !ownSettled, onChange: (next) => choose({ ...next }) }}
             more={(close) => Boolean(filters?.length) && <SaveViewItem onSelect={() => { close(); setNamingView(true) }} />}
             after={(close) => viewDiffers && (
               <div role="group" aria-label="Table default" className={MENU_GROUP_CLASSES}>
                 <ResetViewItem onSelect={() => { close(); void resetView() }} />
               </div>
-            )} />
+            )} />}
         </div>
       </div>
       {filters !== null && addFilterOpen && (
         <AddFilterRow meta={meta.data} filters={filters} onChange={changeFilters} chips={false} settings={settings} linkBox={pickerBox} onLinkedAdded={() => setAddFilterOpen(false)} />
       )}
-      <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={select}
-        nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />
+      {selectable && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={select}
+        nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />}
       <QuickFilterBeside panel={quickFilter.panel}>
       <div className="relative">
       <div className="featherbase-scroll overflow-auto" ref={setTableScroll} data-testid="list-table-scroll">
@@ -399,8 +449,10 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
                 </th>
               )}
               {columns.map((column, i) => <SortHeading key={column.column_name} column={column} first={i === 0} sort={shownSort} onSort={sortBy} />)}
+              {shape.extraColumns?.map((column) => <th key={column.label} className={headCellClasses({})}>{column.label}</th>)}
               {/* Takes the spare width, so columns stay as wide as their content. */}
               <td aria-hidden className={headCellClasses({ last: true, className: 'w-full p-0' })} />
+              {shape.rowActions && <th className={headCellClasses({ last: true })}><span className="sr-only">Actions</span></th>}
             </tr>
           </thead>
           <RowDensityContext.Provider value={density}>
@@ -424,12 +476,14 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
                     </OneLine>
                   </td>
                 ))}
+                {shape.extraColumns?.map((column) => <td key={column.label} className={cellClasses({ density })}>{column.value(row)}</td>)}
                 <td aria-hidden className={cellClasses({ last: true, density, className: 'p-0' })} />
+                {shape.rowActions && <td className={cellClasses({ last: true, density })}><div className="flex justify-end gap-2 whitespace-nowrap">{shape.rowActions(row)}</div></td>}
               </tr>
             ))}
             {!rows.length && (
               <tr>
-                <td colSpan={columns.length + (selectable ? 2 : 1)} className={`px-3 py-8 text-center ${list.error ? 'text-negative' : 'text-ink-subtle'}`}
+                <td colSpan={columns.length + (selectable ? 2 : 1) + (shape.extraColumns?.length ?? 0) + (shape.rowActions ? 1 : 0)} className={`px-3 py-8 text-center ${list.error ? 'text-negative' : 'text-ink-subtle'}`}
                   data-testid={list.error ? 'list-rows-error' : undefined}>
                   {noRows}
                 </td>
@@ -441,7 +495,8 @@ function OneTableList({ table, name, fresh }: { table: string; name: string; fre
       </div>
       {moreToTheRight && <MoreColumnsHint box={tableScroll} />}
       </div>
-      <ListPager start={start} pageSize={PAGE} total={total} onStart={(next) => address.write({ page: next > 0 ? String(next / PAGE + 1) : null }, 'replace')} />
+      {/* More rows than one page holds are never left out unseen, whatever the page took off. */}
+      {(has('pager') || total > PAGE) && <ListPager start={start} pageSize={PAGE} total={total} onStart={(next) => address.write({ page: next > 0 ? String(next / PAGE + 1) : null }, 'replace')} />}
       </QuickFilterBeside>
       {quickFilter.sheet}
     </div>

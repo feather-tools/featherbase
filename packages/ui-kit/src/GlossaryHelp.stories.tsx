@@ -7,7 +7,7 @@ import { PlatformProvider, type PlatformCalls } from './platform'
 /** A made-up platform whose glossary holds one word. */
 const madeUp = (): PlatformCalls => ({
   get: async <T,>(path: string) => (path === '/api/glossary' ? { terms: [{
-    id: 'T-1', term: 'Coverage', app: 'shelves', appTitle: 'Shelves', definition: 'The aisles a person looks after.',
+    id: 'T-1', canOpen: true, term: 'Coverage', app: 'shelves', appTitle: 'Shelves', definition: 'The aisles a person looks after.',
     examples: ['Asha has aisles 3 and 4.'], avoid: [{ word: 'scope', reason: 'reads as access rights' }],
     describes: [], picture: null, editedHere: false, appWordingChanged: false,
   }] } : { capabilities: { admin: true } }) as T,

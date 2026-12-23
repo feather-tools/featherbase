@@ -6,7 +6,7 @@
 //
 // #1665: the UI kit's, so the Admin's list and the list an app's page places show the same columns in the same
 // order. The types are what a list reads of a Table's description; the Admin's TableMeta has this shape.
-import type { ListStatus, TableViewSettings } from 'shared'
+import { prettifyLabel, type ListStatus, type TableViewSettings } from 'shared'
 
 /** Column types that hold no value of their own. */
 export const NO_COLUMN_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
@@ -71,6 +71,23 @@ export const isTickColumn = (c: { column_type: string }): boolean => c.column_ty
 
 export const ROW_ID_COLUMN: ListColumn = { column_name: 'row_id', label: 'Row ID', column_type: 'Data' }
 
+/** What the platform keeps on every row, in no Table's columns. */
+const ROW_COLUMNS: ListColumn[] = [
+  ROW_ID_COLUMN,
+  { column_name: 'created_at', label: 'Created', column_type: 'Datetime' },
+  { column_name: 'created_by', label: 'Created By', column_type: 'Reference', reference_table: 'Person' },
+  { column_name: 'updated_at', label: 'Updated', column_type: 'Datetime' },
+  { column_name: 'updated_by', label: 'Updated By', column_type: 'Reference', reference_table: 'Person' },
+]
+
+/** #1410: the columns a page names for its list, in its order: the Table's, or what the platform keeps on every row. */
+export function namedColumns(meta: ListTableMeta, names: readonly string[]): ListColumn[] {
+  return names.flatMap((name) => {
+    const own = meta.columns.find((column) => column.column_name === name)
+    return own ? { ...toListColumn(own), label: own.label?.trim() || prettifyLabel(name) } : ROW_COLUMNS.filter((column) => column.column_name === name)
+  })
+}
+
 function toListColumn(c: ListColumnDef): ListColumn {
   return {
     column_name: c.column_name,
@@ -90,6 +107,12 @@ export function dataColumns<C extends ListColumnDef>(meta: ListTableMeta<C>): C[
   return meta.columns.filter(
     (c) => !NO_COLUMN_TYPES.has(c.column_type) && !c.hidden && (!readable || readable.has(c.column_name)),
   )
+}
+
+/** A Table's description with only the columns this person may read, for a control that offers them (Add filter). */
+export function withReadableColumns<C extends ListColumnDef, M extends ListTableMeta<C>>(meta: M): M {
+  const readable = meta.readable_columns && new Set(meta.readable_columns)
+  return readable ? { ...meta, columns: meta.columns.filter((c) => NO_COLUMN_TYPES.has(c.column_type) || readable.has(c.column_name)) } : meta
 }
 
 /** The Table's list columns: the flagged ones, or the first two data columns

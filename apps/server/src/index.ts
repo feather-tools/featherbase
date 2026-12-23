@@ -110,6 +110,7 @@ import { appOperation, appOperationApart, withAppClientVersion, withInstalledApp
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
+import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -119,9 +120,11 @@ import { who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { assertMayOpenFile, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
+import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
@@ -1463,6 +1466,7 @@ app.route('/', conversationRoutes)
 app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
+app.route('/', pageRoutes)
 app.route('/', starRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
@@ -1502,15 +1506,18 @@ app.get('/api/print/:table/:name', async (c) => {
 
 // PLAT-007: the client records a data export here (CSV/XLSX are built in the
 // browser, so the log is client-notified). Read permission is required on the
-// exported Table — you can only log an export of data you could read.
+// exported Table — you can only log an export of data you could read. #1666:
+// `row` names one record of it (a script report), which must be readable too.
 app.post('/api/access_log', async (c) => {
-  const { table, method } = (await c.req.json().catch(() => ({}))) as {
+  const { table, row, method } = (await c.req.json().catch(() => ({}))) as {
     table?: string
+    row?: string
     method?: string
   }
   if (!table) throw new AppError('ValidationError', 'Expected { table }')
-  await assertPermission(who(c), table, 'read')
-  await logAccess(who(c), 'export', { table: table, method: method ?? 'csv' })
+  if (row) await getDoc(table, String(row), who(c))
+  else await assertPermission(who(c), table, 'read')
+  await logAccess(who(c), 'export', { table: table, row_id: row ? String(row) : undefined, method: method ?? 'csv' })
   return c.json({ ok: true })
 })
 
@@ -1584,24 +1591,24 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name from file where file_url = ${fileUrl}`
+    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {
-    await getDoc(String(row.ref_table), String(row.ref_name), user)
+    await assertMayOpenFile(row, user)
     return c.json({ signed_url: fileUrl })
   }
   if (fileUrl.startsWith('/private/files/')) {
-    if (row.ref_table && row.ref_name)
-      await getDoc(row.ref_table as string, row.ref_name as string, user)
-    else await getDoc('File', row.row_id as string, user)
+    const opened = await assertMayOpenFile(row, user)
     // #1222: a signed link would outlive the View as that allowed it. While viewing, the plain
     // address: the browser's session opens it, checked as the person viewed, file by file.
-    if (c.get('viewingAs')) return c.json({ signed_url: fileUrl })
+    // #1735: nor may it outlive the moment the file is put on a record its uploader may not open.
+    if (c.get('viewingAs') || opened === 'uploader') return c.json({ signed_url: fileUrl })
     // #1661: nor may it outlive a share: someone who reaches the file only through one gets the plain
     // address too, checked each time it is opened.
-    const byShareOnly = !(await countingShares('none', () => row.ref_table && row.ref_name
-      ? readsRow(user, String(row.ref_table), String(row.ref_name)) : readsRow(user, 'File', String(row.row_id))))
+    const record = await recordOfFile(row)
+    const byShareOnly = !(await countingShares('none', () => record
+      ? readsRow(user, record.table, record.row) : readsRow(user, 'File', String(row.row_id))))
     if (byShareOnly) return c.json({ signed_url: fileUrl })
     return c.json({ signed_url: signFileUrl(fileUrl) })
   }
@@ -2280,6 +2287,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
+servePageFrame(app) // #1410
 servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 

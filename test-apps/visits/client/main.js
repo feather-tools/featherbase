@@ -1,9 +1,10 @@
 // #1670: an app's page placing the platform's record and person picker, and the field for any other column. No build: React and the kit come from the
 // platform's import map, and the kit's page client signs in by the cookie. The visit is named in the address
 // (`#VIS-1`); the page reads it, lets the person pick its site and lead, and saves with their own rights.
+// #1676: `#site/BAY` and `#person/psn_…` show what is linked to a site or a person: naming the record is enough.
 import { createElement as h, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ColumnField, PersonPicker, RecordPicker, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
+import { ColumnField, LinkedRecords, PersonPicker, RecordPagesProvider, RecordPicker, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
 
 const VISITS = '/api/table/visits.visit'
 // The visit's other columns, each drawn as the Admin's form draws it: naming the column is enough.
@@ -60,7 +61,15 @@ function Page() {
     addEventListener('hashchange', moved)
     return () => removeEventListener('hashchange', moved)
   }, [])
-  return id ? h(Visit, { id, key: id }) : h('p', null, 'Name a visit in the address, as #VIS-1.')
+  if (!id) return h('p', null, 'Name a visit in the address, as #VIS-1, or a site, as #site/BAY.')
+  const [kind, row] = id.split('/')
+  return h(RecordPagesProvider, { pageFor: pageFor }, row && LINKED[kind]
+    ? h(LinkedRecords, { table: LINKED[kind], row, key: id })
+    : h(Visit, { id, key: id }))
 }
+
+const LINKED = { site: 'visits.site', person: 'Person' }
+/** Where this page opens a visit or a site it links to; any other record opens where the platform opens it. */
+const pageFor = (table, id) => table === 'visits.visit' ? `#${encodeURIComponent(id)}` : table === 'visits.site' ? `#site/${encodeURIComponent(id)}` : undefined
 
 createRoot(document.getElementById('root')).render(h(Page))

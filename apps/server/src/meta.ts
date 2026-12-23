@@ -196,6 +196,10 @@ let backlinksCache: Map<string, Backlink[]> | null = null
 // existed), so it returns its result without caching it (#426).
 let generation = 0
 
+/** The columns that hold a file's address. */
+export const fileColumns = (meta: TableMeta) => meta.columns
+  .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image').map((column) => column.column_name)
+
 export function invalidateMeta(name?: string) {
   clearMeta(name)
   // #448: and again once the change commits, so nothing read in between —

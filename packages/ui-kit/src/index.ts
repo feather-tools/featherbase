@@ -78,20 +78,30 @@ export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fm
 export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
 export { PartsBar, partsText, type Part } from './PartsBar'
 export { CHARTS_TOPIC, Chart, Dashboard, NumberCard, type ChartSpec, type NumberSpec } from './Dashboard'
+export { SavedReport } from './SavedReport'
+// The two kinds of report SavedReport shows, for the Admin's screens, which add the tools that build one
+export { SummaryReport, summaryChart, summaryShape, type SummaryChoice, type SummaryReportProps, type SummaryShape } from './SummaryReport'
+export { ScriptReport, type ScriptReportProps } from './ScriptReport'
 export { ChipButton, ChoiceChip } from './ChipButton'
 export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any app's page
-export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, withReadableColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
+<<<<<<< HEAD
 export { TableList } from './TableList'
 export { TableImport } from './import/TableImport'
+=======
+export { metaPath } from './platform-reads'
+export { TableForm, type TableFormProps } from './TableForm'
+export { TableList, type TableListShape } from './TableList'
+>>>>>>> origin/main
 export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 export { failureMessage } from './refusal'
 export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from './rows-read-only'
@@ -101,7 +111,7 @@ export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWo
 // How a kit component reads and writes the platform's data, in the Admin and on any app's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
@@ -120,6 +130,9 @@ export {
 export { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
 export { LinkedFilterBuilder, LinkedFilterWords, useChainCountTip, useLinkOptions } from './LinkedFilter'
 export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from './row-names'
+// #1676: a record's linked records, and the rules they are named by
+export { LinkedRecords, LinkedRowLine, NothingPointsAt, type GroupExtras, type OpenLinked } from './LinkedRecords'
+export { GROUP_ROWS, backlinkGroups, farSideCode, farSides, forwardLinks, groupFacts, groupKey, groupRowFields, linksOnly, type BacklinkGroup, type Connection, type FarSide, type ForwardLink, type RecordRef } from './linked-rows'
 export { useFitToWindow } from './fit-to-window'
 export { ActionDisclosure } from './ActionDisclosure'
 export { ColumnChooser } from './ColumnChooser'

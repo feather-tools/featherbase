@@ -3,10 +3,11 @@
 // PlatformCalls (platform.ts), so an app places one and declares nothing.
 import type { ReactNode } from 'react'
 import { Button } from './Button'
+import { CannotOpen } from './CannotOpen'
 import { cardClasses } from './Card'
 import { fmtAsStored, fmtCount } from './format'
 import { usePlatformRead } from './platform'
-import { ProblemPage } from './ProblemPage'
+import { standingError } from './platform-reads'
 import { RecordLink } from './RecordLink'
 
 type Filter = [string, string, unknown]
@@ -26,12 +27,10 @@ const FRESH = { topics: [CHARTS_TOPIC] }
 const chartPath = ({ label: _label, ...of }: ChartSpec) => `/api/chart?of=${encodeURIComponent(JSON.stringify(of))}`
 const numberPath = ({ table, filters }: NumberSpec) => `/api/number?of=${encodeURIComponent(JSON.stringify({ table, filters }))}`
 
-/** One read of numbers. An answer already shown stays when a later read merely fails (a dropped connection as the window
- *  regains focus); a refusal takes it away. */
+/** One read of numbers. */
 function useNumbers<T>(path: string) {
   const { data, error, refresh } = usePlatformRead<T>(path, FRESH)
-  const status = (error as { status?: number } | undefined)?.status
-  return { data, refresh, error: data && !(status && status < 500) ? undefined : error }
+  return { data, refresh, error: standingError(data, error) }
 }
 
 /** Why a number or a chart isn't shown, in place of it; the page around it stays. */
@@ -109,7 +108,7 @@ function configOf(stored: Config | string | null | undefined): Config {
 export function Dashboard({ name, title: Title = 'h2', problem }: { name: string; title?: 'h1' | 'h2' | 'h3'; problem?: (error: Error, retry: () => void) => ReactNode }) {
   const { data, error, refresh } = useNumbers<{ row_id: string; label?: string; config?: Config | string }>(`/api/table/Dashboard/${encodeURIComponent(name)}`)
   const retry = () => void refresh()
-  if (error) return <div data-testid="dashboard-error">{problem ? problem(error, retry) : <CannotOpen error={error} name={name} retry={retry} />}</div>
+  if (error) return <div data-testid="dashboard-error">{problem ? problem(error, retry) : <CannotOpen what="dashboard" error={error} name={name} retry={retry} />}</div>
   if (!data) return <div className="p-4 text-ink-subtle">Loading…</div>
   const { cards = [], charts = [] } = configOf(data.config)
   return (
@@ -128,11 +127,4 @@ export function Dashboard({ name, title: Title = 'h2', problem }: { name: string
       )}
     </div>
   )
-}
-
-function CannotOpen({ error, name, retry }: { error: Error; name: string; retry: () => void }) {
-  const status = (error as { status?: number }).status
-  if (status === 404) return <ProblemPage kind="not-found" title="This dashboard isn’t here" body={`There is no dashboard named “${name}”. It may have been deleted.`} action={null} />
-  if (status === 403) return <ProblemPage kind="no-access" title="You can’t open this dashboard" body="Ask your administrator if you need it." action={null} />
-  return <ProblemPage kind="failed" title="This dashboard couldn’t be opened" body="Try again in a moment." action={<Button onClick={retry}>Try again</Button>} />
 }
