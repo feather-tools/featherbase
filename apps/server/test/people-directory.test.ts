@@ -51,6 +51,43 @@ describe('the people directory', () => {
     expect(await asks(account)).toEqual([0, [], null, null])
   })
 
+  test('a username or an employee code finds someone only for a viewer who may read it, in every search', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Pd Coded', title_column: 'title', columns: ['title'] })
+    await grantRole(admin, { role: 'Pd Coder', table: ['Pd Coded', 'Comment'], can_read: true, can_create: true })
+    const coded = (await createUser({ email: 'pd-kala@example.test', fullName: 'Kala Coded', roles: ['Pd Coder'] })).user!
+    await makePerson({ full_name: 'Kala Coded', email: 'pd-kala-2@example.test' })
+    await sql`update person set username = 'zzhandle' where row_id = ${coded}`
+    await sql`insert into identifier_system (row_id, label, kind, sensitivity, match, enabled) values ('pd-code', 'Made-up code', 'employee-record', 'Normal', 'Off', true)`
+    await sql`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by, valid)
+      values ('pid_pdcodeaaaaaaaaaaaaaa', ${coded}, 'pd-code', 'PD-5501', true, 'test', 'test', daterange('2026-01-01', null))`
+    const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Pd Coded', row: { title: 'Count shelf 4' } })
+    const [fullName] = await sql`select row_id from column_def where parent = 'Person' and column_name = 'full_name'`
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Pd Only Names' } })
+    await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Pd Only Names', operation: 'read', column_rule: 'listed', columns: [{ target_column: fullName!.row_id }] } })
+    await grantRole(admin, { role: 'Pd People', table: 'Person', can_read: true })
+    const [reader, names, none] = [await createUser({ roles: ['Pd Coder', 'Pd People'] }), await createUser({ roles: ['Pd Coder', 'Pd Only Names'] }), await createUser({ roles: ['Pd Coder'] })]
+    const searches = ['/api/people/pick?', `/api/conversation/Pd%20Coded/${row_id}/people?for=mention&`, `/api/conversation/Pd%20Coded/${row_id}/people?`]
+    const labels = async (who: typeof reader, q: string) => Promise.all(searches.map(async (path) =>
+      (await who.get<{ people: { label: string }[] }>(`${path}q=${q}`)).people.map((p) => p.label)))
+    const all = (label: string) => searches.map(() => [label])
+    const nobody = searches.map(() => [])
+
+    expect(await labels(reader, 'pd-55')).toEqual(all('Kala Coded · pd-kala@example.test · PD-5501'))
+    expect(await labels(reader, 'zzhand')).toEqual(all('Kala Coded · pd-kala@example.test · @zzhandle'))
+    // The username is a column; the code goes with the row.
+    expect(await labels(names, 'zzhand')).toEqual(nobody)
+    expect(await labels(names, 'pd-55')).toEqual(all('Kala Coded · pd-kala@example.test · PD-5501'))
+    for (const q of ['pd-55', 'zzhand']) expect(await labels(none, q), q).toEqual(nobody)
+    // What the rest are told by name is the same for all three, to the byte.
+    const plain = await Promise.all([reader, names, none].map(async (who) => (await who.fetch(`${searches[1]}q=kala`)).text()))
+    expect(new Set(plain).size).toBe(1)
+
+    // A code kept to those who may read restricted values stays with them.
+    await sql`update identifier_system set sensitivity = 'Restricted' where row_id = 'pd-code'`
+    expect(await labels(reader, 'pd-55')).toEqual(nobody)
+    expect((await labels(admin, 'pd-55'))[0]).toEqual(['Kala Coded · pd-kala@example.test · PD-5501'])
+  })
+
   test('a search answers a short list, whatever it is asked for', async ({ createUser }) => {
     const viewer = await createUser({ roles: [] })
     await sql`insert into person (row_id, full_name, email, enabled, created_by, updated_by)

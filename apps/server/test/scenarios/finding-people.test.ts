@@ -19,6 +19,12 @@ afterEach(async () => {
 const find = async (who: TestClient, q: string) =>
   (await who.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)).people
 const priyaRaman = (more: Record<string, unknown> = {}) => makePerson({ full_name: 'Priya Raman', email: 'priya@example.test', ...more })
+/** A current employee code on someone's record. */
+async function employeeCode(person: string, value: string) {
+  await sql`insert into identifier_system (row_id, label, kind, sensitivity, match, enabled) values ('fp-code', 'Made-up code', 'employee-record', 'Normal', 'Off', true) on conflict do nothing`
+  await sql`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by, valid)
+    values (${`pid_${value.toLowerCase().replace(/\W/g, '').padEnd(20, 'a')}`}, ${person}, 'fp-code', ${value}, true, 'test', 'test', daterange('2026-01-01', null))`
+}
 /** Asha, whose one role reads Tasks and nothing of Person. */
 async function ashaReads(admin: TestClient, createUser: CreateUserFn) {
   await makeTable(admin, { name: 'Fp Task', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
@@ -108,6 +114,34 @@ describe('finding-people', () => {
     await step('she finds nobody', () => expect(answer).toEqual([]))
     await step('the Task still shows her "Priya Raman"', async () =>
       expect(await asha.post('/api/people/names', { ids: [lead] })).toEqual({ names: { [priya]: 'Priya Raman' } }))
+  })
+
+  scenario('Someone who may read people finds them by code or username', async ({ admin, createUser }, step) => {
+    let priya!: string, dev!: string, meena!: TestClient, answer!: unknown
+    const line = (more = '') => [{ row_id: priya, label: `Priya Raman · priya@example.test${more}` }]
+    await step('Priya Raman, whose email is priya@example.test, username is praman and employee code is FP-7788', async () => {
+      priya = await priyaRaman({ username: 'praman' })
+      await employeeCode(priya, 'FP-7788')
+    })
+    await step('Dev Pillai, whose employee code is FP-9900', async () => {
+      dev = await makePerson({ full_name: 'Dev Pillai', email: 'dev@example.test' })
+      await employeeCode(dev, 'FP-9900')
+    })
+    await step("Meena, who may read Priya's record but not Dev's", async () => {
+      await grantRole(admin, { role: 'Fp People', table: 'Person', can_read: true })
+      meena = await createUser({ email: 'meena-fp@example.test', fullName: 'Meena Joseph', roles: ['Fp People'] })
+      await admin.post('/api/save_row', { table: 'Data Scope', row: { person: meena.user, allow_table: 'Person', for_value: priya } })
+    })
+    await step('Meena looks for "fp-7788"', async () => { answer = await find(meena, 'fp-7788') })
+    await step('she finds Priya Raman, with FP-7788 shown', () => expect(answer).toEqual(line(' · FP-7788')))
+    await step('she looks for "@praman"', async () => { answer = await find(meena, '@praman') })
+    await step('she finds Priya Raman, with @praman shown', () => expect(answer).toEqual(line(' · @praman')))
+    await step('she looks for "priya"', async () => { answer = await find(meena, 'priya') })
+    await step('she finds Priya Raman with neither shown', () => expect(answer).toEqual(line()))
+    await step('she looks for "fp-9900"', async () => { answer = await find(meena, 'fp-9900') })
+    await step('she finds nobody', () => expect(answer).toEqual([]))
+    await step('she looks for "dev"', async () => { answer = await find(meena, 'dev') })
+    await step('she finds Dev Pillai by name', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
   })
 
   scenario('A phone number stays private', async ({ admin, createUser }, step) => {

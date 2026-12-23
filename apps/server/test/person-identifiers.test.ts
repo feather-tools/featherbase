@@ -533,6 +533,24 @@ describe('changing a value needs a read of its person (review on #385)', () => {
   })
 })
 
+describe('the Person picker finds people by their current employee code (review B-M3)', () => {
+  test('by a current code row, with the code as the label’s detail; an ended code or a replaced record is not offered', async ({ admin }) => {
+    await applySeedPack('jeyarama')
+    const coded = await makePerson({ full_name: 'Coded Kala' })
+    await addIdentifier(coded, { system: 'stylehr-employee-code', value: 'RR-41001' }, 'sync', ROSTER)
+    const ended = await makePerson({ full_name: 'Ended Eswar' })
+    await addIdentifier(ended, { system: 'stylehr-employee-code', value: 'RR-41002', valid_from: '2024-01-01', valid_to: '2025-01-01' }, 'sync', ROSTER)
+    const survivor = await makePerson({ full_name: 'Kept Kavya' })
+    const merged = await makePerson({ full_name: 'Merged Mani' })
+    await addIdentifier(merged, { system: 'stylehr-employee-code', value: 'RR-41003' }, 'sync', ROSTER)
+    await sql`update person set enabled = false, replaced_by = ${survivor} where row_id = ${merged}`
+    const pick = async (q: string) => (await admin.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${q}`)).people
+    expect(await pick('rr-41001')).toEqual([{ row_id: coded, label: 'Coded Kala · RR-41001' }])
+    expect(await pick('RR-41002')).toEqual([])
+    expect(await pick('RR-41003')).toEqual([])
+  })
+})
+
 describe('who may change a value follows its system (D9)', () => {
   test('self editing does not let a Person reader change someone else’s phone', async ({ admin, createUser }) => {
     const owner = await createUser({ email: 'phone.owner@x.test' })
