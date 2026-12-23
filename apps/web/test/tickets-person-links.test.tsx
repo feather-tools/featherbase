@@ -29,6 +29,14 @@ async function open(t: Tickets, actor: string) {
   await ticketOpens(selectTicket(session, t.ticket.row_id))
 }
 
+/** 'Reader': support staff who may also read Person. */
+async function personReader(t: Tickets, admin: Tickets['admin']) {
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Person Reader' } })
+  await grantRole(admin, { role: 'Person Reader', table: 'Person', can_read: true })
+  await t.person('Reader', ['Tickets Support', 'Person Reader'])
+  await t.configure({ support_users: ['Support', 'Verifier', 'Bala', 'Karthik', 'Shiva', 'Fulfiller', 'Reader'].map((name) => t.ids[name]) })
+}
+
 /** How the ticket draws its requester: 'link' or 'text'. */
 const requester = (t: Tickets) =>
   document.querySelector(`[data-table="Person"][data-row="${t.ids.Anjali}"]`)?.getAttribute('data-record-link')
@@ -55,10 +63,7 @@ test('the people on a ticket are plain text for a viewer who may not read Person
 test('the people on a ticket are links for a viewer granted read on Person', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.complaint()
-  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Person Reader' } })
-  await grantRole(admin, { role: 'Person Reader', table: 'Person', can_read: true })
-  await t.person('Reader', ['Tickets Support', 'Person Reader'])
-  await t.configure({ support_users: ['Support', 'Verifier', 'Bala', 'Karthik', 'Shiva', 'Fulfiller', 'Reader'].map((name) => t.ids[name]) })
+  await personReader(t, admin)
   await open(t, 'Reader')
   await waitFor(() => expect(requester(t)).toBe('link'))
 })
@@ -83,7 +88,8 @@ const inActivity = (t: Tickets, name: string) =>
 test("whoever wrote a note or made an edit, and whom it assigned, are links in a ticket's Activity", async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await noteAndEdit(t)
-  await open(t, 'Administrator')
+  await personReader(t, admin)
+  await open(t, 'Reader')
   fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
   await waitFor(() => expect(inActivity(t, 'Support')).toEqual(['link', 'link']))
   expect(inActivity(t, 'Bala')).toEqual(['link'])
