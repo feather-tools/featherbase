@@ -171,6 +171,8 @@ describe('an app\'s sidebar, below the scenarios', () => {
       expect(apps.map((app) => app.href)).toEqual(['/shop_planning/'])
     })
     await step('the row "Notebook A5" of "Reorder Line" is still there', async () => {
+      // The made app gives way everywhere: its own address answers that the app is installed now.
+      await expectRefused(opened(admin), 404, 'is an installed app now')
       const rows = await admin.get<{ data: { row_id: string }[] }>('/api/table/Reorder%20Line')
       expect(rows.data).toHaveLength(1)
       expect(await admin.get(`/api/table/Reorder%20Line/${rows.data[0]!.row_id}`)).toMatchObject({ item: 'Notebook A5', sold_qty: 820 })
@@ -196,5 +198,22 @@ describe('an app\'s sidebar, below the scenarios', () => {
     }
     expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50)
     expect(zip.readUInt16LE(zip.length - 12)).toBe(code.files.length)
+  })
+
+  test('an app cannot take the name of an installed app, nor one of the platform\'s own addresses', async ({ admin }) => {
+    const { discoverPackages: found } = await import('../../src/runtime-packages')
+    await reorderLine(admin)
+    await admin.post(APP, shopPlanning({ sidebar: [{ kind: 'Table', name: 'Reorder Line' }] }))
+    const code = await savedAsCode(admin)
+    await found([await written({ ...code, files: code.files.map((file) => (file.path === 'featherbase.json' ? { ...file, text: file.text.replaceAll('shop_planning', 'shop_orders') } : file)) })])
+    await admin.post('/api/install_app', { name: 'shop_orders' })
+    const taken = await expectRefused(admin.post(APP, { row_id: 'shop_orders', title: 'Shop Orders' }), 417)
+    expect(taken.fields?.row_id).toBe('There is an installed app named "shop_orders" already. Give this one another title.')
+    await expectRefused(admin.post(APP, { row_id: 'login', title: 'Login' }), 417)
+  })
+
+  test('a sidebar that is not a list is refused in words', async ({ admin }) => {
+    const refused = await expectRefused(admin.post(APP, shopPlanning({ sidebar: '{not a list' })), 417)
+    expect(refused.fields?.sidebar).toContain('The sidebar is a list of items')
   })
 })

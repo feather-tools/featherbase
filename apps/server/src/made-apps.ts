@@ -5,6 +5,7 @@ import { madeAppHref, pageHref, tableHref, type MadeApp, type MadeAppItem, type 
 import { sql } from './db'
 import { AppError } from './errors'
 import { getRoles, isPrivileged, tableAccessFor } from './permissions'
+import { installedAppNames } from './apps'
 
 interface AppRow { name: string; title: string; description: string | null; open_to: MadeApp['open_to']; sidebar: MadeAppItem[]; updated_at: Date }
 
@@ -33,6 +34,8 @@ export async function madeAppsFor(user: string, installed: ReadonlySet<string>) 
 /** One app, with what this person may open of its sidebar. */
 export async function openMadeApp(user: string, name: string): Promise<MadeApp> {
   const builds = await isPrivileged(user)
+  // Saved as code and installed, the app in code is the one there is: the made one gives way to it everywhere.
+  if ((await installedAppNames()).includes(name)) throw new AppError('NotFoundError', `"${name}" is an installed app now. Open it where you switch between apps.`)
   const [app] = await rows(builds, name)
   if (!app) throw new AppError('NotFoundError', `There is no app "${name}"`)
   const items = Array.isArray(app.sidebar) ? app.sidebar : []

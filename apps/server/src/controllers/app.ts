@@ -1,12 +1,18 @@
-import { MADE_APP_NAME, MADE_APP_OPEN_TO, type MadeAppItem } from 'shared'
+import { MADE_APP_NAME, MADE_APP_OPEN_TO, RESERVED_APP_ROOTS, type MadeAppItem } from 'shared'
 import type { TableController } from '../controllers'
 import { AppError } from '../errors'
+import { installedAppNames } from '../apps'
 
 // #1757: an app made inside Featherbase. Its sidebar is checked on every save, whichever way it arrives: each item is
 // a page or a Table that is there, named once.
 
-/** Names an app may not take: the platform's own first path segments would hide it. */
-const TAKEN = new Set(['featherbase', 'api', 'files', 'private', 'web', 'admin', 'app', 'apps', 'new'])
+/** Names no app takes: the platform's own addresses (an app saved as code is served at /<name>/). */
+const TAKEN: ReadonlySet<string> = new Set(RESERVED_APP_ROOTS)
+
+/** A sidebar that arrives as text: its list, or what is not one. */
+function asList(text: string): unknown {
+  try { return JSON.parse(text || '[]') } catch { return null }
+}
 
 const controller: TableController = {
   table: 'App',
@@ -16,8 +22,10 @@ const controller: TableController = {
       const name = String(row.row_id ?? '')
       if (isNew && (!MADE_APP_NAME.test(name) || TAKEN.has(name)))
         fields.row_id = 'An app\'s name is its address: lower-case letters, digits and underscores, starting with a letter, such as "shop_planning"'
+      // An installed app of the same name would take this one's place at once (made-apps.ts).
+      else if (isNew && (await installedAppNames()).includes(name)) fields.row_id = `There is an installed app named "${name}" already. Give this one another title.`
       if (row.open_to != null && !(MADE_APP_OPEN_TO as readonly unknown[]).includes(row.open_to)) fields.open_to = `An app is open to ${MADE_APP_OPEN_TO.join(' or ')}`
-      const given = typeof row.sidebar === 'string' ? JSON.parse(row.sidebar || '[]') : row.sidebar ?? []
+      const given = typeof row.sidebar === 'string' ? asList(row.sidebar) : row.sidebar ?? []
       const items: MadeAppItem[] = []
       const wrong: string[] = []
       if (!Array.isArray(given)) wrong.push('The sidebar is a list of items')

@@ -138,4 +138,27 @@ describe('made-apps', () => {
       expect(screen.queryByTestId('home-page-nav')).toBeNull()
     })
   })
+
+  const HOURS = "import { PageHeader } from '@featherbase/ui-kit'\nexport default function Page() {\n  return <PageHeader title=\"Opening Hours\" status=\"Open 09:00 to 21:00\" />\n}\n"
+  const withHours = async (admin: TestClient, open_to: 'Builders' | 'Everyone') => {
+    await admin.post('/api/table/Page', { row_id: 'opening-hours', title: 'Opening Hours', module: 'Shop Planning', source: HOURS })
+    await admin.post('/api/table/App', { row_id: 'shop_planning', title: 'Shop Planning', open_to, sidebar: [{ kind: 'Page', name: 'opening-hours' }] })
+  }
+
+  test('someone with no Table to read opens an app that is open to everyone, and sees its published page', async ({ admin, createUser }) => {
+    await withHours(admin, 'Everyone')
+    const where = open(APP, await createUser())
+    expect(await screen.findByRole('heading', { name: 'Opening Hours' }, WAIT)).toBeInTheDocument()
+    expect(where()).toBe(`${APP}/page/opening-hours`)
+    expect(within(await sidebar()).getByRole('link', { name: 'Opening Hours' })).toBeInTheDocument()
+    // Nothing to build with is offered to them.
+    expect(screen.queryByTestId('made-app-build')).toBeNull()
+  })
+
+  test('an app still open to builders only is not there for anyone else', async ({ admin, createUser }) => {
+    await withHours(admin, 'Builders')
+    open(APP, await createUser())
+    expect(await screen.findByTestId('no-access', undefined, WAIT)).toBeInTheDocument()
+    expect(screen.queryByTestId('made-app-nav')).toBeNull()
+  })
 })

@@ -48,6 +48,7 @@ export function AdminLayout({ fillHeight }: { fillHeight: boolean }) {
 
 function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
   const kind = useShellKind()
+  const made = useMadeApp()
   // #489 item 10: while whoami loads, the bar's frame and name are drawn and
   // its right side stays empty — no flash of the wrong items.
   if (kind === 'loading' || kind === 'failed')
@@ -63,6 +64,9 @@ function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
         )}
       </div>
     )
+  // #1757: an app made here and open to everyone is for people with no Table of their own to read, too: the server
+  // said they may open it, and each screen in it still asks what they may read.
+  if (kind === 'no-access' && made.name && !made.error) return made.app ? <AdminShell fillHeight={fillHeight} /> : null
   if (kind === 'no-access') return <NoAccessPage />
   return <AdminShell fillHeight={fillHeight} />
 }
