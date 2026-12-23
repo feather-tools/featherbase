@@ -139,7 +139,8 @@ export interface FoundPerson {
 /** The most people one search answers. */
 const MOST_FOUND = 50
 
-/** Finds people by part of their name or email address, for anyone signed in; everyone gets the same answer. */
+/** Finds people by part of their name or email address, for anyone signed in; everyone gets the same answer, by name and
+ *  then by email, in an order that doesn't hang on the database's language settings (hence "C"). */
 export async function findPeople(q: string, viewer: string, limit = 10): Promise<FoundPerson[]> {
   const theirs = await peopleFor(viewer)
   if (!theirs) return []
@@ -147,7 +148,7 @@ export async function findPeople(q: string, viewer: string, limit = 10): Promise
   const rows = await sql`
     select row_id, trim(full_name) as name, email, ${nameKey()} as key from person
     where ${offered()} and ${theirs.only} and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like})
-    order by coalesce(nullif(${nameKey()}, ''), lower(email)), lower(email), row_id
+    order by coalesce(nullif(${nameKey()}, ''), lower(email)) collate "C", lower(email) collate "C", row_id collate "C"
     limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
   const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
   const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person

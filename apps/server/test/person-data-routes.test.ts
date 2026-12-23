@@ -9,6 +9,7 @@ import { test } from './pg-test'
 import { connectAgent, issueToken } from './agent-driver'
 import { describingApp, said } from './describing-app'
 import { grantRole, makePerson, makeTable } from './fixtures'
+import { PAGE_FRAME } from 'shared'
 import { app } from '../src/index'
 import { listActions } from '../src/actions'
 import { sql } from '../src/db'
@@ -46,6 +47,10 @@ const UNASKED = [
   'GET /api/table/:table/:name:introspect', 'GET /api/table/:table/:name:tables', 'GET /api/table/:table/:name:preview',
   'GET /api/table/:table/:name:copy_check_key',
 ]
+
+/** The platform's own page, the same for whoever asks and for someone not signed in; the walk checks that it is. Its answer
+ *  depends on whether the platform's modules are built, so it is in neither list above. */
+const SAME_FOR_ALL = [PAGE_FRAME]
 
 const directories: string[] = []
 afterEach(async () => {
@@ -113,7 +118,7 @@ const bodies = (w: World) => [
 
 test('no route tells someone who may not read people more than a name and an email address', async ({ admin, createUser }) => {
   const w = await world(admin, createUser)
-  const routes = [...new Set(app.routes.filter((r) => ['GET', 'POST'].includes(r.method) && !OWN_SIGN_IN.test(r.path)).map((r) => `${r.method} ${r.path}`))].sort()
+  const routes = [...new Set(app.routes.filter((r) => ['GET', 'POST'].includes(r.method) && !OWN_SIGN_IN.test(r.path) && !SAME_FOR_ALL.includes(r.path)).map((r) => `${r.method} ${r.path}`))].sort()
   // A Table's and a row's own reads hang on a colon: `:meta`, `:count`, `:export`, and whatever is registered next.
   const { collection, row } = suffixes()
   const reads = [...collection.map((s) => `GET /api/table/:table:${s}`), ...row.map((s) => `GET /api/table/:table/:name:${s}`)]
@@ -143,7 +148,13 @@ test('no route tells someone who may not read people more than a name and an ema
     if (answered + refused === before) silent.push(route)
   }
   // Every route answered or refused her, but for the ones known not to understand these questions.
-  expect(silent).toEqual(UNASKED)
+  expect(silent.filter((route) => !UNASKED.includes(route)), 'These routes neither answered nor refused (403) what this walk asks. Does the route say anything about a person? '
+    + 'If it can, give `asks` or `bodies` what it needs to answer. If it cannot, add it to UNASKED; if it is the same page for everybody, to SAME_FOR_ALL.').toEqual([])
+  expect(UNASKED.filter((route) => !silent.includes(route)), 'These routes are asked now: take them out of UNASKED.').toEqual([])
+  for (const path of SAME_FOR_ALL) {
+    const [hers, anyones] = await Promise.all([w.asha.fetch(path), app.request(path)])
+    expect([hers.status, await hers.text()], path).toEqual([anyones.status, await anyones.text()])
+  }
   // The walk really did ask: this many answers came back.
   expect(answered).toBeGreaterThan(100)
   expect(Object.fromEntries([...told].map(([route, what]) => [route, [...what]]))).toEqual({})

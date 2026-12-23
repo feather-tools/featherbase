@@ -70,7 +70,7 @@ describe('finding-people', () => {
     await step('she sees Cashier and Lakeside beside one, and Team Leader and Hilltop beside the other', () => expect(answer).toEqual([
       { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader · Hilltop' },
       { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier · Lakeside' },
-    ].sort((a, b) => a.label.localeCompare(b.label))))
+    ]))
     await step('she looks for "dev"', async () => { answer = await find(asha, 'dev') })
     await step('she sees no job and no store', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
   })
