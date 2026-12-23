@@ -162,8 +162,12 @@ function Group({ table, row, group, own, onOpen, extras, translate }: {
   useEffect(() => {
     if (!opened || !pressed.current) return
     pressed.current = false
-    if (document.activeElement === document.body) list.current?.children[GROUP_ROWS]?.querySelector('a')?.focus()
+    // Its line, where its name is still on its way or not the reader's to see.
+    const line = list.current?.children[GROUP_ROWS] as HTMLElement | undefined
+    if (document.activeElement === document.body) (line?.querySelector('a') ?? line)?.focus()
   }, [opened])
+  // It failed: only pressing again asks for the place to move.
+  useEffect(() => { if (rest.lost) pressed.current = false }, [rest.lost])
   const showAll = () => {
     pressed.current = true
     if (!all) setAll(true)
@@ -207,7 +211,7 @@ export function LinkedRowLine<C extends ListColumnDef>({ meta, row, far, onOpen,
   const title = useOwnTitle(meta, row, rowId)
   const facts = groupFacts(meta, row)
   return (
-    <li className="flex min-w-0 flex-col rounded-control px-2 py-1.5 text-[13px] hover:bg-subtle" data-testid="linked-row">
+    <li tabIndex={-1} className="flex min-w-0 flex-col rounded-control px-2 py-1.5 text-[13px] hover:bg-subtle" data-testid="linked-row">
       {far.length === 0 ? <Named table={meta.name} row={rowId} name={title === undefined ? { state: 'loading' } : { state: 'read', title, code: shownCode(meta, rowId, title) }} onOpen={onOpen} />
         // One far side with its own code (an employee's 2001), never a composed key. Two: each name its own link,
         // "Sarees › Silk sarees", with no codes.
@@ -237,10 +241,12 @@ function useOwnTitle(meta: ListTableMeta, row: Row, rowId: string): string | und
   const [name] = useRowNames(by && to && row[by.column_name] ? [{ table: to, row_id: String(row[by.column_name]) }] : [])
   if (name?.state === 'loading') return undefined
   if (name?.state === 'read') return name.title
-  const words = { ...meta, title_column: to ? null : meta.title_column, columns: meta.columns.filter((c) => c.column_type !== 'Reference') }
+  const words = { ...meta, title_column: by?.column_type === 'Reference' ? null : meta.title_column, columns: meta.columns.filter((c) => c.column_type !== 'Reference') }
   // A code people use tells untitled records apart; a titled one's code follows its name anyway (`shownCode`).
-  const own = rowDisplayTitle(words, row, meta.title_column || (!meta.data_source && generatedIds(meta.id_pattern)) ? '' : rowId)
-  return own === meta.name ? tableLabel(meta.name, meta) : own
+  const titled = meta.title_column && meta.title_column !== 'row_id'
+  const own = rowDisplayTitle(words, row, titled || (!meta.data_source && generatedIds(meta.id_pattern)) ? '' : rowId)
+  // With no words of its own it reads by its kind: the label people know, not the Table's name.
+  return own === meta.name || own.startsWith(`${meta.name} · `) ? tableLabel(meta.name, meta) + own.slice(meta.name.length) : own
 }
 
 /** The name alone is the link; the code people use follows it, muted, as in a list ("Lakeside · LKS"). A record this
