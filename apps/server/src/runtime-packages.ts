@@ -1362,8 +1362,13 @@ export async function appCatalog(user: string) {
 async function opensApp(item: { active: boolean; ownPages?: boolean }, pkg: RuntimePackage, user: string) {
   if (!item.active || !item.ownPages || !pkg.clientRoot) return false
   // #1772: an app given by level opens for whoever has it, and for System Managers.
-  const open = (await installedRights(pkg.name)) ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
-  return open && await passesGate(pkg, user)
+  return await mayUseApp(pkg, user) && await passesGate(pkg, user)
+}
+
+/** Whether the app is `user`'s to use. #1772: an app given by level is whoever's has it, and a System Manager's;
+ *  any other app is whoever's can read its entry Table. */
+async function mayUseApp(pkg: RuntimePackage, user: string) {
+  return (await installedRights(pkg.name)) ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
 }
 
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */
@@ -1383,7 +1388,7 @@ export async function workedOutDeclarationFor(table: string, user: string): Prom
     const pkg = packages.get(item.name)
     const sections = table === 'Person' ? pkg?.manifest.people?.sections : undefined
     if (!item.active || !pkg || !sections) continue
-    if (!(await hasPermission(user, pkg.entryTable, 'read')) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, read: sections }
   }
   return null
@@ -1397,7 +1402,7 @@ export async function whyDeclarationFor(table: string, user: string): Promise<{ 
     const pkg = packages.get(item.name)
     const why = pkg && Object.hasOwn(pkg.manifest.why ?? {}, table) ? pkg.manifest.why![table]! : undefined
     if (!item.active || !pkg || !why) continue
-    if (!(await hasPermission(user, pkg.entryTable, 'read')) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, explain: why.explain, may: why.may, label: why.label ?? WHY_DEFAULT_LABEL }
   }
   return null
@@ -1417,7 +1422,7 @@ export async function recordsDeclarationFor(table: string, user: string): Promis
     const pkg = packages.get(item.name)
     const records = pkg && Object.hasOwn(pkg.manifest.records ?? {}, table) ? pkg.manifest.records![table]! : undefined
     if (!item.active || !pkg || !records) continue
-    if (!(await hasPermission(user, pkg.entryTable, 'read')) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, describe: records.describe, previews: records.previews ?? {} }
   }
   return null

@@ -264,6 +264,8 @@ function grantsFor(role: string, table: string, record: Record<RecordVerb, Reach
  *  Nothing is compiled for a level nobody holds, so an app nobody was given leaves no role and no grant behind. */
 export async function syncAppRights(app: string): Promise<void> {
   const prefix = `${app}:`
+  // One rebuild of an app's grants at a time: two changes at once must not leave the wider of the two behind.
+  await sql`select pg_advisory_xact_lock(hashtext(${`app-rights:${app}`}))`
   const gone = await sql`delete from permission where starts_with(role, ${prefix}) and owner_app = ${app} returning row_id`
   if (gone.length) await sql`delete from featherbase.permission_column where parent in ${sql(gone.map((r) => String(r.row_id)))}`
   const rights = await installedRights(app)
@@ -297,7 +299,7 @@ export async function syncAppRights(app: string): Promise<void> {
 
 // ---- giving, changing and explaining ----
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish()
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), 'That is not a day').nullish()
 const giveSchema = z.object({ person: z.string().min(1), app: z.string().min(1), level: z.string().min(1).optional(), reason: z.string().trim().max(300).nullish(), ends_on: day }).strict()
 const extraSchema = z.object({
   person: z.string().min(1), app: z.string().min(1), kind: z.enum(['record', 'action']), thing: z.string().min(1),
@@ -361,6 +363,14 @@ export async function allowExtra(actor: string, input: unknown) {
     if (extra.verb !== 'use' || !rights.model.actions.some((a) => a.name === extra.thing)) throw new AppError('ValidationError', `${rights.title} has no action ${extra.thing}`)
   } else if (extra.verb === 'use' || !rights.model.tables.includes(extra.thing)) throw new AppError('ValidationError', `${rights.title} has no records called ${extra.thing}`)
   const reachGiven = extra.kind === 'action' || extra.verb === 'add' ? 'all' : extra.reach
+  // As for a level: nobody edits or deletes what they can't see.
+  if (extra.kind === 'record' && (extra.verb === 'edit' || extra.verb === 'delete') && reachGiven === 'all') {
+    const [held] = await sql`select level from featherbase.app_access where person = ${extra.person} and app = ${extra.app}`
+    const byLevel = rights.model.levels.find((l) => l.key === held?.level)?.records[extra.thing]?.view ?? 'no'
+    const alsoViews = (await sql`select 1 from featherbase.app_access_extra where person = ${extra.person} and app = ${extra.app}
+      and kind = 'record' and thing = ${extra.thing} and verb = 'view' and reach = 'all'`).length > 0
+    if (byLevel !== 'all' && !alsoViews) throw new AppError('ValidationError', `Allow this person to view all of these records first: nobody changes a record they can't see`)
+  }
   await sql`insert into featherbase.app_access_extra (person, app, kind, thing, verb, reach, reason, ends_on, given_by)
     values (${extra.person}, ${extra.app}, ${extra.kind}, ${extra.thing}, ${extra.verb}, ${reachGiven}, ${extra.reason}, ${extra.ends_on ?? null}, ${actor})
     on conflict (person, app, kind, thing, verb) do update set reach = excluded.reach, reason = excluded.reason, ends_on = excluded.ends_on,

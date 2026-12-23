@@ -104,8 +104,9 @@ export async function callerRoles(user: string): Promise<readonly string[]> {
 }
 
 /** `changes` (#1772): the Tables the running action declares it changes. The person was let through to the action
- *  by their level, so the action's own write to one of these Tables is not refused for want of an edit, add or
- *  delete right of theirs, nor for a column only an action sets. They must still be able to read the row. */
+ *  by their level, so the action's own write to one of these Tables is not refused for want of an edit or add
+ *  right of theirs, nor for a column only an action sets. They must still be able to read the row. A delete is not
+ *  covered: it needs the person's own delete right. */
 export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changes: readonly string[] = []) {
   const trusted = (table: string) => changes.includes(table) ? { skipPermissions: true } : {}
   let open = true

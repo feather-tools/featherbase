@@ -223,6 +223,20 @@ describe("the site's own changes", () => {
     expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id])
   })
 
+  test('an exception never lets a person change records they cannot see, and a day that does not exist is refused in words', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    const allow = (more: Record<string, unknown>) => admin.fetch('/api/app_rights/allow', { method: 'POST', body: JSON.stringify({ person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', reason: 'Tidies up old claims', ...more }) })
+    const blind = await allow({ verb: 'edit', reach: 'all' })
+    expect(blind.status).toBe(417)
+    expect(JSON.stringify(await blind.json())).toContain("nobody changes a record they can't see")
+    expect((await allow({ verb: 'view', reach: 'all' })).status).toBe(200)
+    expect((await allow({ verb: 'edit', reach: 'all' })).status).toBe(200)
+    const noSuchDay = await allow({ verb: 'delete', reach: 'own', ends_on: '2026-13-45' })
+    expect(noSuchDay.status).toBe(417)
+  })
+
   test('only a System Manager gives, takes or changes', async ({ admin, createUser }) => {
     await installBoth(admin)
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
