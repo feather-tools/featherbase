@@ -5,4 +5,4 @@
 
 ## 2. Checked
 
-- [ ] 2.1 Headless, in the Admin and on an app's page
+- [x] 2.1 Headless, in the Admin and on an app's page
