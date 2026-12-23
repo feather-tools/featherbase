@@ -97,6 +97,47 @@ function assertColumn(cols: Set<string>, field: string, what: string) {
     })
 }
 
+// An address can carry any JSON: a value that is no text, number, true/false or empty (a list of them for
+// in and not in) is the caller's mistake, said as one, not a failure of the read. Native and connected Tables alike.
+export function assertPlainValue(field: string, op: string, value: unknown) {
+  if (op === 'is blank' || op === 'is not blank') return
+  const plain = (v: unknown) => v === null || v instanceof Date || ['string', 'number', 'bigint', 'boolean'].includes(typeof v)
+  const ok = op === 'in' || op === 'not in' ? Array.isArray(value) && value.every(plain) : plain(value)
+  if (!ok) throw new AppError('BadRequestError', op === 'in' || op === 'not in'
+    ? `${field}'s filter value must be a list of text, numbers, true or false`
+    : `${field}'s filter value must be text, a number, true or false, or null`)
+}
+
+/** Postgres's refusals of a value its column's type can't hold: not a number, not a date, too large, a null byte. */
+const MISFIT_CODES = new Set(['22P02', '22007', '22008', '22003', '22021', '22P05'])
+
+/** Runs a read a caller filtered. Where the database refuses one of their values as no value of its column ("abc" for a
+ *  whole number), the refusal names the column; any other failure stays a failure. The database decides what suits a
+ *  column, so nothing it takes is refused here. */
+export async function readFiltered<T>(filters: Filter[] | undefined, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    const { code, message = '' } = error as { code?: string; message?: string }
+    if (!code || !MISFIT_CODES.has(code)) throw error
+    const values = plainValues(filters)
+    // Postgres quotes the value "abc", DuckDB 'abc'.
+    const misfit = values.find(({ value }) => message.includes(`"${String(value)}"`) || message.includes(`'${String(value)}'`)) ?? values.find(({ value }) => String(value).includes('\u0000'))
+    if (!misfit) throw error
+    throw new AppError('BadRequestError', `${misfit.field}'s filter value ${JSON.stringify(misfit.value)} does not suit the column`)
+  }
+}
+
+/** Every plain value the filters test a column against, those inside related filters included. */
+function plainValues(filters: unknown): { field: string; value: unknown }[] {
+  return (Array.isArray(filters) ? filters : []).flatMap((filter): { field: string; value: unknown }[] => {
+    if (!Array.isArray(filter)) return []
+    const [field, , value] = filter as [string, string, unknown]
+    if (value && typeof value === 'object' && !Array.isArray(value)) return plainValues((value as { filters?: unknown }).filters)
+    return (Array.isArray(value) ? value : [value]).filter((v) => v !== null).map((v) => ({ field, value: v }))
+  })
+}
+
 // Builds the permission-scoped WHERE fragment shared by list, count,
 // group-count, and search: read permission + created_by narrowing + user-permission
 // narrowing + caller filters. Throws PermissionError (none) or
@@ -227,7 +268,10 @@ export async function scopedWhere(
     else if (op === 'not related') {
       const { frag } = await relatedCond(field, value)
       condition = { frag: sql`not coalesce(${frag}, false)` }
-    } else condition = { frag: plainCond(field, op, value) }
+    } else {
+      assertPlainValue(field, op, value)
+      condition = { frag: plainCond(field, op, value) }
+    }
     return { frag: creatorColumns.has(field)
       ? sql`(${sql(tbl)}.created_by = ${user} and ${condition.frag})`
       : condition.frag }
@@ -539,7 +583,7 @@ async function attachedRowScopeCond(
 // DASH: count of matching rows (number card). Same permission scoping as
 // getList; returns a single integer.
 export function countDocs(...args: Parameters<typeof countDocsImpl>) {
-  return appOperation(() => countDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => countDocsImpl(...args)))
 }
 async function countDocsImpl(
   table: string,
@@ -559,7 +603,7 @@ async function countDocsImpl(
 // value of `field`, honoring permissions and filters. Ordered by descending
 // count then label for a stable chart.
 export function groupCount(...args: Parameters<typeof groupCountImpl>) {
-  return appOperation(() => groupCountImpl(...args))
+  return appOperation(() => readFiltered(args[2], () => groupCountImpl(...args)))
 }
 async function groupCountImpl(
   table: string,
@@ -589,7 +633,7 @@ async function groupCountImpl(
 const SUMMABLE_TYPES = new Set(['Int', 'Float', 'Currency'])
 
 export function aggregateDocs(...args: Parameters<typeof aggregateDocsImpl>) {
-  return appOperation(() => aggregateDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => aggregateDocsImpl(...args)))
 }
 async function aggregateDocsImpl(
   table: string,
@@ -636,7 +680,7 @@ export interface Summary {
   groups: { value: string | null; count: number; sums: Record<string, string> }[]
 }
 export function summarizeDocs(...args: Parameters<typeof summarizeDocsImpl>) {
-  return appOperation(() => summarizeDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => summarizeDocsImpl(...args)))
 }
 async function summarizeDocsImpl(
   table: string,
@@ -697,7 +741,7 @@ async function summarizeDocsImpl(
 }
 
 export function getList(...args: Parameters<typeof getListImpl>) {
-  return appOperation(() => getListImpl(...args))
+  return appOperation(() => readFiltered(args[1]?.filters, () => getListImpl(...args)))
 }
 async function getListImpl(table: string, args: ListArgs = {}, user = 'Administrator') {
   // M3 seam: source-bound Tables list from the source — filters, sort and

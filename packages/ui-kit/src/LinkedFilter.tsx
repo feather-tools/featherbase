@@ -1,32 +1,35 @@
 import { useMemo, useState } from 'react'
-import { useQueries, useQuery } from '@tanstack/react-query'
-import { MAX_RELATED_DEPTH } from 'shared'
-import { api, listResource } from '../lib/api'
-import { useBacklinks } from '../lib/connections'
+import { MAX_RELATED_DEPTH, NOT_A_LOGIN } from 'shared'
+import { Button } from './Button'
+import { cardClasses } from './Card'
+import { inputClasses, SearchInput } from './Field'
+import { fmtCount } from './format'
+import { X } from './icons'
 import {
   chainDepth, chainFilter, chainTables, chainText, choiceCountQuery, linkDepth, linkFilter, linkOptions, parseChain, stepFilters,
-  type ChainStep, type Filter, type LinkOption,
-} from '../lib/linked-filters'
-import { linkRowsTable, metaQuery, tableLabel, useMeta, useTableLabel, type TableMeta } from '../lib/meta'
-import { filterRowName, groupOrder, rowNameText, useRowName, useRowNames } from '../lib/relations'
-import { NOT_A_LOGIN } from 'shared'
-import { searchColumn } from './ListFilters'
-import { Button, SearchInput, X, cardClasses, fmtCount, inputClasses } from '@featherbase/ui-kit'
+  type Backlink, type ChainStep, type Filter, type LinkOption,
+} from './linked-filters'
+import { linkRowsTable, tableLabel, type ListTableMeta } from './list-columns'
+import { searchColumn } from './ListFilterBoxes'
+import { usePlatformRead } from './platform'
+import { backlinksPath, metaPath, rowsPath, usePlatformAsks, usePlatformReads } from './platform-reads'
+import { filterRowName, groupOrder, rowNameText, useRowNames } from './row-names'
 
 // #1276 (relational navigation, slice 5): Add filter's "Linked to…" and "Not
 // linked to…". Pick a Table this list links to, then rows of it; a step may be
 // linked on to another Table in turn, which is how Explore's chains are built
 // from the list. Each step says how many rows it holds and each row how many
 // rows it links to. The filter is one 'related' list filter, so the server
-// scopes every step by what the viewer may read.
+// scopes every step by what the viewer may read. #1665: the UI kit's, so a
+// package's list builds and words them as the Admin's does.
 
 /** Where the chip and the builder show how many rows a choice links to. */
 const CHOICES = 50
 
 /** The Tables a row of `table` can be linked to, named as people read them. */
 export function useLinkOptions(table: string | undefined): { options: LinkOption[]; ready: boolean } {
-  const meta = useMeta(table ?? '', Boolean(table))
-  const backlinks = useBacklinks(table ?? '', Boolean(table))
+  const meta = usePlatformRead<ListTableMeta>(table ? metaPath(table) : null)
+  const backlinks = usePlatformRead<{ backlinks: Backlink[]; holders?: string[] }>(table ? backlinksPath(table) : null)
   const related = useMemo(() => {
     const names = new Set<string>()
     for (const c of meta.data?.columns ?? []) {
@@ -40,7 +43,7 @@ export function useLinkOptions(table: string | undefined): { options: LinkOption
     for (const h of backlinks.data?.holders ?? []) names.add(h)
     return [...names]
   }, [meta.data, backlinks.data])
-  const metas = useQueries({ queries: related.map((t) => ({ ...metaQuery(t), retry: false })) })
+  const metas = usePlatformReads<ListTableMeta>(related.map(metaPath))
   // The far sides of link Tables and sub-tables are named by their own metadata.
   const second = useMemo(() => {
     const names = new Set<string>()
@@ -50,9 +53,9 @@ export function useLinkOptions(table: string | undefined): { options: LinkOption
     }
     return [...names]
   }, [metas, related])
-  const farMetas = useQueries({ queries: second.map((t) => ({ ...metaQuery(t), retry: false })) })
+  const farMetas = usePlatformReads<ListTableMeta>(second.map(metaPath))
   const all = [...metas, ...farMetas]
-  const pending = all.some((m) => m.isPending && m.fetchStatus !== 'idle')
+  const pending = all.some((m) => m.data === undefined && !m.error)
   const ready = Boolean(meta.data && backlinks.data && !pending)
   const names = [...related, ...second]
   const metaOf = (t: string) => (t === table ? meta.data : all[names.indexOf(t)]?.data)
@@ -78,7 +81,7 @@ const toChain = (steps: DraftStep[]): ChainStep[] => {
  * and the rows to pick (with how many rows each links to).
  */
 export function LinkedFilterBuilder({ meta, listFilters, negate, onAdd }: {
-  meta: TableMeta
+  meta: ListTableMeta
   /** The list's other filters: a step's counts are counted within them. */
   listFilters: Filter[]
   negate: boolean
@@ -199,7 +202,7 @@ function LinkedStep({ at, negate, from, fromFilters, room, step, next, onChange,
 /** A choice by its name and, as in a list's cells, its code (" · LKS"), so two
  *  rows of one name are told apart. */
 function ChoiceName({ table, rowId }: { table: string; rowId: string }) {
-  const name = useRowName(table, rowId)
+  const [name] = useRowNames([{ table, row_id: rowId }])
   if (name.state !== 'read') return <>{rowNameText(name)}</>
   return <>{name.title}{name.code && <span className="text-ink-muted"> · {name.code}</span>}</>
 }
@@ -217,29 +220,21 @@ function StepRows({ from, fromFilters, option, picked, search, next, onPick, onS
   onPick: (picked: string[]) => void
   onSearch: (search: { column: string; text: string }) => void
 }) {
-  const meta = useMeta(option.table)
+  const meta = usePlatformRead<ListTableMeta>(metaPath(option.table))
   const column = meta.data ? searchColumn(meta.data) : undefined
   const narrowed: Filter[] = next.length ? [linkFilter(next[0].link, next[0].table, stepFilters(next, 0))] : []
   const filters: Filter[] = [...narrowed, ...(column && search.trim() ? [[column, 'like', `%${search.trim()}%`] as Filter] : [])]
-  const rows = useQuery({
-    queryKey: ['linked-step-rows', option.table, JSON.stringify(filters)],
-    enabled: Boolean(meta.data),
-    queryFn: () => listResource<{ row_id: string }>(option.table, {
-      filters, fields: ['row_id'], limit_page_length: CHOICES, order_by: meta.data ? groupOrder(meta.data) : undefined,
-    }),
-  })
-  const countSpec = choiceCountQuery(from, fromFilters, option)
-  const counts = useQuery({
-    queryKey: ['linked-step-counts', JSON.stringify(countSpec)],
-    retry: false,
-    queryFn: () => api.post<{ data: { label: string; value: number }[] }>('/api/dashboard/chart', countSpec),
-  })
+  const rows = usePlatformRead<{ data: { row_id: string }[]; total: number }>(meta.data ? rowsPath(option.table, {
+    filters, fields: ['row_id'], limit_page_length: CHOICES, order_by: groupOrder(meta.data),
+  }) : null, { topics: [`list:${option.table}`] })
+  const [counts] = usePlatformAsks<{ data: { label: string; value: number }[] }>(
+    [{ path: '/api/dashboard/chart', body: choiceCountQuery(from, fromFilters, option) }], [`list:${from}`, `list:${option.table}`])
   const countOf = (id: string) => counts.data?.data.find((g) => g.label === id)?.value ?? 0
   const name = tableLabel(option.table, meta.data)
-  const fromName = useTableLabel(from)
+  const fromName = tableLabel(from, usePlatformRead<ListTableMeta>(metaPath(from)).data)
   const total = rows.data?.total
   // A Table the viewer may not read (or that has gone) says so, never a spinner that never stops.
-  if (meta.isError || rows.isError)
+  if (meta.error || rows.error)
     return <p className="text-sm text-ink-muted" data-testid="linked-step-error">You cannot pick rows of {name} here.</p>
   return (
     <div className="flex flex-col gap-1.5">
@@ -286,15 +281,11 @@ function StepRows({ from, fromFilters, option, picked, search, next, onPick, onS
  *  tooltip: "Vehicle: 1 linked · …". Undefined until every count is read. */
 export function useChainCountTip(steps: ChainStep[]): string | undefined {
   const tables = chainTables(steps)
-  const metas = useQueries({ queries: tables.map((t) => ({ ...metaQuery(t), retry: false })) })
+  const metas = usePlatformReads<ListTableMeta>(tables.map(metaPath))
   const metaOf = (t: string) => metas[tables.indexOf(t)]?.data
-  const counts = useQueries({
-    queries: steps.map((step, i) => ({
-      queryKey: ['linked-chip-count', step.table, JSON.stringify(stepFilters(steps, i))],
-      retry: false,
-      queryFn: () => api.post<{ count: number }>('/api/dashboard/count', { table: step.table, filters: stepFilters(steps, i) }),
-    })),
-  })
+  const counts = usePlatformAsks<{ count: number }>(
+    steps.map((step, i) => ({ path: '/api/dashboard/count', body: { table: step.table, filters: stepFilters(steps, i) } })),
+    tables.map((t) => `list:${t}`))
   return steps.every((_, i) => counts[i]?.data)
     ? steps.map((s, i) => `${tableLabel(s.table, metaOf(s.table))}: ${fmtCount(counts[i]!.data!.count)} linked`).join(' · ')
     : undefined
@@ -304,7 +295,7 @@ export function useChainCountTip(steps: ChainStep[]): string | undefined {
  *  (chainText). How many rows each step holds for this viewer is its tooltip. */
 export function LinkedFilterWords({ chain }: { chain: NonNullable<ReturnType<typeof parseChain>> }) {
   const tables = chainTables(chain.steps)
-  const metas = useQueries({ queries: tables.map((t) => ({ ...metaQuery(t), retry: false })) })
+  const metas = usePlatformReads<ListTableMeta>(tables.map(metaPath))
   const metaOf = (t: string) => metas[tables.indexOf(t)]?.data
   const refs = chain.steps.flatMap((s) => s.picked.map((row_id) => ({ table: s.table, row_id })))
   const names = useRowNames(refs)

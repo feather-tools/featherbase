@@ -1,10 +1,12 @@
-import type { ListLayout } from 'shared'
-import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getSessionUser } from '../lib/api'
-import { refreshSavedViews, useNavigationSettings } from '../lib/nav-settings'
-import { buttonClasses, inputClasses } from '@featherbase/ui-kit'
-import type { Filter } from './ListFilters'
+// #1665: a list's saved views, the same in the Admin and on any package's page. It reads and writes through the page's
+// PlatformCalls (platform.ts); the server decides which views the person sees, and who may share or delete one.
+import { NAVIGATION_SETTINGS, type ListFilter as Filter, type ListLayout } from 'shared'
+import { useEffect, useRef, useState } from 'react'
+import { buttonClasses } from './Button'
+import { inputClasses } from './Field'
+import { Writes } from './LookOnly'
+import { menuItemClasses } from './Menu'
+import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 // #101 Phase 6: saved views + the proactive nudge. A saved view is a named,
 // shareable filter set (server-owned rows); the nudge notices the same
@@ -12,6 +14,12 @@ import type { Filter } from './ListFilters'
 // habit becomes an artifact instead of a memory.
 const NUDGE_THRESHOLD = 3
 const NUDGE_WINDOW_MS = 7 * 86_400_000
+
+/** The topic every read of saved views shares: one saved, shared, starred or deleted in one place redraws the others,
+ *  the platform's sidebar included. */
+export const SAVED_VIEWS_TOPIC = 'saved-views'
+type NavigationSettings = { settings: { starredViews?: unknown } | null }
+const NAVIGATION = `/api/user_settings/${NAVIGATION_SETTINGS}`
 
 interface SavedViewRow {
   row_id: string
@@ -22,6 +30,10 @@ interface SavedViewRow {
   layout?: ListLayout
 }
 
+/** Whether the platform refused a read as not this person's to have; a read that merely failed keeps its last answer. */
+const refusedAs = (error: unknown, ...statuses: number[]): boolean => statuses.includes((error as { status?: number } | undefined)?.status ?? 0)
+
+/** The saved views of a Table as chips above its list, and the form that saves the filters on now as one. */
 export function SavedViewsBar({
   table,
   filters,
@@ -40,8 +52,12 @@ export function SavedViewsBar({
   /** The view's filters, and the view it was saved in (#1259). */
   onApply: (filters: Filter[], layout?: ListLayout) => void
 }) {
-  const user = getSessionUser()
-  const queryClient = useQueryClient()
+  const calls = usePlatform()
+  const changed = usePlatformChange()
+  // Whose habit the offer to save counts. Nothing shows once the sign-in has ended.
+  const me = usePlatformRead<{ row_id: string }>('/api/whoami')
+  const signedOut = refusedAs(me.error, 401)
+  const user = signedOut ? undefined : me.data?.row_id
   const [nudgeGone, setNudgeGone] = useState(false)
   const [applyCount, setApplyCount] = useState(0)
   const [nudgeName, setNudgeName] = useState('')
@@ -49,23 +65,40 @@ export function SavedViewsBar({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
 
-  const navigation = useNavigationSettings()
-  const views = useQuery({
-    queryKey: ['saved-views', table],
-    enabled: Boolean(user),
-    queryFn: () => api.get<{ views: SavedViewRow[] }>(`/api/saved_views?table=${encodeURIComponent(table)}`),
-  })
+  const [refusal, setRefusal] = useState('')
+  // One star saved at a time, whichever view it is on: the stars are saved as one list.
+  const [starring, setStarring] = useState(false)
+
+  const views = usePlatformRead<{ views: SavedViewRow[] }>(`/api/saved_views?table=${encodeURIComponent(table)}`, { topics: [SAVED_VIEWS_TOPIC] })
+
+  // Asked with the views, so a star is ready when they show.
+  const navigation = usePlatformRead<NavigationSettings>(NAVIGATION)
 
   const sig = filters.length > 0 ? JSON.stringify(filters) : ''
-  const countKey = user ? `fc-filter-count:${user.row_id}` : ''
-  const dismissKey = user ? `fc-nudge-dismissed:${user.row_id}` : ''
+  const countKey = user ? `fc-filter-count:${user}` : ''
+  const dismissKey = user ? `fc-nudge-dismissed:${user}` : ''
 
-  // Every arrival at a non-empty filter state counts as one application.
+  // A refusal was about a chip: naming a new view leaves it behind.
+  useEffect(() => { if (naming) setRefusal('') }, [naming])
+
+  // Another Table, other filters or another person: a name half written was for the ones before.
+  const person = useRef<string | undefined>(undefined)
+  const [draftOf, setDraftOf] = useState(0)
+  useEffect(() => {
+    if (signedOut || (user && person.current && user !== person.current)) setDraftOf((n) => n + 1)
+    if (user) person.current = user
+  }, [signedOut, user])
   useEffect(() => {
     setNudgeGone(false)
     setNaming(false)
     setNudgeName('')
     setSaveError('')
+    setRefusal('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table, sig, draftOf])
+
+  // Every arrival at a non-empty filter state counts as one application.
+  useEffect(() => {
     if (!user || !sig) {
       setApplyCount(0)
       return
@@ -95,10 +128,22 @@ export function SavedViewsBar({
       setApplyCount(0)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [table, sig, user?.row_id])
+  }, [table, sig, user])
 
-  if (!user) return null
-  const list = views.data?.views ?? []
+  if (signedOut) return null
+  const list = refusedAs(views.error, 401, 403) ? [] : views.data?.views ?? []
+
+  /** Changes a view; a refusal is shown in the platform's words. */
+  async function change(call: Promise<unknown>) {
+    setRefusal('')
+    try {
+      await call
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : "Couldn't change this view. Try again.")
+    }
+    // After a refusal too: the view may have changed or gone elsewhere.
+    await changed(SAVED_VIEWS_TOPIC)
+  }
 
   const matching = list.find((v) => JSON.stringify(v.filters) === sig)
   let dismissed = false
@@ -119,7 +164,7 @@ export function SavedViewsBar({
     setSaving(true)
     setSaveError('')
     try {
-      await api.post('/api/saved_views', { table, label, filters, ...(layout ? { layout } : {}) })
+      await calls.post('/api/saved_views', { table, label, filters, ...(layout ? { layout } : {}) })
       try {
         const store = JSON.parse(localStorage.getItem(countKey) ?? '{}') as Record<string, unknown>
         delete store[`${table}|${sig}`]
@@ -130,10 +175,9 @@ export function SavedViewsBar({
       setNudgeGone(true)
       setNaming(false)
       setNudgeName('')
-      // Invalidation reuses a pending initial read with no cached data; the
-      // refresh cancels every saved-view read first (this list's and the
-      // sidebar's), so a pre-save answer cannot hide the newly saved view.
-      await refreshSavedViews(queryClient)
+      // Every read of saved views is asked again, a pending first one too: its answer from before the save never hides
+      // the new view (#763).
+      await changed(SAVED_VIEWS_TOPIC)
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Couldn't save this view. Try again.")
     } finally {
@@ -152,7 +196,7 @@ export function SavedViewsBar({
     setNudgeGone(true)
   }
 
-  if (list.length === 0 && !showForm) return null
+  if (list.length === 0 && !showForm && !refusal) return null
 
   return (
     <div className="mb-3" data-testid="saved-views-bar">
@@ -185,34 +229,14 @@ export function SavedViewsBar({
                 </button>
                 {/* #1229: someone else's shared view goes in the sidebar once starred;
                     the person's own views are always there. */}
-                {!v.mine && v.shared && (() => {
-                  const starred = navigation.starredViews.includes(v.row_id)
-                  return (
-                    <button
-                      type="button"
-                      aria-pressed={starred}
-                      aria-label={starred ? `Remove ${v.label} from the sidebar` : `Add ${v.label} to the sidebar`}
-                      title={starred ? 'Remove from the sidebar' : 'Add to the sidebar'}
-                      data-testid="saved-view-star"
-                      disabled={!navigation.starsLoaded}
-                      onClick={() => navigation.toggleStar(v.row_id)}
-                      className="rounded-full px-1 hover:bg-surface/20"
-                    >
-                      {starred ? '★' : '☆'}
-                    </button>
-                  )
-                })()}
+                <Writes>
+                {!v.mine && v.shared && <ViewStar view={v} stored={navigation} saving={starring} onSaving={setStarring} />}
                 {v.mine && active && (
                   <button
                     type="button"
                     data-testid="saved-view-share"
                     title={v.shared ? 'Make private' : 'Share with everyone'}
-                    onClick={async () => {
-                      await api.post(`/api/saved_views/${encodeURIComponent(v.row_id)}/share`, {
-                        shared: !v.shared,
-                      })
-                      void refreshSavedViews(queryClient)
-                    }}
+                    onClick={() => void change(calls.post(`/api/saved_views/${encodeURIComponent(v.row_id)}/share`, { shared: !v.shared }))}
                     className="rounded-full px-1 hover:bg-surface/20"
                   >
                     {v.shared ? '🔒' : '👥'}
@@ -223,22 +247,22 @@ export function SavedViewsBar({
                     type="button"
                     aria-label={`Delete view ${v.label}`}
                     data-testid="saved-view-delete"
-                    onClick={async () => {
-                      await api.delete(`/api/saved_views/${encodeURIComponent(v.row_id)}`)
-                      void refreshSavedViews(queryClient)
-                    }}
+                    onClick={() => void change(calls.delete(`/api/saved_views/${encodeURIComponent(v.row_id)}`))}
                     className="rounded-full px-1 hover:bg-surface/20"
                   >
                     ✕
                   </button>
                 )}
+                </Writes>
               </span>
             )
           })}
         </div>
       )}
+      {refusal && <p role="alert" className="mt-1 text-sm text-negative" data-testid="saved-view-refused">{refusal}</p>}
       {/* #1289: no lone Save view row: the list's View menu starts with Save View…, which opens the form below. */}
       {showForm && (
+        <Writes>
         <form
           onSubmit={(event) => { event.preventDefault(); void saveView() }}
           className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-action/40 bg-action-tint px-3 py-2 text-sm"
@@ -279,7 +303,61 @@ export function SavedViewsBar({
           )}
           {saveError && <p role="alert" data-testid="saved-view-error" className="w-full break-words text-sm text-negative">{saveError}</p>}
         </form>
+        </Writes>
       )}
     </div>
   )
+}
+
+/** #1229: someone else's shared view goes in the person's sidebar once starred; their own views are always there. */
+function ViewStar({ view, stored, saving, onSaving }: {
+  view: SavedViewRow
+  stored: { data: NavigationSettings | undefined; error: Error | undefined }
+  /** A star of the bar is being saved: this one waits, or it would save a list without that one. */
+  saving: boolean
+  onSaving: (saving: boolean) => void
+}) {
+  const calls = usePlatform()
+  const changed = usePlatformChange()
+  // A star changes only once the person's settings have been read: before that, or after a failed read, the stars they
+  // have are unknown and a save would overwrite them.
+  const known = stored.data !== undefined && !stored.error
+  const raw = stored.data?.settings?.starredViews
+  const stars = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  const starred = stars.includes(view.row_id)
+  async function toggle() {
+    onSaving(true)
+    try {
+      // The server merges this into the person's other choices.
+      await calls.put(NAVIGATION, { starredViews: starred ? stars.filter((id) => id !== view.row_id) : [...stars, view.row_id] })
+    } catch {
+      /* the star stays as the server has it, read again below */
+    }
+    await changed(NAVIGATION, SAVED_VIEWS_TOPIC)
+    onSaving(false)
+  }
+  return (
+    <button
+      type="button"
+      aria-pressed={starred}
+      aria-label={starred ? `Remove ${view.label} from the sidebar` : `Add ${view.label} to the sidebar`}
+      title={starred ? 'Remove from the sidebar' : 'Add to the sidebar'}
+      data-testid="saved-view-star"
+      disabled={!known || saving}
+      onClick={() => void toggle()}
+      className="rounded-full px-1 hover:bg-surface/20"
+    >
+      {starred ? '★' : '☆'}
+    </button>
+  )
+}
+
+/** Save View… in a list's Views menu: opens the bar's form. */
+export function SaveViewItem({ onSelect }: { onSelect: () => void }) {
+  return <button type="button" className={menuItemClasses()} data-testid="save-view-open" onClick={onSelect}>Save View…</button>
+}
+
+/** Reset to the Table's Default in a list's Views menu, where the person's view differs from it (`listDiffers`). */
+export function ResetViewItem({ onSelect }: { onSelect: () => void }) {
+  return <button type="button" className={menuItemClasses()} data-testid="reset-table-default" onClick={onSelect}>Reset to the Table's Default</button>
 }

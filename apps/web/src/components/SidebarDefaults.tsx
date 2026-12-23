@@ -1,7 +1,8 @@
+import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { Route } from 'lucide-react'
-import { Bell, Bookmark, Clock, RecordLink, touchRowClasses } from '@featherbase/ui-kit'
+import { Bell, Bookmark, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSidebarWalkLabels } from './NavPathBar'
@@ -184,6 +185,13 @@ export function SidebarSavedViews() {
     queryKey: SIDEBAR_VIEWS_KEY,
     queryFn: () => api.get<{ views: SidebarView[] }>('/api/saved_views/sidebar'),
   })
+  // A view saved, shared, starred or deleted anywhere in the window is read again here. A read still on its way is
+  // cancelled first: its answer from before the change could hide it (Codex review, round 3).
+  const queryClient = useQueryClient()
+  useEffect(() => onPlatformChange((topics) => {
+    if (topics.includes(SAVED_VIEWS_TOPIC))
+      void queryClient.cancelQueries({ queryKey: SIDEBAR_VIEWS_KEY }).then(() => queryClient.invalidateQueries({ queryKey: SIDEBAR_VIEWS_KEY }))
+  }), [queryClient])
   const list = views.data?.views ?? []
   const rail = useSidebarRail()
   if (list.length === 0) return null

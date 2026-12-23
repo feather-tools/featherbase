@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { buttonClasses, ChevronDown, menuClasses } from '@featherbase/ui-kit'
-import { menuAlign, visibleSpan, type MenuAlign } from './menuPlacement'
+import { buttonClasses } from './Button'
+import { ChevronDown } from './icons'
+import { menuClasses } from './Menu'
+import { menuAlign, visibleSpan, type MenuAlign } from './menu-placement'
 
 /** Ordinary links/buttons keep their native keyboard behavior inside the disclosure. */
 export function ActionDisclosure({ label, ariaLabel, compact = false, children, open: controlledOpen, onOpenChange }: {

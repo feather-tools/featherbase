@@ -81,6 +81,20 @@ test('Status is a labelled choice in the filter row, not on the title line', asy
   expect(within(status).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+// #1665: what is picked is what the person sees picked, so another Status starts with nothing picked.
+test('changing Status lets the picked rows go', async ({ admin }) => {
+  await seed(admin)
+  await admin.post(`/api/table/${encodeURIComponent(DEPT)}/D2:retire`, { reason: 'Merged into Silk' })
+  await renderApp(tableHref(DEPT), admin)
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), T)
+  await waitFor(() => expect(rows()).toHaveLength(2), T)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('2 selected')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+  await waitFor(() => expect(rows()).toHaveLength(3), T)
+  expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument()
+})
+
 // #1242 (admin-lists 6, 9); #1623: one page needs no "1–3 of 3" either.
 test('one page of rows shows no page controls', async ({ admin }) => {
   await seed(admin)

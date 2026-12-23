@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import type { ReadingPresentation } from 'shared'
+import { tableLabel } from '@featherbase/ui-kit'
 
 export interface ColumnDef {
   row_id: string
@@ -113,7 +114,7 @@ export interface TableMeta {
   } | null
 }
 
-export { NO_COLUMN_TYPES } from '@featherbase/ui-kit'
+export { NO_COLUMN_TYPES, linkRowsTable, tableLabel } from '@featherbase/ui-kit'
 
 /** When the platform made and last changed a row: on every row, in no Table's columns. */
 export const ROW_STAMPS: Record<'created_at' | 'updated_at', { label: string; column_type: 'Datetime'; by: 'created_by' | 'updated_by' }> = {
@@ -127,34 +128,7 @@ export const COLUMN_TYPES = [
   'Section Break', 'Column Break',
 ] as const
 
-// EDS-7: a bound Table on a read-only source (or a source whose engine has
-// no write path) accepts no writes; the Admin drops the affordances entirely
-// (EDS-13: "absent, not merely disabled"). Trusts the server-derived
-// source_writable — a duckdb source misconfigured read_write still reads
-// as read-only here (review finding 7).
-export function isSourceReadOnly(meta: TableMeta | undefined): boolean {
-  if (!meta?.data_source) return false
-  return meta.source_writable !== true
-}
-
-// #432: rows only the platform writes — no create, edit, delete, import,
-// merge or column change for anyone, administrators included.
-export function isSystemWritten(meta: TableMeta | undefined): boolean {
-  return meta?.system_written === true
-}
-
-// Every row-write affordance (New, Save, Delete, Rename, Import, bulk edit)
-// hangs on this: absent when a read-only source owns the rows or when the
-// platform does.
-export function isRowsReadOnly(meta: TableMeta | undefined): boolean {
-  return isSourceReadOnly(meta) || isSystemWritten(meta) || isArchived(meta) || isView(meta)
-}
-
-/** #1021: the Table a link's values are rows of: a view's base, since a
- *  link to a view stores and opens base rows. */
-export function linkRowsTable(column: { reference_table?: string | null; reference_base?: string | null }): string | null {
-  return column.reference_base ?? column.reference_table ?? null
-}
+export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from '@featherbase/ui-kit'
 
 /** #1021: a view: a filtered lens on its base, whose rows are its base's. */
 export function isView(meta: TableMeta | undefined): meta is TableMeta & { kind: 'view'; view_of: string } {
@@ -175,11 +149,6 @@ export function describeViewFilters(meta: Pick<TableMeta, 'columns' | 'view_filt
   }).join(', ')
 }
 
-/** #905: archived: its rows read only for everyone, until it is un-archived. */
-export function isArchived(meta: TableMeta | undefined): boolean {
-  return Boolean(meta?.archived_at)
-}
-
 /** The one query for a Table's metadata — shared by useMeta and by callers
  *  that must know a Table exists before acting (the recents recorder). */
 export function metaQuery(table: string) {
@@ -192,22 +161,6 @@ export function metaQuery(table: string) {
 
 export function useMeta(table: string, enabled = true) {
   return useQuery({ ...metaQuery(table), enabled: enabled && Boolean(table) })
-}
-
-/** #1237: a Table as people read it, its label ("Ticket"), never its internal
- *  name ("tickets.ticket") unless it has no label. The name while the label loads. */
-export function tableLabel(table: string, meta: Pick<TableMeta, 'label'> | undefined): string {
-  return meta?.label?.trim() || unlabelledWords(table)
-}
-
-/** admin-lists 10: an app's Table stored with no label (installed before
- *  labels were kept) reads as its own part in words, "tasker.discussion" as
- *  "Discussion", never the internal name; any other Table is its name. */
-function unlabelledWords(table: string): string {
-  const dot = table.indexOf('.')
-  if (dot < 0) return table
-  const words = table.slice(dot + 1).replace(/_/g, ' ').trim()
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : table
 }
 
 export function useTableLabel(table: string): string {
