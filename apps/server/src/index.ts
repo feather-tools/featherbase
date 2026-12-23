@@ -109,6 +109,7 @@ import { appOperation, appOperationApart, withAppClientVersion, withInstalledApp
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
+import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -122,6 +123,7 @@ import { assertMayOpenFile, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
+import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
@@ -1463,6 +1465,7 @@ app.route('/', conversationRoutes)
 app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
+app.route('/', pageRoutes)
 app.route('/', starRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
@@ -1502,15 +1505,18 @@ app.get('/api/print/:table/:name', async (c) => {
 
 // PLAT-007: the client records a data export here (CSV/XLSX are built in the
 // browser, so the log is client-notified). Read permission is required on the
-// exported Table — you can only log an export of data you could read.
+// exported Table — you can only log an export of data you could read. #1666:
+// `row` names one record of it (a script report), which must be readable too.
 app.post('/api/access_log', async (c) => {
-  const { table, method } = (await c.req.json().catch(() => ({}))) as {
+  const { table, row, method } = (await c.req.json().catch(() => ({}))) as {
     table?: string
+    row?: string
     method?: string
   }
   if (!table) throw new AppError('ValidationError', 'Expected { table }')
-  await assertPermission(who(c), table, 'read')
-  await logAccess(who(c), 'export', { table: table, method: method ?? 'csv' })
+  if (row) await getDoc(table, String(row), who(c))
+  else await assertPermission(who(c), table, 'read')
+  await logAccess(who(c), 'export', { table: table, row_id: row ? String(row) : undefined, method: method ?? 'csv' })
   return c.json({ ok: true })
 })
 
@@ -2280,6 +2286,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
+servePageFrame(app) // #1410
 servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 

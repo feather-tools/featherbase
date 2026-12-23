@@ -134,6 +134,48 @@ describe('summary totals over every matching row', () => {
     expect(res.groups.map((g) => [g.value, g.count])).toEqual([['South', 1]])
   })
 
+  // #1666: a summary on any app's page answers each reader from what they may read. The amount is restricted.
+  test('a column the reader may not read shapes no total, no group and no filter', async ({ admin, createUser }) => {
+    await admin.post('/api/table_def', { name: T, columns: [
+      { column_name: 'region', column_type: 'Choice', choices: 'North\nSouth' },
+      { column_name: 'qty', column_type: 'Int' },
+      { column_name: 'amount', column_type: 'Currency', tier: 'restricted' },
+    ] })
+    for (const [region, qty, amount] of [['North', 1, '10'], ['North', 2, '900'], ['South', 5, '900']] as const)
+      await admin.post('/api/save_row', { table: T, row: { region, qty, amount } })
+    const reader = await createUserWithRole(admin, createUser, { role: 'Summary Basic Reader', table: T, tier: 'basic', can_read: true })
+
+    for (const asked of [
+      { sums: JSON.stringify(['amount']) },
+      { group_by: 'amount' },
+      { filters: JSON.stringify([['amount', '>', 100]]) },
+    ]) {
+      const refused = await reader.fetch(summaryPath(asked as unknown as Record<string, string>))
+      expect(refused.status, JSON.stringify(asked)).toBe(417)
+      // the refusal names the column asked for and nothing of what it holds
+      expect(await refused.text()).not.toMatch(/900|"count"/)
+    }
+    // while the columns they may read total for them, over every row
+    const res = await reader.get<Summary>(summaryPath({ group_by: 'region', sums: JSON.stringify(['qty']) }))
+    expect(res.groups.map((g) => [g.value, g.count, Number(g.sums.qty)])).toEqual([['North', 2, 3], ['South', 1, 5]])
+  })
+
+  test('two people who read different rows get their own groups and sums', async ({ admin, createUser }) => {
+    await setup(admin)
+    const own = { role: 'Summary Own Rows', table: T, can_read: true, can_write: true, can_create: true, own_rows_only: true }
+    const asha = await createUserWithRole(admin, createUser, own)
+    const ravi = await createUser({ roles: [own.role] })
+    await asha.post('/api/save_row', { table: T, row: { region: 'North', qty: 10 } })
+    await asha.post('/api/save_row', { table: T, row: { region: 'South', qty: 20 } })
+    await ravi.post('/api/save_row', { table: T, row: { region: 'South', qty: 40 } })
+    const sees = async (as: TestClient) => {
+      const res = await as.get<Summary>(summaryPath({ group_by: 'region', sums: JSON.stringify(['qty']) }))
+      return [res.count, Number(res.sums.qty), res.groups.map((g) => [g.value, g.count, Number(g.sums.qty)])]
+    }
+    expect(await sees(asha)).toEqual([2, 30, [['North', 1, 10], ['South', 1, 20]]])
+    expect(await sees(ravi)).toEqual([1, 40, [['South', 1, 40]]])
+  })
+
   test('someone who cannot read the Table is refused', async ({ admin, createUser }) => {
     await setup(admin)
     const outsider = await createUser()

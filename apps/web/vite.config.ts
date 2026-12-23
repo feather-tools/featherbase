@@ -126,6 +126,8 @@ export default defineConfig({
       [LEGACY_HUMAN_ROOT_PATTERN]: api,
       // ADR 0030 §4: the platform's modules, which the API serves to a package's page.
       '/featherbase/modules': api,
+      // #1410: the document a runtime page is drawn in.
+      '/featherbase/page-frame': api,
       '/files': api,
       '/private/files': api,
       // The dev-preview sign-in link. In production one container answers

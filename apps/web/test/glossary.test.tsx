@@ -214,6 +214,60 @@ test('the term form offers a Picture right after the definition (item 1)', async
   expect(attach).toBeInTheDocument()
 })
 
+// #1737: a term is a record, so its name is a link to it.
+test('a term\'s name opens its record for someone who may open it, and is plain text for someone who may not; Edit stays with editors', async ({ admin, createUser }) => {
+  const planogram = (await addTerm(admin, { term: 'Planogram', definition: 'The drawing of what goes on each shelf.' })).row_id
+  const { router, unmount } = await renderApp('/featherbase/admin/glossary', admin)
+  const name = await screen.findByRole('link', { name: 'Planogram' })
+  expect(name).toHaveAttribute('href', `/featherbase/admin/table/glossary-term/row/${planogram}`)
+  expect(screen.getByRole('heading', { level: 3, name: 'Planogram' })).toContainElement(name)
+  expect(screen.getByRole('link', { name: 'Edit Planogram' })).toBeInTheDocument()
+  await userEvent.click(name)
+  expect(await screen.findByTestId('form-view')).toBeInTheDocument()
+  expect((router as { state: { location: { pathname: string } } }).state.location.pathname).toBe(`/featherbase/admin/table/glossary-term/row/${planogram}`)
+  unmount()
+
+  // A reader opens a term too, and changes none.
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Glossary Reader' } })
+  await grantRole(admin, { table: 'Person', role: 'Glossary Reader', can_read: true })
+  const reader = await createUser({ email: 'reader@example.test', roles: ['Glossary Reader'] })
+  forgetPlatformReads() // as signing in does
+  const readers = await renderApp('/featherbase/admin/glossary', reader)
+  expect(await screen.findByRole('link', { name: 'Planogram' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Edit Planogram' })).not.toBeInTheDocument()
+  readers.unmount()
+
+  // Someone who opens only the terms they made: the glossary tells them every word, and links only their own.
+  await sql`delete from permission where ref_table = 'Glossary Term' and operation = 'read'`
+  await grantRole(admin, { table: 'Glossary Term', role: 'Glossary Reader', can_read: true, can_create: true, own_rows_only: true })
+  await addTerm(reader, { term: 'Facing', definition: 'One item seen from the aisle.' })
+  forgetPlatformReads()
+  await renderApp('/featherbase/admin/glossary', reader)
+  expect(await screen.findByRole('link', { name: 'Facing' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: 'Planogram' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Planogram' })).not.toBeInTheDocument()
+})
+
+test('the "?" links a term\'s name only where the person may open that term', async ({ admin, createUser }) => {
+  await stockCount(admin)
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Counter' } })
+  await grantRole(admin, { table: 'Stock Count', role: 'Counter', can_read: true })
+  // Only the terms they made.
+  await sql`delete from permission where ref_table = 'Glossary Term' and operation = 'read'`
+  await grantRole(admin, { table: 'Glossary Term', role: 'Counter', can_read: true, can_create: true, own_rows_only: true })
+  const counter = await createUser({ email: 'counter@example.test', roles: ['Counter'] })
+  const own = (await addTerm(counter, { term: 'Recount', definition: 'A second walk along the aisle.', describes: [{ link_table: 'Stock Count' }] })).row_id
+  await renderApp('/featherbase/admin/table/stock-count', counter)
+  await userEvent.click(await screen.findByRole('button', { name: 'What is Recount?' }))
+  expect(within(await screen.findByRole('dialog', { name: 'Recount' })).getByRole('link', { name: 'Recount' }))
+    .toHaveAttribute('href', `/featherbase/admin/table/glossary-term/row/${own}`)
+  await userEvent.click(screen.getByRole('button', { name: 'What is Stock count?' }))
+  const help = await screen.findByRole('dialog', { name: 'Stock count' })
+  expect(help).toHaveTextContent('One walk along an aisle')
+  expect(within(help).getByRole('link', { name: 'Open in the glossary' })).toBeInTheDocument()
+  expect(within(help).queryByRole('link', { name: 'Stock count' })).not.toBeInTheDocument()
+})
+
 // Moved from the deleted e2e/glossary.spec.ts. jsdom does not scroll, so the
 // scroll itself is stood in for: what is checked is that the page asks for
 // the chosen term, the one the address names, to be brought into view.
