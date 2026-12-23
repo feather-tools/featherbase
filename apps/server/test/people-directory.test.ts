@@ -5,7 +5,7 @@ import { sql } from '../src/db'
 import { enabledPeople, personByEmail, pickPeople, principalNames } from '../src/people-directory'
 import { callerDocuments } from '../src/runtime-actions'
 import { describingApp, said } from './describing-app'
-import { expectRefused, grantRole, makePerson, makeTable } from './fixtures'
+import { expectRefused, expectStatus, grantRole, makePerson, makeTable } from './fixtures'
 
 // The people directory (#1771): names and email addresses for anyone signed in, and nothing more. Its scenarios are in
 // scenarios/finding-people.test.ts.
@@ -70,6 +70,32 @@ describe('the people directory', () => {
     expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
     await new Promise((done) => setTimeout(done, 700)) // the late answer ends inside this test's own transaction
   })
+
+  // The case found on 23-Dec-2026: the share was refused with "Unknown filter field", because whether the colleague
+  // still signs in was asked as the sharer's own filter.
+  for (const reads of ["only people's full names", 'nothing of Person'] as const)
+    test(`whom the picker offers can be shared with, assigned, mentioned, asked and named by an app, by someone who may read ${reads}`, async ({ admin, createUser }) => {
+      await makeTable(admin, { name: 'Pd Note', title_column: 'title', columns: ['title'] })
+      await grantRole(admin, { role: 'Pd Writer', table: ['Pd Note', 'Comment', 'ToDo'], can_read: true, can_create: true, can_write: true })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Pd Names' } })
+      const person = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
+      await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Pd Names', operation: 'read', column_rule: 'listed',
+        columns: [{ target_column: person.columns.find((c) => c.column_name === 'full_name')!.row_id }] } })
+      const giver = await createUser({ roles: ['Pd Writer', ...(reads === 'nothing of Person' ? [] : ['Pd Names'])] })
+      const colleague = await createUser({ email: 'pd-ravi@example.test', fullName: 'Ravi Nair', roles: ['Pd Writer'] })
+      const outsider = await createUser({ email: 'pd-ravina@example.test', fullName: 'Ravina Outside', roles: [] })
+      const { row_id } = await giver.post<{ row_id: string }>('/api/save_row', { table: 'Pd Note', row: { title: 'Count shelf 4' } })
+      const { people } = await giver.get<{ people: { row_id: string }[] }>('/api/people/pick?q=ravi')
+      expect(people.map((p) => p.row_id)).toEqual([colleague.user, outsider.user])
+      expect(await enabledPeople(people.map((p) => p.row_id), giver.user!)).toHaveLength(2)
+
+      await expectStatus(await giver.fetch('/api/shares', { method: 'POST', body: JSON.stringify({ table: 'Pd Note', row_id, person: outsider.user, may: 'view' }) }), 201)
+      for (const { row_id: to } of people) await giver.post('/api/assign', { table: 'Pd Note', row_id, assign_to: to })
+      await giver.post('/api/save_row', { table: 'Comment', row: { ref_table: 'Pd Note', ref_name: row_id, content: 'For @[Ravi Nair] and @[Ravina Outside]' } })
+      await giver.post('/api/save_row', { table: 'Comment', row: { ref_table: 'Pd Note', ref_name: row_id, content: 'Done?', kind: 'Question', asked_of: colleague.user } })
+      const told = async (who: string) => (await sql`select subject from notification_log where for_user = ${who}`).map((n) => String(n.subject)).join()
+      for (const { row_id: to } of people) expect(await told(to)).toMatch(/mentioned you/)
+    })
 
   test('an app writes a person into a row for someone who may not read people; a record they may not read stays refused', async ({ admin, createUser }) => {
     await makeTable(admin, { name: 'Pd Closed', columns: ['title'] })

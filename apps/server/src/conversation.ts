@@ -12,7 +12,7 @@ import { sql } from './db'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
-import { findPeople, openablePeople, personLine } from './people-directory'
+import { findPeople, offered, openablePeople, personLine } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -36,7 +36,7 @@ export const mayComment = (user: string) => orWhenRefused(async () => { await as
 
 /** Someone a question can be with: a working account that can open the record and comment on it. */
 async function canBeAsked(person: string, record: Record_): Promise<boolean> {
-  const [found] = await sql`select 1 from person where row_id = ${person} and enabled and not coalesce(built_in, false) and replaced_by is null and retired_at is null`
+  const [found] = await sql`select 1 from person where row_id = ${person} and ${offered()}`
   return found !== undefined && await readsRow(person, record.table, record.row_id) && await mayComment(person)
 }
 async function assertCanBeAsked(person: string, record: Record_, column: string) {
