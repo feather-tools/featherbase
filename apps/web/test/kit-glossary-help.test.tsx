@@ -51,7 +51,13 @@ it('the term\'s name is a link for someone who may open it, and plain text for s
     await userEvent.click(screen.getByRole('button'))
     return screen.findByRole('dialog', { name: 'Shelf' })
   }
-  expect(await within(await open(['Glossary Term'])).findByRole('link', { name: 'Shelf' })).toHaveAttribute('href', '/featherbase/admin/table/glossary-term/row/t3')
+  const name = await within(await open(['Glossary Term'])).findByRole('link', { name: 'Shelf' })
+  expect(name).toHaveAttribute('href', '/featherbase/admin/table/glossary-term/row/t3')
+  // From an app's page it opens in a new tab: what the person was typing there stays.
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  await userEvent.click(name)
+  expect(opened).toHaveBeenCalledWith('/featherbase/admin/table/glossary-term/row/t3', '_blank', 'noopener')
+  opened.mockRestore()
   cleanup()
   const help = await open([])
   expect(within(help).queryByRole('link', { name: 'Shelf' })).toBeNull()
@@ -68,5 +74,26 @@ it('opens inside the dialog it is pressed in, and Escape closes the help, not th
   const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
   act(() => { screen.getByRole('button', { name: 'What is Shelf?' }).dispatchEvent(escape) })
   expect(escape.defaultPrevented).toBe(true)
+  expect(escaped).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog', { name: 'Shelf' })).toBeNull()
+})
+
+it('in a label around its field, the word still ticks the field, and the "?" and its help never do; the keyboard opens it', async () => {
+  await draw(platform(async () => ({ terms })), <label>On a shelf <GlossaryHelp word="Shelf" /><input type="checkbox" /></label>)
+  const box = screen.getByRole('checkbox')
+  const help = screen.getByRole('button', { name: 'What is Shelf?' })
+  await userEvent.click(screen.getByText('On a shelf'))
+  expect(box).toBeChecked()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await userEvent.click(help)
+  await userEvent.click(screen.getByText('What Shelf means.'))
+  expect(box).toBeChecked()
+  await userEvent.keyboard('{Escape}')
+  expect(help).toHaveFocus()
+  for (const key of ['{Enter}', ' ']) {
+    await userEvent.keyboard(key)
+    expect(screen.getByRole('dialog', { name: 'Shelf' })).toBeInTheDocument()
+    await userEvent.keyboard(key)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  }
 })
