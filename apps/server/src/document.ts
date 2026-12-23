@@ -39,6 +39,7 @@ import { assertSecurityWriter, directWriteRestriction, isSecurityTable, security
 import {
   assertDocPermission,
   assertPermission,
+  hasPermission,
   assertSystemManager,
   checkUserPermissions,
   filterReadFields,
@@ -1060,8 +1061,7 @@ async function writeDoc(
       where ${sql(meta.row_key)} = ${String(values[ROW_KEY])}`
     if (exists) {
       if (mode === 'insert') {
-        // #1410: someone who may not add rows is told that, never that the id is
-        // taken: "already exists" would tell them a row they cannot read is there.
+        // Someone who may not make a row does not learn that this one is there.
         if (!opts.skipPermissions) await assertPermission(user, table, 'create')
         throw new AppError('ConflictError', `${table} ${values[ROW_KEY]} already exists`)
       }
@@ -1072,8 +1072,11 @@ async function writeDoc(
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
     if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
-    if (meta.id_pattern !== 'prompt' && values.amended_from == null && mode !== 'insert')
-      throw new AppError('NotFoundError', `${table} ${values[ROW_KEY]} not found`)
+    // Checked as an update of it would be, so someone who may not change it can't tell "missing" from "not yours".
+    // On a Table whose rows are named by hand, or for an amended copy, the save makes the row if they may make one.
+    const makesRow = (meta.id_pattern === 'prompt' || values.amended_from != null) && (Boolean(opts.skipPermissions) || await hasPermission(user, table, 'create'))
+    if (mode !== 'insert' && !makesRow)
+      await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
   } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
@@ -1343,11 +1346,6 @@ async function updateDoc(
   managedValues: RowValues = {},
 ): Promise<RowValues> {
   const table = await tableRelation(meta.name)
-  if (values.updated_at == null)
-    throw new AppError(
-      'ValidationError',
-      'Updates must include the updated_at timestamp of the loaded row',
-    )
   // A write-share grants full field access; otherwise honor tiers.
   // #975: a trusted save is the platform's own, such as an approved Change Proposal: approving
   // is not editing, so neither the maker's nor the approver's grants are what it runs on.
@@ -1355,31 +1353,6 @@ async function updateDoc(
   let writeTiers = sharedWrite
     ? new Set(ALL_COLUMNS)
     : await permittedColumns(user, meta.name, 'write')
-  const fieldValues = validateValues(
-    meta,
-    pickFieldValues(meta, values, managedValues),
-    'update',
-  )
-  assertRequiredChildren(meta, values, 'update')
-  // WF-003: the workflow-bound state field only changes through workflow
-  // actions (apply_workflow_action) — a direct save changing it would bypass
-  // the role-gated transitions.
-  {
-    const wf = await getActiveWorkflow(meta.name)
-    if (wf) {
-      const sf = stateField(wf)
-      if (sf in fieldValues) {
-        const [current] = await sql`
-          select ${sql(sf)} as v from ${sql(table)} where ${sql(meta.row_key)} = ${name}`
-        if (current && String(fieldValues[sf] ?? '') !== String(current.v ?? ''))
-          throw new AppError(
-            'ValidationError',
-            `${sf} is controlled by workflow "${wf.row_id}" — use a workflow action to change it`,
-          )
-      }
-    }
-  }
-
   // Snapshot of the row before this save, for post-commit transition checks.
   let previous: RowValues | undefined
   let attemptedRow: RowValues = {}
@@ -1399,6 +1372,24 @@ async function updateDoc(
         await assertUserPermissions(user, meta, existing as RowValues)
         writeTiers = await permittedColumns(user, meta.name, 'write', String(existing.created_by))
       }
+      // After the checks above, so someone who may not change the row learns nothing from it (#1702).
+      if (values.updated_at == null)
+        throw new AppError(
+          'ValidationError',
+          'Updates must include the updated_at timestamp of the loaded row',
+        )
+      const fieldValues = validateValues(meta, pickFieldValues(meta, values, managedValues), 'update')
+      assertRequiredChildren(meta, values, 'update')
+      // WF-003: the workflow-bound state field only changes through workflow
+      // actions (apply_workflow_action) — a direct save changing it would bypass
+      // the role-gated transitions.
+      const wf = await getActiveWorkflow(meta.name)
+      const sf = wf && stateField(wf)
+      if (wf && sf && sf in fieldValues && String(fieldValues[sf] ?? '') !== String(existing[sf] ?? ''))
+        throw new AppError(
+          'ValidationError',
+          `${sf} is controlled by workflow "${wf.row_id}" — use a workflow action to change it`,
+        )
       const dbModified = (existing.updated_at as Date).getTime()
       const sentModified = new Date(expectedStamp(values.updated_at)).getTime()
       if (Number.isNaN(sentModified) || dbModified !== sentModified)
