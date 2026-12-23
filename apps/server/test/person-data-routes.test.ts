@@ -1,0 +1,168 @@
+// #1771: anyone signed in finds a person by name, and learns their name and email address: nothing else, by no route.
+// Every route the server has is asked about a person, by someone whose one role reads Tasks and nothing of Person. The
+// list comes from the server itself, so a new route is asked too, with no change here. Made-up people throughout.
+import { afterEach, describe, expect } from 'vitest'
+import { rm } from 'node:fs/promises'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { test } from './pg-test'
+import { connectAgent, issueToken } from './agent-driver'
+import { describingApp, said } from './describing-app'
+import { grantRole, makePerson, makeTable } from './fixtures'
+import { app } from '../src/index'
+import { listActions } from '../src/actions'
+import { sql } from '../src/db'
+
+const TASK = 'Pr Task'
+const NAME = 'Priya Hidden', EMAIL = 'priya-found@example.test'
+/** What Priya's record holds besides her name and email address, each value found nowhere else. */
+const HIDDEN = {
+  username: 'prhandle77', language: 'pr-lang', theme: 'pr-theme', user_image: '/files/pr-face.png'
+}
+const SECRETS = [...Object.values(HIDDEN), 'PRC-7788', '9000011122', 'Pr Cashier', 'Pr Lakeside', 'Pr Secret Role']
+
+/** Where a person's email address, or their name with nothing asked about a record that names them, is meant to show. */
+const SAYS_EMAIL = ['GET /api/people/pick', 'GET /api/conversation/:table/:name/people']
+
+/** Left out: they answer nobody's question about a person, and would end or change the asker's own sign-in. */
+const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|reset_password|password_invite|oauth|set_password|handoff|agent-auth|me)\b|\/deliver|\/api\/view_as|\/mcp$|\/\.well-known|\/featherbase\/modules|\/preview|\/\*$)/
+
+const directories: string[] = []
+afterEach(async () => {
+  said().answer = undefined
+  for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
+})
+
+interface World { priya: string; other: string; task: string; asha: TestClient }
+async function world(admin: TestClient, createUser: CreateUserFn): Promise<World> {
+  await makeTable(admin, { name: TASK, title_column: 'title', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
+  await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: TASK, property: 'enable_assignments', value: 'true' } })
+  await grantRole(admin, { role: 'Pr Worker', table: [TASK, 'Comment', 'ToDo'], can_read: true, can_create: true, can_write: true })
+  await grantRole(admin, { role: 'Pr Secret Role', table: [] })
+  const priya = (await createUser({ email: EMAIL, fullName: NAME, roles: ['Pr Worker', 'Pr Secret Role'] })).user!
+  await sql`update person set ${sql(HIDDEN)} where row_id = ${priya}`
+  const other = await makePerson({ full_name: 'Ravi Other', email: 'ravi-other@example.test' })
+  await sql`insert into identifier_system (row_id, label, kind, sensitivity, match, enabled) values ('pr-code', 'Made-up code', 'employee-record', 'Normal', 'Off', true)`
+  for (const [id, system, value] of [['pid_prcodeaaaaaaaaaaaaaa', 'pr-code', 'PRC-7788'], ['pid_prphoneaaaaaaaaaaaaa', 'phone', '9000011122']])
+    await sql`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by, valid)
+      values (${id!}, ${priya}, ${system!}, ${value!}, true, 'test', 'test', daterange('2026-01-01', null))`
+  // An app that says what she does; her name is hers alone, so nobody is told.
+  directories.push(await describingApp(admin))
+  said().answer = (persons) => persons.map((person) => person !== priya ? { person, status: 'none' } : { person, status: 'current', code: 'PRC-7788',
+    jobs: [{ job: 'Pr Cashier', site: { table: 'Pr Store', id: 'Pr Lakeside', name: 'Pr Lakeside' } }] })
+  const task = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count shelf 4', lead: priya } })).row_id
+  await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: TASK, ref_name: task, content: `For @[${NAME}]` } })
+  await admin.post('/api/assign', { table: TASK, row_id: task, assign_to: priya })
+  const asha = await createUser({ email: 'asha-pr@example.test', fullName: 'Asha Rao', roles: ['Pr Worker'] })
+  expect((await asha.fetch(`/api/table/Person/${priya}`)).status).toBe(403)
+  return { priya, other, task, asha }
+}
+
+const encode = encodeURIComponent
+/** The addresses a route is asked at: about Priya herself, and about the Task that names her. */
+function addresses(path: string, w: World): string[] {
+  const at = (table: string, row: string) => path.replace(/:(\w+)(?:\{[^}]*\})?/g, (_, name: string) =>
+    encode(name === 'table' || (name === 'name' && !path.includes(':table')) ? table : ['app'].includes(name) ? 'barproof' : row))
+  return [...new Set([at('Person', w.priya), at(TASK, w.task), at(TASK, w.priya)])]
+}
+/** What a list is asked: plainly, for a column by name, sorted and narrowed by what Priya's record hides. */
+const asks = (w: World) => {
+  const query = (ask: Record<string, unknown>) => `?${new URLSearchParams(Object.entries(ask).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))}`
+  const about = { table: 'Person', name: w.priya, row_id: w.priya, id: w.priya, person: w.priya }
+  return ['', query({ ...about, q: 'Priya', query: 'Priya', search: 'Priya' }), query({ q: HIDDEN.username, query: HIDDEN.username, value: '9000011122' }),
+    query({ fields: ['row_id', 'full_name', 'email', 'username'], order_by: 'username asc', filters: [['username', '=', HIDDEN.username]] }),
+    query({ ...about, table: TASK, fields: ['*'], for: 'mention', q: 'pri' })]
+}
+const bodies = (w: World) => [
+  { table: 'Person', row_id: w.priya, name: w.priya, id: w.priya, ids: [w.priya], people: [w.priya], persons: [w.priya], person: w.priya, rows: [w.priya],
+    columns: ['username'], q: 'Priya', filters: [['username', '=', HIDDEN.username]], payload: { ids: [w.priya] } },
+  { table: TASK, row_id: w.task, rows: [w.task], columns: ['lead'], ids: [w.priya], refs: [{ table: 'Person', row_id: w.priya }],
+    titles: [{ table: 'Person', row_id: w.priya }], group_by: 'lead', column: 'lead', filters: [] },
+]
+
+test('no route tells someone who may not read people more than a name and an email address', async ({ admin, createUser }) => {
+  const w = await world(admin, createUser)
+  const routes = [...new Set(app.routes.filter((r) => ['GET', 'POST'].includes(r.method) && !OWN_SIGN_IN.test(r.path)).map((r) => `${r.method} ${r.path}`))].sort()
+  // A Table's and a row's own reads hang on a colon: `:meta`, `:count`, `:export`, and whatever is registered next.
+  const { collection, row } = suffixes()
+  const reads = [...collection.map((s) => `GET /api/table/:table:${s}`), ...row.map((s) => `GET /api/table/:table/:name:${s}`)]
+  expect(routes.length).toBeGreaterThan(120)
+  expect(reads.length).toBeGreaterThan(5)
+
+  const told = new Map<string, Set<string>>()
+  const learn = async (route: string, res: Response) => {
+    const words = await res.text()
+    for (const secret of SECRETS) if (words.includes(secret)) told.set(route, (told.get(route) ?? new Set()).add(secret))
+    if (words.includes(EMAIL) && !SAYS_EMAIL.includes(route)) told.set(route, (told.get(route) ?? new Set()).add(EMAIL))
+  }
+  let answered = 0
+  for (const route of [...routes, ...reads]) {
+    const [method, path] = route.split(' ') as [string, string]
+    // `:table:meta` is a parameter and a suffix, not two parameters.
+    const [, bare, suffix = ''] = /^(.*?\/:\w+?)(:[a-z_-]+)?$/.exec(path) ?? [null, path]
+    for (const address of addresses(bare!, w))
+      for (const ask of method === 'GET' ? asks(w) : bodies(w)) {
+        const res = await w.asha.fetch(`${address}${suffix}${method === 'GET' ? ask : ''}`, method === 'GET' ? {} : { method, body: JSON.stringify(ask) })
+        if (res.ok) answered += 1
+        await learn(route, res)
+      }
+  }
+  // The walk really did ask: this many answers came back.
+  expect(answered).toBeGreaterThan(100)
+  expect(Object.fromEntries([...told].map(([route, what]) => [route, [...what]]))).toEqual({})
+  // And she can still ask at the end of it.
+  expect(await w.asha.get('/api/people/pick?q=priya')).toEqual({ people: [{ row_id: w.priya, label: `${NAME} · ${EMAIL}` }] })
+}, 300_000)
+
+/** The reads a colon adds to a Table's and a row's address. */
+function suffixes(): { collection: string[]; row: string[] } {
+  const known = listActions()
+  const read = (actions: { action: string; effect: string }[]) => actions.filter((a) => a.effect === 'read').map((a) => a.action)
+  return { collection: [...new Set(['meta', 'count', 'actions', ...read(known.collection)])], row: read(known.row) }
+}
+
+describe('nothing about a person can be worked out from what a route filters or sorts by', () => {
+  test('a person search takes no filter, order or column', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    await sql`update person set full_name = 'Priya Other' where row_id = ${w.other}`
+    const people = async (ask: string) => (await w.asha.get<{ people: unknown[] }>(`/api/people/pick?q=priya${ask}`)).people
+    const plain = await people('')
+    expect(plain).toHaveLength(2)
+    for (const ask of ['&filters=[["username","=","prhandle77"]]', '&order_by=username desc', '&fields=["username"]', '&username=prhandle77', '&with_retired=true'])
+      expect(await people(ask), ask).toEqual(plain)
+  })
+
+  test('a Task cannot be found by what is hidden of the person it names', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const ask = (filters: unknown, more = '') => w.asha.fetch(`/api/table/${encode(TASK)}?filters=${encode(JSON.stringify(filters))}${more}`)
+    // By the person themself, yes: she is a column of the Task.
+    expect(((await (await ask([['lead', '=', w.priya]])).json()) as { data: unknown[] }).data).toHaveLength(1)
+    const answers = async (value: string) => {
+      const said: string[] = []
+      for (const filters of [[['lead', 'related', { table: 'Person', filters: [['username', '=', value]] }]], [['lead.username', '=', value]],
+        [['lead', 'not related', { table: 'Person', filters: [['username', '=', value]] }]]]) {
+        const res = await ask(filters)
+        said.push(`${res.status} ${await res.text()}`)
+      }
+      return said
+    }
+    const right = await answers(HIDDEN.username), wrong = await answers('nobodyhere')
+    expect(right.map((a) => a.replaceAll(HIDDEN.username, '…'))).toEqual(wrong.map((a) => a.replaceAll('nobodyhere', '…')))
+    for (const answer of right) expect(answer).not.toContain('Count shelf 4')
+    expect((await ask([], `&order_by=${encode('lead.username asc')}`)).ok).toBe(false)
+  })
+
+  test("a connected assistant acting for them is refused people's records", async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const agent = await connectAgent(await issueToken(w.asha))
+    const { tools } = await agent.client.listTools()
+    const words: string[] = []
+    for (const { name, annotations } of tools) {
+      if (annotations?.readOnlyHint !== true) continue
+      for (const table of ['Person', TASK])
+        words.push(JSON.stringify(await agent.client.callTool({ name, arguments: { table, row_id: w.priya, name: w.priya,
+          ...(name === 'query_rows' && table === 'Person' ? { filters: [['username', '=', HIDDEN.username]] } : {}) } }).catch(String)))
+    }
+    expect(words.length).toBeGreaterThan(6)
+    for (const secret of [...SECRETS, EMAIL]) expect(words.join('\n').replaceAll(`"${HIDDEN.username}"`, ''), secret).not.toContain(secret)
+  })
+})
