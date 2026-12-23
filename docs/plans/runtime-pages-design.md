@@ -1,6 +1,6 @@
 # Runtime pages: the design
 
-**Status:** Accepted (owner, 23-Dec-2026) · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410) · **Decision:** [ADR 0032](../../adr/0032-a-runtime-page-is-one-html-file.md) · **What it promises:** `openspec/changes/runtime-pages/`
+**Status:** Accepted (owner, 23-Dec-2026) · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410) · **Decision:** [ADR 0032](../../adr/0032-a-runtime-page-is-one-html-file.md) · **What it promises:** `openspec/specs/runtime-pages/spec.md`
 
 ## The problem
 

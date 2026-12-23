@@ -24,4 +24,4 @@
 ## 5. Checks
 
 - [x] 5.1 Every scenario of the spec has its test; the page to start from works in a real browser
-- [ ] 5.2 The owner has tried the page and settled ADR 0032; then sync the spec and archive this change
+- [x] 5.2 The owner has tried the page and settled ADR 0032; then sync the spec and archive this change
