@@ -12,7 +12,7 @@ interface PickerSpec {
   /** Filters every search carries. */
   filters: unknown[]
   /** Search through the server's people directory (name or email
-   *  address) rather than one column. */
+   *  address; username or employee code for whoever may read those) rather than one column. */
   peopleSearch?: boolean
 }
 

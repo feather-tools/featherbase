@@ -28,6 +28,28 @@ When someone who isn't signed in looks for "priya"
 Then they are refused
 ```
 
+### Requirement: Whoever may read people also finds them by code or username
+
+Someone who may read a person's record SHALL also find that person by their current employee code, and by their username where they may read it. Where that is what found the person, it SHALL be shown beside them. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
+
+#### Scenario: Someone who may read people finds them by code or username
+
+```gherkin
+Given Priya Raman, whose email is priya@example.test, username is praman and employee code is FP-7788
+And Dev Pillai, whose employee code is FP-9900
+And Meena, who may read Priya's record but not Dev's
+When Meena looks for "fp-7788"
+Then she finds Priya Raman, with FP-7788 shown
+When she looks for "@praman"
+Then she finds Priya Raman, with @praman shown
+When she looks for "priya"
+Then she finds Priya Raman with neither shown
+When she looks for "fp-9900"
+Then she finds nobody
+When she looks for "dev"
+Then she finds Dev Pillai by name
+```
+
 ### Requirement: Two people with the same name are told apart
 
 Where two people who can be found have the same name, each SHALL also be shown with their job and store, where an app says what those are. For anyone else the job and store are not shown.

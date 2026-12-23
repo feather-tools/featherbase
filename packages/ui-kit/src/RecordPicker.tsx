@@ -454,7 +454,7 @@ export function RecordPicker({
 }
 
 /** The one picker for a person (#1670): found by name or email address through the people search, which answers anyone
- *  signed in (#1771), and shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
+ *  signed in (#1771), also by @username or employee code for whoever may read those, and shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
 export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or email', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
   // A search that was not answered says so, rather than showing an empty list.

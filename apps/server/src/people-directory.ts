@@ -4,13 +4,15 @@
 // Everyone signed in finds and names anyone here, with no right to read the Person Table, so what it answers is fixed:
 // the name, the email and, only for people who share a name, the job and store. It takes text or ids and nothing else.
 // No caller can ask it for another column, filter or order, and it matches and sorts only by what it shows. Reading
-// Person itself is the generic read path's, as the viewer; nothing here widens that.
+// Person itself is the generic read path's, as the viewer; nothing here widens that. Whoever may read a person's
+// username or employee code there finds them by it here too (`knownBy`).
 import { sql } from './db'
 import { AppError } from './errors'
 import { scopedWhere } from './query'
 import { getMeta } from './meta'
 import { assertPermission, getRolesMany } from './permissions'
 import { serviceAccountName } from './actor-names'
+import { readsRestricted } from './person-identifiers'
 import { DESCRIBE_WAIT_MS, within } from './person-labels'
 import { describePeople } from './person-standing'
 
@@ -124,6 +126,25 @@ export async function personByEmail(address: string, viewer: string): Promise<st
   return row ? String(row.row_id) : null
 }
 
+/** The people whose @username or current employee code has these words, of those this viewer may read in Person: the
+ *  username where they may read that column, the code with the row, unless its system keeps it to those who may read
+ *  restricted values. Each with what matched, as it is shown. */
+async function knownBy(like: string, viewer: string): Promise<Map<string, string>> {
+  const scoped = await readableTable('Person', viewer, [])
+  if (!scoped) return new Map()
+  const username = scoped.cols.has('username') ? scoped.readExpression('username') : sql`null::text`
+  // Asked about nobody in particular: a right to the restricted values of one's own people only doesn't count.
+  const codes = ['Normal', ...(await readsRestricted(viewer, '') ? ['Restricted'] : [])]
+  const rows = await sql`
+    select row_id, coalesce(code, handle) as known from (
+      select p.row_id, case when '@' || p.username ilike ${like} then '@' || p.username end as handle,
+        (select min(i.value collate "C") from person_identifier i join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
+          where i.person_id = p.row_id and upper_inf(i.valid) and s.sensitivity = any(${codes}) and i.value ilike ${like}) as code
+      from (select row_id, ${username} as username from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>}) p) k
+    where code is not null or handle is not null`
+  return new Map(rows.map((r) => [String(r.row_id), String(r.known)]))
+}
+
 /** All that is said of a person found: this, and nothing more. */
 export interface FoundPerson {
   row_id: string
@@ -134,26 +155,32 @@ export interface FoundPerson {
   /** Only where others share the name, and an app says what they are (#1267). */
   job?: string
   store?: string
+  /** The employee code or @username that found them, where their name and email did not: only what the viewer may read. */
+  known?: string
 }
 
 /** The most people one search answers. */
 const MOST_FOUND = 50
 
-/** Finds people by part of their name or email address, for anyone signed in; everyone gets the same answer, by name and
- *  then by email, in an order that doesn't hang on the database's language settings (hence "C"). */
+/** Finds people by part of their name or email address, for anyone signed in, and by username or employee code for whoever
+ *  may read those. What is said by name or email is the same for everyone. The list is by name and then by email, in an order that doesn't hang on the database's language settings (hence "C"). */
 export async function findPeople(q: string, viewer: string, limit = 10): Promise<FoundPerson[]> {
   const theirs = await peopleFor(viewer)
   if (!theirs) return []
   const like = `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  const known = q.trim() === '' ? new Map<string, string>() : await knownBy(like, viewer)
   const rows = await sql`
-    select row_id, trim(full_name) as name, email, ${nameKey()} as key from person
-    where ${offered()} and ${theirs.only} and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like})
+    select row_id, trim(full_name) as name, email, ${nameKey()} as key,
+      coalesce(full_name ilike ${like}, false) or coalesce(email ilike ${like}, false) as said from person
+    where ${offered()} and ${theirs.only}
+      and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like} or row_id = any(${[...known.keys()]}))
     order by coalesce(nullif(${nameKey()}, ''), lower(email)) collate "C", lower(email) collate "C", row_id collate "C"
     limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
   const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
   const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person
     where ${offered()} and ${theirs.only} and ${nameKey()} = any(${keys}) group by 1` : []).map((r) => [String(r.key), Number(r.people)]))
-  const found = rows.map((r) => ({ row_id: String(r.row_id), name: String(r.name ?? ''), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1 }))
+  const found = rows.map((r) => ({ row_id: String(r.row_id), name: String(r.name ?? ''), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1,
+    ...(!r.said && known.has(String(r.row_id)) ? { known: known.get(String(r.row_id))! } : {}) }))
   const alike = found.filter((p) => p.sharing > 1).map((p) => p.row_id)
   // An app that is off, late or failing says nothing: the email still tells them apart.
   const described = alike.length ? await within(DESCRIBE_WAIT_MS, describePeople(alike)) : null
@@ -165,8 +192,8 @@ export async function findPeople(q: string, viewer: string, limit = 10): Promise
 }
 
 /** A person found, in one line, as every picker shows them. */
-export const personLine = ({ name, email, job, store }: FoundPerson): string =>
-  [name, email, job, store].filter(Boolean).join(' · ') || '(no name)'
+export const personLine = ({ name, email, job, store, known }: FoundPerson): string =>
+  [name, email, job, store, known].filter(Boolean).join(' · ') || '(no name)'
 
 /** The person picker's answer: a short list, however many are asked for. */
 export async function pickPeople(q: string, viewer: string, limit = 10): Promise<{ row_id: string; label: string }[]> {

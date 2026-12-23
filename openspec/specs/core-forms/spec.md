@@ -658,7 +658,7 @@ Then the visit's photo is "gate.png" in the Admin
 
 ### Requirement: One picker chooses a person, by name or email address
 
-The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name or email address, show each by name and never by their id, and offer the people everyone signed in may find (Finding People). A page MAY leave out people it has already chosen.
+The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name or email address, and by @username or employee code for someone who may read those, show each by name and never by their id, and offer the people the server's people search gives this person (Finding People). A page MAY leave out people it has already chosen.
 
 #### Scenario: A visit's lead is picked by name on the app's page
 

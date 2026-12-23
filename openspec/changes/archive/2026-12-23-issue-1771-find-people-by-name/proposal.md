@@ -9,7 +9,8 @@ To mention, assign or share with a colleague, a person needs the right to read t
 - It works in mentions, assigning, sharing, a column that links to a person, and a list's filter on a person.
 - A person's name shows wherever a record names them. It is a link only for someone who may open that person.
 - Nothing else of the Person Table opens.
-- **Narrower than today, for everyone**: the picker no longer finds a person by username or employee code, and no longer shows a username. Someone switched off is no longer offered.
+- Whoever may read people still finds them by username or employee code, and sees which one matched.
+- **Narrower than today**: a line no longer shows a username or a code that isn't what found the person, and someone switched off is no longer offered.
 
 ## Capabilities
 
@@ -19,7 +20,7 @@ To mention, assign or share with a colleague, a person needs the right to read t
 
 ### Modified Capabilities
 
-- `core-forms`: the person picker finds by name or email, for everyone.
+- `core-forms`: the person picker finds by name or email for everyone, and by username or employee code for whoever may read those.
 - `assignments-tags-and-rules`: assigning to a person found by name.
 - `comments-and-history`: naming one of two people with the same name, and a person a change names.
 - `actor-names`: a person is named to everyone signed in; the narrower rule stays for automations.

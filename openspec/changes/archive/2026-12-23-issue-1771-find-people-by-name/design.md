@@ -8,9 +8,9 @@ The person picker, the names lookup, sharing, assigning by address, mentions and
 
 A people directory on the server answers from a fixed list: name, email, and job and store for equal names. It takes text or ids and nothing else: no column, filter or order. Rejected: giving everyone a right to read two columns of the Person Table. That right would reach the Person list, its filters, export, search and connected assistants, and each would need its own limit.
 
-### The same answer for everyone, whatever else they may read
+### One list, with more ways to find for whoever may read more
 
-Someone who may read the whole Person Table gets the same picker as everyone else. Rejected: matching usernames and employee codes for those who may read them. It would be a second set of rules to keep safe, and a person viewed as someone else would find other people than that person does. Finding by code stays in the Admin's search and Find Person, for those who may read people.
+Everyone gets the same answer by name and email. Someone who may read a person's record also finds that person by employee code or username, by the same rights as the Person Table, in the same list and order. The line then shows what matched, so the result makes sense. Rejected: name and email only, for everyone. Staff who know each other by code would lose a way to find people that they have today.
 
 ### An automation still needs the right to read people
 
