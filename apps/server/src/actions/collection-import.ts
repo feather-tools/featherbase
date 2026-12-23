@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { observeUnchangedRows, planImport, saveImportedRow } from '../import-corrections'
+import { observeUnchangedRows, planImport, same, saveImportedRow } from '../import-corrections'
 import { getDoc } from '../document'
 import { createHash } from 'node:crypto'
 import { quoteIdent } from '../sql-identifier'
@@ -160,6 +160,39 @@ async function resolveRows(
       } satisfies Resolution
     return { action: 'insert' } satisfies Resolution
   })
+}
+
+// Types whose stored text is the text a file sends, so that rows can be looked up by it.
+const FOUND_BY_TEXT = new Set(['Data', 'Text', 'Long Text', 'Choice', 'Reference', 'Int', 'Date'])
+
+/** #1759: how many of these rows are already there, however many times: one stored row the person can read holds every
+ *  value given. One value alone won't do, since many rows share a shelf. It says nothing about which row to change. */
+async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMeta['columns'], person: string): Promise<number> {
+  const given = rows.map((row) => columns.flatMap((column) => {
+    const value = (row as Record<string, unknown> | null)?.[column.column_name]
+    const plain = typeof value === 'string' ? value.trim() : value
+    return plain == null || plain === '' ? [] : [{ column, value: plain }]
+  }))
+  // Looked up by the column that tells the most rows apart; the rest is compared here, each in its own type.
+  const distinct = (c: TableMeta['columns'][number]) => new Set(given.flatMap((cells) => cells.filter((g) => g.column === c).map((g) => String(g.value))))
+  const [seek] = columns.filter((c) => FOUND_BY_TEXT.has(c.column_type)).map((column) => ({ column, values: [...distinct(column)] }))
+    .sort((a, b) => b.values.length - a.values.length)
+  if (!seek?.values.length) return 0
+  const name = seek.column.column_name
+  const stored = await sql`select ${sql(meta.row_key)} as row_id, created_by, ${sql.unsafe(storedKey(name))} as sought, ${sql(columns.map((c) => c.column_name))}
+    from ${sql(await tableRelation(meta.name))} where ${sql.unsafe(storedKey(name))} = any(${seek.values})`
+  const bySought = new Map<string, Record<string, unknown>[]>()
+  for (const r of stored) {
+    const alike = bySought.get(String(r.sought))
+    if (alike) alike.push(r)
+    else bySought.set(String(r.sought), [r])
+  }
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
+  const holders = given.map((cells) => (bySought.get(String(cells.find((g) => g.column === seek.column)?.value)) ?? [])
+    .filter((r) => cells.every((g) => same(text(r[g.column.column_name]), g.value, g.column.column_type))))
+  const found = [...new Map(holders.flat().map((r) => [String(r.row_id), { row_id: String(r.row_id), created_by: String(r.created_by) }])).values()]
+  const seen = await isPrivileged(person) ? null : await rowsSeenBy(person, meta, name, found)
+  return holders.filter((held) => held.some((r) => !seen || seen.has(String(r.row_id)))).length
 }
 
 /** The metadata column of a match key; the Row ID has none, and whoever reads a row reads its ID. */
@@ -349,11 +382,13 @@ export async function importRows({ table, args, user }: CollectionActionContext,
 
     if (args.analyze_keys != null && typeof args.analyze_keys !== 'boolean')
       throw new AppError('ValidationError', 'analyze_keys must be a boolean')
+    if (args.count_rows_there != null && typeof args.count_rows_there !== 'boolean')
+      throw new AppError('ValidationError', 'count_rows_there must be a boolean')
     // Analysis must return before upsert setup: no index, save or Import Log.
     // It writes nothing, so its per-row permission checks share one read of
     // the caller's roles and grants (#1042).
     if (args.analyze_keys) {
-      const key_candidates = await withStablePermissionReads(async () => {
+      return withStablePermissionReads(async () => {
         if (!Array.isArray(args.columns) || args.columns.some((c) => typeof c !== 'string'))
           throw new AppError('ValidationError', 'columns must be an array of column names')
         const columns = [...new Set(args.columns as string[])]
@@ -370,12 +405,14 @@ export async function importRows({ table, args, user }: CollectionActionContext,
         // The row key is not a metadata Column: any grant of the action reaches it.
         const reaches = (selection: ReadonlySet<string>, definition: (typeof meta.columns)[number] | undefined) =>
           definition ? includesColumn(selection, definition) : selection.size > 0
+        const readable: TableMeta['columns'] = []
         const key_candidates: { column: string; matched: number; complete: boolean; can_match: boolean }[] = []
         for (const column of columns) {
           const definition = meta.columns.find((c) => c.column_name === column)
           if (definition && (definition.read_only || ['Section Break', 'Column Break', 'Sub-table'].includes(definition.column_type))) continue
           if (!reaches(readColumns, definition)) continue
           if (!ownRowsOnly && !reaches(readEverywhere, definition)) continue
+          if (definition) readable.push(definition)
           const matches = await resolveRows(meta, rows, column, user.row_id)
           // A single blank, duplicate or ambiguous key invalidates the column.
           if (matches.some((r) => r.action === 'fail')) continue
@@ -386,9 +423,8 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           const matched = matches.filter((r) => r.action === 'update').length
           key_candidates.push({ column, matched, complete: matched === rows.length, can_match })
         }
-        return key_candidates
+        return { key_candidates, ...(args.count_rows_there ? { rows_there: await countRowsThere(meta, rows, readable, user.row_id) } : {}) }
       })
-      return { key_candidates }
     }
 
     // #1074: a run into a Table someone made reads each person-and-Table

@@ -27,11 +27,14 @@ import {
   excelRow,
   isImportableFile,
   mappedColumns,
+  importFinished,
+  importStopped,
+  noteStoppedImport,
   parseWorkbook,
   rowCount,
   type ParsedSheet,
 } from '@featherbase/ui-kit/import'
-import { analyzeImportKeys, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
+import { rowsAlreadyThere, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
 import {
   clearSession,
   loadDecisions,
@@ -184,7 +187,7 @@ export function ImportWizard() {
   // Check results, remembered suggestions and transient errors are not choices.
   const guardIdentity = useMemo(() => JSON.stringify({
     fileName, batchId, sheets, selected,
-    plans: plans.map(({ check, result, failure, suggested, ...choices }) => ({ ...choices, landed: !!result })),
+    plans: plans.map(({ check, result, failure, failureAtPastImports, stopped, suggested, ...choices }) => ({ ...choices, landed: !!result })),
   }), [fileName, batchId, sheets, selected, plans])
   const currentGuardIdentity = useRef(guardIdentity)
   currentGuardIdentity.current = guardIdentity
@@ -342,7 +345,7 @@ export function ImportWizard() {
 
   function setPlan(i: number, patch: Partial<SheetPlan>) {
     setPlans((ps) =>
-      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined } : p)),
+      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined, stopped: p.stopped && (patch.table ?? p.table) === p.table } : p)),
     )
     // A changed plan invalidates a pending typed confirmation — its total
     // was computed for the previous mapping/key.
@@ -807,6 +810,8 @@ export function ImportWizard() {
 
   // Gate keys across the entire target before sending any member, but keep
   // each row's sheet and source index for Check, failures and Import Logs.
+  const sheetNames = (plan: SheetPlan) => plan.members.map((m) => sheets[m].sheetName)
+
   function targetParts(plan: SheetPlan) {
     const parts = plan.members.map((sheetIndex) => {
       const sheet = memberSheet(plan, sheetIndex)
@@ -926,8 +931,9 @@ export function ImportWizard() {
             })
             changes += report.changed
           } else {
-            const candidates = await analyzeImportKeys({ table: plan.table, columns: mappedColumns(plan), rows })
-            if (candidates.some((c) => c.complete)) overlaps.push({ index: i, table: plan.table, rows: rows.length })
+            const again = plan.stopped || importStopped(plan.table, fileName!, sheetNames(plan)) ||
+              await rowsAlreadyThere({ table: plan.table, columns: mappedColumns(plan), rows })
+            if (again) overlaps.push({ index: i, table: plan.table, rows: rows.length })
           }
         } catch (err) {
           const message = refusalMessage(err, 'Import safety check failed')
@@ -989,7 +995,14 @@ export function ImportWizard() {
         // the Table — and Past imports then calls it pre-existing and will
         // not offer to delete it.
         let creationStamped = false
-        for (const { sheetIndex: m, rows, skipped, failed: duplicates } of targetParts(plan)) {
+        const parts = targetParts(plan)
+        // #1667: one of these would refuse the whole file.
+        const leaveOut = (m: number) => plan.check?.failed.filter((f) => f.sheetIndex === m)
+        const toSend = (part: (typeof parts)[number]) => part.rows.length - (leaveOut(part.sheetIndex)?.filter((f) => f.forbidden).length ?? 0)
+        const allRows = parts.reduce((n, part) => n + toSend(part), 0)
+        let sentRows = 0
+        for (const part of parts) {
+          const { sheetIndex: m, rows, skipped, failed: duplicates } = part
           const sheet = sheets[m]
           total.skipped += skipped
           failed.push(...duplicates)
@@ -999,8 +1012,8 @@ export function ImportWizard() {
             rows,
             upsert: plan.mode === 'existing' ? upsertArgs(plan) : null,
             columnLabel: plan.mode === 'existing' ? headerLabel(memberSheet(plan, m), plan) : undefined,
-            // #1667: one of these would refuse the whole file.
-            leaveOut: plan.check?.failed.filter((f) => f.sheetIndex === m),
+            leaveOut: leaveOut(m),
+            of: { before: sentRows, total: allRows },
             // IMP-011: recorded in the Import Log alongside the counts.
             context: (part, parts) => ({
               file_name: fileName!,
@@ -1017,6 +1030,7 @@ export function ImportWizard() {
               ),
           })
           creationStamped = true
+          sentRows += toSend(part)
           total.updated += report.updated
           total.inserted += report.inserted
           failed.push(...report.failed.map((f) => ({ ...f, sheetIndex: m })))
@@ -1028,10 +1042,11 @@ export function ImportWizard() {
         if (plan.mode === 'new' && failed.length && !total.inserted && !total.updated)
           throw new ApiError(417, 'ValidationError', `${failed.length === 1 ? 'the 1 row was' : `all ${fmtCount(failed.length)} rows were`} refused (first: ${failLabel(plan, failed[0])})`)
         rowsRefused += failed.length
+        importFinished(plan.table, fileName!, sheetNames(plan))
         setPlans((ps) =>
           ps.map((p, j) =>
             j === i
-              ? { ...p, result: { ...total, failed, run_id: runId } }
+              ? { ...p, stopped: false, result: { ...total, failed, run_id: runId } }
               : p,
           ),
         )
@@ -1041,10 +1056,12 @@ export function ImportWizard() {
           // Recorded, named, and the run continues. A target that threw is
           // not the same as one that imported nothing, so it says which.
           failedTargets.push(plan.table)
-          const message = refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
+          // A new Table's next attempt says how many rows it holds, and refuses (makeNewTable).
+          const stopped = plan.mode === 'existing' ? noteStoppedImport(err, plan.table, fileName!, sheetNames(plan)) : null
+          const message = stopped ?? refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
           const atPastImports = err instanceof HeldRowsError
           setPlans((ps) =>
-            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports } : p)),
+            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports, stopped: p.stopped || stopped !== null } : p)),
           )
         }
       }
@@ -2131,7 +2148,7 @@ export function ImportWizard() {
           data-testid="iw-done"
         >
           {runOutcome.failed.length > 0
-            ? `Imported ${fmtCount(runOutcome.imported)}; ${fmtCount(runOutcome.failed.length)} failed: ${runOutcome.failed.join(', ')}.`
+            ? `${runOutcome.imported ? `Imported ${fmtCount(runOutcome.imported)}; ` : ''}${fmtCount(runOutcome.failed.length)} failed: ${runOutcome.failed.join(', ')}.`
             : runOutcome.remaining > 0
               ? `Imported ${fmtCount(runOutcome.imported)}; ${fmtCount(runOutcome.remaining)} still to import.`
               : runOutcome.refused

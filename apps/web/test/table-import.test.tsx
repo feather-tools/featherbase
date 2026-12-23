@@ -10,10 +10,10 @@ afterEach(cleanup)
 type Body = { analyze_keys?: boolean; dry_run?: boolean; rows: unknown[] }
 const OPTIONS = { label: 'Item', may_add: true, may_change: true, reason: null, last_match: null, match_on: ['row_id', 'code'], columns: [{ column_name: 'code', label: 'Code', column_type: 'Data' }] }
 
-function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false } = {}) {
+function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false, there = 0 } = {}) {
   const sent = vi.fn(write)
   const post = async (_path: string, body: Body) => {
-    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [] }
+    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [], rows_there: there }
     if (body.dry_run) return { valid: body.rows.length, changed: 0, unchanged: 0, failed: [] }
     return sent(body)
   }
@@ -90,6 +90,14 @@ test('someone who may only add rows is warned that they are already there', asyn
   await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
   const warning = await screen.findByTestId('iw-append-warning')
   expect(warning).not.toHaveTextContent('Choose a matching column')
+  expect(sent).not.toHaveBeenCalled()
+})
+
+test('rows that are there more than once are warned about too, though no column can match them', async () => {
+  const sent = open(async () => ({ inserted: 1, failed: [] }), { there: 1 })
+  await pick(csv('third.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  await screen.findByTestId('iw-append-warning')
   expect(sent).not.toHaveBeenCalled()
 })
 
