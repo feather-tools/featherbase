@@ -318,8 +318,8 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
     await sql`update person set enabled = false where row_id = ${left.user}`
     expect(await enabledPeople([w.next.user, left.user, 'psn_nope', 'Administrator'], w.manager.user)).toEqual([w.next.user])
     expect(await enabledPeople([], w.manager.user)).toEqual([])
-    // Someone with no Person access is told nothing, and nothing breaks.
-    expect(await enabledPeople([w.next.user, left.user], w.colleague.user)).toEqual([])
+    // #1771: the same for someone who may not read Person.
+    expect(await enabledPeople([w.next.user, left.user], w.colleague.user)).toEqual([w.next.user])
   })
 
   // #1523: a declared Table the app does not own is handed over the same way.

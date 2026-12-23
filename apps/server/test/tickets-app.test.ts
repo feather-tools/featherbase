@@ -11,7 +11,7 @@ import { sql } from '../src/db'
 
 const directory = resolve('../..', 'example-apps/tickets')
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.32' },
+  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.33' },
 }) }, client.token, client.user)
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -68,7 +68,7 @@ const serialized = (value: unknown) => JSON.stringify(value)
 describe('Tickets independently installed product contract (#810)', () => {
   test('the separately chosen package exists with the approved identity', async () => {
     const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.32', entryTable: 'tickets.ticket' })
+    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.33', entryTable: 'tickets.ticket' })
   })
 
   test('app-free discovery has no tickets; explicit install has no samples or fake integrations', async ({ admin, createUser }) => {
@@ -215,7 +215,7 @@ describe('Tickets independently installed product contract (#810)', () => {
     try { await create(owner, 'generic', {}) } catch (error) { failure = error }
     expect(failure?.status).toBe(403)
     expect(failure.message).not.toContain('Application access refused')
-    expect(failure.message).toMatch(/tickets 0\.2\.32.*files changed.*same version/i)
+    expect(failure.message).toMatch(/tickets 0\.2\.33.*files changed.*same version/i)
     expect(failure.message).toMatch(/new version|install-app tickets/)
     const listed = (await listInstalledApps()).find(app => app.name === 'tickets')
     expect(listed).toMatchObject({ active: false })
@@ -289,11 +289,12 @@ describe('Tickets independently installed product contract (#810)', () => {
     await settings(admin, { assignees: [newcomer.user] })
     const people = (await read(w.support, 'session')).people as { row_id: string; full_name: string }[]
     expect(people).toEqual(expect.arrayContaining([{ row_id: newcomer.user, full_name: 'Newcomer' }]))
-    // Someone the settings don't name stays as hidden as before from a viewer who can't read Person.
+    // Someone the settings don't name is not offered, and is named on a ticket they are on (#1771).
+    expect(people.map(p => p.row_id)).not.toContain(stranger.user)
     let ticket = await create(w.owner, 'generic', {})
     ticket = (await act(w.support, 'edit', { ...revision(ticket), assigned_to: stranger.user })).ticket
-    expect((await detail(w.support, ticket)).names[stranger.user!]).toBeUndefined()
-    // A retired person left in a setting is not named that way.
+    expect((await detail(w.support, ticket)).names[stranger.user!]).toBe('Stranger')
+    // A retired person left in a setting is not offered.
     await sql`update person set retired_at = now() where row_id = ${newcomer.user!}`
     const after = (await read(w.support, 'session')).people as { row_id: string }[]
     expect(after.map(p => p.row_id)).not.toContain(newcomer.user)

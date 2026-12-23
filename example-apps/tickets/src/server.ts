@@ -18,7 +18,7 @@ interface ReadContext {
   roles?: readonly string[]
   people: {
     names(ids: string[]): Promise<Record<string, string | null>>
-    /** #1224: names of people who acted on Tickets' own rows, whatever the caller may read. */
+    /** #1224: names of people, and of the automations that acted on Tickets' own rows. */
     actorNames(ids: string[]): Promise<Record<string, string | null>>
     enabled(ids: string[]): Promise<string[]>
   }
@@ -64,10 +64,8 @@ function validate(table: string, ctx: Validation) {
   const allowed = writes.getStore()
   if (!allowed || allowed.user !== ctx.user) ctx.reject('Use an authorized Tickets action')
   if ((table === 'event' || table === 'open_event' || table === 'progress') && !ctx.isNew) ctx.reject('History is append-only')
-  // Each person writes only their own name, which the platform supplies.
-  // #963, #1193: naming a raiser also records their name, for those who may not read Person.
-  if (table === 'member' && ctx.row.row_id !== ctx.user && !((allowed?.operation === 'change_raiser' || allowed?.operation === 'create') && ctx.isNew))
-    ctx.reject('A person may record only their own name')
+  // #1771: names are read from the people themselves. The copies Tickets once kept are neither read nor written.
+  if (table === 'member') ctx.reject('Names are not kept in Tickets')
   // The wording is corrected only through the edit action, which keeps the earlier wording in history.
   if ((table === 'request' || table === 'open_request') && ctx.old && ctx.row.original !== ctx.old.original && allowed?.operation !== 'edit')
     ctx.reject('The original request is changed only by editing the ticket')
@@ -442,9 +440,8 @@ function workflow(request: Row, events: Row[]) {
   const approval = decoded.filter(e => e.operation === 'decide' && e.approval_key === request.approval_key).at(-1)
   return { verification, approval }
 }
-// #1256: what a viewer is shown, as Person holds it now: anyone who acted on
-// Tickets' rows (whatever the viewer may read), then anyone the viewer may read
-// or the settings name. An id neither names is absent.
+// #1256, #1771: every person by the name they have now, whatever the viewer may read; then the automations that acted
+// on Tickets' rows. An id neither names is absent.
 async function liveNames(ctx: ReadContext, ids: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const add = (named: Record<string, string | null>) => { for (const [id, name] of Object.entries(named)) if (name) out[id] = name }
@@ -453,21 +450,10 @@ async function liveNames(ctx: ReadContext, ids: string[]): Promise<Record<string
   for (let i = 0; i < rest.length; i += 500) add(await ctx.people.names(rest.slice(i, i + 500)))
   return out
 }
-// The caller's own stored name copy, as they appear now. Only their own: names
-// are read live (above), so a copy is shown only where Person can't be read,
-// and a copy of someone who never acts again keeps their last name (#1256).
-async function remember(ctx: Context) {
-  const [row] = await ctx.documents.list('tickets.member', { fields: ['row_id', 'full_name', 'updated_at'], filters: [['row_id', '=', ctx.user]], limit_page_length: 1 })
-  if (!row) await ctx.documents.create('tickets.member', { row_id: ctx.user, full_name: ctx.userName })
-  else if (row.full_name !== ctx.userName) await ctx.documents.update('tickets.member', { row_id: ctx.user, updated_at: row.updated_at, full_name: ctx.userName })
-}
 // #963, #1193: a raiser named by a System Manager. Only that check reaches here; the
-// raiser must be an enabled person, and their name is kept for those who may not read Person.
+// raiser must be an enabled person.
 async function namedRaiser(ctx: Context, raiser: string) {
   if (!(await ctx.people.enabled([raiser])).includes(raiser)) ctx.reject('The raiser must be an enabled person')
-  const [known] = await ctx.documents.list('tickets.member', { fields: ['row_id'], filters: [['row_id', '=', raiser]], limit_page_length: 1 })
-  const name = (await ctx.people.names([raiser]))[raiser]
-  if (!known && name) await ctx.documents.create('tickets.member', { row_id: raiser, full_name: name })
 }
 const isSystemManager = (ctx: ReadContext) => (ctx.roles ?? []).includes('System Manager')
 function idsIn(value: unknown, out: Set<string>) {
@@ -481,14 +467,7 @@ function idsIn(value: unknown, out: Set<string>) {
 async function names(ctx: ReadContext, ...values: unknown[]): Promise<Record<string, string>> {
   const ids = new Set<string>()
   for (const value of values) idsIn(value, ids)
-  if (!ids.size) return {}
-  // #1256: Person first, live; the stored copy only for whoever it can't name
-  // (a "raised for" person who never acted, seen by someone who can't read Person).
-  const known = await liveNames(ctx, [...ids])
-  const rest = [...ids].filter(id => !known[id])
-  if (rest.length) for (const row of await all(ctx, 'tickets.member', ['row_id', 'full_name'], [['row_id', 'in', rest]]))
-    known[String(row.row_id)] = String(row.full_name)
-  return known
+  return ids.size ? liveNames(ctx, [...ids]) : {}
 }
 async function history(ctx: ReadContext, ticket: Row) {
   return all(ctx, (await place(ctx, ticket.row_id)).event, eventFields, [['ticket', '=', ticket.row_id]])
@@ -978,7 +957,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
   },
 }
 export const actions = Object.fromEntries(Object.entries(handlers).map(([operation, handler]) =>
-  [operation, (ctx: Context) => writes.run({ user: ctx.user, operation }, async () => { await remember(ctx); return handler(ctx) })]))
+  [operation, (ctx: Context) => writes.run({ user: ctx.user, operation }, async () => handler(ctx))]))
 export const reads = {
   async session(ctx: ReadContext) {
     input(ctx, [])
@@ -988,8 +967,8 @@ export const reads = {
       employee: 'unconfigured', email: 'unconfigured', investigation: 'unconfigured',
     } }
     if (can.support) {
-      // The people configured for Tickets whose names are known, for assignment.
-      const known = await names(ctx, [...staffOf(ctx)])
+      // The people configured for Tickets who still sign in, for assignment.
+      const known = await names(ctx, await ctx.people.enabled([...staffOf(ctx)]))
       answer.people = Object.entries(known).map(([row_id, full_name]) => ({ row_id, full_name }))
         .sort((a, b) => a.full_name.localeCompare(b.full_name))
     }
