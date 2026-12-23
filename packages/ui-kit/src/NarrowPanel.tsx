@@ -19,7 +19,7 @@ import { Sentence, type SentencePart } from './Sentence'
 // click narrows the list and updates every list's counts at once: picked green,
 // still possible plain, ruled out grey at 0, kept and sorted below. A tick is
 // the list's Linked to filter (narrow.ts), so the address, saved views and
-// the chips keep working. #1665: the UI kit's, so a package's list narrows as the Admin's does.
+// the chips keep working. #1665: the UI kit's, so an app's list narrows as the Admin's does.
 
 const enc = encodeURIComponent
 /** A list shows its top values; Show all opens the rest in a scroll box. */

@@ -1,7 +1,7 @@
 # questions-and-notes Specification
 
 ## Purpose
-One page, for each person, of what they were asked, what they asked, what they noted and what was decided, from every record they can open, whichever package it belongs to.
+One page, for each person, of what they were asked, what they asked, what they noted and what was decided, from every record they can open, whichever app it belongs to.
 
 ## Requirements
 
@@ -90,7 +90,7 @@ And it leaves the list once Ravi cancels
 
 ### Requirement: A record opens where the user can use it
 
-The record a question, note or decision is about SHALL open in the Admin for a System Manager, and on its package's own page for everyone else. Where the package has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
+The record a question, note or decision is about SHALL open in the Admin for a System Manager, and on its app's own page for everyone else. Where the app has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
 
 #### Scenario: Someone without the Admin finds a note they made on a ticket
 
@@ -104,7 +104,7 @@ And "Call the electrician" is plain text
 
 ### Requirement: One page, one step from any screen
 
-The user SHALL reach their questions, notes and decisions from one row in the sidebar, on the Admin's screens and on every package's page. The row shows how many questions wait for their answer. It is folded until the user unfolds it, and stays as they left it. A question can be answered where it is listed.
+The user SHALL reach their questions, notes and decisions from one row in the sidebar, on the Admin's screens and on every app's page. The row shows how many questions wait for their answer. It is folded until the user unfolds it, and stays as they left it. A question can be answered where it is listed.
 
 #### Scenario: Ravi answers from the page
 

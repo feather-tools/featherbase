@@ -67,14 +67,14 @@ const WILDCARD_TABLE = '*'
 export interface TableController {
   table: string
   hooks: Partial<Record<HookEvent, Hook>>
-  /** ADR 0030 §1: set when these hooks are a package's rules on a Table that is not its own. */
+  /** ADR 0030 §1: set when these hooks are an app's rules on a Table that is not its own. */
   ruleOf?: string
 }
 
 const registry = new Map<string, TableController[]>()
 
-/** ADR 0030 §1: a Table's own hooks run first, in the order registered; then other packages' rules, in a
- *  fixed order, by package name, whatever order the packages started in. The settings page shows it. */
+/** ADR 0030 §1: a Table's own hooks run first, in the order registered; then other apps' rules, in a
+ *  fixed order, by app name, whatever order the apps started in. The settings page shows it. */
 export function registerController(controller: TableController) {
   const list = [...(registry.get(controller.table) ?? []), controller]
   const own = list.filter((c) => !c.ruleOf)
@@ -102,10 +102,10 @@ export function unregisterController(controller: TableController) {
   else registry.delete(controller.table)
 }
 
-/** ADR 0030: the events a package's rule on another's Table runs on. On these, the gate (set by
- *  apps.ts, which this module can't import) names the packages whose rules rest for this save or
- *  delete, read from their installation; it answers nothing, with no query, for a Table no package
- *  adds rules to. Another process may have switched a package on or off. */
+/** ADR 0030: the events an app's rule on another's Table runs on. On these, the gate (set by
+ *  apps.ts, which this module can't import) names the apps whose rules rest for this save or
+ *  delete, read from their installation; it answers nothing, with no query, for a Table no app
+ *  adds rules to. Another process may have switched an app on or off. */
 const RULE_EVENTS = new Set<HookEvent>(['before_validate', 'on_trash', 'before_rename'])
 let ruleGate: ((table: string) => Promise<Set<string>> | undefined) | undefined
 export function setRuleGate(gate: (table: string) => Promise<Set<string>> | undefined) {
@@ -113,7 +113,7 @@ export function setRuleGate(gate: (table: string) => Promise<Set<string>> | unde
 }
 
 export async function runHooks(event: HookEvent, ctx: HookContext) {
-  // Before reading the registry: a package switched on elsewhere is wired by the gate.
+  // Before reading the registry: an app switched on elsewhere is wired by the gate.
   const resting = RULE_EVENTS.has(event) ? await ruleGate?.(ctx.meta.name) : undefined
   for (const controller of registry.get(ctx.meta.name) ?? []) {
     if (controller.ruleOf && resting?.has(controller.ruleOf)) continue

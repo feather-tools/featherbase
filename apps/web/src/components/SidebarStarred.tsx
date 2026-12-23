@@ -32,7 +32,7 @@ export function SidebarStarred() {
     const rowId = (e.payload as { row_id?: string } | undefined)?.row_id
     if (stars.some((s) => e.channel === `list:${s.table}` && s.row_id === rowId)) refresh()
   })
-  // A star changed by the kit's RecordStar, on the package's page this sidebar stands beside (#1683).
+  // A star changed by the kit's RecordStar, on the app's page this sidebar stands beside (#1683).
   const latest = useRef(refresh)
   latest.current = refresh
   useEffect(() => onPlatformChange((topics) => { if (topics.includes(STARS_TOPIC)) latest.current() }), [])

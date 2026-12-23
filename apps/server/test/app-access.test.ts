@@ -167,7 +167,7 @@ export const authorizers = {
       const original = await readFile(server, 'utf8')
       for (const name of ['authorizers', 'scopeResolvers', 'reads']) {
         await writeFile(server, original.replace(`export const ${name} =`, `export const unused =`))
-        expect(await discoverPackages([copy])).toMatchObject([{ error: 'Package handlers and authorization callbacks must match declared names' }])
+        expect(await discoverPackages([copy])).toMatchObject([{ error: 'App handlers and authorization callbacks must match declared names' }])
         await loadInstalledApps()
         await expectRefused(user.get(read + 'product/access'), 403)
       }

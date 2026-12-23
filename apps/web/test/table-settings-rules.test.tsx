@@ -1,6 +1,6 @@
-// #1623 (11a): the rules other packages add to a Table, on its Table Settings. What the scenarios in
-// scenarios/list-view.test.tsx leave out: its columns, where a package's name leads, and a list that could not be read.
-// The made-up packages are the server's (package-rules-world). Made-up names throughout.
+// #1623 (11a): the rules other apps add to a Table, on its Table Settings. What the scenarios in
+// scenarios/list-view.test.tsx leave out: its columns, where an app's name leads, and a list that could not be read.
+// The made-up apps are the server's (package-rules-world). Made-up names throughout.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { afterEach, vi } from 'vitest'
@@ -21,7 +21,7 @@ async function openSettings(admin: Admin) {
   return screen.findByTestId('table-settings', {}, W)
 }
 
-/** A rule package with pages of its own: a client folder holding its index.html. */
+/** A rule app with pages of its own: a client folder holding its index.html. */
 async function withPages(name: string, server: string, rules: Record<string, unknown>) {
   const dir = await rulePackage(name, server, { ...rules, client: 'web' })
   await mkdir(resolve(dir, 'web'))
@@ -29,14 +29,14 @@ async function withPages(name: string, server: string, rules: Record<string, unk
   return dir
 }
 
-test('the rules list its place, package, save check, refusal and pause, in that order', async ({ admin }) => {
+test('the rules list its place, app, save check, refusal and pause, in that order', async ({ admin }) => {
   await bothInstalled(admin, ['alpha', 'zeta'])
   await openSettings(admin)
-  const list = await screen.findByRole('region', { name: 'Rules From Other Packages' }, W)
-  expect([...list.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Order', 'Package', 'Checks On Each Save', 'Refuses', 'Paused'])
+  const list = await screen.findByRole('region', { name: 'Rules From Other Apps' }, W)
+  expect([...list.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Order', 'App', 'Checks On Each Save', 'Refuses', 'Paused'])
 })
 
-test("a rule's package is a link that opens it only where the viewer can open its pages", async ({ admin }) => {
+test("a rule's app is a link that opens it only where the viewer can open its pages", async ({ admin }) => {
   // alpha has pages and is on; mu has pages and is switched off; zeta has no pages.
   await shopStore(admin)
   const dirs = [
@@ -48,7 +48,7 @@ test("a rule's package is a link that opens it only where the viewer can open it
   for (const name of ['alpha', 'mu', 'zeta']) await admin.post('/api/install_app', { name })
   await admin.post('/api/set_app_enabled', { name: 'mu', enabled: false })
   await openSettings(admin)
-  const rules = within(await screen.findByRole('region', { name: 'Rules From Other Packages' }, W))
+  const rules = within(await screen.findByRole('region', { name: 'Rules From Other Apps' }, W))
   expect(await rules.findByRole('link', { name: 'Alpha rules' }, W)).toHaveAttribute('href', appHref('alpha'))
   expect(rules.getByText('Mu rules').closest('a')).toBeNull()
   expect(rules.getByText('Zeta rules').closest('a')).toBeNull()
@@ -62,6 +62,6 @@ test('rules that could not be read say so, never that there are none', async ({ 
       ? Promise.resolve(new Response(JSON.stringify({ error: { type: 'Error', message: 'The rules could not be read' } }), { status: 500, headers: { 'content-type': 'application/json' } }))
       : real(input, init))
   await openSettings(admin)
-  const list = (await screen.findByRole('heading', { name: 'Rules From Other Packages' }, W)).closest('section') as HTMLElement
-  expect(await within(list).findByText('Cannot load rules from other packages', {}, W)).toBeInTheDocument()
+  const list = (await screen.findByRole('heading', { name: 'Rules From Other Apps' }, W)).closest('section') as HTMLElement
+  expect(await within(list).findByText('Cannot load rules from other apps', {}, W)).toBeInTheDocument()
 })

@@ -13,7 +13,7 @@ export async function makeTicketFrom(comment: string, title: unknown, user: stri
   const doc = await getDoc('Comment', comment, user)
   const refused = () => new AppError('PermissionError', 'You can\'t make a ticket here')
   if (!(await mayMakeTickets(user))) throw refused()
-  // A package's record opens on the package's page: not everyone who comments there can open the Admin.
+  // An app's record opens on the app's page: not everyone who comments there can open the Admin.
   const [table, row] = [String(doc.ref_table), String(doc.ref_name)]
   const payload = { title, original: doc.content, details: { open: {
     label: 'The comment it came from', href: `${ownRecordPage(table, row) ?? rowHref(table, row)}#comment-${encodeURIComponent(comment)}` } } }

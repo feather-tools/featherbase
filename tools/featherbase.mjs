@@ -64,7 +64,7 @@ Next: featherbase setup`,
 Check every app (package.json + featherbase.json) and site (sites/<site>.json)
 under the paths, from their files alone: no database, no browser, no app code.
 Each app is read as install reads it, so its upgrade steps replay to its
-declaration. Each site's packages, settings and linked Tables are checked,
+declaration. Each site's apps, settings and linked Tables are checked,
 and what one app says of another. What the files cannot settle is listed.
 Not checked, because it needs the app built: the handlers its server module
 exports, that module's platform version, and its client folder.

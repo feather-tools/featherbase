@@ -128,7 +128,7 @@ read, are offered.
 ### Requirement: Act on many rows at once
 
 The user SHALL be able to change or delete several selected rows from one place, in the Admin's list and in a Table's
-list on a package's page alike. The server SHALL check every selected row against the user's own permission, whichever
+list on an app's page alike. The server SHALL check every selected row against the user's own permission, whichever
 page asks. On a Table the platform stores, one refused row SHALL leave every selected row as it was, and the refusal
 SHALL name that row as a link and say why.
 
@@ -142,7 +142,7 @@ SHALL name that row as a link and say why.
 - **WHEN** the user selects two rows and deletes them
 - **THEN** both rows leave the list and the total count drops by two
 
-#### Scenario: Several rows changed on a package's page
+#### Scenario: Several rows changed on an app's page
 
 ```gherkin
 Given the items "Apricots" and "Beans" on the shelf "Top" and "Cumin" on the shelf "Bottom"
@@ -160,7 +160,7 @@ Then the app's page says that no rows were changed and names "Beans" as a link
 And both items stay on the shelf "Top"
 ```
 
-#### Scenario: Several rows deleted on a package's page
+#### Scenario: Several rows deleted on an app's page
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin", which the user may delete
@@ -965,11 +965,11 @@ When the user opens its list
 Then it shows no "1–5 of 5" and no Prev or Next
 ```
 
-### Requirement: A package's page places a Table's list
+### Requirement: An app's page places a Table's list
 
-A package's page SHALL be able to place the list of one of its Tables, naming only the Table. It SHALL show the person the same columns, sort, Search, field boxes and pages as the Admin's list. Its filters, sort and page SHALL live in the page's own address under the list's own names, leaving the page's path and other parameters as they were, and the person's sort and filters SHALL be remembered as in the Admin.
+An app's page SHALL be able to place the list of one of its Tables, naming only the Table. It SHALL show the person the same columns, sort, Search, field boxes and pages as the Admin's list. Its filters, sort and page SHALL live in the page's own address under the list's own names, leaving the page's path and other parameters as they were, and the person's sort and filters SHALL be remembered as in the Admin.
 
-#### Scenario: A package's page lists what the Admin lists
+#### Scenario: An app's page lists what the Admin lists
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom"
@@ -979,23 +979,23 @@ And the page's own address is kept, with the list's filters and sort beside it
 And the Admin's list, with the same filter, lists "Beans" before "Apricots"
 ```
 
-### Requirement: Table Settings shows the rules other packages add
+### Requirement: Table Settings shows the rules other apps add
 
-Table Settings SHALL list the rules other packages add to the Table, in the order they run after the Table's own (#1623). Each names its package, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose package is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no package adds a rule to has none.
+Table Settings SHALL list the rules other apps add to the Table, in the order they run after the Table's own (#1623). Each names its app, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose app is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no app adds a rule to has none.
 
-#### Scenario: Two packages' rules on Shop Store
+#### Scenario: Two apps' rules on Shop Store
 
 ```gherkin
-Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
 When a System Manager opens its settings
 Then the rules read, in order, "Alpha rules" checking "Every store needs a code", then "Zeta rules" checking "Marks the trail" and refusing "Keeps a store that has a code"
 And neither is paused
 ```
 
-#### Scenario: A switched-off package's rule is paused
+#### Scenario: A switched-off app's rule is paused
 
 ```gherkin
-Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
 And "Alpha rules" is switched off
 When a System Manager opens its settings
 Then the rule from "Alpha rules" is paused and the rule from "Zeta rules" is not
@@ -1004,25 +1004,25 @@ Then the rule from "Alpha rules" is paused and the rule from "Zeta rules" is not
 #### Scenario: A reader sees the rules
 
 ```gherkin
-Given the packages "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
 And the user may only read "Shop Store"
 When the user opens its settings
 Then the user sees both rules
 ```
 
-#### Scenario: No package adds a rule to Shop Store
+#### Scenario: No app adds a rule to Shop Store
 
 ```gherkin
-Given no package adds a rule to the table "Shop Store"
+Given no app adds a rule to the table "Shop Store"
 When a System Manager opens its settings
-Then no rules from other packages are listed
+Then no rules from other apps are listed
 ```
 
-### Requirement: A package's list shows its filters and Status as the Admin's does
+### Requirement: An app's list shows its filters and Status as the Admin's does
 
-A package's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table's rows can be retired, it SHALL offer Status (Active, Retired, All), remembered for the person as in the Admin, and mark a retired row.
+An app's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table's rows can be retired, it SHALL offer Status (Active, Retired, All), remembered for the person as in the Admin, and mark a retired row.
 
-#### Scenario: A package's list shows a filter it has no box for as a chip
+#### Scenario: An app's list shows a filter it has no box for as a chip
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin" with the quantities 5, 2 and 1
@@ -1032,7 +1032,7 @@ And the filter shows as the chip "Quantity > 1"
 And its ✕ takes it off, and the app's page lists all three items again
 ```
 
-#### Scenario: A package's list shows its retired items under Status Retired
+#### Scenario: An app's list shows its retired items under Status Retired
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired
@@ -1041,11 +1041,11 @@ Then the app's page lists "Apricots" and "Beans"
 And under the Status "Retired" it lists only "Cumin", marked Retired
 ```
 
-### Requirement: A package's list is explored as the Admin's is
+### Requirement: An app's list is explored as the Admin's is
 
-A package's list SHALL offer Quick Filter, Linked to… and Not linked to…, Choose Columns, Compact Rows, and the count and total of the rows its filters keep, each working as in the Admin's list. The columns, the density and whether Quick Filter is open SHALL be the person's own for that Table, the same on the package's page and in the Admin.
+An app's list SHALL offer Quick Filter, Linked to… and Not linked to…, Choose Columns, Compact Rows, and the count and total of the rows its filters keep, each working as in the Admin's list. The columns, the density and whether Quick Filter is open SHALL be the person's own for that Table, the same on the app's page and in the Admin.
 
-#### Scenario: A value picked in Quick Filter on a package's page narrows its list
+#### Scenario: A value picked in Quick Filter on an app's page narrows its list
 
 ```gherkin
 Given the items "Apricots" and "Beans" supplied by "Hillside Farm", and "Cumin" by "Riverbank Mill"
@@ -1055,7 +1055,7 @@ And the pick shows as the chip "Supplier: Hillside Farm"
 And the shelf "Bottom" counts 0
 ```
 
-#### Scenario: Not linked to… on a package's page keeps the rows with no link to the one picked
+#### Scenario: Not linked to… on an app's page keeps the rows with no link to the one picked
 
 ```gherkin
 Given the items "Apricots" supplied by "Hillside Farm" and "Cumin" by "Riverbank Mill"
@@ -1064,7 +1064,7 @@ Then the app's page lists only "Cumin"
 And the filter shows as the chip "Not linked to Supplier: Hillside Farm"
 ```
 
-#### Scenario: Columns chosen on a package's page show in the Admin's list too
+#### Scenario: Columns chosen on an app's page show in the Admin's list too
 
 ```gherkin
 Given the item "Apricots" on the shelf "Top"
@@ -1072,7 +1072,7 @@ When the user takes the column "Shelf" off the app's list with Choose Columns
 Then the Admin's list of Items has no column "Shelf"
 ```
 
-#### Scenario: A package's list totals the rows its filters keep
+#### Scenario: An app's list totals the rows its filters keep
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom" with the quantities 5, 2 and 1

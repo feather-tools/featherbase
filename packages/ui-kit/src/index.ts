@@ -1,8 +1,8 @@
 // @featherbase/ui-kit (ADR 0030 §4): the platform's screen building blocks, for the platform's own
-// screens and for every package's. There is one list, this file, and every name in it is public.
+// screens and for every app's. There is one list, this file, and every name in it is public.
 //
-// A package's page gets the kit at run time from the platform (the import map the server writes
-// into its index.html), so a fix reaches every package at the next deploy. `featherbase validate`
+// An app's page gets the kit at run time from the platform (the import map the server writes
+// into its index.html), so a fix reaches every app at the next deploy. `featherbase validate`
 // refuses an import of a name this file does not export (apps/server/src/package-imports.ts reads it,
 // following `export *`).
 //
@@ -82,7 +82,7 @@ export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
-// #1665: the list of a Table, the same in the Admin and on any package's page
+// #1665: the list of a Table, the same in the Admin and on any app's page
 export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
@@ -96,7 +96,7 @@ export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from '.
 export { Indicator, indicatorHue, isSourceColumn } from './Indicator'
 export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWording } from './ListFilterChips'
 
-// How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+// How a kit component reads and writes the platform's data, in the Admin and on any app's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'

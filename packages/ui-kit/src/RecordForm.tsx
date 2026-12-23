@@ -1,4 +1,4 @@
-// #1671: a package's form saves as safely as the Admin's, with nothing declared. The record is read live; the values
+// #1671: an app's form saves as safely as the Admin's, with nothing declared. The record is read live; the values
 // being edited are compared with it; a save sends the record's stamp, so it cannot overwrite a change made meanwhile.
 //
 //   const form = useRecordForm<Task>({ table: 'shop.task', row })
@@ -154,7 +154,7 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
 }
 
 /** "This record was changed in another session.", with Refresh to bring in the latest version: the Admin's form's and
- *  a package's. With unsaved edits Refresh asks first, saying they will be lost. `t` gives the page's own words. */
+ *  an app's. With unsaved edits Refresh asks first, saying they will be lost. `t` gives the page's own words. */
 export function ChangedElsewhere({ open, unsaved, onRefresh, t = (text) => text }: {
   open: boolean
   unsaved: boolean

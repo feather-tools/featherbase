@@ -1,5 +1,5 @@
-// #1665: the UI kit's list of a Table on a package's page and the Admin's list, on the same Table and the same rows.
-// The package's page is the kit's TableList mounted alone, with nothing declared, at an address of the page's own;
+// #1665: the UI kit's list of a Table on an app's page and the Admin's list, on the same Table and the same rows.
+// The app's page is the kit's TableList mounted alone, with nothing declared, at an address of the page's own;
 // the Admin is the real Admin's list. Both against the in-process server.
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,7 +17,7 @@ const scenario = scenarioFor(test, 'list-view')
 
 afterEach(leavePantry)
 
-scenario("A package's page lists what the Admin lists", async ({ admin, createUser }, step) => {
+scenario("An app's page lists what the Admin lists", async ({ admin, createUser }, step) => {
   let user = admin
   await step('the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom"', async () => {
     expect(await discoverPackages([PANTRY])).toEqual([])
@@ -67,7 +67,7 @@ scenario("A package's page lists what the Admin lists", async ({ admin, createUs
   })
 }, 90_000)
 
-scenario("A package's list shows a filter it has no box for as a chip", async ({ admin, createUser }, step) => {
+scenario("An app's list shows a filter it has no box for as a chip", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots", "Beans" and "Cumin" with the quantities 5, 2 and 1', async () => {
@@ -95,7 +95,7 @@ scenario("A package's list shows a filter it has no box for as a chip", async ({
   })
 }, 90_000)
 
-scenario("A package's list shows its retired items under Status Retired", async ({ admin, createUser }, step) => {
+scenario("An app's list shows its retired items under Status Retired", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired', async () => {
@@ -130,7 +130,7 @@ async function suppliedPantry(admin: TestClient, createUser: CreateUserFn, items
   return user
 }
 
-scenario("A value picked in Quick Filter on a package's page narrows its list", async ({ admin, createUser }, step) => {
+scenario("A value picked in Quick Filter on an app's page narrows its list", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots" and "Beans" supplied by "Hillside Farm", and "Cumin" by "Riverbank Mill"', async () => {
@@ -152,7 +152,7 @@ scenario("A value picked in Quick Filter on a package's page narrows its list", 
   })
 }, 90_000)
 
-scenario("Not linked to… on a package's page keeps the rows with no link to the one picked", async ({ admin, createUser }, step) => {
+scenario("Not linked to… on an app's page keeps the rows with no link to the one picked", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots" supplied by "Hillside Farm" and "Cumin" by "Riverbank Mill"', async () => {
@@ -176,7 +176,7 @@ scenario("Not linked to… on a package's page keeps the rows with no link to th
   })
 }, 90_000)
 
-scenario("Columns chosen on a package's page show in the Admin's list too", async ({ admin, createUser }, step) => {
+scenario("Columns chosen on an app's page show in the Admin's list too", async ({ admin, createUser }, step) => {
   let user = admin
   await step('the item "Apricots" on the shelf "Top"', async () => {
     user = await pantry(admin, createUser, [['Apricots', 'Top', 5]])
@@ -204,7 +204,7 @@ scenario("Columns chosen on a package's page show in the Admin's list too", asyn
   })
 }, 90_000)
 
-scenario("A package's list totals the rows its filters keep", async ({ admin, createUser }, step) => {
+scenario("An app's list totals the rows its filters keep", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
   await step('the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom" with the quantities 5, 2 and 1', async () => {

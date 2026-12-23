@@ -1,4 +1,4 @@
-// UI-021: a Table's rows on a month calendar, the same in the Admin and on any package's page (#1663). It reads and
+// UI-021: a Table's rows on a month calendar, the same in the Admin and on any app's page (#1663). It reads and
 // saves through the page's PlatformCalls (platform.ts), and asks the list read which rows this person may change on
 // their date column, with their own rights (table-views.ts).
 import { useState, type ReactNode } from 'react'

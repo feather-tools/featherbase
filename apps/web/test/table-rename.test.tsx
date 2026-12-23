@@ -136,8 +136,8 @@ test('a click outside the Rename dialog while it renames keeps it open', async (
   expect(await screen.findByRole('heading', { level: 1, name: NEW }, { timeout: 10_000 })).toBeInTheDocument()
 })
 
-// Review of #1632, round 1: a rename stops other packages' rules on the Table, so the dialog names them first.
-test("the rename dialog names the rules from other packages that stop running", async ({ admin }) => {
+// Review of #1632, round 1: a rename stops other apps' rules on the Table, so the dialog names them first.
+test("the rename dialog names the rules from other apps that stop running", async ({ admin }) => {
   const user = userEvent.setup()
   try {
     await bothInstalled(admin, ['alpha', 'zeta'])
@@ -156,7 +156,7 @@ test("the rename dialog names the rules from other packages that stop running", 
   }
 })
 
-test('the rename dialog of a Table no package adds rules to names none', async ({ admin }) => {
+test('the rename dialog of a Table no app adds rules to names none', async ({ admin }) => {
   const user = userEvent.setup()
   await seed(admin)
   await renderApp('/featherbase/admin/table/twr-sap-plant', admin)

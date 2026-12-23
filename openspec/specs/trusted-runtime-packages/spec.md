@@ -1,4 +1,4 @@
-# Trusted Runtime Packages
+# Trusted Runtime Apps
 
 ## Purpose
 
@@ -172,7 +172,7 @@ delete was made against an out-of-date view of it.
 
 ### Requirement: explicit_runtime_policy_upgrade
 
-Package discovery SHALL validate read/action policy and required callback
+App discovery SHALL validate read/action policy and required callback
 declarations as immutable artifact contents.
 
 #### Normative details for the whole requirement
@@ -182,7 +182,7 @@ implicit unscoped grants. The host SHALL recognize exact historical version-1
 artifacts for predecessor verification and reviewed upgrade planning without
 executing undeclared actions. Install/restart SHALL expose their policy-upgrade
 diagnostic while preserving data and unaffected contributions. Adding explicit
-policies SHALL require a new package version and ordinary preview, upgrade and
+policies SHALL require a new app version and ordinary preview, upgrade and
 activation; stored artifacts SHALL NOT be rewritten or automatically upgraded.
 Pending/obsolete clients SHALL retain existing fail-closed identity behavior.
 
@@ -1173,11 +1173,11 @@ the app's Tables, naming the Table and column that link, and SHALL remove nothin
 - **WHEN** an instance Table links to one of the app's Tables and an administrator uninstalls the app
 - **THEN** the uninstall is refused, naming the link, and the app and its Tables stay
 
-### Requirement: A package's page shows a record's tags as the Admin does
+### Requirement: An app's page shows a record's tags as the Admin does
 
-A package's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
+An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
 
-#### Scenario: A record's tags are the same on a package's page and in the Admin
+#### Scenario: A record's tags are the same on an app's page and in the Admin
 
 ```gherkin
 Given a Task of the app "other", whose Table offers tags

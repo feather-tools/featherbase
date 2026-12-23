@@ -1,5 +1,5 @@
 // #1276: a list's total: the exact sum of one column over every row the filters keep, from the server's scoped
-// aggregate, never a sum of the page that happened to load. #1665: the UI kit's, for the Admin's list and a package's.
+// aggregate, never a sum of the page that happened to load. #1665: the UI kit's, for the Admin's list and an app's.
 import type { ListFilter as Filter } from 'shared'
 import { formatValue, type DisplaySettings } from './display-values'
 import { fmtCount, fmtINR } from './format'

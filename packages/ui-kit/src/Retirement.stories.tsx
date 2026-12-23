@@ -27,7 +27,7 @@ function OnAPage({ retired = false, may = true }: { retired?: boolean; may?: boo
   return <PlatformProvider calls={calls}><RecordRetirement table="Task" row="T-1" name="Count the shelf" kind="Task" /></PlatformProvider>
 }
 
-/** RecordRetirement: one record taken out of use with a reason, and put back, on any package's page. */
+/** RecordRetirement: one record taken out of use with a reason, and put back, on any app's page. */
 const meta = {
   title: 'Shop floor/RecordRetirement',
   component: OnAPage,

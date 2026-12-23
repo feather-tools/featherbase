@@ -379,7 +379,7 @@ const CLOSED_DOCUMENTS: RuntimeReadContext['documents'] = Object.freeze({ get: c
 const CLOSED_BASE_TABLES: RuntimeReadContext['baseTables'] = Object.freeze({ list: closedDocuments, available: closedDocuments, changedBy: closedDocuments })
 const CLOSED_PROPOSALS: RuntimeReadContext['changeProposals'] = Object.freeze({ list: closedDocuments, mayDecide: closedDocuments, mayDecideMany: closedDocuments, routeFor: closedDocuments, modeOf: closedDocuments })
 
-/** #1482: the Request Log names the row a read is about. ADR 0030: a row of any Table, another package's too. */
+/** #1482: the Request Log names the row a read is about. ADR 0030: a row of any Table, another app's too. */
 function recordNoter() {
   return (table: unknown, row: unknown): void => {
     if (typeof table !== 'string' || !table || typeof row !== 'string' || !row)

@@ -1,9 +1,9 @@
 // ADR 0030 §4, "The surface is enforced": `featherbase validate` refuses an import of a name that
-// @featherbase/ui-kit or @featherbase/sdk does not export, so no package comes to depend on the
+// @featherbase/ui-kit or @featherbase/sdk does not export, so no app comes to depend on the
 // platform. The names are read from the two packages' entry files, following each `export * from
 // './…'`, so the list and the check cannot drift apart.
 //
-// A package's page gets these packages at run time from the platform (platform-modules.ts), so a
+// An app's page gets these packages at run time from the platform (platform-modules.ts), so a
 // name they do not export would not even be there: this says so before the page is built. A rename
 // is made outright (ADR 0030 §4), so a client that moves its pin learns here what to fix.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -12,22 +12,22 @@ import { fileURLToPath } from 'node:url'
 
 const platformRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 
-/** The packages a package may import from the platform, and each one's entry file. */
+/** The packages an app may import from the platform, and each one's entry file. */
 export const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
   '@featherbase/ui-kit': 'packages/ui-kit/src/index.ts',
   '@featherbase/sdk': 'packages/sdk/src/index.ts',
 }
-/** A package's build configuration may use the preset as well (packages/sdk/vite.mjs). */
+/** An app's build configuration may use the preset as well (packages/sdk/vite.mjs). */
 const BUILD_ONLY = { '@featherbase/sdk/vite': ['featherbasePackage', 'PLATFORM_MODULES'] }
 const CONFIG_FILE = /(^|\/)vite\.config\.[cm]?[jt]s$/
-/** The package that took the place of an entry a package once used, or null (ADR 0030). */
+/** The package that took the place of an entry an app once used, or null (ADR 0030). */
 function replacement(specifier: string): string | null {
   if (/^@featherbase\/shop-floor\/app-(client|start)$/.test(specifier)) return '@featherbase/sdk'
   if (/^@featherbase\/(shop-floor(\/|$)|ui-kit\/internal$)/.test(specifier)) return '@featherbase/ui-kit'
   if (/^@featherbase\/app-sdk(\/|$)/.test(specifier)) return '@featherbase/sdk'
   return null
 }
-/** A package's tests may use the platform's test kit (ADR 0029), packed for them; its screens may not. */
+/** An app's tests may use the platform's test kit (ADR 0029), packed for them; its screens may not. */
 const TEST_KIT = /^@featherbase\/app-test-kit(\/|$)/
 const TEST_FILE = /(^|\/)[^/]+-test\/|\.test\.[cm]?[jt]sx?$|(^|\/)vitest[^/]*\.config\.[cm]?[jt]s$/
 
@@ -101,7 +101,7 @@ export function importProblem(use: PlatformImport, surface = platformSurface()):
   const gone = replacement(use.specifier)
   if (gone) return `${where} imports ${use.specifier}, which is gone: use ${gone}`
   if (TEST_KIT.test(use.specifier))
-    return TEST_FILE.test(use.file) ? null : `${where} imports ${use.specifier}, which is for a package's tests: a test file, a folder ending in -test, or a vitest config`
+    return TEST_FILE.test(use.file) ? null : `${where} imports ${use.specifier}, which is for an app's tests: a test file, a folder ending in -test, or a vitest config`
   const buildOnly = BUILD_ONLY[use.specifier as keyof typeof BUILD_ONLY]
   if (buildOnly && CONFIG_FILE.test(use.file)) {
     const unknown = use.names.filter((name) => !buildOnly.includes(name))
@@ -110,7 +110,7 @@ export function importProblem(use: PlatformImport, surface = platformSurface()):
   const exported = surface.get(use.specifier)
   if (!exported) {
     const known = [...surface.keys()].join(' and ')
-    return `${where} imports ${use.specifier}: a package uses the platform only through ${known}, by their names`
+    return `${where} imports ${use.specifier}: an app uses the platform only through ${known}, by their names`
   }
   if (use.names.includes('*')) return `${where} imports all of ${use.specifier}: import the names it uses, so each one is checked`
   const unknown = use.names.filter((name) => !exported.has(name))
@@ -126,7 +126,7 @@ function sourceFiles(folder: string, prefix = ''): string[] {
   })
 }
 
-/** Each import in a package's folder of a platform name it may not use, as one line each. */
+/** Each import in an app's folder of a platform name it may not use, as one line each. */
 export function packageImportProblems(folder: string): string[] {
   const problems: string[] = []
   for (const file of sourceFiles(folder).sort()) {

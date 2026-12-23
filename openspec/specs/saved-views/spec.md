@@ -122,11 +122,11 @@ When the user opens "My Open Requests"
 Then the list shows as List And Record with the view's filters
 ```
 
-### Requirement: A package's list has the Table's saved views
+### Requirement: An app's list has the Table's saved views
 
-The list a package's page places SHALL show the Table's saved views and let the person open, save, share, star and delete them under the same rules as the Admin's list; a view saved in one place SHALL show in the other. It SHALL offer Reset to the Table's Default, under Views, only where the person's list differs from that default.
+The list an app's page places SHALL show the Table's saved views and let the person open, save, share, star and delete them under the same rules as the Admin's list; a view saved in one place SHALL show in the other. It SHALL offer Reset to the Table's Default, under Views, only where the person's list differs from that default.
 
-#### Scenario: A view saved in the Admin opens on a package's page
+#### Scenario: A view saved in the Admin opens on an app's page
 
 ```gherkin
 Given the items "Apricots" on the shelf "Top" and "Cumin" on the shelf "Bottom"
@@ -135,7 +135,7 @@ When the user opens "Top shelf" on the app's page
 Then the app's page lists only "Apricots"
 ```
 
-#### Scenario: A view saved on a package's page opens in the Admin
+#### Scenario: A view saved on an app's page opens in the Admin
 
 ```gherkin
 Given the items "Apricots" on the shelf "Top" and "Cumin" on the shelf "Bottom"
@@ -144,7 +144,7 @@ Then opening "Bottom shelf" in the Admin's list of Items lists only "Cumin"
 And another user who may read the items sees no view "Bottom shelf"
 ```
 
-#### Scenario: Reset on a package's page brings back the Table's default list
+#### Scenario: Reset on an app's page brings back the Table's default list
 
 ```gherkin
 Given the item "Apricots" on the shelf "Top", and the user took the column "Shelf" off their list

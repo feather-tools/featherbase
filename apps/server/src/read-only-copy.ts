@@ -76,7 +76,7 @@ export function validateAppCopies(app: string, manifest: { datasets?: readonly D
   for (const dataset of manifest.datasets ?? []) {
     if (dataset.onNewLoad && !jobs.has(dataset.onNewLoad))
       throw new Error(`Dataset ${dataset.name} tells the job ${dataset.onNewLoad} about new loads, which the app does not declare in its jobs`)
-    // ADR 0030: any role may load a dataset, the platform's or another package's: holding it decides.
+    // ADR 0030: any role may load a dataset, the platform's or another app's: holding it decides.
     if (dataset.store === 'table' && tables.has(copyTarget(app, dataset.name)))
       throw new Error(`Dataset ${dataset.name} is a read-only copy, so the app cannot also declare a Table ${copyTarget(app, dataset.name)}`)
   }

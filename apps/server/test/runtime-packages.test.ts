@@ -63,11 +63,11 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { delete manifest.version } },
     { name: 'package.json still states the version', error: 'The version lives in featherbase.json ("version"); remove "version" from package.json',
       change: ({ npm }) => { npm.version = '0.0.1' } },
-    { name: 'absolute manifest path', error: 'Package paths must be relative',
+    { name: 'absolute manifest path', error: 'App paths must be relative',
       change: ({ root, npm }) => { npm.featherbase = resolve(root, 'featherbase.json') } },
-    { name: 'manifest path points at its root', error: 'Package path escapes its declared root',
+    { name: 'manifest path points at its root', error: 'App path escapes its declared root',
       change: ({ npm }) => { npm.featherbase = '.' } },
-    { name: 'escaping manifest path', error: 'Package path escapes its declared root',
+    { name: 'escaping manifest path', error: 'App path escapes its declared root',
       change: async ({ root, npm }) => {
         await cp(resolve(root, 'featherbase.json'), resolve(root, '../outside.json'))
         npm.featherbase = '../outside.json'
@@ -84,7 +84,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       ['system Table', { system: true }],
       ['external storage', { data_source: 'remote' }],
     ].map(([name, fields]): Rejection => ({
-      name: String(name), error: 'Package Tables require the app\'s own prefix or a plain name, a label and local storage',
+      name: String(name), error: 'App Tables require the app\'s own prefix or a plain name, a label and local storage',
       change: ({ manifest }) => {
         Object.assign(manifest.tables[0], fields)
         // Keep entryTable valid so the ownership/storage guard is reached.
@@ -93,9 +93,9 @@ describe('Rejected runtime artifacts never become applications', () => {
     })),
     { name: 'client is a file', error: 'Client root is not a directory',
       change: ({ manifest }) => { manifest.client = 'server.mjs' } },
-    { name: 'absolute client path', error: 'Package paths must be relative',
+    { name: 'absolute client path', error: 'App paths must be relative',
       change: ({ root, manifest }) => { manifest.client = resolve(root, 'client') } },
-    { name: 'escaping client path', error: 'Package path escapes its declared root',
+    { name: 'escaping client path', error: 'App path escapes its declared root',
       change: ({ manifest }) => { manifest.client = '..' } },
     { name: 'provider has no server', error: 'A scope provider requires a server module',
       change: ({ manifest }) => { manifest.scopeProvider = provider; delete manifest.server } },
@@ -108,7 +108,7 @@ describe('Rejected runtime artifacts never become applications', () => {
         manifest.tables.push({ ...structuredClone(manifest.tables[0]), name: 'other.line', kind: 'sub_table' })
         manifest.tables[0].columns.push({ column_name: 'lines', column_type: 'Sub-table', row_table: 'other.line' })
       } },
-    { name: 'provider handler is absent', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'provider handler is absent', error: 'App handlers and authorization callbacks must match declared names',
       change: ({ manifest }) => {
         manifest.scopeProvider = provider
         manifest.tables[0].decides_scope = true
@@ -117,27 +117,27 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { manifest.actions = actions; delete manifest.server } },
     { name: 'reads have no server', error: 'Declared operations require a server module',
       change: ({ manifest }) => { manifest.reads = { ...actions, version: 1 }; delete manifest.server } },
-    { name: 'absolute server path', error: 'Package paths must be relative',
+    { name: 'absolute server path', error: 'App paths must be relative',
       change: ({ root, manifest }) => { manifest.server = resolve(root, 'server.mjs') } },
-    { name: 'escaping server path', error: 'Package path escapes its declared root',
+    { name: 'escaping server path', error: 'App path escapes its declared root',
       change: ({ manifest }) => { manifest.server = '..' } },
     { name: 'uncompiled server module', error: 'Server module must be compiled JavaScript',
       change: async ({ root, manifest }) => {
         await cp(resolve(root, 'server.mjs'), resolve(root, 'server.ts'))
         manifest.server = 'server.ts'
       } },
-    { name: 'handlers are an array', error: 'Expected named package functions', change: serverExports('export const actions = []') },
-    { name: 'handlers are a scalar', error: 'Expected named package functions', change: serverExports('export const actions = 37') },
-    { name: 'undeclared handler', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'handlers are an array', error: 'Expected named app functions', change: serverExports('export const actions = []') },
+    { name: 'handlers are a scalar', error: 'Expected named app functions', change: serverExports('export const actions = 37') },
+    { name: 'undeclared handler', error: 'App handlers and authorization callbacks must match declared names',
       change: serverExports('export const actions = { count() {} }') },
-    { name: 'declared handler is absent', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'declared handler is absent', error: 'App handlers and authorization callbacks must match declared names',
       change: ({ manifest }) => { manifest.actions = actions } },
-    { name: 'declared handler is not callable', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'declared handler is not callable', error: 'App handlers and authorization callbacks must match declared names',
       change: async (files) => {
         files.manifest.actions = actions
         await serverExports('export const actions = { count: 37 }')(files)
       } },
-    { name: 'handler uses the wrong declared name', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'handler uses the wrong declared name', error: 'App handlers and authorization callbacks must match declared names',
       change: async (files) => {
         files.manifest.actions = actions
         await serverExports('export const actions = { different() {} }')(files)
@@ -169,7 +169,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       expect(status.versions).toEqual([])
       expect(status.actions).toEqual([])
       // HTTP diagnostics deliberately hide operator paths and module details.
-      expect(status.failures).toEqual([{ error: 'A configured artifact failed validation. Restore a compatible immutable package and inspect the server discovery log' }])
+      expect(status.failures).toEqual([{ error: 'A configured artifact failed validation. Restore a compatible, unchanged copy of the app and inspect the server discovery log' }])
       await expect(admin.post('/api/install_app', { name: 'other' })).rejects.toMatchObject({
         status: 417, type: 'ValidationError', message: '417 ValidationError: Unknown app: other', fields: { name: 'Not registered' },
       })
@@ -202,7 +202,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       for (const root of roots) await cp(resolve('../..', 'test-apps/other'), root, { recursive: true })
       await writeFile(resolve(roots[1], 'extra.txt'), 'different immutable artifact')
       expect(await discoverPackages(roots)).toEqual(roots.slice(1).map(path => ({
-        path, error: 'Duplicate different artifacts for one package version',
+        path, error: 'Duplicate different artifacts for one app version',
       })))
       const status = await admin.get<{ available: string[]; versions: unknown[]; installed: unknown[]; actions: unknown[] }>('/api/apps')
       expect(status.available).not.toContain('other')

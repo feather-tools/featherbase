@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Mockup (#1654): comments for every package, drawn with the look kit. It works: post, answer, pass on, close, follow.
+  Mockup (#1654): comments for every app, drawn with the look kit. It works: post, answer, pass on, close, follow.
   Address options:
     ?page=tickets | admin | store | mine      which screen
     &as=<person_id>                           who is looking
@@ -17,7 +17,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comments For Every Package</title>
+<title>Comments For Every App</title>
 <link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
 <style>
   /* Layout only. */
@@ -335,7 +335,7 @@
       return `<tr><th scope="row" class="words">${isQ ? `<button type="button" class="fb-row-toggle" data-row-id="${c.id}" aria-expanded="${open}" aria-label="Open this question"></button>` : ''}${withLinks(c.text)}</th>${cells}</tr>
         ${isQ ? `<tr class="fb-row-detail" ${open ? '' : 'hidden'}><td colspan="${heads.length}"><div class="fb-row-detail-body fb-row-detail-body--one">${block(c)}</div></td></tr>` : ''}`
     }).join('')
-    return header('Questions And Notes', '', '', 'From every Table and every package. Only from records you can open.')
+    return header('Questions And Notes', '', '', 'From every Table and every app. Only from records you can open.')
       + `<div class="fb-tabs-row"><div class="fb-tabs" role="tablist" data-name="tab">${Object.entries(TAB_WORDS).map(([v, l]) => `<button type="button" role="tab" aria-selected="${t === v}" aria-controls="none" data-value="${v}">${l} ${counts[v]}</button>`).join('')}</div></div>
       <div class="fb-toolbar">${t === 'decisions' ? `<div class="fb-segmented" role="group" aria-label="Which decisions" data-name="reach"><button type="button" aria-pressed="${view.reach === 'follow'}" data-value="follow">Records I Follow</button><button type="button" aria-pressed="${view.reach === 'all'}" data-value="all">Every Record I Can Open</button></div>` : ''}
         <div class="fb-search search-box"><input class="fb-input" id="find" type="search" aria-label="Search" placeholder="Search" value="${esc(view.search)}"></div></div>`
