@@ -5,6 +5,8 @@ import { buildInfo } from './build-info'
 import { assertSystemManager } from './permissions'
 import { recordAppAccessRefusal } from './app-access'
 import { installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
+import { installedAppNames } from './apps'
+import { madeAppsFor } from './made-apps'
 import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
 import { appLibraryCatalog, installAppDirectly, prepareAndInstallApp } from './app-library'
 import { activeRuntimeVersions, appOperation } from './app-lifecycle'
@@ -31,7 +33,11 @@ appRoutes.post('/api/apps/prepare-install', async c => {
     throw new AppError('ValidationError', 'Expected { name } naming an app in the catalog; paths and commands are not accepted')
   return c.json(await prepareAndInstallApp(body.name), 201)
 })
-appRoutes.get('/api/app_catalog', async (c) => c.json(await appCatalog(who(c))))
+appRoutes.get('/api/app_catalog', async (c) => {
+  // #1757: the apps made inside Featherbase are listed after the installed ones.
+  const installed = await appCatalog(who(c))
+  return c.json([...installed, ...(await madeAppsFor(who(c), new Set(await installedAppNames())))])
+})
 appRoutes.get('/api/app_catalog/closed', async (c) => {
   await assertSystemManager(who(c))
   return c.json(await closedApps(who(c)))

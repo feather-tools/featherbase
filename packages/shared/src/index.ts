@@ -66,8 +66,11 @@ export { RECORD_FACTS_LIMITS, RECORD_FACT_TONES, actionDoneSchema, actionPreview
 export { WORKED_OUT_LIMITS, workedOutRowSchema, workedOutSchema, type WorkedOut, type WorkedOutAnswer, type WorkedOutRow } from './worked-out'
 export { ADDRESS_MAX, UNAVAILABLE_PATH, askedAddress, unavailableHref } from './unavailable-address'
 export { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personMetaShort, personMetaText, type NamedPerson, type PersonLabel, type PersonMetaPart, type RowPeople, type RowPerson } from './person-label'
-export { LIST_PIECES, PAGE_FRAME, PAGE_NAME, PAGE_READY, PAGE_STATUSES, editPageSource, pageHref, type ListPiece, type PageEdit, type PageStatus } from './page'
-export { PAGE_GUIDE, PAGE_STARTER } from './page-guide'
+export {
+  LIST_PIECES, MADE_APP_NAME, MADE_APP_OPEN_TO, MADE_APP_ROOT, PAGE_FRAME, PAGE_NAME, PAGE_READY, PAGE_STATUSES, editPageSource, madeAppHref, nameFromTitle, pageHref,
+  type ListPiece, type MadeApp, type MadeAppItem, type MadeAppLink, type PageEdit, type PageStatus,
+} from './page'
+export { PAGE_GUIDE, PAGE_STARTER, blankPage } from './page-guide'
 export type { RecordShare, RecordShares, ShareMay, SharingEntry } from './shares'
 export { SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, SIDEBAR_DEFAULT_PIECES, SIDEBAR_ROWS_GLOBAL, SIDEBAR_ROWS_EVENT, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, sidebarAddressUnder, sidebarSectionsUnder, type SidebarChildItem, type SidebarDeclaration, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './app-sidebar'
 export { STARTED_FROM_HEADER, PAGE_HEADER, STARTED_BY_HEADER, STARTED_LABEL_HEADER, STARTED_BY, REQUEST_TRAIL_PATH, type StartedBy, type TrailClick } from './request-trail'

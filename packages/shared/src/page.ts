@@ -24,3 +24,31 @@ export function editPageSource(source: string, edits: PageEdit[]): string {
     return held.replace(old_text, () => new_text)
   }, source)
 }
+
+// #1757: an app made inside Featherbase.
+
+/** An app's name is its address: lower-case letters, digits and underscores, as an installed app's is. */
+export const MADE_APP_NAME = /^[a-z][a-z0-9_]{0,30}$/
+export const MADE_APP_ROOT = '/featherbase/app'
+export const madeAppHref = (name: string) => `${MADE_APP_ROOT}/${name}`
+export const MADE_APP_OPEN_TO = ['Builders', 'Everyone'] as const
+/** One thing in an app's sidebar: a page or a Table, by its name, under the label the builder gave it. */
+export interface MadeAppItem { kind: 'Page' | 'Table'; name: string; label?: string }
+/** An item as the person looking gets it: its label, and where it opens inside the app. */
+export interface MadeAppLink extends MadeAppItem { label: string; href: string; draft?: boolean }
+export interface MadeApp {
+  name: string
+  title: string
+  description: string | null
+  open_to: (typeof MADE_APP_OPEN_TO)[number]
+  /** This person may change the app. */
+  builds: boolean
+  /** What this person may open, in the builder's order. */
+  sidebar: MadeAppLink[]
+  /** For someone who may build: every item, as it is saved. */
+  items?: MadeAppItem[]
+  updated_at: string
+}
+/** A name for a title: "Shop Planning" -> "shop_planning" (an app) or "shop-planning" (a page). */
+export const nameFromTitle = (title: string, join: '_' | '-') =>
+  title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, join).replace(new RegExp(`^[${join}0-9]+|${join}+$`, 'g'), '').slice(0, 30)

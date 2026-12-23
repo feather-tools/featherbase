@@ -40,6 +40,22 @@ export default function ToDo() {
 }
 `
 
+/** The page a new page starts as: its heading and one line. */
+export const blankPage = (title: string) => {
+  const component = title.replace(/[^A-Za-z0-9]+(.)?/g, (_gap, next: string | undefined) => (next ?? '').toUpperCase()).replace(/^[^A-Za-z]+/, '').replace(/^./, (first) => first.toUpperCase()) || 'Page'
+  return `import { PageHeader } from '@featherbase/ui-kit'
+
+export default function ${component}() {
+  return (
+    <div className="fb-stack">
+      <PageHeader title=${JSON.stringify(title)} />
+      <p className="fb-muted">This page is empty so far.</p>
+    </div>
+  )
+}
+`
+}
+
 export const PAGE_GUIDE = `# Writing a page
 
 A page is one React component in one file (TypeScript and JSX). Save it as a draft with save_page: it opens at once, and nothing is built or deployed. Change it with edit_page: whoever has it open sees the change. Featherbase draws the sidebar; the page draws everything else, its heading included.

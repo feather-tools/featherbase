@@ -158,11 +158,14 @@ function currentTab(tabs: AppTabLink[], pathname: string): string | undefined {
 
 export function TopBar({
   app,
+  madeApp,
   home,
   forPerson,
   left,
   children,
 }: {
+  /** #1757: the app made inside Featherbase that this Admin screen is shown in. */
+  madeApp?: { name: string; title: string; href: string }
   /** #650: the bar over an installed app's own page (the bar bundle): the app
    *  the page belongs to, on whatever address it is opened. The app's page
    *  keeps its own document title. */
@@ -182,7 +185,7 @@ export function TopBar({
   const whoami = useWhoAmI().data
   const caps = whoami?.capabilities
   const apps = whoami?.apps
-  const name = app ? app.title : !context ? undefined : context === ADMIN && forPerson ? personalName(caps, apps, whoami?.installed_apps) : nameOf(context, brand)
+  const name = madeApp ? madeApp.title : app ? app.title : !context ? undefined : context === ADMIN && forPerson ? personalName(caps, apps, whoami?.installed_apps) : nameOf(context, brand)
   // The browser tab carries the bar's name: an app's on its pages and
   // address, "Featherbase Admin" on the Admin screens (#501 item 1), and the
   // person's own on account/no-access pages (item 3, #552). An app's own page
@@ -213,7 +216,7 @@ export function TopBar({
   useEffect(() => listenForSidebarKeys(() => getSessionUser()?.row_id), [])
   // #1227: the switcher on every signed-in page, named for the page's app; a
   // page of the person's own is named for where they belong (#501).
-  const switcherApp = app ?? (context && name
+  const switcherApp = madeApp ?? app ?? (context && name
     ? switcherAppFor(context, name, Boolean(forPerson || !caps?.admin), homeHref)
     : undefined)
   // Over an app's own page the bar's router is a private one, so the open tab

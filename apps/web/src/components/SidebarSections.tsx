@@ -31,6 +31,8 @@ export interface ShownItem extends ShownChild {
   id?: string
   testid?: string
   children?: ShownChild[]
+  /** #1757: the row does something here instead of opening an address. */
+  onPress?: () => void
 }
 
 export interface ShownSection {
@@ -160,6 +162,7 @@ function Row({ item, links, tone: groupTone, rail, go, nested = false }: {
     </>
   )
   const named = { 'data-testid': item.testid, 'data-sidebar-item': item.id, 'data-rail-mark': mark }
+  if (item.onPress) return <button type="button" {...named} title={rail ? item.label : undefined} onClick={item.onPress} className={cx(base, ROW_IDLE, !rail && 'w-full text-left')}>{content}</button>
   if (links === 'router') {
     const [path, query = ''] = item.address.split('?')
     return (

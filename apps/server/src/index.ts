@@ -124,6 +124,7 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
+import { madeAppRoutes } from './made-app-routes'
 import { starRoutes } from './star-routes'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
@@ -1466,6 +1467,7 @@ app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
 app.route('/', pageRoutes)
+app.route('/', madeAppRoutes)
 app.route('/', starRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)

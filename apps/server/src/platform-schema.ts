@@ -21,8 +21,8 @@ const PLATFORM_RELATIONS = new Set([
   'person_credential',
   // #1346: users of the MotherDuck warehouse, kept in step daily.
   'motherduck_account',
-  // #1410: screens saved as HTML.
-  'page',
+  // #1410: screens saved at run time. #1757: apps made inside Featherbase.
+  'page', 'app',
   'identifier_system', 'person_identifier', 'person_identifier_fingerprint',
   'person_match', 'person_match_member', 'person_merge',
   'org_chart_role_rule',

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { PAGE_FRAME, PAGE_READY, type PageStatus } from 'shared'
-import { Button, Notice, Skeleton, useToast } from '@featherbase/ui-kit'
+import { Button, Notice, Skeleton, raisedClasses, useToast } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { useRealtime } from '../lib/realtime'
 import { CannotShow } from '../components/CannotShow'
@@ -47,6 +47,7 @@ export function PageView({ name, search, onSearch }: {
   // A saved change shows at once in every window a builder has open: nothing is deployed, and nobody presses reload.
   useRealtime([`row:Page:${name}`], () => void client.invalidateQueries({ queryKey: ['page', name] }))
   const [problem, setProblem] = useState<{ of: string; said: string } | null>(null)
+  const [editing, setEditing] = useState(false)
   const toast = useToast()
   if (page.isError && !page.data) return <CannotShow error={page.error} what="page" named={name} onRetry={() => void page.refetch()} />
   if (!page.data) return <Skeleton label="Loading page" lines={4} />
@@ -66,12 +67,20 @@ export function PageView({ name, search, onSearch }: {
   }
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 5rem)' }}>
+      {shown.builds && !shown.has_draft && (
+        <div className="mb-3 flex justify-end" data-testid="page-builder-bar"><Button onClick={() => setEditing(true)}>Edit Code</Button></div>
+      )}
+      {editing && shown.source !== undefined && (
+        <EditCode name={name} source={shown.source} updatedAt={shown.updated_at} onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); setLive(false); void client.invalidateQueries({ queryKey: ['page', name] }) }} />
+      )}
       {shown.builds && shown.has_draft && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-control bg-subtle px-3 py-2 text-sm text-ink" data-testid="page-draft-bar">
           <span className="mr-auto">
             {shown.status === 'Draft' ? 'Only people who build pages can see this one until you publish it.'
               : shown.draft ? 'You are looking at your draft. Everyone else still sees the published page.' : 'This is the published page. A draft is waiting.'}
           </span>
+          {shown.draft && <Button onClick={() => setEditing(true)}>Edit Code</Button>}
           {shown.status === 'Published' && <Button onClick={() => setLive((was) => !was)}>{shown.draft ? 'See Published Page' : 'See Draft'}</Button>}
           {shown.draft && <Button onClick={() => void change({ source: shown.source, draft_source: null }, 'Published')}>Publish</Button>}
         </div>
@@ -87,6 +96,42 @@ export function PageView({ name, search, onSearch }: {
           // Kept for the agent that wrote the page, so it can put it right without being told.
           if (shown.builds) void api.post(`/api/pages/${encodeURIComponent(name)}/problem`, { problem: said, updated_at: shown.updated_at }).catch(() => {})
           }} />}
+    </div>
+  )
+}
+
+/** #1757: the page's file, changed in the browser. A save is the draft's: checked by the server, and drawn at once. */
+function EditCode({ name, source, updatedAt, onClose, onSaved }: { name: string; source: string; updatedAt: string; onClose: () => void; onSaved: () => void }) {
+  const [text, setText] = useState(source)
+  const [busy, setBusy] = useState(false)
+  const [mistakes, setMistakes] = useState<string | null>(null)
+  const save = async () => {
+    setBusy(true)
+    setMistakes(null)
+    try {
+      await api.patch(`/api/table/Page/${encodeURIComponent(name)}`, { draft_source: text, updated_at: updatedAt })
+      onSaved()
+    } catch (error) {
+      const { message, fields } = error as { message: string; fields?: Record<string, string> }
+      setMistakes(fields?.draft_source ?? message)
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-6" onClick={() => !busy && text === source && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Edit Code" className={raisedClasses('flex h-full w-full max-w-5xl flex-col gap-3 p-5')} onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink">Edit Code</h2>
+          <p className="text-xs text-ink-muted">One React component. Imports: react, @featherbase/ui-kit, @featherbase/sdk.</p>
+        </div>
+        <textarea aria-label="The page's code" spellCheck={false} value={text} onChange={(event) => setText(event.target.value)}
+          className="min-h-0 flex-1 resize-none rounded-control bg-subtle p-3 font-mono text-[13px] leading-5 text-ink focus-visible:outline-2 focus-visible:outline-focus" />
+        {mistakes && <p role="alert" className="max-h-32 overflow-auto whitespace-pre-wrap rounded-control bg-negative-tint px-3 py-2 text-sm text-ink" data-testid="page-code-mistakes">{mistakes}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" disabled={busy || text === source} onClick={() => void save()}>{busy ? 'Saving…' : 'Save Draft'}</Button>
+        </div>
+      </div>
     </div>
   )
 }
