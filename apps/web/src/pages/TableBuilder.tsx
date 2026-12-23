@@ -21,7 +21,7 @@ import {
   isBlankRow,
   isImportableFile,
   parseWorkbook,
-} from '../lib/parse-file'
+} from '@featherbase/ui-kit/import'
 import { sendImportRun } from '../lib/import-run'
 import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses } from '@featherbase/ui-kit'
 import { fmtCount, fmtDate, fmtDay } from '@featherbase/ui-kit'

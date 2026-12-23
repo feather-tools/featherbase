@@ -19,7 +19,7 @@
 // megabytes; a big workbook will not fit, and the right answer then is to
 // keep every decision and ask for the file again — never to lose the work
 // because the data was too big to carry with it.
-import type { ParsedSheet } from './parse-file'
+import type { ParsedSheet } from '@featherbase/ui-kit/import'
 
 export const IMPORT_DECISIONS_KEY = 'featherbase:import-wizard'
 export const IMPORT_DATA_KEY = 'featherbase:import-wizard-data'

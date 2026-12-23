@@ -7,7 +7,7 @@ import {
   excelRow,
   isBlankRow,
   parseWorkbook,
-} from '../src/lib/parse-file'
+} from '@featherbase/ui-kit/import'
 
 // #115 — the parse tier's half of row-number truth: sheet geometry is
 // preserved (blank rows survive), and headerExcelRow makes the numbering

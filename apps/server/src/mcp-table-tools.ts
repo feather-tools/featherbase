@@ -22,7 +22,7 @@ import {
 export const MCP_IMPORT_MAX_ROWS = 10_000
 export const MCP_IMPORT_MAX_MB = 3
 const MCP_IMPORT_MAX_BYTES = MCP_IMPORT_MAX_MB * 1024 * 1024
-/** The parts the wizard sends (lib/import-run.ts IMPORT_CHUNK). */
+/** The parts the wizard sends (ui-kit import/import-run.ts IMPORT_CHUNK). */
 const IMPORT_PART = 500
 /** spreadsheet-import "A large update is confirmed before it runs". */
 export const CONFIRM_CHANGES_OVER = 20

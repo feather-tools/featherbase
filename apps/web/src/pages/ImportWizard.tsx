@@ -10,18 +10,20 @@ import { ApiError, api, listResource } from '../lib/api'
 import { ImportOverview, type GroupMode } from '../components/ImportOverview'
 import { NamingControl } from '../components/NamingControl'
 import { RevertControl, RunHistory } from '../components/ImportRunHistory'
-import { SheetPreview } from '../components/ImportSheetPreview'
-import { ImportPreviewFacts, KeySuggestions, UpsertPreview } from '../components/ImportUpsertPreview'
 import { SUGGEST_MIN_SCORE, TargetPicker, TargetRowCount, fetchTargets } from '../components/ImportTargetPicker'
 import { COLUMN_TYPES } from '../lib/meta'
 import { refusalMessage } from '../lib/table-refusal'
 import {
+  ImportPreviewFacts,
+  KeySuggestions,
+  SheetPreview,
+  UpsertPreview,
   countDataRows,
   excelRow,
   isImportableFile,
   parseWorkbook,
   type ParsedSheet,
-} from '../lib/parse-file'
+} from '@featherbase/ui-kit/import'
 import { analyzeImportKeys, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
 import {
   clearSession,
