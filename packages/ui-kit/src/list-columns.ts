@@ -92,6 +92,12 @@ export function dataColumns<C extends ListColumnDef>(meta: ListTableMeta<C>): C[
   )
 }
 
+/** A Table's description with only the columns this person may read, for a control that offers them (Add filter). */
+export function withReadableColumns<C extends ListColumnDef, M extends ListTableMeta<C>>(meta: M): M {
+  const readable = meta.readable_columns && new Set(meta.readable_columns)
+  return readable ? { ...meta, columns: meta.columns.filter((c) => NO_COLUMN_TYPES.has(c.column_type) || readable.has(c.column_name)) } : meta
+}
+
 /** The Table's list columns: the flagged ones, or the first two data columns
  *  when none is flagged. */
 export function defaultColumnNames(meta: ListTableMeta): Set<string> {

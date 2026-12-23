@@ -31,7 +31,6 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/components/PurgeDialog.tsx': 1,
   'apps/web/src/components/RecentStrip.tsx': 1,
   'apps/web/src/components/RecordNav.tsx': 1,
-  'apps/web/src/components/ReportView.tsx': 1,
   'apps/web/src/components/RowPane.tsx': 1,
   'apps/web/src/gallery/PrototypeApp.tsx': 2,
   'apps/web/src/lib/navigation.tsx': 1,
