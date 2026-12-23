@@ -213,7 +213,7 @@ describe("the site's own changes", () => {
     const line = (thing: string, verb: string) => why.lines.find((l) => l.thing === thing && l.verb === verb)!
     expect(line('approve', 'use')).toMatchObject({ value: 'all', because: ['The level Approver, as the app says'] })
     expect(line('pay', 'use').value).toBe('all')
-    expect(line('pay', 'use').because[0]).toMatch(/^Also allowed by .* on \d{4}-\d{2}-\d{2}: Covers payments while the manager is away$/)
+    expect(line('pay', 'use').because[0]).toMatch(/^Also allowed by .* on \d{2}-[A-Z][a-z]{2}-\d{4}: Covers payments while the manager is away$/)
     expect(line('claims.claim', 'delete')).toMatchObject({ value: 'no', because: [] })
     // A person reads their own explanation, never someone else's.
     expect(await status(chitra, `/api/app_rights/why/${chitra.user}/claims`)).toBe(200)

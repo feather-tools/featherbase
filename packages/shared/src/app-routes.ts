@@ -80,6 +80,8 @@ export const ADMIN_PAGES: readonly { slug: string; title: string; manage?: true;
   // #1396: link the MotherDuck accounts the sync could not link by email.
   { slug: 'link-motherduck-accounts', title: 'Link MotherDuck Accounts to People', manage: true },
   { slug: 'apps', title: 'Apps', manage: true },
+  // #1772: who has which app, at what level, and why.
+  { slug: 'access', title: 'Apps And Access', manage: true, unrecorded: true },
   { slug: 'instance-health', title: 'Instance Health', manage: true },
   { slug: 'jobs', title: 'Jobs', manage: true, unrecorded: true },
   { slug: 'all-tables', title: 'All tables', unrecorded: true },

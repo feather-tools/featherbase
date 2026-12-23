@@ -148,6 +148,8 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
     return out
   }
   const levels = rights.levels.map((level) => resolve(level.name, []))
+  // The order an administrator reads them in: as the levels first name them, lowest level first.
+  const inOrder = [...new Set([...rights.levels.flatMap((level) => (Array.isArray(level.actions) ? level.actions : [])), ...actions])]
   for (const action of actions)
     if (!levels.some((level) => level.actions.includes(action)))
       fail(`no level may use the action ${action}: name it in a level's actions, or nobody but a System Manager can use it`)
@@ -168,7 +170,7 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
   }
   return {
     declared: true, levels, tables, onlyByActions: rights.onlyByActions ?? {},
-    actions: actions.map((name) => {
+    actions: inOrder.map((name) => {
       const facts = rights.actions?.[name]
       return { name, label: facts?.label ?? titleCase(name), ...(facts?.on && { on: facts.on }), changes: facts?.changes ?? [], ...(facts?.when && { when: facts.when }) }
     }),
@@ -428,6 +430,9 @@ export async function forgetAppRights(app: string): Promise<void> {
 }
 
 const inForce = (ends: unknown) => ends == null || String(ends instanceof Date ? ends.toISOString() : ends).slice(0, 10) >= new Date().toISOString().slice(0, 10)
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** A day as every screen writes it: 23-Dec-2026. */
+const sayDay = (iso: string) => `${iso.slice(8, 10)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}`
 const dayOf = (value: unknown) => (value == null ? null : (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10))
 
 async function labels(tables: string[]) {
@@ -514,7 +519,7 @@ export async function whyInApp(person: string, app: string) {
   const extras = held ? await sql`select kind, thing, verb, reach, reason, ends_on, given_by, given_at from featherbase.app_access_extra where person = ${person} and app = ${app}` : []
   const givers = await names([...(held ? [String(held.given_by)] : []), ...extras.map((e) => String(e.given_by)), ...rights.changes.map((c) => c.changed_by)])
   const by = (id: unknown) => givers.get(String(id))?.name ?? String(id)
-  const on = (value: unknown) => new Date(value as string).toISOString().slice(0, 10)
+  const on = (value: unknown) => sayDay(new Date(value as string).toISOString())
   const label = await labels(rights.model.tables)
   const level = held && inForce(held.ends_on) ? rights.model.levels.find((l) => l.key === held.level) : undefined
   const systemManager = await isPrivileged(person)
@@ -532,7 +537,7 @@ export async function whyInApp(person: string, app: string) {
         because.push(`Not allowed: ${fromLevel('record', table, verb)}`)
       for (const extra of extras.filter((e) => e.kind === 'record' && e.thing === table && e.verb === verb && inForce(e.ends_on))) {
         value = wider(value, extra.reach as Reach)
-        because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${dayOf(extra.ends_on)}` : ''}: ${extra.reason}`)
+        because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${sayDay(dayOf(extra.ends_on)!)}` : ''}: ${extra.reason}`)
       }
       if (systemManager) { value = 'all'; because.unshift('System Manager: can do everything on this site') }
       lines.push({ kind: 'record', thing: table, label: label.get(table) ?? table, verb, value, because })
@@ -545,7 +550,7 @@ export async function whyInApp(person: string, app: string) {
       because.push(`Not allowed: ${fromLevel('action', action.name, 'use')}`)
     for (const extra of extras.filter((e) => e.kind === 'action' && e.thing === action.name && inForce(e.ends_on))) {
       value = 'all'
-      because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${dayOf(extra.ends_on)}` : ''}: ${extra.reason}`)
+      because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${sayDay(dayOf(extra.ends_on)!)}` : ''}: ${extra.reason}`)
     }
     if (systemManager) { value = 'all'; because.unshift('System Manager: can do everything on this site') }
     lines.push({ kind: 'action', thing: action.name, label: action.label, verb: 'use', value, because })
@@ -556,6 +561,10 @@ export async function whyInApp(person: string, app: string) {
     held: held ? { level: String(held.level), level_name: rights.model.levels.find((l) => l.key === held.level)?.name ?? null,
       reason: held.reason == null ? null : String(held.reason), ends_on: dayOf(held.ends_on), in_force: inForce(held.ends_on),
       given_by: by(held.given_by), given_at: new Date(held.given_at as string).toISOString() } : null,
+    levels: rights.model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })),
+    extras: extras.map((e) => ({ kind: String(e.kind), thing: String(e.thing), verb: String(e.verb), reach: String(e.reach), reason: String(e.reason),
+      label: e.kind === 'action' ? rights.model.actions.find((a) => a.name === e.thing)?.label ?? String(e.thing) : label.get(String(e.thing)) ?? String(e.thing),
+      ends_on: dayOf(e.ends_on), in_force: inForce(e.ends_on), given_by: by(e.given_by) })),
     lines,
   }
 }

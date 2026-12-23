@@ -58,6 +58,8 @@ export function SettingsPage() {
       // #131: automation credentials are self-service, so the tool shows for everyone in the Admin.
       { to: '/featherbase/admin/access-tokens', label: 'Access Tokens', says: 'Keys for your scripts and agents', testid: 'access-tokens-link' },
       ...(canManage ? [
+        // #1772: who has which app, at what level, and why.
+        { to: '/featherbase/admin/access', label: 'Apps And Access', says: 'Who can use each app, and what they may do in it', testid: 'apps-and-access-link' },
         { to: '/featherbase/admin/waiting-for-access', label: 'Waiting For Access', says: 'People who signed in and have no role yet', testid: 'waiting-for-access-link',
           badge: waiting > 0 && <StatusPill tone="caution"><span data-testid="waiting-for-access-count">{fmtCount(waiting)} waiting</span></StatusPill> },
         // #1271: who has left, or is not an employee, and can still sign in.
