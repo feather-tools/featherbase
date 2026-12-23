@@ -31,4 +31,8 @@ function Stockroom() {
       items ? h('ul', null, on(page).map((item) => h('li', { key: item.row_id }, item.item_name))) : h('p', null, 'Loading…')))
 }
 
+// The theme the person sees, said on the page's root by the platform and announced on each change.
+const paint = () => { document.documentElement.dataset.theme = document.documentElement.getAttribute('data-featherbase-theme') ?? 'light' }
+paint()
+addEventListener('featherbase:theme-change', paint)
 createRoot(document.getElementById('root')).render(h(Stockroom))

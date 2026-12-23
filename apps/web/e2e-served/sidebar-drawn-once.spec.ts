@@ -117,3 +117,20 @@ test("the Admin's first frame has its sidebar, with its modules and Recently Ope
   await expect(page.getByTestId('setup-banner')).toBeVisible()
   expect((await page.getByTestId('admin-sidebar').boundingBox())?.y).toBe(0)
 })
+
+test("in the dark theme an app's page is dark before the app has painted it", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openBoth(page)
+  const canvas = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await page.addInitScript(() => {
+    window.addEventListener('pagereveal', () => {
+      sessionStorage.setItem('first-canvas', JSON.stringify([document.documentElement.hasAttribute('data-theme'), getComputedStyle(document.body).backgroundColor]))
+    })
+  })
+  await slowServer(page)
+  await goTo(page, 'Stockroom')
+  await expect(heading(page, 'Everything')).toBeVisible()
+  // The app itself had painted nothing yet.
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('first-canvas')!))).toEqual([false, canvas])
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(canvas)
+})

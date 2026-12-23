@@ -1,12 +1,12 @@
 // #1768: an app's sidebar is drawn once. a made-up app whose addresses use `?` is mounted the way its served
 // document mounts it: the bar, then its own page, which shows what the address names whenever the browser goes back.
 import { resolve } from 'node:path'
-import { act, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
-import { readSidebarRows, setSidebarRows, type SidebarRows } from '@featherbase/ui-kit/sidebar'
-import { SIDEBAR_ROWS_GLOBAL } from 'shared'
+import { readSidebarRows, setSidebarRows, useSidebarRows, type SidebarRows } from '@featherbase/ui-kit/sidebar'
+import { SIDEBAR_ROWS_GLOBAL, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
@@ -200,4 +200,33 @@ test("an app that says nothing keeps ordinary links, so its own listener on the 
   await waitFor(() => expect(shelves).toHaveAttribute('aria-current', 'page'))
   expect(shown).toEqual([])
   expect(leave).not.toHaveBeenCalled()
+})
+
+test('the row of the page stays marked while a record is open beside it', async ({ admin }) => {
+  const { app } = await openStockroom(admin, FOLLOWS)
+  act(() => window.history.pushState(null, '', withOpenRecord('/stockroom/?page=shelves', { table: 'Person', row: 'Administrator' })))
+  await waitFor(() => expect(app.getByRole('link', { name: /On Shelves/ })).toHaveAttribute('aria-current', 'page'))
+})
+
+test("the rail's menu lists links: a modifier click is the browser's, and after a choice the focus is on its icon", async ({ admin }) => {
+  const shown = followAddress()
+  const { sidebar } = await openStockroom(admin, FOLLOWS)
+  await userEvent.click(sidebar.getByTestId('sidebar-collapse'))
+  const icon = sidebar.getByRole('button', { name: 'Places' })
+  await userEvent.click(icon)
+  const row = () => within(sidebar.getByRole('menu', { name: 'Places' })).getByRole('menuitem', { name: /On Shelves/ })
+  expect(row()).toHaveAttribute('href', '?page=shelves')
+  expect(fireEvent.click(row(), { metaKey: true })).toBe(true)
+  expect(shown).toEqual([])
+  if (!sidebar.queryByRole('menu', { name: 'Places' })) await userEvent.click(icon)
+  expect(fireEvent.click(row())).toBe(false)
+  expect(shown).toEqual(['/stockroom/?page=shelves'])
+  expect(icon.getRootNode()).toHaveProperty('activeElement', icon)
+})
+
+test('rows that are undefined are rows not known yet', async ({ admin }) => {
+  const { app } = await openStockroom(admin, FOLLOWS)
+  function App() { useSidebarRows(undefined); return null }
+  render(<App />)
+  expect(app.getByRole('link', { name: /On Shelves/ })).toBeInTheDocument()
 })
