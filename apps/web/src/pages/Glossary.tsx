@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminPageTitle } from 'shared'
 import { api } from '../lib/api'
 import { GLOSSARY_QUERY_KEY, GLOSSARY_TABLE, groupTerms, termAnchor, termMatches, useGlossary, type GlossaryTerm } from '../lib/glossary'
-import { Button, Card, EmptyState, Notice, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/ui-kit'
+import { Button, Card, EmptyState, Notice, RecordLink, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/ui-kit'
 import { BookOpen, Pencil, Plus } from '@featherbase/ui-kit'
 
 // #629: the glossary. Everyone signed in reads it: the words this instance's
@@ -14,6 +14,7 @@ import { BookOpen, Pencil, Plus } from '@featherbase/ui-kit'
 
 function TermCard({ term, canEdit }: { term: GlossaryTerm; canEdit: boolean }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const take = useMutation({
     mutationFn: () => api.post('/api/glossary/take_app_wording', { id: term.id }),
     onSuccess: () => qc.invalidateQueries({ queryKey: GLOSSARY_QUERY_KEY }),
@@ -21,7 +22,9 @@ function TermCard({ term, canEdit }: { term: GlossaryTerm; canEdit: boolean }) {
   return (
     <Card id={termAnchor(term.id)} data-testid="glossary-term" className="scroll-mt-4 p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <h3 className="min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">{term.term}</h3>
+        <h3 className="min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">
+          <RecordLink table={GLOSSARY_TABLE} rowId={term.id} name={term.term} canOpen={term.canOpen} onNavigate={(href) => void navigate({ href })} />
+        </h3>
         <div className="flex items-center gap-2">
           {term.editedHere && <StatusPill tone="neutral">Edited here</StatusPill>}
           {canEdit && (

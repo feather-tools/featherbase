@@ -7,6 +7,8 @@ import { api } from './api'
 
 export interface GlossaryTerm {
   id: string
+  /** Whether this person may open the term's record. */
+  canOpen: boolean
   term: string
   /** The app that ships the term, or null for the instance's own. */
   app: string | null
