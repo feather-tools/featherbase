@@ -1,28 +1,23 @@
 # ADR Review Manifest
 
 - Status: completed
-- Review date: 2026-11-27
+- Review date: 2026-12-23
 
 ## Review Summary
 
-ADR review completed for this change. One durable decision is new: the grammar a saved page is written in, and whose code checks and draws it. It is recorded as ADR 0028 with the status Proposed, because the owner was away when it was taken.
+One durable decision is new: what a runtime page is made of and how far it is trusted. It is recorded as ADR 0032 with the status Proposed, for the owner to accept.
 
 ## In-Force ADRs Reviewed
 
-Every ADR in `adr/` was read for its status and decision. The ones this change touches:
-
-- ADR 0006 (React, Hono, Postgres): the runtime is React on `main`; the page grammar names no React part, so it does not bind a later stack.
-- ADR 0011, 0013, 0014 (platform, apps, instances; one repository): the runtime, the catalog and the `Page` Table are platform; nothing here names an app or a client.
-- ADR 0015 (ADRs are never edited): honoured; ADR 0028 is new and supersedes nothing.
-- ADR 0017, 0023, 0024 (coverage baselines, ignores at the unreachable spot, core branch coverage reported): honoured by the tests in tasks.md.
-- ADR 0021 (agents reach Featherbase through the HTTP API over MCP): honoured. Each new tool is one inner request with the person's own token.
-- ADR 0027 (agents connect by signing in through the instance): unchanged.
-
-The others (0005, 0007, 0009, 0010, 0012, 0016, 0018 twice, 0019 twice, 0020, 0022, 0025) concern naming, topology, identity, workflow, coverage history, tokens, accents, retiring rows and data sources, and are not touched.
+- ADR 0006 (React, Hono, Postgres): honoured. The tags draw the kit's React components.
+- ADR 0015 (ADRs are never edited): honoured. The draft ADR of the JSON slice was never merged, so nothing is superseded.
+- ADR 0021 (agents reach Featherbase through the HTTP API over MCP): honoured. Each tool makes inner requests with the person's own token.
+- ADR 0030 (packages are trusted; modules served at run time): followed. A page is trusted the same way and loads the same modules.
+- ADR 0031 (one file per site): not touched.
 
 ## New Durable ADRs Created
 
-- `adr/0028-a-runtime-page-is-data-in-a2ui-shape-drawn-by-featherbase.md` (Proposed).
+- `adr/0032-a-runtime-page-is-one-html-file.md` (Proposed).
 
 ## Superseded ADRs
 

@@ -4,7 +4,7 @@
 
 ### Requirement: Save a screen as a page
 
-A person who may build Tables SHALL be able to save a screen as a page: a description of the parts it is made of, where a part is one building block such as a heading, a table or a button. The page SHALL open inside Featherbase as soon as it is saved, with nothing deployed. Anyone else SHALL be refused.
+A person who may build Tables SHALL be able to save a screen as a page, one HTML file. The page SHALL open inside Featherbase as soon as it is saved, with nothing deployed. Anyone else SHALL be refused.
 
 #### Scenario: The saved page opens with its heading
 
@@ -23,33 +23,65 @@ Then the save is refused
 And no page is saved
 ```
 
-### Requirement: A wrong page is refused and every mistake is named
+### Requirement: A page places the platform's own list and takes pieces off it
 
-Featherbase SHALL check a page when it is saved. A page that names a part or an action Featherbase does not offer, misspells a setting, or asks for a Table or a column that is not there SHALL be refused, and the refusal SHALL name every mistake at once.
+A page SHALL be able to place the platform's list of a Table, with everything that list does. The page SHALL be able to take named pieces off it, such as bulk edit or the views menu, and the rest SHALL work as before.
 
-#### Scenario: Two mistakes are both named
+#### Scenario: A list without bulk edit
 
 ```gherkin
-Given the user may build Tables
-When the user saves a page with a part that does not exist and a misspelled setting on another part
-Then the save is refused
-And the refusal names the part that does not exist
-And the refusal names the misspelled setting
-And no page is saved
+Given a published page "Reorder Plan" that lists "Reorder Line" without bulk edit
+When the user opens the page
+Then the user sees the item "Notebook A5"
+And there is no box to tick beside it
+And the user can still search the list
 ```
 
-#### Scenario: A column the Table does not have is named
+### Requirement: A page adds to the platform's list
+
+A page SHALL be able to add buttons and columns of its own to the platform's list. A button that saves values SHALL save the row as the person who pressed it, through the row's own checks, and a refusal SHALL be shown to them.
+
+#### Scenario: A button on each row saves it
 
 ```gherkin
-Given a Table "Reorder Line" with no column "planed_qty"
-When the user saves a page that reads "planed_qty" from "Reorder Line"
-Then the save is refused
-And the refusal says "Reorder Line" has no column "planed_qty"
+Given a published page "Reorder Plan" with a button "Accept" that sets 760 planned
+When the user presses "Accept" on "Notebook A5"
+Then the row "Notebook A5" of "Reorder Line" has 760 planned
+```
+
+#### Scenario: A viewer who may not change the row is told so
+
+```gherkin
+Given a published page "Reorder Plan" with a button "Accept" that sets 760 planned
+And a viewer who may read "Reorder Line" but not change it
+When the viewer presses "Accept" on "Notebook A5"
+Then the viewer is told they may not change it
+And the row "Notebook A5" of "Reorder Line" still has nothing planned
+```
+
+#### Scenario: A column the page works out
+
+```gherkin
+Given a published page "Reorder Plan" with a column "Still To Plan" worked out by the page
+When the user opens the page
+Then "Notebook A5" shows 760 still to plan
+```
+
+### Requirement: A page of its own markup still uses the platform
+
+A page SHALL be able to draw anything with its own HTML, style and script, and its script SHALL be able to read rows, save them and open records through Featherbase, as the person looking.
+
+#### Scenario: A page's own button saves through the platform
+
+```gherkin
+Given a published page "Reorder Plan" that draws its own cards from "Reorder Line"
+When the user presses the page's own button on the card "Notebook A5"
+Then the row "Notebook A5" of "Reorder Line" has 760 planned
 ```
 
 ### Requirement: A page shows rows as the person looking
 
-A page SHALL show the rows of a Table only as far as the person looking at it may read them.
+A page SHALL show the rows of a Table only as far as the person looking at it may read them. Where it would show rows they may not read, it SHALL say so in their place and still show everything else.
 
 #### Scenario: A viewer sees the rows they may read
 
@@ -59,10 +91,6 @@ And a viewer who may read "Reorder Line"
 When the viewer opens the page
 Then the viewer sees the item "Notebook A5"
 ```
-
-### Requirement: Rows a person may not read leave the rest of the page standing
-
-Where a page would show rows its viewer may not read, the page SHALL say so in their place and still show everything else.
 
 #### Scenario: The heading shows without the rows
 
@@ -75,83 +103,52 @@ And the viewer is told they may not see those rows
 And the viewer does not see the item "Notebook A5"
 ```
 
-### Requirement: A choice on the page changes what it shows
+### Requirement: A wrong tag is refused and every mistake is named
 
-A page SHALL be able to offer a choice between views, and every part that depends on the choice SHALL follow it at once. The choice SHALL be kept in the page's address, so a copied link opens the page the same way.
+Featherbase SHALL check the tags of a page when it is saved. A tag that does not exist, a setting that is misspelled, and a Table or column that is not there SHALL be refused, each named with its line. What the page's own script does is not checked.
 
-#### Scenario: Sold shows as a value
-
-```gherkin
-Given a published page "Reorder Plan" that shows what was sold as a quantity or as a value
-When the user chooses to see it as a value
-Then the item "Notebook A5" shows 16,400 sold
-And opening the same address again shows "Notebook A5" with 16,400 sold
-```
-
-### Requirement: Groups open in place with their totals
-
-A table on a page SHALL be able to group its rows. Each group SHALL show its name and its totals, and opening a group SHALL show its rows directly under it. Which group is open SHALL be kept in the page's address.
-
-#### Scenario: Stationery opens to show its items
+#### Scenario: Two mistakes are both named
 
 ```gherkin
-Given a published page "Reorder Plan" that groups the rows of "Reorder Line" by category
-When the user opens the page
-Then the group "Stationery" shows 1,510 sold
-And the item "Notebook A5" is not shown
-When the user opens the group "Stationery"
-Then the item "Notebook A5" is shown under it
-And opening the same address again shows "Notebook A5"
+Given the user may build Tables
+When the user saves a page with a tag that does not exist and a misspelled piece on another tag
+Then the save is refused
+And the refusal names the tag that does not exist, with its line
+And the refusal names the misspelled piece, with its line
+And no page is saved
 ```
 
-### Requirement: A page saves a row as the person who made the change
-
-A page SHALL be able to save a change to a row. The save SHALL go through the row's own checks, as the person who made it. What a person types SHALL change nothing until they save, and SHALL be kept when a save is refused.
-
-#### Scenario: Notebook A5 shows 760 planned
+#### Scenario: A column the Table does not have is named
 
 ```gherkin
-Given a published page "Reorder Plan" where "Notebook A5" has 760 suggested and nothing planned
-When the user accepts the suggestion for "Notebook A5"
-Then the page says the change was saved
-And the row "Notebook A5" of "Reorder Line" has 760 planned
+Given a Table "Reorder Line" with no column "planed_qty"
+When the user saves a page that lists "planed_qty" of "Reorder Line"
+Then the save is refused
+And the refusal says "Reorder Line" has no column "planed_qty"
 ```
 
-#### Scenario: Typing alone changes nothing
+### Requirement: A page changes in place
+
+A change to a page SHALL be a draft beside the published page until it is published. Only people who may build Tables SHALL see the draft. To anyone else, a page that was never published is not there, exactly as an address with no page is not there.
+
+#### Scenario: A change is seen by everyone only once it is published
 
 ```gherkin
-Given a published page "Reorder Plan" where "Notebook A5" has nothing planned
-When the user types 700 planned for "Notebook A5" and does not save
-Then the row "Notebook A5" of "Reorder Line" still has nothing planned
+Given a published page "Reorder Plan" that says "First plan"
+When the user changes it to say "Second plan"
+Then the user sees "Second plan" at its address
+And a viewer still sees "First plan"
+When the user publishes the change
+Then the viewer sees "Second plan"
 ```
 
-#### Scenario: A viewer who may not change the row is told so
+#### Scenario: An open page shows the change
 
 ```gherkin
-Given a published page "Reorder Plan" where "Notebook A5" has nothing planned
-And a viewer who may read "Reorder Line" but not change it
-When the viewer saves 700 planned for "Notebook A5"
-Then the page says the viewer may not change it
-And the page still holds the 700 the viewer typed
-And the row "Notebook A5" of "Reorder Line" still has nothing planned
+Given the user has the page "Reorder Plan" open, and it says "First plan"
+When an agent changes the page to say "Second plan"
+Then the open page says "Second plan" without being opened again
 ```
-
-### Requirement: Sample rows are marked
-
-A page SHALL be able to carry sample rows of its own, so a screen can be shown before its data exists. Featherbase SHALL mark such a page as showing sample data; the page cannot leave the mark out.
-
-#### Scenario: A page of sample rows says so
-
-```gherkin
-Given a published page "Reorder Plan" that shows sample rows of its own
-When the user opens the page
-Then the page says it shows sample data
-And the user sees the item "Notebook A5"
-```
-
-### Requirement: A draft is only for people who build
-
-A page SHALL be a draft until it is published. A draft SHALL be open only to people who may build Tables. To anyone else a draft is not there, exactly as an address with no page is not there.
 
 #### Scenario: A draft is not there for a viewer
 
@@ -191,17 +188,25 @@ Then the user sees "Reorder Plan" among the group's pages, marked as a draft
 
 ### Requirement: An agent builds a page through the same door
 
-An agent connected for a person SHALL be able to read which parts a page can be made of, save a page and read it back. An agent's page is checked and refused exactly as a person's is.
+An agent connected for a person SHALL be able to read how a page is written, save one, change part of it, and read what went wrong when a person opened it. An agent's page is checked and refused exactly as a person's is.
 
-#### Scenario: An agent reads the parts and saves a page
+#### Scenario: An agent reads the guide and saves a page
 
 ```gherkin
 Given an agent connected for a user who may build Tables
-When the agent asks which parts a page can be made of
-Then the answer includes a table part and an example page
+When the agent asks how a page is written
+Then the answer explains the platform's list and holds a page to start from
 When the agent saves a page titled "Reorder Plan"
 Then the agent is given the page's address
 And the page is a draft
+```
+
+#### Scenario: An agent reads what went wrong
+
+```gherkin
+Given a page "Reorder Plan" whose script fails
+When a person who may build opens it and it fails
+Then the agent reads what went wrong with the page
 ```
 
 ### Requirement: An agent files a new Table in a group
