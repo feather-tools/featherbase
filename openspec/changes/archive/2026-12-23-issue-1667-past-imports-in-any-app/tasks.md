@@ -10,5 +10,5 @@
 
 ## 3. Checked
 
-- [ ] 3.1 The numbered checklist in the issue, by someone who did not write it
-- [ ] 3.2 Reviewed for who may see and undo what
+- [x] 3.1 The numbered checklist in the issue, by someone who did not write it
+- [x] 3.2 Reviewed for who may see and undo what

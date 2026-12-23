@@ -51,6 +51,18 @@ as it does for one that does not exist.
   import records, asks to undo an import someone else ran, by its id
 - **THEN** they are told there is no such import, and nothing changes
 
+### Requirement: A row one import wrote twice is one row to undo
+
+When one import changed the same row more than once, as two sheets of one
+workbook can, its history SHALL show that row once, and undoing it SHALL put
+back what the row held before the first change.
+
+#### Scenario: Two sheets change the same price
+
+- **WHEN** a price of 20 is changed to 25 by one sheet and to 30 by the next,
+  in one import, and that import is undone
+- **THEN** the price is 20 again, and nothing is called edited since
+
 ## MODIFIED Requirements
 
 ### Requirement: The history shows only imports the viewer may see
