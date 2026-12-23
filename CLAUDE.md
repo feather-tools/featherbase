@@ -129,11 +129,18 @@ about the code that no check can verify drifts; don't write it down as fact.
 5. **Platform, apps and sites are separate layers.** Where each lives is
    [ADR 0014](adr/0014-one-repo-for-platform-and-apps.md). Checks enforce
    the boundaries.
-6. **Packages are trusted, not sandboxed.** A wall between packages stays only
-   if it stops two packages breaking each other on install or upgrade. Who may
-   read or change what is decided by the person's roles, never by which
-   package asks. Don't add a wall that only keeps one package from another's
-   data, screens or roles ([ADR 0030](adr/0030-packages-and-modules.md)).
+6. **An app is not a wall** ([ADR 0033](adr/0033-app-is-the-one-word-and-not-a-wall.md)).
+   Apps are trusted, not sandboxed. An app can show any Table or page, whoever
+   made it. Who may read or change what is decided by the person's roles, never
+   by which app asks. Don't add a wall that only keeps one app from another's
+   data, screens or roles. A wall stays only if it stops two apps breaking each
+   other on install or upgrade ([ADR 0030](adr/0030-packages-and-modules.md)).
+7. **A person stays in the app they're in.** Opening a record keeps them there,
+   whoever owns its Table. Today a record the app has no page for still opens in
+   the Admin: a known gap, not a pattern to copy.
+8. **The word is "app"**, in documents, specs and screens: not "package" or
+   "module". A heading in an app's sidebar is a section. Names in code stay as
+   they are, and so does a Table's Module field.
 
 ### Design principles
 
