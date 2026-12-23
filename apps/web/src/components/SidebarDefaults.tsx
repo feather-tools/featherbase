@@ -281,7 +281,8 @@ function SidebarRecentRow({
   const ofTable = Boolean(shown.row) || entry.key.startsWith('row:') || shown.kind === 'list'
   // #1410: a runtime page is its title, in the tile and the tooltip as in the row.
   const pageTitle = useSavedPageTitle(shown.page)
-  const table = pageTitle ?? tableLabel(tableName, useMeta(tableName, ofTable).data)
+  const tableMeta = useMeta(tableName, ofTable).data
+  const table = pageTitle ?? tableLabel(tableName, tableMeta)
   // A filtered list says its filter in the tooltip (the second line it had before).
   const what = !shown.row && shown.sub ? `${table} · ${shown.sub}` : table
   const last = entry.visits[entry.visits.length - 1] ?? 0
