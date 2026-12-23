@@ -2,7 +2,7 @@
 // then the records that point to it, grouped by their Table, counted and by name. It reads through the page's
 // PlatformCalls (platform.ts). Every count, name and row is the server's answer for the person looking: a record they
 // may not read is in none of them, and nothing here filters or counts for itself.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DISPLAY_DEFAULTS, UNSEEN_ROW, choiceLabel, rowDisplayTitle } from 'shared'
 import { activityPath } from './Comments'
 import { formatValue, type DisplaySettings } from './display-values'
@@ -148,12 +148,27 @@ function Group({ table, row, group, own, onOpen, extras, translate }: {
   }) : null
   const live = { topics: [tableRecordsPath(connection.table)], live: { table: connection.table } }
   const first = held(usePlatformRead<Rows>(path(GROUP_ROWS), live))
-  const rest = held(usePlatformRead<Rows>(all ? path(ALL_ROWS) : null, live))
+  const restRead = usePlatformRead<Rows>(all ? path(ALL_ROWS) : null, live)
+  const rest = held(restRead)
   const error = first.lost || described.lost
   const rows = error ? undefined : rest.data ?? first.data
   const total = rows?.total ?? group.count
   const more = error ? undefined : extras?.(group, { total, rows: rows?.data.length ?? 0 })
   const shown = rows?.data.length ?? 0
+  // The button goes once the rest is in: whoever pressed it goes on from the first record it brought, not from the top.
+  const list = useRef<HTMLUListElement>(null)
+  const pressed = useRef(false)
+  const opened = Boolean(rest.data)
+  useEffect(() => {
+    if (!opened || !pressed.current) return
+    pressed.current = false
+    if (document.activeElement === document.body) list.current?.children[GROUP_ROWS]?.querySelector('a')?.focus()
+  }, [opened])
+  const showAll = () => {
+    pressed.current = true
+    if (!all) setAll(true)
+    else if (!restRead.loading) void restRead.refresh()
+  }
   return (
     <section aria-label={group.label} data-testid="linked-rows-group" className="flex min-w-0 flex-col gap-3">
       <h3 className={total ? 'text-[15px] font-semibold text-ink' : 'text-[15px] font-semibold text-ink-muted'} data-empty={total ? undefined : 'true'}>
@@ -162,19 +177,20 @@ function Group({ table, row, group, own, onOpen, extras, translate }: {
       {error ? <p role="alert" className="text-sm text-negative">These records could not be read.</p>
         : !total ? <p className="flex items-center gap-3 text-sm text-ink-muted">No rows{more?.empty}</p>
         : !rows || !meta ? <p className="text-sm text-ink-subtle">Loading…</p>
-        : <ul className="flex min-w-0 flex-col gap-0.5">
+        : <ul ref={list} className="flex min-w-0 flex-col gap-0.5">
           {rows.data.map((r) => (
             <LinkedRowLine key={String(r.row_id)} meta={meta} row={r} onOpen={onOpen} translate={translate}
               // A group linked through a sub-table has no column of its own pointing back.
               far={farSides(meta, r, { backLink: connection.via ? undefined : connection.column, record: { table, row_id: row }, own })} />
           ))}
         </ul>}
-      {more?.below ?? (rows && total > shown && (all && rest.lost
-        ? <p role="alert" className="px-2 text-sm text-negative">The rest could not be read.</p>
-        : all && rest.data
+      {more?.below ?? (rows && total > shown && (all && rest.data
         ? <p className="px-2 text-xs text-ink-muted">and {fmtCount(total - shown)} more</p>
-        : <button type="button" onClick={() => setAll(true)} disabled={all}
-          className="self-start px-2 text-sm font-medium text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">Show all {fmtCount(total)}</button>))}
+        : <>
+          {rest.lost && <p role="alert" className="px-2 text-sm text-negative">The rest could not be read.</p>}
+          <button type="button" onClick={showAll} aria-disabled={all && restRead.loading}
+            className="self-start px-2 text-sm font-medium text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">Show all {fmtCount(total)}</button>
+        </>))}
     </section>
   )
 }
