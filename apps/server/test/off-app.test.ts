@@ -5,7 +5,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { invalidateMeta } from '../src/meta'
 import { sql } from '../src/db'
 import { connectAgent, issueToken } from './agent-driver'
-import { expectRefused, expectStatus, grantRole } from './fixtures'
+import { expectRefused, grantRole } from './fixtures'
 import { depotAndShop, removeDepotAndShop, WAYS } from './off-app-world'
 import { test } from './pg-test'
 
@@ -82,8 +82,8 @@ describe.for(WAYS)('while Depot is %s', (way) => {
     await add('Trip', { row_id: 'T1', title: 'Morning run', order: 'O1' })
     await stop(way)
     const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Order/O1')
-    await expectStatus(await admin.fetch(`/api/table/Order/O1?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' }), 403)
-    await expectRefused(admin.post('/api/table/Order:purge', { ids: ['O1'], reason: 'Made by mistake', confirm: true }), 403)
+    await expectRefused(await admin.fetch(`/api/table/Order/O1?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' }), 403, 'App depot')
+    await expectRefused(admin.post('/api/table/Order:purge', { ids: ['O1'], reason: 'Made by mistake', confirm: true }), 403, 'App depot')
     expect(await sql`select o.row_id from featherbase."order" o join featherbase.trip t on t."order" = o.row_id`).toEqual([{ row_id: 'O1' }])
   })
 })
@@ -97,4 +97,13 @@ test('a failure that is no switched-off app still shows in the list of Tables', 
   const answer = await (await connectAgent(await issueToken(admin))).call('list_tables')
   expect(answer.isError).toBe(true)
   expect(answer.content[0]!.text).toMatch(/^ValidationError: Metadata property/)
+})
+
+test('a page of Depot from before its upgrade is still told to reload when it saves an order linking to a place', async ({ admin }) => {
+  const { add } = await depotAndShop(admin)
+  await add('Order', { row_id: 'O1', title: 'Pens', place: 'P1' })
+  const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Order/O1')
+  await sql`update installed_app set migration_ledger = '[{"id":"an-upgrade"}]'::jsonb where name = 'depot'`
+  await expectRefused(admin.fetch('/api/save_row', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'depot@0.0.1' },
+    body: JSON.stringify({ table: 'Order', row: { row_id: 'O1', updated_at, title: 'Pencils' } }) }), 409, 'App depot was upgraded')
 })

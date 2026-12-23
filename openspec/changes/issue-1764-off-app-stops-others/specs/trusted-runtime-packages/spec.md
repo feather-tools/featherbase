@@ -4,9 +4,10 @@
 
 ### Requirement: An app that is off stops only itself
 
-While an app is switched off, or can't run on this server, everything else SHALL keep working,
-other apps' records that link to its records included. Its own records SHALL stay closed, and
-nothing they may point at SHALL be deleted.
+While an app is switched off, or can't run on this server, other apps' records that link to its
+records SHALL still open and save with those links as they are, and their nested rows SHALL still
+be listed. Its own records SHALL stay closed, and nothing they may point at SHALL be deleted. A
+link to records the app keeps private is outside this promise.
 
 #### Scenario: Another app's order still opens and saves
 
