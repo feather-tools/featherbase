@@ -8,7 +8,7 @@ type NamedTable = Pick<ListTableMeta, 'title_column' | 'id_pattern' | 'data_sour
 
 // Ids the platform makes up: content hashes, plain counters, opaque person
 // ids and numbered series ("PL-.####").
-function generatedIds(pattern: string): boolean {
+export function generatedIds(pattern: string): boolean {
   return pattern === 'hash' || pattern === 'integer' || pattern.startsWith('opaque:') || /\.#+$/.test(pattern)
 }
 

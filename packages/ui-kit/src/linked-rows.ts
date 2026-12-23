@@ -160,8 +160,8 @@ export function groupRowFields(meta: ListTableMeta): string[] {
   return [...new Set([
     'row_id',
     ...(title ? [title.column_name] : []),
-    // rowDisplayTitle builds a name from the row's values when there is no title.
-    ...(title ? [] : dataColumns(meta).map((c) => c.column_name)),
+    // A name is built from the row's values when there is no title, or when it is a link the reader may not follow.
+    ...(title && title.column_type !== 'Reference' ? [] : dataColumns(meta).map((c) => c.column_name)),
     ...readableLinks(meta).map((c) => c.column_name),
     ...factColumns(meta).map((c) => c.column_name),
   ])]
