@@ -108,7 +108,7 @@ And its history shows the rule removed because "Raised on the wrong ticket"
 A ticket with rules SHALL show them on its page: open rules first, then by severity, each with its title,
 Table and how many rows are left of how many matched when it was added, or all clear. Each counted rule SHALL
 link to its Table's list showing exactly the matching rows. The rules SHALL be shown as a list, a table or
-tiles, chosen on the page and remembered in that browser. While any rule has rows left, the next step SHALL
+tiles, chosen on the page and kept for the person. While any rule has rows left, the next step SHALL
 say how many rules still have rows to fix, without stopping the step.
 
 #### Scenario: Bala sees the open rule first
@@ -144,7 +144,7 @@ And when Bala saves it as "Buyer is blank", the Rules card shows it
 Given a ticket with the rule "Buyer is blank" and 3 of 3 rows left
 When Bala switches the Rules card to "Tiles"
 Then the rule is shown as a tile
-And the ticket page opens with tiles next time
+And the ticket page opens with tiles for Bala on another device
 ```
 
 #### Scenario: The next step warns while rules have rows to fix

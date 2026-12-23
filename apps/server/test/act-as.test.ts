@@ -57,6 +57,7 @@ describe('Act as: which requests run as whom', () => {
     // The tester's own: the controls, their account, their preferences.
     ['POST', '/api/view_as/start', 'tester', 'tester'], ['POST', '/api/view_as/sessions/act_1/undo', 'tester', 'tester'], ['DELETE', '/api/me/password', 'tester', 'tester'],
     ['POST', '/api/set_theme', 'tester', 'tester'], ['POST', '/api/set_language', 'tester', 'tester'], ['PUT', '/api/user_settings/ToDo', 'tester', 'tester'], ['POST', '/api/user_settings/ToDo/reset', 'tester', 'tester'],
+    ['GET', '/api/app_choices/dash/layout', 'tester', 'tester'], ['PUT', '/api/app_choices/dash/layout', 'tester', 'tester'],
     // Reads, as the person in both.
     ['GET', '/api/table/ToDo', 'read', 'read'], ['POST', '/api/acting_marks', 'read', 'read'], ['POST', '/api/events', 'drop', 'drop'],
   ] as const)('%s %s is %s while acting and %s while viewing', ([method, path, acting, viewing]) => {
