@@ -71,10 +71,12 @@ registerRowAction('connections', {
     const connections: Connection[] = []
     // The count is what the caller's own list of these rows would hold. A link they may not see (its column, or the
     // sub-table it sits in, is not theirs to read) can't be filtered by, and is left out like a Table they can't
-    // read: neither counted nor named, and the rest still answer (#1676).
+    // read: neither counted nor named, and the rest still answer (#1676). A hidden column is refused as one the Table
+    // doesn't have, a hidden sub-table link by permission; through a sub-table, anything else is a failure to be said.
     const add = async (link: { table: string; column: string; via: string | null }, filters: Filter[]) => {
       if ((await permissionScope(user.row_id, link.table, 'read')) === 'none') return
-      const count = await orWhenRefused(() => countDocs(link.table, filters, user.row_id), () => null, ['ValidationError', 'PermissionError'])
+      const count = await orWhenRefused(() => countDocs(link.table, filters, user.row_id), () => null,
+        link.via ? ['PermissionError'] : ['ValidationError', 'PermissionError'])
       if (count === null) return
       const { table: from, column, via } = link
       connections.push({ table: from, column, via, count, filters, system_written: (await getMeta(from)).system_written === true })

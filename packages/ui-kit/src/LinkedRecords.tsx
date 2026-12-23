@@ -9,7 +9,7 @@ import { formatValue, type DisplaySettings } from './display-values'
 import { fmtCount } from './format'
 import { NoneFold } from './GroupChip'
 import { LinkChip } from './LinkChip'
-import { tableLabel, type ListColumnDef, type ListTableMeta } from './list-columns'
+import { linkRowsTable, tableLabel, titleListColumn, type ListColumnDef, type ListTableMeta } from './list-columns'
 import { GROUP_ROWS, backlinkGroups, farSideCode, farSides, forwardLinks, groupFacts, groupRowFields, type BacklinkGroup, type Connection, type FarSide, type ForwardLink } from './linked-rows'
 import { usePlatformRead } from './platform'
 import { metaPath, rowsPath, usePlatformReads } from './platform-reads'
@@ -24,7 +24,12 @@ type Rows = { data: Row[]; total: number }
 const ALL_ROWS = 500
 
 /** Where a record's links are read, counted for the person asking. */
-export const connectionsPath = (table: string, row: string) => `${recordPath(table, row)}:connections`
+const connectionsPath = (table: string, row: string) => `${recordPath(table, row)}:connections`
+
+/** Whether a read has nothing to draw: refused, which takes away what was shown, or failed before it ever answered. One
+ *  that fails for a moment keeps its last answer. */
+const lost = ({ data, error }: { data: unknown; error: Error | undefined }) =>
+  Boolean(error) && (data === undefined || [403, 404].includes((error as { status?: number }).status ?? 0))
 
 /** Opens a linked record without leaving the page, where the page can (the Admin's pane). */
 export type OpenLinked = (table: string, row: string) => void
@@ -54,10 +59,11 @@ export function LinkedRecords({ table, row, onOpen, extras, translate }: {
   const record = usePlatformRead<Row>(recordPath(table, row), { topics, live: { table, row } })
   const meta = usePlatformRead<ListTableMeta>(metaPath(table))
   const answer = usePlatformRead<{ connections: Connection[] }>(connectionsPath(table, row), { topics, live: { table, row } })
-  const { groups, ready } = useGroups(answer.data?.connections)
+  const unread = lost(answer)
+  const { groups, ready } = useGroups(unread ? undefined : answer.data?.connections)
   const [showEmpty, setShowEmpty] = useState(false)
 
-  if (record.error || meta.error || answer.error) return <p role="alert" className="text-sm text-negative">What is linked to this record could not be read.</p>
+  if (lost(record) || lost(meta)) return <p role="alert" className="text-sm text-negative">What is linked to this record could not be read.</p>
   if (!record.data || !meta.data) return <p className="text-sm text-ink-subtle">Loading…</p>
   const links = forwardLinks(meta.data, record.data)
   if (!links.length && ready && !groups.length) return null
@@ -67,15 +73,24 @@ export function LinkedRecords({ table, row, onOpen, extras, translate }: {
     <section aria-label="Linked Records" data-testid="connections-list" className="flex min-w-0 flex-col gap-4">
       <h2 className="text-sm font-medium text-ink-muted">Linked Records</h2>
       <PointsTo links={links} onOpen={onOpen} />
-      {!ready && <p className="text-sm text-ink-subtle">Loading…</p>}
+      {unread ? <p role="alert" className="text-sm text-negative">What points at this record could not be read.</p>
+        : !ready && <p className="text-sm text-ink-subtle">Loading…</p>}
       {(showEmpty ? [...full, ...empty] : full).map((group) => (
         <Group key={group.key} table={table} row={row} group={group} own={links} onOpen={onOpen} extras={extras} translate={translate} />
       ))}
       {/* Said only once the counts are in, never while they load. */}
       {ready && !full.length && !showEmpty && <p><NothingPointsAt kind={tableLabel(table, meta.data)} /></p>}
       {empty.length > 0 && <span className="self-start"><NoneFold count={empty.length} open={showEmpty} onToggle={() => setShowEmpty((was) => !was)} /></span>}
+      {/* The first record of a kind shows as it is linked. Rows only the platform writes (its logs) change too often. */}
+      {empty.map((g) => <Awaited key={g.key} path={connectionsPath(table, row)} from={g.connection.table} live={!g.connection.system_written} />)}
     </section>
   )
+}
+
+/** Has the counts read again when a Table with none linked gets a record: draws nothing, and shares the panel's read. */
+function Awaited({ path, from, live }: { path: string; from: string; live: boolean }) {
+  usePlatformRead(path, { topics: [tableRecordsPath(from)], live: live ? { table: from } : undefined })
+  return null
 }
 
 /** #1349 (board 4b): said once the counts are in and nothing with rows points at the record. */
@@ -126,8 +141,8 @@ function Group({ table, row, group, own, onOpen, extras, translate }: {
   const live = { topics: [tableRecordsPath(connection.table)], live: { table: connection.table } }
   const first = usePlatformRead<Rows>(path(GROUP_ROWS), live)
   const rest = usePlatformRead<Rows>(all ? path(ALL_ROWS) : null, live)
-  const rows = rest.data ?? first.data
-  const error = rest.error ?? first.error
+  const rows = lost(rest) ? first.data : rest.data ?? first.data
+  const error = lost(first)
   const total = rows?.total ?? group.count
   const more = extras?.(group, { total, rows: rows?.data.length ?? 0 })
   const shown = rows?.data.length ?? 0
@@ -146,7 +161,9 @@ function Group({ table, row, group, own, onOpen, extras, translate }: {
               far={farSides(meta, r, { backLink: connection.via ? undefined : connection.column, record: { table, row_id: row }, own })} />
           ))}
         </ul>}
-      {more?.below ?? (rows && !error && total > shown && (all && rest.data
+      {more?.below ?? (rows && !error && total > shown && (all && lost(rest)
+        ? <p role="alert" className="px-2 text-sm text-negative">The rest could not be read.</p>
+        : all && rest.data
         ? <p className="px-2 text-xs text-ink-muted">and {fmtCount(total - shown)} more</p>
         : <button type="button" onClick={() => setAll(true)} disabled={all}
           className="self-start px-2 text-sm font-medium text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">Show all {fmtCount(total)}</button>))}
@@ -163,11 +180,11 @@ export function LinkedRowLine<C extends ListColumnDef>({ meta, row, far, onOpen,
   const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DISPLAY_DEFAULTS
   const names = useRowNames(far)
   const rowId = String(row.row_id)
-  const title = rowDisplayTitle(meta, row, rowId)
+  const title = useOwnTitle(meta, row, rowId)
   const facts = groupFacts(meta, row)
   return (
     <li className="flex min-w-0 flex-col rounded-control px-2 py-1.5 text-[13px] hover:bg-subtle" data-testid="linked-row">
-      {far.length === 0 ? <Named table={meta.name} row={rowId} name={{ state: 'read', title, code: shownCode(meta, rowId, title) }} onOpen={onOpen} />
+      {far.length === 0 ? <Named table={meta.name} row={rowId} name={title === undefined ? { state: 'loading' } : { state: 'read', title, code: shownCode(meta, rowId, title) }} onOpen={onOpen} />
         // One far side with its own code (an employee's 2001), never a composed key. Two: each name its own link,
         // "Sarees › Silk sarees", with no codes.
         : <span className="min-w-0">{far.map((side, i) => {
@@ -185,6 +202,18 @@ export function LinkedRowLine<C extends ListColumnDef>({ meta, row, far, onOpen,
       )}
     </li>
   )
+}
+
+/** A record's own name. One titled by a link (a posting by its person) has the linked record's name, never the id the
+ *  link holds; where this person may not read that record, the name comes from the row's other values. */
+function useOwnTitle(meta: ListTableMeta, row: Row, rowId: string): string | undefined {
+  const by = titleListColumn(meta)
+  const to = by?.column_type === 'Reference' ? linkRowsTable(by) : null
+  const [name] = useRowNames(by && to && row[by.column_name] ? [{ table: to, row_id: String(row[by.column_name]) }] : [])
+  if (!name) return rowDisplayTitle(meta, row, rowId)
+  if (name.state === 'loading') return undefined
+  return name.state === 'read' ? name.title
+    : rowDisplayTitle({ ...meta, title_column: null, columns: meta.columns.filter((c) => c !== by) }, row, rowId)
 }
 
 /** The name alone is the link; the code people use follows it, muted, as in a list ("Lakeside · LKS"). A record this

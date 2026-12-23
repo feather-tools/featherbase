@@ -42,10 +42,11 @@ export function rowNameText(name: RowName, loading = '…'): string {
 
 /** The order a group lists its rows in: by code where rows have codes people
  *  use, else by name, so "the first 20" are the same 20 every time. */
-export function groupOrder(meta: NamedTable): string | undefined {
+export function groupOrder(meta: NamedTable & Pick<ListTableMeta, 'readable_columns'>): string | undefined {
   const title = meta.title_column && meta.title_column !== 'row_id' ? meta.title_column : undefined
   if (title && (meta.data_source || !generatedIds(meta.id_pattern))) return 'row_id asc'
-  return title ? `${title} asc` : undefined
+  // The server refuses a sort by a column this person may not read, which would fail the whole group (#1676).
+  return title && (meta.readable_columns?.includes(title) ?? true) ? `${title} asc` : undefined
 }
 
 /** The names of these rows, for this person, in the same order: asked through the page's calls. */
