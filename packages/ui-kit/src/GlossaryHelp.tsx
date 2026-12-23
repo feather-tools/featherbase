@@ -68,7 +68,7 @@ function GlossaryInANewTab({ id, ...look }: { id: string; className: string; onC
 
 function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: GlossaryWay }) {
   const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
+  const button = useRef<HTMLSpanElement>(null)
   const panel = useRef<HTMLSpanElement>(null)
   const panelId = useId()
 
@@ -83,15 +83,17 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      e.preventDefault() // a dialog this help is in stays open
+      // The help closes first: a dialog or side panel it is in hears nothing.
+      e.preventDefault()
+      e.stopPropagation()
       setOpen(false)
       button.current?.focus()
     }
     document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
@@ -102,9 +104,12 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
   }
   return (
     <>
-      <button
+      {/* Not a <button>: in a label around its field, the label would take the "?" for its control, and pressing the
+          word would open the help instead of reaching the field. */}
+      <span
         ref={button}
-        type="button"
+        role="button"
+        tabIndex={0}
         aria-label={`What is ${term.term}?`}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -114,10 +119,15 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
           e.preventDefault()
           setOpen((o) => !o)
         }}
-        className={iconButtonClasses('size-7 text-ink-subtle hover:text-action max-sm:size-11')}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          e.preventDefault()
+          setOpen((o) => !o)
+        }}
+        className={iconButtonClasses('cursor-pointer size-7 text-ink-subtle hover:text-action max-sm:size-11')}
       >
         <CircleHelp aria-hidden size={16} />
-      </button>
+      </span>
       {open && (
         // Spans throughout: the word may be in a label, a heading or a line of text.
         <span
@@ -130,7 +140,8 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
           onClick={(e) => { if (!(e.target as Element).closest('a')) e.preventDefault() }}
           className="absolute z-50 block w-80 whitespace-normal rounded-card border border-border bg-surface p-3 text-left text-sm font-normal normal-case text-ink shadow-lg"
         >
-          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen="ask" /></span>
+          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen="ask"
+            onNavigate={toGlossary ? undefined : (href) => { window.open(href, '_blank', 'noopener') }} /></span>
           <span className="mt-1 block [overflow-wrap:anywhere]">{term.definition}</span>
           {term.examples.length > 0 && (
             <span role="list" className="mt-2 block space-y-0.5 pl-5 text-ink-muted">

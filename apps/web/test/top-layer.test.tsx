@@ -117,6 +117,12 @@ test('below-fit: placed again when what it holds grows, and too tall for either 
   act(() => grown())
   expect([panel.dataset.side, panel.style.maxHeight]).toEqual(['above', `${760 - 6 - 8}px`])
   expect(panel.style.top).toBe('8px')
+  // Reading on inside it does not place it again, which would jump it back to its start.
+  box(130)
+  fireEvent.scroll(panel)
+  expect(panel.style.top).toBe('8px')
+  act(() => { window.dispatchEvent(new Event('scroll')) })
+  expect(panel.style.top).toBe(`${760 - 6 - 130}px`)
   fireEvent.click(screen.getByText('Open'))
   expect(stopped).toHaveBeenCalled()
 })
