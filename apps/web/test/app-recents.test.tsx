@@ -4,6 +4,7 @@
 // the way an app's served document mounts the bar and its sidebar
 // (app-sidebar-defaults.test.tsx).
 import { resolve } from 'node:path'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { rowHref, withOpenRecord } from 'shared'
@@ -274,7 +275,8 @@ test('an open row that goes to another site is not a place on this one', () => {
 test('nothing is recorded on a page nobody is signed in to', () => {
   clearSession()
   window.history.replaceState(null, '', '/barproof/')
-  const { unmount } = renderHook(() => useAppVisits({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Notes', address: '/barproof/' }]))
+  const { unmount } = renderHook(() => useAppVisits({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Notes', address: '/barproof/' }]),
+    { wrapper: ({ children }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider> })
   fireEvent.click(recordLinkOnPage('Person', 'Administrator', '/barproof/?person=Administrator'))
   expect(Object.keys(localStorage).filter((key) => key.startsWith('fc-recents'))).toEqual([])
   unmount()

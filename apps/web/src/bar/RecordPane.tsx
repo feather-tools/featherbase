@@ -23,7 +23,7 @@ const GAP = 8
 
 /** The pane's own box and look: below the drawer a phone's sidebar is (40), and below an app's own dialogs. */
 const HOST_CSS = `
-  :host { position:fixed; z-index:30; right:${GAP}px; bottom:${GAP}px; }
+  :host { position:fixed; z-index:30; top:auto; right:${GAP}px; bottom:${GAP}px; }
   :host([data-place=right]) { top:calc(var(--featherbase-bar-height, 0px) + ${GAP}px); width:var(${WIDTH}); }
   :host([data-place=bottom]) { left:var(${LEFT}); height:50dvh; }
   :host([data-place=full]) { top:calc(var(--featherbase-bar-height, 0px) + ${GAP}px); left:var(${LEFT}); }
@@ -36,7 +36,8 @@ const PAGE_CSS = `
 html[${PLACE}=right] featherbase-sidebar + * { margin-right:calc(var(${WIDTH}) + ${2 * GAP}px) !important; }
 html[${PLACE}=right]:not(:has(featherbase-sidebar)) body { padding-right:calc(var(${WIDTH}) + ${2 * GAP}px) !important; }
 html[${PLACE}=right]:not(:has(featherbase-sidebar)) featherbase-bar { margin-right:calc(-1 * var(${WIDTH}) - ${2 * GAP}px); }
-html[${PLACE}=bottom] body { padding-bottom:calc(50dvh + ${GAP}px) !important; }
+html[${PLACE}=bottom] featherbase-sidebar + * { margin-bottom:calc(50dvh + ${2 * GAP}px) !important; }
+html[${PLACE}=bottom]:not(:has(featherbase-sidebar)) body { padding-bottom:calc(50dvh + ${GAP}px) !important; }
 html[${PLACE}=full] featherbase-sidebar + *, html[${PLACE}=full]:not(:has(featherbase-sidebar)) body > :not(featherbase-bar, ${ELEMENT}) { visibility:hidden !important; }
 `
 

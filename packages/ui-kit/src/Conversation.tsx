@@ -155,6 +155,7 @@ const SHOWN: Record<Shown, CommentKind | 'Change' | null> = { Everything: null, 
 
 export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, ...actions }: ConversationProps) {
   const title = useId()
+  const section = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Shown>('Everything')
   const [said, setSaid] = useState<string | null>(null)
   const [posted, setPosted] = useState(0)
@@ -173,18 +174,19 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
     const target = comments.find((c) => location.hash === `#${commentAnchor(c.row_id)}`)
     if (arrived.current || !target) return
     arrived.current = true
-    document.getElementById(commentAnchor(target.reply_to ?? target.row_id))?.scrollIntoView({ block: 'center' })
+    // The platform's own parts are drawn in shadow roots, which the document's own search doesn't reach.
+    section.current?.querySelector(`#${CSS.escape(commentAnchor(target.reply_to ?? target.row_id))}`)?.scrollIntoView({ block: 'center' })
   }, [comments])
 
   return (
-    <section aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3">
+    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
         <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
           items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} /></Writes>
       </div>
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
-      <Segmented label="Show" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
+      <Segmented label="Show" className="max-w-full flex-wrap" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
       {lines.map(({ key, kind, comment, change }) => comment
         ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(kind)} onSaid={setSaid} />
         : (

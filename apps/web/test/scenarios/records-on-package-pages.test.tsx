@@ -230,6 +230,14 @@ scenario('Open a record from the search', async ({ admin, createUser }, step) =>
   })
 }, 60_000)
 
+test("Tickets' address names the open ticket, so loading the page again finds it", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint()
+  const { session } = await openTickets(t.people.Anjali!, '')
+  await ticketOpens(session)
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('ticket')).toBe(t.ticket.row_id))
+}, 60_000)
+
 test('a record opened in the app is offered in the Admin only to someone who can use it', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.complaint()
