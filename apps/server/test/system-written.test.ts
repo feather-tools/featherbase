@@ -421,6 +421,7 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/server_script/:method': 'server scripts write through the guarded save',
     'PUT /api/user_settings/:table': 'personal preference',
     'POST /api/user_settings/:table/reset': 'personal preference: clears the caller\'s own view choices (#1282 A4)',
+    'PUT /api/app_choices/:app/:name': 'personal preference: the caller\'s own choice in an app (#1673)',
     'PUT /api/table_view_default/:table': 'internal writer: a System Manager\'s Table default view, a row per save (#1282 A4)',
     'POST /api/table_view_default/:table/undo': 'internal writer: puts the previous Table default back, a row of its own (#1282 A4)',
     'POST /api/assign': 'creates a ToDo; the assigned row is not changed',
