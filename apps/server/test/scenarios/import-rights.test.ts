@@ -152,4 +152,20 @@ describe('spreadsheet-import', () => {
     for (const person of [adder, changer, reader]) await expectApiError(person.post(path, run), { status: 403 })
     expect((await sql`select code, note from featherbase.imp_rights_list`).map((r) => [r.code, r.note])).toEqual([['A', 'old']])
   })
+
+  test('someone who may change a row only because it is shared with them can check what they can import', async ({ admin, createUser }) => {
+    const LIST = 'Imp Shared List'
+    const path = `/api/table/${encodeURIComponent(LIST)}:import`
+    await makeTable(admin, { name: LIST, id_pattern: 'ISL-.###', columns: ['code', 'note'] })
+    const reader = await createUserWithRole(admin, createUser, { role: 'Imp Shared Reader', table: LIST, can_read: true })
+    await admin.post(path, { rows: [{ code: 'A', note: 'old' }, { code: 'B', note: 'old' }] })
+    const [shared] = await sql`select row_id from featherbase.imp_shared_list where code = 'A'`
+    await admin.post('/api/save_row', { table: 'Share', row: { share_table: LIST, share_name: shared.row_id, person: reader.user, read: true, write: true } })
+    const run = (codes: string[]) => ({ key_column: 'code', columns: ['code', 'note'], rows: codes.map((code) => ({ code, note: 'new' })) })
+    expect(await reader.post<Check>(path, { ...run(['A']), dry_run: true })).toMatchObject({ valid: 1, changed: 1, failed: [] })
+    // The row beside it is not shared: refused by the check as by the import, naming the right that is missing.
+    for (const more of [{ dry_run: true }, {}]) await expectApiError(reader.post(path, { ...run(['A', 'B']), ...more }), { status: 403, message: /write permission/ })
+    expect(await reader.post(path, run(['A']))).toMatchObject({ updated: 1, failed: [] })
+    expect((await sql`select code, note from featherbase.imp_shared_list order by code`).map((r) => [r.code, r.note])).toEqual([['A', 'new'], ['B', 'old']])
+  })
 })

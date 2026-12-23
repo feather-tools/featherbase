@@ -43,10 +43,45 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   const sent = open(async ({ rows }) => { if (++part === 2) throw new TypeError('Failed to fetch'); return { inserted: rows.length, failed: [] } })
   await pick(csv('many.csv', codes(700)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 700 rows' }))
-  expect(await screen.findByTestId('iw-error')).toHaveTextContent('The first 500 of 700 rows were already sent')
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('The import was not answered. The first 500 of 700 rows were already sent, and the next ones may have been.')
   await userEvent.click(screen.getByTestId('iw-import'))
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 700 more rows')
   expect(sent).toHaveBeenCalledTimes(2)
+  // Nor is it forgotten when they pick the file again.
+  await pick(csv('many.csv', codes(700)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 700 rows' }))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(2)
+})
+
+test('a gateway error does not say the rows stayed out, so the next press asks', async () => {
+  const sent = open(async () => { throw Object.assign(new Error('Request failed (504)'), { status: 504 }) })
+  await pick(csv('one.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  await screen.findByTestId('iw-error')
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(1)
+})
+
+test('a sheet that stopped part-way still asks after another sheet went in', async () => {
+  const XLSX = await import('xlsx')
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Code'], ...codes(700).map((c) => [c])]), 'Big')
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Code'], ['Z']]), 'Small')
+  let part = 0
+  const sent = open(async ({ rows }) => { if (++part === 2) throw new TypeError('Failed to fetch'); return { inserted: rows.length, failed: [] } })
+  await pick(new File([XLSX.write(book, { type: 'array', bookType: 'xlsx' })], 'two.xlsx'))
+  await userEvent.click(await screen.findByRole('radio', { name: /Big/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-error')
+  await userEvent.click(screen.getByRole('radio', { name: /Small/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-result-1')
+  await userEvent.click(screen.getByRole('radio', { name: /Big/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(3)
 })
 
 test('someone who may only add rows is warned that they are already there', async () => {
