@@ -5,7 +5,7 @@
 
 ## Review Summary
 
-One durable decision is new: what a runtime page is made of and how far it is trusted. It is recorded as ADR 0032 with the status Proposed, for the owner to accept.
+One durable decision is new: what a runtime page is made of and how far it is trusted. It is recorded as ADR 0032, accepted by the owner on 23-Dec-2026.
 
 ## In-Force ADRs Reviewed
 
@@ -17,7 +17,7 @@ One durable decision is new: what a runtime page is made of and how far it is tr
 
 ## New Durable ADRs Created
 
-- `adr/0032-a-runtime-page-is-one-html-file.md` (Proposed).
+- `adr/0032-a-runtime-page-is-one-html-file.md` (Accepted).
 
 ## Superseded ADRs
 

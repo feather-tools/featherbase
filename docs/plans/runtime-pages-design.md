@@ -1,6 +1,6 @@
 # Runtime pages: the design
 
-**Status:** Proposed (23-Dec-2026) · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410) · **Decision:** [ADR 0032](../../adr/0032-a-runtime-page-is-one-html-file.md) · **What it promises:** `openspec/changes/runtime-pages/`
+**Status:** Accepted (owner, 23-Dec-2026) · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410) · **Decision:** [ADR 0032](../../adr/0032-a-runtime-page-is-one-html-file.md) · **What it promises:** `openspec/changes/runtime-pages/`
 
 ## The problem
 
@@ -43,7 +43,7 @@ server and load a library.
 - **The frame is not a wall.** A page is drawn in an ordinary frame so its styles stay off the shell and every edit
   starts in a clean document.
 - **The price:** a page's script acts as whoever opens it, an administrator included. Writing pages is therefore a
-  developer's right. Today that is System Manager. Who else gets it is an owner's decision, needed before people at a client write pages.
+  developer's right. That is System Manager, for now (owner, 23-Dec-2026). Decide again before people at a client write pages.
 
 ## What keeps pages looking right and working
 

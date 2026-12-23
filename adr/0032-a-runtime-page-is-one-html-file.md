@@ -1,6 +1,6 @@
 # ADR 0032: A runtime page is one HTML file, trusted, with the platform's screens as tags
 
-**Status:** Proposed · **Date:** 2026-12-23 · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410)
+**Status:** Accepted (owner, 23-Dec-2026) · **Date:** 2026-12-23 · **Issue:** [#1410](https://github.com/feather-tools/featherbase/issues/1410)
 
 ## Context and Problem Statement
 
