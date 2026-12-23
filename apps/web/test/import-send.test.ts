@@ -21,6 +21,6 @@ test('leaving a row out never lets another row with its key through', async () =
 })
 
 test('a run refused after its first part says how much is in', async () => {
-  const post = vi.fn().mockResolvedValueOnce({ inserted: 500, failed: [] }).mockRejectedValueOnce(new Error('Not allowed'))
+  const post = vi.fn().mockResolvedValueOnce({ inserted: 500, failed: [] }).mockRejectedValueOnce(Object.assign(new Error('Not allowed'), { status: 403 }))
   await expect(sendImportRun({ post } as never, { table: 'T', rows: rows(700) })).rejects.toThrow('Not allowed. The first 500 of 700 rows were already sent')
 })

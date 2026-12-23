@@ -152,7 +152,7 @@ export async function sendImportRun(calls: Posts, opts: {
       ...(opts.context ? { context: opts.context(part, parts) } : {}),
     }).catch((err: unknown) => {
       // The parts before this one are in, under the same run: say so, whatever stopped the rest.
-      if (!opts.dryRun && at > 0 && err instanceof Error) err.message = `${err.message}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent`
+      if (!opts.dryRun && at > 0 && err instanceof Error) err.message = `${(err as { status?: number }).status ? err.message : 'The import was not answered'}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent`
       throw err
     })
     fieldsUpdated += res.fields_updated ?? 0

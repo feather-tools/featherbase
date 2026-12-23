@@ -99,10 +99,11 @@ export function ConfirmUpdates({ total, typed, busy, onTyped, onGo }: {
   )
 }
 
-/** `to`: the Tables that already hold these rows, as the person reads them. */
-export function AppendWarning({ rows, to, acknowledged, busy, onAcknowledge, onGo }: {
+/** `to`: the Tables that already hold these rows, as the person reads them. `mayMatch`: matching is a choice they have. */
+export function AppendWarning({ rows, to, mayMatch = true, acknowledged, busy, onAcknowledge, onGo }: {
   rows: number
   to: string
+  mayMatch?: boolean
   acknowledged: boolean
   busy: boolean
   onAcknowledge: (yes: boolean) => void
@@ -112,7 +113,7 @@ export function AppendWarning({ rows, to, acknowledged, busy, onAcknowledge, onG
     <div className="rounded bg-caution-tint px-2 py-1 text-sm text-caution" data-testid="iw-append-warning">
       Appending adds {fmtCount(rows)} more rows
       {' '}to {to} rather than matching existing rows.
-      {' '}Choose a matching column above instead, or deliberately add another set.
+      {' '}{mayMatch ? 'Choose a matching column above instead, or deliberately add another set.' : 'Some or all of them may be there already.'}
       <label className="mx-2 inline-flex items-center gap-1">
         <input type="checkbox" data-testid="iw-append-ack" checked={acknowledged}
           onChange={(e) => onAcknowledge(e.target.checked)} />

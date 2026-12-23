@@ -59,8 +59,10 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
   const [results, setResults] = useState<Record<number, Result>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // The file now being read: an answer about an earlier one is dropped.
-  const reading = useRef(0)
+  // One run at a time, however fast the presses come.
+  const running = useRef(false)
+  // A run of this file stopped with rows sent, or perhaps sent: adding them again is asked about.
+  const [stopped, setStopped] = useState(false)
 
   const sheet = file && at !== null ? file.sheets[at] : null
   const result = at === null ? undefined : results[at]
@@ -73,20 +75,17 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
   }
 
   async function load(picked: File) {
-    const turn = ++reading.current
-    setError(null)
+    setFile(null); setAt(null); setChoice(null); setCheck(null); setAsk(null); setResults({}); setStopped(false); setError(null)
     if (!isImportableFile(picked.name)) { setError(`${picked.name} is not a CSV or Excel file.`); return }
     setBusy('Reading the file…')
     try {
       const sheets = await parseWorkbook(picked)
-      if (turn !== reading.current) return
       setFile({ name: picked.name, sheets, batch: crypto.randomUUID() })
-      setResults({}); setAt(null); setChoice(null); setCheck(null); setAsk(null)
       if (sheets.length === 1) pickSheet(sheets[0], 0)
     } catch (err) {
-      if (turn === reading.current) setError(err instanceof Error ? err.message : 'Could not read the file')
+      setError(err instanceof Error ? err.message : 'Could not read the file')
     } finally {
-      if (turn === reading.current) setBusy(null)
+      setBusy(null)
     }
   }
 
@@ -126,7 +125,9 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
 
   // Checked again on every press, the confirming ones included: what was agreed to is what the rows are now.
   async function runImport() {
-    if (!sheet || !file || at === null) return
+    if (!sheet || !file || at === null || running.current) return
+    running.current = true
+    let sending = false
     setBusy('Checking…'); setError(null)
     try {
       const now = await rehearse()
@@ -140,29 +141,36 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
           return
         }
       } else if (!(ask?.kind === 'append' && ask.acknowledged)) {
-        const matches = await analyzeImportKeys(calls, { table, rows, columns: mappedColumns(choice!).filter((c) => options.match_on.includes(c)) })
-        if (matches.some((m) => m.complete)) { setAsk({ kind: 'append', acknowledged: false }); return }
+        // Every column they bring, not only those they may match on: someone who may only add rows can add them twice.
+        const matches = stopped ? [] : await analyzeImportKeys(calls, { table, rows, columns: mappedColumns(choice!) })
+        if (stopped || matches.some((m) => m.complete)) { setAsk({ kind: 'append', acknowledged: false }); return }
       }
       const run = crypto.randomUUID()
+      sending = true
       const report = await sendImportRun(calls, {
         table, rows, upsert, columnLabel, leaveOut: now.failed,
         context: (part, parts) => ({ file_name: file.name, sheet_name: sheet.sheetName, part, parts, run_id: run, batch_id: file.batch }),
         onChunk: ({ from, to, total }) => setBusy(`Importing rows ${fmtCount(from)}–${fmtCount(to)} of ${fmtCount(total)}…`),
       })
       setResults((was) => ({ ...was, [at]: { updated: report.updated, inserted: report.inserted, skipped, failed: report.failed } }))
-      setCheck(null); setAsk(null)
+      setCheck(null); setAsk(null); setStopped(false)
     } catch (err) {
-      setError(refusal(err, 'The import was not answered. Some rows may have been imported: check before importing again.'))
+      setAsk(null)
+      const partly = /rows were already sent$/.test((err as Error).message ?? '')
+      // Refused in its first part, nothing is in; anything else may have landed.
+      setStopped((was) => was || (sending && (partly || !(err as { status?: number }).status)))
+      setError(partly ? `${(err as Error).message}.` : refusal(err, !sending ? 'The check was not answered. Try again.' : 'The import was not answered. Some rows may have been imported: check before importing again.'))
     } finally {
+      running.current = false
       setBusy(null)
       // After a failure too: the parts before it are in.
-      await changed(`list:${table}`)
+      if (sending) await changed(`list:${table}`)
     }
   }
 
   return (
-    <div data-testid="table-import" className="max-w-4xl [overflow-wrap:anywhere]">
-      <FileDrop onFile={(picked) => void load(picked)}>
+    <div data-testid="table-import" className="max-w-4xl [overflow-wrap:break-word]">
+      <FileDrop onFile={(picked) => void load(picked)} disabled={!!busy}>
         {file
           ? <span data-testid="iw-file-name"><strong>{file.name}</strong>. Drop or click to import another file.</span>
           : <>Drag & drop a CSV or Excel file here to import into {name}, or click to browse</>}
@@ -198,6 +206,7 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
                   suggested={options.last_match} mustMatch={!options.may_add} onChange={choose} />
               )}
             </fieldset>
+            {countDataRows(sheet.rows) === 0 && <p className="mt-2 text-sm text-ink-muted">This sheet has no rows below its headings.</p>}
             {unmatched && <p className="mt-2 text-sm text-ink-muted">You may change rows here, not add them. Pick the column that says which row each one is.</p>}
           </>}
           <SheetPreview i={at} sheet={sheet} failed={result?.failed ?? check?.failed ?? null} />
@@ -227,7 +236,7 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
             <ConfirmUpdates total={ask.total} typed={ask.typed} busy={!!busy} onTyped={(typed) => setAsk({ ...ask, typed })} onGo={() => void runImport()} />
           )}
           {ask?.kind === 'append' && (
-            <AppendWarning rows={check?.valid ?? rows.length} to={name} acknowledged={ask.acknowledged} busy={!!busy}
+            <AppendWarning rows={check?.valid ?? rows.length} to={name} mayMatch={options.may_change} acknowledged={ask.acknowledged} busy={!!busy}
               onAcknowledge={(acknowledged) => setAsk({ ...ask, acknowledged })} onGo={() => void runImport()} />
           )}
           {!ask && (

@@ -1,7 +1,8 @@
 // Where a person drops a spreadsheet, or clicks to pick one.
 import { useRef, useState, type ReactNode } from 'react'
 
-export function FileDrop({ onFile, children }: { onFile: (file: File) => void; children: ReactNode }) {
+/** `disabled`: a run is out, and its answer is about the file already here. */
+export function FileDrop({ onFile, disabled = false, children }: { onFile: (file: File) => void; disabled?: boolean; children: ReactNode }) {
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -17,7 +18,7 @@ export function FileDrop({ onFile, children }: { onFile: (file: File) => void; c
         e.preventDefault()
         setDragging(false)
         const file = e.dataTransfer.files[0]
-        if (file) onFile(file)
+        if (file && !disabled) onFile(file)
       }}
       className={`mb-4 cursor-pointer rounded-md border-2 border-dashed px-4 py-6 text-center text-sm transition-colors ${
         dragging
@@ -29,6 +30,7 @@ export function FileDrop({ onFile, children }: { onFile: (file: File) => void; c
       <input
         ref={input}
         type="file"
+        disabled={disabled}
         accept=".csv,.tsv,.xlsx,.xlsm,.xls"
         aria-label="Spreadsheet to import"
         data-testid="iw-file-input"
