@@ -163,10 +163,25 @@ export function provisionApp<T>(name: string, fn: () => Promise<T>): Promise<T> 
   return appOperation(() => scope.run({ exclusive: true, provisioning: name }, fn), true)
 }
 
+/** #1764: refused because the app is switched off or can't run here, and for no other reason. */
+export class AppUnavailableError extends AppError {
+  constructor(message: string) { super('PermissionError', message) }
+}
+
 /** #912: refused like any unavailable app (403, audited), but answered with
  *  its plain reason, never as a bare "Application access refused". */
-export class AppNotRunningError extends AppError {
-  constructor(message: string) { super('PermissionError', message) }
+export class AppNotRunningError extends AppUnavailableError {}
+
+/** #1764: `work` on one of several apps' Tables, or `instead` where that Table's app is switched off or can't run
+ *  here: an unavailable app stops only itself. Every other failure is thrown on. Not for work that changes or removes
+ *  what the app's rows may point at: that must refuse. */
+export async function orWhenAppUnavailable<T, R>(work: () => Promise<T>, instead: () => R | Promise<R>): Promise<T | R> {
+  try {
+    return await work()
+  } catch (error) {
+    if (error instanceof AppUnavailableError) return instead()
+    throw error
+  }
 }
 
 /** The installed app `owner`, refused unless it is switched on, activated and running here. With
@@ -175,7 +190,7 @@ async function switchedOn(owner: string, uninstalledOk = false) {
   const [installed] = await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`
   if (!installed && uninstalledOk) return undefined
   if (!installed?.enabled || installed.activation_pending)
-    throw new AppError('PermissionError', `App ${owner} is disabled or unavailable`)
+    throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)
   // #912: installed or enabled by another process while this one ran: start
   // it now, or say plainly why it cannot run here (not an access refusal).
   if (!activeApps.has(owner)) {
@@ -203,6 +218,25 @@ export async function ruleAppRuns(app: string): Promise<boolean> {
 export async function assertAdoptedTableAvailable(owner: string | null | undefined): Promise<void> {
   if (!owner || scope.getStore()?.provisioning === owner) return
   await switchedOn(owner, true)
+}
+
+/** #1764: these Tables without those whose app is switched off or can't run here. Each app is asked once. */
+export async function ofAvailableApps<T extends { name: string; owner_app: string | null }>(tables: readonly T[]): Promise<T[]> {
+  const answers = new Map<string, boolean>()
+  const out: T[] = []
+  for (const table of tables) {
+    const prefixed = table.name.includes('.')
+    const app = prefixed ? table.name.split('.')[0]! : table.owner_app
+    const key = `${app} ${prefixed}`
+    if (!answers.has(key))
+      answers.set(key, await orWhenAppUnavailable(async () => {
+        if (prefixed) await switchedOn(app!)
+        else await assertAdoptedTableAvailable(app)
+        return true
+      }, () => false))
+    if (answers.get(key)) out.push(table)
+  }
+  return out
 }
 
 export async function assertAppAvailable(name: string, exactClientIdentity = false): Promise<void> {

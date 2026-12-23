@@ -2,12 +2,13 @@
 // token, driven by the MCP SDK's own client against the real app. Each test
 // is one fenced scenario of the agent-access spec, step by step. "A change
 // through an agent is marked" reads on screen: apps/web/test/scenarios/.
-import { describe, expect } from 'vitest'
+import { afterEach, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { patchDoc, test } from '../pg-test'
 import { expectStatus, grantRole, makeTable, tableRef } from '../fixtures'
 import { scenarioFor } from '../scenario'
 import { connectAgent, issueToken, postMcp, type Agent } from '../agent-driver'
+import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { saveDoc } from '../../src/document'
 
 const scenario = scenarioFor(test, 'agent-access')
@@ -182,6 +183,37 @@ describe('agent-access', () => {
     })
     await step('"Customer" is listed', () => expect(tables.map((t) => t.name)).toContain('Customer'))
     await step('"Payroll" is not', () => expect(tables.map((t) => t.name)).not.toContain('Payroll'))
+  })
+
+  describe('beside an app that is not available', () => {
+    afterEach(removeDepotAndShop)
+    type World = Awaited<ReturnType<typeof yard>>
+    const yard = async (admin: TestClient, createUser: (opts?: { roles?: string[] }) => Promise<TestClient>) => {
+      const { stop } = await depotAndShop(admin)
+      await grantRole(admin, { role: 'Yard Clerk', table: ['Order', 'depot.place'], can_read: true })
+      return { stop, agent: await connectAgent(await issueToken(await createUser({ roles: ['Yard Clerk'] }))) }
+    }
+    const listed = async (agent: Agent) => (await agent.ok<{ tables: { name: string }[] }>('list_tables')).tables.map((t) => t.name)
+
+    scenario('An app that is switched off leaves the other Tables listed', async ({ admin, createUser }, step) => {
+      let world!: World
+      let tables!: string[]
+      await step('the user can read "Order" of the app "Shop" and "Place" of the app "Depot"', async () => { world = await yard(admin, createUser) })
+      await step('the app "Depot" is switched off', () => world.stop('switched off'))
+      await step('the agent asks which Tables it can work with', async () => { tables = await listed(world.agent) })
+      await step('"Order" is listed', () => expect(tables).toContain('Order'))
+      await step('"Place" is not', () => expect(tables).not.toContain('depot.place'))
+    })
+
+    scenario("An app that can't run leaves the other Tables listed", async ({ admin, createUser }, step) => {
+      let world!: World
+      let tables!: string[]
+      await step('the user can read "Order" of the app "Shop" and "Place" of the app "Depot"', async () => { world = await yard(admin, createUser) })
+      await step('the app "Depot" is on, but this server does not have its code', () => world.stop('on but its code gone'))
+      await step('the agent asks which Tables it can work with', async () => { tables = await listed(world.agent) })
+      await step('"Order" is listed', () => expect(tables).toContain('Order'))
+      await step('"Place" is not', () => expect(tables).not.toContain('depot.place'))
+    })
   })
 
   type Described = { columns: { name: string; type: string; required: boolean; choices?: string[]; columns?: { name: string }[] }[] }
