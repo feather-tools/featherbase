@@ -142,7 +142,7 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
           onClick={(e) => { if (!(e.target as Element).closest('a')) e.preventDefault() }}
           className="absolute z-50 block w-80 whitespace-normal rounded-card border border-border bg-surface p-3 text-left text-sm font-normal normal-case text-ink shadow-lg"
         >
-          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen="ask"
+          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen={term.canOpen}
             onNavigate={toGlossary ? undefined : (href) => { window.open(href, '_blank', 'noopener') }} /></span>
           <span className="mt-1 block [overflow-wrap:anywhere]">{term.definition}</span>
           {term.examples.length > 0 && (

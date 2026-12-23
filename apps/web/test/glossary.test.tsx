@@ -259,14 +259,12 @@ test('the "?" links a term\'s name only where the person may open that term', as
   const own = (await addTerm(counter, { term: 'Recount', definition: 'A second walk along the aisle.', describes: [{ link_table: 'Stock Count' }] })).row_id
   await renderApp('/featherbase/admin/table/stock-count', counter)
   await userEvent.click(await screen.findByRole('button', { name: 'What is Recount?' }))
-  expect(await within(await screen.findByRole('dialog', { name: 'Recount' })).findByRole('link', { name: 'Recount' }))
+  expect(within(await screen.findByRole('dialog', { name: 'Recount' })).getByRole('link', { name: 'Recount' }))
     .toHaveAttribute('href', `/featherbase/admin/table/glossary-term/row/${own}`)
   await userEvent.click(screen.getByRole('button', { name: 'What is Stock count?' }))
   const help = await screen.findByRole('dialog', { name: 'Stock count' })
   expect(help).toHaveTextContent('One walk along an aisle')
   expect(within(help).getByRole('link', { name: 'Open in the glossary' })).toBeInTheDocument()
-  // A wrong link would come late, from asking the server: long enough for it to arrive.
-  await new Promise((done) => setTimeout(done, 300))
   expect(within(help).queryByRole('link', { name: 'Stock count' })).not.toBeInTheDocument()
 })
 
