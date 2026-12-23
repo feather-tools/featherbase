@@ -89,7 +89,8 @@ export function followOpenRecord() {
 
   /** After the app wrote its own address. */
   function written(method: 'pushState' | 'replaceState') {
-    if (writing) return
+    // While the person is asked, the app may still be answering the move; what they say settles the address.
+    if (writing || state.asking) return
     const open = openRecordIn(window.location.search)
     const { shown } = state
     if (open && !(shown && same(open, shown)))

@@ -238,6 +238,22 @@ test("Tickets' address names the open ticket, so loading the page again finds it
   await waitFor(() => expect(new URLSearchParams(window.location.search).get('ticket')).toBe(t.ticket.row_id))
 }, 60_000)
 
+test("going back to another of Tickets' views shows that view's list", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint()
+  const { session } = await openTickets(t.people.Support!, `?ticket=${t.ticket.row_id}#view=all`)
+  await ticketOpens(session)
+  const heading = () => document.querySelector('.toolbar-name')!.textContent
+  act(() => { window.location.hash = '#view=mine' })
+  await waitFor(() => expect(heading()).toBe('My Requests'))
+  // This view has no ticket of theirs, so Tickets has rewritten its address: Back changes more than the "#…", and then
+  // Chrome says popstate alone, where jsdom says hashchange too.
+  window.addEventListener('hashchange', (event) => event.stopImmediatePropagation(), { capture: true, once: true })
+  await waitFor(() => expect(window.location.search).toBe(''))
+  await back()
+  await waitFor(() => expect(heading()).toBe('All Tickets'))
+}, 60_000)
+
 test('a record opened in the app is offered in the Admin only to someone who can use it', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.complaint()

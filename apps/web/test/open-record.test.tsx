@@ -140,3 +140,25 @@ test('whoever draws the record hears each change', () => {
   records.close()
   expect(heard).not.toHaveBeenCalled()
 })
+
+test('an app rewriting its address in answer to a move does not take back the question about unsaved changes', async () => {
+  records.follow(at('A'))
+  records.holdsChanges(true)
+  // Tickets does this: its list follows the view, and its address the list's first ticket.
+  const follow = () => window.history.replaceState(window.history.state, '', window.location.href.replace('job=1', 'job=9'))
+  window.addEventListener('hashchange', follow, { once: true })
+  window.location.hash = '#view=done'
+  await settled()
+  expect([shown(), records.get().asking]).toEqual(['A', true])
+  records.leave()
+  expect([shown(), here()]).toEqual([null, '/planner/?job=9#view=done'])
+})
+
+test('a record named by an oddly encoded address closes like any other', () => {
+  records.stop()
+  window.history.pushState(null, '', '/planner/?job=1&open%5Ftable=Site&open%5Frow=A')
+  records = followOpenRecord()
+  expect(shown()).toBe('A')
+  records.close()
+  expect([shown(), here()]).toEqual([null, '/planner/?job=1'])
+})

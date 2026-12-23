@@ -1,4 +1,4 @@
-// UI-006: the picker for a field that links to another Table's rows, the same in the Admin and on any package's page
+// UI-006: the picker for a field that links to another Table's rows, the same in the Admin and on any app's page
 // (#1670). It searches through the page's PlatformCalls (platform.ts), so it offers only what the server's search gives
 // this person: the list read for most Tables, the people search for people. `pickers.ts` says how each Table is
 // searched and named.
@@ -454,7 +454,7 @@ export function RecordPicker({
 }
 
 /** The one picker for a person (#1670): found by name, @username, address or employee code through the people search,
- *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any package's page. */
+ *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
 export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
   // Someone who may not look people up is told so, rather than shown an empty list.

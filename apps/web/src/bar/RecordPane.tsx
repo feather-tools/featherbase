@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
+import { Button, DrillPane, LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
@@ -14,6 +14,14 @@ import type { OpenRecords } from './open-record'
 //
 // What it shows is asked for when a record is first opened, so an app's page that opens none loads none of it.
 const OpenRecord = lazy(() => import('../components/OpenRecord'))
+
+/** A record that can't be drawn (an app's page left open while the platform was updated) says so in its own pane: the
+ *  bar around it, with search and signing out, stays. */
+class Undrawn extends Component<{ instead: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? this.props.instead : this.props.children }
+}
 
 const ELEMENT = 'featherbase-record'
 const PLACE = 'data-featherbase-record'
@@ -92,6 +100,17 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
     return () => document.removeEventListener('click', clicked)
   }, [records, host])
 
+  // A button that goes away when pressed (Full Page, Edit) leaves the focus nowhere; the pane takes it, so the keyboard
+  // stays in the record and Escape still closes it.
+  useEffect(() => {
+    const pressed = () => setTimeout(() => {
+      if (host.isConnected && !host.shadowRoot!.activeElement && document.activeElement === document.body)
+        root.querySelector('aside')?.focus({ preventScroll: true })
+    })
+    root.addEventListener('click', pressed)
+    return () => root.removeEventListener('click', pressed)
+  }, [host, root])
+
   useLayoutEffect(() => {
     root.dataset.theme = theme
   }, [root, theme])
@@ -137,10 +156,16 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
 
   if (!shown) return null
   return createPortal(<>
+    <Undrawn key={JSON.stringify([shown.table, shown.row])} instead={
+      <DrillPane kind="" title="Not Loaded" place={side} onClose={records.close}>
+        <p className="text-sm text-ink-muted">This record didn't open. The page may be older than the platform; loading it again opens the record.</p>
+        <Button className="self-start" onClick={() => window.location.reload()}>Load Again</Button>
+      </DrillPane>}>
     <Suspense fallback={null}>
-      <OpenRecord key={JSON.stringify([shown.table, shown.row])} shown={shown} app={app} place={side}
+      <OpenRecord shown={shown} app={app} place={side}
         onBack={records.back} onClose={records.close} onFill={records.fill} onChanges={records.holdsChanges} />
     </Suspense>
+    </Undrawn>
     <LeaveWarning open={asking} onStay={records.stay} onLeave={records.leave} />
   </>, root)
 }

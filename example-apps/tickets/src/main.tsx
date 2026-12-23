@@ -279,8 +279,10 @@ function App() {
       setView(named.view)
       setKind(named.kind)
     }
+    // Going back between two addresses that name different tickets says popstate alone.
     window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
+    window.addEventListener('popstate', follow)
+    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow) }
   }, [])
   const viewRows: SidebarItem[] = views.map(([key, name]) => ({
     id: key,

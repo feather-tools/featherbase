@@ -16,7 +16,8 @@ function parts(address: string): { path: string; query: string[]; hash: string }
   const [, path, query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(address)!
   return { path, query: query.split('&').filter(Boolean), hash }
 }
-const ours = (piece: string) => [TABLE, ROW, FULL].includes(piece.split('=')[0])
+/** One piece of a query is ours, read as `openRecordIn` reads it, however it was encoded. */
+const ours = (piece: string) => [...new URLSearchParams(piece).keys()].some((key) => [TABLE, ROW, FULL].includes(key))
 const whole = (path: string, query: string[], hash: string) => `${path}${query.length ? `?${query.join('&')}` : ''}${hash}`
 
 /** The address without the record open in it. */
