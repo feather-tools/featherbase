@@ -36,6 +36,11 @@ left alone, and a row of an app that has not said its page follows its address S
 - **WHEN** someone clicks a row with Cmd or Ctrl held
 - **THEN** the browser opens it in a new tab, and the page they are on stays where it is
 
+#### Scenario: A new tab from the collapsed sidebar
+
+- **WHEN** someone opens the menu of a folded section and clicks a row in it with Cmd or Ctrl held
+- **THEN** the browser opens it in a new tab, as for a row of the open sidebar
+
 ### Requirement: An app can say its rows are not known yet
 
 An app SHALL be able to give nothing (`null`) in place of its rows until it knows them. The sidebar SHALL then keep what
@@ -72,6 +77,11 @@ forget what the tab remembers (#1385, #1768).
 
 - **WHEN** someone moves to an app they have opened in this tab, and its page has not drawn yet
 - **THEN** the sidebar is already in its place, and stays the same sidebar when the app's page arrives
+
+#### Scenario: The dark theme
+
+- **WHEN** someone whose theme is dark moves to an app, and its page has not drawn yet
+- **THEN** the window is already dark, sidebar and page alike
 
 #### Scenario: Recently Opened on the next page
 
