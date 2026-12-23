@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { rowDisplayTitle, type RecordShare, type RecordShares, type ShareMay, type SharingEntry } from 'shared'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
-import { actorNames } from './actor-names'
+import { actorNames, namesFor } from './actor-names'
 import { appOperation } from './app-lifecycle'
 import { logActivity } from './audit'
 import { sql } from './db'
@@ -118,7 +118,8 @@ export async function recordShares(user: string, asked: RowRef): Promise<RecordS
     already.push({ person: maker, why: 'made it' })
   for (const row of give.may ? all : [])
     if (row.set_by_app && !already.some((a) => a.person === row.person)) already.push({ person: row.person, why: 'named by its app' })
-  const names = await actorNames([...listed.flatMap((row) => [row.person, row.created_by]), ...already.map((a) => a.person), ...(strongest ? [strongest.created_by] : [])])
+  const names = await namesFor(user, [...listed.map((row) => row.created_by), ...(strongest ? [strongest.created_by] : [])],
+    [...listed.map((row) => row.person), ...already.map((a) => a.person)])
   const named = (id: string) => names.get(id) ?? 'Unknown person'
   const labels = await personLabels(listed.map((row) => row.person), user)
   const shared = (row: ShareRow) => ({ may: level(row), ends_on: row.ends_on, shared_by: row.created_by, shared_by_name: named(row.created_by), shared_at: new Date(row.created_at).toISOString() })

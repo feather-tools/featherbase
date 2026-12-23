@@ -95,8 +95,8 @@ export function Structured({
     </div>
   )
 }
-// Any Person the signed-in person may see, found by name through the
-// platform's people picker (the Person permission applies).
+// Any person, found by name or email address through the platform's people
+// picker, which answers anyone signed in (#1771).
 function PersonPicker({ value, required, onChange }: { value: string; required: boolean; onChange: (value: string) => void }) {
   const [query, setQuery] = useState(''),
     [found, setFound] = useState<{ row_id: string; label: string }[]>([]),
@@ -109,7 +109,7 @@ function PersonPicker({ value, required, onChange }: { value: string; required: 
       }).catch(() => null)
       if (!response?.ok) {
         setFound([])
-        setNote('You cannot look people up here.')
+        setNote('People could not be read.')
         return
       }
       setNote('')

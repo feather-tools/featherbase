@@ -3,9 +3,9 @@
 import { useState } from 'react'
 import { buttonClasses } from './Button'
 import { cardClasses } from './Card'
-import { inputClasses } from './Field'
 import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
+import { PersonPicker } from './RecordPicker'
 import { rowCapabilitiesPath } from './Tags'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
@@ -14,8 +14,8 @@ export const assignmentsPath = (table: string, row: string) => `/api/assignments
 
 interface Assignee { id: string; name: string; can_open: boolean }
 
-/** The people one row is assigned to, and a box to assign it to one more by their email address, offered only when the
- *  server says this person may assign. Someone who may not assign sees the names, and nothing when there are none.
+/** The people one row is assigned to, and a box to assign it to one more, found by name or email address, offered only
+ *  when the server says this person may assign. Someone who may not assign sees the names, and nothing when there are none.
  *  `readOnly`: the Table does not offer assigning (a setting of the Table, not of the person). */
 export function Assignments({ table, row, readOnly = false }: { table: string; row: string; readOnly?: boolean }) {
   const calls = usePlatform()
@@ -26,7 +26,7 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
   // Nothing is offered until the server has said yes.
   const offered = !readOnly && may.data?.assign === true
   const changed = usePlatformChange()
-  const [assignTo, setAssignTo] = useState('')
+  const [assignTo, setAssignTo] = useState<{ id: string; label?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const assignees = read.data?.assignees
@@ -35,8 +35,8 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
     setBusy(true)
     setError(null)
     try {
-      await calls.post('/api/assign', { table, row_id: row, assign_to: assignTo.trim() })
-      setAssignTo('')
+      await calls.post('/api/assign', { table, row_id: row, assign_to: assignTo!.id })
+      setAssignTo(null)
       await changed(path)
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
@@ -67,17 +67,13 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
         ))}
       </ul>
       {offered && <Writes><div className="flex items-center gap-1">
-        <input
-          value={assignTo}
-          onChange={(e) => setAssignTo(e.target.value)}
-          placeholder="user@example.com"
-          aria-label="Assign to (email address)"
-          className={inputClasses('flex-1')}
-          data-testid="assign-to"
-        />
+        <div className="min-w-0 flex-1">
+          <PersonPicker name="assign-to" label="Assign to" value={assignTo?.id ?? null} valueLabel={assignTo?.label} floating pickOnly
+            onChange={(id, label) => setAssignTo(id ? { id, label } : null)} inputProps={{ 'aria-label': 'Assign to', 'data-testid': 'assign-to' }} />
+        </div>
         <button
           onClick={assign}
-          disabled={busy || !assignTo.trim()}
+          disabled={busy || !assignTo}
           className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}
           data-testid="assign-submit"
         >

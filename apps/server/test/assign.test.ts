@@ -205,20 +205,6 @@ describe('Assign a row to someone', () => {
     expect(todo.allocated_to).toBe('psn_asgreqpriya')
   })
 
-  // An address is looked up as the assigner, like the people picker: someone
-  // who may not read people can't use the box to learn whose address it is.
-  test('an assigner who may not read people cannot assign by email address', async ({ admin, createUser }) => {
-    const doc = await world(admin)
-    const reader = await createUser({ roles: ['Asg Req Reader'] })
-    await sql`insert into person ${sql({ row_id: 'psn_asgreqhiddenhiddenh', created_by: 'Administrator', updated_by: 'Administrator', email: 'hidden-asg@x.com', enabled: true })}`
-    const res = await reader.fetch('/api/assign', {
-      method: 'POST',
-      body: JSON.stringify({ table: 'Asg Req Doc', row_id: doc.row_id, assign_to: 'hidden-asg@x.com' }),
-    })
-    await expectStatus(res, 404)
-    expect((await sql`select 1 from todo where reference_name = ${doc.row_id}`).length).toBe(0)
-  })
-
   test('the address of a merged-away record does not assign to it', async ({ admin }) => {
     const doc = await world(admin)
     const row = (id: string, extra: Record<string, unknown>) => ({ row_id: id, created_by: 'Administrator', updated_by: 'Administrator', enabled: true, ...extra })

@@ -11,6 +11,7 @@ import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
+import { assignTo } from '../pick-person'
 import { test, expect, renderApp } from '../pg-test'
 
 const scenario = scenarioFor(test, 'assignments-tags-and-rules')
@@ -53,10 +54,6 @@ async function inTheAdmin(as: Admin, row: string) {
   return screen.findByTestId('assignments-panel', {}, LONG)
 }
 
-async function assign(panel: HTMLElement, email: string) {
-  await userEvent.type(await within(panel).findByTestId('assign-to', {}, LONG), email)
-  await userEvent.click(within(panel).getByTestId('assign-submit'))
-}
 const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee').map((a) => a.textContent)
 /** What the bell tells a person. */
 const told = async (person: Admin) => (await person.get<{ count: number }>('/api/unread_count')).count
@@ -66,16 +63,15 @@ scenario("A row assigned on an app's page is assigned in the Admin too", async (
   const priya = await createUser({ email: 'priya-aap@example.com', fullName: 'Priya Aap', roles: [] })
   const alex = await createUser({ email: 'alex-aap@example.com', fullName: 'Alex Aap', roles: [] })
   await step('a Task of the app "other", whose Table offers assigning', async () => { row = await aTask(admin) })
-  // No role of the app's gives this: what an administrator grants so that an ordinary person may assign by address.
+  // No role of the app's gives this: what an administrator grants so that an ordinary person may assign.
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Aap Assigner' } })
   await grantRole(admin, { table: 'ToDo', role: 'Aap Assigner', can_create: true })
-  await grantRole(admin, { table: 'Person', role: 'Aap Assigner', can_read: true })
   const user = await createUser({ email: 'user-aap@example.com', fullName: 'User Aap', roles: ['Aap Assigner'] })
 
   await step("the user assigns the Task to Priya on the app's page", async () => {
     // Nobody is assigned yet: the part shows once the server has said this person may assign.
     const panel = await onThePage(user, row)
-    await assign(panel, 'priya-aap@example.com')
+    await assignTo(panel, 'Priya')
     await waitFor(() => expect(names(panel)).toEqual(['Priya Aap']), LONG)
     expect(within(panel).getByTestId('assign-to')).toHaveValue('')
   })
@@ -87,7 +83,7 @@ scenario("A row assigned on an app's page is assigned in the Admin too", async (
   await step('Priya is told', async () => { expect(await told(priya)).toBe(1) })
   await step('the user assigns the Task to Alex in the Admin', async () => {
     const panel = screen.getByTestId('assignments-panel')
-    await assign(panel, 'alex-aap@example.com')
+    await assignTo(panel, 'alex-aap@example.com')
     await waitFor(() => expect(names(panel)).toEqual(['Priya Aap', 'Alex Aap']), LONG)
   })
   await step("the app's page shows Priya and Alex", async () => {
@@ -95,6 +91,30 @@ scenario("A row assigned on an app's page is assigned in the Admin too", async (
     await waitFor(() => expect(names(panel)).toEqual(['Priya Aap', 'Alex Aap']), LONG)
   })
   await step('Alex is told', async () => { expect(await told(alex)).toBe(1) })
+}, 90_000)
+
+scenario('Assign by name', async ({ admin, createUser }, step) => {
+  let row = '', user!: Admin, panel!: HTMLElement
+  const priya = await createUser({ email: 'priya-aap3@example.com', fullName: 'Priya Aap', roles: [] })
+  await step("a user who may assign Tasks but may not read people's records", async () => {
+    row = await aTask(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Aap Assigner' } })
+    await grantRole(admin, { table: 'ToDo', role: 'Aap Assigner', can_create: true })
+    user = await createUser({ email: 'user-aap3@example.com', fullName: 'User Aap', roles: ['Aap Assigner'] })
+    expect((await user.fetch(`/api/table/Person/${priya.user}`)).ok).toBe(false)
+  })
+  await step('the user looks for "priya" in the assign box, chooses Priya and assigns', async () => {
+    panel = await onThePage(user, row)
+    await assignTo(panel, 'priya')
+  })
+  await step("the Task is on Priya's own list of assignments", async () => {
+    await waitFor(async () => expect((await admin.get<{ data: unknown[] }>('/api/table/ToDo?fields=["reference_name","allocated_to"]')).data)
+      .toMatchObject([{ reference_name: row, allocated_to: priya.user }]), LONG)
+  })
+  await step('the Task shows the user it is assigned to Priya by name', async () => {
+    await waitFor(() => expect(names(panel)).toEqual(['Priya Aap']), LONG)
+    expect(within(panel).queryByRole('link')).toBeNull()
+  })
 }, 90_000)
 
 scenario('Someone who may not assign only sees the names', async ({ admin, createUser }, step) => {

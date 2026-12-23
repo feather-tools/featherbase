@@ -2,7 +2,7 @@ import { placeCondition } from './place-scope'
 import { sql } from './db'
 import { AppError } from './errors'
 import { permissionRefusal } from './refusals'
-import { appOperation } from './app-lifecycle'
+import { appOperation, orWhenAppUnavailable } from './app-lifecycle'
 import { ROW_KEY, getMeta, physicalRowKey, type TableMeta } from './meta'
 import { RETIREMENT_COLUMNS, STANDARD_COLUMNS, canRetire, tableRelation } from './table-engine'
 import { getScopeMap, includesColumn, isPrivileged, permissionScope, permittedColumns, tableScope } from './permissions'
@@ -481,7 +481,9 @@ async function parentScopeCond(
     const holder = h.holder as string
     // The holder is the Table whose column names this child, so it exists,
     // and the engine refuses sub-tables on a source-bound Table.
-    const holderMeta = await getMeta(holder)
+    // #1764: the rows of an app that is off or can't run here are nobody's to read, and stop no other app's.
+    const holderMeta = await orWhenAppUnavailable(() => getMeta(holder), () => null)
+    if (!holderMeta) continue
     const scope = await permissionScope(user, holder, 'read')
     if (scope === 'none') continue
     const dataScope = scopes ? tableScope(holderMeta, scopes) : null

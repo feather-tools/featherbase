@@ -70,7 +70,7 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
     if (query === undefined || !findMentions) return setFound([])
     let live = true
     const timer = setTimeout(() => {
-      // Somebody who may not look people up can still write; they get no suggestions.
+      // A search that is not answered leaves the words to be written without suggestions.
       findMentions(query).catch(() => []).then((people) => { if (live) { setFound(people); setActive(0) } })
     }, 150)
     return () => { live = false; clearTimeout(timer) }

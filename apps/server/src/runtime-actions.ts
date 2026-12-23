@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { appCopyTables } from './read-only-copy'
-import { enabledPeople, namesForApp, ownDisplayName, tableMembers } from './people-directory'
+import { enabledPeople, ownDisplayName, principalNames, tableMembers } from './people-directory'
 import { appActorNames } from './actor-names'
 import { z } from 'zod'
 import type { ActionRow, AppAuthorizationContext, RuntimeActionContext, RuntimeActionHandler, RuntimeReadContext, RuntimeReadHandler } from 'shared'
@@ -58,11 +58,11 @@ export function linkedTables(settings: Readonly<Record<string, string>>): string
   } catch { return [] }
 }
 
-/** #912: names of people, read as the caller (the Person permission applies),
- *  except people the app's own settings name (#1097). */
-function callerPeople(user: string, app: string, settings: Readonly<Record<string, string>>): RuntimeActionContext['people'] {
+/** #912, #1771: people, for an app acting for the caller: named and checked by the people directory, whatever the
+ *  caller may read of Person. */
+function callerPeople(user: string, app: string): RuntimeActionContext['people'] {
   return Object.freeze({
-    names: (ids: string[]) => namesForApp(ids, user, settings),
+    names: (ids: string[]) => principalNames(ids, user),
     actorNames: async (ids: string[]) => Object.freeze(await appActorNames(app, ids)),
     enabled: (ids: string[]) => enabledPeople(ids, user),
     // #1046: an app that gives things to roles says why someone has one.
@@ -162,6 +162,8 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       // Comment's Table pointer is authorized through its concrete target,
       // not by granting callers broad access to platform Table metadata.
       if (table === 'Comment' && column.column_name === 'ref_table') continue
+      // #1771: anyone may name any person. That they exist, and a Data Scope on Person, are checked as for every save.
+      if (column.reference_table === 'Person') continue
       const value = saved[column.column_name]
       if (column.column_type === 'Reference' && column.reference_table && value != null && value !== '')
         await getDoc(column.reference_table, String(value), user)
@@ -290,7 +292,7 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
-        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
+        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
         finally { await context.close(); await base.close(); await proposals.close() }
       })
       assertNoSecret(kept, JSON.parse(json))
@@ -409,7 +411,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))
