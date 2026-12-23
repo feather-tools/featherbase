@@ -1,4 +1,4 @@
-// #1672: a package's page stays current. The page is the app's own small component reading a Task through the kit,
+// #1672: an app's page stays current. The page is the app's own small component reading a Task through the kit,
 // with `live`, beside the kit's Tags; its reads are signed in as the page's own client is (the tab's stored sign-in).
 // In-process server. The socket is the realtime bridge, carrying the server's own events: it signs nothing in and
 // checks no one, so who is told what, and the socket's sign-in by the cookie, are proven over real sockets in
@@ -42,7 +42,7 @@ function TaskPage() {
   )
 }
 
-scenario("A Task kept current on a package's page", async ({ admin, createUser }, step) => {
+scenario("A Task kept current on an app's page", async ({ admin, createUser }, step) => {
   const setQuantity = async (quantity: number) => {
     const row = await admin.get<Record<string, unknown>>(TASK)
     await admin.post('/api/save_row', { table: 'other.task', row: { ...row, quantity } })

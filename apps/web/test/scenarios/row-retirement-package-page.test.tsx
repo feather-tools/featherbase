@@ -1,4 +1,4 @@
-// #1660: a record's retirement on a package's page and in the Admin, on the same record. The package's page is the
+// #1660: a record's retirement on an app's page and in the Admin, on the same record. The app's page is the
 // kit's RecordRetirement mounted alone, with nothing declared, for a Task of the made-up app test-apps/other; the
 // Admin is the real Admin's form. Both against the in-process server.
 import { join, resolve } from 'node:path'
