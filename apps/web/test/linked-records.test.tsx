@@ -182,3 +182,23 @@ test("a record titled by a link reads by that record's name, never its id", asyn
   expect(document.body.innerHTML).not.toMatch(/psn_/)
   for (const row of screen.getAllByTestId('linked-row')) expect(row).not.toHaveTextContent('BAY')
 })
+
+test('the rest of a long group, asked for by keyboard: focus goes on to the first of them, and a failure can be tried again', async () => {
+  const visits = Array.from({ length: 12 }, (_, i) => ({ row_id: `V-${i + 1}`, title: `Visit ${i + 1}`, site: 'BAY' }))
+  const { world } = show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections: [from('Visit', 12)], rows: { Visit: visits } })
+  const all = await screen.findByRole('button', { name: 'Show all 12' })
+  Object.assign(world, { refused: /limit_page_length=500/, status: 502 })
+  all.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('The rest could not be read.')
+  expect(screen.getAllByTestId('linked-row')).toHaveLength(10)
+  expect(all).toHaveFocus()
+  world.refused = undefined
+  await userEvent.keyboard('{Enter}')
+  expect(await screen.findByRole('link', { name: 'Visit 11' })).toHaveFocus()
+  expect(screen.queryByRole('button', { name: 'Show all 12' })).toBeNull()
+  // Only once: a later refresh leaves focus where the reader has taken it.
+  screen.getByRole('link', { name: 'Visit 2' }).focus()
+  await focus()
+  expect(screen.getByRole('link', { name: 'Visit 2' })).toHaveFocus()
+})
