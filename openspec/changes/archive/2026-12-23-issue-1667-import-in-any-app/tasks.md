@@ -10,5 +10,5 @@
 
 ## 3. Checked
 
-- [ ] 3.1 The numbered checklist in the issue, on an app's page and in the Admin, by someone who did not write it
-- [ ] 3.2 Reviewed for who may add, change and see what
+- [x] 3.1 The numbered checklist in the issue, on an app's page and in the Admin, by someone who did not write it
+- [x] 3.2 Reviewed for who may add, change and see what
