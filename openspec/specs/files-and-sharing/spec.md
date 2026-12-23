@@ -293,7 +293,7 @@ Saving a record, new or changed, SHALL tie to it, in the same change, each priva
 
 ### Requirement: A sub-table row's file belongs to the record
 
-A private file in a sub-table row's file column SHALL belong to the record the row is on: it opens for whoever may open that record, and for nobody else, whatever their access to the sub-table or to files in general. Moving the row within the record, or deleting it, SHALL leave the file on the record. A file put on a row itself, in none of its columns, SHALL stay with the row and open as the record does. A record's list of files SHALL leave out a file kept in a sub-table, or a sub-table column, that the reader may not read.
+A private file in a sub-table row's file column SHALL belong to the row's record: it opens for whoever may open that record, and for nobody else. Moving or deleting the row SHALL leave the file on the record. A file put on a row itself, in none of its columns, SHALL stay with the row and open as the record does. A record's list of files SHALL leave out a file kept in a sub-table, or a sub-table column, that the reader may not read.
 
 #### Scenario: A photo in a new inspection's line
 
