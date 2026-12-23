@@ -1,6 +1,6 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer; the card shows them as a list, a table or tiles.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { choice, read, saveChoice, type RecordData } from './api'
 import { person } from './ticket-words'
 import { Label } from './ticket-fields'
@@ -35,25 +35,32 @@ export function rowsHref(rule: Pick<Rule, 'table' | 'filters'>) {
 export function describeFilters(filters: Filter[]) {
   return filters.map(([column, op, value]) => `${column} ${OPERATORS.find(([key]) => key === op)?.[1] ?? op}${valueless(op) ? '' : ` "${String(value)}"`}`).join(' and ')
 }
-/** The person's own layout, the same on every device: read each time the card opens, from the one last shown. */
+/** The person's own layout, the same on every device: read as the page opens, so the first card is drawn in it, and
+ *  again each time a card opens, from the one last shown. */
 let lastLayout: Layout = 'List'
+let picks = 0
 let saving: Promise<unknown> = Promise.resolve()
+/** Read after any save still on its way, so an answer from before it is never shown; a layout picked meanwhile stays. */
+function readLayout(): Promise<Layout> {
+  const before = picks
+  return saving.then(() => choice<Layout>(LAYOUT_CHOICE)).then((kept) => {
+    if (picks === before) lastLayout = LAYOUTS.find((each) => each === kept) ?? 'List'
+    return lastLayout
+  }).catch(() => lastLayout) // Not read: the one last shown stays.
+}
+let asThePageOpened: Promise<Layout> | undefined = readLayout()
 function useOwnLayout(): [Layout, (next: Layout) => void] {
   const [layout, setLayout] = useState(lastLayout)
-  const picked = useRef(false)
   useEffect(() => {
     let shown = true
-    // After any save still on its way, so an answer from before it is never shown.
-    saving.then(() => choice<Layout>(LAYOUT_CHOICE)).then((kept) => {
-      if (!shown || picked.current) return
-      setLayout(lastLayout = LAYOUTS.find((each) => each === kept) ?? 'List')
-    }).catch(() => { /* Not read: the one last shown stays. */ })
+    void (asThePageOpened ?? readLayout()).then((own) => { if (shown) setLayout(own) })
+    asThePageOpened = undefined
     return () => { shown = false }
   }, [])
   return [layout, (next) => {
-    picked.current = true
+    picks++
     setLayout(lastLayout = next)
-    saving = saving.then(() => saveChoice(LAYOUT_CHOICE, next)).catch(() => { /* Not kept: it is still this page's. */ })
+    saving = saving.then(() => saveChoice(LAYOUT_CHOICE, next)).catch(() => { /* Not kept: the card still shows it. */ })
   }]
 }
 

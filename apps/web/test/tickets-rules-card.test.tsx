@@ -130,6 +130,33 @@ describe('the Rules card (#1196)', () => {
     } finally { globalThis.fetch = through }
   })
 
+  test('a ticket opened while a pick is still being saved waits for the save, never showing the layout before it', async ({ admin, createUser }) => {
+    const x = new TicketRules(new Tickets(admin, createUser))
+    await x.withRule()
+    const through = globalThis.fetch
+    const asked: string[] = []
+    let saved = () => {}
+    const held = new Promise<void>((resolve) => { saved = resolve })
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).startsWith('/api/app_choices/')) return through(input, init)
+      asked.push(init?.method ?? 'GET')
+      if (init?.method === 'PUT') await held
+      return through(input, init)
+    }) as typeof fetch
+    try {
+      const { session } = await openAs(x, 'Bala')
+      await waitFor(() => expect(asked).toEqual(['GET']))
+      await session.within('.rules', (rules) => rules.clickButton('Tiles'))
+      await waitFor(() => expect(asked).toEqual(['GET', 'PUT']))
+      await openAs(x, 'Bala')
+      expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true')
+      expect(asked).toEqual(['GET', 'PUT'])
+      saved()
+      await waitFor(() => expect(asked).toEqual(['GET', 'PUT', 'GET']))
+      expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true')
+    } finally { saved(); globalThis.fetch = through }
+  })
+
   test('someone not involved sees the rules but cannot add or remove one; no rules and not involved shows no card', async ({ admin, createUser }) => {
     const x = new TicketRules(new Tickets(admin, createUser))
     await x.raised()
