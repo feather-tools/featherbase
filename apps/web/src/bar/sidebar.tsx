@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
-import { getSignedInUser } from '../lib/api'
+import { getSessionUser, getSignedInUser } from '../lib/api'
+import { rememberSidebar } from '../lib/frame-memory'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 import { SIDEBAR_TRANSITION_NAME, SidebarAside } from '../components/SidebarAside'
 import { attachPickersHost, type PickersHost } from './pickers-host'
@@ -52,7 +53,7 @@ const FRAME_CSS =`
  *  in the app's document, scoped to this element's name. */
 const PANEL_CSS = `
 @media (width >= 48rem) {
-  featherbase-sidebar + * { background:var(--color-surface); border-radius:12px; margin:8px 8px 8px 0 !important; width:auto !important; min-width:0;
+  featherbase-sidebar:not([data-stand-in]) + * { background:var(--color-surface); border-radius:12px; margin:8px 8px 8px 0 !important; width:auto !important; min-width:0;
     box-shadow:0 1px 3px color-mix(in srgb, var(--color-scrim) 10%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--color-scrim) 10%, transparent); }
 }
 `
@@ -81,8 +82,28 @@ export class FeatherbaseSidebar extends HTMLElement {
   private pickers?: PickersHost
   private themeObserver?: MutationObserver
   private accent?: string | null
+  private container?: HTMLElement
+  private get standsIn() { return this.hasAttribute('data-stand-in') }
+
+  /** #1768: the app has placed its element: the frame the platform drew before it (stand-in.ts) moves in as it is, with
+   *  its scroll position and focus, and the stand-in goes. */
+  private takeOver() {
+    rememberSidebar(getSessionUser()?.row_id, window.location.pathname, true)
+    const before = document.querySelector<FeatherbaseSidebar>('featherbase-sidebar[data-stand-in]')
+    if (!before?.root || this.root) return
+    const shadow = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
+    shadow.replaceChildren(before.shadowRoot!.querySelector('style')!)
+    if (shadow.moveBefore) shadow.moveBefore(before.container!, null)
+    else shadow.append(before.container!)
+    this.root = before.root
+    this.container = before.container
+    before.root = undefined
+    before.style.viewTransitionName = 'none'
+    before.remove()
+  }
 
   connectedCallback() {
+    if (!this.standsIn) this.takeOver()
     this.setAttribute('role', 'navigation')
     this.style.viewTransitionName = SIDEBAR_TRANSITION_NAME
     if (!this.hasAttribute('aria-label')) this.setAttribute('aria-label', 'Application navigation')
@@ -93,6 +114,7 @@ export class FeatherbaseSidebar extends HTMLElement {
       const container = document.createElement('div')
       container.style.display = 'contents'
       shadow.replaceChildren(style, container)
+      this.container = container
       this.root = createRoot(container)
     }
     this.pickers?.detach()

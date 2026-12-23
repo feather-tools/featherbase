@@ -71,6 +71,9 @@ export interface SidebarDeclaration {
 export interface SidebarRows {
   current?: string | string[]
   sections: SidebarSection[]
+  /** #1768: the app's page shows what its address names whenever the browser goes back or forward (`popstate`). The
+   *  platform then opens the app's own addresses in the page, as one step forward, and never loads it again. */
+  followsAddress?: boolean
 }
 
 /** Where the runtime call leaves the rows for the frame, and the event that says they changed. */

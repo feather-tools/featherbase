@@ -67,6 +67,59 @@ test("the next page's frame draws the rows and the account from the tab's memory
   expect(await next.findByRole('link', { name: /All Tickets/ })).toHaveAttribute('href', '#all')
 })
 
+test("the next page's first frame holds the platform's own groups too: Starred, questions, Recently Opened", async ({ admin }) => {
+  await admin.put('/api/stars', { table: 'Role', row_id: 'System Manager' })
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify([
+    { kind: 'row', key: 'row:Role/System Manager', label: 'System Manager', sub: 'Role', path: '/featherbase/admin/table/Role/System%20Manager', visits: [Date.now()] },
+    { kind: 'list', key: 'list:Role', label: 'Role', path: '/featherbase/admin/table/Role', visits: [Date.now() - 1000] },
+  ]))
+  await admin.post('/api/events', { events: [
+    { kind: 'row', key: 'row:Role/System Manager', label: 'System Manager', sub: 'Role', path: '/featherbase/admin/table/Role/System%20Manager' },
+  ] })
+  const first = openAppPage(admin)
+  await first.findByTestId('sidebar-starred')
+  const before = (await first.findAllByTestId('sidebar-recent', {}, { timeout: 10_000 })).map((row) => row.textContent)
+  expect(before.length).toBeGreaterThan(0)
+  leavePage()
+
+  vi.spyOn(api, 'get').mockImplementation(() => new Promise(() => {}))
+  vi.spyOn(api, 'post').mockImplementation(() => new Promise(() => {}))
+  const next = openAppPage(admin)
+  await next.findByTestId('session-user')
+  expect(next.getByTestId('sidebar-starred')).toHaveTextContent('Starred')
+  expect(next.getAllByTestId('sidebar-recent').map((row) => row.textContent)).toEqual(before)
+}, 30_000)
+
+test('a destination the server never confirmed in this tab stays hidden on the next page until the history is read', async ({ admin }) => {
+  const role = { kind: 'list', key: 'list:Role', label: 'Role', path: '/featherbase/admin/table/Role' }
+  await admin.post('/api/events', { events: [role] })
+  const first = openAppPage(admin)
+  await first.findByRole('link', { name: /^Role/ }, { timeout: 10_000 })
+  leavePage()
+  const key = `fc-recents:${admin.user}`
+  localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key)!), { kind: 'list', key: 'list:Old', label: 'Old Destination', path: '/featherbase/admin/table/Old', visits: [Date.now()] }]))
+
+  vi.spyOn(api, 'get').mockImplementation(() => new Promise(() => {}))
+  vi.spyOn(api, 'post').mockImplementation(() => new Promise(() => {}))
+  const next = openAppPage(admin)
+  await next.findByTestId('session-user')
+  const recent = next.getAllByTestId('sidebar-recent').map((row) => row.textContent)
+  expect(recent).toContainEqual(expect.stringContaining('Role'))
+  expect(recent).not.toContainEqual(expect.stringContaining('Old Destination'))
+}, 30_000)
+
+test('what the tab remembers is asked again, even what is otherwise asked once', () => {
+  const settings = ['user-settings', '__navigation']
+  const first = new QueryClient()
+  const stop = warmFrame(first, 'person-a')
+  first.setQueryData(settings, { settings: { starredOpen: true } })
+  stop()
+  const next = new QueryClient()
+  warmFrame(next, 'person-a')()
+  expect(next.getQueryData(settings)).toEqual({ settings: { starredOpen: true } })
+  expect(next.getQueryCache().find({ queryKey: settings })!.isStaleByTime(Infinity)).toBe(true)
+})
+
 test('signing out forgets what the frame showed', async ({ admin }) => {
   setSidebarRows(ROWS)
   const first = openAppPage(admin)

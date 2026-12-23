@@ -156,6 +156,8 @@ export function followOpenRecord() {
         else strip()
       })
     },
+    /** A move of the app's page: unsaved changes ask first, and the record closes with the page it was opened from. */
+    leaving: guarded,
     /** The record takes the app's whole page. */
     fill() { if (state.shown) write('replaceState', withOpenRecord(here(), { ...state.shown, full: true }), mark) },
     /** Whether the record shown holds changes nobody saved. */

@@ -225,8 +225,11 @@ export function NotWhileViewing({ what }: { what: string }) {
 
 /** The banner while viewing: who, for viewing only, Switch and Exit. */
 export function ViewAsBanner() {
-  const { data, error: stateError } = useViewAs()
-  useReloadOnChange(data, stateError)
+  const { data, dataUpdatedAt, error: stateError } = useViewAs()
+  // #1768: what the tab remembers (frame-memory.ts, updated at 0) is drawn, but only the server's own answer reloads the
+  // page: after a reload the tab would remember the same again, and reload without end.
+  const answered = dataUpdatedAt ? data : undefined
+  useReloadOnChange(answered, stateError)
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const wrapper = useRef<HTMLDivElement>(null)
@@ -242,7 +245,7 @@ export function ViewAsBanner() {
     root.toggleAttribute(ACTING_AS_ATTRIBUTE, acting)
   }, [viewing, acting])
   // When its time is up the server reads as the tester again: reload, so nothing on the page mixes the two.
-  const endsAt = viewing?.expires_at
+  const endsAt = answered?.may ? answered.viewing?.expires_at : undefined
   useEffect(() => {
     if (!endsAt) return
     const timer = setTimeout(() => window.location.reload(), Math.max(0, Math.min(Date.parse(endsAt) - Date.now() + 1000, 2 ** 31 - 1)))

@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "stockroom",
+  "version": "1.0.0",
+  "title": "Stockroom",
+  "client": "client",
+  "entryTable": "stockroom.item",
+  "tables": [{
+    "name": "stockroom.item", "label": "Stock Item", "module": "Stockroom", "id_pattern": "prompt", "title_column": "item_name",
+    "columns": [
+      {"column_name": "item_name", "label": "Item name", "column_type": "Data"},
+      {"column_name": "place", "label": "Place", "column_type": "Choice", "choices": "Shelves\nBoxes"}
+    ]
+  }],
+  "permissions": [{"table": "stockroom.item", "role": "All", "can_read": true}]
+}

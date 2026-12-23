@@ -66,7 +66,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     // An app's rows are the platform's own, drawn in the element's shadow root: their tooltips are worked on the
     // element (events from the shadow reach it) and drawn in its shadow root.
     return attachRailTips({ root: app.host, layer: layer.current!, active: () => railRef.current, rowOf: rowOfTarget })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- an element keeps its frame for life
+  }, [app?.host]) // eslint-disable-line react-hooks/exhaustive-deps -- #1768: the app's element may take over the platform's
   useEffect(() => {
     if (app) return
     // The aside is always drawn by the time this runs.
@@ -123,7 +123,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         style={app ? undefined : { viewTransitionName: SIDEBAR_TRANSITION_NAME }}
       >
         <div ref={top} className="shrink-0" data-testid="sidebar-slot-top" />
-        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2 py-1' : ''}`} data-testid="sidebar-links">
+        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2' : ''}`} data-testid="sidebar-links">
           {children}
           {/* #1385 (slice 4): in an app, the app's declared sections, drawn by the shared bar (TopBar); then
               (slice 2) the platform's defaults. */}

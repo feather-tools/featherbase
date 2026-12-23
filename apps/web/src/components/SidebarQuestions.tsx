@@ -4,6 +4,7 @@ import { COMMENTS_TOPIC, ChevronDown, ChevronRight, MessageCircle, WAITING_QUEST
 import { GROUP_TONE, RAIL_ROW, ROW_IDLE, ROW_SELECTED, useSidebarRail } from './SidebarRail'
 import { useGoTo } from './go-to'
 import { getSessionUser } from '../lib/api'
+import { useRemembered } from '../lib/frame-memory'
 import { useNavigationSettings } from '../lib/nav-settings'
 import { useRealtime } from '../lib/realtime'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
@@ -24,7 +25,7 @@ export function SidebarQuestions() {
   const settings = useNavigationSettings()
   const user = getSessionUser()
   const changed = usePlatformChange()
-  const waiting = usePlatformRead<{ count: number }>(WAITING_QUESTIONS_PATH, { topics: [COMMENTS_TOPIC] }).data?.count ?? 0
+  const waiting = useRemembered('waiting-questions', usePlatformRead<{ count: number }>(WAITING_QUESTIONS_PATH, { topics: [COMMENTS_TOPIC] }).data?.count) ?? 0
   const open = settings.questionsOpen && waiting > 0 && !rail
   const first = usePlatformRead<{ items: { row_id: string; content: string }[] }>(open ? questionsAndNotesPath('to_me', { limit: String(SHOWN) }) : null, { topics: [COMMENTS_TOPIC] }).data
   useRealtime(user ? [`user:${user.row_id}`] : [], (e) => { if (e.event === 'notification' || e.event === 'conversation') void changed(COMMENTS_TOPIC) })

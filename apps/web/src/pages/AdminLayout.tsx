@@ -239,10 +239,6 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
   return (
     <>
     <div className="flex h-full flex-col bg-canvas">
-      {/* #465 D8: System Managers only, while a health check fails; above the
-          top bar, beside the preview banner. */}
-      <HealthBanner enabled={canManage} />
-      <SetupBanner enabled={canManage} />
       {/* #1253: no top bar. The shared bar draws the Admin's switcher, the
           notification bell (#1385: the platform's, on every page) and the "Search or Command" field at the top of
           the sidebar, and the account at its foot; a phone keeps a slim
@@ -277,11 +273,17 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
         {/* Page canvas */}
         {/* #1253 (Siraj, 17-Nov): the shell sets the page's width, and every page fills
             the white panel; no page caps itself. Running text keeps its own measure. */}
-        <main className={`${PAGE_PANEL}${fillHeight ? ' flex flex-col' : ''}`} data-testid="page-panel">
-          <div className={fillHeight ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'} data-testid="page-content">
-            <Outlet />
-          </div>
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* #465 D8: System Managers only, while a health check fails. #1768: over the page alone, never over the
+              sidebar, which would otherwise move down when one comes. */}
+          <HealthBanner enabled={canManage} />
+          <SetupBanner enabled={canManage} />
+          <main className={`${PAGE_PANEL}${fillHeight ? ' flex flex-col' : ''}`} data-testid="page-panel">
+            <div className={fillHeight ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'} data-testid="page-content">
+              <Outlet />
+            </div>
+          </main>
+        </div>
       </div>
     </div>
     </>
