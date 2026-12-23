@@ -2,7 +2,7 @@
 
 ### Requirement: A sub-table row's file belongs to the record
 
-A private file in a sub-table row's file column SHALL belong to the record the row is on: it opens for whoever may open that record, and for nobody else, whatever their access to the sub-table or to files in general. Moving the row within the record, or deleting it, SHALL leave the file on the record. A record's list of files SHALL leave out a file kept in a sub-table, or a sub-table column, that the reader may not read.
+A private file in a sub-table row's file column SHALL belong to the record the row is on: it opens for whoever may open that record, and for nobody else, whatever their access to the sub-table or to files in general. Moving the row within the record, or deleting it, SHALL leave the file on the record. A file put on a row itself, in none of its columns, SHALL stay with the row and open as the record does. A record's list of files SHALL leave out a file kept in a sub-table, or a sub-table column, that the reader may not read.
 
 #### Scenario: A photo in a new inspection's line
 
@@ -19,6 +19,11 @@ A private file in a sub-table row's file column SHALL belong to the record the r
 
 - **WHEN** a line with a photo is deleted from an inspection
 - **THEN** the photo stays among the inspection's files, and opens for the same people as before
+
+#### Scenario: A photo put on the line itself
+
+- **WHEN** an app's page puts a photo on a saved line, in none of the line's columns
+- **THEN** the page finds it on that line, and it opens for whoever may open the inspection
 
 #### Scenario: The inspection's share is taken back
 
@@ -78,7 +83,7 @@ on its rows SHALL be listed for someone who may read every row of it.
 
 ### Requirement: A file chosen on a record opens with the record once it is saved
 
-Saving a record, new or changed, SHALL tie to it, in the same change, each private file its own file columns or its sub-table rows point to that the person saving uploaded for that Table, or for that sub-table, and that no record holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
+Saving a record, new or changed, SHALL tie to it, in the same change, each private file its own file columns or its sub-table rows point to that the person saving uploaded for that Table, for that sub-table or for that very row, and that no other record or row holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
 
 #### Scenario: A new note's photo
 

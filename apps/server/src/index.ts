@@ -118,7 +118,7 @@ import { who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
-import { assertMayOpenFile, recordOf, recordOfFile } from './file-access'
+import { assertMayOpenFile, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
@@ -1526,10 +1526,8 @@ app.post('/api/upload_file', async (c) => {
   // the storage object exists, so a refused upload leaves nothing behind.
   // Read, not write: an own-rows grant may give create without write, and
   // its holders legitimately attach to their own rows.
-  let refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
-  let refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
-  // #1735: a file for a saved sub-table row goes on the row's record, and is judged there.
-  if (refTable && refName) ({ table: refTable, row: refName } = await recordOf(refTable, refName))
+  const refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
+  const refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
   // A ref_table with no ref_name attaches to the TABLE rather than to any
   // one row (DEL-R7 registers such files so deleting the Table sweeps them),
   // so the Table's own read grant is what there is to check.

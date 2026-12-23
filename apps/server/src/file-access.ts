@@ -8,7 +8,7 @@ import { tableRelation } from './table-engine'
 export interface FilePlace { row_id?: unknown; ref_table?: unknown; ref_name?: unknown; created_by?: unknown }
 
 /** #1735: a sub-table row has no standing of its own, so what is on one is on the record the row is on. */
-export async function recordOf(table: string, row: string): Promise<{ table: string; row: string }> {
+async function recordOf(table: string, row: string): Promise<{ table: string; row: string }> {
   const meta = await getMeta(table)
   if (meta.kind !== 'sub_table') return { table, row }
   const [line] = await sql`select parenttype, parent from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${row}`

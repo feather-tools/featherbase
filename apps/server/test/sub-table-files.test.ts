@@ -150,15 +150,24 @@ describe('#1735: a file in a sub-table row belongs to the record', () => {
     expect(await opens(stranger, url)).toBe(403)
   })
 
-  test("uploaded for a saved row, it is on the row's record at once, for someone who may change the record", async ({ admin, createUser }) => {
+  test("put on a saved row itself, it stays there and opens as the record does; a save moves one a column holds onto the record", async ({ admin, createUser }) => {
     const { writer, otherWriter, reader } = await people(admin, createUser)
     const check = await save(writer, { lines: [{ note: 'a' }] })
     const row = check.lines[0]!.row_id
-    const url = await uploaded(writer, 'line.png', LINE, { row })
-    expect(await tiedTo(url)).toEqual({ table: CHECK, row: check.row_id })
-    expect(await opens(reader, url)).toBe(200)
+    const loose = await uploaded(writer, 'loose.png', LINE, { row })
+    const held = await uploaded(writer, 'held.png', LINE, { row })
+    for (const url of [loose, held]) {
+      expect(await tiedTo(url)).toEqual({ table: LINE, row })
+      expect(await opens(reader, url)).toBe(200)
+      expect(await opens(otherWriter, url)).toBe(403)
+    }
     for (const refused of [otherWriter, reader]) await expectStatus(await upload(refused, 'no.png', LINE, { row }), 403)
-    await expectStatus(await upload(writer, 'no.png', LINE, { row: 'no-such-row' }), 404)
+    const saved = await save(writer, { row_id: check.row_id, updated_at: check.updated_at, lines: [{ ...check.lines[0], photo: held }] })
+    // Pages that show a row's own photos find them on the row.
+    expect(await tiedTo(loose)).toEqual({ table: LINE, row })
+    expect(await tiedTo(held)).toEqual({ table: CHECK, row: check.row_id })
+    await save(writer, { row_id: check.row_id, updated_at: saved.updated_at, lines: [] })
+    expect(await opens(reader, held)).toBe(200)
   })
 
   test("the record's files leave out one in a sub-table column the reader may not read", async ({ admin, createUser }) => {

@@ -16,7 +16,7 @@ import { UNTICK_INSTEAD, assertNothingRetained, deleteInstead, repointRowActivit
 import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
-import { ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
+import { fileColumns, ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
 import { RESERVED_COLUMNS, canRetire, seriesKey, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -971,30 +971,29 @@ interface SaveOptions {
  * save ties nothing.
  *
  * #1735: so for the files the record's sub-table rows point to, as stored by this save, uploaded for the sub-table or
- * for this Table. They are tied to the record, never to the row, which has no standing of its own.
+ * for this Table, or put on that very row. They are tied to the record, so they outlive the row. A file on a row that
+ * no column holds (a checklist's photos) stays on the row; it opens as the record does (file-access.ts).
  */
 async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, user: string) {
   const id = String(row[meta.row_key])
-  const tie = async (rows: RowValues[], columns: string[], uploadedFor: string[]) => {
+  const tie = async (rows: RowValues[], columns: string[], uploadedFor: string[], onLines: { table: string; ids: string[] } | null = null) => {
     const urls = rows.flatMap((held) => columns.map((column) => held[column]))
       .filter((value): value is string => typeof value === 'string' && value !== '')
     if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}
-      where file_url in ${tx(urls)} and ref_table in ${tx(uploadedFor)} and ref_name is null and created_by = ${user} and is_private`
+      where file_url in ${tx(urls)} and ((ref_table in ${tx(uploadedFor)} and ref_name is null)
+        ${onLines ? tx`or (ref_table = ${onLines.table} and ref_name in ${tx(onLines.ids)})` : tx``}) and created_by = ${user} and is_private`
   }
   await tie([row], fileColumns(meta), [meta.name])
   for (const grid of meta.columns.filter((column) => column.column_type === 'Sub-table')) {
     const lineMeta = await getMeta(grid.row_table!)
     const columns = fileColumns(lineMeta)
     if (!columns.length) continue
-    const lines = await tx`select ${tx(columns)} from ${tx(await tableRelation(lineMeta.name))}
+    const lines = await tx`select ${tx([lineMeta.row_key, ...columns])} from ${tx(await tableRelation(lineMeta.name))}
       where parent = ${id} and parenttype = ${meta.name} and parentfield = ${grid.column_name}`
-    await tie(lines as unknown as RowValues[], columns, [lineMeta.name, meta.name])
+    await tie(lines as unknown as RowValues[], columns, [lineMeta.name, meta.name], { table: lineMeta.name, ids: lines.map((line) => String(line[lineMeta.row_key])) })
   }
 }
 
-/** The columns that hold a file's address. */
-export const fileColumns = (meta: TableMeta) => meta.columns
-  .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image').map((column) => column.column_name)
 
 function assertStoredFileUrl(meta: TableMeta, row: RowValues, allowed: unknown) {
   if (meta.name === 'File' && String(row.file_url ?? '') !== String(allowed ?? ''))
