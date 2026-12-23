@@ -3,12 +3,14 @@ import { observeUnchangedRows, planImport, saveImportedRow } from '../import-cor
 import { getDoc } from '../document'
 import { createHash } from 'node:crypto'
 import { quoteIdent } from '../sql-identifier'
+import { actionTransaction } from '../action-transaction'
 import { AppError, errorMessage, orWhenRefused } from '../errors'
-import { checkLinksForUpdate, checkRowForInsert, saveDoc, saveSystemRow, validateRowForUpdate } from '../document'
+import { assertUserPermissions, checkLinksForUpdate, checkRowForInsert, saveSystemRow, validateRowForUpdate } from '../document'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
-import { assertDocPermission, assertPermission, permissionScope, permittedColumns, includesColumn } from '../permissions'
+import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isPrivileged, isSharedWith, permissionScope, permittedColumns } from '../permissions'
 import { registerCollectionAction, type CollectionActionContext } from '../actions'
 import { sql } from '../db'
+import { scopedWhere } from '../query'
 import { withStablePermissionReads, writesNoRememberedFacts } from '../permission-reads'
 import { canRetire, tableRelation, quoteRelation } from '../table-engine'
 
@@ -31,6 +33,8 @@ interface FailedRow {
   index: number
   message: string
   fields?: Record<string, string>
+  /** #1667: the person may not add or change this row; importing it refuses the whole file. */
+  forbidden?: true
 }
 
 type RowAction = 'update' | 'insert' | 'fail'
@@ -77,10 +81,15 @@ export const KEY_PADDING =
 // The stored side: the exact expression the key index is built on.
 const storedKey = (column: string) => `btrim((${quoteIdent(column)})::text, '${KEY_PADDING}')`
 
+//
+// #1667: a row the person can't read counts as not there, as in every list, so
+// neither the outcome nor its reason says that it is. `reader` is null for the
+// server's own copies, which match every row.
 async function resolveRows(
   meta: TableMeta,
   rows: unknown[],
   keyColumn: string,
+  reader: string | null,
 ): Promise<Resolution[]> {
   const keyOf = (row: unknown): string => {
     if (typeof row !== 'object' || row === null || Array.isArray(row)) return ''
@@ -106,7 +115,10 @@ async function resolveRows(
         : await sql`
             select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, created_by, ${retired} as retired
             from ${sql(tbl)} where ${sql.unsafe(storedKey(keyColumn))} = any(${wanted})`
+    const seen = reader === null || await isPrivileged(reader) ? null
+      : await rowsSeenBy(reader, meta, keyColumn, found.map((r) => ({ row_id: String(r.row_id), created_by: String(r.created_by) })))
     for (const r of found) {
+      if (seen && !seen.has(String(r.row_id))) continue
       const k = String(r.k)
       if (!matches.has(k)) matches.set(k, [])
       matches.get(k)!.push({
@@ -150,6 +162,48 @@ async function resolveRows(
   })
 }
 
+/** The metadata column of a match key; the Row ID has none, and whoever reads a row reads its ID. */
+const keyDefinition = (meta: TableMeta, keyColumn: string) => meta.columns.find((c) => c.column_name === keyColumn)
+
+/** #1667: which of these rows this person can read, their value in the key column included. The rows any list would
+ *  show them, by the list's own rule, and any shared with them. */
+async function rowsSeenBy(person: string, meta: TableMeta, keyColumn: string, found: { row_id: string; created_by: string }[]): Promise<Set<string>> {
+  const seen = new Set<string>()
+  if (!found.length) return seen
+  if (await hasPermission(person, meta.name, 'read')) {
+    const { table, where } = await scopedWhere(meta.name, person, [])
+    const listed = new Set((await sql`select ${sql(meta.row_key)} as row_id from ${sql(table)}
+      where ${where} and ${sql(meta.row_key)} = any(${found.map((r) => r.row_id)})`).map((r) => String(r.row_id)))
+    // A grant may reach the key column only on the rows a person added.
+    const definition = keyDefinition(meta, keyColumn)
+    const everywhere = !definition || includesColumn(await permittedColumns(person, meta.name, 'read', ''), definition)
+    for (const row of found) if (listed.has(row.row_id) && (everywhere || row.created_by === person)) seen.add(row.row_id)
+  }
+  for (const { row_id } of found)
+    if (!seen.has(row_id) && await isSharedWith(person, meta.name, row_id, 'read')
+      && await orWhenRefused(async () => Boolean(await getDoc(meta.name, row_id, person)), () => false, ['PermissionError', 'NotFoundError'])) seen.add(row_id)
+  return seen
+}
+
+/** #1667: matching on a column the person can't read would say which values it holds. */
+async function assertMayMatchOn(person: string, meta: TableMeta, keyColumn: string): Promise<void> {
+  const definition = keyDefinition(meta, keyColumn)
+  if (definition && !includesColumn(await permittedColumns(person, meta.name, 'read'), definition))
+    throw new AppError('PermissionError', `You can't match on ${definition.label || keyColumn}, because you can't read that column`)
+}
+
+/** #1667: the columns this file gives a matched row that the person can't read there. One they can't change either
+ *  refuses the row whatever it holds: saying nothing only for the stored value would give it away. */
+async function columnsNotSeen(person: string, meta: TableMeta, values: Record<string, unknown>, row: Resolution): Promise<string[]> {
+  const reads = await permittedColumns(person, meta.name, 'read', row.created_by)
+  const unseen = meta.columns.filter((c) => Object.hasOwn(values, c.column_name) && !includesColumn(reads, c))
+  if (!unseen.length || await isSharedWith(person, meta.name, row.row_id!, 'read')) return []
+  const changes = await isSharedWith(person, meta.name, row.row_id!, 'write') ? ALL_COLUMNS : await permittedColumns(person, meta.name, 'write', row.created_by)
+  const refused = unseen.find((c) => !includesColumn(changes, c))
+  if (refused) throw new AppError('PermissionError', `No write permission on column ${refused.column_name}`)
+  return unseen.map((c) => c.column_name)
+}
+
 // UPS-R1 — the whole-request permission gate, extended from IMP-R10's: a
 // run mixing inserts and updates checks both; own-rows scoping applies per
 // matched row; any refusal refuses the request whole, before any write.
@@ -166,9 +220,13 @@ async function assertRunPermitted(
     // matched row's creator (assertDocPermission semantics, batched).
     const scope = await permissionScope(user, table, 'write')
     if (scope === 'all') return
-    for (const u of updates) await assertDocPermission(user, table, 'write', u.created_by!)
+    for (const u of updates)
+      if (!(await isSharedWith(user, table, u.row_id!, 'write'))) await assertDocPermission(user, table, 'write', u.created_by!)
   }
 }
+
+const mayAddOrChange = async (person: string, table: string): Promise<boolean> =>
+  await hasPermission(person, table, 'create') || await hasPermission(person, table, 'write')
 
 // #145: resolveRows compares the trimmed text of the key (storedKey), so
 // only an EXPRESSION index on exactly that expression serves the query — a
@@ -260,11 +318,17 @@ registerCollectionAction('import', {
   },
 })
 
-// Only trusted server callers supply managedColumns or skipUnchanged. The
+interface ImportOptions {
+  skipUnchanged?: boolean
+  /** A copy the server runs itself: it matches every row and column, whoever it runs as. */
+  everyRow?: boolean
+}
+
+// Only trusted server callers supply managedColumns or options. The
 // registered HTTP handler above deliberately forwards context alone, never
 // caller args here. #971: skipUnchanged leaves a row that would change nothing
 // unsaved, so it runs no automations and its last-updated time stays.
-export async function importRows({ table, args, user }: CollectionActionContext, managedColumns: readonly string[] = [], opts: { skipUnchanged?: boolean } = {}) {
+export async function importRows({ table, args, user }: CollectionActionContext, managedColumns: readonly string[] = [], opts: ImportOptions = {}) {
     const rows = args.rows
     if (!Array.isArray(rows) || rows.length === 0)
       throw new AppError('ValidationError', 'Expected { rows: [...] } with at least one row')
@@ -312,23 +376,9 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           if (definition && (definition.read_only || ['Section Break', 'Column Break', 'Sub-table'].includes(definition.column_type))) continue
           if (!reaches(readColumns, definition)) continue
           if (!ownRowsOnly && !reaches(readEverywhere, definition)) continue
-          const matches = await resolveRows(meta, rows, column)
+          const matches = await resolveRows(meta, rows, column, user.row_id)
           // A single blank, duplicate or ambiguous key invalidates the column.
           if (matches.some((r) => r.action === 'fail')) continue
-          const hidden = await orWhenRefused(async () => {
-            let hides = false
-            for (const match of matches) {
-              if (match.action !== 'update') continue
-              // getDoc includes own-row, reference-scope and attached-row gates,
-              // and drops the Columns this caller may not read on that row: a
-              // key matched on a hidden value would disclose it.
-              const readable = await getDoc(table, match.row_id!, user.row_id)
-              hides ||= column !== ROW_KEY && !Object.hasOwn(readable, column)
-            }
-            return hides
-          }, () => undefined, ['PermissionError'])
-          if (hidden === undefined) continue
-          if (hidden) continue
           // Readable overlap still matters to an append-only caller. Whether
           // this key can authorize an upsert is a separate permission fact.
           const can_match = reaches(writeColumns, definition)
@@ -347,15 +397,19 @@ export async function importRows({ table, args, user }: CollectionActionContext,
     return writesNoRememberedFacts(meta) ? withStablePermissionReads(run) : run()
 }
 
-async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }: CollectionActionContext, managedColumns: readonly string[], opts: { skipUnchanged?: boolean }) {
+async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }: CollectionActionContext, managedColumns: readonly string[], opts: ImportOptions) {
     const upsert = parseUpsertArgs(meta, args)
     // #145 (ruled 2026-08-11): the match key gets its index the first time a
     // REAL keyed run uses it — before resolution, so even this request's
     // lookup is served. Rehearsals create nothing (IMP-I3's spirit covers
     // the catalog too).
+    const person = opts.everyRow ? null : user.row_id
+    if (upsert && person !== null) await assertMayMatchOn(person, meta, upsert.keyColumn)
     if (upsert && !args.dry_run) await ensureKeyIndex(table, upsert.keyColumn)
-    const resolutions = upsert ? await resolveRows(meta, rows, upsert.keyColumn) : null
-    if (resolutions) await assertRunPermitted(user.row_id, table, resolutions)
+    const resolutions = upsert ? await resolveRows(meta, rows, upsert.keyColumn, person) : null
+    // #1667: a check says which rows the person may not add or change, as long as they may do either; the import
+    // refuses the whole request for one of them.
+    if (resolutions && !(args.dry_run && await mayAddOrChange(user.row_id, table))) await assertRunPermitted(user.row_id, table, resolutions)
 
     // IMP-007: dry run — same gates, schema-level validation of every row
     // (types, reqd, choices, name rules, existing-name conflicts), zero
@@ -368,6 +422,7 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
       const actions: RowAction[] = []
       let fieldsUpdated = 0
       let fieldsKept = 0
+      let fieldsUnseen = 0
       let changed = 0
       let unchanged = 0
       let rowsKept = 0
@@ -386,21 +441,28 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
           continue
         }
         try {
+          if (resolution) await assertRunPermitted(user.row_id, table, [resolution])
           if (resolution?.action === 'update') {
             // The matched name is the row's identity for this run; validate
             // the mapped values as the update they will become. The insert
             // checks (name conflicts, reqd columns) do not apply.
             checkRowForUpdate(meta, row as Record<string, unknown>, resolution, upsert!)
-            // Refused if this person cannot read the row. The rehearsal then compares
-            // with what is stored, as the real import does; only counts leave here.
-            await getDoc(table, resolution.row_id!, user.row_id)
+            const given = updateValues(row as Record<string, unknown>, upsert!, resolution)
+            // The rehearsal compares with what is stored, as the real import does; only counts leave here. A value
+            // the person can't read is never compared: it counts as a change, whatever is stored (#1667).
+            const unseen = person === null ? [] : await columnsNotSeen(person, meta, given, resolution)
             const current = await getDoc(table, resolution.row_id!)
-            const plan = await planImport(meta, current, updateValues(row as Record<string, unknown>, upsert!, resolution), user.row_id)
+            const plan = await planImport(meta, current, Object.fromEntries(Object.entries(given).filter(([c]) => !unseen.includes(c))), user.row_id)
+            const planned = { ...plan.values, ...Object.fromEntries(unseen.map((c) => [c, given[c]])) }
             // A value kept as someone's correction is not written, so only the planned values are checked.
-            await checkLinksForUpdate(meta, plan.values, user.row_id, current)
-            fieldsUpdated += plan.fields_updated
+            await checkLinksForUpdate(meta, planned, user.row_id, current)
+            // The changed row must stay among the rows the person may reach, unless it is shared with them to change.
+            if (!(await isSharedWith(user.row_id, table, resolution.row_id!, 'write')))
+              await assertUserPermissions(user.row_id, meta, { ...current, ...planned })
+            fieldsUpdated += plan.fields_updated + unseen.length
+            fieldsUnseen += unseen.length
             fieldsKept += plan.fields_kept
-            if (plan.fields_updated > 0) changed++
+            if (plan.fields_updated + unseen.length > 0) changed++
             else unchanged++
             if (plan.fields_kept > 0) rowsKept++
             conflicts += plan.conflicts.length
@@ -417,11 +479,12 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
             index,
             message: errorMessage(err),
             ...(err instanceof AppError && err.fields ? { fields: err.fields } : {}),
+            ...(err instanceof AppError && err.type === 'PermissionError' ? { forbidden: true as const } : {}),
           })
           actions.push('fail')
         }
       }
-      if (!resolutions) return { dry_run: true, valid: rows.length - failed.length, failed, changed: 0, unchanged: 0, rows_kept: 0, conflicts: 0, fields_updated: 0, fields_kept: 0, tracks_changes: meta.track_changes }
+      if (!resolutions) return { dry_run: true, valid: rows.length - failed.length, failed, changed: 0, unchanged: 0, rows_kept: 0, conflicts: 0, fields_updated: 0, fields_kept: 0, fields_unseen: 0, tracks_changes: meta.track_changes }
       return {
         dry_run: true,
         valid: rows.length - failed.length,
@@ -438,6 +501,7 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
         conflicts,
         fields_updated: fieldsUpdated,
         fields_kept: fieldsKept,
+        fields_unseen: fieldsUnseen,
         tracks_changes: meta.track_changes,
       }
     }
@@ -451,63 +515,68 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
     // RVT-R1 (spec 0005): record every row this part writes — id, action,
     // and the updated_at stamp the write left — so the run is revertable.
     const touched: TouchedRow[] = []
-    // Only a keyed run skips, so it has resolutions.
-    const unchanged = opts.skipUnchanged
-      ? await observeUnchangedRows(meta, rows.flatMap((row, index) => resolutions![index].action === 'update'
-        ? [{ row_id: resolutions![index].row_id!, values: updateValues(row as Record<string, unknown>, upsert!, resolutions![index]) }]
-        : []), user.row_id, runId)
-      : new Set<string>()
-    for (const [index, row] of rows.entries()) {
-      if (typeof row !== 'object' || row === null || Array.isArray(row)) {
-        failed.push({ index, message: 'row must be an object' })
-        continue
-      }
-      const resolution = resolutions?.[index]
-      if (resolution && resolution.action === 'fail') {
-        failed.push({ index, message: resolution.message! })
-        continue
-      }
-      try {
-        if (resolution?.action === 'update') {
-          const record = row as Record<string, unknown>
-          // Validate the incoming payload before protected fields are removed,
-          // exactly as the check step does. A conflict cannot legitimize bad data.
-          checkRowForUpdate(meta, record, resolution, upsert!)
-          if (unchanged.has(resolution.row_id!)) {
+    // #1667: one transaction for the request, so a row the person may not add or change refuses all of it: the rows
+    // before it are not left behind. A row refused for its own values fails alone, as ever.
+    await actionTransaction(async () => {
+      // Only a keyed run skips, so it has resolutions.
+      const unchanged = opts.skipUnchanged
+        ? await observeUnchangedRows(meta, rows.flatMap((row, index) => resolutions![index].action === 'update'
+          ? [{ row_id: resolutions![index].row_id!, values: updateValues(row as Record<string, unknown>, upsert!, resolutions![index]) }]
+          : []), user.row_id, runId)
+        : new Set<string>()
+      for (const [index, row] of rows.entries()) {
+        if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+          failed.push({ index, message: 'row must be an object' })
+          continue
+        }
+        const resolution = resolutions?.[index]
+        if (resolution && resolution.action === 'fail') {
+          failed.push({ index, message: resolution.message! })
+          continue
+        }
+        try {
+          if (resolution?.action === 'update') {
+            const record = row as Record<string, unknown>
+            // Validate the incoming payload before protected fields are removed,
+            // exactly as the check step does. A conflict cannot legitimize bad data.
+            checkRowForUpdate(meta, record, resolution, upsert!)
+            if (person !== null) await columnsNotSeen(person, meta, updateValues(record, upsert!, resolution), resolution)
+            if (unchanged.has(resolution.row_id!)) {
+              updated++
+              touched.push({ row_id: resolution.row_id!, action: 'updated', stamp: stampOf(resolution.updated_at) })
+              continue
+            }
+            const { saved, version, changed: rowChanged } = await saveImportedRow(meta, updateValues(record, upsert!, resolution), user.row_id, runId, true, managedColumns)
             updated++
-            touched.push({ row_id: resolution.row_id!, action: 'updated', stamp: stampOf(resolution.updated_at) })
-            continue
+            if (rowChanged) changed++
+            touched.push({ row_id: String(saved.row_id), action: 'updated', stamp: stampOf(saved.updated_at), ...(version ? { version } : {}) })
+          } else {
+            const { saved } = await saveImportedRow(meta, row as Record<string, unknown>, user.row_id, runId, false, managedColumns)
+            inserted++
+            touched.push({
+              row_id: String(saved[ROW_KEY]),
+              action: 'inserted',
+              stamp: stampOf(saved.updated_at),
+            })
           }
-          const { saved, version, changed: rowChanged } = await saveImportedRow(meta, updateValues(record, upsert!, resolution), user.row_id, runId, true, managedColumns)
-          updated++
-          if (rowChanged) changed++
-          touched.push({ row_id: String(saved.row_id), action: 'updated', stamp: stampOf(saved.updated_at), ...(version ? { version } : {}) })
-        } else {
-          const { saved } = await saveImportedRow(meta, row as Record<string, unknown>, user.row_id, runId, false, managedColumns)
-          inserted++
-          touched.push({
-            row_id: String(saved[ROW_KEY]),
-            action: 'inserted',
-            stamp: stampOf(saved.updated_at),
+        } catch (err) {
+          if (err instanceof AppError && err.type === 'PermissionError') throw err
+          failed.push({
+            index,
+            message: errorMessage(err),
+            ...(err instanceof AppError && err.fields ? { fields: err.fields } : {}),
           })
         }
-      } catch (err) {
-        if (err instanceof AppError && err.type === 'PermissionError') throw err
-        failed.push({
-          index,
-          message: errorMessage(err),
-          ...(err instanceof AppError && err.fields ? { fields: err.fields } : {}),
-        })
       }
-    }
-    // A hook on a row saved above may have written a row already judged
-    // unchanged: as its own save would have, that row fails on its old stamp.
-    if (unchanged.size && (inserted || updated > unchanged.size)) {
-      const after = new Map((await sql`select ${sql(meta.row_key)} as row_id, updated_at from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = any(${[...unchanged]})`).map(r => [String(r.row_id), stampOf(r.updated_at)]))
-      for (const [index, resolution] of resolutions!.entries())
-        if (resolution.action === 'update' && unchanged.has(resolution.row_id!) && after.get(resolution.row_id!) !== stampOf(resolution.updated_at))
-          failed.push({ index, message: 'The row changed while this import ran' })
-    }
+      // A hook on a row saved above may have written a row already judged
+      // unchanged: as its own save would have, that row fails on its old stamp.
+      if (unchanged.size && (inserted || updated > unchanged.size)) {
+        const after = new Map((await sql`select ${sql(meta.row_key)} as row_id, updated_at from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = any(${[...unchanged]})`).map(r => [String(r.row_id), stampOf(r.updated_at)]))
+        for (const [index, resolution] of resolutions!.entries())
+          if (resolution.action === 'update' && unchanged.has(resolution.row_id!) && after.get(resolution.row_id!) !== stampOf(resolution.updated_at))
+            failed.push({ index, message: 'The row changed while this import ran' })
+      }
+    })
     await writeImportLog(table, user.row_id, { inserted, updated, upsert }, failed, { ...context, run_id: runId }, touched)
     // #687: every writing run names its run ID, so the caller can undo it.
     if (!upsert) return { inserted, failed, run_id: runId }

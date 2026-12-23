@@ -95,7 +95,7 @@ describe('spreadsheet-import', () => {
       refusal.catch(() => {})
     })
     await step("the check is refused, saying they can't match on a column they can't read", async () => {
-      const says = { status: 403, type: 'PermissionError', message: expect.stringMatching(/can't match on supplier_code.*can't read/) }
+      const says = { status: 403, type: 'PermissionError', message: expect.stringMatching(/can't match on supplier.code.*can't read/i) }
       await expect(refusal).rejects.toMatchObject(says)
       await expect(shop.post(PATH, run)).rejects.toMatchObject(says)
       expect((await sql`select price from featherbase.imp_price_list`).map((r) => Number(r.price))).toEqual([60])
@@ -134,5 +134,20 @@ describe('spreadsheet-import', () => {
       expect(answer.valid).toBe(2)
       expect(answer.failed).toEqual([{ index: 1, message: expect.stringMatching(/South/), forbidden: true }])
     })
+  })
+  test('a check names the rows a person may not add or change; one who may do neither is refused', async ({ admin, createUser }) => {
+    const LIST = 'Imp Rights List'
+    const path = `/api/table/${encodeURIComponent(LIST)}:import`
+    await makeTable(admin, { name: LIST, id_pattern: 'IRL-.###', columns: ['code', 'note'] })
+    const adder = await createUserWithRole(admin, createUser, { role: 'Imp Adder', table: LIST, can_read: true, can_create: true })
+    const changer = await createUserWithRole(admin, createUser, { role: 'Imp Changer', table: LIST, can_read: true, can_write: true })
+    const reader = await createUserWithRole(admin, createUser, { role: 'Imp Reader', table: LIST, can_read: true })
+    await admin.post(path, { rows: [{ code: 'A', note: 'old' }] })
+    const run = { key_column: 'code', columns: ['code', 'note'], rows: [{ code: 'A', note: 'new' }, { code: 'B', note: 'new' }] }
+    expect((await adder.post<Check>(path, { ...run, dry_run: true })).failed).toEqual([{ index: 0, message: expect.any(String), forbidden: true }])
+    expect((await changer.post<Check>(path, { ...run, dry_run: true })).failed).toEqual([{ index: 1, message: expect.any(String), forbidden: true }])
+    await expectApiError(reader.post(path, { ...run, dry_run: true }), { status: 403 })
+    for (const person of [adder, changer, reader]) await expectApiError(person.post(path, run), { status: 403 })
+    expect((await sql`select code, note from featherbase.imp_rights_list`).map((r) => [r.code, r.note])).toEqual([['A', 'old']])
   })
 })
