@@ -69,8 +69,6 @@ export { LinkLine, LinkSection, TickMark, ToneChip, type ChipTone } from './Link
 export { FindingCard, type FindingTone } from './FindingCard'
 export { RecordRetirement, RetiredBadge, RetiredNotice, RetireDialog, recordPath, tableRecordsPath, useReactivate, type RetiredRecord } from './Retirement'
 // Still changing: the table look, with the list view redesign (#1623).
-// Still changing: a table with column bands and groups that open, drawn first by runtime pages (#1410).
-export { BandedTable, type BandedBand, type BandedColumn, type BandedGroup } from './BandedTable'
 export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fmtColumn, headCellClasses, isNumberKind, kindOfColumnType, kindOfValues, RowDensityContext, TABLE_CLASSES, useRowDensity, type ColumnKind, type RowDensity } from './TableLook'
 export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
 export { PartsBar, partsText, type Part } from './PartsBar'
@@ -87,7 +85,9 @@ export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, 
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
-export { TableList } from './TableList'
+export { metaPath } from './platform-reads'
+export { TableForm, type TableFormProps } from './TableForm'
+export { TableList, type TableListShape } from './TableList'
 export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 export { failureMessage } from './refusal'
 export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from './rows-read-only'
@@ -97,7 +97,7 @@ export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWo
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
