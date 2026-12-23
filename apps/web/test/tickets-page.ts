@@ -8,6 +8,7 @@ import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import { expect } from 'vitest'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import type { TestClient } from 'feather-testing-postgres'
 import { createSession, type Session } from 'feather-testing-postgres/session'
 import { settleSandboxRequests } from 'server/test/pg-test-shared'
@@ -30,6 +31,8 @@ if (!HTMLDialogElement.prototype.showModal) {
  *  session, and hands back a Session that drives the page. */
 export async function openTickets(as: TestClient, query = ''): Promise<{ session: Session }> {
   await settleSandboxRequests()
+  // #1703: a package's page, not the Admin.
+  thisPageIsTheAdmin(false)
   localStorage.setItem('fc_token', as.token!)
   localStorage.setItem('fc_user', JSON.stringify({ row_id: as.user }))
   window.history.replaceState(null, '', `/tickets/${query}`)

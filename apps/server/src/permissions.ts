@@ -263,13 +263,13 @@ export async function assertPermission(
  * they can read or create in, and whether they can use the Admin screens.
  * Sub-tables and dropped Tables never count (same filter as
  * /api/navigable_tables). Grants to the implicit built-in `All` role (they come
- * from packages) make a Table listable but do not by themselves earn the
+ * from apps) make a Table listable but do not by themselves earn the
  * Admin shell.
  *
  * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
  * landing and "Open Admin" all read it. It needs a Table grant of the
  * principal's own or a shared row, on any Table. ADR 0030 took down #659's
- * exception for the Tables of packages with pages of their own: a package's
+ * exception for the Tables of apps with pages of their own: an app's
  * Tables are Tables like any other, and the person's roles decide.
  */
 export async function tableAccessFor(

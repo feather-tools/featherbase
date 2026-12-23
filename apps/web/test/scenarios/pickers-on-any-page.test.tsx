@@ -1,4 +1,4 @@
-// #1670: the platform's record and person picker on a package's page (test-apps/visits, ./visits-page). The Admin half
+// #1670: the platform's record and person picker on an app's page (test-apps/visits, ./visits-page). The Admin half
 // is the real Admin form. Both against the in-process server, as a person with the app's role.
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect } from 'vitest'

@@ -12,7 +12,7 @@ import {
   defaultParseSearch,
   useLocation,
 } from '@tanstack/react-router'
-import { STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
@@ -47,6 +47,7 @@ import { Jobs } from './pages/Jobs'
 import { AccessTokens } from './pages/AccessTokens'
 import { SignInMethods } from './pages/SignInMethods'
 import { Starred } from './pages/Starred'
+import { QuestionsAndNotes } from './pages/QuestionsAndNotes'
 import { AccessExplanation } from './pages/AccessExplanation'
 import { AccountLayout, PersonFrame } from './pages/AccountLayout'
 import { AgentConnectPage } from './pages/AgentConnect'
@@ -337,6 +338,16 @@ const starredRoute = createRoute({
     if (!getToken()) throw redirect({ href: loginHref(location.href) })
   },
   component: Starred,
+})
+
+// #1654: likewise their questions and notes.
+const questionsAndNotesRoute = createRoute({
+  getParentRoute: () => personFrameRoute,
+  path: QUESTIONS_AND_NOTES_PATH,
+  beforeLoad: ({ location }) => {
+    if (!getToken()) throw redirect({ href: loginHref(location.href) })
+  },
+  component: QuestionsAndNotes,
 })
 
 // PRN-001: print view lives OUTSIDE the Admin layout — no navbar/sidebar.
@@ -1206,7 +1217,7 @@ const exploreRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  personFrameRoute.addChildren([unavailableRoute, starredRoute]),
+  personFrameRoute.addChildren([unavailableRoute, starredRoute, questionsAndNotesRoute]),
   featherbaseIndexRoute,
   loginRoute,
   agentConnectRoute,

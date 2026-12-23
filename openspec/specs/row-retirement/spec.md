@@ -172,11 +172,11 @@ Table already has, such as one loaded from another system.
 - **WHEN** "Sample plant" arrives from the source marked active and the user retires it
 - **THEN** it is retired and still marked active, as the source says
 
-### Requirement: Retiring and reactivating work on any package's page
+### Requirement: Retiring and reactivating work on any app's page
 
-A package's page SHALL be able to show a record's retirement as the Admin does: that it is
+An app's page SHALL be able to show a record's retirement as the Admin does: that it is
 retired, by whom, when and why, with a way to retire it that asks for the reason and a way to
-reactivate it. The package SHALL declare nothing for it. What is done on the package's page SHALL
+reactivate it. The app SHALL declare nothing for it. What is done on the app's page SHALL
 show in the Admin and in the record's history, and the other way round.
 
 #### Scenario: A task is retired on its app's page and reactivated in the Admin

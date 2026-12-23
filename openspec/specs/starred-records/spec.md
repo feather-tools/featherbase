@@ -245,9 +245,9 @@ When it is deleted and a new task is numbered T-1
 Then the user has no starred records
 ```
 
-### Requirement: A package's page stars its own records
+### Requirement: An app's page stars its own records
 
-A package's page SHALL be able to show the user's star on its records with the platform's own component, and declare nothing to do it. It is the same star as in the Admin, and changing it there changes the sidebar of the same page at once.
+An app's page SHALL be able to show the user's star on its records with the platform's own component, and declare nothing to do it. It is the same star as in the Admin, and changing it there changes the sidebar of the same page at once.
 
 #### Scenario: Star a ticket in Tickets
 

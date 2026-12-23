@@ -29,14 +29,14 @@ A `<button data-header>` is drawn by Featherbase in the page's header.
 
 ## React stays, inside
 
-The list and the form a tag places are the same React components the Admin and every package use. Nothing is
+The list and the form a tag places are the same React components the Admin and every app use. Nothing is
 rewritten, and a fix to the list reaches every page. Only the page around them is HTML, because HTML needs no build,
 an agent writes it well, and the agreed prototype can be the page itself: pages load the look kit's classes.
 
 ## Pages are trusted
 
 Pages are written by the people who build for a client and, later, by people at the client. They are trusted as
-packages are (ADR 0030), so there is no sandbox. A page runs as the person looking, with their sign-in; it may call any address of the
+apps are (ADR 0030), so there is no sandbox. A page runs as the person looking, with their sign-in; it may call any address of the
 server and load a library.
 
 - **The server decides what the person may read and change**, as for every other screen. A page adds no right.
@@ -62,7 +62,7 @@ Rules that must always hold, or that change several rows together, belong in an 
 - **An agent seeing the page.** It should look at a screenshot before it shows a person. Next step, and the largest
   gain left for design.
 - **History.** Going back to an earlier version of a page.
-- **Moving a page** from one site to another, or into a package's folder in Git.
+- **Moving a page** from one site to another, or into an app's folder in Git.
 - **Taking pieces off the platform's own Table screens.** Minus and plus work on a page, not yet on the Admin's list of a Table.
 - **A dialog of a page's own dims only the page**, not the sidebar, since it is drawn in a frame.
 

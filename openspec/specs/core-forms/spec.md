@@ -562,9 +562,9 @@ While an editable form has unsaved changes, a bar SHALL stay in view at the foot
 - **WHEN** the person switches tabs on the same row, or leaves a new row holding only prefilled values nobody changed
 - **THEN** nothing asks
 
-### Requirement: A package's page picks linked rows as the Admin does
+### Requirement: An app's page picks linked rows as the Admin does
 
-A package's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person may open its Table, unless the page gives its own ways.
+An app's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person can open it, unless the page gives its own ways.
 
 #### Scenario: A visit's site is picked by a few letters on the app's page
 
@@ -588,7 +588,7 @@ Then beside the site picker is a way to open "North Yard"
 
 ### Requirement: One picker chooses a person, by what people know them by
 
-The platform SHALL have one person picker, used in the Admin and on any package's page. It SHALL find people by name, @username, address or employee code, show each by name and never by their id, and offer only the people the server's people search gives this person. A page MAY leave out people it has already chosen.
+The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name, @username, address or employee code, show each by name and never by their id, and offer only the people the server's people search gives this person. A page MAY leave out people it has already chosen.
 
 #### Scenario: A visit's lead is picked by name on the app's page
 
@@ -613,25 +613,25 @@ Then the visit planner is told they can't look people up here
 And no one is offered
 ```
 
-### Requirement: A package's page learns which field is wrong
+### Requirement: An app's page learns which field is wrong
 
-When the platform refuses a call from a package's page and names the fields at fault, the refusal the SDK gives the page SHALL carry each field's words and the platform's error type, so the page can show them beside the box as the Admin's form does. A refusal that names no field SHALL carry its message and status as before.
+When the platform refuses a call from an app's page and names the fields at fault, the refusal the SDK gives the page SHALL carry each field's words and the platform's error type, so the page can show them beside the box as the Admin's form does. A refusal that names no field SHALL carry its message and status as before.
 
 #### Scenario: A refused save names two fields
 
-- **WHEN** a package's page saves an order and the platform refuses it, saying the quantity must be at least 1 and the due day is required
+- **WHEN** an app's page saves an order and the platform refuses it, saying the quantity must be at least 1 and the due day is required
 - **THEN** the page's refusal carries both, each under its field's name, with the type ValidationError
 
 #### Scenario: A refusal about no field
 
-- **WHEN** a package's page reads something the person may not read
+- **WHEN** an app's page reads something the person may not read
 - **THEN** the refusal carries the platform's words and the type PermissionError, and no fields
 
-### Requirement: A package's form saves as safely as the Admin's
+### Requirement: An app's form saves as safely as the Admin's
 
-A package's page SHALL be able to edit a record through the UI kit, with nothing declared, and get the Admin's form's own parts: whether the edits are saved, each field's error beside its box, the notice when someone else changed the record, a refusal instead of overwriting their change, and a question before leaving or reloading with unsaved edits.
+An app's page SHALL be able to edit a record through the UI kit, with nothing declared, and get the Admin's form's own parts: whether the edits are saved, each field's error beside its box, the notice when someone else changed the record, a refusal instead of overwriting their change, and a question before leaving or reloading with unsaved edits.
 
-#### Scenario: A Task edited on a package's page while someone else changes it
+#### Scenario: A Task edited on an app's page while someone else changes it
 
 ```gherkin
 Given a Task of the app "other" open for editing on the app's page
@@ -653,12 +653,12 @@ Then it shows their quantity, with nothing unsaved
 
 #### Scenario: Leaving with unsaved edits
 
-- **WHEN** a package's form has unsaved edits and the page is reloaded or left
+- **WHEN** an app's form has unsaved edits and the page is reloaded or left
 - **THEN** the browser asks first; with nothing unsaved it does not
 
-### Requirement: A package's page places the field for any column, as the Admin's form draws it
+### Requirement: An app's page places the field for any column, as the Admin's form draws it
 
-A package's page SHALL be able to place the platform's own field for any column of a Table, and naming the Table and the column is enough. The field SHALL show the column's label, a mark when it is required, its description, the control for the column's type and the error the server gave it. A read-only column SHALL be shown and not changeable.
+An app's page SHALL be able to place the platform's own field for any column of a Table, and naming the Table and the column is enough. The field SHALL show the column's label, a mark when it is required, its description, the control for the column's type and the error the server gave it. A read-only column SHALL be shown and not changeable.
 
 #### Scenario: A visit's date, kind and whether it's done are set on the app's page
 

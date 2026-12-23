@@ -1,4 +1,4 @@
-/* The UI kit's design tokens, and nothing else: no sources, no rules. styles.css imports them; a package's own
+/* The UI kit's design tokens, and nothing else: no sources, no rules. styles.css imports them; an app's own
    Tailwind references them (`@import '@featherbase/ui-kit/theme.css' theme(reference)`), so its utilities name the
    platform's tokens while the platform's stylesheet, served once at run time, holds their values (ADR 0030 §4). */
 

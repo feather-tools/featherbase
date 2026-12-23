@@ -1,8 +1,8 @@
 // @featherbase/ui-kit (ADR 0030 §4): the platform's screen building blocks, for the platform's own
-// screens and for every package's. There is one list, this file, and every name in it is public.
+// screens and for every app's. There is one list, this file, and every name in it is public.
 //
-// A package's page gets the kit at run time from the platform (the import map the server writes
-// into its index.html), so a fix reaches every package at the next deploy. `featherbase validate`
+// An app's page gets the kit at run time from the platform (the import map the server writes
+// into its index.html), so a fix reaches every app at the next deploy. `featherbase validate`
 // refuses an import of a name this file does not export (apps/server/src/package-imports.ts reads it,
 // following `export *`).
 //
@@ -42,7 +42,7 @@ export { Segmented } from './Segmented'
 export { ViewToggle, type ViewMode } from './ViewToggle'
 export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type PanePlaceValue, type ResolvedPanePlace } from './PanePlace'
 export { KindTag, LinkActions, LinkChip, nameAndCode, smallActionClasses } from './LinkChip'
-export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
+export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, thisPageIsTheAdmin, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
 export { ActingBy, PersonLabel, RowPersonLabel } from './PersonLabel'
 export { Assignments, assignmentsPath } from './Assignments'
 export { CountChip, GroupChip, NoneFold } from './GroupChip'
@@ -61,6 +61,10 @@ export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPick
 export { AttachControl, ColumnControl, ColumnField, type ColumnControlProps, type KitColumn } from './ColumnField'
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
+export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordActivity } from './Comments'
+export { commentAnchor } from './ConversationEntry'
+export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'
+export type { ChangeFormat, ChangeWords, RecordVersion } from './ConversationChanges'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
 export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
 export { Calendar } from './Calendar'
@@ -78,7 +82,7 @@ export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
-// #1665: the list of a Table, the same in the Admin and on any package's page
+// #1665: the list of a Table, the same in the Admin and on any app's page
 export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
@@ -94,7 +98,7 @@ export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from '.
 export { Indicator, indicatorHue, isSourceColumn } from './Indicator'
 export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWording } from './ListFilterChips'
 
-// How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
+// How a kit component reads and writes the platform's data, in the Admin and on any app's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'

@@ -13,7 +13,7 @@ const ready = platform(async () => ({ blob: new Blob(['%PDF-1.7'], { type: 'appl
 const making = platform(() => new Promise(() => {}))
 const refused = platform(async () => { throw new PlatformRefusal("You don't have read permission on Task.", 403, 'PermissionError') })
 
-/** RecordPdf: a record's PDF, in its Table's print format, from the Admin's print page or any package's page. */
+/** RecordPdf: a record's PDF, in its Table's print format, from the Admin's print page or any app's page. */
 const meta = {
   title: 'Shop floor/RecordPdf',
   component: RecordPdf,

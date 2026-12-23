@@ -1,5 +1,5 @@
 import { storedTable } from './views'
-import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_ROOT, ACCOUNT_SIGN_IN_METHODS_PATH, ADMIN_PAGES, pageHref, STARRED_PATH, type CommandDestinations, type CommandPageDestination } from 'shared'
+import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_ROOT, ACCOUNT_SIGN_IN_METHODS_PATH, ADMIN_PAGES, pageHref, QUESTIONS_AND_NOTES_PATH, STARRED_PATH, type CommandDestinations, type CommandPageDestination } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
 import { getMeta } from './meta'
@@ -130,6 +130,7 @@ function accountPages(user: string, add: AddPage) {
   add('What You Can See', `${ACCOUNT_ROOT}/access/${encodeURIComponent(user)}`, 'Account')
   add('Connected Apps', ACCOUNT_CONNECTED_APPS_PATH, 'Account')
   add('Starred', STARRED_PATH, 'Account')
+  add('Questions And Notes', QUESTIONS_AND_NOTES_PATH, 'Account')
 }
 
 /** An app the person can open, and the tabs it declares. */

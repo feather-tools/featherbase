@@ -75,11 +75,15 @@ scenario("A task shared on its app's page", async ({ admin, createUser }, step) 
     expect(within(await panel()).getByTestId('share-row')).toHaveTextContent('Suresh Example')
   })
   await step('the user takes it back in the Admin', async () => {
+    // Its history is on the screen meanwhile, and says so without being opened again.
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }, LONG))
+    await screen.findByText(/shared this with/, {}, LONG)
+    await panel()
     await userEvent.click(screen.getByRole('button', { name: 'Take Back: Suresh Example' }))
     await screen.findByText('Suresh Example can no longer open this record through sharing.', {}, LONG)
     expect(await opens()).toBe(403)
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }, LONG))
     await waitFor(() => expect(screen.getByTestId('activity-timeline')).toHaveTextContent(/shared this with Suresh Example, to view.*took this back from Suresh Example/), LONG)
   })
   await step("the app's page shows it is shared with nobody", async () => {

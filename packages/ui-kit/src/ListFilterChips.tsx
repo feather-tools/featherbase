@@ -1,5 +1,5 @@
 // A list's filters as a person reads them (#792, #1289): each as a big chip, with Clear All Filters, and the Add filter
-// row that makes one. #1665: the UI kit's, so the Admin's list and the list a package's page places show and add
+// row that makes one. #1665: the UI kit's, so the Admin's list and the list an app's page places show and add
 // filters the same way, Linked to… and its chains (#1276) included. The Admin adds, through the props, its own way of
 // naming a record a filter names.
 import { Fragment, useState, type ReactNode } from 'react'

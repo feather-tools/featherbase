@@ -40,10 +40,9 @@ import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
 import { RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
-import { OpenInApp } from './OpenInApp'
+import { OpenInApp, useOwnRecordPages } from './OpenInApp'
 import { RecordNav } from './RecordNav'
 import { RecordStar } from './RowStar'
-import { RecordShare } from './RecordShare'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
 import { LinkSaveContext } from './LinkTickList'
@@ -55,7 +54,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, SharedWithYou, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
@@ -125,6 +124,7 @@ export function FormView({
   prefill?: Row
   isNew?: boolean
 }) {
+  const ownPages = useOwnRecordPages()
   const meta = useMeta(table)
   usePageTitle(tableLabel(table, meta.data))
   const describedTable = useMeta(name, table === 'Table' && !isNew)
@@ -151,6 +151,8 @@ export function FormView({
     queryFn: () =>
       api.get<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}`),
   })
+  // #1654: the glance, the comments and history: read again whatever changed the record.
+  useRecordChanged(table, name, doc.data?.updated_at as string | undefined)
   const access = useRowCapabilities(table, name, !isNew && doc.isSuccess, doc.data?.updated_at)
   const session = useWhoAmI()
 
@@ -207,8 +209,8 @@ export function FormView({
   const nav = useNavigation()
   const rowNav = nav?.step.screen === 'row' && nav.step.table === table && nav.step.row === name ? nav : null
   const pathView = rowNav?.step.view
-  // #1273 (A1): a record page opens on Form.
-  const [area, setLocalArea] = useState<string>(tabOf(pathView))
+  // #1273 (A1): a record page opens on Form; #1654: at a link to one of its comments, on Activity.
+  const [area, setLocalArea] = useState<string>(() => (!pathView && location.hash.startsWith(`#${commentAnchor('')}`) ? 'Activity' : tabOf(pathView)))
   useEffect(() => { if (pathView) setLocalArea(tabOf(pathView)) }, [pathView])
   // #1273 (A3, D3): how the Links tab reads, and the group a title chip jumps to.
   const linksPref = useLinksPreference(table, rowNav?.step.linksAs)
@@ -523,7 +525,6 @@ export function FormView({
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
       if (!isNew) takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
-      await queryClient.invalidateQueries({ queryKey: ['activity', table, name] })
       // #1257: a Person's email change cancels their invites on the server; the
       // Sign-in methods panel reads them again rather than show them as live.
       if (table === 'Person') await queryClient.invalidateQueries({ queryKey: ['user-identities', name] })
@@ -735,7 +736,7 @@ export function FormView({
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {!isNew && <RecordNav table={table} name={name} />}
           {!isNew && <OpenInApp table={table} row={name} />}
-          {!isNew && <RecordShare table={table} name={name} />}
+          {!isNew && <ShareButton table={table} row={name} />}
           {table === 'Data Source' && !isNew && (
             <RouterLink
               to="/featherbase/admin/source/$name"
@@ -1169,9 +1170,9 @@ export function FormView({
         { id: 'Map', label: 'Map', content: <RowMap table={table} name={name} /> },
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
           {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
-          <div className="max-w-3xl space-y-4">
-            <ActivityTimeline table={table} name={name} />
-            {m.enable_discussion && access.data?.comment && <Comments table={table} name={name} />}
+          <div className="max-w-4xl">
+            {/* A ticket a comment became opens where this person works with it. */}
+            <RecordPagesProvider pageFor={ownPages}><Comments table={table} name={name} /></RecordPagesProvider>
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">

@@ -1,4 +1,4 @@
-// starred-records (#1683): the star on a package's own page, proved in the real Tickets page, and where a starred
+// starred-records (#1683): the star on an app's own page, proved in the real Tickets page, and where a starred
 // record opens for someone who can't use the Admin. The Admin's own screens are in starred-records.test.tsx.
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'

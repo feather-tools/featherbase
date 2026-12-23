@@ -4,7 +4,7 @@ import { conditionFilters, meets, piecesOff, readValues, words, type PageFacts }
 import { Button, RecordLink, TableForm, TableList, pageCalls, usePlatformChange, type TableListShape } from '@featherbase/ui-kit'
 
 // #1410 (ADR 0032): the platform's own screens as tags of a page. Each tag draws the shared component the Admin and
-// every package use; its settings say what to take off (`without`), and the tags inside it say what to add.
+// every app uses; its settings say what to take off (`without`), and the tags inside it say what to add.
 
 type Row = Record<string, unknown>
 /** What the tags of a page share with the frame around them. */

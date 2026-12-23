@@ -159,7 +159,7 @@ test('a package an explicit path supplies is taken from there, not also from the
     // With no explicit copy, the checkout's still serves it.
     expect(await appLibraryPaths([])).toEqual([resolve(root, 'example-apps/other')])
     // Two explicit copies of one version are still refused.
-    expect(await discoverPackages([own('a'), own('b')])).toContainEqual(expect.objectContaining({ error: 'Duplicate different artifacts for one package version' }))
+    expect(await discoverPackages([own('a'), own('b')])).toContainEqual(expect.objectContaining({ error: 'Duplicate different artifacts for one app version' }))
   } finally {
     await discoverAppLibrary([], null)
     await loadInstalledApps()

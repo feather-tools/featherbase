@@ -18,7 +18,7 @@ import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
 import { RulesList, usePackageRules } from './TableSettingsRules'
 
 // #1623: a Table's design on a page of its own, reached from More → Table Settings on its list: one page of lists
-// (Columns, Who Can Use It, Rules From Other Packages, This Table), each opening its pane beside them.
+// (Columns, Who Can Use It, Rules From Other Apps, This Table), each opening its pane beside them.
 // It holds what More's Table administration held, under the same conditions; a list or line with nothing this
 // person may do is left out. The server still decides every change.
 

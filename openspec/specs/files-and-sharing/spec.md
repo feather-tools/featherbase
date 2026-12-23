@@ -221,9 +221,9 @@ Then both are refused
 
 ### Requirement: A record's files are the same on every page
 
-A package's page SHALL be able to show a record's files with the platform's own component, and declare nothing to do it. The files it shows and the changes made there SHALL be the same as in the Admin.
+An app's page SHALL be able to show a record's files with the platform's own component, and declare nothing to do it. The files it shows and the changes made there SHALL be the same as in the Admin.
 
-#### Scenario: A file added on a package's page and one added in the Admin
+#### Scenario: A file added on an app's page and one added in the Admin
 
 ```gherkin
 Given a Task of the app "other", whose Table offers files
@@ -249,7 +249,7 @@ Then it does not open
 
 ### Requirement: A file put in a record's column is private unless its column says otherwise
 
-A file put in a record's file column SHALL be private, in the Admin and on any package's page, so it opens for whoever may open the record. A column whose files people see without opening its record SHALL say so in its metadata; only the platform and an app's manifest SHALL say it, and only on a file column. The Admin SHALL show which a column is and offer no way to change it.
+A file put in a record's file column SHALL be private, in the Admin and on any app's page, so it opens for whoever may open the record. A column whose files people see without opening its record SHALL say so in its metadata; only the platform and an app's manifest SHALL say it, and only on a file column. The Admin SHALL show which a column is and offer no way to change it.
 
 #### Scenario: A photo on a record is private
 

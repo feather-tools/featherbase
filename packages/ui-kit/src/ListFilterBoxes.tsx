@@ -1,5 +1,5 @@
 // The list's own filter boxes (#1242, #1289): Search by the title, and a box for each of up to four of the list's
-// Choice and text-like columns. #1665: the UI kit's, so the Admin's list and the list a package's page places narrow
+// Choice and text-like columns. #1665: the UI kit's, so the Admin's list and the list an app's page places narrow
 // the same way. Each box reads and writes the same filter list the list keeps (in the page's address), so a box and
 // a chip never show one filter twice.
 import { useState, type ReactNode } from 'react'

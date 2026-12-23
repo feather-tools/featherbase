@@ -4,7 +4,7 @@
 // #792 (Decision 1): the leader is the Table's title column, or Row ID when it
 // has none the caller may read.
 //
-// #1665: the UI kit's, so the Admin's list and the list a package's page places show the same columns in the same
+// #1665: the UI kit's, so the Admin's list and the list an app's page places show the same columns in the same
 // order. The types are what a list reads of a Table's description; the Admin's TableMeta has this shape.
 import { prettifyLabel, type ListStatus, type TableViewSettings } from 'shared'
 

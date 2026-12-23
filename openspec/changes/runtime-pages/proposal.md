@@ -6,7 +6,7 @@ A custom screen in Featherbase is code today: it is drawn as a prototype, rebuil
 
 - A **page**: one HTML file saved in Featherbase and drawn inside its shell. Nothing is deployed to add or change one, and a window that has it open shows the change by itself.
 - A page places the platform's own list and form with a tag each. It can take named pieces off them (minus) and add buttons and columns to them (plus). Beyond that it can draw anything with its own HTML, style and script, and still save rows and run actions through the platform.
-- A page is trusted, as a package is. It runs as the person looking, and the server's permissions decide what they may read and change.
+- A page is trusted, as an app is. It runs as the person looking, and the server's permissions decide what they may read and change.
 - The tags are checked when a page is saved, and a wrong one is refused with every mistake and its line. The page's script is not checked; what goes wrong when a builder opens it is kept for the agent that wrote it.
 - A change is a draft beside the published page until it is published. Only people who may build see a draft.
 - A published page is listed beside the Tables of its group.

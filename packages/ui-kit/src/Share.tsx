@@ -1,10 +1,11 @@
-// Sharing one record with one person (#1661), the same in the Admin and on any package's page (#1653). It reads and
+// Sharing one record with one person (#1661), the same in the Admin and on any app's page (#1653). It reads and
 // writes through the page's PlatformCalls (platform.ts). Who may share, how much and with whom is the server's answer.
 import { useId, useRef, useState, type RefObject } from 'react'
 import type { RecordShares, ShareMay } from 'shared'
 import { Button, buttonClasses, iconButtonClasses } from './Button'
 import { raisedClasses } from './Card'
 import { tagClasses } from './Chip'
+import { activityPath } from './Comments'
 import { inputClasses, labelClasses } from './Field'
 import { fmtDate } from './format'
 import { UserRound, X } from './icons'
@@ -101,7 +102,8 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
       return false
     } finally {
       // Drawn from the server either way: a refusal often means someone else changed it first.
-      await changed(sharesPath(table, row))
+      // The record's history says whom it is shared with, so that is read again too.
+      await changed(sharesPath(table, row), activityPath(table, row))
       setBusy(false)
       onChange?.()
     }

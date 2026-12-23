@@ -16,11 +16,11 @@ flowchart LR
 
 ### D1. The tags are custom elements over the kit's React components
 
-`<fb-list>` draws the same `TableList` a package imports. Minus and plus are props of that component (`TableListShape`), so a package gets them too. A list that has been shaped does not read or save the person's own list settings for that Table: a filter left on in the Admin must not change what a page shows.
+`<fb-list>` draws the same `TableList` an app imports. Minus and plus are props of that component (`TableListShape`), so an app gets them too. A list that has been shaped does not read or save the person's own list settings for that Table: a filter left on in the Admin must not change what a page shows.
 
 ### D2. A page is drawn in a frame of the same origin
 
-The frame loads the modules every package's page loads (ADR 0030) and signs in as the Admin does. It keeps a page's styles off the shell and gives each saved version a new document. It is not a wall (ADR 0032). The shell and the frame speak only about what the shell draws: the header's buttons, the address, toasts, links and errors.
+The frame loads the modules every app's page loads (ADR 0030) and signs in as the Admin does. It keeps a page's styles off the shell and gives each saved version a new document. It is not a wall (ADR 0032). The shell and the frame speak only about what the shell draws: the header's buttons, the address, toasts, links and errors.
 
 ### D3. A draft is a second column, and the status is worked out
 

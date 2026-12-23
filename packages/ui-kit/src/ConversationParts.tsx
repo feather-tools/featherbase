@@ -1,0 +1,284 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { Button } from './Button'
+import { raisedClasses } from './Card'
+import { cx } from './cx'
+import { Field, inputClasses } from './Field'
+import { WRITE_ATTRIBUTE } from './LookOnly'
+import { menuClasses, menuItemClasses } from './Menu'
+
+// The small pieces of the comments and history panel (Conversation.tsx, #1654).
+
+/** A person's first name, for a sentence about them. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0]!
+
+const refusalWords = (err: unknown) => (err instanceof Error && err.message ? err.message : 'That did not go through. Try again.')
+
+/** One call to the page at a time: whether it is out, and the words it was refused with. `run` says whether it went through. */
+export function useCall() {
+  const [busy, setBusy] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  async function run(call: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true)
+    setRefusal(null)
+    try {
+      await call()
+      return true
+    } catch (err) {
+      setRefusal(refusalWords(err))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, refusal, run }
+}
+
+/** Whether every field in a form is filled in; the browser points at the first that is not. The panel uses no
+ *  <form> of its own, because a page may put it inside one. */
+export function filledIn(form: HTMLElement | null): boolean {
+  return [...form!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].every((field) => field.reportValidity())
+}
+
+/** A person to name with an @: `mention` goes after the @. `sharing`: how many have
+ *  that name; a name several share reaches nobody. */
+export interface FoundMention extends FoundPerson { mention: string; sharing: number }
+
+/** A box to write in that suggests people after an @. */
+export function MentionArea({ value, onText, findMentions, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
+  value: string
+  onText: (text: string) => void
+  findMentions?: (query: string) => Promise<FoundMention[]>
+}) {
+  const box = useRef<HTMLTextAreaElement>(null)
+  /** The @word being typed, up to the caret. */
+  const [naming, setNaming] = useState<{ query: string; at: number } | null>(null)
+  const [found, setFound] = useState<FoundMention[]>([])
+  const [active, setActive] = useState(0)
+  const [shared, setShared] = useState<{ name: string; sharing: number } | null>(null)
+  const list = useId()
+  const query = naming?.query
+  /** Where the caret goes once a chosen name is in the box: before the next key is typed. */
+  const caretTo = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (caretTo.current === null) return
+    box.current?.focus()
+    box.current?.setSelectionRange(caretTo.current, caretTo.current)
+    caretTo.current = null
+  }, [value])
+
+  useEffect(() => {
+    if (query === undefined || !findMentions) return setFound([])
+    let live = true
+    const timer = setTimeout(() => {
+      // Somebody who may not look people up can still write; they get no suggestions.
+      findMentions(query).catch(() => []).then((people) => { if (live) { setFound(people); setActive(0) } })
+    }, 150)
+    return () => { live = false; clearTimeout(timer) }
+    // A page may pass a new function on every render; only a new query looks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query])
+
+  function choose(person: FoundMention) {
+    const { query, at } = naming!
+    onText(`${value.slice(0, at)}@${person.mention} ${value.slice(at + query.length + 1)}`)
+    setShared(person.sharing > 1 ? { name: person.mention.slice(1, -1), sharing: person.sharing } : null)
+    setNaming(null)
+    caretTo.current = at + person.mention.length + 2
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (!naming || !found.length) return
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (step) setActive((active + step + found.length) % found.length)
+    else if (event.key === 'Enter' || event.key === 'Tab') choose(found[active]!)
+    else if (event.key === 'Escape') setNaming(null)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div className="relative">
+      <textarea ref={box} className={inputClasses('min-h-20 resize-y py-2')} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
+        aria-activedescendant={naming && found.length ? `${list}-${active}` : undefined}
+        onKeyDown={onKeyDown} onBlur={() => setNaming(null)}
+        onChange={(event) => {
+          const { value: text, selectionStart: caret } = event.target
+          onText(text)
+          if (!text) setShared(null)
+          const word = text.slice(0, caret).match(/(?<![\w.@-])@([\w.@-]*)$/)
+          setNaming(word ? { query: word[1]!, at: caret - word[0].length } : null)
+        }} />
+      {naming && found.length > 0 && (
+        <div role="listbox" id={list} aria-label="People to name" data-testid="mention-list" className={raisedClasses('absolute top-full z-20 mt-1 w-80 max-w-full overflow-hidden p-1.5')}>
+          {found.map((person, i) => (
+            <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active} data-testid="mention-option"
+              // the list may open below the edge of the screen, and is walked with the arrow keys
+              ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
+              // The press must not take the focus from the box, which would close the list first.
+              onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
+              className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+              {person.label}
+            </div>
+          ))}
+        </div>
+      )}
+      {shared && <p role="status" data-testid="mention-warning" className="mt-1 text-xs text-caution">{shared.sharing} people are named {shared.name}, so this mention will notify nobody. Ask them to set a username, or name them by it.</p>}
+    </div>
+  )
+}
+
+export interface MenuItem {
+  label: string
+  /** What choosing it means, under the label. */
+  hint?: string
+  /** For a choice among several: whether it is the present one. */
+  checked?: boolean
+  /** It changes something, so while viewing as someone it explains instead. */
+  writes?: boolean
+  onPick: () => void
+}
+
+/** A button that opens a menu under it. It closes on a pick, Escape, or a press elsewhere. */
+export function MenuButton({ label, icon, items, align = 'left', variant = 'secondary', busy = false, className }: {
+  label: string
+  icon?: ReactNode
+  items: MenuItem[]
+  align?: 'left' | 'right'
+  variant?: 'secondary' | 'quiet'
+  busy?: boolean
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    menu.current!.querySelector('button')!.focus()
+    const close = (event: MouseEvent) => { if (!box.current!.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  function shut() {
+    setOpen(false)
+    box.current!.querySelector('button')!.focus()
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') return shut()
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    const rows = [...menu.current!.querySelectorAll('button')]
+    rows[(rows.indexOf(document.activeElement as HTMLButtonElement) + step + rows.length) % rows.length]!.focus()
+  }
+  return (
+    <span ref={box} className={cx('relative inline-flex', className)}>
+      <Button variant={variant} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+        {label}{icon}
+      </Button>
+      {open && (
+        <div ref={menu} role="menu" aria-label={label} onKeyDown={onKeyDown}
+          className={menuClasses(cx('absolute top-full z-20 mt-1', align === 'right' ? 'right-0' : 'left-0'))}>
+          {items.map((item) => (
+            <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
+              {...(item.writes && { [WRITE_ATTRIBUTE]: '' })}
+              className={menuItemClasses({ className: item.hint ? 'py-1.5' : undefined })}
+              onClick={() => { shut(); item.onPick() }}>
+              {item.hint
+                ? <span><span className="font-semibold">{item.checked && '✓ '}{item.label}</span><span className="block text-xs text-ink-muted">{item.hint}</span></span>
+                : item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+export interface FoundPerson { row_id: string; label: string }
+
+/** Finds one person by typing part of their name. Only somebody chosen from the list counts. */
+export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
+  label: string
+  chosen: FoundPerson | null
+  onChoose: (person: FoundPerson | null) => void
+  findPeople: (query: string) => Promise<FoundPerson[]>
+  disabled?: boolean
+}) {
+  const [typed, setTyped] = useState('')
+  const [open, setOpen] = useState(false)
+  const [found, setFound] = useState<FoundPerson[] | null>(null)
+  const [active, setActive] = useState(0)
+  const [problem, setProblem] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const list = useId()
+  // Opened again on somebody chosen, it offers everyone, not only the one it already has.
+  const query = chosen ? '' : typed.trim()
+
+  useEffect(() => { input.current!.setCustomValidity(typed && !chosen ? 'Choose someone from the list.' : '') }, [typed, chosen])
+
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    // A short wait, so a name typed quickly is looked up once.
+    const timer = setTimeout(async () => {
+      let people: FoundPerson[] = []
+      let refused: string | null = null
+      try { people = await findPeople(query) } catch (err) { refused = refusalWords(err) }
+      if (!live) return
+      setFound(people)
+      setProblem(refused)
+      setActive(0)
+    }, 150)
+    return () => { live = false; clearTimeout(timer) }
+    // A page may pass a new function on every render; only a new query looks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, query])
+
+  function choose(person: FoundPerson) {
+    onChoose(person)
+    setTyped(person.label)
+    setOpen(false)
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') return setOpen(false)
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (step) {
+      event.preventDefault()
+      if (open && found?.length) setActive((active + step + found.length) % found.length)
+      setOpen(true)
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      const person = open && found?.[active]
+      if (person) choose(person)
+    }
+  }
+  return (
+    <div className="relative">
+      <Field label={label} error={problem}>
+        <input ref={input} className={inputClasses()} role="combobox" autoComplete="off" required disabled={disabled} placeholder="Type a name" value={typed}
+          aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && found?.length ? `${list}-${active}` : undefined}
+          onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown}
+          onChange={(event) => { setTyped(event.target.value); onChoose(null); setOpen(true) }} />
+      </Field>
+      {open && !problem && (
+        <div className={raisedClasses('absolute top-full z-20 mt-1 flex max-h-64 w-full flex-col overflow-y-auto p-1.5')}>
+          {!found?.length
+            ? <p className="px-3 py-1.5 text-sm text-ink-muted">{found ? 'Nobody by that name can open this record.' : 'Looking…'}</p>
+            : (
+              <div role="listbox" id={list} aria-label={label}>
+                {found.map((person, i) => (
+                  <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active}
+                    // the list may open below the edge of the screen, and is walked with the arrow keys
+              ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
+              // The press must not take the focus from the box, which would close the list first.
+                    onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
+                    className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+                    {person.label}
+                  </div>
+                ))}
+              </div>
+            )}
+        </div>
+      )}
+    </div>
+  )
+}

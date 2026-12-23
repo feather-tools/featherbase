@@ -1,5 +1,5 @@
 // SET-004: global display settings drive how Date and Currency/Float values render across every list and form.
-// #1665: the UI kit's, so a list on a package's page reads its values as the Admin's list does.
+// #1665: the UI kit's, so a list on an app's page reads its values as the Admin's list does.
 import { fmtCurrency, fmtDate, fmtDateTime, fmtNumber } from './format'
 
 /** The instance's display settings, as /api/settings answers them. */

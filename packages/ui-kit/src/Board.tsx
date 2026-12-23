@@ -1,6 +1,6 @@
-// UI-020: a Table's rows as a board, one column per choice, the same in the Admin and on any package's page (#1663).
+// UI-020: a Table's rows as a board, one column per choice, the same in the Admin and on any app's page (#1663).
 // It reads and saves through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on
-// a package's page. Which cards may move is the server's to say: the list read answers `writable` for the grouping
+// an app's page. Which cards may move is the server's to say: the list read answers `writable` for the grouping
 // column, row by row, with the person's own rights.
 import { useState, type ReactNode } from 'react'
 import { choiceLabel } from 'shared'

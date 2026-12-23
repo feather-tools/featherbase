@@ -12,7 +12,7 @@ One durable decision is new: what a runtime page is made of and how far it is tr
 - ADR 0006 (React, Hono, Postgres): honoured. The tags draw the kit's React components.
 - ADR 0015 (ADRs are never edited): honoured. The draft ADR of the JSON slice was never merged, so nothing is superseded.
 - ADR 0021 (agents reach Featherbase through the HTTP API over MCP): honoured. Each tool makes inner requests with the person's own token.
-- ADR 0030 (packages are trusted; modules served at run time): followed. A page is trusted the same way and loads the same modules.
+- ADR 0030 (apps are trusted; modules served at run time): followed. A page is trusted the same way and loads the same modules.
 - ADR 0031 (one file per site): not touched.
 
 ## New Durable ADRs Created

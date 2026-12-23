@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { choiceLabel, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
-import {
+import { useRecordChanged,
   CountChip, FieldGrid, GroupChip, LinkChip, NoneFold, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
   buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
   type FieldGridGroup,
@@ -86,6 +86,7 @@ export function RecordPanel({ nav, pane, place = 'right', onFocus, framed = fals
     retry: false,
     queryFn: () => api.get<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}`),
   })
+  useRecordChanged(table, row, doc.data?.updated_at as string | undefined)
   const cnx = useConnections(table, row, doc.isSuccess)
   const [showEmpty, setShowEmpty] = useState(false)
   const step = nav.step

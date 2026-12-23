@@ -13,6 +13,7 @@ depend on remembering or asking around.
 People allowed to comment on that table SHALL be able to add a comment to a
 row they can open, and every comment SHALL be visible to anyone who can read
 the row, and to no one else, whatever their access to comments in general.
+The one exception is a note its writer keeps to themselves.
 
 #### Scenario: Add a comment
 
@@ -42,8 +43,8 @@ the row, and to no one else, whatever their access to comments in general.
 ### Requirement: Mention someone in a comment
 
 Writing @ followed by a person's username in a comment, or @ followed by
-their full name in square brackets, SHALL notify that person, if they exist;
-see Notifications, Email and Webhooks. A full name shared by two people
+their full name in square brackets, SHALL name that person, if they exist;
+whether they are told is in Notifications, Email and Webhooks. A full name shared by two people
 notifies neither, and an email address is never a mention.
 
 #### Scenario: A mention only counts for a real person
@@ -113,3 +114,182 @@ is on, whatever their access to comments in general.
 - **WHEN** a user who may edit comments moves a comment from a row they
   cannot open onto one they can
 - **THEN** it is refused and the comment stays where it was
+
+### Requirement: Say what a comment is
+
+The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment. Its writer can change this later, except that a question stays a question.
+
+#### Scenario: A decision is kept as a decision
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha comments "We buy the cheaper racks" on "Racks" as a decision
+Then Ravi sees it on "Racks" as a decision by Asha
+```
+
+### Requirement: Keep a note only for yourself
+
+A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, not a System Manager nor someone acting as the writer, and nobody is told about it. It still counts among what keeps the record from being deleted, without its words.
+
+#### Scenario: Asha's own note
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks" only for herself
+Then Asha sees the note on "Racks"
+And Ravi does not see it, and is told nothing
+And a System Manager does not see it
+```
+
+#### Scenario: Only the writer hides a comment
+
+```gherkin
+Given Asha kept the note "Supplier's number" on the order "Racks" for everyone
+When a System Manager tries to make that note visible only to its writer
+Then it is refused, and Ravi still sees the note
+```
+
+### Requirement: Answer a comment in a thread
+
+A reply SHALL sit in one thread under the comment it answers. A reply to a reply joins the same thread. A comment with replies is not deleted on its own, so a thread never loses its start.
+
+#### Scenario: A reply to a reply
+
+```gherkin
+Given Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"
+When Asha replies "Noted" to Ravi's reply
+Then "By two days" and "Noted" are both in the thread under "The racks came late", in that order
+```
+
+#### Scenario: A comment with replies
+
+```gherkin
+Given Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"
+When a System Manager deletes "The racks came late"
+Then it is refused because the comment has replies, and both stay
+```
+
+### Requirement: Ask someone a question
+
+A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of, or passed on to, someone who can open the record and comment on it. Anyone who may comment there can answer.
+
+#### Scenario: Ravi answers
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Ravi answers "The second one"
+Then the question is answered, with "The second one" as its answer
+```
+
+#### Scenario: Someone who can't open the record
+
+```gherkin
+Given Meena can't open the order "Racks"
+When Asha asks Meena "Which supplier?" on "Racks"
+Then it is refused because Meena can't open it, and nothing is asked
+```
+
+### Requirement: Pass a question on
+
+The person a question is with SHALL be able to pass it on to someone else, with a word for them. Everyone who can open the record sees who passed it to whom.
+
+#### Scenario: Ravi passes it to Dev
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"
+When Ravi passes the question on to Dev with the words "You signed the bill"
+Then the question is with Dev, and shows that Ravi passed it on with "You signed the bill"
+```
+
+#### Scenario: Only the person it is with passes it on
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"
+When Dev tries to pass the question on to Dev
+Then it is refused, and the question is still with Ravi
+```
+
+### Requirement: The person who asked closes a question
+
+Only the person who asked SHALL close an answered question, or ask again by saying what is still missing, which opens it once more.
+
+#### Scenario: Asha is satisfied
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Asha closes the question
+Then the question is closed
+```
+
+#### Scenario: The answer isn't enough
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Asha asks again "What did it cost?"
+Then the question is open again with Ravi, and "What did it cost?" is in its thread
+```
+
+#### Scenario: Ravi can't close Asha's question
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Ravi tries to close the question
+Then it is refused, and the question stays answered
+```
+
+### Requirement: The same conversation on an app's page and in the Admin
+
+The platform SHALL offer one panel with a record's comments and history, which any app can put on its page. It is one conversation, wherever it is read or written. Where the Table's discussion is off, or the person may not comment, the panel shows what was said and offers no writing.
+
+#### Scenario: A question asked on an app's page is answered in the Admin
+
+```gherkin
+Given a Task of the app "other", whose Table offers discussion
+When the user asks Ravi "Is it cold enough?" on the app's page
+Then the Admin's form for the Task shows the question, waiting for Ravi
+When Ravi answers "Yes, since noon" in the Admin
+Then the app's page shows the question as answered with "Yes, since noon"
+```
+
+#### Scenario: Discussion is switched off
+
+```gherkin
+Given a comment "Moved to shelf 4" on a Task of the app "other"
+When the Table's discussion is switched off
+Then the app's page still shows "Moved to shelf 4"
+And it offers no way to write or reply
+```
+
+### Requirement: Read a change in words
+
+A change to a record SHALL read in words between its comments, with who made it and when. A person it names is named only to someone who may open that person; anyone else reads "Someone".
+
+#### Scenario: A change that names a person
+
+```gherkin
+Given the order "Racks" changed from Ravi to Dev
+When Asha, who may not open people's records, reads its history
+Then the change names neither Ravi nor Dev
+And a System Manager reads both names
+```
+
+### Requirement: Turn a comment into a ticket
+
+Where the Tickets app is installed, the user SHALL be able to turn a comment they can read into a ticket, if they may comment and raise tickets. The comment's words are the request, and the ticket links back to the comment. The comment then shows the ticket to everyone who may open that ticket. Where Tickets isn't installed, nothing is offered.
+
+#### Scenario: A comment is real work
+
+```gherkin
+Given Tickets is installed, and Asha commented "The light is out. It needs an electrician." on the store "Lakeside"
+When Ravi makes the ticket "The light is out" from the comment
+Then the ticket is Ravi's, asks for "The light is out. It needs an electrician.", and links back to the comment
+And the comment shows the ticket "The light is out", as New, to Asha
+```
+
+#### Scenario: Tickets isn't installed
+
+```gherkin
+Given Tickets is not installed, and Asha commented "The light is out" on the store "Lakeside"
+When Ravi reads the comment
+Then Ravi is not offered to make a ticket, and asking for one anyway is refused
+```

@@ -15,12 +15,15 @@ import './index.css'
 import { paintSavedTheme } from './lib/theme'
 import { installDeployWait } from './lib/deploy-wait'
 import { installRequestTrail } from './lib/request-trail'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1260: a deploy's few seconds without a server are waited out, with a
 // notice, instead of failing whatever the page was asking for.
 installDeployWait(window, document)
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
+// #1703: a record link here opens in the Admin this person is using; the bar on an app's page asks who they are.
+thisPageIsTheAdmin()
 
 // Client errors (401/403/404/417) are definitive — retrying them just
 // leaves views stuck in loading states.

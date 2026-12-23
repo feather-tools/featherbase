@@ -53,8 +53,8 @@ test('a changed column uses its metadata display label', async ({ admin }) => {
   })
   await admin.post('/api/save_row', { table: T, row: { ...row, client_id: 'new-client' } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent('OAuth client ID: old-client → new-client'))
-  expect(diff).not.toHaveTextContent('client_id:')
+  await waitFor(() => expect(diff).toHaveTextContent('changed OAuth client ID from old-client to new-client'))
+  expect(diff).not.toHaveTextContent('client_id')
 })
 
 test('long unbroken change values remain fully readable with wrapping', async ({ admin }) => {
@@ -68,12 +68,12 @@ test('long unbroken change values remain fully readable with wrapping', async ({
   })
   await admin.post('/api/save_row', { table: T, row: { ...row, client_id: after } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent(`Client ID: ${before} → ${after}`))
+  await waitFor(() => expect(diff).toHaveTextContent(`changed Client ID from ${before} to ${after}`))
   for (const value of [before, after]) {
     const shown = within(diff).getByText(value, { exact: true })
     expect(shown.textContent).toBe(value)
     expect(shown).not.toHaveClass('whitespace-nowrap')
-    expect(shown).toHaveClass('[overflow-wrap:anywhere]')
+    expect(shown).toHaveClass('wrap-anywhere')
     expect(shown).not.toHaveClass('truncate', 'line-clamp-1', 'overflow-hidden')
   }
 })
@@ -85,8 +85,8 @@ test('a Date change reads as the days, and money the Indian way', async ({ admin
   expect(diff).toHaveTextContent('Budget: ₹1,000.00 → ₹12,34,567.00')
   expect(diff.textContent).not.toMatch(/T00:00:00/)
   // The edit's own time keeps its zone on the same line.
-  expect(screen.getByTestId('activity-time')).toHaveTextContent(/^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$/)
-  expect(screen.getByTestId('activity-time')).toHaveClass('whitespace-nowrap')
+  for (const time of screen.getAllByTestId('activity-time')) expect(time).toHaveTextContent(/^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$/)
+  for (const time of screen.getAllByTestId('activity-time')) expect(time).toHaveClass('whitespace-nowrap')
 })
 
 // #637: the Admin home's feed reads an event on the viewer's own clock, so the
@@ -120,7 +120,7 @@ test('nested JSON history shows both saved values and allows long values to wrap
   const row = await admin.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: T, row: { extra: before } })
   await admin.post('/api/save_row', { table: T, row: { ...row, extra: after } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent(`Extra: ${JSON.stringify(before)} → ${JSON.stringify(after)}`))
+  await waitFor(() => expect(diff).toHaveTextContent(`changed Extra from ${JSON.stringify(before)} to ${JSON.stringify(after)}`))
   expect(diff).not.toHaveTextContent('[object Object]')
   for (const value of [before, after]) {
     const shown = within(diff).getByText(JSON.stringify(value))
@@ -136,17 +136,17 @@ test('a Date change recorded as a UTC timestamp before #421 also reads as the da
        set data = ${sql.json({ changed: [['effective_from', '2026-10-23T00:00:00.000Z', '2026-10-24T00:00:00.000Z']] })}
      where ref_table = ${T} and ref_name = ${rowId}`
   const diff = await diffLines(admin, rowId)
-  await waitFor(() => expect(diff).toHaveTextContent('Effective from: 23-Oct-2026 → 24-Oct-2026'))
+  await waitFor(() => expect(diff).toHaveTextContent('changed Effective from from 23-Oct-2026 to 24-Oct-2026'))
 })
 
-test('a Datetime change reads on the viewer\'s clock, and an empty side reads ∅', async ({ admin }) => {
+test('a Datetime change reads on the viewer\'s clock, and an empty side reads nothing', async ({ admin }) => {
   const rowId = await editedRow(admin)
   await sql`
     update version
        set data = ${sql.json({ changed: [['handed_over', null, '2026-10-22T20:30:00.000Z']] })}
      where ref_table = ${T} and ref_name = ${rowId}`
   const diff = await diffLines(admin, rowId)
-  await waitFor(() => expect(diff).toHaveTextContent('Handed over: ∅ → 23-Oct-2026 02:00'))
+  await waitFor(() => expect(diff).toHaveTextContent('changed Handed over from nothing to 23-Oct-2026 02:00'))
 })
 
 // A Settings Table records its history as stored text, so a checkbox is '1'/'0'; both are truthy
@@ -165,7 +165,7 @@ test('a Settings checkbox switched off reads ✓ → ✗', async ({ admin }) => 
   const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
   await waitFor(() => {
     const diffs = within(timeline).getAllByTestId('activity-diff')
-    expect(diffs.at(-1)).toHaveTextContent('Open Sundays: ✓ → ✗')
+    expect(diffs.at(-1)).toHaveTextContent('changed Open Sundays from ✓ to ✗')
   })
 })
 
