@@ -1,6 +1,6 @@
 // #1667: a Table's past imports, one of them opened, and undoing it: the same on any app's page and in the Admin. What
 // is listed, counted and named is the server's answer for this person (:import-runs, :import-run), and so is an undo.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { buttonClasses } from '../Button'
 import { cardClasses } from '../Card'
 import { fmtCount, fmtInstant } from '../format'
@@ -110,7 +110,13 @@ export function RevertControl({ i, table, runId, reverted = false }: { i: number
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Each step takes the place of the button that was pressed, so the keyboard's place moves to it.
+  const place = useRef<HTMLDivElement>(null)
+  const pressed = useRef(false)
+  useEffect(() => { if (pressed.current) place.current?.focus() }, [preview, outcome])
+
   async function ask(body: Record<string, unknown>): Promise<RevertReport | null> {
+    pressed.current = true
     setBusy(true)
     setError(null)
     try {
@@ -134,7 +140,7 @@ export function RevertControl({ i, table, runId, reverted = false }: { i: number
   const progress = busy && <span className="ml-2 text-ink-muted" role="status">Working…</span>
 
   if (outcome) return (
-    <div className="text-sm" data-testid={`iw-revert-result-${i}`}>
+    <div ref={place} tabIndex={-1} className="text-sm outline-none" data-testid={`iw-revert-result-${i}`}>
       <span className={outcome.failed.length ? 'text-negative' : nothing(outcome) ? 'text-ink' : 'text-positive'}>
         {nothing(outcome) ? 'Nothing was reverted' : `Reverted: ${fmtCount(outcome.restored)} restored, ${fmtCount(outcome.deleted)} deleted`}
         <Skipped table={table} report={outcome} word="skipped" />
@@ -150,7 +156,7 @@ export function RevertControl({ i, table, runId, reverted = false }: { i: number
   if (reverted) return <span className="text-xs text-ink-subtle">reverted</span>
 
   return (
-    <div className="text-sm" data-testid={`iw-revert-${i}`}>
+    <div ref={place} tabIndex={-1} className="text-sm outline-none" data-testid={`iw-revert-${i}`}>
       {preview === null ? (
         <button type="button" className={small()} data-testid={`iw-revert-open-${i}`} disabled={busy}
           onClick={async () => { const report = await ask({ dry_run: true }); if (report) setPreview(report) }}>
@@ -210,6 +216,9 @@ function Opened({ table, runId, id }: { table: string; runId: string; id: string
   )
 }
 
+/** Two sheets of one workbook are two imports: said apart. A CSV has no sheet anyone named. */
+const sheetOf = (run: ImportRun) => (run.sheets.length && !/\.csv$/i.test(run.file_name ?? '') ? ` (${run.sheets.join(', ')})` : '')
+
 const FIRST = 5
 const MORE = 20
 
@@ -234,7 +243,7 @@ export function ImportHistory({ table, name = table, extra }: { table: string; n
         return (
           <div key={run.run_id} className="flex flex-wrap items-center gap-2 py-0.5 text-sm" data-testid={`iw-run-${idx}`}>
             <span className="[overflow-wrap:anywhere]">
-              {run.file_name ?? 'API import'} — {things(run.updated, 'processed match', 'processed matches')} · {fmtCount(run.inserted)} added · {fmtCount(run.failed)} failed
+              {run.file_name ?? 'API import'}{sheetOf(run)} — {things(run.updated, 'processed match', 'processed matches')} · {fmtCount(run.inserted)} added · {fmtCount(run.failed)} failed
             </span>
             <span className="text-xs text-ink-muted">{fmtInstant(run.at)}</span>
             {gone && <span className="text-xs text-ink-subtle" data-testid={`iw-run-purged-${idx}`}>its added rows are gone</span>}

@@ -135,7 +135,9 @@ describe('#1667 who may undo what', () => {
     for (const dry_run of [true, false]) {
       const refused = await ben.fetch(`${PATH}:import-revert`, { method: 'POST', body: JSON.stringify({ run_id: 'second', dry_run }) })
       expect(refused.status).toBe(403)
-      expect(await refused.text()).not.toContain((await ids()).Salt)
+      const said = await refused.text()
+      expect(said).toContain('This import wrote rows you may not change back')
+      expect(said).not.toContain((await ids()).Salt)
     }
     expect(await stored()).toEqual({ Rice: 65, Salt: 25 })
   })

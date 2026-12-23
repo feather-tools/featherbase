@@ -59,6 +59,8 @@ scenario("Undo a wrong stock list on the app's own page", async ({ admin, create
   await step('she undoes it', async () => {
     await userEvent.click(screen.getByTestId('iw-revert-open-h0'))
     expect(await screen.findByTestId('iw-revert-preview-h0', {}, LONG)).toHaveTextContent('Will restore 1 updated row and delete 1 added row.')
+    // The keyboard's place is at the answer, not back at the top of the page.
+    expect(screen.getByTestId('iw-revert-h0')).toHaveFocus()
     expect(await counts(admin)).toEqual({ Rice: 65, Dal: 90 })
     await userEvent.click(screen.getByTestId('iw-revert-confirm-h0'))
   })
