@@ -1,11 +1,13 @@
 // #1768: an app's sidebar is drawn once. a made-up app whose addresses use `?` is mounted the way its served
 // document mounts it: the bar, then its own page, which shows what the address names whenever the browser goes back.
+import { resolve } from 'node:path'
 import { act, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { readSidebarRows, setSidebarRows, type SidebarRows } from '@featherbase/ui-kit/sidebar'
 import { SIDEBAR_ROWS_GLOBAL } from 'shared'
+import { discoverPackages } from 'server/src/runtime-packages'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
@@ -86,4 +88,106 @@ test('the open row follows an app that moves its address itself', async ({ admin
   act(() => window.history.pushState(null, '', '?page=shelves'))
   await waitFor(() => expect(app.getByRole('link', { name: /On Shelves/ })).toHaveAttribute('aria-current', 'page'))
   expect(app.getByRole('link', { name: /Everything/ })).not.toHaveAttribute('aria-current')
+})
+
+/** The made-up app shows what its address names when the browser goes back or forward; what it showed, in order. */
+function followAddress() {
+  const shown: string[] = []
+  const show = () => { shown.push(window.location.pathname + window.location.search) }
+  window.addEventListener('popstate', show)
+  stopFollowing = () => window.removeEventListener('popstate', show)
+  return shown
+}
+let stopFollowing = () => {}
+afterEach(() => stopFollowing())
+const FOLLOWS = { ...ROWS, followsAddress: true } as SidebarRows
+
+test('an app whose page follows its address is moved by its rows, one step of the history for each', async ({ admin }) => {
+  const shown = followAddress()
+  const { app, leave } = await openStockroom(admin, FOLLOWS)
+  const steps = window.history.length
+  const shelves = app.getByRole('link', { name: /On Shelves/ })
+  // A click the browser is left to follow answers true.
+  expect(fireEvent.click(shelves)).toBe(false)
+  expect(shown).toEqual(['/stockroom/?page=shelves'])
+  expect(window.history.length).toBe(steps + 1)
+  await waitFor(() => expect(shelves).toHaveAttribute('aria-current', 'page'))
+  // The open row again is no new step.
+  expect(fireEvent.click(shelves)).toBe(false)
+  expect(window.history.length).toBe(steps + 1)
+  expect(leave).not.toHaveBeenCalled()
+})
+
+test("the rail's menu moves the app too", async ({ admin }) => {
+  const shown = followAddress()
+  const { sidebar, leave } = await openStockroom(admin, FOLLOWS)
+  await userEvent.click(sidebar.getByTestId('sidebar-collapse'))
+  await userEvent.click(sidebar.getByRole('button', { name: 'Places' }))
+  await userEvent.click(within(sidebar.getByRole('menu', { name: 'Places' })).getByRole('menuitem', { name: /On Shelves/ }))
+  expect(shown).toEqual(['/stockroom/?page=shelves'])
+  expect(leave).not.toHaveBeenCalled()
+})
+
+test('Recently Opened and the command bar move the app, and load any other address in full', async ({ admin }) => {
+  // Installed, so its pages are offered among the recent places.
+  expect(await discoverPackages([resolve('../..', 'test-apps/fixtures/stockroom')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'stockroom' })
+  const shown = followAddress()
+  const { app, bar, sidebar, leave } = await openStockroom(admin, FOLLOWS)
+  const choose = async (words: string) => {
+    await userEvent.click(await sidebar.findByTestId('command-field'))
+    fireEvent.change(await bar.findByLabelText('Search or type a command'), { target: { value: words } })
+    fireEvent.click((await bar.findAllByTestId('awesomebar-page'))[0])
+  }
+  await choose('On Shelves')
+  expect(shown).toEqual(['/stockroom/?page=shelves'])
+  fireEvent.click(app.getByRole('link', { name: /Everything/ }))
+  const recent = await waitFor(() => {
+    const row = sidebar.getAllByTestId('sidebar-recent').find((at) => at.textContent?.includes('On Shelves'))
+    expect(row).toBeDefined()
+    return row!
+  }, { timeout: 10_000 })
+  fireEvent.click(recent)
+  expect(shown).toEqual(['/stockroom/?page=shelves', '/stockroom/?page=all', '/stockroom/?page=shelves'])
+  expect(leave).not.toHaveBeenCalled()
+  await choose('All Tables')
+  expect(leave).toHaveBeenCalledWith('/featherbase/admin/all-tables')
+}, 30_000)
+
+test('a click with a modifier key, or one the app has handled, is left alone', async ({ admin }) => {
+  const shown = followAddress()
+  const { app, leave } = await openStockroom(admin, FOLLOWS)
+  const shelves = app.getByRole('link', { name: /On Shelves/ })
+  expect(fireEvent.click(shelves, { metaKey: true })).toBe(true)
+  expect(fireEvent.click(shelves, { ctrlKey: true })).toBe(true)
+  expect(fireEvent.click(shelves, { button: 1 })).toBe(true)
+  const handled = (event: Event) => event.preventDefault()
+  document.addEventListener('click', handled, true)
+  fireEvent.click(shelves)
+  document.removeEventListener('click', handled, true)
+  expect(shown).toEqual([])
+  expect(leave).not.toHaveBeenCalled()
+})
+
+test("an app that says nothing keeps ordinary links, so its own listener on the page still moves it", async ({ admin }) => {
+  const shown = followAddress()
+  const { app, leave } = await openStockroom(admin)
+  const shelves = app.getByRole('link', { name: /On Shelves/ })
+  expect(fireEvent.click(shelves)).toBe(true)
+  // The workaround an app may carry: it finds the link through the click's path and moves within the page itself.
+  const own = (event: MouseEvent) => {
+    const link = event.composedPath().find((at): at is HTMLAnchorElement => at instanceof HTMLAnchorElement)
+    if (!link || event.defaultPrevented) return
+    event.preventDefault()
+    window.history.pushState(null, '', link.href)
+  }
+  document.addEventListener('click', own)
+  const steps = window.history.length
+  expect(fireEvent.click(shelves)).toBe(false)
+  document.removeEventListener('click', own)
+  expect(window.location.search).toBe('?page=shelves')
+  expect(window.history.length).toBe(steps + 1)
+  await waitFor(() => expect(shelves).toHaveAttribute('aria-current', 'page'))
+  expect(shown).toEqual([])
+  expect(leave).not.toHaveBeenCalled()
 })
