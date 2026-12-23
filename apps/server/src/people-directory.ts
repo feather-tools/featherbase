@@ -41,9 +41,9 @@ async function mayFindPeople(viewer: string): Promise<boolean> {
 }
 
 /** The people offered: working accounts, never a built-in, merged-away or retired one. A service account is no person. */
-const offered = () => sql`enabled and not coalesce(built_in, false) and replaced_by is null and retired_at is null`
+export const offered = () => sql`enabled and not coalesce(built_in, false) and replaced_by is null and retired_at is null`
 /** A name as two people share it: whatever the letter case and spacing. */
-const nameKey = () => sql`lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g'))`
+export const nameKey = () => sql`lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g'))`
 
 /** A Table read as `viewer`; null when they may not read it at all. */
 async function readableTable(table: string, viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
@@ -139,7 +139,7 @@ export async function findPeople(q: string, viewer: string, limit = 10): Promise
   const rows = await sql`
     select row_id, trim(full_name) as name, email, ${nameKey()} as key from person
     where ${offered()} and (${q.trim() === ''}::boolean or full_name ilike ${like} or email ilike ${like})
-    order by lower(coalesce(nullif(trim(full_name), ''), email)), lower(email), row_id
+    order by coalesce(nullif(${nameKey()}, ''), lower(email)), lower(email), row_id
     limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
   const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
   const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person

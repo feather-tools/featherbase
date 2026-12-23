@@ -193,14 +193,14 @@ export async function documentActivity(table: string, name: string, user: string
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
   const shaped = await shapeComments(comments, user)
   // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
-  // whoever may open them; to anyone else the change says only that it was someone.
+  // everyone (#1771), and a link to whoever may open them.
   const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const labels = await personLabels([...shown, ...changedPeople], user)
-  const changedNames = await actorNames(changedPeople.filter((id) => labels.has(id)))
+  const changedNames = await actorNames(changedPeople)
   const people = Object.fromEntries([
     ...shown.map((id) => [id, { can_open: false }] as const),
-    ...changedPeople.map((id) => [id, { can_open: false, name: 'Someone' }] as const),
+    ...changedPeople.map((id) => [id, { can_open: false, name: changedNames.get(id) ?? 'Unknown person' }] as const),
     ...[...labels].map(([id, label]) => [id, { can_open: true, label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
   ])
   return {

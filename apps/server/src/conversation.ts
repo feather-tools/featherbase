@@ -12,9 +12,8 @@ import { sql } from './db'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
-import { pickPeople } from './people-directory'
+import { findPeople, openablePeople, personLine } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
-import { personLabels } from './person-labels'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
 import { readsRow } from './runtime-mail'
@@ -236,32 +235,23 @@ export async function followOf(record: Record_, user: string): Promise<FollowMod
 /** People to ask on this record: those the user may find who can open it and comment on it. */
 export async function peopleToAsk(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  const people = []
-  for (const person of await pickPeople(q, user, 50)) {
+  const people: { row_id: string; label: string }[] = []
+  for (const person of await findPeople(q, user, 50)) {
     if (people.length === 10) break
-    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push(person)
+    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push({ row_id: person.row_id, label: personLine(person) })
   }
   return people
 }
 
-/** People to name with an @: those the user may find, who still sign in. `mention` is what to write after the @: their username, or their
- *  name where they have none the user may see. `sharing` is how many people have that name: a mention of a shared name
- *  reaches nobody (controllers/comment.ts). */
+/** People to name with an @. `mention` is what to write after the @: their name, with their email address where others
+ *  share it. `sharing` is how many people that still leaves: a mention that could mean several reaches nobody
+ *  (controllers/comment.ts). Nobody is offered by an address alone. */
 export async function peopleToMention(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  const people: { row_id: string; label: string; mention: string; sharing: number }[] = []
-  for (const person of await pickPeople(q, user, 50)) {
-    if (people.length === 6) break
-    const [named] = await sql`select trim(p.full_name) as name, (select count(*)::int from person o where o.enabled and not o.built_in
-        and lower(regexp_replace(trim(o.full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(p.full_name), '\\s+', ' ', 'g'))) as sharing
-      from person p where p.row_id = ${person.row_id} and p.enabled`
-    if (!named) continue
-    const username = person.label.split(' · ').at(-1)!
-    if (username.startsWith('@')) { people.push({ ...person, mention: username.slice(1), sharing: 1 }); continue }
-    // Nobody is offered by an address alone: a mention names a person.
-    if (named.name && person.label.startsWith(String(named.name))) people.push({ ...person, mention: `[${String(named.name)}]`, sharing: Number(named.sharing) })
-  }
-  return people
+  return (await findPeople(q, user, 50)).filter((person) => person.name).slice(0, 6).map((person) => {
+    const apart = person.sharing > 1 && person.email
+    return { row_id: person.row_id, label: personLine(person), mention: `[${person.name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
+  })
 }
 
 // ---- What a reader is shown ----
@@ -301,11 +291,12 @@ async function ticketsFrom(comments: string[], user: string) {
 export async function shapeComments(rows: readonly Row[], user: string) {
   const questions = rows.filter((row) => row.kind === 'Question').map((row) => String(row.row_id))
   const passes = questions.length ? await sql`select comment, from_person, to_person, words, passed_at from question_pass where comment = any(${questions}) order by id` : []
-  // Whom an @ names is said only of people this reader may open; to anyone else it stays the words as written, so a
-  // comment is no way to find out who has a username.
+  // An @ with a name says whom it names to everyone. One with a username says so only of people this reader may open; to
+  // anyone else it stays the words as written, so a comment is no way to find out who has a username.
   const mentioned = await mentionedPeople(rows.map((row) => String(row.content)))
-  const open = mentioned.size ? await personLabels([...mentioned.values()], user) : new Map()
-  const mentions = (content: string) => [...mentioned].filter(([text, id]) => open.has(id) && content.includes(text)).map(([text, id]) => ({ text, ...person(id) }))
+  const open = await openablePeople([...mentioned.values()], user)
+  const mentions = (content: string) => [...mentioned].filter(([text, id]) => (text.startsWith('@[') || open.has(id)) && content.includes(text))
+    .map(([text, id]) => ({ text, ...person(id), can_open: open.has(id) }))
   const names = await actorNames([...mentioned.values(), ...rows.flatMap((row) => [row.created_by, row.asked_of]), ...passes.flatMap((pass) => [pass.from_person, pass.to_person])])
   // #1469: who really wrote one made by a tester acting as its author.
   const acted = rows.length ? await sql`select ref_name, tester, person from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
