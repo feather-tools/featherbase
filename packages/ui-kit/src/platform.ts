@@ -98,9 +98,10 @@ export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download
   }
 }
 
-/** A refusal from the platform: its own words, the HTTP status, its type, and the words for each field it names. */
+/** A refusal from the platform: its own words, the HTTP status, its type, the words for each field it names, and
+ *  the row it is about, of a change to several. */
 export class PlatformRefusal extends Error {
-  constructor(message: string, readonly status: number, readonly type = 'InternalError', readonly fields?: Record<string, string>) { super(message) }
+  constructor(message: string, readonly status: number, readonly type = 'InternalError', readonly fields?: Record<string, string>, readonly row?: string) { super(message) }
 }
 
 /** The page loads afresh: a person's view must never hold two people's answers. */
@@ -163,11 +164,11 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
 const pageSocket = new RealtimeClient(() => true)
 
 async function refused(response: Response): Promise<never> {
-  const answer = await response.json().catch(() => ({})) as { error?: { message?: string; type?: string; fields?: Record<string, string> } }
+  const answer = await response.json().catch(() => ({})) as { error?: { message?: string; type?: string; fields?: Record<string, string>; row?: string } }
   const message = answer.error?.message ?? `Request failed (${response.status})`
   // #1222: View as just ended on the server; the page reloads so it never shows two people at once.
   if (response.status === 409 && message.startsWith('View as has ended')) reloadPage()
-  throw new PlatformRefusal(message, response.status, answer.error?.type, answer.error?.fields)
+  throw new PlatformRefusal(message, response.status, answer.error?.type, answer.error?.fields, answer.error?.row)
 }
 
 // #1255: another tab changing the signed-in account (a switch, a sign-out, a sign-in) reloads this page, as it does

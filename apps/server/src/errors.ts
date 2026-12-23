@@ -40,6 +40,8 @@ const STATUS: Record<ErrorType, number> = {
 export class AppError extends Error {
   type: ErrorType
   fields?: Record<string, string>
+  /** Of a change to several rows: the row it was refused for, which the message names by its id. */
+  row?: string
   constructor(type: ErrorType, message: string, fields?: Record<string, string>) {
     super(message)
     this.type = type
@@ -74,11 +76,11 @@ export function statusOf(err: unknown): number {
 export function errorResponse(c: Context, err: unknown) {
   if (err instanceof AppError) {
     return c.json(
-      // ONE envelope, and nothing beside it: `error: { type, message, fields? }`.
+      // ONE envelope, and nothing beside it: `error: { type, message, fields?, row? }`.
       // This body used to carry Frappe's top-level `exc_type` as well (with
       // NotFound spelled DoesNotExistError). That was wire parity for the
       // replication phase and is a CLAUDE.md invariant-4 violation now.
-      { error: { type: err.type, message: err.message, ...(err.fields ? { fields: err.fields } : {}) } },
+      { error: { type: err.type, message: err.message, ...(err.fields ? { fields: err.fields } : {}), ...(err.row ? { row: err.row } : {}) } },
       STATUS[err.type] as 403,
     )
   }

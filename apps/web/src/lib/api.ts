@@ -95,11 +95,14 @@ export class ApiError extends Error {
   status: number
   type: string
   fields?: Record<string, string>
-  constructor(status: number, type: string, message: string, fields?: Record<string, string>) {
+  /** Of a change to several rows: the row it was refused for. */
+  row?: string
+  constructor(status: number, type: string, message: string, fields?: Record<string, string>, row?: string) {
     super(message)
     this.status = status
     this.type = type
     this.fields = fields
+    this.row = row
   }
 }
 
@@ -162,7 +165,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T
 }
 
-type Answer = { error?: { type: string; message: string; fields?: Record<string, string> } } | null
+type Answer = { error?: { type: string; message: string; fields?: Record<string, string>; row?: string } } | null
 
 async function answerOf(res: Response): Promise<Answer> {
   return (await res.json().catch(
@@ -180,6 +183,7 @@ function refuse(res: Response, body: Answer): never {
     body?.error?.type ?? 'InternalError',
     body?.error?.message ?? `Request failed (${res.status})`,
     body?.error?.fields,
+    body?.error?.row,
   )
 }
 

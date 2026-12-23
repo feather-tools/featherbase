@@ -1,12 +1,11 @@
 import { ActingMarksContext, useActingMarks } from './ActAs'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueries, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { rowDisplayTitle, type ListLayout, type ListStatus, LIST_STATUSES, PERSON_STAMPS } from 'shared'
 import { ApiError, api, getToken, listResource } from '../lib/api'
 import { useNavigation } from '../lib/navigation'
 import { TreeOfAll } from './RelationTree'
-import { rowCapabilitiesQuery } from '../lib/row-capabilities'
 import { NO_COLUMN_TYPES, isArchived, isRowsReadOnly, isSystemWritten, isView, tableLabel, useMeta } from '../lib/meta'
 import { SaveAsView, ViewBanner } from './TableViews'
 import { listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
@@ -27,7 +26,6 @@ import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
 import { fmtCount, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
-import { failureMessage } from '../lib/import-run'
 import { ImportConflicts } from './ImportConflicts'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { useBacklinks } from '../lib/connections'
@@ -36,7 +34,7 @@ import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, ViewsMenu, listDiffers, useFitToWindow, useQuickFilter } from '@featherbase/ui-kit'
+import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -49,13 +47,6 @@ import { summableColumn } from '../lib/column-kinds'
 const PAGE = 20
 /** #1289: a square icon toggle, tinted while on. */
 
-
-/** A row a bulk change on a connected Table could not change (#332). */
-interface BulkFailure {
-  row_id: string
-  message: string
-  fields?: Record<string, string>
-}
 
 export { pageRange }
 
@@ -236,38 +227,10 @@ export function ListView({
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   const settingsWrite = useRef(Promise.resolve())
-  // UI-012: bulk selection state.
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const selectedAccess = useQueries({ queries: [...selected].map((name) => rowCapabilitiesQuery(table, name)) })
-  // Keep existing bulk refusal/partial-result semantics. A mixed selection
-  // still reaches the server; no mutation is offered when none is authorized.
-  const canBulkDelete = selectedAccess.some((q) => q.data?.delete)
-  const canBulkEdit = selectedAccess.some((q) => q.data?.write)
-  const [bulkField, setBulkField] = useState('')
-  const [bulkValue, setBulkValue] = useState('')
-  const [bulkBusy, setBulkBusy] = useState(false)
-  const [bulkError, setBulkError] = useState<string | null>(null)
-  // #327: bulk delete asks first, like deleting one row or the whole Table.
-  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false)
-  const bulkDeleteButton = useRef<HTMLButtonElement>(null)
-  // Escape closes it wherever focus has wandered, and focus goes back to the
-  // Delete that opened it.
-  useEffect(() => {
-    if (!confirmingBulkDelete || bulkBusy) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setConfirmingBulkDelete(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [confirmingBulkDelete, bulkBusy])
-  useEffect(() => {
-    if (!confirmingBulkDelete) return
-    const opener = bulkDeleteButton.current
-    return () => opener?.focus()
-  }, [confirmingBulkDelete])
   const filterKey = JSON.stringify([pageFilters, filters])
   // #1650: taking a star off changes which rows a starred list has, not what was asked for, so its page stays.
   const askedKey = JSON.stringify([ownFilters, starredOnly, filters])
   useEffect(() => setStart(0), [askedKey])
-  useEffect(() => setSelected(new Set()), [filterKey, start, table])
   // #100 pattern 5 (Access subdatasheets): rows of tables with Sub-table
   // columns expand their child rows inline via a chevron.
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -406,6 +369,12 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
+  // UI-012: the rows picked for the bulk bar.
+  const scope = JSON.stringify([filterKey, withRetired, start, table])
+  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data && !list.isError ? rows.map((r) => String(r.row_id)) : undefined)
+  // #540: a refusal names each refused field by its label, and why.
+  const refusal = (err: { message: string; fields?: Record<string, string> }): string =>
+    failureMessage(err, (column) => meta.data?.columns.find((f) => f.column_name === column)?.label ?? column)
   const { ticks, refused: tickRefused } = useListTicks({ table, meta: meta.data, writable: list.data?.writable, reasonOf: refusal, resetOn: `${table} ${filterKey} ${start}` })
   // #1469: asked only when the list shows who created or changed a row.
   const actingMarks = useActingMarks(table, rows.map((row) => String(row.row_id)), columns.some((c) => (PERSON_STAMPS as readonly string[]).includes(c.column_name)), list.dataUpdatedAt)
@@ -589,95 +558,17 @@ export function ListView({
     persist({ arrangement: next })
   }
 
-  // UI-012: bulk actions over the selected rows. The server puts each row
-  // through the normal row lifecycle (save / delete) — no side-channel.
-  const editableColumns = (meta.data?.columns ?? []).filter(
-    (f) =>
-      !NO_COLUMN_TYPES.has(f.column_type) &&
-      !['Sub-table', 'Attach', 'Attach Image', 'JSON'].includes(f.column_type) &&
-      !f.read_only &&
-      !f.hidden,
-  )
-
-  function toggleRow(name: string) {
-    setSelected((s) => {
-      const next = new Set(s)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
-
-  async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ['list', table] })
-    setSelected(new Set())
-    setBulkError(null)
-  }
-
-  // #332: one request for the whole selection. On a platform Table it is
-  // all-or-nothing, so a refusal means no row changed. A connected Table's
-  // rows are tried one by one; the ones that failed stay selected, named
-  // with their reasons.
-  function reportPartial(verb: string, done: number, failed: BulkFailure[]) {
-    if (!failed.length) return refresh()
-    setSelected(new Set(failed.map((f) => f.row_id)))
-    setBulkError(
-      `${fmtCount(done)} of ${fmtCount(done + failed.length)} ${verb}. ` +
-        failed.map((f) => `${f.row_id}: ${refusal(f)}`).join('; '),
-    )
-    return queryClient.invalidateQueries({ queryKey: ['list', table] })
-  }
-
-  // #540: a refusal names each refused field by its label, and why.
-  function refusal(err: { message: string; fields?: Record<string, string> }): string {
-    const labels = new Map((meta.data?.columns ?? []).map((f) => [f.column_name, f.label ?? f.column_name]))
-    return failureMessage(err, (column) => labels.get(column) ?? column)
-  }
-
-  async function bulkDelete() {
-    setBulkBusy(true)
-    setBulkError(null)
-    try {
-      const result = await api.post<{ deleted: number; failed?: BulkFailure[] }>(
-        `/api/table/${encodeURIComponent(table)}:bulk-delete`,
-        { rows: [...selected] },
-      )
+  /** The Admin's own answers about the rows a bulk change just made. */
+  async function bulkChanged({ deleted, ids }: { deleted: boolean; ids: string[] }) {
+    if (deleted) {
       // #898: the deleted rows' titles go, so recents stop offering them.
-      const failed = new Set((result.failed ?? []).map((f) => f.row_id))
-      for (const id of selected) if (!failed.has(id)) queryClient.setQueryData(['row-title', table, id], null)
+      for (const id of ids) queryClient.setQueryData(['row-title', table, id], null)
       // The Recent chips ask again, so a deleted row leaves them at once.
       void queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] })
-      await reportPartial('deleted', result.deleted, result.failed ?? [])
-    } catch (err) {
-      setBulkError(err instanceof ApiError ? refusal(err) : 'Bulk delete failed')
-    } finally {
-      setBulkBusy(false)
-      setConfirmingBulkDelete(false)
     }
+    await queryClient.invalidateQueries({ queryKey: ['list', table] })
   }
-
-  async function bulkEdit() {
-    setBulkBusy(true)
-    setBulkError(null)
-    const columnType = editableColumns.find((f) => f.column_name === bulkField)?.column_type
-    const value: unknown =
-      columnType === 'Check'
-        ? ['1', 'true', 'yes'].includes(bulkValue.trim().toLowerCase())
-        : bulkValue === ''
-          ? null
-          : bulkValue
-    try {
-      const result = await api.post<{ changed: number; failed?: BulkFailure[] }>(
-        `/api/table/${encodeURIComponent(table)}:bulk-edit`,
-        { rows: [...selected], values: { [bulkField]: value } },
-      )
-      await reportPartial('changed', result.changed, result.failed ?? [])
-    } catch (err) {
-      setBulkError(err instanceof ApiError ? refusal(err) : 'Bulk edit failed')
-    } finally {
-      setBulkBusy(false)
-    }
-  }
+  const rowTitle = (row: Record<string, unknown>) => meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)
 
   // #1242: what the header's ⋯ More holds. #1623: the list's own actions, then Table Settings, where the Table's
   // design lives, for whoever may change it (the conditions the Table administration group had).
@@ -764,9 +655,6 @@ export function ListView({
           </Notice>
         </div>
       )}
-      {/* #327: the same confirmation as Delete Table and a form's Delete —
-          labelled, Escape-dismissable, Cancel first — naming how many rows
-          go. Whatever the server answers shows in the bulk bar afterwards. */}
       {purging && (
         <PurgeDialog
           table={table}
@@ -777,47 +665,6 @@ export function ListView({
             setSelected(new Set())
           }}
         />
-      )}
-      {confirmingBulkDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4"
-          onClick={() => !bulkBusy && setConfirmingBulkDelete(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-delete-title"
-            className={raisedClasses('w-full max-w-md p-4')}
-            data-testid="bulk-delete-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="bulk-delete-title" className="mb-2 text-base font-semibold text-ink">
-              Delete {fmtCount(selected.size)} row{selected.size === 1 ? '' : 's'}?
-            </h2>
-            <p className="mb-3 text-sm text-ink-muted">
-              The selected rows will be permanently deleted. This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                autoFocus
-                onClick={() => setConfirmingBulkDelete(false)}
-                disabled={bulkBusy}
-                className={buttonClasses()}
-                data-testid="bulk-delete-cancel"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={bulkDelete}
-                disabled={bulkBusy}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })}
-                data-testid="bulk-delete-confirm"
-              >
-                {bulkBusy ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
       {onFiltersChange && <SavedViewsBar table={table} filters={filters} layout={layout} onApply={onApplyView ?? applyFilters} naming={namingView} onNamingChange={setNamingView} />}
       {onFiltersChange && <RecentStrip table={table} meta={meta.data} withRetired={withRetired} onApply={applyFilters} />}
@@ -971,75 +818,14 @@ export function ListView({
       {onFiltersChange && meta.data && addFilterOpen && (
         <FilterBar meta={meta.data} filters={filters} onChange={onFiltersChange} onLinkedAdded={() => setAddFilterOpen(false)} chips={false} />
       )}
-      {selected.size > 0 && !isRowsReadOnly(meta.data) && (
-        <div
-          className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-action-tint px-3 py-2 text-sm"
-          data-testid="bulk-bar"
-        >
-          <span className="font-medium text-ink" data-testid="bulk-count">
-            {fmtCount(selected.size)} selected
-          </span>
-          {canBulkDelete && <button
-            ref={bulkDeleteButton}
-            onClick={() => setConfirmingBulkDelete(true)}
-            disabled={bulkBusy}
-            className={buttonClasses({ variant: 'danger' })}
-            data-testid="bulk-delete"
-          >
-            Delete rows
-          </button>}
-          <button onClick={() => setSelected(new Set())} disabled={bulkBusy} className={buttonClasses()}>Clear selection</button>
-          {canBulkEdit && <span className="flex flex-wrap items-center gap-2">
-            <select
-              value={bulkField}
-              onChange={(e) => setBulkField(e.target.value)}
-              className={inputClasses('w-40')}
-              aria-label="Field to edit"
-              data-testid="bulk-edit-field"
-            >
-              <option value="">Edit field…</option>
-              {editableColumns.map((f) => (
-                <option key={f.column_name} value={f.column_name}>
-                  {f.label ?? f.column_name}
-                </option>
-              ))}
-            </select>
-            {bulkField && (
-              <>
-                <input
-                  value={bulkValue}
-                  onChange={(e) => setBulkValue(e.target.value)}
-                  placeholder="New value"
-                  className={inputClasses('w-40')}
-                  aria-label="New value"
-                  data-testid="bulk-edit-value"
-                />
-                <button
-                  onClick={bulkEdit}
-                  disabled={bulkBusy}
-                  className={buttonClasses({ variant: 'primary' })}
-                  data-testid="bulk-edit-apply"
-                >
-                  Apply
-                </button>
-              </>
-            )}
-          </span>}
-          {canPurge && <button
-            onClick={() => setPurging(true)}
-            disabled={bulkBusy}
-            className={buttonClasses({ variant: 'danger' })}
-            data-testid="bulk-purge"
-          >
+      {meta.data && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={setSelected} onChanged={bulkChanged}
+        nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? rowTitle(row) : id }}
+        // #859: a System Manager may delete the selection permanently.
+        more={(busy) => canPurge && (
+          <button onClick={() => setPurging(true)} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-purge">
             Delete With History…
-          </button>}
-          {bulkError && (
-            <span className="text-xs text-negative" data-testid="bulk-error">
-              {bulkError}
-            </span>
-          )}
-        </div>
-      )}
+          </button>
+        )} />}
       <TickRefused table={table} refused={tickRefused} />
       <ListTicksContext.Provider value={ticks}>
       <QuickFilterBeside panel={quickFilter.panel}>
@@ -1124,19 +910,7 @@ export function ListView({
               {expandable && <th className={headCellClasses({ first: true, className: 'w-7 px-0' })} />}
               {!isRowsReadOnly(meta.data) && (
                 <th className={headCellClasses({ first: !expandable, className: 'w-8' })}>
-                  <label className="cursor-pointer">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all rows"
-                      data-testid="select-all"
-                      checked={rows.length > 0 && rows.every((r) => selected.has(String(r.row_id)))}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked ? new Set(rows.map((r) => String(r.row_id))) : new Set(),
-                        )
-                      }
-                    />
-                  </label>
+                  <SelectAllRows ids={rows.map((r) => String(r.row_id))} selected={selected} onSelect={setSelected} />
                 </th>
               )}
               <th className={headCellClasses({ first: !expandable && isRowsReadOnly(meta.data), className: 'w-6 pr-0' })}><span className="sr-only">Star</span></th>
@@ -1162,7 +936,7 @@ export function ListView({
                 starTable={starTable}
                 columns={columns}
                 settings={settings}
-                title={meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)}
+                title={rowTitle(row)}
                 selected={selected.has(String(row.row_id))}
                 onToggleSelect={() => toggleRow(String(row.row_id))}
                 selectable={!isRowsReadOnly(meta.data)}

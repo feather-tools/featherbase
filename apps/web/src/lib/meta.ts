@@ -128,28 +128,7 @@ export const COLUMN_TYPES = [
   'Section Break', 'Column Break',
 ] as const
 
-// EDS-7: a bound Table on a read-only source (or a source whose engine has
-// no write path) accepts no writes; the Admin drops the affordances entirely
-// (EDS-13: "absent, not merely disabled"). Trusts the server-derived
-// source_writable — a duckdb source misconfigured read_write still reads
-// as read-only here (review finding 7).
-export function isSourceReadOnly(meta: TableMeta | undefined): boolean {
-  if (!meta?.data_source) return false
-  return meta.source_writable !== true
-}
-
-// #432: rows only the platform writes — no create, edit, delete, import,
-// merge or column change for anyone, administrators included.
-export function isSystemWritten(meta: TableMeta | undefined): boolean {
-  return meta?.system_written === true
-}
-
-// Every row-write affordance (New, Save, Delete, Rename, Import, bulk edit)
-// hangs on this: absent when a read-only source owns the rows or when the
-// platform does.
-export function isRowsReadOnly(meta: TableMeta | undefined): boolean {
-  return isSourceReadOnly(meta) || isSystemWritten(meta) || isArchived(meta) || isView(meta)
-}
+export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from '@featherbase/ui-kit'
 
 /** #1021: a view: a filtered lens on its base, whose rows are its base's. */
 export function isView(meta: TableMeta | undefined): meta is TableMeta & { kind: 'view'; view_of: string } {
@@ -168,11 +147,6 @@ export function describeViewFilters(meta: Pick<TableMeta, 'columns' | 'view_filt
     // The server keeps only VIEW_OPERATORS (views.ts), each worded above.
     return `${col?.label ?? column} ${words[op]} ${shown(value)}`
   }).join(', ')
-}
-
-/** #905: archived: its rows read only for everyone, until it is un-archived. */
-export function isArchived(meta: TableMeta | undefined): boolean {
-  return Boolean(meta?.archived_at)
 }
 
 /** The one query for a Table's metadata — shared by useMeta and by callers
