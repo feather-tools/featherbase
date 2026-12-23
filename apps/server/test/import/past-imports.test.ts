@@ -243,15 +243,19 @@ describe('#1667 who may undo what', () => {
     expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).not.toBeNull()
   })
 
-  test('a row two sheets of one import both changed goes all the way back when asked for by name', async ({ admin }) => {
+  test('a row two sheets of one import both wrote is one row, and goes all the way back', async ({ admin }) => {
     await prices(admin)
     await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
-    await change(admin, 'two-sheets', [{ item: 'Salt', price: 25 }])
-    await change(admin, 'two-sheets', [{ item: 'Salt', price: 30 }])
-    const { Salt } = await ids()
-    expect(await undo(admin, 'two-sheets')).toMatchObject({ restored: 1, skipped: [{ row_id: Salt, reason: 'edited-after' }] })
-    await undo(admin, 'two-sheets', { override: [Salt] })
-    expect(await stored()).toEqual({ Salt: 20 })
+    await change(admin, 'two-sheets', [{ item: 'Salt', price: 25 }, { item: 'Rice', price: 60 }])
+    await change(admin, 'two-sheets', [{ item: 'Salt', price: 30 }, { item: 'Rice', price: 65 }])
+    const { Salt, Rice } = await ids()
+    expect((await open(admin, 'two-sheets')).rows).toEqual([{ row_id: Salt, wrote: 'changed', now: 'there' }, { row_id: Rice, wrote: 'added', now: 'there' }])
+    expect(await undo(admin, 'two-sheets', { dry_run: true })).toMatchObject({ restored: 1, deleted: 1, skipped: [] })
+    const done = await undo(admin, 'two-sheets')
+    expect(done).toMatchObject({ restored: 1, skipped: [] })
+    expect((await stored()).Salt).toBe(20)
+    // The added row was edited after it was made, if by the same import: the platform keeps a row with history.
+    expect(done.failed).toMatchObject([{ row_id: Rice, message: expect.stringContaining('history') }])
   })
 
   test("undoing one's own rows does not close an import that also wrote an edited row they can't see", async ({ admin, createUser }) => {

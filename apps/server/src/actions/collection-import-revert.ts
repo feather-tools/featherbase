@@ -39,8 +39,8 @@ interface Skip {
   reason: SkipReason
 }
 
-/** A version's before-values: the column, what it held before, what the import put there. */
-type Before = [string, unknown, unknown][]
+/** What each column a run changed in one row held before it. */
+type Before = Record<string, unknown>
 
 interface Plan<Row extends CurrentRow = StoredRow> {
   restores: { touched: TouchedRow; current: Row }[]
@@ -76,7 +76,7 @@ export function planRevert<Row extends CurrentRow>(
     }
     // action === 'updated'
     if (!cur) plan.skipped.push({ row_id: t.row_id, reason: 'row-deleted' })
-    else if (back.has(t.row_id) && !override.has(t.row_id)) plan.skipped.push({ row_id: t.row_id, reason: 'put-back' })
+    else if (back.has(t.row_id)) plan.skipped.push({ row_id: t.row_id, reason: 'put-back' })
     else if (!stampMatches(t, cur) && !override.has(t.row_id))
       plan.skipped.push({ row_id: t.row_id, reason: 'edited-after' })
     else if (!trackChanges) plan.skipped.push({ row_id: t.row_id, reason: 'no-version-trail' })
@@ -112,7 +112,7 @@ async function assertRevertPermitted(user: string, meta: TableMeta, plan: Plan, 
     if (changes !== 'all' && current.created_by !== user) refuse()
     if (!await within(current)) refuse()
     const writable = await permittedColumns(user, table, 'write', current.created_by)
-    const put = new Set(before.get(touched.version!)!.map(([column]) => column))
+    const put = new Set(Object.keys(before.get(touched.row_id)!))
     // Columns only the platform writes go back with the rest (see managedValues below).
     if (meta.columns.some((c) => put.has(c.column_name) && !c.read_only && !includesColumn(writable, c))) refuse()
   }
@@ -173,13 +173,18 @@ registerCollectionAction('import-revert', {
 
     // Before-values for every restore, in one read. Without them (a version
     // is a normal table row, and can go) a restore would fabricate data.
-    const versionIds = plan.restores.map((r) => r.touched.version!)
+    const versionsOf = new Map(recorded.map((t) => [t.row_id, t.versions]))
+    const versionIds = plan.restores.flatMap((r) => versionsOf.get(r.touched.row_id)!)
+    const changes = new Map((versionIds.length ? await sql`select row_id, data from version where row_id = any(${versionIds})` : [])
+      .flatMap((v) => (v.data?.changed ? [[String(v.row_id), v.data.changed as [string, unknown, unknown][]] as const] : [])))
     const before = new Map<string, Before>()
-    if (versionIds.length)
-      for (const v of await sql`select row_id, data from version where row_id = any(${versionIds})`)
-        if (v.data?.changed) before.set(String(v.row_id), v.data.changed as Before)
+    for (const { touched: { row_id } } of plan.restores) {
+      const written = versionsOf.get(row_id)!.map((v) => changes.get(v))
+      // A row written twice goes back to before the first: the earliest value of each column is set last.
+      if (written.every((c) => c !== undefined)) before.set(row_id, Object.fromEntries(written.reverse().flatMap((c) => c!.map(([column, was]) => [column, was]))))
+    }
     plan.restores = plan.restores.filter(({ touched }) => {
-      const known = before.has(touched.version!)
+      const known = before.has(touched.row_id)
       if (!known) plan.skipped.push({ row_id: touched.row_id, reason: 'no-version-trail' })
       return known
     })
@@ -213,8 +218,7 @@ registerCollectionAction('import-revert', {
     let deleted = 0
     const failed: { row_id: string; message: string }[] = []
     for (const r of plan.restores) {
-      const values: Record<string, unknown> = { [ROW_KEY]: r.touched.row_id }
-      for (const [col, was] of before.get(r.touched.version!)!) values[col] = was
+      const values: Record<string, unknown> = { [ROW_KEY]: r.touched.row_id, ...before.get(r.touched.row_id) }
       // The optimistic-concurrency stamp updateDoc demands — the row we
       // planned against, as ISO so milliseconds survive (spec 0004 lesson).
       values.updated_at = r.current.updated_at.toISOString()

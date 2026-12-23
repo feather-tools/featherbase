@@ -70,7 +70,17 @@ export async function runParts(person: string, table: string, runId: string): Pr
 }
 
 const touchedOf = (part: RunPart): TouchedRow[] => (Array.isArray(part.touched) ? part.touched : [])
-export const touchedBy = (parts: RunPart[]): TouchedRow[] => parts.flatMap(touchedOf)
+/** One row a run wrote, however many times (two sheets into one Table): as it was first written, and as it was left. */
+export interface WrittenRow extends TouchedRow { versions: string[]; added_at: string }
+export function touchedBy(parts: RunPart[]): WrittenRow[] {
+  const rows = new Map<string, WrittenRow>()
+  for (const t of parts.flatMap(touchedOf)) {
+    const before = rows.get(t.row_id)
+    const versions = [...(before?.versions ?? []), ...(t.version ? [t.version] : [])]
+    rows.set(t.row_id, { ...t, action: before?.action ?? t.action, version: t.version ?? before?.version, versions, added_at: before ? before.added_at : t.stamp })
+  }
+  return [...rows.values()]
+}
 
 /** What these parts wrote as it is now, and the ids of it this person may be told of. */
 export async function writtenRows(person: string, meta: TableMeta, parts: RunPart[], { whole = false } = {}): Promise<{ stored: Map<string, StoredRow>; told: Set<string> }> {
@@ -88,8 +98,8 @@ export async function writtenRows(person: string, meta: TableMeta, parts: RunPar
 }
 
 /** Whether the row a run added is the one there now: a row made later under the same id is not. */
-export const isTheAddedRow = (t: TouchedRow, row: StoredRow | undefined): boolean =>
-  row !== undefined && row.created_at.getTime() === Date.parse(t.stamp)
+export const isTheAddedRow = (t: WrittenRow, row: StoredRow | undefined): boolean =>
+  row !== undefined && row.created_at.getTime() === Date.parse(t.added_at)
 
 /** Of these rows, the ones whose last change was undoing this run: put back, not edited since. */
 export async function putBack(table: string, runId: string, ids: string[]): Promise<Set<string>> {
@@ -100,7 +110,7 @@ export async function putBack(table: string, runId: string, ids: string[]): Prom
   return new Set(last.filter((v) => v.undid === runId).map((v) => String(v.ref_name)))
 }
 
-function rowNow(t: TouchedRow, row: StoredRow | undefined, tracked: boolean, back: Set<string>): RunRow {
+function rowNow(t: WrittenRow, row: StoredRow | undefined, tracked: boolean, back: Set<string>): RunRow {
   const gone = t.action === 'inserted' ? !isTheAddedRow(t, row) : !row
   return {
     row_id: t.row_id,
