@@ -9,17 +9,17 @@ matching, preview, check and confirmations as the Admin's import. Only that
 Table is offered, and no new Table is made. A workbook of several sheets
 SHALL ask which sheet to import, one at a time.
 
-#### Scenario: Import a price list on the app's own page
+#### Scenario: Import a stock list on the app's own page
 
 ```gherkin
 Given a pantry app whose page offers importing into its items
-And the pantry holds "Rice" at 60 and "Salt" at 20
+And the pantry holds 60 of "Rice" and 20 of "Salt"
 And Asha, who cannot use the Admin, may add and change the items
-When Asha picks a file with "Rice" at 65, "Salt" at 20 and "Dal" at 90 on that page and matches on the name
+When Asha picks a file with 65 of "Rice", 20 of "Salt" and 90 of "Dal" on that page and matches on the name
 Then the page says 1 row changes, 1 is unchanged and 1 is added
 And nothing in the pantry has changed yet
 When she imports the file
-Then the pantry holds "Rice" at 65, "Salt" at 20 and "Dal" at 90
+Then the pantry holds 65 of "Rice", 20 of "Salt" and 90 of "Dal"
 And she is still on the app's page
 ```
 
@@ -48,6 +48,17 @@ Given a price list whose cost column only buyers may read and change
 When a buyer and a shop assistant each open the import with a file of names, prices and costs
 Then the buyer is offered the cost column
 And the shop assistant is not, and the file's cost column stays unmatched
+```
+
+#### Scenario: Rows the person may not change are left out
+
+```gherkin
+Given a pantry where Asha may read every item but change only the ones she added
+And Asha added "Rice" and Ben added "Salt"
+When Asha imports a file with new counts for both, matched on the name
+Then the page names the row of "Salt" as the one she may not change, and nothing has changed yet
+When she imports the rest
+Then the count of "Rice" is new and the count of "Salt" is as it was
 ```
 
 #### Scenario: Someone who may only look
@@ -98,13 +109,15 @@ Then the check is refused, saying they can't match on a column they can't read
 
 ### Requirement: Importing needs permission to add or change rows
 
-An import SHALL be refused as a whole, with nothing written, when the user
-may not add the rows it would add or change the rows it would change. This
-holds wherever in the file the refused row sits, and whether the reason is
-the Table, the row or one of its columns. A check before importing needs the
-same permission on the Table, and SHALL report each row the user may not add
-or change, with the reason. An app's page SHALL not send a file with such
-rows until the person has chosen to leave them out.
+An import request SHALL be refused as a whole, with nothing written, when the
+user may not add the rows it would add or change the rows it would change.
+This holds wherever in the request the refused row sits, and whether the
+reason is the Table, the row or one of its columns. A check SHALL be refused
+to a user who may neither add nor change rows of the Table; for anyone else it
+SHALL report each row they may not add or change, with the reason. A page
+SHALL leave out the rows its last check reported so. An app's page SHALL check
+the whole file before sending any of it, and send it only once the person has
+seen the rows left out.
 
 #### Scenario: A user who can't add rows is turned away
 
