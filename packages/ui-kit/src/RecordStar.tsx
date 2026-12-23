@@ -1,5 +1,5 @@
-// #1683: a person's star on one record, the same in the Admin and on any package's page. It reads and writes through
-// the page's PlatformCalls (platform.ts), so a package puts it beside its own record and declares nothing.
+// #1683: a person's star on one record, the same in the Admin and on any app's page. It reads and writes through
+// the page's PlatformCalls (platform.ts), so an app puts it beside its own record and declares nothing.
 import { useRef, useState } from 'react'
 import { StarButton } from './StarButton'
 import { Writes } from './LookOnly'

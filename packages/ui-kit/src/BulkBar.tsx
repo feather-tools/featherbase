@@ -1,4 +1,4 @@
-// Picking rows of a list and acting on them all (UI-012, #332): the Admin's list and a package's page draw these
+// Picking rows of a list and acting on them all (UI-012, #332): the Admin's list and an app's page draw these
 // parts (#1665). One request carries the whole selection, and the server puts each row through a single row's save or
 // delete, so each is checked against the person's own permission there; what is offered here is advice.
 import { useEffect, useRef, useState, type ReactNode } from 'react'

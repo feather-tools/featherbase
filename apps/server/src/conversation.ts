@@ -1,6 +1,6 @@
 // #1654: the conversation on a record. A comment is plain, a question, a note or a decision; a reply sits in one
 // thread under a comment; a question is with one person and is open, answered or closed. Every comment, whoever makes
-// it (the Admin, a package's page or its action), is saved by saveDoc, and the Comment controller runs these rules
+// it (the Admin, an app's page or its action), is saved by saveDoc, and the Comment controller runs these rules
 // inside that save. Passing a question on and closing it add no comment, so they are the two calls here.
 import { randomBytes } from 'node:crypto'
 import { actingNames } from './acting-note'
@@ -273,7 +273,7 @@ export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, commen
 export const TICKETS_APP = 'tickets'
 const TICKET = 'tickets.ticket'
 
-/** Runs `work` on Tickets' records as its installed version, since a comment's page may be any package's and names only
+/** Runs `work` on Tickets' records as its installed version, since a comment's page may be any app's and names only
  *  its own; `without` is the answer where Tickets isn't installed and on. */
 export async function withTickets<T>(work: () => Promise<T>, without: T): Promise<T> {
   const [on] = await sql`select package_version from installed_app where name = ${TICKETS_APP} and enabled and not activation_pending`

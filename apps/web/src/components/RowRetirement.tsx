@@ -1,4 +1,4 @@
-// #859 (ADR 0019), #1660: a record's retirement in the Admin. The parts are the UI kit's, the same a package's page
+// #859 (ADR 0019), #1660: a record's retirement in the Admin. The parts are the UI kit's, the same an app's page
 // shows; these give them the Admin's names for the Table and the record, and refresh the Admin's own reads.
 import { canRetire } from 'shared'
 import { useQueryClient } from '@tanstack/react-query'

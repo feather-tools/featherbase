@@ -1,4 +1,4 @@
-// UI-020: the Admin's board. The board is the UI kit's (#1663), the same one a package's page shows; it reads and
+// UI-020: the Admin's board. The board is the UI kit's (#1663), the same one an app's page shows; it reads and
 // saves through the Admin's client (lib/api.ts names it for the kit) and asks the server which cards this person may
 // move. The heading, the group-by switch and the way back to the list stay the Admin's.
 import { Link as RouterLink, useNavigate } from '@tanstack/react-router'

@@ -1,4 +1,4 @@
-// FILE-002: the files on a record, the same in the Admin and on any package's page (#1657). Everyone who can open the
+// FILE-002: the files on a record, the same in the Admin and on any app's page (#1657). Everyone who can open the
 // record sees them; the server says who may add and which ones this person may remove. It reads and writes through the
 // page's PlatformCalls (platform.ts).
 import { useRef, useState } from 'react'

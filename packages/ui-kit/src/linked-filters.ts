@@ -5,7 +5,7 @@
 // the Sarees division") nests one step inside the one before, exactly as
 // Explore's panes did; Explore is retired and its addresses translate here.
 //
-// #1665: the UI kit's, so a package's list reads and builds them as the Admin's does.
+// #1665: the UI kit's, so an app's list reads and builds them as the Admin's does.
 import { MAX_RELATED_DEPTH } from 'shared'
 import { dataColumns, isLinkTable, linkRowsTable, readableLinks, tableLabel, type ListTableMeta as TableMeta } from './list-columns'
 

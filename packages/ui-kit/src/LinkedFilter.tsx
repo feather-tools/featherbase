@@ -20,8 +20,8 @@ import { filterRowName, groupOrder, rowNameText, useRowNames } from './row-names
 // linked on to another Table in turn, which is how Explore's chains are built
 // from the list. Each step says how many rows it holds and each row how many
 // rows it links to. The filter is one 'related' list filter, so the server
-// scopes every step by what the viewer may read. #1665: the UI kit's, so a
-// package's list builds and words them as the Admin's does.
+// scopes every step by what the viewer may read. #1665: the UI kit's, so an
+// app's list builds and words them as the Admin's does.
 
 /** Where the chip and the builder show how many rows a choice links to. */
 const CHOICES = 50

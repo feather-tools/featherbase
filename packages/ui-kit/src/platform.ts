@@ -1,9 +1,9 @@
 // How a part of the UI kit reads and writes the platform's data, so that one component works in the Admin and on any
-// package's page (#1653). The kit cannot import the SDK (the SDK imports the kit), so it names the calls it needs here
+// app's page (#1653). The kit cannot import the SDK (the SDK imports the kit), so it names the calls it needs here
 // and the page supplies them:
 //
 //   the Admin       platformCallsForThisPage(platformCallsOf(api)), once, in its client module (lib/api.ts)
-//   a package page  nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
+//   an app page  nothing: the kit's own page client is used  (pageCalls below), signed in as the SDK's client is
 //   a part of a page that needs another client: <PlatformProvider calls={…}>
 //
 // The server decides who sees what: a component shows exactly what a read answered and never filters it, so nothing a
@@ -107,7 +107,7 @@ export class PlatformRefusal extends Error {
 /** The page loads afresh: a person's view must never hold two people's answers. */
 const reloadPage = () => { if (typeof location !== 'undefined') location.reload() }
 
-/** The kit's client on a package's page, with nothing for the package to declare.
+/** The kit's client on an app's page, with nothing for the app to declare.
  *  - It names every installed app at the version the instance ran when the page first called, the rule the Admin
  *    keeps: a Table of any app is read at the version this page was loaded with, and a page from before an upgrade is
  *    refused (409) and asked to reload. When those versions can't be read, the call fails and the next call asks
@@ -159,7 +159,7 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
   }
 }
 
-/** #1672: a package's page's one socket, whoever its client signs in as: the server authenticates it by the sign-in
+/** #1672: an app's page's one socket, whoever its client signs in as: the server authenticates it by the sign-in
  *  cookie, and turns it away when there is none. */
 const pageSocket = new RealtimeClient(() => true)
 
@@ -178,7 +178,7 @@ if (typeof window !== 'undefined')
 
 /** One page's client, made at its first use. */
 let pageCallsMade: PlatformCalls | undefined
-/** How a package's page signs in, and its own app as `name@version`. */
+/** How an app's page signs in, and its own app as `name@version`. */
 export interface PageSignIn { storedSignIn?: boolean; app?: string }
 let pageSignIn: PageSignIn = {}
 const page = () => (pageCallsMade ??= pageClient(pageSignIn))
@@ -301,7 +301,7 @@ export function storeOf(calls: PlatformCalls): Reads {
 
 let thisPage: PlatformCalls = pageCalls
 /** The client every kit component in this build uses unless a PlatformProvider says otherwise. The Admin names its
- *  own once, where its client is made, so no Admin screen falls back to the package page's client. */
+ *  own once, where its client is made, so no Admin screen falls back to the app page's client. */
 export function platformCallsForThisPage(calls: PlatformCalls): void { thisPage = calls }
 
 const Platform = createContext<PlatformCalls | null>(null)

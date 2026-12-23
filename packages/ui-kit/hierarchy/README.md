@@ -4,7 +4,7 @@ The one way Featherbase shows and picks from the merchandise hierarchy: **divisi
 category › subcategory**, always in that order, with the same separator (`›`) and the same words
 for a missing level ("No division", "No sub-division", "No category").
 
-Import from `@featherbase/ui-kit`, like every other part of the kit. A package's page gets the kit,
+Import from `@featherbase/ui-kit`, like every other part of the kit. An app's page gets the kit,
 and the stylesheet that already covers this folder, from the platform at run time (ADR 0030 §4).
 The platform's own code may also use the subpath `@featherbase/ui-kit/hierarchy`.
 

@@ -1,4 +1,4 @@
-// #1654: a record's comments and history, the same conversation in the Admin and on any package's page. It reads and
+// #1654: a record's comments and history, the same conversation in the Admin and on any app's page. It reads and
 // writes through the page's PlatformCalls (platform.ts), as Tags does; the server decides who sees what, and what the
 // person may do. Conversation.tsx draws it.
 import { useEffect, useMemo, useRef } from 'react'
