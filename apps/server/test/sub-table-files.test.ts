@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, onTestFinished } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
 import { deleteStored } from '../src/storage'
 import { test } from './pg-test'
 import { ACTOR, VIEWER, WORK, actAsWorld, exit, removeActAsApps, start } from './act-as-app'
@@ -126,6 +127,18 @@ describe('#1735: a file in a sub-table row belongs to the record', () => {
     await admin.delete(`/api/table/Share/${share.row_id}`)
     expect(await opens(stranger, url)).toBe(403)
     await expectStatus(await signed(stranger, url), 403)
+  })
+
+  test('on a Table that keeps records to its members, it stays with them, whatever anyone else holds', async ({ admin, createUser }) => {
+    const { writer, otherWriter, reader } = await people(admin, createUser)
+    await sql`update table_def set access_policy = ${sql.json({ version: 1, roles: ['Check Writer'] })} where name = ${CHECK}`
+    invalidateMeta()
+    const url = await uploaded(writer, 'line.png', LINE)
+    const check = await save(writer, { lines: [{ photo: url }] })
+    expect(await tiedTo(url)).toEqual({ table: CHECK, row: check.row_id })
+    expect(await opens(writer, url)).toBe(200)
+    expect(await (await signed(writer, url)).json()).toEqual({ signed_url: url })
+    for (const other of [otherWriter, reader, admin]) expect(await opens(other, url)).toBe(403)
   })
 
   test('a retired record keeps its files open to the same people', async ({ admin, createUser }) => {
