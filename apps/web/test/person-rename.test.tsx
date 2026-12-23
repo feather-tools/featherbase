@@ -62,15 +62,15 @@ test('pickers: Person searches the people directory and never offers built-ins o
   expect(principalLabel('psn_abcdefghijklmnopqrst', 'Asha', false)).toBe('Asha')
 })
 
-test('a Data Scope row picks a Person or a Service account; the Person picker shows name and handle', async ({ admin }) => {
-  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Asha Kumar', username: 'asha.k' } })
+test('a Data Scope row picks a Person or a Service account; the Person picker shows name and email address', async ({ admin }) => {
+  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Asha Kumar', username: 'asha.k', email: 'asha.k@example.com' } })
   await admin.post('/api/save_row', { table: 'Person', row: { email: 'no.name@example.com' } })
   await renderApp('/featherbase/admin/table/data-scope/new', admin)
   const person = await screen.findByPlaceholderText('Reference: Person')
   expect(screen.getByPlaceholderText('Reference: Service Account')).toBeInTheDocument()
   await userEvent.type(person, 'asha')
   const options = await screen.findAllByTestId('link-option')
-  expect(options.map((o) => o.textContent)).toContain('Asha Kumar · @asha.k')
+  expect(options.map((o) => o.textContent)).toContain('Asha Kumar · asha.k@example.com')
   // A person with no name is still found — by their address.
   await userEvent.clear(person)
   await userEvent.type(person, 'no.name')
