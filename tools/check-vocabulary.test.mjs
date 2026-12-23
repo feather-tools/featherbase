@@ -28,6 +28,7 @@ test("Frappe's own Desk, the Help Desk product and the glossary's former-name li
   assert.deepEqual(scan(`Frappes ${D} SPA`), [])
   assert.deepEqual(scan(`the Help ${D} app`), [])
   assert.deepEqual(scan(`the Help${D} app`), [])
+  assert.deepEqual(scan(`the printer's service ${D.toLowerCase()}`), [])
   assert.deepEqual(scan(`**Admin** (formerly Frappe's "${D}")`), [])
 })
 
