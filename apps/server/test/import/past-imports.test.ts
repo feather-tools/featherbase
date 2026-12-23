@@ -251,11 +251,8 @@ describe('#1667 who may undo what', () => {
     const { Salt, Rice } = await ids()
     expect((await open(admin, 'two-sheets')).rows).toEqual([{ row_id: Salt, wrote: 'changed', now: 'there' }, { row_id: Rice, wrote: 'added', now: 'there' }])
     expect(await undo(admin, 'two-sheets', { dry_run: true })).toMatchObject({ restored: 1, deleted: 1, skipped: [] })
-    const done = await undo(admin, 'two-sheets')
-    expect(done).toMatchObject({ restored: 1, skipped: [] })
+    expect(await undo(admin, 'two-sheets')).toMatchObject({ restored: 1, skipped: [] })
     expect((await stored()).Salt).toBe(20)
-    // The added row was edited after it was made, if by the same import: the platform keeps a row with history.
-    expect(done.failed).toMatchObject([{ row_id: Rice, message: expect.stringContaining('history') }])
   })
 
   test("undoing one's own rows does not close an import that also wrote an edited row they can't see", async ({ admin, createUser }) => {

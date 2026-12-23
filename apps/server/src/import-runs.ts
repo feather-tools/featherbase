@@ -124,7 +124,7 @@ function rowNow(t: WrittenRow, row: StoredRow | undefined, tracked: boolean, bac
 async function undoRefusal(person: string, table: string, rows: TouchedRow[]): Promise<string | null> {
   if (rows.some((t) => t.action === 'inserted') && !await hasPermission(person, table, 'delete'))
     return 'Undoing this removes rows, and you may not delete rows here.'
-  if (rows.some((t) => t.version) && !await hasPermission(person, table, 'write') && !await hasSharedRow(person, table))
+  if (rows.some((t) => t.action === 'updated' && t.version) && !await hasPermission(person, table, 'write') && !await hasSharedRow(person, table))
     return 'Undoing this changes rows back, and you may not change rows here.'
   return null
 }
