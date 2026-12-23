@@ -28,7 +28,7 @@ describe('rows that are already there', () => {
       await admin.post(PATH, { rows: [rice, salt] })
       expect((await ask(admin, [rice, salt])).rows_there).toBe(2)
     }
-    expect((await ask(admin, [rice, salt])).key_candidates).toEqual([])
+    expect((await ask(admin, [rice, salt], ['item', 'shelf', 'quantity'])).key_candidates).toEqual([])
     // Blanks around a value and an empty cell do not make it another row; the same row twice in the file is there twice.
     expect((await ask(admin, [{ ...rice, item: ' Rice ' }, { item: 'Rice' }, { item: 'Rice' }])).rows_there).toBe(3)
   })
@@ -49,8 +49,8 @@ describe('rows that are already there', () => {
     expect((await ask(own, [rice])).rows_there).toBe(0)
     expect((await ask(own, [rice])).rows_there).toBe((await ask(own, [salt])).rows_there)
     // The shop can't read the price: the answer is the same whether the file has the stored one or not.
-    expect(await ask(shop, [rice])).toEqual({ key_candidates: [], rows_there: 1 })
-    expect(await ask(shop, [{ ...rice, price: 9 }])).toEqual({ key_candidates: [], rows_there: 1 })
+    expect((await ask(shop, [rice])).rows_there).toBe(1)
+    expect(await ask(shop, [{ ...rice, price: 9 }])).toEqual(await ask(shop, [rice]))
     expect((await ask(shop, [{ price: 4.5 }])).rows_there).toBe(0)
   })
 

@@ -3,12 +3,13 @@
 // the import itself is answered here, so 500 rows need not be saved to lose the 501st.
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/import-session'
 import { makeTable } from 'server/test/fixtures'
 
-afterEach(() => { vi.unstubAllGlobals(); clearSession() })
+beforeEach(() => clearSession())
+afterEach(() => vi.unstubAllGlobals())
 
 async function upload(name: string, headers: string, rows: string[]) {
   const bytes = new TextEncoder().encode([headers, ...rows].join('\n')).buffer
@@ -29,6 +30,11 @@ function answerImports(answer: (part: number, rows: number) => Response) {
   })
   return sent
 }
+/** Presses Import once the run before it is over. */
+async function press(user: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() => expect(screen.getByTestId('iw-import')).toBeEnabled())
+  await user.click(screen.getByTestId('iw-import'))
+}
 const landed = (inserted: number) => Response.json({ inserted, failed: [], run_id: 'r' })
 
 test('a connection lost part-way says how many rows were sent, and the next press asks before adding them again', async ({ admin }) => {
@@ -38,17 +44,20 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   const sent = answerImports((part, n) => { if (part === 2) throw new TypeError('Failed to fetch'); return landed(n) })
   await upload('zones-cut.csv', 'zone,pop', rows)
   const user = userEvent.setup()
-  await user.click(await screen.findByTestId('iw-import'))
+  await press(user)
   expect(await screen.findByText(/The first 500 of 700 rows were already sent, and the next ones may have been/)).toBeInTheDocument()
+  // 500 rows may be in, so nothing here says that none are.
+  expect(await screen.findByTestId('iw-done')).toHaveTextContent('1 failed: Iws Zone.')
+  expect(screen.queryByText(/Imported 0/)).toBeNull()
 
-  await user.click(screen.getByTestId('iw-import'))
+  await press(user)
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 700 more rows')
   expect(screen.queryByText(/Import choices changed while checking/)).toBeNull()
   expect(sent).toHaveBeenCalledTimes(2)
 
   // Nor is it forgotten when the same file is picked again.
   await upload('zones-cut.csv', 'zone,pop', rows)
-  await user.click(await screen.findByTestId('iw-import'))
+  await press(user)
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 700 more rows')
   expect(sent).toHaveBeenCalledTimes(2)
 }, 60_000)
@@ -59,11 +68,11 @@ test('a lost connection is remembered when the person leaves the import and come
   const sent = answerImports(() => { throw new TypeError('Failed to fetch') })
   await upload('zones-left.csv', 'zone,pop', ['Z1,1', 'Z2,2'])
   const user = userEvent.setup()
-  await user.click(await screen.findByTestId('iw-import'))
+  await press(user)
   expect(await screen.findByText(/Some rows may have been imported/)).toBeInTheDocument()
   first.unmount()
   await renderApp('/featherbase/admin/import', admin)
-  await user.click(await screen.findByTestId('iw-import'))
+  await press(user)
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 2 more rows')
   expect(sent).toHaveBeenCalledTimes(1)
 }, 60_000)
@@ -74,7 +83,7 @@ test('rows that are there twice already are warned about like rows that are ther
   await renderApp('/featherbase/admin/import?table=Iws%20Zone', admin)
   const sent = answerImports((_part, n) => landed(n))
   await upload('zones-third.csv', 'zone,pop', ['A,1', 'B,2'])
-  await userEvent.setup().click(await screen.findByTestId('iw-import'))
+  await press(userEvent.setup())
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 2 more rows')
   expect(sent).not.toHaveBeenCalled()
 }, 60_000)

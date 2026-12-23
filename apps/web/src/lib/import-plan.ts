@@ -18,6 +18,9 @@ export interface SheetPlan {
   // #993: set when nothing on the column step can fix the failure, so its
   // "Fix it" points to Past imports instead.
   failureAtPastImports?: boolean
+  // #1759: this target's import stopped with rows in, or perhaps in. Kept with
+  // the plan, so a restored import still asks before adding them again.
+  stopped?: boolean
   // #211: columns the USER declared to be one, which folding could never
   // work out — `Store Code` and `Store Name` are the same store to them and
   // to nothing else. Applied on top of the folded set, so the column grid,

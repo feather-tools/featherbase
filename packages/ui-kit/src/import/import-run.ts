@@ -39,15 +39,23 @@ export interface ImportKeyCandidate {
 /** The one call an import makes. */
 type Posts = Pick<PlatformCalls, 'post'>
 
-export async function analyzeImportKeys(calls: Posts, opts: {
-  table: string
-  rows: CoercedRow[]
-  columns: string[]
-}): Promise<ImportKeyCandidate[]> {
-  if (!opts.rows.length) return []
+interface KeyQuestion { table: string; rows: CoercedRow[]; columns: string[] }
+
+export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts, false)).candidates
+
+/** #1759: whether adding these rows would add them again: a column of theirs matches one stored row each, or every row
+ *  is there already, once or more. */
+export async function rowsAlreadyThere(calls: Posts, opts: KeyQuestion): Promise<boolean> {
+  const { candidates, all_there } = await analyze(calls, opts, true)
+  return all_there || candidates.some((c) => c.complete)
+}
+
+async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Promise<{ candidates: ImportKeyCandidate[]; all_there: boolean }> {
+  if (!opts.rows.length) return { candidates: [], all_there: false }
   // Check the whole target (including grouped sheets) before chunking:
   // otherwise the same key in different parts looks one-to-one to the server.
-  const eligible = [...new Set(opts.columns)].filter((column) => {
+  const columns = [...new Set(opts.columns)]
+  const eligible = columns.filter((column) => {
     const seen = new Set<string>()
     for (const row of opts.rows) {
       const key = row.values[column] == null ? '' : String(row.values[column]).trim()
@@ -57,17 +65,20 @@ export async function analyzeImportKeys(calls: Posts, opts: {
     return true
   })
   let candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
-  for (let at = 0; at < opts.rows.length && candidates.length; at += IMPORT_CHUNK) {
-    const res = await calls.post<{ key_candidates: ImportKeyCandidate[] }>(
+  let all_there = countRows
+  for (let at = 0; at < opts.rows.length && (candidates.length || all_there); at += IMPORT_CHUNK) {
+    const chunk = opts.rows.slice(at, at + IMPORT_CHUNK)
+    const res = await calls.post<{ key_candidates: ImportKeyCandidate[]; rows_there?: number }>(
       `/api/table/${encodeURIComponent(opts.table)}:import`,
-      { analyze_keys: true, columns: eligible, rows: opts.rows.slice(at, at + IMPORT_CHUNK).map((r) => r.values) },
+      { analyze_keys: true, columns: all_there ? columns : eligible, rows: chunk.map((r) => r.values), ...(all_there ? { count_rows_there: true } : {}) },
     )
+    all_there &&= res.rows_there === chunk.length
     candidates = candidates.flatMap((candidate) => {
       const part = res.key_candidates.find((c) => c.column === candidate.column)
       return part ? [{ column: candidate.column, matched: candidate.matched + part.matched, complete: candidate.complete && part.complete, can_match: candidate.can_match && part.can_match }] : []
     })
   }
-  return candidates
+  return { candidates, all_there }
 }
 
 export interface ImportRunReport {
@@ -101,6 +112,8 @@ export async function sendImportRun(calls: Posts, opts: {
   // IMP-011: per-chunk context recorded in the Import Log (part/parts are
   // supplied by this module).
   context?: (part: number, parts: number) => Record<string, unknown>
+  /** #1759: where these rows stand in a run of several sheets: the rows sent before them, and in all. */
+  of?: { before: number; total: number }
   // Progress, in sent-row terms (1-based from..to of total sent rows).
   onChunk?: (info: { from: number; to: number; total: number }) => void
   // #416: how a refused column is named to the user — the file's own header
@@ -151,9 +164,12 @@ export async function sendImportRun(calls: Posts, opts: {
       ...(opts.upsert ?? {}),
       ...(opts.context ? { context: opts.context(part, parts) } : {}),
     }).catch((err: unknown) => {
+      const before = (opts.of?.before ?? 0) + at
       // The parts before this one are in, under the same run: say so, whatever stopped the rest.
-      if (!opts.dryRun && at > 0 && err instanceof Error)
-        err.message = `${(err as { status?: number }).status ? err.message : 'The import was not answered'}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent${mayHaveLanded(err) ? ', and the next ones may have been' : ''}`
+      if (!opts.dryRun && before > 0 && err instanceof Error) {
+        err.message = `${(err as { status?: number }).status ? err.message : 'The import was not answered'}. The first ${fmtCount(before)} of ${fmtCount(opts.of?.total ?? send.length)} rows were already sent${mayHaveLanded(err) ? ', and the next ones may have been' : ''}`
+        partlySent.add(err)
+      }
       throw err
     })
     fieldsUpdated += res.fields_updated ?? 0
@@ -181,8 +197,28 @@ export async function sendImportRun(calls: Posts, opts: {
   return { valid, updated, changed, unchanged, inserted, failed, fields_updated: fieldsUpdated, fields_kept: fieldsKept, fields_unseen: fieldsUnseen, rows_kept: rowsKept, conflicts, tracks_changes: tracksChanges, retired }
 }
 
+// Errors of runs that had rows in when they stopped.
+const partlySent = new WeakSet<Error>()
+
 /** No answer, or one from a gateway that can't say whether the server finished: the rows sent may be in. */
-export function mayHaveLanded(err: unknown): boolean {
+function mayHaveLanded(err: unknown): boolean {
   const { status } = err as { status?: number }
   return !status || status >= 500
+}
+
+// #1759: the files whose import stopped with rows in, or perhaps in, for as long as the page is open: adding them again
+// is asked about, also when the same file is picked again or the person comes back from looking at the list.
+const stoppedFiles = new Set<string>()
+type FileInTable = readonly [table: string, file: string, sheets: readonly string[]]
+const fileKey = (...file: FileInTable) => JSON.stringify(file)
+
+export const importStopped = (...file: FileInTable): boolean => stoppedFiles.has(fileKey(...file))
+export const importFinished = (...file: FileInTable): void => { stoppedFiles.delete(fileKey(...file)) }
+
+/** Remember a run that failed while sending, and say what may be in. Null when nothing is: the server refused its first part. */
+export function noteStoppedImport(err: unknown, ...file: FileInTable): string | null {
+  const partly = err instanceof Error && partlySent.has(err)
+  if (!partly && !mayHaveLanded(err)) return null
+  stoppedFiles.add(fileKey(...file))
+  return partly ? `${err.message}.` : 'The import was not answered. Some rows may have been imported: check before importing again.'
 }
