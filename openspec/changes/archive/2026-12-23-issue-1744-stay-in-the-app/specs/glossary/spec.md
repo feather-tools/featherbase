@@ -8,9 +8,8 @@ A Table or column that a term describes SHALL offer that term's meaning where
 its name appears, without leaving the page. An app's page SHALL be able to
 offer the same beside any word, by its Table, its column or the word itself,
 with nothing declared. Where there is no term, it SHALL offer nothing. The
-term's name SHALL open its record as any record link there does, for a person
-who may read it. The help SHALL link to the glossary only for a person who can
-use the Admin, and in a new tab from an app's page.
+help SHALL link to the glossary only for a person who can use the Admin, and in
+a new tab from an app's page.
 
 #### Scenario: A column's meaning in place
 

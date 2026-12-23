@@ -317,7 +317,7 @@ Recently Opened, Frequent and the command bar's recents SHALL offer an Admin add
 
 ### Requirement: Opening a record keeps the person in the app
 
-A record shown on an app's page SHALL open on the app's own page for it, where the app has one. Otherwise it SHALL open inside the app the person is in, whoever made its Table, with what they were looking at still there. An app declares nothing for this.
+A record shown on an app's page SHALL open on the app's own page for it, where the app has one. Otherwise it SHALL open inside the app the person is in, whoever made its Table, with what they were looking at still there; from a dialog that covers the page, in a new tab of that app. An app declares nothing for this.
 
 #### Scenario: Open a person from a ticket
 
