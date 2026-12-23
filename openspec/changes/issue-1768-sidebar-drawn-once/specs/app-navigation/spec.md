@@ -77,3 +77,8 @@ forget what the tab remembers (#1385, #1768).
 
 - **WHEN** someone moves from an app to the Admin and the server is slow to answer
 - **THEN** the Admin's sidebar shows its modules and Recently Opened from the tab's memory at once
+
+#### Scenario: A notice comes after the page
+
+- **WHEN** the Admin shows a health or setup notice once the server has answered
+- **THEN** the notice is over the page alone, and nothing in the sidebar moves
