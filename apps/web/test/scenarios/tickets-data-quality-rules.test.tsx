@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe } from 'vitest'
 import { scenarioFor } from 'server/test/scenario'
+import { settleSandboxRequests } from 'server/test/pg-test-shared'
 import { BUYER_BLANK, pinning, TicketCoveredRows, TicketRules, Tickets } from 'server/test/tickets-world'
 import { test as base, expect, type Session } from '../pg-test'
 import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
@@ -93,7 +94,6 @@ describe('tickets-data-quality-rules', () => {
     let session!: Session
     await step(WITH_RULE, () => x.withRule())
     await step('Bala switches the Rules card to "Tiles"', async () => {
-      localStorage.removeItem('tickets.rules.layout');
       ({ session } = await openAs(x, 'Bala'))
       expect(within(card()).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
       await session.within('.rules', (rules) => rules.clickButton('Table'))
@@ -104,9 +104,12 @@ describe('tickets-data-quality-rules', () => {
       expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toHaveTextContent('3 of 3 left')
       expect(within(card()).getByRole('progressbar', { name: 'Buyer is blank fixed' })).toHaveAttribute('aria-valuenow', '0')
     })
-    await step('the ticket page opens with tiles next time', async () => {
+    await step('the ticket page opens with tiles for Bala on another device', async () => {
+      // Another device: nothing in this browser but her sign-in, which openAs stores.
+      await settleSandboxRequests()
+      localStorage.clear()
       await openAs(x, 'Bala')
-      expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true')
+      await waitFor(() => expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true'))
       expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toBeInTheDocument()
     })
   })
