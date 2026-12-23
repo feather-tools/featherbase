@@ -94,14 +94,10 @@ export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, 
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
-<<<<<<< HEAD
-export { TableList } from './TableList'
-export { TableImport } from './import/TableImport'
-=======
 export { metaPath } from './platform-reads'
 export { TableForm, type TableFormProps } from './TableForm'
 export { TableList, type TableListShape } from './TableList'
->>>>>>> origin/main
+export { TableImport } from './import/TableImport'
 export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 export { failureMessage } from './refusal'
 export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from './rows-read-only'
