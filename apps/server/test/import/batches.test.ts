@@ -2,6 +2,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { createUserWithRole, expectApiError, expectRefused, makeTable, tableRef } from '../fixtures'
 import type { TestClient } from 'feather-testing-postgres'
+import { sql } from '../../src/db'
 
 // #206/#207 (issue #197): a file-import, seen and undone as one thing.
 //
@@ -365,4 +366,17 @@ describe('#206: the batch history obeys Import Log read permission', () => {
     // And addressing the other batch directly is a 404, not a peek at it.
     await expectRefused(user.get(`/api/import/batches/${theirs}`), 404)
   })
+})
+
+test('parts logged in one transaction are dated by when each happened, so they stay in the order they were sent', async ({ admin }) => {
+  await admin.post('/api/table_def', { name: 'Batch Order', columns: [{ column_name: 'note', column_type: 'Data' }] })
+  const sheets = ['Zulu', 'Mike', 'Alpha']
+  for (const sheet_name of sheets)
+    await admin.post('/api/table/Batch%20Order:import', { rows: [{ note: sheet_name }], context: { batch_id: 'batch-order', run_id: 'batch-order-run', sheet_name } })
+  const logged = await sql`select sheet_name, created_at::text as at, updated_at::text as changed from import_log where batch_id = 'batch-order' order by created_at`
+  expect(logged.map((l) => l.sheet_name)).toEqual(sheets)
+  expect(new Set(logged.map((l) => l.at)).size).toBe(3)
+  // To the microsecond, as the Table they belong to is: a time cut short could fall before the Table was made.
+  expect(logged.some((l) => /\.\d{4,6}[+-]/.test(l.at))).toBe(true)
+  expect(logged.every((l) => l.at === l.changed)).toBe(true)
 })

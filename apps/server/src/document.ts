@@ -1036,14 +1036,18 @@ export async function saveSystemRow(table: string, values: RowValues, actor: str
   if (unknown.length) throw new AppError('ValidationError', `Unknown ${table} columns: ${unknown.join(', ')}`)
   const row: RowValues = {}
   for (const [k, v] of Object.entries(values)) if (v !== undefined && k !== ROW_KEY) row[k] = v
-  // created_at/updated_at are left to the column default, now(): history is
-  // dated by the database clock, the same clock that dates its Table, so a
-  // skewed app clock can never make a record look older than its Table.
+  // History is dated by the database clock, the same clock that dates its
+  // Table, so a skewed app clock can never make a record look older than its
+  // Table. clock_timestamp(), not the column default now(): now() is when the
+  // transaction began, one time for everything a single request logs.
+  const [{ at }] = await sql<{ at: string }[]>`select clock_timestamp()::text as at`
   const [saved] = await sql`insert into ${sql(await tableRelation(table))} ${sql({
     ...row,
     [meta.row_key]: String(values[ROW_KEY] ?? '') || hashRowId(),
     created_by: actor,
     updated_by: actor,
+    created_at: at,
+    updated_at: at,
     submission_status: 'draft',
     position: 0,
   } as unknown as Record<string, never>)} returning *`
