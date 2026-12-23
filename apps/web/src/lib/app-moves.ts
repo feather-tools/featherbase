@@ -16,7 +16,8 @@ const FILE = /\.[^/]+$/
 
 /**
  * Goes to `href` inside the app's page, and says whether it did: not for an app that doesn't follow its address, nor for
- * an address that isn't this app's, nor for one that differs after the `#` alone, where the browser loads nothing itself.
+ * an address that isn't this app's, nor for one that differs after the `#` alone, where the browser loads nothing itself
+ * (it does when the new address has no `#` at all).
  * `leaving` asks first about unsaved changes in a record open beside the page.
  */
 export function moveInApp(app: string, href: string, leaving: (move: () => void) => void): boolean {
@@ -25,7 +26,7 @@ export function moveInApp(app: string, href: string, leaving: (move: () => void)
   const from = new URL(window.location.href)
   if (to.origin !== from.origin || !to.pathname.startsWith(appHref(app)) || FILE.test(to.pathname)) return false
   if (to.href === from.href) return true
-  if (partsOf(to) === partsOf(from)) return false
+  if (partsOf(to) === partsOf(from) && to.href.includes('#')) return false
   leaving(() => {
     window.history.pushState(null, '', to.href)
     // What the browser says after a step back or forward, in its order.
