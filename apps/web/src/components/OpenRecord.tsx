@@ -33,7 +33,8 @@ export default function OpenRecord({ shown, app, place, onBack, onClose, onFill,
   const { table, row, full, previous } = shown
   const meta = useMeta(table)
   const name = useRowName(table, row)
-  const form = useRecordForm({ table, row })
+  const [editing, setEditing] = useState(false)
+  const form = useRecordForm({ table, row, follow: !editing })
   const can = useCapabilities()
   const pages = useRecordPagesHere()
   // Not theirs to read, or not there: the same words, so neither says which. A read that failed for any other reason
@@ -54,7 +55,7 @@ export default function OpenRecord({ shown, app, place, onBack, onClose, onFill,
         {unreadable ? <p className="text-sm text-ink-muted">{refused ? "You can't see this record, or it is no longer there." : "This record didn't load. Load the page again to try once more."}</p>
           : !ready ? <p className="text-sm text-ink-subtle">Loading…</p>
           : <div className="flex w-full max-w-4xl flex-col gap-5">
-            <Fields meta={meta.data!} form={form} row={row} />
+            <Fields meta={meta.data!} form={form} row={row} editing={editing || form.dirty} setEditing={setEditing} />
             <Assignments table={table} row={row} readOnly={!meta.data!.enable_assignments} />
             <Files table={meta.data!.view_of ?? table} row={row} readOnly={!meta.data!.enable_files} />
             <Comments table={table} row={row} changedAt={form.record!.updated_at as string | undefined} />
@@ -86,19 +87,24 @@ function PreviousName({ table, row, full }: Step & { full: boolean }) {
 }
 
 /** The fields to read, and in place to change for someone who may. */
-function Fields({ meta, form, row }: { meta: TableMeta; form: RecordForm; row: string }) {
-  const [editing, setEditing] = useState(false)
+function Fields({ meta, form, row, editing, setEditing }: {
+  meta: TableMeta; form: RecordForm; row: string; editing: boolean; setEditing: (editing: boolean) => void
+}) {
   const record = form.record!
-  // Someone only reading sees the record as it is now; only someone changing it is asked before their version goes.
-  const behind = !editing && form.changedElsewhere
-  useEffect(() => { if (behind) void form.refresh() }, [behind]) // eslint-disable-line react-hooks/exhaustive-deps -- once each time it falls behind
+  // The fields take the place of the form that had the focus (Save, Cancel): the pane has it then, so Escape still works.
+  const read = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const shadow = read.current?.getRootNode()
+    if (!editing && shadow instanceof ShadowRoot && !shadow.activeElement && document.activeElement === document.body)
+      read.current!.closest('aside')?.focus({ preventScroll: true })
+  }, [editing])
   const may = useRowCapabilities(meta.name, row, true, record.updated_at).data
   // A submitted row's fields are settled, in the Admin's form too.
   const settled = Boolean(meta.is_submittable) && String(record.submission_status ?? 'draft') !== 'draft'
   const columns = meta.columns.filter((c) => isPaneField(meta)(c) && !c.read_only)
   const offered = may?.write === true && !settled && !isRowsReadOnly(meta) && !isSourceReadOnly(meta) && columns.length > 0
   if (!editing || !offered) return (
-    <section aria-label="Fields" className="flex flex-col gap-3">
+    <section ref={read} aria-label="Fields" className="flex flex-col gap-3">
       <PaneFields meta={meta} row={record} />
       {offered && <button type="button" onClick={() => setEditing(true)} className={buttonClasses({ className: 'self-start' })}>Edit</button>}
     </section>
@@ -114,7 +120,7 @@ function Fields({ meta, form, row }: { meta: TableMeta; form: RecordForm; row: s
         ))}
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" disabled={!form.dirty || form.saving} className={buttonClasses({ variant: 'primary' })}>{form.saving ? 'Saving…' : 'Save'}</button>
-          <button type="button" disabled={form.saving} onClick={() => { void form.refresh(); setEditing(false) }} className={buttonClasses()}>Cancel</button>
+          <button type="button" disabled={form.saving} onClick={() => { form.undo(); setEditing(false) }} className={buttonClasses()}>Cancel</button>
           {(form.dirty || form.savedAt) && <SaveState form={form} />}
         </div>
       </form>

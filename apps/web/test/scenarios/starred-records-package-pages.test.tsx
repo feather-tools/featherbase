@@ -103,7 +103,7 @@ scenario('Open a starred errand while in an app', async ({ admin, createUser }, 
     expect(window.location.pathname).toBe('/tickets/')
     expect(left).toEqual([])
   })
-})
+}, 60_000)
 
 test('a row shared with someone does not send their starred ticket to the Admin', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)

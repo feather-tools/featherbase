@@ -45,6 +45,9 @@ export function followOpenRecord() {
   let go: (() => void) | undefined
   let writing = false
   let path = window.location.pathname
+  // The address as last looked at, and the record a move just closed.
+  let seen = here()
+  let closed: Step | null = null
   const heard = new Set<() => void>()
   const set = (next: OpenRecordState) => { state = next; for (const hear of heard) hear() }
 
@@ -59,6 +62,7 @@ export function followOpenRecord() {
   /** Shows what the address says now. */
   function read() {
     path = window.location.pathname
+    seen = here()
     const open = openRecordIn(window.location.search)
     mark = open ? markNow() : undefined
     set({ asking: false, shown: open && { table: open.table, row: open.row, full: open.full === true, previous: mark?.trail.at(-2) } })
@@ -87,12 +91,24 @@ export function followOpenRecord() {
   /** After the browser moved: a step of the app's own that merely carried the record along (a link to "#view=…") closes it. */
   const settle = () => (openRecordIn(window.location.search) && !markNow() ? strip() : read())
 
+  /** Before the app writes its address: the browser may have moved and not said so yet (the app can redraw between two
+   *  of the browser's own listeners), and that move comes first. */
+  function writes() {
+    closed = null
+    if (writing || state.asking || !state.shown || here() === seen) return
+    const { shown } = state
+    moved()
+    if (!state.shown) closed = shown
+  }
+
   /** After the app wrote its own address. */
   function written(method: 'pushState' | 'replaceState') {
     // While the person is asked, the app may still be answering the move; what they say settles the address.
     if (writing || state.asking) return
     const open = openRecordIn(window.location.search)
     const { shown } = state
+    // The address it wrote was made before the move closed the record.
+    if (open && closed && same(open, closed)) return strip()
     if (open && !(shown && same(open, shown)))
       // The app followed the link to a record itself.
       return write('replaceState', here(), method === 'replaceState' ? arrival(open)
@@ -106,7 +122,7 @@ export function followOpenRecord() {
 
   if (openRecordIn(window.location.search) && !markNow()) write('replaceState', here(), arrival(openRecordIn(window.location.search)!))
   else read()
-  const unhear = onHistoryWrite((method) => { written(method); queueMicrotask(() => window.dispatchEvent(new Event(ADDRESS_CHANGE_EVENT))) })
+  const unhear = onHistoryWrite((method) => { written(method); queueMicrotask(() => window.dispatchEvent(new Event(ADDRESS_CHANGE_EVENT))) }, writes)
   // Before the app's own listeners, which may write the address in answer to the same move.
   window.addEventListener('popstate', moved, true)
   window.addEventListener('hashchange', moved, true)
@@ -147,9 +163,15 @@ export function followOpenRecord() {
     /** Keeps the changes: the record stays, wherever the browser had gone. */
     stay() {
       go = undefined
+      const { shown } = state
       const open = openRecordIn(window.location.search)
-      if (state.shown && !(open && same(open, state.shown) && markNow())) keep(undefined)
-      else read()
+      const stood = markNow()
+      if (!shown || (open && same(open, shown) && stood)) return read()
+      // The browser had gone back or on to a step of the way here: the record is a step on from it again, so that step
+      // is still there to go back to.
+      if (mark && !mark.arrived && (stood || (!open && page() === mark.from)))
+        return write('pushState', withOpenRecord(page(), shown), { ...mark, steps: (stood?.steps ?? 0) + 1 })
+      keep(undefined)
     },
     leave() {
       const move = go

@@ -110,9 +110,41 @@ test("the browser's Back asks too: staying keeps the changes, leaving goes back"
   expect([shown(), records.get().asking]).toEqual(['A', true])
   records.stay()
   expect([shown(), openRecordIn(here())?.row]).toEqual(['A', 'A'])
+  // The page it was opened from is still the step before.
+  records.holdsChanges(false)
+  await browserBack()
+  expect([shown(), here(), window.history.state]).toEqual([null, PAGE, { app: 'state' }])
+})
+
+test('staying after going back from one record to another leaves that other a step back', async () => {
+  records.follow(at('A'))
+  records.follow(at('B'), true)
+  records.holdsChanges(true)
+  await browserBack()
+  records.stay()
+  expect(records.get().shown).toMatchObject({ row: 'B', previous: { row: 'A' } })
+  records.holdsChanges(false)
+  await browserBack()
+  expect(shown()).toBe('A')
   records.close()
-  records.leave()
+  await settled()
   expect([shown(), here()]).toEqual([null, PAGE])
+})
+
+for (const unsaved of [false, true]) test(`an app that rewrites its address before the browser's move is heard of still ${unsaved ? 'has the person asked' : 'closes the record'}`, async () => {
+  records.stop()
+  // Chrome lets an app redraw between two listeners of one event, so its write can come first.
+  const first = () => window.history.replaceState(window.history.state, '', window.location.href.replace('job=1', 'job=9'))
+  window.addEventListener('popstate', first, true)
+  records = followOpenRecord()
+  records.follow(at('A'))
+  records.holdsChanges(unsaved)
+  window.location.hash = '#view=done'
+  await settled()
+  window.removeEventListener('popstate', first, true)
+  expect([shown(), records.get().asking]).toEqual(unsaved ? ['A', true] : [null, false])
+  if (unsaved) records.leave()
+  expect([shown(), here()]).toEqual([null, '/planner/?job=9#view=done'])
 })
 
 test('the app moving on keeps a record that holds unsaved changes', () => {

@@ -1,14 +1,15 @@
 // app-navigation (#1744): opening a record keeps the person in the app, on Tickets' own page with the platform's bar
 // over it, against the in-process server.
-import { act, fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect } from 'vitest'
+import { afterEach, expect, vi } from 'vitest'
 import { openRecordIn, rowHref, withOpenRecord } from 'shared'
 import { sql } from 'server/src/db'
 import { scenarioFor } from 'server/test/scenario'
 import { ADMINISTRATOR, pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { test as base } from '../pg-test'
+import { forgetOpens } from '@featherbase/ui-kit'
 import { openTickets, ticketOpens } from '../tickets-page'
 import { barOver, closeBar, left, noRecordOpen, onTheWholePage, paneRoot, recordOpen } from '../app-with-bar'
 
@@ -16,7 +17,7 @@ const test = base.extend(pinning)
 const scenario = scenarioFor(test, 'app-navigation')
 const APP = { name: 'tickets', title: 'Tickets' }
 
-afterEach(() => { closeBar(); window.history.replaceState(null, '', '/') })
+afterEach(() => { closeBar(); vi.restoreAllMocks(); forgetOpens(); window.history.replaceState(null, '', '/') })
 
 /** The requester's name as the open ticket draws it. */
 const requester = (t: Tickets) => document.querySelector<HTMLElement>(`#root [data-table="Person"][data-row="${t.ids.Anjali}"]`)
@@ -252,6 +253,20 @@ test("going back to another of Tickets' views shows that view's list", async ({ 
   await waitFor(() => expect(window.location.search).toBe(''))
   await back()
   await waitFor(() => expect(heading()).toBe('All Tickets'))
+}, 60_000)
+
+test("opening a person from a ticket's Share box puts the box away", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint()
+  // The kit asks which Tables the person may read with the browser's cookie, which this in-process server isn't sent.
+  const bridge = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (input === '/api/navigable_tables' ? admin.fetch(input) : bridge(input, init)))
+  forgetOpens()
+  await open(t, ADMINISTRATOR)
+  fireEvent.click(await screen.findByTestId('share-button'))
+  fireEvent.click(await within(await screen.findByTestId('share-panel')).findByRole('link', { name: /^Anjali/ }))
+  await recordOpen('Anjali')
+  expect(screen.queryByTestId('share-panel')).toBeNull()
 }, 60_000)
 
 test('a record opened in the app is offered in the Admin only to someone who can use it', async ({ admin, createUser }) => {

@@ -23,5 +23,5 @@
 
 ## 5. Checked
 
-- [ ] 5.1 In a real browser at 1280 px, by an independent checker against the issue's checklist
-- [ ] 5.2 Reviewed for permissions by a fresh reviewer
+- [x] 5.1 In a real browser at 1280 px, by an independent checker against the issue's checklist
+- [x] 5.2 Reviewed for permissions by a fresh reviewer

@@ -61,6 +61,37 @@ test("someone changing the record is told of another's change, and keeps what th
   expect(record.getByRole('textbox', { name: /phone/i })).toHaveValue('220')
 }, 30_000)
 
+test('a change that arrives as someone starts typing never replaces what they typed', async ({ admin }) => {
+  const record = await lakeside(admin)
+  await change(admin, { phone: '999' })
+  // Every read of the record from here on takes its time, as on a slow connection.
+  const bridge = globalThis.fetch
+  const waiting: (() => void)[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input)
+    if (/\/api\/table\/Store\/LKS$/.test(url)) await new Promise<void>((go) => waiting.push(go))
+    return bridge(input, init)
+  })
+  const answer = () => act(async () => { for (const go of waiting.splice(0)) go(); await new Promise((r) => setTimeout(r, 150)) })
+  await comeBack()
+  await waitFor(() => expect(waiting.length).toBeGreaterThan(0), { timeout: 8000 })
+  await answer()
+  fireEvent.click(await record.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(await record.findByRole('textbox', { name: /phone/i }), { target: { value: '220' } })
+  await answer()
+  expect(record.getByRole('textbox', { name: /phone/i })).toHaveValue('220')
+}, 30_000)
+
+test('Cancel puts back what the record holds, with nothing asked of the server', async ({ admin }) => {
+  const record = await lakeside(admin)
+  fireEvent.click(await record.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(await record.findByRole('textbox', { name: /phone/i }), { target: { value: '220' } })
+  fireEvent.click(record.getByRole('button', { name: 'Cancel' }))
+  expect(field('214')).toHaveLength(1)
+  fireEvent.click(record.getByRole('button', { name: 'Close' }))
+  await noRecordOpen()
+}, 30_000)
+
 test('a read that fails later leaves the record as it was', async ({ admin }) => {
   await lakeside(admin)
   const bridge = globalThis.fetch
@@ -87,6 +118,18 @@ test('Escape still closes the record after a button that went away took the focu
   await waitFor(() => expect(shadow.activeElement?.tagName).toBe('ASIDE'))
   fireEvent.keyDown(shadow.activeElement!, { key: 'Escape' })
   await noRecordOpen()
+}, 30_000)
+
+test('Escape closes the record after a save too', async ({ admin }) => {
+  const record = await lakeside(admin)
+  fireEvent.click(await record.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(await record.findByRole('textbox', { name: /phone/i }), { target: { value: '220' } })
+  const save = record.getByRole('button', { name: 'Save' })
+  save.focus()
+  fireEvent.click(save)
+  await waitFor(() => expect(field('220')).toHaveLength(1), { timeout: 8000 })
+  const shadow = document.querySelector('featherbase-record')!.shadowRoot!
+  await waitFor(() => expect(shadow.activeElement?.tagName).toBe('ASIDE'))
 }, 30_000)
 
 test('Escape puts a menu inside the pane away, and only the menu', async ({ admin }) => {

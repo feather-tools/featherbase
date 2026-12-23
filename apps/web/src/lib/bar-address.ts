@@ -51,12 +51,15 @@ export function useBarAddress(): BarAddress | null {
 // browser's own method unchanged and then tells the bar (Codex round 1 on
 // #658).
 type HistoryWrite = 'pushState' | 'replaceState'
-const heardWrites = new Set<(method: HistoryWrite) => void>()
-/** Hears each write to the page's address, the app's and the platform's, until the returned function is called. */
-export function onHistoryWrite(hear: (method: HistoryWrite) => void): () => void {
+interface Hearer { before?: () => void; after: (method: HistoryWrite) => void }
+const heardWrites = new Set<Hearer>()
+/** Hears each write to the page's address, the app's and the platform's, until the returned function is called:
+ *  `after` it, and `before` it, while the address is still where the browser last went. */
+export function onHistoryWrite(after: Hearer['after'], before?: Hearer['before']): () => void {
   watchHistoryWrites()
-  heardWrites.add(hear)
-  return () => { heardWrites.delete(hear) }
+  const hearer = { after, before }
+  heardWrites.add(hearer)
+  return () => { heardWrites.delete(hearer) }
 }
 let watchingHistory = false
 function watchHistoryWrites() {
@@ -65,8 +68,9 @@ function watchHistoryWrites() {
   for (const method of ['pushState', 'replaceState'] as const) {
     const browsers = window.history[method]
     window.history[method] = function (this: History, ...args: Parameters<History['pushState']>) {
+      for (const { before } of [...heardWrites]) before?.()
       const result = browsers.apply(this, args)
-      for (const hear of [...heardWrites]) hear(method)
+      for (const { after } of [...heardWrites]) after(method)
       return result
     }
   }
