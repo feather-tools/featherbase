@@ -1,9 +1,10 @@
 import type { PageStatus } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
+import { compilePage } from './page-code'
 import { isPrivileged } from './permissions'
 
-// #1410 (ADR 0032): who may open a page is decided here, not by grants on the
+// #1410: who may open a page is decided here, not by grants on the
 // Page Table. A Published page opens for anyone signed in; a Draft only for
 // someone who may build. To anyone else a Draft is exactly a page that is not
 // there, so its name tells them nothing, and so is the draft of a page that is
@@ -11,7 +12,10 @@ import { isPrivileged } from './permissions'
 
 export interface PageListing { name: string; title: string; module: string; status: PageStatus; description: string | null }
 export interface OpenPage extends PageListing {
-  html: string
+  /** What the frame runs, or null when the source no longer compiles. */
+  code: string | null
+  /** The source, for someone who may build. */
+  source?: string
   updated_at: string
   builds: boolean
   draft: boolean
@@ -34,7 +38,7 @@ export async function pagesFor(user: string, module?: string): Promise<PageListi
 async function pageRow(user: string, name: string) {
   const builds = await isPrivileged(user)
   const [row] = await sql`
-    select row_id as name, title, module, status, description, html, draft_html, problem, updated_at from page
+    select row_id as name, title, module, status, description, source, draft_source, problem, updated_at from page
     where row_id = ${name} and retired_at is null`
   if (!row || (row.status !== 'Published' && !builds)) throw new AppError('NotFoundError', `There is no page "${name}"`)
   return { row, builds }
@@ -43,13 +47,15 @@ async function pageRow(user: string, name: string) {
 /** One page, for `user`: the draft for someone who builds, unless they ask for what everyone sees. */
 export async function openPage(user: string, name: string, live = false): Promise<OpenPage> {
   const { row, builds } = await pageRow(user, name)
-  const draft = builds && row.draft_html != null && !(live && row.html != null)
-  const html = (draft ? row.draft_html : row.html) as string
+  const draft = builds && row.draft_source != null && !(live && row.source != null)
+  const source = (draft ? row.draft_source : row.source) as string
+  const { code, mistakes } = await compilePage(source)
   return {
     name: row.name, title: row.title, module: row.module, status: row.status, description: row.description,
-    html, updated_at: (row.updated_at as Date).toISOString(),
-    builds, draft, has_draft: builds && row.draft_html != null,
-    ...(builds ? { problem: row.problem } : {}),
+    code, updated_at: (row.updated_at as Date).toISOString(),
+    builds, draft, has_draft: builds && row.draft_source != null,
+    // A page saved before a change to what pages are: what is wrong with it is its problem.
+    ...(builds ? { source, problem: code === null ? mistakes.join('\n') || 'This page cannot be drawn. Save it again as page_guide describes.' : row.problem } : {}),
   } as OpenPage
 }
 

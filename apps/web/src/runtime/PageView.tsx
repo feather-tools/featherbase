@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { PAGE_FRAME, PAGE_READY, type PageStatus } from 'shared'
-import { Button, Notice, PageHeader, Skeleton, tagClasses, useToast } from '@featherbase/ui-kit'
-import { api, getSignedInUser } from '../lib/api'
+import { Button, Notice, Skeleton, raisedClasses, useToast } from '@featherbase/ui-kit'
+import { api } from '../lib/api'
 import { useRealtime } from '../lib/realtime'
 import { CannotShow } from '../components/CannotShow'
-import type { FromFrame, FromShell, HeaderAction } from '../page-frame/protocol'
+import type { FromFrame, FromShell } from '../page-frame/protocol'
 
-// #1410 (ADR 0032): a runtime page. The shell draws the header, and the page's HTML in a document of its own
-// (page-frame/), which reads and saves as the person looking.
+// A page (ADR 0034): a React component saved at run time. It is drawn in a document of its own (page-frame/), which
+// reads and saves as the person looking, and draws its own heading. The shell adds only what a builder needs.
 
 export interface OpenedPage {
   name: string
@@ -17,7 +17,11 @@ export interface OpenedPage {
   module: string
   status: PageStatus
   description: string | null
-  html: string
+  /** What the frame runs; null when the source does not compile any more. */
+  code: string | null
+  /** For someone who may build. */
+  source?: string
+  problem?: string | null
   updated_at: string
   /** The page is one this person may build. */
   builds: boolean
@@ -43,8 +47,7 @@ export function PageView({ name, search, onSearch }: {
   // A saved change shows at once in every window a builder has open: nothing is deployed, and nobody presses reload.
   useRealtime([`row:Page:${name}`], () => void client.invalidateQueries({ queryKey: ['page', name] }))
   const [problem, setProblem] = useState<{ of: string; said: string } | null>(null)
-  const [actions, setActions] = useState<HeaderAction[]>([])
-  const press = useRef<(action: number) => void>(() => {})
+  const [editing, setEditing] = useState(false)
   const toast = useToast()
   if (page.isError && !page.data) return <CannotShow error={page.error} what="page" named={name} onRetry={() => void page.refetch()} />
   if (!page.data) return <Skeleton label="Loading page" lines={4} />
@@ -61,52 +64,92 @@ export function PageView({ name, search, onSearch }: {
     }
     await client.invalidateQueries({ queryKey: ['page', name] })
     void client.invalidateQueries({ queryKey: ['home-pages'] })
+    // #1757: an app's sidebar marks a draft.
+    void client.invalidateQueries({ queryKey: ['made-app'] })
   }
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 5rem)' }}>
-      <PageHeader className="mb-3" title={shown.title}
-        count={shown.draft ? <span className={tagClasses()}>Draft</span> : undefined}
-        actions={actions.length > 0 && actions.map((action, i) => (
-          <Button key={`${i}${action.label}`} variant={action.primary ? 'primary' : 'secondary'} disabled={action.disabled} onClick={() => press.current(i)}>{action.label}</Button>
-        ))} />
+      {shown.builds && !shown.has_draft && (
+        <div className="mb-3 flex justify-end" data-testid="page-builder-bar"><Button onClick={() => setEditing(true)}>Edit Code</Button></div>
+      )}
+      {editing && shown.source !== undefined && (
+        <EditCode name={name} source={shown.source} updatedAt={shown.updated_at} onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); setLive(false); void client.invalidateQueries({ queryKey: ['page', name] }) }} />
+      )}
       {shown.builds && shown.has_draft && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-control bg-subtle px-3 py-2 text-sm text-ink" data-testid="page-draft-bar">
           <span className="mr-auto">
             {shown.status === 'Draft' ? 'Only people who build pages can see this one until you publish it.'
               : shown.draft ? 'You are looking at your draft. Everyone else still sees the published page.' : 'This is the published page. A draft is waiting.'}
           </span>
+          {shown.draft && <Button onClick={() => setEditing(true)}>Edit Code</Button>}
           {shown.status === 'Published' && <Button onClick={() => setLive((was) => !was)}>{shown.draft ? 'See Published Page' : 'See Draft'}</Button>}
-          {shown.draft && <Button onClick={() => void change({ html: shown.html, draft_html: null }, 'Published')}>Publish</Button>}
+          {shown.draft && <Button onClick={() => void change({ source: shown.source, draft_source: null }, 'Published')}>Publish</Button>}
         </div>
       )}
       {shown.builds && problem?.of === version && (
         <div className="mb-3"><Notice tone="negative"><p className="font-medium">This page has a mistake.</p><p data-testid="page-problem">{problem.said}</p></Notice></div>
       )}
-      <PageFrame key={version} page={shown} search={search} onSearch={onSearch} press={press} onActions={setActions}
+      {shown.code === null
+        ? <Notice tone="negative"><p className="font-medium">This page cannot be shown.</p>{shown.builds && <p className="whitespace-pre-wrap" data-testid="page-problem">{shown.problem}</p>}</Notice>
+        : <PageFrame key={version} code={shown.code} title={shown.title} search={search} onSearch={onSearch}
         onProblem={(said) => {
           setProblem((held) => (held?.of === version ? held : { of: version, said }))
           // Kept for the agent that wrote the page, so it can put it right without being told.
           if (shown.builds) void api.post(`/api/pages/${encodeURIComponent(name)}/problem`, { problem: said, updated_at: shown.updated_at }).catch(() => {})
-        }} />
+          }} />}
+    </div>
+  )
+}
+
+/** #1757: the page's file, changed in the browser. A save is the draft's: checked by the server, and drawn at once. */
+function EditCode({ name, source, updatedAt, onClose, onSaved }: { name: string; source: string; updatedAt: string; onClose: () => void; onSaved: () => void }) {
+  const [text, setText] = useState(source)
+  const [busy, setBusy] = useState(false)
+  const [mistakes, setMistakes] = useState<string | null>(null)
+  const save = async () => {
+    setBusy(true)
+    setMistakes(null)
+    try {
+      await api.patch(`/api/table/Page/${encodeURIComponent(name)}`, { draft_source: text, updated_at: updatedAt })
+      onSaved()
+    } catch (error) {
+      const { message, fields } = error as { message: string; fields?: Record<string, string> }
+      setMistakes(fields?.draft_source ?? message)
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-6" onClick={() => !busy && text === source && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Edit Code" className={raisedClasses('flex h-full w-full max-w-5xl flex-col gap-3 p-5')} onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink">Edit Code</h2>
+          <p className="text-xs text-ink-muted">One React component. Imports: react, @featherbase/ui-kit, @featherbase/sdk.</p>
+        </div>
+        <textarea aria-label="The page's code" spellCheck={false} value={text} onChange={(event) => setText(event.target.value)}
+          className="min-h-0 flex-1 resize-none rounded-control bg-subtle p-3 font-mono text-[13px] leading-5 text-ink focus-visible:outline-2 focus-visible:outline-focus" />
+        {mistakes && <p role="alert" className="max-h-32 overflow-auto whitespace-pre-wrap rounded-control bg-negative-tint px-3 py-2 text-sm text-ink" data-testid="page-code-mistakes">{mistakes}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" disabled={busy || text === source} onClick={() => void save()}>{busy ? 'Saving…' : 'Save Draft'}</Button>
+        </div>
+      </div>
     </div>
   )
 }
 
 const themeNow = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' as const : 'light' as const)
-const dayHere = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }
 
-function PageFrame({ page, search, onSearch, press, onActions, onProblem }: {
-  page: OpenedPage
+function PageFrame({ code, title, search, onSearch, onProblem }: {
+  code: string
+  title: string
   search: string
   onSearch: (search: string) => void
-  press: { current: (action: number) => void }
-  onActions: (actions: HeaderAction[]) => void
   onProblem: (said: string) => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const toast = useToast()
   const navigate = useNavigate()
-  const now = { search, onSearch, onActions, onProblem, toast, navigate }
+  const now = { search, onSearch, onProblem, navigate }
   const latest = useRef(now)
   const taken = useRef(false)
   const [blank, setBlank] = useState(false)
@@ -114,7 +157,6 @@ function PageFrame({ page, search, onSearch, press, onActions, onProblem }: {
 
   useEffect(() => {
     let port: MessagePort | null = null
-    let unsaved = false
     const say = (message: FromShell) => port?.postMessage(message)
     const open = (href: string, newTab: boolean) => {
       const to = new URL(href, location.origin)
@@ -126,10 +168,7 @@ function PageFrame({ page, search, onSearch, press, onActions, onProblem }: {
       switch (data.say) {
         case 'search': return latest.current.onSearch(data.search)
         case 'open': return open(data.href, data.newTab)
-        case 'toast': return latest.current.toast({ tone: data.tone, message: data.message })
-        case 'header': return latest.current.onActions(data.actions)
         case 'problem': return latest.current.onProblem(data.message)
-        case 'unsaved': unsaved = data.unsaved
       }
     }
     const ready = (event: MessageEvent) => {
@@ -141,21 +180,15 @@ function PageFrame({ page, search, onSearch, press, onActions, onProblem }: {
       setBlank(false)
       port.onmessage = hear
       to.postMessage(PAGE_READY, location.origin, [channel.port2])
-      const me = getSignedInUser()?.row_id ?? ''
-      say({ say: 'page', page: { html: page.html, title: page.title, search: latest.current.search, theme: themeNow(), facts: { me, today: dayHere() } } })
+      say({ say: 'page', page: { code, title, search: latest.current.search, theme: themeNow() } })
     }
-    press.current = (action) => say({ say: 'press', action })
-    const leaving = (event: BeforeUnloadEvent) => { if (unsaved) { event.preventDefault(); event.returnValue = '' } }
     const painted = new MutationObserver(() => say({ say: 'theme', theme: themeNow() }))
     painted.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     window.addEventListener('message', ready)
-    window.addEventListener('beforeunload', leaving)
     return () => {
       window.removeEventListener('message', ready)
-      window.removeEventListener('beforeunload', leaving)
       painted.disconnect()
       port?.close()
-      latest.current.onActions([])
     }
     // One frame draws one version of a page: a new version is a new frame (its key).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -164,7 +197,7 @@ function PageFrame({ page, search, onSearch, press, onActions, onProblem }: {
   return (
     <>
       {blank && <Notice tone="negative">This page could not be drawn. Reload the window; if it stays like this, the platform’s modules may need building again.</Notice>}
-      <iframe ref={frame} src={PAGE_FRAME} title={page.title} data-testid="page-frame" className="-mx-1 w-[calc(100%+0.5rem)] flex-1 border-0"
+      <iframe ref={frame} src={PAGE_FRAME} title={title} data-testid="page-frame" className="-mx-1 w-[calc(100%+0.5rem)] flex-1 border-0"
         // The frame's code has run by now, and says it is ready at once. Silence means it never came.
         onLoad={() => window.setTimeout(() => setBlank(!taken.current), 2000)} />
     </>

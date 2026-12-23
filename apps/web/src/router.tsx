@@ -67,6 +67,9 @@ import { GanttView } from './components/GanttView'
 import { ChecklistView } from './components/ChecklistView'
 import { PrintView } from './pages/PrintView'
 import { TableBuilder } from './pages/TableBuilder'
+import { MadeAppHome, NewApp } from './components/MadeApp'
+import { SaveAsCode } from './components/SaveAsCode'
+import { useMadeAppName } from './lib/made-app'
 import { ImportWizard } from './pages/ImportWizard'
 import { ImportBatches } from './pages/ImportBatches'
 import { TableMerge } from './pages/TableMerge'
@@ -386,6 +389,11 @@ const adminIndexRoute = createRoute({
 })
 
 function AdminIndexPage() {
+  // #1757: in an app made here, the address with nothing after it is the app's own first screen.
+  return useMadeAppName() ? <MadeAppHome /> : <AdminHome />
+}
+
+function AdminHome() {
   const router = useRouter()
   const navigate = adminIndexRoute.useNavigate()
   const pages = useHomePages()
@@ -431,6 +439,18 @@ const newTableRoute = createRoute({
       <ManageOnly><TableBuilder /></ManageOnly>
     </div>
   ),
+})
+
+// #1757: where an app is made, and where one is saved as code. Before $table, like 'new-table'.
+const newAppRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'new-app',
+  component: () => <ManageOnly><NewApp /></ManageOnly>,
+})
+const saveAsCodeRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'save-as-code',
+  component: () => <ManageOnly><SaveAsCode /></ManageOnly>,
 })
 
 // IMP-010: Import wizard route (before $table so 'import' matches).
@@ -1226,5 +1246,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, newAppRoute, saveAsCodeRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

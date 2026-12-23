@@ -13,6 +13,9 @@ import { useCapabilities, useShellKind } from '../lib/session'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { TopBar } from '../components/TopBar'
+import { MadeAppGone, MadeAppSidebar, useLinksStayInApp } from '../components/MadeApp'
+import { useMadeApp } from '../lib/made-app'
+import { madeAppHref } from 'shared'
 import { SidebarRecall, SidebarSavedViews } from '../components/SidebarDefaults'
 import { SidebarStarred } from '../components/SidebarStarred'
 import { SidebarQuestions } from '../components/SidebarQuestions'
@@ -45,6 +48,8 @@ export function AdminLayout({ fillHeight }: { fillHeight: boolean }) {
 
 function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
   const kind = useShellKind()
+  const made = useMadeApp()
+  useLinksStayInApp(made.name !== null)
   // #489 item 10: while whoami loads, the bar's frame and name are drawn and
   // its right side stays empty — no flash of the wrong items.
   if (kind === 'loading' || kind === 'failed')
@@ -58,6 +63,17 @@ function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
             We could not check what you have access to. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button>
           </Waiting>
         )}
+      </div>
+    )
+  // #1757: an app made here and open to everyone is for people with no Table of their own to read, too: the server
+  // said they may open it, and each screen in it still asks what they may read.
+  if (kind === 'no-access' && made.name && !made.error) return made.app ? <AdminShell fillHeight={fillHeight} /> : null
+  // An app's address with no app behind it for this person is no screen of the Admin, whatever comes after it.
+  if (made.name && made.error)
+    return (
+      <div className="flex min-h-screen flex-col bg-canvas">
+        <TopBar home="admin" />
+        <MadeAppGone name={made.name} />
       </div>
     )
   if (kind === 'no-access') return <NoAccessPage />
@@ -179,6 +195,8 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
   // dedicated endpoint is its only source (role visibility and link
   // permission-filtering are computed server-side).
   const homePages = useHomePages()
+  // #1757: inside an app made here, the sidebar is the app's own.
+  const made = useMadeApp()
   // #1242 (admin-lists 8): the module of the Table open now is marked in the
   // sidebar: the Home Page that lists it (every Table is linked from its module's
   // page when made; System's are listed on System though their module is Core,
@@ -247,9 +265,17 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
           notification bell (#1385: the platform's, on every page) and the "Search or Command" field at the top of
           the sidebar, and the account at its foot; a phone keeps a slim
           header with the menu button. */}
-      <TopBar home="admin" />
+      <TopBar home="admin" madeApp={made.name ? { name: made.name, title: made.app?.title ?? made.name, href: madeAppHref(made.name) } : undefined} />
       <div className="relative flex min-h-0 flex-1">
-        <SidebarAside testid="admin-sidebar" user={user?.row_id} foot={<SidebarSections links="router" sections={[settings]} />}>
+        <SidebarAside testid="admin-sidebar" user={user?.row_id} foot={made.name ? undefined : <SidebarSections links="router" sections={[settings]} />}>
+          {made.name ? (
+            <>
+              {made.app && <MadeAppSidebar app={made.app} />}
+              <SidebarStarred />
+              <SidebarRecall />
+            </>
+          ) : (
+          <>
           {/* #1235 item 7: on the account pages, the Account group leads the sidebar. */}
           {account && <AccountSidebarGroup />}
           {/* #80: the sidebar is Home Pages only. Every
@@ -272,6 +298,8 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
           <SidebarSavedViews />
           {/* #1385 (slice 4): Data is the Admin's declared section too. */}
           <SidebarSections links="router" sections={[data]} />
+          </>
+          )}
         </SidebarAside>
 
         {/* Page canvas */}

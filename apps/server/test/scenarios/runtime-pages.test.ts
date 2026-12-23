@@ -12,10 +12,10 @@ import { connectAgent, issueToken, type Agent } from '../agent-driver'
 const scenario = scenarioFor(test, 'runtime-pages')
 
 const PAGE = '/api/table/Page'
-const HELLO = '<p>What to reorder next month</p>'
-const reorderPlan = (html = HELLO) => ({ row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', draft_html: html })
+const saying = (words: string) => `export default function Page() {\n  return <p>${words}</p>\n}\n`
+const HELLO = saying('What to reorder next month')
+const reorderPlan = (source = HELLO) => ({ row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', draft_source: source })
 const saved = async (admin: TestClient) => (await admin.get<{ data: unknown[] }>(`${PAGE}?fields=${encodeURIComponent('["row_id"]')}`)).data
-const reorderLine = (admin: TestClient) => makeTable(admin, { name: 'Reorder Line', module: 'Reorder', columns: ['item', 'category', 'sold_qty:Int', 'planned_qty:Int'] })
 const builderAgent = async (createUser: (opts?: { roles?: string[] }) => Promise<TestClient>) =>
   connectAgent(await issueToken(await createUser({ roles: ['System Manager'] })))
 
@@ -36,49 +36,61 @@ describe('runtime-pages', () => {
 
   scenario('Two mistakes are both named', async ({ admin }, step) => {
     let save!: Promise<unknown>
-    let fields: Record<string, string> = {}
-    await step('the user may build Tables', () => reorderLine(admin))
-    await step('the user saves a page with a tag that does not exist and a misspelled piece on another tag', () => {
-      save = admin.post(PAGE, reorderPlan('<fb-chart table="Reorder Line"></fb-chart>\n<fb-list table="Reorder Line" without="bullk"></fb-list>'))
+    let said = ''
+    await step('the user may build Tables', () => {})
+    await step('the user saves a page that imports from somewhere else and lists a Table that is not there', () => {
+      save = admin.post(PAGE, reorderPlan("import { chunk } from 'lodash'\nimport { TableList } from '@featherbase/ui-kit'\nexport default function Page() {\n  return <TableList table=\"Reorder Line\" columns={chunk(['item'], 1)[0]} />\n}\n"))
       save.catch(() => {})
     })
     await step('the save is refused', async () => {
       const refusal = await expectRefused(save, 417, 'The page has 2 mistakes. Nothing was saved.')
-      fields = (refusal as unknown as { fields: Record<string, string> }).fields
+      said = (refusal as unknown as { fields: Record<string, string> }).fields.draft_source!
     })
-    await step('the refusal names the tag that does not exist, with its line', () => expect(fields['line 1']).toMatch(/^There is no <fb-chart>\. The tags are <fb-list>, /))
-    await step('the refusal names the misspelled piece, with its line', () => expect(fields['line 2']).toMatch(/^A list has no piece "bullk"\. Its pieces: bulk, views, /))
+    await step('the refusal names the import, with its line', () => expect(said).toContain('Line 1: a page may import only from react, @featherbase/ui-kit and @featherbase/sdk, not "lodash"'))
+    await step('the refusal names the Table that is not there, with its line', () => expect(said).toContain('Line 4: there is no Table "Reorder Line"'))
     await step('no page is saved', async () => expect(await saved(admin)).toEqual([]))
   })
 
-  scenario('A column the Table does not have is named', async ({ admin }, step) => {
+  scenario('A page that does not compile is told where', async ({ admin }, step) => {
     let save!: Promise<unknown>
-    await step('a Table "Reorder Line" with no column "planed_qty"', () => reorderLine(admin))
-    await step('the user saves a page that lists "planed_qty" of "Reorder Line"', () => {
-      save = admin.post(PAGE, reorderPlan('<fb-list table="Reorder Line" columns="item, planed_qty"></fb-list>'))
+    await step('the user may build Tables', () => {})
+    await step('the user saves a page with a tag left open', () => {
+      save = admin.post(PAGE, reorderPlan('export default function Page() {\n  return <p>What to reorder\n}\n'))
       save.catch(() => {})
     })
-    await step('the save is refused', () => expectRefused(save, 417, 'The page has a mistake. Nothing was saved.'))
-    await step('the refusal says "Reorder Line" has no column "planed_qty"', async () => {
+    await step('the save is refused', () => expectRefused(save, 417, 'Nothing was saved.'))
+    await step('the refusal names the line', async () => {
       const refusal = await expectApiError(save, { status: 417 })
-      expect((refusal as unknown as { fields: Record<string, string> }).fields).toEqual({ 'line 1': '"Reorder Line" has no column "planed_qty"' })
+      expect((refusal as unknown as { fields: Record<string, string> }).fields.draft_source).toMatch(/^Line \d+: /)
+    })
+  })
+
+  scenario('The page to start from is an app\'s page', async ({ admin }, step) => {
+    await step('the page an agent is given to start from', () => makeTable(admin, { name: 'Task', module: 'To Do', columns: ['title', 'status', 'assigned_to', 'due_on:Date'] }))
+    await step('it imports only from React and the platform\'s own two packages', async () => {
+      // The save refuses any other import; the starter is saved as it is.
+      await admin.post(PAGE, reorderPlan(PAGE_STARTER))
+      expect([...PAGE_STARTER.matchAll(/from '([^']+)'/g)].map((found) => found[1]).sort()).toEqual(['@featherbase/sdk', '@featherbase/ui-kit'])
+    })
+    await step('it draws the platform\'s list with pieces taken off, a column and a button of its own', () => {
+      for (const part of ['<TableList', 'without={[', 'extraColumns={[', 'rowActions={']) expect(PAGE_STARTER).toContain(part)
     })
   })
 
   scenario('A change is seen by everyone only once it is published', async ({ admin, createUser }, step) => {
-    type Opened = { html: string; updated_at: string; draft: boolean }
+    type Opened = { code: string; updated_at: string; draft: boolean }
     const opens = (as: TestClient) => as.get<Opened>('/api/pages/reorder-plan')
     const change = async (values: Record<string, unknown>) => patchDoc(admin, `${PAGE}/reorder-plan`, { ...values, updated_at: (await opens(admin)).updated_at })
     let viewer!: TestClient
     await step('a published page "Reorder Plan" that says "First plan"', async () => {
-      await admin.post(PAGE, { ...reorderPlan(), draft_html: null, html: '<p>First plan</p>' })
+      await admin.post(PAGE, { ...reorderPlan(), draft_source: null, source: saying('First plan') })
       viewer = await createUser()
     })
-    await step('the user changes it to say "Second plan"', () => change({ draft_html: '<p>Second plan</p>' }))
-    await step('the user sees "Second plan" at its address', async () => expect(await opens(admin)).toMatchObject({ html: '<p>Second plan</p>', draft: true }))
-    await step('a viewer still sees "First plan"', async () => expect(await opens(viewer)).toMatchObject({ html: '<p>First plan</p>', draft: false, has_draft: false }))
-    await step('the user publishes the change', () => change({ html: '<p>Second plan</p>', draft_html: null }))
-    await step('the viewer sees "Second plan"', async () => expect(await opens(viewer)).toMatchObject({ html: '<p>Second plan</p>' }))
+    await step('the user changes it to say "Second plan"', () => change({ draft_source: saying('Second plan') }))
+    await step('the user sees "Second plan" at its address', async () => expect(await opens(admin)).toMatchObject({ code: expect.stringContaining('Second plan'), draft: true }))
+    await step('a viewer still sees "First plan"', async () => expect(await opens(viewer)).toMatchObject({ code: expect.stringContaining('First plan'), draft: false, has_draft: false }))
+    await step('the user publishes the change', () => change({ source: saying('Second plan'), draft_source: null }))
+    await step('the viewer sees "Second plan"', async () => expect(await opens(viewer)).toMatchObject({ code: expect.stringContaining('Second plan') }))
   })
 
   scenario('An agent reads the guide and saves a page', async ({ admin, createUser }, step) => {
@@ -92,16 +104,16 @@ describe('runtime-pages', () => {
       ({ guide } = await agent.ok<{ guide: string }>('page_guide'))
     })
     await step('the answer explains the platform\'s list and holds a page to start from', () => {
-      expect(guide).toContain('<fb-list table="Task"> is the platform\'s list')
+      expect(guide).toContain('<TableList plain table="Task" /> is the platform\'s list')
       expect(guide).toContain(PAGE_STARTER)
     })
     await step('the agent saves a page titled "Reorder Plan"', async () => {
-      answer = await agent.ok('save_page', { name: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', html: HELLO })
+      answer = await agent.ok('save_page', { name: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', source: HELLO })
     })
     await step('the agent is given the page\'s address', () => expect(answer.address).toBe('/featherbase/admin/page/reorder-plan'))
     await step('the page is a draft', async () => {
       expect(answer.status).toBe('Draft')
-      expect(await admin.get(`${PAGE}/reorder-plan`)).toMatchObject({ title: 'Reorder Plan', status: 'Draft', module: 'Reorder', html: null, draft_html: HELLO })
+      expect(await admin.get(`${PAGE}/reorder-plan`)).toMatchObject({ title: 'Reorder Plan', status: 'Draft', module: 'Reorder', source: null, draft_source: HELLO })
     })
   })
 

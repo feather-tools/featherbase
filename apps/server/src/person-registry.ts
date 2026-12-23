@@ -141,7 +141,9 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   // Shortcuts hold Table names and links, never a person id.
   home_page: { label: text, icon: code, module: code, shortcuts: code },
   // #1410: a page's HTML is left alone, as a dashboard's config is: a person id written into it is not rewritten.
-  page: { title: text, module: code, status: code, description: text, html: text, draft_html: text, problem: text },
+  page: { title: text, module: code, status: code, description: text, source: text, draft_source: text, problem: text },
+  // #1757: an app made here: its sidebar names pages and Tables, never a person.
+  app: { title: text, description: text, open_to: code, sidebar: code },
   home_page_link: { label: text, type: code, link_to: code },
   home_page_role: { role: code },
   import_log: { '*': code, error_summary: text, touched: text },

@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminPageTitle } from 'shared'
 import { DEFAULT_ID_PATTERN, applyColumnCombines, autoMapImportColumns, choiceOptions, listColumnsInUse, retiredColumnNotice, coerceRows, splitForSend, combineOverlap, inferTableDef, mergeSheetHeaders, mergeSheetRows, scoreTableMatch, seriesPrefix, shouldAutoMatch, tableMatchQuality, tableNameFromFile, type ColumnCombine, type InferredTableDef, type TableMatchQuality } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
+import { addToMadeApp } from '../lib/made-app'
 import { ImportOverview, type GroupMode } from '../components/ImportOverview'
 import { NamingControl } from '../components/NamingControl'
 import { RevertControl, RunHistory } from '../components/ImportRunHistory'
@@ -1089,6 +1090,8 @@ export function ImportWizard() {
       // #203: and never navigate away from a failure the user has not read,
       // refused rows included: they are listed nowhere else on the way out.
       if (!failedTargets.length && !rowsRefused && active.length === 1 && active[0].members.length === 1) {
+        // #1757: a Table an import made inside an app goes in the app's sidebar.
+        if (active[0].mode === 'new') await addToMadeApp(queryClient, { kind: 'Table', name: active[0].table })
         navigate({
           to: '/featherbase/admin/table/$table',
           params: { table: active[0].table },

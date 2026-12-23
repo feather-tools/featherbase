@@ -58,6 +58,13 @@ function NewRow(props: TableFormProps & { fields: string[] }) {
   const [saving, setSaving] = useState(false)
   const dirty = Object.values(values).some((value) => value != null && value !== '')
   useEffect(() => { onDirty?.(dirty) }, [dirty])
+  // Leaving the window with something typed asks first, as the form of a row that exists does.
+  useEffect(() => {
+    if (!dirty) return
+    const ask = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [dirty])
   const save = async () => {
     setSaving(true); setErrors({}); setRefusal(null)
     try {

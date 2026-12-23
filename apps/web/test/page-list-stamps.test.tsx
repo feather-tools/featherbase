@@ -4,6 +4,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
 import { pageHref } from 'shared'
 import { drawFramesHere } from './page-frame'
+
+const LIST = (table: string, columns: string[]) => `import { TableList } from '@featherbase/ui-kit'\nexport default function Page() {\n  return <TableList plain table="${table}" columns={${JSON.stringify(columns)}} />\n}\n`
 import { expect, renderApp, test } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
 import { grantRole, makeTable, tableRef } from 'server/test/fixtures'
@@ -15,7 +17,7 @@ afterEach(() => stop.forEach((each) => each()))
 test('a page lists when each row was made, and by whom, where it says so', async ({ admin }) => {
   await makeTable(admin, { name: 'Shift Note', module: 'Shop', columns: ['note'] })
   await admin.post(tableRef('Shift Note').url, { note: 'Till counted' })
-  await admin.post('/api/table/Page', { row_id: 'shift-notes', title: 'Shift Notes', module: 'Shop', html: '<fb-list table="Shift Note" columns="note, created_at, created_by"></fb-list>' })
+  await admin.post('/api/table/Page', { row_id: 'shift-notes', title: 'Shift Notes', module: 'Shop', source: LIST('Shift Note', ['note', 'created_at', 'created_by']) })
   await renderApp(pageHref('shift-notes'), admin)
 
   const row = await screen.findByRole('row', { name: /Till counted/ }, { timeout: 8000 })
@@ -34,7 +36,7 @@ test('a list led by a link the person may not follow says so, never another colu
   await grantRole(admin, { role: 'Shop Floor', table: 'Page', can_read: true })
   const staff = await createUser({ roles: ['Shop Floor'] })
   await admin.post(tableRef('Shift Press').url, { event: 'End Day', person: 'Administrator' })
-  await admin.post('/api/table/Page', { row_id: 'presses', title: 'Presses', module: 'Shop', html: '<fb-list table="Shift Press" columns="person, event"></fb-list>' })
+  await admin.post('/api/table/Page', { row_id: 'presses', title: 'Presses', module: 'Shop', source: LIST('Shift Press', ['person', 'event']) })
   await renderApp(pageHref('presses'), staff)
 
   const press = await screen.findByRole('row', { name: /End Day/ }, { timeout: 8000 })

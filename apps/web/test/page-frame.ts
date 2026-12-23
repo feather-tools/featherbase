@@ -1,16 +1,11 @@
-// #1410: a runtime page without a browser. The page is drawn in a frame, and jsdom loads none; this plays the
-// frame's part: for each one the shell puts on screen it says the frame is ready, takes the port the shell answers
-// with, and lets the frame's own code (src/page-frame/start.ts) draw the page in the test's document. Everything
-// between is real. Module scripts do not run in jsdom: a page in a test writes a plain <script>.
+// A page without a browser. The page is drawn in a frame, and jsdom loads none; this plays the frame's part: for each
+// one the shell puts on screen it says the frame is ready, takes the port the shell answers with, and lets the frame's
+// own code (src/page-frame/start.tsx) draw the page in the test's document. Everything between is real.
 import { PAGE_READY } from 'shared'
 import { startPage } from '../src/page-frame/start'
 
-/** Call before rendering; the answer puts everything back. `functions`: what the page's script defines for its columns. */
-export function drawFramesHere(...functions: string[]): () => void {
-  // Vitest's window is not the one jsdom runs a page's script in: each is shown what the other defines.
-  const pages = (globalThis as unknown as { jsdom: { window: Window } }).jsdom.window
-  Object.defineProperty(pages, 'fb', { get: () => (globalThis as { fb?: unknown }).fb, configurable: true })
-  for (const name of functions) Object.defineProperty(globalThis, name, { get: () => (pages as unknown as Record<string, unknown>)[name], configurable: true })
+/** Call before rendering; the answer puts everything back. */
+export function drawFramesHere(): () => void {
   const drawn = new Map<Element, () => void>()
   const look = () => {
     for (const [frame, stop] of drawn) if (!frame.isConnected) { stop(); drawn.delete(frame) }

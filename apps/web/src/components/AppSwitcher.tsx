@@ -1,13 +1,16 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { FEATHERBASE_ADMIN_DESTINATION, appHref, type AppTabIcon } from 'shared'
+import { FEATHERBASE_ADMIN_DESTINATION, MADE_APP_ROOT, appHref, type AppTabIcon } from 'shared'
 import { api } from '../lib/api'
 import { useWhoAmI } from '../lib/session'
 import { APP_ICON } from '../lib/app-icons'
 import { Logo } from './Logo'
-import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
+import { Check, ChevronDown, Plus, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
+
+/** #1757: where a new app is made. */
+export const NEW_APP_HREF = '/featherbase/admin/new-app'
 
 /** Keep the server's cross-address sign-in handoff when leaving an app. */
 export function useOpenAdmin() {
@@ -95,7 +98,8 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
   function choose(href: string) {
     setOpen(false)
     if (href === current) return
-    if (app && href === FEATHERBASE_ADMIN_DESTINATION.href) void openAdmin()
+    // #1757: inside an app made here the Admin's addresses are the app's own, so the Admin is reached by its address.
+    if (app && href === FEATHERBASE_ADMIN_DESTINATION.href && !current.startsWith(`${MADE_APP_ROOT}/`)) void openAdmin()
     else window.location.assign(href)
   }
 
@@ -200,6 +204,18 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
               </button>
             )
           })}
+          {whoami?.capabilities.manage && (
+            // #1757: an app is started here, by someone who may build.
+            <div role="none" className={MENU_GROUP_CLASSES}>
+              <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(NEW_APP_HREF)} data-testid="app-switcher-new" className={row}>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-subtle text-ink-muted"><Plus aria-hidden size={18} /></span>
+                <span className="min-w-0 flex-1 whitespace-normal">
+                  <span className="block truncate text-sm font-medium text-ink">New App</span>
+                  <span className="block truncate text-[13px] text-ink-muted">Its own sidebar, pages and Tables</span>
+                </span>
+              </button>
+            </div>
+          )}
           {offersAdmin && (
             // #1348: Featherbase Admin is a group of its own, set apart by 8px of space, never a line.
             <div role="none" className={MENU_GROUP_CLASSES}>

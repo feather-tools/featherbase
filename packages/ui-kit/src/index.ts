@@ -136,3 +136,5 @@ export { ListTotal, isDurationColumn, summableColumn } from './ListTotal'
 export { QuickFilterBeside, useQuickFilter, type QuickFilterParts } from './QuickFilter'
 export { ViewsMenu } from './ViewsMenu'
 export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from './SavedViews'
+// #1757: a file the page made, saved the way a link with `download` would.
+export { saveFile } from './save-file'

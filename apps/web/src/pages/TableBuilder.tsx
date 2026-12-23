@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_ID_PATTERN, LIST_COLUMNS_ON_CREATE, coerceRows, inferTableDef, seriesPrefix, tableNameFromFile } from 'shared'
 import { ApiError, api } from '../lib/api'
+import { addToMadeApp, useMadeApp } from '../lib/made-app'
 import { describeFieldErrors } from '../lib/table-refusal'
 import { NamingControl } from '../components/NamingControl'
 import { ColumnCards } from '../components/ColumnCards'
@@ -103,7 +104,11 @@ export function TableBuilder() {
   // #74: user tables get a real module (default "Custom"). Omitting it used
   // to let the server default the table into 'Core', mis-filing it among the
   // platform tables in the sidebar.
+  // #1757: a Table made inside an app is grouped under the app's name, and goes in its sidebar.
+  const made = useMadeApp()
   const [module, setModule] = useState('Custom')
+  const moduleTyped = useRef(false)
+  useEffect(() => { if (made.app && !moduleTyped.current) setModule(made.app.title) }, [made.app?.title]) // eslint-disable-line react-hooks/exhaustive-deps
   const [columns, setColumns] = useState<BuilderColumn[]>([columnAt(0)])
   const [view, setView] = useState<BuilderView>(initialView)
   const [imported, setImported] = useState<ImportedFile | null>(null)
@@ -327,6 +332,7 @@ export function TableBuilder() {
       // #80: the new table auto-appears on its module's home page — refresh
       // the sidebar so that happens without a reload.
       await queryClient.invalidateQueries({ queryKey: ['home-pages'] })
+      await addToMadeApp(queryClient, { kind: 'Table', name })
       navigate({ to: '/featherbase/admin/table/$table', params: { table: name }, search: { filters: undefined } })
     } catch (err) {
       setProgress(null)
@@ -446,7 +452,7 @@ export function TableBuilder() {
           <label className={labelClasses()}>Module</label>
           <input
             value={module}
-            onChange={(e) => setModule(e.target.value)}
+            onChange={(e) => { moduleTyped.current = true; setModule(e.target.value) }}
             data-testid="dt-module"
             placeholder="Custom"
             className={inputClasses('max-w-48')}

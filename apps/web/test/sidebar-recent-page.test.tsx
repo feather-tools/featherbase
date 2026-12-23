@@ -9,7 +9,7 @@ import { recordAction } from '../src/lib/recents'
 import { test, expect, renderApp } from './pg-test'
 
 test('a page opened before is listed by its title, which comes after the list is drawn', async ({ admin }) => {
-  await admin.post('/api/table/Page', { row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', html: '<p>Plan</p>' })
+  await admin.post('/api/table/Page', { row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', source: 'export default function Page() {\n  return <p>Plan</p>\n}\n' })
   recordAction('Administrator', { kind: 'page', key: `page:${pageHref('reorder-plan')}`, label: 'reorder-plan', path: pageHref('reorder-plan') }, Date.now() - 60_000)
   let giveTitles = () => {}
   const late = new Promise<void>((resolve) => { giveTitles = resolve })

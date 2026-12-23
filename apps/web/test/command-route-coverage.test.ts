@@ -25,6 +25,8 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin': 'Admin layout and existing home command',
   '/featherbase/admin/': 'visible Home Page redirect',
   '/featherbase/admin/new-table': 'existing New Table command',
+  '/featherbase/admin/new-app': 'New App, where people switch between apps (#1757)',
+  '/featherbase/admin/save-as-code': 'needs the app the window is in: from that app\'s sidebar (#1757)',
   '/featherbase/admin/import': 'manager page catalogue',
   '/featherbase/admin/imports': 'manager page catalogue',
   '/featherbase/admin/table/$table/merge': 'requires a selected Table',
@@ -84,7 +86,7 @@ test('#737 every standalone Admin route is actually supplied to Cmd K', async ({
   const parent = roots.find((r) => r.options.path === '/featherbase/admin')!
   const standalone = Object.values(parent.children ?? [])
     .map((r) => r.options.path)
-    .filter((path): path is string => Boolean(path && path !== '/' && path !== 'new-table' && path !== 'setup/people' && path !== 'explore' && !path.includes('$')))
+    .filter((path): path is string => Boolean(path && path !== '/' && path !== 'new-table' && path !== 'new-app' && path !== 'save-as-code' && path !== 'setup/people' && path !== 'explore' && !path.includes('$')))
   const inventory = await admin.get<{ pages: { href: string }[] }>('/api/command_destinations')
   expect(standalone.length).toBeGreaterThan(10)
   for (const path of standalone)

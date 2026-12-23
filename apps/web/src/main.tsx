@@ -1,3 +1,4 @@
+import { keepHistoryInMadeApp, madeAppRewrite } from './lib/made-app'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   RouterProvider,
@@ -54,7 +55,11 @@ paintSavedTheme()
 const router = createRouter({
   routeTree,
   stringifySearch: (search) => defaultStringifySearch(search).replace(/\+/g, '%20'),
+  // #1757: an app made inside Featherbase shows the Admin's screens at its own address.
+  rewrite: madeAppRewrite,
 })
+
+keepHistoryInMadeApp(router.history)
 
 declare module '@tanstack/react-router' {
   interface Register {
