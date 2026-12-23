@@ -14,5 +14,5 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Independent headless check, on an app's page and in the Admin
-- [ ] 3.2 Code review of who can see what
+- [x] 3.1 Independent headless check, on an app's page and in the Admin
+- [x] 3.2 Code review of who can see what
