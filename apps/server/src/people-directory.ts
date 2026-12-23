@@ -39,7 +39,7 @@ async function peopleFor(viewer: string) {
   const [person] = await sql`select 1 from person where row_id = ${viewer} and enabled`
   if (person) return { only: sql`true` }
   const scoped = await readableTable('Person', viewer, [])
-  return scoped?.cols.has('full_name') && scoped.cols.has('email')
+  return scoped && ['full_name', 'email'].every((column) => scoped.cols.has(column) && !scoped.creatorColumns.has(column))
     ? { only: sql`row_id in (select row_id from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>})` } : null
 }
 

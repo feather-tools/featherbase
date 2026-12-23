@@ -76,8 +76,9 @@ async function world(admin: TestClient, createUser: CreateUserFn): Promise<World
   const asha = await createUser({ email: 'asha-pr@example.test', fullName: 'Asha Rao', roles: ['Pr Worker'] })
   // Asha names someone who has no name in every way she can.
   const nameless = await makePerson({ email: 'pr-nameless@example.test', username: NAMELESS })
-  await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values ('pr-nameless-role', ${nameless}, 'Person', 'roles', 'Pr Worker')`
   const own = await asha.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: TASK, row: { title: 'Count shelf 5', lead: priya } })
+  await asha.post('/api/shares', { table: TASK, row_id: own.row_id, person: nameless, may: 'view' })
+  await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values ('pr-nameless-role', ${nameless}, 'Person', 'roles', 'Pr Worker')`
   await asha.post('/api/save_row', { table: TASK, row: { row_id: own.row_id, updated_at: own.updated_at, lead: nameless } })
   await asha.post('/api/assign', { table: TASK, row_id: own.row_id, assign_to: nameless })
   await asha.post('/api/save_row', { table: 'Comment', row: { ref_table: TASK, ref_name: own.row_id, content: 'Done?', kind: 'Question', asked_of: nameless } })
@@ -95,7 +96,7 @@ function addresses(path: string, w: World): string[] {
 /** What a list is asked: plainly, for a column by name, sorted and narrowed by what Priya's record hides. */
 const asks = (w: World) => {
   const query = (ask: Record<string, unknown>) => `?${new URLSearchParams(Object.entries(ask).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))}`
-  const about = { table: 'Person', name: w.priya, row_id: w.priya, id: w.priya, person: w.priya }
+  const about = { table: 'Person', name: w.priya, row_id: w.priya, id: w.priya, person: w.priya, run_id: w.priya }
   return ['', query({ ...about, q: 'Priya', query: 'Priya', search: 'Priya' }), query({ q: HIDDEN.username, query: HIDDEN.username, value: '9000011122' }),
     query({ fields: ['row_id', 'full_name', 'email', 'username'], order_by: 'username asc', filters: [['username', '=', HIDDEN.username]] }),
     query({ ...about, table: TASK, fields: ['*'], for: 'mention', q: 'pri' }),
@@ -142,7 +143,7 @@ test('no route tells someone who may not read people more than a name and an ema
     if (answered + refused === before) silent.push(route)
   }
   // Every route answered or refused her, but for the ones known not to understand these questions.
-  expect(silent.filter((route) => !UNASKED.includes(route))).toEqual([])
+  expect(silent).toEqual(UNASKED)
   // The walk really did ask: this many answers came back.
   expect(answered).toBeGreaterThan(100)
   expect(Object.fromEntries([...told].map(([route, what]) => [route, [...what]]))).toEqual({})
