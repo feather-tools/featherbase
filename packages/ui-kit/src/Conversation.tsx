@@ -29,8 +29,8 @@ export interface ConversationComment {
   author_name: string
   created_at: string
   updated_at: string
-  /** Whom an @ in the words names, as written there: only people this reader may open. */
-  mentions?: (ConversationPerson & { text: string })[]
+  /** Whom an @ in the words names, as written there. `can_open`: whether this reader may open them; missing means yes. */
+  mentions?: (ConversationPerson & { text: string; can_open?: boolean })[]
   /** #1469: written by a tester acting as the author. */
   acting?: { tester: string; tester_name?: string; person: string; person_name?: string }
   kind: CommentKind

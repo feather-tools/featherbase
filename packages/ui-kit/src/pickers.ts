@@ -11,8 +11,8 @@ interface PickerSpec {
   labelField: string | null
   /** Filters every search carries. */
   filters: unknown[]
-  /** Search through the server's people directory (name, @username,
-   *  address, employee code) rather than one column. */
+  /** Search through the server's people directory (name or email
+   *  address) rather than one column. */
   peopleSearch?: boolean
 }
 

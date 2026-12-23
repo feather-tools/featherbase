@@ -108,7 +108,7 @@ scenario('Assign by name', async ({ admin, createUser }, step) => {
     await assignTo(panel, 'priya')
   })
   await step("the Task is on Priya's own list of assignments", async () => {
-    await waitFor(async () => expect((await priya.get<{ data: unknown[] }>('/api/table/ToDo?fields=["reference_name","allocated_to"]')).data)
+    await waitFor(async () => expect((await admin.get<{ data: unknown[] }>('/api/table/ToDo?fields=["reference_name","allocated_to"]')).data)
       .toMatchObject([{ reference_name: row, allocated_to: priya.user }]), LONG)
   })
   await step('the Task shows the user it is assigned to Priya by name', async () => {

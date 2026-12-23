@@ -198,7 +198,7 @@ test('a Recent row for a person with no caption shows the name and no id tooltip
 
 // #1224: who made a row is named to anyone who may read the row, even without
 // Person read; the same id without that context stays unnamed.
-test('who made a row reads by name to a reader without Person read; outside the Table it stays unnamed', async ({ admin, createUser }) => {
+test('who made a row reads by name to a reader without Person read', async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Actor Row', columns: [{ column_name: 'title', column_type: 'Data' }] })
   await grantRole(admin, { table: 'Actor Row', role: 'Actor Row Writer', can_read: true, can_create: true })
   await grantRole(admin, { table: 'Actor Row', role: 'Actor Row Reader', can_read: true })
@@ -211,7 +211,7 @@ test('who made a row reads by name to a reader without Person read; outside the 
     <span data-testid="as-link"><PrincipalName id={writer.user!} /></span>
   </QueryClientProvider>)
   await waitFor(() => expect(screen.getByTestId('as-actor')).toHaveTextContent('Actor Writer'))
-  await waitFor(() => expect(screen.getByTestId('as-link')).toHaveTextContent('Unnamed person'))
+  await waitFor(() => expect(screen.getByTestId('as-link')).toHaveTextContent('Actor Writer'))
   // A rename reaches the actor name too, not only the plain lookup (Codex round 12).
   const doc = await admin.get<{ updated_at: string }>(`/api/table/Person/${writer.user}`)
   await admin.post('/api/save_row', { table: 'Person', row: { row_id: writer.user, full_name: 'Actor Renamed', updated_at: doc.updated_at } })

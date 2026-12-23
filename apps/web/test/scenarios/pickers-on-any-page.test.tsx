@@ -93,7 +93,9 @@ scenario('A list is filtered by a person found by name', async ({ admin, createU
     fireEvent.click(await screen.findByTestId('filter-add'))
   })
   await step('the list shows only "VIS-1"', async () => {
-    await waitFor(() => expect(screen.getByTestId('list-rows')).not.toHaveTextContent('Visit of Ben Ortiz'), LONG)
-    expect(screen.getByTestId('list-rows')).toHaveTextContent('Visit of Asha Rao')
+    await waitFor(() => {
+      expect(screen.getByTestId('list-rows')).toHaveTextContent('Visit of Asha Rao')
+      expect(screen.getByTestId('list-rows')).not.toHaveTextContent('Visit of Ben Ortiz')
+    }, LONG)
   })
 }, 90_000)
