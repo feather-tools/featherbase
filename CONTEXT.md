@@ -153,6 +153,14 @@ _Avoid_: Desk, backend, dashboard, Featherbase (for these screens alone)
 A curated module landing page, and the Admin sidebar's unit of navigation.
 _Avoid_: Workspace, dashboard, module page
 
+**Page**:
+A screen saved as one HTML file and drawn inside Featherbase, with nothing
+deployed. It may place the platform's own list and form, take pieces off them
+and add to them, or draw everything itself. It runs as the person looking. A
+Draft is open to people who may build Tables; a Published Page to anyone
+signed in.
+_Avoid_: runtime page (the design's working name), custom screen, dive, dashboard
+
 **Command Bar**:
 The Admin's global search and command palette.
 _Avoid_: Awesomebar, omnibox, quick search

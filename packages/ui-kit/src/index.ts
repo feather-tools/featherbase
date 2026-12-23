@@ -94,7 +94,9 @@ export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, 
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
-export { TableList } from './TableList'
+export { metaPath } from './platform-reads'
+export { TableForm, type TableFormProps } from './TableForm'
+export { TableList, type TableListShape } from './TableList'
 export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 export { failureMessage } from './refusal'
 export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from './rows-read-only'
@@ -104,7 +106,7 @@ export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWo
 // How a kit component reads and writes the platform's data, in the Admin and on any app's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'

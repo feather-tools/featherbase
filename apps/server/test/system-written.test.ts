@@ -419,6 +419,7 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/run_auto_email_report': 'internal writer: queues email',
     'POST /api/run_script_report': 'read',
     'POST /api/server_script/:method': 'server scripts write through the guarded save',
+    'POST /api/pages/:name/problem': 'internal writer: keeps the last script error of a page on that page, from a person who may change it (#1410)',
     'PUT /api/user_settings/:table': 'personal preference',
     'POST /api/user_settings/:table/reset': 'personal preference: clears the caller\'s own view choices (#1282 A4)',
     'PUT /api/app_choices/:app/:name': 'personal preference: the caller\'s own choice in an app (#1673)',

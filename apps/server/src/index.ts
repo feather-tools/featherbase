@@ -109,6 +109,7 @@ import { appOperation, appOperationApart, withAppClientVersion, withInstalledApp
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
+import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -122,6 +123,7 @@ import { assertMayOpenFile, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
+import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
@@ -1463,6 +1465,7 @@ app.route('/', conversationRoutes)
 app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
+app.route('/', pageRoutes)
 app.route('/', starRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
@@ -2283,6 +2286,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
+servePageFrame(app) // #1410
 servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
