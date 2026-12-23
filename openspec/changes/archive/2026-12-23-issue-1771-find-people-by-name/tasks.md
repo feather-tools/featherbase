@@ -24,4 +24,4 @@
 ## 5. Checked
 
 - [x] 5.1 On screen, headless: mention, assign and share in Tickets and in a made-up app
-- [ ] 5.2 Reviewed for permissions by a fresh reviewer
+- [x] 5.2 Reviewed for permissions by a fresh reviewer

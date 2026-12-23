@@ -42,7 +42,7 @@ const UNASKED = [
   'POST /api/questions/:id/pass_on', 'POST /api/request_trail', 'POST /api/reset_password_request', 'POST /api/run_script_report',
   'POST /api/saved_views', 'POST /api/saved_views/:name/share', 'POST /api/server_script/:method', 'POST /api/set_language', 'POST /api/set_theme',
   'POST /api/shares', 'POST /api/stars/move', 'POST /api/table/:table/:name', 'POST /api/tags', 'POST /api/upload_file',
-  'GET /api/table/:table:motherduck_databases', 'GET /api/table/:table:row_sources', 'GET /api/table/:table:purge_run_remaining',
+  'GET /api/table/:table:motherduck_databases', 'GET /api/table/:table:row_sources', 
   'GET /api/table/:table/:name:introspect', 'GET /api/table/:table/:name:tables', 'GET /api/table/:table/:name:preview',
   'GET /api/table/:table/:name:copy_check_key',
 ]
