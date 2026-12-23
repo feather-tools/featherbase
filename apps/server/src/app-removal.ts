@@ -116,7 +116,7 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
   /** The lines of platform records that went, and what hung on them. */
   const takeBelow = async (table: string, ids: string[], history: boolean) => {
     if (!ids.length) return
-    for (const c of await sql`select row_table from column_def where parent = ${table} and column_type = 'Sub-table'`)
+    for (const c of await sql`select row_table from column_def where parent = ${table} and column_type = 'Sub-table' order by 1`)
       await take(tableName(String(c.row_table)), sql`parenttype = ${table} and parent = any(${ids})`)
     await takeHung(table, ids, history)
   }
@@ -157,7 +157,7 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
     }
     tables.push({ table: def.name, label: def.label ?? def.name, rows })
     // Its lines kept in a line-item Table that stays, with what hangs on each.
-    for (const c of await sql`select distinct row_table from column_def where parent = ${def.name} and column_type = 'Sub-table' and row_table <> all(${going})`) {
+    for (const c of await sql`select distinct row_table from column_def where parent = ${def.name} and column_type = 'Sub-table' and row_table <> all(${going}) order by 1`) {
       const lines = String(c.row_table)
       const gone = await sql`delete from ${sql(await storedRelation(lines))} where parenttype = ${def.name} returning row_id`
       if (gone.length) tally.set(lines, (tally.get(lines) ?? 0) + gone.length)
@@ -197,8 +197,8 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
 
   for (const [relation, column] of NAMING_APP) await takeRecords(relation, sql`${sql(column)} = ${name}`)
 
-  // Its cached reads.
-  await take('dataset_snapshot', sql`starts_with(dataset, ${`${name}.`})`)
+  // Its cached reads. The loads of a read-only copy go with the copy, which finds their storage by these records.
+  await take('dataset_snapshot', sql`starts_with(dataset, ${`${name}.`}) and dataset <> all(${await appCopies(name)})`)
   await take('dataset_miss', sql`starts_with(dataset, ${`${name}.`})`)
 
   // What people opened lately: not counted, since it moves whenever someone looks at a page.
@@ -257,7 +257,8 @@ async function dropTables(name: string, going: string[]): Promise<boolean> {
   await sql`delete from table_def where name = any(${going})`
   if (relations.length) await sql.unsafe(`drop table ${relations.map((r) => quoteRelation(`${r.table_schema}.${r.table_name}`)).join(', ')}`)
   const [{ left }] = await sql`select (select count(*) from pg_class where relnamespace = to_regnamespace(${name}))::int
-    + (select count(*) from pg_proc where pronamespace = to_regnamespace(${name}))::int as left`
+    + (select count(*) from pg_proc where pronamespace = to_regnamespace(${name}))::int
+    + (select count(*) from pg_type where typnamespace = to_regnamespace(${name}))::int as left`
   if (!left) await sql.unsafe(`drop schema if exists ${quoteRelation(name)}`)
   return left > 0
 }
