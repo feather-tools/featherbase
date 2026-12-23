@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { sql } from './db'
 import { AppError } from './errors'
-import { getDoc } from './document'
+import { assertMayOpenFile } from './file-access'
 import { hasMandatoryRowAccess } from './mandatory-access'
 import { resolveToken } from './auth'
 import { VIEW_AS_ENDED, activeViewAs, viewAsStillHolds } from './view-as'
@@ -18,7 +18,7 @@ export async function serveFile(c: Context<Env>, fileUrl: string, isPrivate: boo
   let viewedBy: Awaited<ReturnType<typeof activeViewAs>> = null
   let signedInFor: Awaited<ReturnType<typeof resolveToken>> | undefined
   const [row] = await sql`
-    select row_id, file_name, mime_type, ref_table, ref_name
+    select row_id, file_name, mime_type, ref_table, ref_name, created_by
     from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
 
@@ -40,9 +40,7 @@ export async function serveFile(c: Context<Env>, fileUrl: string, isPrivate: boo
       // #1222: while viewing as someone, an attachment opens as it does for them.
       const viewing = await activeViewAs(signedIn)
       const user = viewing?.user ?? signedIn
-      const read = () => row.ref_table && row.ref_name
-        ? getDoc(row.ref_table as string, row.ref_name as string, user.row_id)
-        : getDoc('File', row.row_id as string, user.row_id)
+      const read = () => assertMayOpenFile(row, user.row_id)
       await (viewing ? runViewingAs(viewing.as, read) : read())
       if (viewing) viewedBy = viewing
     }
