@@ -528,19 +528,16 @@ describe('#1105 /mcp: an import runs as it was checked (D4)', () => {
 })
 
 describe('#1105 /mcp: the imports of a Table (D1)', () => {
-  // Newest first is the Import Log's created_at order; inside one test's
-  // transaction both runs share a timestamp, so the order is not pinned here.
-  test('list_imports gives one entry per import, with its counts', async ({ admin }) => {
+  test('list_imports gives one entry per import, newest first, with its counts', async ({ admin }) => {
     await shops(admin, [])
     const agent = await connectAgent(await issueToken(admin))
     const first = await imported(agent, { table: 'Mcp Shop', csv: 'Shop Name\nCauvery Mart\n', file_name: 'one.csv' })
     const second = await imported(agent, { table: 'Mcp Shop', csv: 'Shop Name\nDhan Stores\nElan Mart\n', file_name: 'two.csv' })
     const { imports } = await agent.ok<{ imports: Record<string, unknown>[] }>('list_imports', { table: 'Mcp Shop' })
-    expect(imports).toHaveLength(2)
-    expect(imports).toEqual(expect.arrayContaining([
+    expect(imports).toEqual([
       expect.objectContaining({ run_id: second.run_id, file_name: 'two.csv', inserted: 2, updated: 0, failed: 0, undone_at: null }),
       expect.objectContaining({ run_id: first.run_id, file_name: 'one.csv', inserted: 1 }),
-    ]))
+    ])
   })
 
   test('undo_import with dry_run says what it would do and changes nothing', async ({ admin }) => {

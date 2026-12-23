@@ -340,6 +340,7 @@ describe('RVT-R6: whole-request permission refusal', () => {
     const runId = await seedAndRun(admin)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
     await grantRole(admin, { table: DT, role: ROLE, can_read: true, can_write: true }) // no delete
+    await grantRole(admin, { table: 'Import Log', role: ROLE, can_read: true }) // sees the run (#1667)
     const user = await createUser({ roles: [ROLE] })
     const before = await rowsByZone(admin)
     const res = await user.fetch(REVERT, {
@@ -403,6 +404,7 @@ describe('RVT: rows a revert cannot act on are named, and the rest still revert'
     const runId = await seedAndRun(admin)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Revert Own Rows' } })
     await grantRole(admin, { table: DT, role: 'Revert Own Rows', can_read: true, can_write: true, can_delete: true, own_rows_only: true })
+    await grantRole(admin, { table: 'Import Log', role: 'Revert Own Rows', can_read: true }) // sees the run (#1667)
     const user = await createUser({ roles: ['Revert Own Rows'] })
     const before = await rowsByZone(admin)
     await expectRefused(user.post(REVERT, { run_id: runId }), 403)

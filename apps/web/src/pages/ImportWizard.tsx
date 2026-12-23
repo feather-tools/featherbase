@@ -2122,7 +2122,7 @@ export function ImportWizard() {
                       {plan.result.skipped > 0 &&
                         ` (${rowCount(plan.result.skipped)} had no data in the imported columns and ${plan.result.skipped === 1 ? 'was' : 'were'} skipped)`}
                     </span>
-                    <RevertControl i={i} table={plan.table} runId={plan.result.run_id} />
+                    <div className="mt-1"><RevertControl i={i} table={plan.table} runId={plan.result.run_id} /></div>
                   </div>
                 )}
               </div>
