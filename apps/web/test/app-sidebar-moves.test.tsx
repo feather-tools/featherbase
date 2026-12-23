@@ -230,3 +230,16 @@ test('rows that are undefined are rows not known yet', async ({ admin }) => {
   render(<App />)
   expect(app.getByRole('link', { name: /On Shelves/ })).toBeInTheDocument()
 })
+
+test("from an address with a # to the same one without, where the browser would load the page, the app is moved; to another # it is the browser's", async ({ admin }) => {
+  const shown = followAddress()
+  const { sidebar, app, leave } = await openStockroom(admin, { followsAddress: true, sections: [{ id: 'places', items: [
+    { label: 'Everything', address: '/stockroom/#all', icon: 'list' },
+  ] }] })
+  act(() => window.history.replaceState(null, '', '/stockroom/#shelves'))
+  fireEvent.click(await sidebar.findByTestId('top-bar-home'))
+  expect(leave).not.toHaveBeenCalled()
+  expect([shown, window.location.href.endsWith('/stockroom/')]).toEqual([['/stockroom/'], true])
+  fireEvent.click(app.getByRole('link', { name: /Everything/ }))
+  expect(leave).toHaveBeenCalledWith('/stockroom/#all')
+})

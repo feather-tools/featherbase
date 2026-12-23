@@ -24,3 +24,13 @@ test('Tickets says it follows its address, and shows the view and the ticket an 
   await waitFor(() => expect(document.querySelector('.ticket-kicker')?.textContent).toContain(t.ticket.row_id))
   expect(openView()).toEqual([expect.stringContaining('All Tickets')])
 })
+
+test('an address that names no ticket keeps the open one, and is given its name', async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint()
+  await openTickets(admin, `?ticket=${t.ticket.row_id}#view=all`)
+  await waitFor(() => expect(document.querySelector('.ticket-kicker')?.textContent).toContain(t.ticket.row_id))
+  moveTo('/tickets/#view=all')
+  await waitFor(() => expect(window.location.search).toBe(`?ticket=${t.ticket.row_id}`))
+  expect(document.querySelector('.ticket-kicker')?.textContent).toContain(t.ticket.row_id)
+})
