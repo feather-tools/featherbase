@@ -108,7 +108,7 @@ And its history shows the rule removed because "Raised on the wrong ticket"
 A ticket with rules SHALL show them on its page: open rules first, then by severity, each with its title,
 Table and how many rows are left of how many matched when it was added, or all clear. Each counted rule SHALL
 link to its Table's list showing exactly the matching rows. The rules SHALL be shown as a list, a table or
-tiles, chosen on the page and remembered for the person on every device. While any rule has rows left, the next step SHALL
+tiles, chosen on the page and kept for the person. While any rule has rows left, the next step SHALL
 say how many rules still have rows to fix, without stopping the step.
 
 #### Scenario: Bala sees the open rule first
