@@ -119,6 +119,7 @@ export { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
 export { LinkedFilterBuilder, LinkedFilterWords, useChainCountTip, useLinkOptions } from './LinkedFilter'
 export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from './row-names'
 // #1676: a record's linked records, and the rules they are named by
+export { LinkedRecords, LinkedRowLine, NothingPointsAt, connectionsPath, type GroupExtras, type OpenLinked } from './LinkedRecords'
 export { GROUP_ROWS, backlinkGroups, farSideCode, farSides, forwardLinks, groupFacts, groupKey, groupRowFields, linksOnly, type BacklinkGroup, type Connection, type FarSide, type ForwardLink, type RecordRef } from './linked-rows'
 export { useFitToWindow } from './fit-to-window'
 export { ActionDisclosure } from './ActionDisclosure'
