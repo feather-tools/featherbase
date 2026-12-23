@@ -1,4 +1,4 @@
-// #1410 (ADR 0032): the empty document a runtime page is drawn in. The shell frames it, then hands it the page over
+// The empty document a page is drawn in (ADR 0032, 0034). The shell frames it, then hands it the page over
 // one port (apps/web/src/page-frame). It holds nothing of anyone's, so it is the same for everybody.
 import type { Context, Hono } from 'hono'
 import { PAGE_FRAME } from 'shared'
@@ -10,7 +10,7 @@ export function pageFrameDocument(manifest: ModulesManifest): string {
   return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">`
     + `${platformModulesMarkup(manifest)}<style>@import url("${file('page-look.css')}") layer(look);`
     + `body{background:transparent;color:var(--color-ink);font-family:var(--font-sans);padding:4px}`
-    + `[data-header],fb-action,fb-column{display:none!important}fb-list,fb-form{display:block}</style>`
+    + `</style>`
     + `<script src="${file('page-look.js')}"></script><script type="module" src="${file('page-frame.js')}"></script></head><body></body></html>`
 }
 

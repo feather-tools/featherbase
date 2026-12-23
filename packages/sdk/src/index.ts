@@ -42,3 +42,6 @@ export type {
   RuntimeReadContext,
   RuntimeReadHandler,
 } from 'shared'
+
+// What a page reads and saves with: the same in a page saved at run time and in an app's page (ADR 0034).
+export { RowButton, createRow, readFrom, runAction, saveRow, useMe, usePageParam, useRow, useRows, useRowsChanged, type PageRow, type RowCondition, type RowsAsked } from './page'

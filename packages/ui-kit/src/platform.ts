@@ -327,7 +327,12 @@ export function usePlatformChange(): (...topics: string[]) => Promise<void> {
 }
 
 /** #1410: the same for code outside React, whose components read through `calls`. */
-export function platformChanged(calls: PlatformCalls, ...topics: string[]): Promise<void> { return storeOf(calls).changed(topics) }
+export function platformChanged(calls: PlatformCalls, ...topics: string[]): Promise<void> {
+  const store = storeOf(calls)
+  const own = store.changed(topics)
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<Change>(CHANGED, { detail: { topics, from: store } }))
+  return own
+}
 
 /** Drops every answer the kit holds in this window, in every store: for a page whose person changed in place. The
  *  Admin calls it when its session is set or cleared. */

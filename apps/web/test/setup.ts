@@ -83,3 +83,8 @@ afterEach(() => {
   // spy (`real = globalThis.fetch; spyOn(...)(() => real(...))`) calls itself.
   vi.restoreAllMocks()
 })
+
+// The server runs inside these tests, and compiles a page with esbuild, which refuses to load where the window's
+// Uint8Array is not the one TextEncoder answers with. Under jsdom they differ; in Node and in a browser they don't.
+const encoded = Object.getPrototypeOf(new TextEncoder().encode('')).constructor as Uint8ArrayConstructor
+if (encoded !== globalThis.Uint8Array) globalThis.Uint8Array = encoded

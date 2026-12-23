@@ -26,12 +26,21 @@ type Line = { row_id: string; item: string; planned_qty: number | null }
 type CreateUser = (opts?: { roles?: string[] }) => Promise<TestClient>
 type Opened = Awaited<ReturnType<typeof open>>
 
-const HELLO = '<p>What to reorder next month</p>'
-const LIST = '<fb-list table="Reorder Line" columns="item, sold_qty"></fb-list>'
-const ACCEPT = '<fb-list table="Reorder Line" columns="item, planned_qty"><fb-action label="Accept" set="planned_qty = 760" when="planned_qty is blank"></fb-action></fb-list>'
+/** A page: its heading, then `body`. `before` is what the file holds above its component. */
+const page = (body: string, before = '') => `import { PageHeader, TableList } from '@featherbase/ui-kit'
+import { RowButton, saveRow, useRows } from '@featherbase/sdk'
+${before}
+export default function ReorderPlan() {
+  return <div className="fb-stack"><PageHeader title="Reorder Plan" />${body}</div>
+}
+`
+const HELLO = page('<p>What to reorder next month</p>')
+const LIST = page(`<TableList plain table="Reorder Line" columns={['item', 'sold_qty']} />`)
+const ACCEPT = page(`<TableList plain table="Reorder Line" columns={['item', 'planned_qty']}
+  rowActions={(row) => (row.planned_qty == null ? <RowButton table="Reorder Line" row={row} set={{ planned_qty: 760 }}>Accept</RowButton> : null)} />`)
 
-const savePage = (admin: TestClient, html: string, status: 'Draft' | 'Published' = 'Published') =>
-  admin.post('/api/table/Page', { row_id: PAGE, title: 'Reorder Plan', module: 'Reorder', [status === 'Draft' ? 'draft_html' : 'html']: html })
+const savePage = (admin: TestClient, source: string, status: 'Draft' | 'Published' = 'Published') =>
+  admin.post('/api/table/Page', { row_id: PAGE, title: 'Reorder Plan', module: 'Reorder', [status === 'Draft' ? 'draft_source' : 'source']: source })
 const open = (as: TestClient, address = pageHref(PAGE)) => renderSession(address, as)
 
 /** The Table "Reorder Line" with December's lines; nothing is planned yet. */
@@ -56,7 +65,7 @@ const shopNotes = (admin: TestClient) => makeTable(admin, { name: 'Shop Note', m
 const row = (name: string) => screen.findByRole('row', { name: new RegExp(name) }, { timeout: 8000 })
 
 let stop: (() => void)[] = []
-beforeEach(() => { stop = [bridgeRealtime(), drawFramesHere('toPlan')] })
+beforeEach(() => { stop = [bridgeRealtime(), drawFramesHere()] })
 afterEach(() => { stop.forEach((each) => each()); vi.unstubAllGlobals() })
 
 describe('runtime-pages', () => {
@@ -73,7 +82,7 @@ describe('runtime-pages', () => {
     let session!: Opened['session']
     await step('a published page "Reorder Plan" that lists "Reorder Line" without bulk edit', async () => {
       await reorderLines(admin)
-      await savePage(admin, '<fb-list table="Reorder Line" without="bulk"></fb-list>')
+      await savePage(admin, page(`<TableList plain table="Reorder Line" without={['bulk']} />`))
     })
     await step('the user opens the page', async () => { ({ session } = await open(admin)) })
     await step('the user sees the item "Notebook A5"', () => session.assertText('Notebook A5'))
@@ -123,8 +132,8 @@ describe('runtime-pages', () => {
   scenario('A column the page works out', async ({ admin }, step) => {
     await step('a published page "Reorder Plan" with a column "Still To Plan" worked out by the page', async () => {
       await reorderLines(admin)
-      await savePage(admin, `<fb-list table="Reorder Line" columns="item, suggested_qty, planned_qty"><fb-column label="Still To Plan" value="toPlan"></fb-column></fb-list>
-        <script>window.toPlan = (row) => row.suggested_qty - (row.planned_qty ?? 0) + ' to plan'</script>`)
+      await savePage(admin, page(`<TableList plain table="Reorder Line" columns={['item', 'suggested_qty', 'planned_qty']}
+        extraColumns={[{ label: 'Still To Plan', value: (row) => Number(row.suggested_qty) - Number(row.planned_qty ?? 0) + ' to plan' }]} />`))
     })
     await step('the user opens the page', async () => { await open(admin) })
     await step('"Notebook A5" shows 760 still to plan', async () => {
@@ -137,22 +146,15 @@ describe('runtime-pages', () => {
     let ids!: Record<string, string>
     await step('a published page "Reorder Plan" that draws its own cards from "Reorder Line"', async () => {
       ids = await reorderLines(admin)
-      await savePage(admin, `<div id="cards"></div>
-        <script>
-          const draw = async () => {
-            const rows = await fb.list('Reorder Line', { sort: 'item asc' })
-            cards.replaceChildren(...rows.map((line) => {
-              const card = document.createElement('article'), take = document.createElement('button')
-              card.setAttribute('aria-label', line.item)
-              take.textContent = 'Take ' + line.suggested_qty
-              take.onclick = async () => { await fb.save('Reorder Line', line, { planned_qty: line.suggested_qty }); draw() }
-              card.append(line.planned_qty === null ? 'Not planned' : 'Planned ' + line.planned_qty, take)
-              return card
-            }))
-          }
-          const cards = document.getElementById('cards')
-          draw()
-        </script>`)
+      await savePage(admin, page('<Cards />', `function Cards() {
+  const { rows } = useRows('Reorder Line', { sort: 'item asc' })
+  return rows.map((line) => (
+    <article key={String(line.row_id)} aria-label={String(line.item)}>
+      {line.planned_qty === null ? 'Not planned' : 'Planned ' + line.planned_qty}
+      <button onClick={() => void saveRow('Reorder Line', line, { planned_qty: line.suggested_qty })}>{'Take ' + line.suggested_qty}</button>
+    </article>
+  ))
+}`))
     })
     await step('the user presses the page\'s own button on the card "Notebook A5"', async () => {
       await open(admin)
@@ -195,13 +197,13 @@ describe('runtime-pages', () => {
 
   scenario('An open page shows the change', async ({ admin }, step) => {
     await step('the user has the page "Reorder Plan" open, and it says "First plan"', async () => {
-      await savePage(admin, '<p>First plan</p>')
+      await savePage(admin, page('<p>First plan</p>'))
       const { session } = await open(admin)
       await session.assertText('First plan')
     })
     await step('an agent changes the page to say "Second plan"', async () => {
       const { updated_at } = await admin.get<{ updated_at: string }>(`/api/pages/${PAGE}`)
-      await patchDoc(admin, `/api/table/Page/${PAGE}`, { draft_html: '<p>Second plan</p>', updated_at })
+      await patchDoc(admin, `/api/table/Page/${PAGE}`, { draft_source: page('<p>Second plan</p>'), updated_at })
     })
     await step('the open page says "Second plan" without being opened again', async () => {
       await screen.findByText('Second plan', undefined, { timeout: 8000 })
@@ -210,7 +212,7 @@ describe('runtime-pages', () => {
   })
 
   scenario('An agent reads what went wrong', async ({ admin }, step) => {
-    await step('a page "Reorder Plan" whose script fails', () => savePage(admin, '<script>throw new Error("The plan has no month")</script>', 'Draft'))
+    await step('a page "Reorder Plan" whose script fails', () => savePage(admin, page('<p>{month()}</p>', 'const month = (): string => { throw new Error("The plan has no month") }'), 'Draft'))
     await step('a person who may build opens it and it fails', async () => {
       const { session } = await open(admin)
       await session.assertText('This page has a mistake.').assertText('The plan has no month')
