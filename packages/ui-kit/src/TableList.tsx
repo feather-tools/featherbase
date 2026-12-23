@@ -18,7 +18,7 @@
 // A list made to a page's own shape opens the way the page says, for everyone: what a person last chose on the
 // Admin's list of the same Table neither shapes it nor is changed by it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, prettifyLabel, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
+import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
 import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
@@ -29,7 +29,7 @@ import { EmptyState } from './EmptyState'
 import { useFitToWindow } from './fit-to-window'
 import { fmtCount } from './format'
 import { ChevronDown } from './icons'
-import { listDefaultsWith, listDiffers, listFields, listOrder, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
+import { listDefaultsWith, listDiffers, listFields, listOrder, namedColumns, viewColumns, type ColumnArrangement, type ListColumn, type ListSort, type ListTableMeta } from './list-columns'
 import { AddFilterRow, FilterChips } from './ListFilterChips'
 import { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type LinkFilterBox } from './ListFilterBoxes'
 import { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
@@ -222,7 +222,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
   const arrangement: Required<ColumnArrangement> = { shownCols: strings(mine.shownCols), hiddenCols: strings(mine.hiddenCols) }
   const defaults = meta.data ? listDefaultsWith(meta.data, td) : new Set<string>()
   const columns = !meta.data ? [] : shape.columns?.length
-    ? shape.columns.flatMap((wanted) => meta.data!.columns.filter((column) => column.column_name === wanted).map((column) => ({ ...column, label: column.label?.trim() || prettifyLabel(column.column_name) })))
+    ? namedColumns(meta.data, shape.columns)
     : viewColumns(meta.data, arrangement, defaults)
   const added = Boolean(shape.extraColumns?.length || shape.rowActions)
   const compact = typeof mine.compact === 'boolean' ? mine.compact : td.compact ?? false
