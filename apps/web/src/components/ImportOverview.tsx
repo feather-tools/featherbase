@@ -1,4 +1,4 @@
-import { countDataRows, type ParsedSheet } from '../lib/parse-file'
+import { countDataRows, type ParsedSheet } from '@featherbase/ui-kit/import'
 import { buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses } from '@featherbase/ui-kit'
 import { fmtCount } from '@featherbase/ui-kit'
 

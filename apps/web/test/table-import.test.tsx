@@ -1,0 +1,103 @@
+// #1667: TableImport where a real server is hard to hold still: a second file while a run is out, and a connection lost
+// part-way. The platform here is a stand-in; the person's rights are import-in-any-app.test.tsx's, on the real server.
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import { PlatformProvider, TableImport, type PlatformCalls } from '@featherbase/ui-kit'
+
+afterEach(cleanup)
+
+type Body = { analyze_keys?: boolean; dry_run?: boolean; rows: unknown[] }
+const OPTIONS = { label: 'Item', may_add: true, may_change: true, reason: null, last_match: null, match_on: ['row_id', 'code'], columns: [{ column_name: 'code', label: 'Code', column_type: 'Data' }] }
+
+function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false } = {}) {
+  const sent = vi.fn(write)
+  const post = async (_path: string, body: Body) => {
+    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [] }
+    if (body.dry_run) return { valid: body.rows.length, changed: 0, unchanged: 0, failed: [] }
+    return sent(body)
+  }
+  render(<PlatformProvider calls={{ get: async () => ({ ...OPTIONS, ...options }), post } as unknown as PlatformCalls}><TableImport table="pantry.item" /></PlatformProvider>)
+  return sent
+}
+const csv = (name: string, codes: string[]) => new File([['Code', ...codes].join('\n')], name, { type: 'text/csv' })
+const pick = async (file: File) => userEvent.upload(await screen.findByTestId('iw-file-input'), file)
+const codes = (n: number) => Array.from({ length: n }, (_, at) => `C${at}`)
+
+test('a file picked while an import is running is not taken', async () => {
+  let answer!: (value: unknown) => void
+  open(() => new Promise((resolve) => { answer = resolve }))
+  await pick(csv('first.csv', ['A', 'B']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 2 rows' }))
+  await waitFor(() => expect(screen.getByTestId('iw-progress')).toHaveTextContent('Importing'))
+  expect(screen.getByTestId('iw-file-input')).toBeDisabled()
+  await pick(csv('second.csv', ['C']))
+  expect(screen.getByTestId('iw-file-name')).toHaveTextContent('first.csv')
+  answer({ inserted: 2, failed: [] })
+  expect(await screen.findByTestId('iw-result-0')).toHaveTextContent('Imported 2 rows into Item')
+  expect(screen.getByTestId('iw-file-input')).toBeEnabled()
+})
+
+test('a connection lost part-way says how many rows were sent, and the next press asks before adding them again', async () => {
+  let part = 0
+  const sent = open(async ({ rows }) => { if (++part === 2) throw new TypeError('Failed to fetch'); return { inserted: rows.length, failed: [] } })
+  await pick(csv('many.csv', codes(700)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 700 rows' }))
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('The import was not answered. The first 500 of 700 rows were already sent, and the next ones may have been.')
+  await userEvent.click(screen.getByTestId('iw-import'))
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('Appending adds 700 more rows')
+  expect(sent).toHaveBeenCalledTimes(2)
+  // Nor is it forgotten when they pick the file again.
+  await pick(csv('many.csv', codes(700)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 700 rows' }))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(2)
+})
+
+test('a gateway error does not say the rows stayed out, so the next press asks', async () => {
+  const sent = open(async () => { throw Object.assign(new Error('Request failed (504)'), { status: 504 }) })
+  await pick(csv('one.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  await screen.findByTestId('iw-error')
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(1)
+})
+
+test('a sheet that stopped part-way still asks after another sheet went in', async () => {
+  const XLSX = await import('xlsx')
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Code'], ...codes(700).map((c) => [c])]), 'Big')
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Code'], ['Z']]), 'Small')
+  let part = 0
+  const sent = open(async ({ rows }) => { if (++part === 2) throw new TypeError('Failed to fetch'); return { inserted: rows.length, failed: [] } })
+  await pick(new File([XLSX.write(book, { type: 'array', bookType: 'xlsx' })], 'two.xlsx'))
+  await userEvent.click(await screen.findByRole('radio', { name: /Big/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-error')
+  await userEvent.click(screen.getByRole('radio', { name: /Small/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-result-1')
+  await userEvent.click(screen.getByRole('radio', { name: /Big/ }))
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-append-warning')
+  expect(sent).toHaveBeenCalledTimes(3)
+})
+
+test('someone who may only add rows is warned that they are already there', async () => {
+  const sent = open(async () => ({ inserted: 1, failed: [] }), { options: { may_change: false, match_on: [] }, overlap: true })
+  await pick(csv('again.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  const warning = await screen.findByTestId('iw-append-warning')
+  expect(warning).not.toHaveTextContent('Choose a matching column')
+  expect(sent).not.toHaveBeenCalled()
+})
+
+test('a file with headings alone says it has no rows, and a file that cannot be read leaves no earlier one behind', async () => {
+  open(async () => ({ inserted: 1, failed: [] }))
+  await pick(csv('headings.csv', []))
+  expect(await screen.findByText('This sheet has no rows below its headings.')).toBeInTheDocument()
+  await pick(new File([''], 'empty.csv', { type: 'text/csv' }))
+  await screen.findByTestId('iw-error')
+  expect(screen.queryByTestId('iw-import')).toBeNull()
+})

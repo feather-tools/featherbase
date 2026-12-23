@@ -3,12 +3,15 @@
 // no build of its own.
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { SavedReport, TableList } from '@featherbase/ui-kit'
+import { SavedReport, TableImport, TableList } from '@featherbase/ui-kit'
 
 // #1666: `?report=<name>` places a saved report under the list, by its name alone.
-const report = new URLSearchParams(location.search).get('report')
+const asked = new URLSearchParams(location.search)
+const report = asked.get('report')
 
 createRoot(document.getElementById('stock')).render([
   createElement(TableList, { key: 'list', table: 'pantry.item' }),
   report && createElement(SavedReport, { key: 'report', name: report }),
+  // #1667: `?import` places importing a spreadsheet into the same Items.
+  asked.has('import') && createElement(TableImport, { key: 'import', table: 'pantry.item' }),
 ])

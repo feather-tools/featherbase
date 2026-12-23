@@ -907,6 +907,8 @@ export async function checkRowForInsert(meta: TableMeta, values: RowValues, user
   // #1072: the save refuses a link to no row; a rehearsal that passed one
   // would let Check say "ready" about a row the import then refuses.
   await validateLinks(sql, meta, inserted, user)
+  // #1667: and a row outside what the person may reach (their Data Scopes, their places).
+  await assertUserPermissions(user, meta, { ...inserted, created_by: user })
   // #231: the real import inserts through saveDoc, so the dry run has to
   // apply the same required-children rule or it would pass rows the import
   // then refuses.

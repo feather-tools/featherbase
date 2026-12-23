@@ -1,10 +1,5 @@
+import type { MappableColumn } from '@featherbase/ui-kit/import'
 import type { ColumnCombine, InferredTableDef } from 'shared'
-
-export interface MappableColumn {
-  column_name: string
-  label: string | null
-  column_type: string
-}
 
 export interface SheetPlan {
   // 'skip' means "parked — not selected on the overview". It is set ONLY by
@@ -71,6 +66,7 @@ export interface SheetPlan {
   check: {
     fields_updated?: number
     fields_kept?: number
+    fields_unseen?: number
     changed: number
     unchanged: number
     rows_kept: number
@@ -83,7 +79,7 @@ export interface SheetPlan {
     skipped: number
     // #201: a merge group's rows come from several sheets, so a failure has
     // to say WHICH — a row number is only true against its own sheet.
-    failed: { sheetIndex: number; sourceIndex: number; message: string }[]
+    failed: { sheetIndex: number; sourceIndex: number; message: string; forbidden?: boolean }[]
   } | null
   result: {
     updated: number

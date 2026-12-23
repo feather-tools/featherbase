@@ -12,7 +12,8 @@
     "./realtime": "./src/realtime.ts",
     "./icons": "./src/icons.ts",
     "./hierarchy": "./hierarchy/index.ts",
-    "./sidebar": "./src/sidebar.ts"
+    "./sidebar": "./src/sidebar.ts",
+    "./import": "./src/import/index.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0",

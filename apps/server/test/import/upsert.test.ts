@@ -205,7 +205,8 @@ describe('UPS-R1: the import boundary learns update', () => {
   }) => {
     await setup(admin)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
-    await grantRole(admin, { table: DT, role: ROLE, can_read: true, can_create: true, can_write: true, own_rows_only: true })
+    await grantRole(admin, { table: DT, role: ROLE, can_read: true })
+    await grantRole(admin, { table: DT, role: ROLE, can_create: true, can_write: true, own_rows_only: true })
     const user = await createUser({ roles: [ROLE] })
     // One row the caller owns, one the admin owns.
     await user.fetch(PATH, {
@@ -222,7 +223,8 @@ describe('UPS-R1: the import boundary learns update', () => {
     await expectStatus(ok, 201)
     expect(((await ok.json()) as { updated: number }).updated).toBe(1)
 
-    // …but a run touching the other user's row is refused whole.
+    // …but a run touching another user's row, which this one can read, is refused whole.
+    // (A row they can't read counts as not there: scenarios/import-rights.test.ts, #1667.)
     const refused = await user.fetch(PATH, {
       method: 'POST',
       body: JSON.stringify({
@@ -295,7 +297,7 @@ describe('UPS-R1: the import boundary learns update', () => {
     }
     expect(await admin.post(PATH, { key_column: 'zone', rows, dry_run: true })).toEqual({
       dry_run: true, valid: 2, updated: 1, inserted: 1, failed: [],
-      actions: ['update', 'insert'], fields_updated: 1, fields_kept: 0, tracks_changes: true,
+      actions: ['update', 'insert'], fields_updated: 1, fields_kept: 0, fields_unseen: 0, tracks_changes: true,
       changed: 1, unchanged: 0, rows_kept: 0, conflicts: 0, retired: 0,
     })
     expect(await importState()).toEqual(before)
@@ -315,7 +317,7 @@ describe('UPS-R1: the import boundary learns update', () => {
     ]
     expect(await admin.post(PATH, { ...body, dry_run: true })).toEqual({
       dry_run: true, valid: 2, updated: 1, inserted: 1, failed,
-      actions: ['update', 'fail', 'fail', 'insert'], fields_updated: 1, fields_kept: 0,
+      actions: ['update', 'fail', 'fail', 'insert'], fields_updated: 1, fields_kept: 0, fields_unseen: 0,
       changed: 1, unchanged: 0, rows_kept: 0, conflicts: 0, retired: 0,
       tracks_changes: true,
     })
@@ -881,10 +883,10 @@ describe('#851 permission-safe matching suggestions', () => {
     await seed(admin)
     const before = await importState()
     // Inject a database read failure without substituting the permission or
-    // document code: keys remain readable, but loading a complete row fails.
+    // import code: reading the stored keys fails.
     await sql`alter table featherbase.upsert_target rename to upsert_analysis_backing`
-    await sql`create view featherbase.upsert_target as select row_id, created_by, updated_at, zone,
-      1 / (pop - pop) as pop from featherbase.upsert_analysis_backing`
+    await sql`create view featherbase.upsert_target as select row_id, created_by, updated_at,
+      (1 / (pop - pop))::text as zone, pop from featherbase.upsert_analysis_backing`
     await sql`savepoint analysis_read_fault`
     try {
       const response = await admin.fetch(PATH, { method: 'POST', body: JSON.stringify({
@@ -990,7 +992,8 @@ describe('#851 permission-safe matching suggestions', () => {
     expect(await importState()).toEqual(before)
   })
 
-  test('a rehearsal accepts an unchanged value the person cannot read, as the real import does', async ({ admin, createUser }) => {
+  // #1667: accepting it only when it equals the stored value would give the stored value away.
+  test('a value for a column the person can neither read nor change is refused, whatever is stored', async ({ admin, createUser }) => {
     await setup(admin, { columns: [
       { column_name: 'zone', column_type: 'Data' },
       { column_name: 'pop', column_type: 'Int', tier: 'restricted' },
@@ -999,11 +1002,12 @@ describe('#851 permission-safe matching suggestions', () => {
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
     await grantRole(admin, { table: DT, role: ROLE, can_read: true, can_write: true, can_create: true })
     const user = await createUser({ roles: [ROLE] })
-    const run = { key_column: 'zone', columns: ['zone', 'pop'], rows: [{ zone: 'Alpha', pop: 12000 }] }
-    const rehearsal = await user.post<{ failed: unknown[] }>(PATH, { ...run, dry_run: true })
-    expect(rehearsal.failed).toEqual([])
-    const real = await user.post<{ failed: unknown[] }>(PATH, run)
-    expect(real.failed).toEqual([])
+    for (const pop of [12000, 13000]) {
+      const run = { key_column: 'zone', columns: ['zone', 'pop'], rows: [{ zone: 'Alpha', pop }] }
+      const rehearsal = await user.post<{ failed: unknown[] }>(PATH, { ...run, dry_run: true })
+      expect(rehearsal.failed).toEqual([{ index: 0, message: 'No write permission on column pop', forbidden: true }])
+      await expect(user.post(PATH, run)).rejects.toMatchObject({ status: 403, message: expect.stringContaining('No write permission on column pop') })
+    }
   })
 
   test('analysis does not disclose overlap with another person’s rows', async ({ admin, createUser }) => {
@@ -1018,10 +1022,9 @@ describe('#851 permission-safe matching suggestions', () => {
     await user.post(PATH, { rows: [{ zone: 'Mine', pop: 1 }] })
     const mine = await user.post(PATH, { analyze_keys: true, columns: ['zone'], rows: [{ zone: 'Mine' }] })
     expect(mine).toEqual({ key_candidates: [{ column: 'zone', matched: 1, complete: true, can_match: true }] })
-    const response = await user.fetch(PATH, { method: 'POST', body: JSON.stringify({
-      analyze_keys: true, columns: ['zone'], rows: [{ zone: 'Alpha' }],
-    }) })
-    await expectStatus(response, 201)
-    expect(await response.json()).toEqual({ key_candidates: [] })
+    // #1667: the same answer as for a zone nobody has.
+    for (const zone of ['Alpha', 'Nowhere'])
+      expect(await user.post(PATH, { analyze_keys: true, columns: ['zone'], rows: [{ zone }] }))
+        .toEqual({ key_candidates: [{ column: 'zone', matched: 0, complete: false, can_match: true }] })
   })
 })

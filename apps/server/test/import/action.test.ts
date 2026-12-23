@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest'
+import { sql } from '../../src/db'
 import { test } from '../pg-test'
 import type { TestClient } from 'feather-testing-postgres'
 import { expectStatus } from '../fixtures'
@@ -24,6 +25,26 @@ async function setup(admin: TestClient, extra: Record<string, unknown> = {}) {
 }
 
 describe('IMP-005: bulk import', () => {
+  // #1667: a request's rows share one transaction. A row the database itself refuses must not take the others with it.
+  test('a row Postgres refuses in the middle fails alone; the rows around it are saved', async ({ admin }) => {
+    const table = 'Import Unique'
+    const path = `/api/table/${encodeURIComponent(table)}:import`
+    await admin.post('/api/table_def', { name: table, id_pattern: 'IUQ-.###', columns: [
+      { column_name: 'code', column_type: 'Data', unique: true },
+      { column_name: 'note', column_type: 'Data' },
+    ] })
+    const constraint = await sql`select indexdef from pg_indexes where schemaname = 'featherbase' and tablename = 'import_unique' and indexdef ilike '%unique%(code)%'`
+    expect(constraint).toHaveLength(1)
+    await admin.post(path, { rows: [{ code: 'B', note: 'already here' }] })
+    const res = await admin.post<{ inserted: number; failed: { index: number; message: string }[] }>(path, {
+      rows: [{ code: 'A', note: 'before' }, { code: 'B', note: 'refused' }, { code: 'C', note: 'after' }, { code: 'D', note: 'after' }],
+    })
+    expect(res.inserted).toBe(3)
+    expect(res.failed).toEqual([expect.objectContaining({ index: 1, message: expect.stringMatching(/code/i) })])
+    expect((await sql`select code, note from featherbase.import_unique order by code`).map((r) => [r.code, r.note]))
+      .toEqual([['A', 'before'], ['B', 'already here'], ['C', 'after'], ['D', 'after']])
+  })
+
   test('inserts rows through the full lifecycle', async ({ admin }) => {
     await setup(admin)
     const res = await admin.post<{ inserted: number; failed: unknown[] }>(PATH, {

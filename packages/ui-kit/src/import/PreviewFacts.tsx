@@ -1,13 +1,44 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import type { CoercedRow } from 'shared'
-import { analyzeImportKeys, sendImportRun } from '../lib/import-run'
-import type { SheetPlan } from '../lib/import-plan'
-import { Notice } from '@featherbase/ui-kit'
-import { fmtCount } from '@featherbase/ui-kit'
+import { fmtCount } from '../format'
+import { Notice } from '../Notice'
+import { usePlatform } from '../platform'
+import { analyzeImportKeys, sendImportRun } from './import-run'
 
-export function ImportPreviewFacts({ report }: {
-  report: Omit<NonNullable<SheetPlan['check']>, 'failed'> & { failed: { message: string }[] }
-}) {
+/** What a check found, before anything is written. */
+export interface ImportFacts {
+  fields_updated?: number
+  fields_kept?: number
+  fields_unseen?: number
+  changed: number
+  unchanged: number
+  rows_kept: number
+  conflicts: number
+  tracks_changes?: boolean | null
+  retired?: number
+  inserted: number
+  skipped: number
+  failed: { message: string }[]
+}
+
+/** A question about the chosen rows, asked again when `about` changes; an answer to an earlier choice is dropped. The
+ *  page's reads don't fit: they are asked again on every focus, and these send the whole file. */
+function useAsked<T>(about: string, ask: () => Promise<T>) {
+  const [answer, setAnswer] = useState<{ about: string; data?: T; failed?: boolean }>({ about })
+  const [turn, setTurn] = useState(0)
+  const latest = useRef(ask)
+  latest.current = ask
+  useEffect(() => {
+    let gone = false
+    setAnswer({ about })
+    latest.current().then((data) => { if (!gone) setAnswer({ about, data }) }, () => { if (!gone) setAnswer({ about, failed: true }) })
+    return () => { gone = true }
+  }, [about, turn])
+  const now = answer.about === about ? answer : { about }
+  return { data: now.data, failed: now.failed === true, again: () => setTurn((n) => n + 1) }
+}
+
+export function ImportPreviewFacts({ report }: { report: ImportFacts }) {
   return (
     <>
       <p>
@@ -26,6 +57,11 @@ export function ImportPreviewFacts({ report }: {
           {fmtCount(report.retired ?? 0)} matched {report.retired === 1 ? 'row is' : 'rows are'} retired and {report.retired === 1 ? 'stays' : 'stay'} retired
         </p>
       )}
+      {(report.fields_unseen ?? 0) > 0 && (
+        <p data-testid="iw-preview-unseen">
+          {fmtCount(report.fields_unseen ?? 0)} {report.fields_unseen === 1 ? 'value is' : 'values are'} in a column you can't read. {report.fields_unseen === 1 ? 'It counts' : 'They count'} as {report.fields_unseen === 1 ? 'a change' : 'changes'} without being compared.
+        </p>
+      )}
       <p className="text-xs text-ink-muted">
         Rows keeping corrections may also have other values change. Counts describe mapped values; import automation still runs.
       </p>
@@ -41,18 +77,16 @@ export function KeySuggestions({ i, table, rows, columns, suggested, label, onAc
   table: string
   rows: CoercedRow[]
   columns: string[]
-  suggested: SheetPlan['suggested']
+  suggested: { key: string; empty_cells: 'keep' | 'clear' } | null
   label: (column: string) => string
   onAccept: (key: string, emptyCells: 'keep' | 'clear') => void
 }) {
-  const analysis = useQuery({
-    queryKey: ['iw-key-analysis', table, columns, rows],
-    queryFn: () => analyzeImportKeys({ table, columns, rows }),
-  })
-  if (analysis.isError) return (
+  const calls = usePlatform()
+  const analysis = useAsked(JSON.stringify([table, columns, rows]), () => analyzeImportKeys(calls, { table, columns, rows }))
+  if (analysis.failed) return (
     <Notice tone="caution" className="mt-2">
       Could not check matching columns. This does not mean that no rows overlap.{' '}
-      <button type="button" onClick={() => void analysis.refetch()} className="underline">Try again</button>
+      <button type="button" onClick={() => analysis.again()} className="underline">Try again</button>
     </Notice>
   )
   if (!analysis.data) return <p className="mt-1 text-xs text-ink-muted">Checking matching columns…</p>
@@ -75,7 +109,7 @@ export function KeySuggestions({ i, table, rows, columns, suggested, label, onAc
 
 // UPS-J1.3: real counts BEFORE anything commits — a dry run over the whole
 // (deduplicated) file the moment a match key is chosen, so marking a key is
-// never a silent mode switch. Include the values in the cache identity:
+// never a silent mode switch. The values are part of the question:
 // another file can have the same row count but different changes.
 export function UpsertPreview({
   i,
@@ -94,21 +128,11 @@ export function UpsertPreview({
   rows: CoercedRow[]
   skipped: number
 }) {
-  const preview = useQuery({
-    queryKey: ['iw-upsert-preview', table, keyColumn, emptyCells, columns, rows],
-    enabled: rows.length > 0,
-    staleTime: 30_000,
-    queryFn: async () => {
-      const report = await sendImportRun({
-        table,
-        rows,
-        dryRun: true,
-        upsert: { key_column: keyColumn, empty_cells: emptyCells, columns },
-      })
-      return report
-    },
-  })
-  if (preview.isError) return null // e.g. no permission — rehearse/import will say so
+  const calls = usePlatform()
+  const preview = useAsked(JSON.stringify([table, keyColumn, emptyCells, columns, rows]), async () => rows.length
+    ? sendImportRun(calls, { table, rows, dryRun: true, upsert: { key_column: keyColumn, empty_cells: emptyCells, columns } })
+    : null)
+  if (preview.failed) return null // e.g. no permission — rehearse/import will say so
   if (!preview.data)
     return (
       <p className="mt-1 text-xs text-ink-subtle" data-testid={`iw-preview-pending-${i}`}>
