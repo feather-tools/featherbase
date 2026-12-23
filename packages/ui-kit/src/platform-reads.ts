@@ -8,6 +8,13 @@ import { storeOf, usePlatform, type PlatformCalls } from './platform'
 /** One read as it stands: its last answer, and its refusal if the newest try was refused. */
 export interface PlatformAnswer<T> { data: T | undefined; error: Error | undefined }
 
+/** The error to show for a read: an answer already shown stays when a later read merely fails (a dropped connection as
+ *  the window regains focus); a refusal takes it away. */
+export function standingError(data: unknown, error: Error | undefined): Error | undefined {
+  const status = (error as { status?: number } | undefined)?.status
+  return data !== undefined && !(status && status < 500) ? undefined : error
+}
+
 interface Question { key: string; topics?: readonly string[]; ask?: () => Promise<unknown> }
 
 function useQuestions<T>(questions: Question[]): { answers: PlatformAnswer<T>[]; refresh: () => void } {
@@ -89,6 +96,14 @@ export function useRowTitles(refs: RowRef[]): (string | null | undefined)[] {
     key: `title ${refKey(ref)}`, topics: [`list:${ref.table}`], ask: () => askTitle(calls, ref),
   }))).answers.map((a) => (a.data !== undefined ? a.data : a.error ? null : undefined))
 }
+
+/** The titles of any number of rows at once, for a file: by `table` and `row_id` as titleKey joins them, null for a row
+ *  this person may not read. Rejects when one could not be asked. */
+export async function readRowTitles(calls: PlatformCalls, refs: RowRef[]): Promise<Map<string, string | null>> {
+  const each = new Map(refs.map((ref) => [refKey(ref), ref]))
+  return new Map(await Promise.all([...each].map(async ([key, ref]) => [key, await askTitle(calls, ref)] as const)))
+}
+export const titleKey = refKey
 
 /** One GET that keeps its last answer drawn while the next path's comes, and is read again when `refreshedAt` (when a
  *  screen last read the rows it goes with) moves on. `about` says whose answer it is: another's is never kept. */

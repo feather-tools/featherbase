@@ -78,13 +78,17 @@ export { cellClasses, columnAlignClasses, columnJustifyClasses, deltaClasses, fm
 export { TOP_LAYER_COVER, placeCard, useTopLayer, useTopLayerCover, type TopLayerPlace } from './TopLayer'
 export { PartsBar, partsText, type Part } from './PartsBar'
 export { CHARTS_TOPIC, Chart, Dashboard, NumberCard, type ChartSpec, type NumberSpec } from './Dashboard'
+export { SavedReport } from './SavedReport'
+// The two kinds of report SavedReport shows, for the Admin's screens, which add the tools that build one
+export { SummaryReport, summaryChart, summaryShape, type SummaryChoice, type SummaryReportProps, type SummaryShape } from './SummaryReport'
+export { ScriptReport, type ScriptReportProps } from './ScriptReport'
 export { ChipButton, ChoiceChip } from './ChipButton'
 export { RoundTick } from './RoundTick'
 export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl, isWriteField, loadViewing, useViewing, viewingOf, type Viewing } from './LookOnly'
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any app's page
-export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, withReadableColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'

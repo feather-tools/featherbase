@@ -107,7 +107,7 @@ function useListAddress(name: string, fresh: boolean) {
 
 /** The names of the rows the shown links point at, as the platform answers them for this person: null for a row they
  *  may not read, none while its name is on its way. */
-function useLinkNames(refs: RowRef[]): Map<string, string | null> {
+export function useLinkNames(refs: RowRef[]): Map<string, string | null> {
   const titles = useRowTitles(refs)
   return new Map(refs.flatMap((ref, i) => (titles[i] === undefined ? [] : [[`${ref.table}\u0000${ref.row_id}`, titles[i]] as const])))
 }
@@ -115,14 +115,14 @@ function useLinkNames(refs: RowRef[]): Map<string, string | null> {
 const blank = (value: unknown) => value == null || value === ''
 
 /** A link column's filter box: the platform's picker (#1670), which offers only the rows this person may read. */
-const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
+export const pickerBox: LinkFilterBox = ({ field, value, onChange, className, testId }) => (
   <RecordPicker table={field.reference_table ?? ''} rowsTable={field.reference_base ?? field.reference_table ?? ''} value={value}
     onChange={(picked) => onChange(picked)} name={field.column_name} label={field.label ?? field.column_name}
     placeholder={`Reference: ${field.reference_table ?? ''}`} className={className} inputProps={{ 'data-testid': testId }} forFilter />
 )
 
 /** The Table a link column points into, for this row (#881: a link to a row of any Table names it in another column). */
-function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
+export function linkTable(column: ListColumn, row: Record<string, unknown>): string | null {
   if (column.table_column) return blank(row[column.table_column]) ? null : String(row[column.table_column])
   return column.column_type === 'Reference' ? column.reference_base ?? column.reference_table ?? null : null
 }

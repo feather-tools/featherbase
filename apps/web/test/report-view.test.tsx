@@ -71,6 +71,32 @@ test('RPT-001: clicking a group folds its rows away, and clicking again brings t
   await waitFor(() => expect(screen.getAllByTestId('report-row')).toHaveLength(3))
 })
 
+test('#1666: a group folds from the keyboard, and says whether it is open', async ({ admin }) => {
+  await seed(admin)
+  await openReport(admin)
+  await userEvent.selectOptions(screen.getByTestId('report-groupby'), 'stage')
+  await waitFor(() => expect(screen.getAllByTestId('group-header')).toHaveLength(2))
+  const arrow = () => within(group('Open')).getByRole('button', { expanded: screen.queryAllByTestId('report-row').length === 3 })
+  arrow().focus()
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(screen.getAllByTestId('report-row')).toHaveLength(1))
+  expect(arrow()).toHaveFocus()
+})
+
+test('#1666: ungrouped, each bar of the chart is a link to its row', async ({ admin }) => {
+  await seed(admin)
+  await openReport(admin)
+  const row = screen.getAllByTestId('report-row').find((r) => r.textContent!.includes('charlie'))!
+  expect(within(screen.getByTestId('chart-bar-charlie')).getByRole('link', { name: 'charlie' }))
+    .toHaveAttribute('href', within(row).getByRole('link').getAttribute('href'))
+})
+
+test("#1666: a saved report the reader can't open is said to be, beside the Table's own summary", async ({ admin }) => {
+  await seed(admin)
+  await renderApp(`/featherbase/admin/table/${tableSlug(DT)}/view/report?report=Gone`, admin)
+  expect(await screen.findByTestId('saved-report-refused', {}, WAIT)).toHaveTextContent('“Gone” can’t be opened')
+})
+
 test('RPT-001: the column picker takes a column out of the report and puts it back', async ({ admin }) => {
   await seed(admin)
   await openReport(admin)
