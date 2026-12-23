@@ -104,7 +104,7 @@ const knownNames: Record<string, string> = {}
 export const learnNames = (names: unknown) => {
   if (names && typeof names === 'object') Object.assign(knownNames, names)
 }
-const isPersonId = (value: string) => value === 'Administrator' || /^(psn|sa)_[a-z0-9]{8,}$/.test(value)
+export const isPersonId = (value: string) => value === 'Administrator' || /^(psn|sa)_[a-z0-9]{8,}$/.test(value)
 export const person = (id: unknown): string =>
   typeof id !== 'string' || !id
     ? '—'

@@ -12,7 +12,7 @@ import {
   type Detail,
   type RecordData,
 } from './api'
-import { configuredTypes, display, fields, kindLabel, person, short, stateLabel, time, type TicketAction } from './ticket-words'
+import { configuredTypes, display, fields, isPersonId, kindLabel, person, short, stateLabel, time, type TicketAction } from './ticket-words'
 import { Label, Structured, TypeSelect } from './ticket-fields'
 import { REPORT_FEEDBACK } from './report-feedback'
 import { ReportFeedbackFacts } from './report-feedback-facts'
@@ -35,7 +35,14 @@ function useResetWhenChanged(on: readonly unknown[], reset: () => void) {
   }
 }
 
-function Facts({ values, title }: { values: RecordData; title?: string }) {
+/** Someone the ticket's history names: a link for a viewer who may open them (#1745), plain words for one who may not or
+ *  for an actor who is not a person. */
+function Named({ id, openPeople }: { id: unknown; openPeople: Set<string> }) {
+  if (typeof id !== 'string' || !isPersonId(id)) return <>{person(id)}</>
+  return <RecordLink table="Person" rowId={id} name={person(id)} canOpen={openPeople.has(id)} />
+}
+/** `openPeople`, in a ticket's history: a value that is a person is drawn as one. */
+function Facts({ values, title, openPeople }: { values: RecordData; title?: string; openPeople?: Set<string> }) {
   const shown = Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
   // #1230: a titled set with nothing in it shows nothing, not a heading over whatever comes next.
   if (title && !shown.length) return null
@@ -46,19 +53,19 @@ function Facts({ values, title }: { values: RecordData; title?: string }) {
         {shown.map(([key, value]) => (
           <div key={key}>
             <dt>{stateLabel(key)}</dt>
-            <dd>{display(value)}</dd>
+            <dd>{openPeople && typeof value === 'string' && isPersonId(value) ? <Named id={value} openPeople={openPeople} /> : display(value)}</dd>
           </div>
         ))}
       </dl>
     </>
   )
 }
-function EventBody({ value }: { value: unknown }) {
+function EventBody({ value, openPeople }: { value: unknown; openPeople: Set<string> }) {
   if (typeof value === 'string') {
     try {
       const parsed: unknown = JSON.parse(value)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return <Facts values={parsed as RecordData} />
+        return <Facts values={parsed as RecordData} openPeople={openPeople} />
       }
     } catch {
       /* Plain public progress is text, not a structured event. */
@@ -69,9 +76,11 @@ function EventBody({ value }: { value: unknown }) {
 function History({
   events,
   privacy,
+  openPeople,
 }: {
   events: RecordData[]
   privacy: string
+  openPeople: Set<string>
 }) {
   return events.length ? (
     <div className="timeline">
@@ -83,12 +92,13 @@ function History({
               String(event.kind ?? event.operation ?? event.action ?? 'Update'),
             )}
           </h4>
-          {event.text != null && <EventBody value={event.text} />}
+          {event.text != null && <EventBody value={event.text} openPeople={openPeople} />}
           <small>
-            {person(event.actor ?? event.by ?? event.owner)} ·{' '}
+            <Named id={event.actor ?? event.by ?? event.owner} openPeople={openPeople} /> ·{' '}
             {time(event.at ?? event.created_at ?? event.creation)}
           </small>
           <Facts
+            openPeople={openPeople}
             values={Object.fromEntries(
               Object.entries(event).filter(
                 ([key]) =>
@@ -576,8 +586,8 @@ export function CaseFile({
     people = session.people ?? [],
     me = typeof session.user === 'string' ? session.user : session.user.row_id
   const [picked, setPicked] = useState(current)
-  // #1230: the requester and assignee link to their Person record for a viewer who may open it.
-  const openPeople = useOpenablePeople([ticket.owner, ticket.assigned_to])
+  // #1230: the requester, the assignee and everyone else the ticket names link to their Person record for a viewer who may open it.
+  const openPeople = useOpenablePeople([ticket.owner, ticket.assigned_to, ...Object.keys(detail.names ?? {})])
   const covered = detail.coveredRows as Covered | undefined
   const link = (detail.details as RecordData | undefined)?.open as { label?: unknown; href?: unknown } | undefined
   const openLink = link && typeof link.label === 'string' && typeof link.href === 'string' && link.href.startsWith('/') && !link.href.startsWith('//')
@@ -1151,6 +1161,7 @@ export function CaseFile({
                   ),
                 )}
                 privacy="Support only"
+                openPeople={openPeople}
               />
               <ActionForm
                 title="Record evidence"
@@ -1219,11 +1230,11 @@ export function CaseFile({
         {tab === 'Activity' && (
           <>
             <div className="section-label">Public history</div>
-            <History events={detail.events ?? []} privacy="Public" />
+            <History events={detail.events ?? []} privacy="Public" openPeople={openPeople} />
             {!support && detail.privateEvents && (
               <>
                 <div className="section-label">Ticket history</div>
-                <History events={detail.privateEvents} privacy="Everyone who can see this ticket" />
+                <History events={detail.privateEvents} privacy="Everyone who can see this ticket" openPeople={openPeople} />
               </>
             )}
             {sharing.length > 0 && (
@@ -1236,7 +1247,7 @@ export function CaseFile({
             {!support && Array.isArray(detail.moveHistory) && (
               <>
                 <div className="section-label">Status changes</div>
-                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, assignee and support" />
+                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, assignee and support" openPeople={openPeople} />
               </>
             )}
             {support && (
@@ -1247,6 +1258,7 @@ export function CaseFile({
                 <History
                   events={detail.privateEvents ?? []}
                   privacy={configured?.details_visible_to === 'everyone' ? 'Everyone who can see this ticket' : 'Support only'}
+                  openPeople={openPeople}
                 />
                 <ActionForm
                   title="Add internal note"
