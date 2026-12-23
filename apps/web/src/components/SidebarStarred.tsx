@@ -9,7 +9,7 @@ import { useNavigationSettings } from '../lib/nav-settings'
 import { useRealtime } from '../lib/realtime'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
 import { starKey, useRefreshStars, useStars } from '../lib/stars'
-import { tableLabel, useMeta } from '../lib/meta'
+import { useShownTableLabel } from '../lib/meta'
 
 /** Unfolded, the sidebar lists this many; the Starred page has them all. */
 const SHOWN = 8
@@ -94,6 +94,6 @@ export function SidebarStarred() {
 
 /** The record's Table as its coloured initials, by the name people read. */
 function StarTile({ table }: { table: string }) {
-  const label = tableLabel(table, useMeta(table).data)
+  const label = useShownTableLabel(table)
   return <span title={label} className="shrink-0"><TableTile name={label} /></span>
 }

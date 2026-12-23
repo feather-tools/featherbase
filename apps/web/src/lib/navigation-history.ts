@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, getSessionUser } from './api'
+import { historySettled, rememberHistorySettled } from './frame-memory'
 import { connectEventSink, replaceServerEntries, type ServerRecentEntry } from './recents'
 
 // #101 Phase 3 (#1385: here, so app pages send theirs too, not only the Admin): recorded actions also stream to the server's user_event log
@@ -32,7 +33,8 @@ connectEventSink({
 
 /** #101 / #1385: the person's navigation history, reconciled with the server each time a page's shell
  *  mounts. The command bar (on every page with a sidebar) starts the read; the Admin sidebar's Recently
- *  Opened and Frequent groups wait for the same one. Cached destinations are not offered until it settles;
+ *  Opened and Frequent groups wait for the same one. Cached destinations are not offered until it settles, once in a
+ *  tab: the next page of that tab shows them at once (#1768), and settles them again;
  *  a failed read unlocks the untouched cache as a best-effort fallback. A read that a newer one has
  *  overtaken changes nothing, so a page left while its read is in flight never writes over the next. */
 const state = { user: undefined as string | undefined, ready: false, read: 0 }
@@ -42,7 +44,7 @@ const changed = () => listeners.forEach((listener) => listener())
 function readHistory(user: string) {
   const read = ++state.read
   state.user = user
-  state.ready = false
+  state.ready = historySettled(user)
   changed()
   const current = () => state.read === read
   api
@@ -52,6 +54,7 @@ function readHistory(user: string) {
     .finally(() => {
       if (!current()) return
       state.ready = true
+      rememberHistorySettled(user)
       changed()
     })
 }
@@ -72,5 +75,5 @@ export function useNavigationHistory(user: string | undefined, read = false): bo
   useEffect(() => {
     if (read && user) readHistory(user)
   }, [read, user])
-  return Boolean(user && state.user === user && state.ready)
+  return state.user === user ? Boolean(user) && state.ready : historySettled(user)
 }

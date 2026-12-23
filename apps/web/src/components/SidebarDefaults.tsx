@@ -15,7 +15,7 @@ import { pathHref } from '../lib/navigation'
 import { encodePath, type NavPath } from '../lib/nav-path'
 import { useNavigationHistory } from '../lib/navigation-history'
 import { EntryLabel, useLiveDestinations, useRowTitle } from '../lib/row-titles'
-import { tableLabel, useMeta } from '../lib/meta'
+import { useShownTableLabel } from '../lib/meta'
 import { useSavedPageTitle } from '../lib/home-pages'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
 import { useRealtime } from '../lib/realtime'
@@ -283,8 +283,8 @@ function SidebarRecentRow({
   const ofTable = Boolean(shown.row) || entry.key.startsWith('row:') || shown.kind === 'list'
   // #1410: a runtime page is its title, in the tile and the tooltip as in the row.
   const pageTitle = useSavedPageTitle(shown.page)
-  const tableMeta = useMeta(tableName, ofTable).data
-  const table = pageTitle ?? tableLabel(tableName, tableMeta)
+  const label = useShownTableLabel(tableName, ofTable)
+  const table = pageTitle ?? label
   // A filtered list says its filter in the tooltip (the second line it had before).
   const what = !shown.row && shown.sub ? `${table} · ${shown.sub}` : table
   const last = entry.visits[entry.visits.length - 1] ?? 0
