@@ -7,4 +7,4 @@
 ## 2. The uploader's preview
 
 - [ ] 2.1 The uploader opens a private file that is on no record yet, and only they do
-- [ ] 2.2 Checked in a headless browser: upload and preview on a new record, and a sub-table row's photo as another reader
+- [x] 2.2 Checked in a headless browser: upload and preview on a new record, and a sub-table row's photo as another reader
