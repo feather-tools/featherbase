@@ -239,6 +239,17 @@ test("Tickets' address names the open ticket, so loading the page again finds it
   await waitFor(() => expect(new URLSearchParams(window.location.search).get('ticket')).toBe(t.ticket.row_id))
 }, 60_000)
 
+test("opening a sub-ticket puts its own id in Tickets' address", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint('Freezer alarm')
+  const parent = t.ticket.row_id
+  await t.action('create', { title: 'Order the part', original: 'Order the part', kind: 'freshness', details: {}, parent_ticket: parent }, 'Anjali')
+  await open(t, 'Anjali', `?ticket=${parent}`)
+  fireEvent.click(await screen.findByRole('link', { name: /Order the part/ }))
+  await waitFor(() => expect(document.querySelector('.ticket-header h2')).toHaveTextContent('Order the part'))
+  expect(new URLSearchParams(window.location.search).get('ticket')).toBe(t.ticket.row_id)
+}, 60_000)
+
 test("going back to another of Tickets' views shows that view's list", async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.complaint()
