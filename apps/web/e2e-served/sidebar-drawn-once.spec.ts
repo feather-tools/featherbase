@@ -46,7 +46,7 @@ test("a row whose address uses ? opens with no page load, in the same sidebar", 
 
 // Between apps a page does load. What must hold is its first frame: `pagereveal` is said just before it is painted.
 // The server is slow to answer, and an app's own script slow to come, as on a poor connection.
-interface FirstFrame { rows: string[]; account: string | null; recent: string[]; left: number | null; width: number | null }
+interface FirstFrame { rows: string[]; account: string | null; recent: string[]; left: number | null; top: number | null; width: number | null }
 declare global { interface Window { firstFrame?: FirstFrame; frameThen?: Element | null } }
 
 async function watchFirstFrames(page: Page) {
@@ -59,7 +59,7 @@ async function watchFirstFrames(page: Page) {
       const box = element?.getBoundingClientRect()
       window.firstFrame = {
         rows: words('[data-sidebar-section] a'), account: words('[data-testid=session-user]')[0] ?? null, recent: words('[data-testid=sidebar-recent]'),
-        left: box?.left ?? null, width: box?.width ?? null,
+        left: box?.left ?? null, top: box?.top ?? null, width: box?.width ?? null,
       }
       window.frameThen = element?.shadowRoot?.querySelector('.sidebar-frame') ?? null
     })
@@ -111,6 +111,9 @@ test("the Admin's first frame has its sidebar, with its modules and Recently Ope
   await page.waitForURL(/admin/, { timeout: 20_000 })
   await expect.poll(() => page.evaluate(() => window.firstFrame)).toMatchObject({
     rows: expect.arrayContaining(modules), account: expect.stringContaining('Administrator'),
-    recent: expect.arrayContaining([expect.stringContaining('Everything')]), left: 0, width: 240,
+    recent: expect.arrayContaining([expect.stringContaining('Everything')]), left: 0, top: 0, width: 240,
   })
+  // A banner that comes later is over the page, and moves nothing in the sidebar.
+  await expect(page.getByTestId('setup-banner')).toBeVisible()
+  expect((await page.getByTestId('admin-sidebar').boundingBox())?.y).toBe(0)
 })
