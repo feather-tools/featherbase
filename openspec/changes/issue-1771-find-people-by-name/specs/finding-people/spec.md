@@ -44,6 +44,19 @@ When she looks for "dev"
 Then she sees no job and no store
 ```
 
+### Requirement: Whoever is found can be chosen
+
+A person someone is offered SHALL be accepted when they are then mentioned, assigned to, shared with or saved on a record, however little of that person's record the chooser may read.
+
+#### Scenario: Share with a colleague found by name
+
+```gherkin
+Given Priya Raman, whose email is priya@example.test
+And Asha, who may read people's names but nothing else of their records
+When Asha looks for "priya" and shares her own Task with the person she finds
+Then the Task is shared with Priya
+```
+
 ### Requirement: Only people who still work here are offered
 
 Someone switched off SHALL NOT be offered, and neither are automations. The name of someone switched off SHALL still show on the records that name them.

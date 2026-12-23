@@ -75,6 +75,26 @@ describe('finding-people', () => {
     await step('she sees no job and no store', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
   })
 
+  scenario('Share with a colleague found by name', async ({ admin, createUser }, step) => {
+    let priya!: string, asha!: TestClient, task!: string
+    await step('Priya Raman, whose email is priya@example.test', async () => { priya = await priyaRaman() })
+    await step("Asha, who may read people's names but nothing else of their records", async () => {
+      await makeTable(admin, { name: 'Fp Task', columns: ['title'] })
+      await grantRole(admin, { role: 'Fp Writer', table: 'Fp Task', can_read: true, can_create: true, can_write: true })
+      const person = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
+      await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Fp Writer', operation: 'read', column_rule: 'listed',
+        columns: [{ target_column: person.columns.find((c) => c.column_name === 'full_name')!.row_id }] } })
+      asha = await createUser({ email: 'asha-fp@example.test', fullName: 'Asha Rao', roles: ['Fp Writer'] })
+    })
+    await step('Asha looks for "priya" and shares her own Task with the person she finds', async () => {
+      task = (await asha.post<{ row_id: string }>('/api/save_row', { table: 'Fp Task', row: { title: 'Count shelf 4' } })).row_id
+      const [found] = await find(asha, 'priya')
+      await asha.post('/api/shares', { table: 'Fp Task', row_id: task, person: found!.row_id, may: 'view' })
+    })
+    await step('the Task is shared with Priya', async () =>
+      expect((await asha.get<{ shares: unknown[] }>(`/api/shares/Fp%20Task/${task}`)).shares).toMatchObject([{ person: priya, name: 'Priya Raman' }]))
+  })
+
   scenario('Someone who has left', async ({ admin, createUser }, step) => {
     let priya!: string, asha!: TestClient, answer: unknown, lead!: string
     await step('a Task led by Priya Raman, who has since been switched off', async () => {
