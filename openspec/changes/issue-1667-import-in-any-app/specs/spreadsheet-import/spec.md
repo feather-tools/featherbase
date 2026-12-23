@@ -1,0 +1,124 @@
+## ADDED Requirements
+
+### Requirement: Import into a Table from any app's page
+
+An app's page SHALL be able to offer importing into one Table by naming it,
+with nothing else declared. The person SHALL pick a file, choose where its
+columns go, see what would change and import, on that page, with the same
+matching, preview, check and confirmations as the Admin's import. Only that
+Table is offered, and no new Table is made. A workbook of several sheets
+SHALL ask which sheet to import, one at a time.
+
+#### Scenario: Import a price list on the app's own page
+
+```gherkin
+Given a pantry app whose page offers importing into its items
+And the pantry holds "Rice" at 60 and "Salt" at 20
+And Asha, who cannot use the Admin, may add and change the items
+When Asha picks a file with "Rice" at 65, "Salt" at 20 and "Dal" at 90 on that page and matches on the name
+Then the page says 1 row changes, 1 is unchanged and 1 is added
+And nothing in the pantry has changed yet
+When she imports the file
+Then the pantry holds "Rice" at 65, "Salt" at 20 and "Dal" at 90
+And she is still on the app's page
+```
+
+#### Scenario: A workbook's sheet is picked first
+
+```gherkin
+Given a pantry app whose page offers importing into its items
+When a person picks a workbook with the sheets "Prices" and "Notes"
+Then the page asks which sheet to import, and nothing is matched yet
+When the person picks "Prices"
+Then only the columns of "Prices" are offered for matching
+```
+
+### Requirement: An import offers what the person may do
+
+An import SHALL offer only what the server says the person may do in that
+Table: adding rows, changing rows, and the columns they may give a value. A
+person who may do neither, or a Table whose rows nobody may change, SHALL get
+the reason instead of a file picker. A file column that no offered column
+fits SHALL stay unmatched, for the person to see.
+
+#### Scenario: Two people, two sets of columns
+
+```gherkin
+Given a price list whose cost column only buyers may read and change
+When a buyer and a shop assistant each open the import with a file of names, prices and costs
+Then the buyer is offered the cost column
+And the shop assistant is not, and the file's cost column stays unmatched
+```
+
+#### Scenario: Someone who may only look
+
+```gherkin
+Given a person who may read the price list but not add or change its rows
+When they open the page that offers importing into it
+Then the page says they may not import, and offers no file picker
+```
+
+### Requirement: A check reveals nothing the person can't read
+
+A check and an import SHALL match file rows only with rows the person can
+read; a row they can't read counts as not there, as it does in every list. A
+column the person can't read SHALL NOT be usable for matching. Where a file
+gives a value for a column the person may change but not read, the check SHALL
+count it as a change without comparing it, and say how many it could not
+compare. A row the person can't read, or its values, SHALL never be named.
+
+#### Scenario: Another person's row is not there
+
+```gherkin
+Given a visit list where each person reads and changes only their own visits
+And Ben has a visit with the code "V-7"
+When Asha checks a file with the code "V-7", matched on the code
+Then the check says 1 row is added, as it does for a code nobody has
+```
+
+#### Scenario: A hidden value can't be guessed
+
+```gherkin
+Given a price list whose cost column shop assistants may change but not read
+And "Rice" costs 41
+When a shop assistant checks a file giving "Rice" a cost of 41, and then one giving 42
+Then both checks give the same answer
+And they say 1 value is in a column the person can't read
+```
+
+#### Scenario: A hidden column can't be matched on
+
+```gherkin
+Given a price list whose supplier code only buyers may read
+When a shop assistant checks a file matched on the supplier code
+Then the check is refused, saying they can't match on a column they can't read
+```
+
+## MODIFIED Requirements
+
+### Requirement: Importing needs permission to add or change rows
+
+An import SHALL be refused as a whole, with nothing written, when the user
+may not add the rows it would add or change the rows it would change. This
+holds wherever in the file the refused row sits, and whether the reason is
+the Table, the row or one of its columns. A check before importing needs the
+same permission on the Table, and SHALL report each row the user may not add
+or change, with the reason. An app's page SHALL not send a file with such
+rows until the person has chosen to leave them out.
+
+#### Scenario: A user who can't add rows is turned away
+
+- **WHEN** a user without permission to add rows to a table tries to import a
+  file into it, or only to check it
+- **THEN** the request is refused and no row is written
+
+#### Scenario: A refused row in the middle stops the whole file
+
+```gherkin
+Given a person who may add visits only for the North region
+When they import a file of three visits, the second for the South region
+Then the import is refused, naming the South region
+And no visit was added
+When they check the same file
+Then the check says two rows are ready and names the second as the one they may not add
+```
