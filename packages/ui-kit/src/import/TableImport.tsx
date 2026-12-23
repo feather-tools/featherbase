@@ -13,7 +13,7 @@ import { usePlatform, usePlatformChange, usePlatformRead } from '../platform'
 import { AppendWarning, CheckResult, CONFIRM_UPDATES_OVER, ConfirmUpdates, confirmsCount, rowCount } from './CheckAndConfirm'
 import { ColumnMatching, MatchKey, mappedColumns, type ColumnChoice, type MappableColumn } from './ColumnMatching'
 import { FileDrop } from './FileDrop'
-import { analyzeImportKeys, mayHaveLanded, sendImportRun, type ImportFailure, type ImportRunReport } from './import-run'
+import { importFinished, importStopped, noteStoppedImport, rowsAlreadyThere, sendImportRun, type ImportFailure, type ImportRunReport } from './import-run'
 import { countDataRows, excelRow, isImportableFile, parseWorkbook, type ParsedSheet } from './parse-file'
 import { SheetPreview } from './SheetPreview'
 
@@ -61,9 +61,6 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
   const [error, setError] = useState<string | null>(null)
   // One run at a time, however fast the presses come.
   const running = useRef(false)
-  // Sheets whose run stopped with rows sent, or perhaps sent: adding them again is asked about, also when the same file
-  // is picked again.
-  const stopped = useRef(new Set<string>())
 
   const sheet = file && at !== null ? file.sheets[at] : null
   const result = at === null ? undefined : results[at]
@@ -129,7 +126,7 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
     if (!sheet || !file || at === null || running.current) return
     running.current = true
     let sending = false
-    const source = JSON.stringify([file.name, sheet.sheetName])
+    const source = [table, file.name, [sheet.sheetName]] as const
     setBusy('Checking…'); setError(null)
     try {
       const now = await rehearse()
@@ -144,8 +141,8 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
         }
       } else if (!(ask?.kind === 'append' && ask.acknowledged)) {
         // Every column they bring, not only those they may match on: someone who may only add rows can add them twice.
-        const matches = stopped.current.has(source) ? [] : await analyzeImportKeys(calls, { table, rows, columns: mappedColumns(choice!) })
-        if (stopped.current.has(source) || matches.some((m) => m.complete)) { setAsk({ kind: 'append', acknowledged: false }); return }
+        const again = importStopped(...source) || await rowsAlreadyThere(calls, { table, rows, columns: mappedColumns(choice!) })
+        if (again) { setAsk({ kind: 'append', acknowledged: false }); return }
       }
       const run = crypto.randomUUID()
       sending = true
@@ -155,13 +152,12 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
         onChunk: ({ from, to, total }) => setBusy(`Importing rows ${fmtCount(from)}–${fmtCount(to)} of ${fmtCount(total)}…`),
       })
       setResults((was) => ({ ...was, [at]: { updated: report.updated, inserted: report.inserted, skipped, failed: report.failed } }))
+      importFinished(...source)
       setCheck(null); setAsk(null)
     } catch (err) {
       setAsk(null)
-      const partly = /rows were already sent/.test((err as Error).message ?? '')
-      // Refused in its first part, nothing is in; anything else may have landed.
-      if (sending && (partly || mayHaveLanded(err))) stopped.current.add(source)
-      setError(partly ? `${(err as Error).message}.` : refusal(err, !sending ? 'The check was not answered. Try again.' : 'The import was not answered. Some rows may have been imported: check before importing again.'))
+      const stopped = sending ? noteStoppedImport(err, ...source) : null
+      setError(stopped ?? refusal(err, 'The check was not answered. Try again.'))
     } finally {
       running.current = false
       setBusy(null)
