@@ -9,10 +9,6 @@ matching, preview, check and confirmations as the Admin's import. Only that
 Table is offered, and no new Table is made. A workbook of several sheets
 SHALL ask which sheet to import, one at a time.
 
-No other file SHALL be taken while a check or an import is running. When an
-import without a match stops with some rows sent, or perhaps sent, the page
-SHALL ask before adding the file's rows again.
-
 #### Scenario: Import a stock list on the app's own page
 
 ```gherkin
@@ -36,6 +32,19 @@ Then the page asks which sheet to import, and nothing is matched yet
 When the person picks "Prices"
 Then only the columns of "Prices" are offered for matching
 ```
+
+### Requirement: An import on an app's page adds no row twice unasked
+
+No other file SHALL be taken while a check or an import is running. When an
+import without a match stops with some rows sent, or perhaps sent, the page
+SHALL ask before adding the file's rows again.
+
+#### Scenario: The connection drops part-way
+
+- **WHEN** an import of 700 new rows, without a match, loses its connection
+  after the first 500 were sent, and the person presses Import again
+- **THEN** the page has said that the first 500 of 700 were sent, and asks
+  before adding the rows again
 
 ### Requirement: An import offers what the person may do
 
