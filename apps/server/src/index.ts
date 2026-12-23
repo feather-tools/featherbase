@@ -124,6 +124,7 @@ import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
+import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
 import { readsRow } from './runtime-mail'
 import { chartRoutes } from './chart-routes'
@@ -1465,6 +1466,7 @@ app.route('/', agentAuthRoutes)
 app.route('/', tableDefRoutes)
 app.route('/', pageRoutes)
 app.route('/', starRoutes)
+app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
 app.route('/', chartRoutes)
 app.route('/', assignmentRoutes)

@@ -11,20 +11,23 @@ export const CARD_WIDTH = 340
 const EDGE = 8
 const CARD_GAP = 6
 
-export interface CardPlace { left: number; top: number; width: number; side: 'below' | 'above' }
+export interface CardPlace { left: number; top: number; width: number; maxHeight: number; side: 'below' | 'above' }
 
 /**
  * Where a fitted card goes: under its control, aligned to its left edge, shifted left as far as it must to stay in
- * the window, and above the control when there is no room below but there is above. Never wider than the window.
+ * the window, and above the control when there is no room below but there is more above. Never wider than the window,
+ * nor taller than the room on its side.
  */
 export function placeCard(control: { left: number; top: number; bottom: number }, card: { height: number },
   view: { width: number; height: number }): CardPlace {
   const width = Math.min(CARD_WIDTH, view.width - 2 * EDGE)
   const left = Math.max(EDGE, Math.min(control.left, view.width - width - EDGE))
   const below = control.bottom + CARD_GAP
-  const above = control.top - CARD_GAP - card.height
-  const flip = below + card.height > view.height - EDGE && above >= EDGE
-  return { left, top: flip ? above : below, width, side: flip ? 'above' : 'below' }
+  const roomBelow = view.height - EDGE - below
+  const roomAbove = control.top - CARD_GAP - EDGE
+  // Too tall for either side: the roomier one, and the card scrolls inside itself.
+  const flip = card.height > roomBelow && (card.height <= roomAbove || roomAbove > roomBelow)
+  return { left, top: flip ? Math.max(EDGE, control.top - CARD_GAP - card.height) : below, width, maxHeight: flip ? roomAbove : roomBelow, side: flip ? 'above' : 'below' }
 }
 
 /**
@@ -48,10 +51,14 @@ export function useTopLayer(open: boolean, panel: RefObject<HTMLElement | null>,
       s.margin = '0'
       s.inset = 'auto'
       if (place === 'below-fit') {
+        const read = el!.scrollTop
+        s.maxHeight = '' // measured whole
         const p = placeCard(r, { height: el!.getBoundingClientRect().height }, { width: window.innerWidth, height: window.innerHeight })
         s.left = `${p.left}px`
         s.top = `${p.top}px`
         s.width = `${p.width}px`
+        s.maxHeight = `${p.maxHeight}px`
+        el!.scrollTop = read
         el!.dataset.side = p.side
         return
       }
@@ -66,11 +73,17 @@ export function useTopLayer(open: boolean, panel: RefObject<HTMLElement | null>,
       else s.left = `${place === 'right-end' ? r.right + 2 * GAP : r.left}px`
     }
     position()
+    // A card's content may arrive after it opened: placed again at its new height.
+    const grows = place === 'below-fit' && typeof ResizeObserver === 'function' ? new ResizeObserver(position) : null
+    grows?.observe(el)
     window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
+    // Not its own scrolling: only what moves its control.
+    const scrolled = (e: Event) => { if (!(e.target instanceof Node && el.contains(e.target))) position() }
+    window.addEventListener('scroll', scrolled, true)
     return () => {
+      grows?.disconnect()
       window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
+      window.removeEventListener('scroll', scrolled, true)
       // A panel still on the page leaves the top layer; one React removed has left it already.
       if (el.isConnected) el.hidePopover()
     }
