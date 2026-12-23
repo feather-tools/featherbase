@@ -38,8 +38,7 @@ export const RETIRED_WORDS = [
     replacement: 'app',
     allowLines: [],
     phrases: PACKAGE_AS_APP,
-    // #1744 is rewriting the two kit files; take them off this list once it has landed.
-    skipFiles: [/^openspec\/changes\/archive\//, /^packages\/ui-kit\/src\/Record(Link|Picker)\.tsx$/],
+    skipFiles: [/^openspec\/changes\/archive\//],
   },
 ]
 

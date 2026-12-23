@@ -1,0 +1,111 @@
+<!doctype html>
+<!--
+  Mockup (#1744): opening a record from an app keeps you in that app. Drawn with the look kit. It works:
+  click any name in the ticket, follow links from there, go back.
+  Address options: ?way=pane | page | today   &open=<Table>:<row_id>   &shot=1 hides the mockup's own bar
+  Every name and record is made up. Not in the kit: a record's pane (the shared component is SplitWithPane).
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stay In The App</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .split { display: flex; gap: 1rem; align-items: flex-start; }
+  .split > .main { flex: 1; min-width: 0; }
+  .split > .pane { width: 40%; min-width: 22.5rem; flex-shrink: 0; padding: 1.25rem; min-height: 34rem; }
+  .tickets { display: grid; grid-template-columns: 15rem 1fr; gap: 1.25rem; align-items: start; }
+  .facts { display: grid; grid-template-columns: 8rem 1fr; gap: 0.625rem 1rem; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell"><strong>Featherbase shell</strong><span id="shell-says"></span></aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+<script type="application/json" id="fb-data">
+{
+  "tickets": [
+    { "row_id": "FT-00214", "title": "Shelf labels are wrong", "state": "New" },
+    { "row_id": "FT-00213", "title": "Need help with a report", "state": "In progress" },
+    { "row_id": "FT-00209", "title": "October sales export", "state": "New" }
+  ],
+  "records": [
+    { "table": "Person", "row_id": "RB-20433", "name": "Meena Joseph", "detail": "RB-20433 · Cashier · Riverbend",
+      "facts": [["Employee code", "RB-20433"], ["Role", "Cashier"], ["Store", "Store:2101"], ["Reports to", "Person:RB-20417"], ["Phone extension", "214"]] },
+    { "table": "Person", "row_id": "RB-20417", "name": "Divya Natarajan", "detail": "RB-20417 · Team Leader · Riverbend",
+      "facts": [["Employee code", "RB-20417"], ["Role", "Team Leader"], ["Store", "Store:2101"], ["Phone extension", "202"]] },
+    { "table": "Person", "row_id": "HO-00352", "name": "Suresh Babu", "detail": "HO-00352 · Planner · Head Office",
+      "facts": [["Employee code", "HO-00352"], ["Role", "Planner"], ["Phone extension", "118"]] },
+    { "table": "Store", "row_id": "2101", "name": "2101 Riverbend", "detail": "",
+      "facts": [["Store code", "2101"], ["Opened on", "05-Feb-2019"], ["Team leader", "Person:RB-20417"], ["Closing time", "21:30"]] }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data(), esc = fbLook.escape, q = new URLSearchParams(location.search)
+  const byKey = new Map(data.records.map((r) => [r.table + ':' + r.row_id, r]))
+  // trail: the records opened from the ticket, the newest last
+  const view = { way: q.get('way') || 'pane', trail: byKey.has(q.get('open')) ? [q.get('open')] : [], full: false }
+  const WAYS = [['pane', 'A. Beside The Ticket'], ['page', 'B. Full Page'], ['today', 'Today']]
+  const SAYS = {
+    pane: 'Click any name. The record opens beside the ticket, and the ticket stays where it was. Try the store inside Meena’s record.',
+    page: 'Click any name. The record takes the ticket’s place, still inside Tickets. Back returns to the ticket.',
+    today: 'Click any name. The Admin opens and Tickets is gone.' }
+
+  const link = (key, detail) => { const r = byKey.get(key)
+    return `<a class="fb-record-link" href="#" data-table="${esc(r.table)}" data-row="${esc(r.row_id)}" data-open="${esc(key)}"><span class="fb-record-name">${esc(r.name)}</span>${detail && r.detail ? ` <span class="fb-record-detail">· ${esc(r.detail)}</span>` : ''}</a>` }
+  const facts = (rows) => `<div class="facts fb-text">${rows.map(([k, v]) => `<span class="fb-muted">${esc(k)}</span><span>${byKey.has(v) ? link(v, true) : esc(v)}</span>`).join('')}</div>`
+  const stateChip = (s) => `<span class="fb-chip fb-chip--compact fb-chip--${s === 'New' ? 'blue' : 'amber'}">${esc(s)}</span>`
+  const button = (act, words, icon, quiet) => `<button type="button" class="fb-button ${quiet ? 'fb-button--quiet' : ''}" data-do="${act}">${icon ? `<span class="fb-icon fb-icon--${icon}" aria-hidden="true"></span>` : ''}${words}</button>`
+
+  const ticket = () => `<header class="fb-page-header"><div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">Shelf labels are wrong</h1></div></div>
+      <div class="fb-row fb-status"><span>FT-00214</span>${stateChip('New')}</div></header>
+    <section class="fb-card"><div class="fb-card-header"><h2 class="fb-card-title">Request</h2></div><div class="fb-card-body">
+      ${facts([['Raised by', 'Person:RB-20433'], ['Assigned to', 'Person:HO-00352'], ['Store', 'Store:2101'], ['What happened', 'The new labels in Sarees show last month’s prices.']])}</div></section>`
+  const tickets = () => `<div class="tickets"><div class="fb-stack">${data.tickets.map((t) => `<div class="fb-card"><div class="fb-card-body fb-stack fb-stack--tight"><strong class="fb-text">${esc(t.title)}</strong><div class="fb-row fb-small fb-muted"><span>${esc(t.row_id)}</span>${stateChip(t.state)}</div></div></div>`).join('')}</div><div class="fb-stack">${ticket()}</div></div>`
+  const adminLink = () => `<p class="fb-small"><a class="fb-link" href="#" data-do="admin">Open In The Admin</a> <span class="fb-muted">(only for people who can use the Admin)</span></p>`
+
+  function pane(r) {
+    const back = view.trail.length > 1 ? byKey.get(view.trail.at(-2)).name : ''
+    return `<aside class="pane fb-raised fb-stack" aria-label="${esc(r.name)}">
+      <div class="fb-row fb-row--between"><div>${back ? button('back', esc(back), 'chevron-left', true) : `<span class="fb-label-text">${esc(r.table)}</span>`}</div>
+        <div class="fb-row">${button('full', 'Full Page', '', true)}<button type="button" class="fb-icon-button" aria-label="Close" data-do="close"><span class="fb-icon fb-icon--x" aria-hidden="true"></span></button></div></div>
+      <h2 class="fb-title">${esc(r.name)}</h2>${facts(r.facts)}${adminLink()}</aside>`
+  }
+  function page(r) {
+    const back = view.trail.length > 1 ? byKey.get(view.trail.at(-2)).name : 'Shelf labels are wrong'
+    return `<div>${button('back', 'Back to ' + esc(back), 'chevron-left')}</div>
+      <header class="fb-page-header"><div class="fb-breadcrumb">Tickets / ${esc(r.table)}</div><div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">${esc(r.name)}</h1></div></div></header>
+      <section class="fb-card"><div class="fb-card-header"><h2 class="fb-card-title">Details</h2></div><div class="fb-card-body">${facts(r.facts)}</div></section>${adminLink()}`
+  }
+  const admin = (r) => `<header class="fb-page-header"><div class="fb-breadcrumb">Core / ${esc(r.table)} / ${esc(r.name)}</div><div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">${esc(r.name)}</h1></div></div></header>
+      <section class="fb-card"><div class="fb-card-header"><h2 class="fb-card-title">Form</h2></div><div class="fb-card-body">${facts(r.facts)}</div></section>
+      <div class="fb-notice fb-notice--caution" role="status"><div>You are in the Admin. The ticket and Tickets’ sidebar are gone. ${button('close', 'Start Again', '', true)}</div></div>`
+
+  function render() {
+    const r = byKey.get(view.trail.at(-1)), inAdmin = r && view.way === 'today'
+    document.getElementById('shell-says').textContent = inAdmin ? 'Now the Admin’s sidebar.' : 'Tickets’ own sidebar.'
+    const bar = q.has('shot') ? '' : `<div class="fb-notice" role="status"><div class="fb-stack fb-stack--tight"><div class="fb-row">Mockup <div class="fb-segmented" role="group" aria-label="Which way" id="way">${WAYS.map(([v, w]) => `<button type="button" aria-pressed="${view.way === v}" data-value="${v}">${w}</button>`).join('')}</div></div><div>${SAYS[view.way]}</div></div></div>`
+    const body = !r ? tickets() : inAdmin ? admin(r) : view.way === 'page' || view.full ? page(r)
+      : `<div class="split"><div class="main">${tickets()}</div>${pane(r)}</div>`
+    document.getElementById('screen').innerHTML = bar + body
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-open],[data-do]'); if (!a) return
+    e.preventDefault()
+    if (a.dataset.open) { const inPane = a.closest('.pane'); if (view.way === 'pane' && !view.full && !inPane) view.trail = []; view.trail.push(a.dataset.open) }
+    else if (a.dataset.do === 'back') { view.trail.pop(); if (!view.trail.length) view.full = false }
+    else if (a.dataset.do === 'close') { view.trail = []; view.full = false }
+    else if (a.dataset.do === 'full') view.full = true
+    else if (a.dataset.do === 'admin') { view.way = 'today'; view.full = false }
+    render()
+  })
+  document.addEventListener('fb:change', (e) => { if (e.target.id !== 'way') return; view.way = e.target.querySelector('[aria-pressed="true"]').dataset.value; view.trail = []; view.full = false; render() })
+  render()
+</script>
+</body>
+</html>

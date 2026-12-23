@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
-import { APP_ROOT_PATTERN } from 'shared'
+import type { MouseEvent } from 'react'
+import { APP_ROOT_PATTERN, rowHref } from 'shared'
 import { api } from '../lib/api'
 import { useOnAppAddress } from './TopBar'
 import { useBarAddress } from '../lib/bar-address'
@@ -26,5 +27,19 @@ export function useGoTo(): (href: string) => void {
       (to) => (to.handoff ? window.location.assign(to.handoff) : router.history.push(to.landing ?? href)),
       () => router.history.push(href),
     )
+  }
+}
+
+/** #1744: the one way from a record open inside an app to its page in the Admin, as a link's attributes. */
+export function useOpenInTheAdmin(table: string, row: string) {
+  const go = useGoTo()
+  const href = rowHref(table, row)
+  return {
+    href,
+    onClick: (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+      event.preventDefault()
+      go(href)
+    },
   }
 }

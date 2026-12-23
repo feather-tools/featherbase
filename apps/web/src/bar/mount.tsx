@@ -6,6 +6,8 @@ import { TopBar } from '../components/TopBar'
 import { ApiError, getSessionUser } from '../lib/api'
 import { warmFrame } from '../lib/frame-memory'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
+import { followOpenRecord, type OpenRecords } from './open-record'
+import { RecordPane } from './RecordPane'
 import { paintSavedTheme } from '../lib/theme'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/ui-kit/theme'
@@ -25,7 +27,8 @@ import { shadowCss } from './style'
 // - the bar's router is a private one in memory: it never reads or rewrites
 //   the app's address or history state. Its only route is the bar, so every
 //   navigation from the bar (Sign-in methods, Log out, Open Admin) leaves the
-//   app's page for a full platform page;
+//   app's page for a full platform page, but for a record: it opens beside the
+//   app's page (#1744, RecordPane.tsx);
 // - a bar control keeps its value in the document's own address and announces
 //   each choice (lib/bar-address.ts);
 // - the bar's height is published on the app's root as
@@ -66,8 +69,9 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', repeatTheme, { once: true })
 
   const history = createMemoryHistory({ initialEntries: ['/'] })
-  history.push = (href) => leave(href)
-  const router = createRouter({ routeTree: createRootRoute({ component: () => <Bar app={app} /> }), history })
+  const records = followOpenRecord()
+  history.push = (href) => { if (!records.follow(href)) leave(href) }
+  const router = createRouter({ routeTree: createRootRoute({ component: () => <Bar app={app} records={records} accent={host.dataset.accent} /> }), history })
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 2 },
@@ -95,18 +99,20 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
     unmount() {
       document.removeEventListener('DOMContentLoaded', repeatTheme)
       observer?.disconnect()
+      records.stop()
       forgetWarmth()
       reactRoot.unmount()
     },
   }
 }
 
-function Bar({ app }: { app: { name: string; title: string } }) {
+function Bar({ app, records, accent }: { app: { name: string; title: string }; records: OpenRecords; accent?: string }) {
   const address = useDocumentAddress()
   return (
     <BarAddressContext.Provider value={address}>
       <ThemeChoiceProvider>
         <TopBar app={app} />
+        <RecordPane app={app.title} records={records} accent={accent} />
       </ThemeChoiceProvider>
     </BarAddressContext.Provider>
   )

@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { tableHref } from 'shared'
+import { tableHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
@@ -201,10 +201,10 @@ test("a record in an app's Recently Opened is a RecordLink", async ({ admin }) =
   const path = `/featherbase/admin/table/person/row/${encodeURIComponent(admin.user!)}`
   await admin.post('/api/events', { events: [{ kind: 'row', key: `row:Person/${admin.user}`, label: admin.user, sub: 'Person', path, at: Date.now() }] })
   const { inside } = openAppPage(admin)
-  // #1549: the app's own page is listed too; the record is the row that goes to it.
+  // #1549: the app's own page is listed too; the record is the row that opens it, inside the app (#1744).
   const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
   const row = await waitFor(() => {
-    const found = within(recents).getAllByTestId('sidebar-recent').find((entry) => entry.getAttribute('href') === path)
+    const found = within(recents).getAllByTestId('sidebar-recent').find((entry) => entry.getAttribute('href') === withOpenRecord('/barproof/', { table: 'Person', row: admin.user! }))
     expect(found).toBeDefined()
     return found!
   }, WAIT)

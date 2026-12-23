@@ -7,6 +7,7 @@ import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSide
 import { RecentSub } from './RecentSub'
 import { useSidebarWalkLabels } from './NavPathBar'
 import { useGoTo } from './go-to'
+import { useRecentHref } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, frequentActions, recentActions, sharedNames, uniqueByDisplay, type RecentEntry } from '../lib/recents'
 import { SIDEBAR_VIEWS_KEY, useNavigationSettings } from '../lib/nav-settings'
@@ -103,7 +104,8 @@ export function SidebarRecall() {
   const railRecents: SidebarRecentItem[] = [...sidebarRecent, ...sidebarFrequent.map((entry) => ({ kind: 'entry' as const, entry, at: 0 }))]
   // Two rows of one name (a list under two filters) each say what sets them apart.
   const sharedRecentNames = sharedNames([...sidebarEntries, ...sidebarFrequent])
-  const openRecent = (entry: RecentEntry) => go(entry.path)
+  const recentHref = useRecentHref()
+  const openRecent = (entry: RecentEntry) => go(recentHref(entry))
 
   if (sidebarRecent.length === 0 && sidebarFrequent.length === 0) return null
   if (rail) return (
@@ -287,13 +289,14 @@ function SidebarRecentRow({
   const what = !shown.row && shown.sub ? `${table} · ${shown.sub}` : table
   const last = entry.visits[entry.visits.length - 1] ?? 0
   const when = ago(last)
+  const recentHref = useRecentHref()
   const meta = frequent ? `${entry.visits.length}×` : when
   const title = frequent
     ? `${what} · opened ${entry.visits.length} times`
     : `${what} · opened ${when === 'now' ? 'just now' : `${when} ago`}`
   return (
     <a
-      href={entry.path}
+      href={recentHref(entry)}
       onClick={(e) => {
         // Let the browser handle the modified clicks it handles better.
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return

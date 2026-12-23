@@ -90,7 +90,8 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step) setActive((active + step + found.length) % found.length)
     else if (event.key === 'Enter' || event.key === 'Tab') choose(found[active]!)
-    else if (event.key === 'Escape') setNaming(null)
+    // Escape puts the list away, and only the list: a pane around it stays open.
+    else if (event.key === 'Escape') { event.stopPropagation(); setNaming(null) }
     else return
     event.preventDefault()
   }
@@ -161,7 +162,7 @@ export function MenuButton({ label, icon, items, align = 'left', variant = 'seco
     box.current!.querySelector('button')!.focus()
   }
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape') return shut()
+    if (event.key === 'Escape') { event.stopPropagation(); return shut() }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (!step) return
     event.preventDefault()
@@ -238,7 +239,7 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
     setOpen(false)
   }
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape') return setOpen(false)
+    if (event.key === 'Escape') { if (open) event.stopPropagation(); return setOpen(false) }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step) {
       event.preventDefault()

@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'react'
-import { FEATHERBASE_ADMIN_DESTINATION } from 'shared'
+import { FEATHERBASE_ADMIN_DESTINATION, openRecordIn, rowHref, withOpenRecord, withoutOpenRecord } from 'shared'
 import { getSessionUser } from './api'
 import { recordAction, type RecentAction } from './recents'
+import { useCapabilities } from './session'
 import { sidebarWords } from './sidebar-rail'
 
 // #1549: what a person opens inside an app is a recent place, with nothing
 // declared by the app. The platform's bar already knows two things on an app's
 // page: the sidebar row that is open now, and every record link (RecordLink
 // writes its Table and row on the link). The first is a page, the second a
-// record under the identity the Admin gives it, so a record has one entry and
-// reopens where it was last opened.
+// record under the identity the Admin gives it, so a record has one entry.
 
 /** An address on this site as a recent's path: the same words for the same place, wherever it was written from. */
 function sitePath(address: string): string | undefined {
@@ -25,23 +25,26 @@ function sitePath(address: string): string | undefined {
  */
 export function appPageAction(app: { name: string; title: string }, open: readonly { label: string; address: string }[]): RecentAction | null {
   if (open.length === 0) return null
-  const here = sitePath(window.location.href)
-  const paths = open.map((row) => sitePath(row.address))
+  const here = withoutOpenRecord(sitePath(window.location.href)!)
+  // A row's "#view=mine" is read against the page's address, which may have a record open in it (#1744).
+  const paths = open.map((row) => sitePath(row.address)).map((at) => at && withoutOpenRecord(at))
   const path = paths.find((at) => at === here) ?? paths[paths.length - 1]
   if (!path) return null
   const words = open.map((row) => sidebarWords(row.label))
   return { kind: 'page', key: `page:/${app.name}/|${words.join('|')}`, label: words.join(' \u00b7 '), sub: app.title, path }
 }
 
-/** The record a clicked link opens on the app's own page. A link to the Admin is the Admin's to record, and
- *  one to another app is that app's page once it loads. `name`: the words the link showed, kept as the
- *  record's label for a reader the server gives no title. */
-export function recordLinkAction(app: { name: string }, link: { table?: string; row?: string; href: string; name?: string }): RecentAction | null {
+/** The record a clicked link opens on the app's own page, or inside the app beside it (#1744): that one is remembered at
+ *  its own page in the Admin for someone who can use it, and at the app's address alone for anyone else, so it opens
+ *  again wherever they are. A link to the Admin is the Admin's to record, and one to another app is that app's page once
+ *  it loads. `name`: the words the link showed, kept as the record's label for a reader the server gives no title. */
+export function recordLinkAction(app: { name: string }, link: { table?: string; row?: string; href: string; name?: string }, mayUseAdmin = false): RecentAction | null {
   const path = sitePath(link.href)
   if (!link.table || !link.row || !path) return null
   const root = `/${app.name}`
   if (path.startsWith(FEATHERBASE_ADMIN_DESTINATION.href) || !(path === root || ['/', '?', '#'].includes(path.charAt(root.length)) && path.startsWith(root))) return null
-  return { kind: 'row', key: `row:${link.table}/${link.row}`, label: link.name?.trim() || link.row, sub: link.table, path }
+  return { kind: 'row', key: `row:${link.table}/${link.row}`, label: link.name?.trim() || link.row, sub: link.table,
+    path: !openRecordIn(path) ? path : mayUseAdmin ? rowHref(link.table, link.row) : withOpenRecord(`${root}/`, { table: link.table, row: link.row }) }
 }
 
 /** Tell every list of recents on the page (the sidebar's, the command bar's) to read again. */
@@ -50,6 +53,7 @@ const announce = () => window.dispatchEvent(new Event('navigation-history-update
 /** Record the app's open page, each time it changes, and each record link clicked on the page. */
 export function useAppVisits(app: { name: string; title: string }, open: readonly { label: string; address: string }[]): void {
   const user = getSessionUser()?.row_id
+  const mayUseAdmin = useCapabilities()?.admin === true
   const page = appPageAction(app, open)
   // One visit per move: StrictMode runs the effect twice for the same page.
   const recorded = useRef<string | null>(null)
@@ -70,7 +74,7 @@ export function useAppVisits(app: { name: string; title: string }, open: readonl
     const clicked = (event: MouseEvent) => {
       const link = event.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement && el.dataset.recordLink === 'link')
       if (!link) return
-      const action = recordLinkAction(app, { table: link.dataset.table, row: link.dataset.row, href: link.href, name: link.firstElementChild?.textContent ?? undefined })
+      const action = recordLinkAction(app, { table: link.dataset.table, row: link.dataset.row, href: link.href, name: link.firstElementChild?.textContent ?? undefined }, mayUseAdmin)
       if (!action) return
       recordAction(user, action)
       announce()
@@ -78,5 +82,5 @@ export function useAppVisits(app: { name: string; title: string }, open: readonl
     // Capture: the page may stop the click on its way up (a single-page app opening the record in place).
     document.addEventListener('click', clicked, true)
     return () => document.removeEventListener('click', clicked, true)
-  }, [user, app.name]) // eslint-disable-line react-hooks/exhaustive-deps -- an app's name is its identity
+  }, [user, app.name, mayUseAdmin]) // eslint-disable-line react-hooks/exhaustive-deps -- an app's name is its identity
 }

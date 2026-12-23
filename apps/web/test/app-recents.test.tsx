@@ -4,9 +4,10 @@
 // the way an app's served document mounts the bar and its sidebar
 // (app-sidebar-defaults.test.tsx).
 import { resolve } from 'node:path'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { rowHref } from 'shared'
+import { rowHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
@@ -119,9 +120,25 @@ test('One entry per record', async ({ admin }) => {
   await admin.post('/api/events', { events: [openedAt('row:Person/Administrator', 'row', 'Administrator', rowHref('Person', 'Administrator'), Date.now() - 60_000, 'Person')] })
   const { inside } = openAppPage(admin)
   const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
-  expect(await within(recents).findByRole('link', { name: /Administrator/ }, WAIT)).toHaveAttribute('href', rowHref('Person', 'Administrator'))
+  expect(await within(recents).findByRole('link', { name: /Administrator/ }, WAIT)).toHaveAttribute('href', withOpenRecord('/barproof/', { table: 'Person', row: 'Administrator' }))
   fireEvent.click(recordLinkOnPage('Person', 'Administrator', '/barproof/?person=Administrator'))
   await waitFor(() => expect(within(recents).getAllByRole('link', { name: /Administrator/ }).map((a) => a.getAttribute('href'))).toEqual(['/barproof/?person=Administrator']), WAIT)
+})
+
+test('A record opened beside the page is remembered, for someone without the Admin too', async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await grantRole(admin, { table: 'Person', role: 'All', can_read: true })
+  for (const reader of [await appOnlyReader(admin, createUser), admin]) {
+    const address = withOpenRecord('/barproof/', { table: 'Person', row: 'Administrator' })
+    const { inside } = openAppPage(reader)
+    const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+    fireEvent.click(recordLinkOnPage('Person', 'Administrator', address))
+    expect(await within(recents).findByRole('link', { name: /Administrator/ }, WAIT)).toHaveAttribute('href', address)
+    act(() => mounted?.unmount())
+    mounted = undefined
+    document.body.replaceChildren()
+    window.history.replaceState(null, '', '/')
+  }
 })
 
 test('a record link that opens the Admin, or another site, is left to where it goes', async ({ admin }) => {
@@ -258,7 +275,8 @@ test('an open row that goes to another site is not a place on this one', () => {
 test('nothing is recorded on a page nobody is signed in to', () => {
   clearSession()
   window.history.replaceState(null, '', '/barproof/')
-  const { unmount } = renderHook(() => useAppVisits({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Notes', address: '/barproof/' }]))
+  const { unmount } = renderHook(() => useAppVisits({ name: 'barproof', title: 'Bar proof' }, [{ label: 'Notes', address: '/barproof/' }]),
+    { wrapper: ({ children }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider> })
   fireEvent.click(recordLinkOnPage('Person', 'Administrator', '/barproof/?person=Administrator'))
   expect(Object.keys(localStorage).filter((key) => key.startsWith('fc-recents'))).toEqual([])
   unmount()

@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { rowHref } from 'shared'
+import { withOpenRecord } from 'shared'
 import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); forgetOpens() })
@@ -274,19 +274,14 @@ test('a chosen row whose Table the person may not open has no way to it', async 
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
 })
 
-// #1703: the way to a chosen row follows a record link's rule.
-for (const admin of [true, false]) test(`on a package's page with no page for the row, someone who ${admin ? 'can' : "can't"} use the Admin has ${admin ? 'a way to it there' : 'no way to it'}`, async () => {
+// #1744: the way to a chosen row follows a record link's rule: it opens inside the app, whoever may read it.
+test("on an app's page with no page for the row, a chosen row opens inside the app", async () => {
   thisPageIsTheAdmin(false)
   mayOpen('planner.site')
-  const { calls, reads } = client({ admin })
+  const { calls, reads } = client({ admin: false })
   render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
-  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
-  await waitFor(() => expect(reads).toContain('/api/whoami'))
-  if (admin) expect(await screen.findByTestId('link-open-site')).toHaveAttribute('href', rowHref('planner.site', 'S-2'))
-  else {
-    await new Promise((settle) => setTimeout(settle, 50))
-    expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
-  }
+  expect(await screen.findByTestId('link-open-site')).toHaveAttribute('href', withOpenRecord(window.location.pathname, { table: 'planner.site', row: 'S-2' }))
+  expect(reads).not.toContain('/api/whoami')
 })
 
 test("the page's own ways to a chosen row take the place of the platform's", async () => {

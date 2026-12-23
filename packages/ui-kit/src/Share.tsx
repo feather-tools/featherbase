@@ -60,7 +60,9 @@ export function ShareButton({ table, row, words = {}, onChange }: {
   if (!data || (!data.may_give && !data.why)) return null
   const close = () => { setOpen(false); button.current?.focus() }
   return (
-    <div className="relative" onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); close() } }}>
+    <div className="relative" onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); close() } }}
+      // A person's name opens their record beside the page (#1744), and the panel would stand over it.
+      onClick={(e) => { if (!e.defaultPrevented && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && (e.target as Element).closest('a[data-record-link]')) setOpen(false) }}>
       <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panel : undefined}
         onClick={() => setOpen(!open)} className={buttonClasses()} data-testid="share-button">
         <UserRound aria-hidden size={16} />Share{data.shares.length > 0 && ` · ${data.shares.length}`}

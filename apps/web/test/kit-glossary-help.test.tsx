@@ -51,11 +51,14 @@ it('the term\'s name is a link for someone who may open it, and plain text for s
   }
   const name = within(await open(true)).getByRole('link', { name: 'Shelf' })
   expect(name).toHaveAttribute('href', '/featherbase/admin/table/glossary-term/row/t3')
-  // From an app's page it opens in a new tab: what the person was typing there stays.
+  // The page opens it as any record link there does (scenarios/glossary-any-page.test.tsx), and the help gives way.
   const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  name.addEventListener('click', (event) => event.preventDefault())
   await userEvent.click(name)
-  expect(opened).toHaveBeenCalledWith('/featherbase/admin/table/glossary-term/row/t3', '_blank', 'noopener')
+  expect(opened).not.toHaveBeenCalled()
   opened.mockRestore()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('button', { name: 'What is Shelf?' })).toHaveFocus()
   cleanup()
   const help = await open(false)
   expect(within(help).queryByRole('link', { name: 'Shelf' })).toBeNull()

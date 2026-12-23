@@ -35,6 +35,8 @@ export interface RecordForm<T extends Row = Row> {
   error: Error | undefined
   /** Saves the values with the record's stamp; true when saved. */
   save(): Promise<boolean>
+  /** Drops the edits: the record as the form last held it, at once. */
+  undo(): void
   /** Drops the edits and shows the record as it is now. */
   refresh(): Promise<void>
 }
@@ -62,8 +64,9 @@ export function useChangedElsewhere({ table, row, holds }: { table: string; row:
   return !!read.data && !!holds && later(read.data, holds)
 }
 
-/** One record of `table`, edited and saved as the Admin's form does it. */
-export function useRecordForm<T extends Row = Row>({ table, row }: { table: string; row: string }): RecordForm<T> {
+/** One record of `table`, edited and saved as the Admin's form does it. `follow`: the person is only reading it, so a
+ *  later version is shown as it arrives; never over something typed. */
+export function useRecordForm<T extends Row = Row>({ table, row, follow = false }: { table: string; row: string; follow?: boolean }): RecordForm<T> {
   const calls = usePlatform()
   const changed = usePlatformChange()
   const path = rowPath(table, row)
@@ -95,10 +98,11 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
     setRecord(next); setValues(next); setErrors({}); setRefusal(null); setRefusedStale(false); setSavedAt(null)
   }, [])
 
-  // The record's first read is shown; a later one waits for Refresh.
+  // The record's first read is shown; a later one waits for Refresh, but for someone only reading.
+  const taken = !record || (follow && newer && !dirty && !saving)
   useEffect(() => {
-    if (read.data && !record) show(read.data)
-  }, [read.data, record, show])
+    if (read.data && taken) show(read.data)
+  }, [read.data, taken, show])
 
   // Leaving or reloading with unsaved edits asks first. In-app moves are the page's own router's to guard.
   useEffect(() => {
@@ -124,9 +128,12 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
       return true
     } catch (e) {
       const { status, fields, message } = (e ?? {}) as { status?: number; fields?: Record<string, string>; message?: string }
-      // Refused over someone else's change: what was typed stays, and the notice says why.
-      if (status === 409 && message?.includes(STALE)) setRefusedStale(true)
-      else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
+      // Refused over someone else's change: what was typed stays, the notice says why, and their version is read, for
+      // when the edits are dropped.
+      if (status === 409 && message?.includes(STALE)) {
+        setRefusedStale(true)
+        void changed(path)
+      } else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
       else setRefusal(message || 'That did not save. Try again.')
       return false
     } finally {
@@ -144,6 +151,7 @@ export function useRecordForm<T extends Row = Row>({ table, row }: { table: stri
     dirty, saving, savedAt, errors, refusal, changedElsewhere,
     error: read.error,
     save,
+    undo: () => { if (record) show(record) },
     refresh: async () => {
       await changed(path)
       // a failed read brought nothing in: what was typed and the notice stay
