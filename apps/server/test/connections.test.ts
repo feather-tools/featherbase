@@ -3,6 +3,7 @@ import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { grantRole } from './fixtures'
+import { EXPLORE_STORE, dropExploreSource, exploreSource } from './explore-source'
 
 // Relational navigation (#100): GET /api/table/:table/:row_id:connections
 // returns every table pointing at the row via Reference columns, with
@@ -271,6 +272,17 @@ describe('NAV-001: via-link permission scoping', () => {
     await admin.post('/api/save_row', { table: 'Cnx Badge', row: { row_id: 'B-1', employee: 'E-001' } })
 
     expect((await getConnections(user, 'E-001')).map((c) => [c.table, c.count])).toEqual([['Cnx Badge', 1]])
+  })
+
+  // Rows of a connected Table can't be found through a sub-table's link. That is the engine's limit, not the reader's.
+  test('links that cannot be counted are a failure said, never passed off as none', async ({ admin }) => {
+    const schema = 'cnx_1676'
+    try {
+      await exploreSource(admin, schema)
+      await admin.post('/api/table_def', { name: 'Cnx Round Stop', kind: 'sub_table', columns: [{ column_name: 'store', column_type: 'Reference', reference_table: EXPLORE_STORE }] })
+      await admin.post('/api/table_def', { name: 'Cnx Round', id_pattern: 'prompt', columns: [{ column_name: 'stops', column_type: 'Sub-table', row_table: 'Cnx Round Stop' }] })
+      await expect(admin.get(`/api/table/${encodeURIComponent(EXPLORE_STORE)}/11:connections`)).rejects.toMatchObject({ status: 417 })
+    } finally { await dropExploreSource(schema) }
   })
 
   test('more than 500 owners: exact count, filter has no cap at all', async ({ admin }) => {

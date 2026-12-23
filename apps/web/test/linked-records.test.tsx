@@ -10,10 +10,10 @@ const link = (name: string, table: string, label: string | null = null) => colum
 const described = (name: string, columns: unknown[], extra = {}) => ({ name, label: name, title_column: null, id_pattern: 'hash', columns, ...extra })
 const titled = { title_column: 'title' }
 
-interface World { meta: Record<string, unknown>; record: Record<string, unknown>; connections: unknown[]; rows: Record<string, Record<string, unknown>[]>; titles?: Record<string, string>; refused?: RegExp }
+interface World { meta: Record<string, unknown>; record: Record<string, unknown>; connections: { table: string; count: number }[]; rows: Record<string, Record<string, unknown>[]>; titles?: Record<string, string>; refused?: RegExp; status?: number }
 function show(world: World, props: Partial<Parameters<typeof LinkedRecords>[0]> = {}, children?: React.ReactNode) {
   const get = vi.fn(async (path: string) => {
-    if (world.refused?.test(path)) throw Object.assign(new Error('Not permitted'), { status: 403 })
+    if (world.refused?.test(path)) throw Object.assign(new Error('Not permitted'), { status: world.status ?? 403 })
     const url = new URL(path, 'http://made.up')
     const [, name, id] = /^\/api\/table\/([^/:]+)(?:\/([^:]+))?/.exec(url.pathname) ?? []
     if (url.pathname.endsWith(':connections')) return { connections: world.connections }
@@ -32,6 +32,8 @@ function show(world: World, props: Partial<Parameters<typeof LinkedRecords>[0]> 
   </RecordPagesProvider></PlatformProvider>)
   return { get, world }
 }
+/** The window regains focus: every shown read is read again. */
+const focus = () => act(async () => { window.dispatchEvent(new Event('focus')) })
 const from = (table: string, count: number, column = 'site', via: string | null = null) => ({ table, column, via, count, filters: [[column, '=', 'BAY']] })
 const SITE = described('Site', [column('title'), link('region', 'Region', 'Region')], titled)
 const VISIT = described('Visit', [column('title'), link('site', 'Site', 'Site'), link('backup', 'Site', 'Backup site')], titled)
@@ -98,4 +100,51 @@ test('a page with a pane opens a linked record in it, and adds its own ways on',
   await userEvent.click(await screen.findByRole('link', { name: 'South' }))
   expect(onOpen.mock.calls).toEqual([['Visit', 'V-1'], ['Region', 'S']])
   expect(screen.getByText('Visit: 1 of 1')).toBeInTheDocument()
+})
+
+test('the first record linked while the page is open shows', async () => {
+  const visits: Record<string, unknown>[] = []
+  const connections = [from('Visit', 0)]
+  function Add() { const changed = usePlatformChange(); return <button onClick={() => { visits.push({ row_id: 'V-1', title: 'Gate', site: 'BAY' }); connections[0]!.count = 1; void changed('/api/table/Visit') }}>Add</button> }
+  show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections, rows: { Visit: visits } }, {}, <Add />)
+  expect(await screen.findByText('Nothing points at this site yet.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(await screen.findByRole('link', { name: 'Gate' })).toBeInTheDocument()
+  expect(screen.queryByText('Nothing points at this site yet.')).toBeNull()
+})
+
+test('what points at the record could not be read: what it points to still shows', async () => {
+  show({ meta: { Site: SITE, Region: REGION }, record: { ...bayside, region: 'S' }, connections: [], rows: {}, titles: { S: 'South' }, refused: /:connections$/, status: 502 })
+  expect(await screen.findByRole('link', { name: 'South' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('What points at this record could not be read.')
+  expect(screen.queryByText(/Nothing points/)).toBeNull()
+})
+
+test('a read that fails for a moment keeps what is shown; one refused takes it away', async () => {
+  const { world, get } = show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections: [from('Visit', 1)], rows: { Visit: [{ row_id: 'V-1', title: 'Gate', site: 'BAY' }] } })
+  expect(await screen.findByRole('link', { name: 'Gate' })).toBeInTheDocument()
+  Object.assign(world, { refused: /./, status: 502 })
+  const before = get.mock.calls.length
+  await focus()
+  expect(get.mock.calls.length).toBeGreaterThan(before)
+  expect(screen.getByRole('link', { name: 'Gate' })).toBeInTheDocument()
+  world.status = 403
+  await focus()
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Gate' })).toBeNull())
+})
+
+test("records whose title the reader may not see are still listed, in an order the server takes", async () => {
+  const { get } = show({ meta: { Site: SITE, Visit: { ...VISIT, readable_columns: ['site'] } }, record: bayside, connections: [from('Visit', 1)], rows: { Visit: [{ row_id: 'V-1', site: 'BAY' }] } })
+  expect(await screen.findByTestId('linked-row')).toBeInTheDocument()
+  expect(get.mock.calls.map(([path]) => decodeURIComponent(path)).filter((path) => /Visit\?/.test(path) && /title/.test(path))).toEqual([])
+})
+
+test("a record titled by a link reads by that record's name, never its id", async () => {
+  const posting = described('Posting', [link('person', 'Person'), column('note')], { title_column: 'person' })
+  show({ meta: { Site: SITE, Posting: posting, Person: described('Person', [], titled) }, record: bayside, connections: [from('Posting', 1)],
+    rows: { Posting: [{ row_id: 'P-1', person: 'psn_krfsb4bekjnt36wjxtus', note: 'Nights' }, { row_id: 'P-2', person: 'psn_aljzl2ydxfyd4l5ox25o', note: 'Days' }] }, titles: { psn_krfsb4bekjnt36wjxtus: 'Asha' } })
+  expect(await screen.findByRole('link', { name: 'Asha' })).toHaveAttribute('href', '#Posting/P-1')
+  // One the reader may not read: the row's own words.
+  expect(screen.getByRole('link', { name: 'Days' })).toHaveAttribute('href', '#Posting/P-2')
+  expect(document.body.innerHTML).not.toMatch(/psn_/)
 })
