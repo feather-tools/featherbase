@@ -1,12 +1,13 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { listResource } from './api'
 import type { Connection } from './connections'
-import { dataColumns } from './list-view-columns'
-import { linkRowsTable, metaQuery, tableLabel, type TableMeta } from './meta'
+import { metaQuery, tableLabel, type TableMeta } from './meta'
 import { rowTitleQuery } from './row-titles'
-import { shownCode, type RowName } from '@featherbase/ui-kit'
+import { backlinkGroups, shownCode, type BacklinkGroup, type RowName } from '@featherbase/ui-kit'
 
-export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from '@featherbase/ui-kit'
+export {
+  backlinkGroups, filterRowName, forwardLinks, groupKey, groupOrder, rowNameText, shownCode, type BacklinkGroup, type ForwardLink, type RowName,
+} from '@featherbase/ui-kit'
 
 // #910 D3: what the drill pane, the map and the tree show about one row,
 // composed from reads the server already scopes by permission — the row
@@ -15,33 +16,6 @@ export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from 
 // at (the batched row-title lookup). No endpoint of its own: a link whose
 // title does not come back is a row the viewer cannot read, shown with no
 // name, no id and no action (checklist item 22).
-
-type Row = Record<string, unknown>
-
-/** One row this row points at, through one of its link columns. */
-export interface ForwardLink {
-  column: string
-  label: string
-  table: string
-  row_id: string
-}
-
-const isBlank = (v: unknown) => v == null || String(v).trim() === ''
-
-/** The row's set links, in the Table's column order: the readable Reference
- *  columns, and a sub-table row's parent. */
-export function forwardLinks(meta: TableMeta, row: Row): ForwardLink[] {
-  const links: ForwardLink[] = []
-  if (meta.kind === 'sub_table' && typeof row.parenttype === 'string' && !isBlank(row.parent))
-    links.push({ column: 'parent', label: 'Parent', table: row.parenttype, row_id: String(row.parent) })
-  for (const c of dataColumns(meta)) {
-    if (c.column_type !== 'Reference' || isBlank(row[c.column_name])) continue
-    // #881: a link to a row of any Table points into the Table its row names.
-    const table = linkRowsTable(c) ?? (c.table_column && !isBlank(row[c.table_column]) ? String(row[c.table_column]) : null)
-    if (table) links.push({ column: c.column_name, label: c.label ?? c.column_name, table, row_id: String(row[c.column_name]) })
-  }
-  return links
-}
 
 export type LinkTitle = { state: 'loading' } | { state: 'unreadable' } | { state: 'read'; title: string }
 
@@ -59,36 +33,6 @@ export function useLinkTitles(refs: { table: string; row_id: string }[]): LinkTi
 
 export function useLinkTitle(table: string | undefined, rowId: string | undefined): LinkTitle {
   return useLinkTitles(table && rowId ? [{ table, row_id: rowId }] : [])[0] ?? { state: 'loading' }
-}
-
-/** A counted group of rows that point at this row. */
-export interface BacklinkGroup {
-  key: string
-  label: string
-  count: number
-  connection: Connection
-  /** #1340: the label is an app's own words for the group, said as given: never made plural, and naming its rows. */
-  worded?: boolean
-}
-
-export const groupKey = (c: { table: string; column: string; via?: string | null }) => `${c.table}|${c.column}|${c.via ?? ''}`
-
-/** One group per connection, named by its table; two links from the same
- *  table are told apart by the link column's name (`labelOf`, its label). */
-export function backlinkGroups(
-  connections: Connection[],
-  labelOf: (c: Connection) => string = (c) => c.column,
-  // #1237: a group is named by its Table's label ("Support event"), not its name.
-  tableLabelOf: (table: string) => string = (table) => table,
-): BacklinkGroup[] {
-  const perTable = new Map<string, number>()
-  for (const c of connections) perTable.set(c.table, (perTable.get(c.table) ?? 0) + 1)
-  return connections.map((c) => ({
-    key: groupKey(c),
-    label: perTable.get(c.table)! > 1 ? `${tableLabelOf(c.table)} · ${labelOf(c)}` : tableLabelOf(c.table),
-    count: c.count,
-    connection: c,
-  }))
 }
 
 /** How many rows a tree group shows before "show all". */
