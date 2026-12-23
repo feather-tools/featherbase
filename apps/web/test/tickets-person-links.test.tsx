@@ -5,10 +5,12 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole } from 'server/test/fixtures'
+import { scenarioFor } from 'server/test/scenario'
 import { test as base, expect } from './pg-test'
 import { openTickets, selectTicket, ticketOpens } from './tickets-page'
 
 const test = base.extend(pinning)
+const scenario = scenarioFor(test, 'tickets-workspace')
 afterEach(() => vi.restoreAllMocks())
 
 /** Every request the page makes that the server refuses (4xx or 5xx), from now on. */
@@ -85,27 +87,38 @@ async function noteAndEdit(t: Tickets) {
 const inActivity = (t: Tickets, name: string) =>
   [...document.querySelectorAll(`.timeline [data-table="Person"][data-row="${t.ids[name]}"]`)].map((el) => el.getAttribute('data-record-link'))
 
-test("whoever wrote a note or made an edit, and whom it assigned, are links in a ticket's Activity", async ({ admin, createUser }) => {
-  const t = new Tickets(admin, createUser)
-  await noteAndEdit(t)
-  await personReader(t, admin)
-  await open(t, 'Reader')
+const HISTORY = "Support assigned Anjali's ticket to Bala and wrote a note on it"
+async function lookAtHistory(t: Tickets, actor: string) {
+  await open(t, actor)
   fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
-  await waitFor(() => expect(inActivity(t, 'Support')).toEqual(['link', 'link']))
-  expect(inActivity(t, 'Bala')).toEqual(['link'])
+}
+
+scenario('Open whoever wrote a note', async ({ admin, createUser }, step) => {
+  const t = new Tickets(admin, createUser)
+  await step(HISTORY, () => noteAndEdit(t))
+  await step('the user is support staff who may read people', () => personReader(t, admin))
+  await step("the user looks at the ticket's history", () => lookAtHistory(t, 'Reader'))
+  await step("Support's name leads to their record, on the note and on the assignment", () =>
+    waitFor(() => expect(inActivity(t, 'Support')).toEqual(['link', 'link'])))
+  await step("Bala's name leads to his record", () => expect(inActivity(t, 'Bala')).toEqual(['link']))
 })
 
-test("the people in a ticket's Activity are plain text for a viewer who may not read Person", async ({ admin, createUser }) => {
+scenario('The names are plain text for someone who may not read people', async ({ admin, createUser }, step) => {
   const t = new Tickets(admin, createUser)
-  await noteAndEdit(t)
+  await step(HISTORY, () => noteAndEdit(t))
+  await step('the user is support staff who may not read people', async () => {
+    const me = await t.people.Support!.get<{ capabilities: { tables: string[] } }>('/api/whoami')
+    expect(me.capabilities.tables).not.toContain('Person')
+  })
   const failures = recordFailures()
-  await open(t, 'Support')
-  fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
-  // Long enough for a question about the people to have been answered.
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  expect(inActivity(t, 'Support')).toEqual(['text', 'text'])
-  expect(inActivity(t, 'Bala')).toEqual(['text'])
-  expect(failures).toEqual([])
+  await step("the user looks at the ticket's history", () => lookAtHistory(t, 'Support'))
+  await step("Support's and Bala's names are plain text", async () => {
+    // Long enough for a question about the people to have been answered.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(inActivity(t, 'Support')).toEqual(['text', 'text'])
+    expect(inActivity(t, 'Bala')).toEqual(['text'])
+    expect(failures).toEqual([])
+  })
 })
 
 test('the people on a ticket are links again after one failed read of who the viewer is', async ({ admin, createUser }) => {
