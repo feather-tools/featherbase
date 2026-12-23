@@ -3,7 +3,7 @@
 // the frame answers with the copy it already holds. So a page shares one React and one UI kit with the platform, and
 // the same source builds unchanged inside an app's folder.
 import { createHash } from 'node:crypto'
-import { build, type Message } from 'esbuild'
+import { transform, type Message } from 'esbuild'
 
 /** What a page may import: what an app's page may (packages/sdk/vite.mjs, PLATFORM_MODULES). */
 export const PAGE_IMPORTS: ReadonlySet<string> = new Set(['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@featherbase/ui-kit', '@featherbase/sdk'])
@@ -27,25 +27,39 @@ function tablesNamed(source: string): PageCode['tables'] {
   return found
 }
 
+const ONLY = 'A page may import only from react, @featherbase/ui-kit and @featherbase/sdk'
+const BY_NAME = 'A page imports by name only, from react, @featherbase/ui-kit and @featherbase/sdk'
+/** The line of the source that first holds `text`, as the start of a mistake's line. */
+const lineOf = (source: string, text: string | RegExp) => {
+  const at = source.search(text)
+  return at < 0 ? '' : `Line ${source.slice(0, at).split('\n').length}: `
+}
+const asMistake = (line: string, text: string) => `${line}${line ? text.charAt(0).toLowerCase() + text.slice(1) : text}`
+
+/** What the compiled code asks for that a page may not: another module by name, or a module worked out as it runs. */
+function importMistakes(source: string, code: string): string[] {
+  const mistakes: string[] = []
+  const named = new Set<string>()
+  for (const [, , name] of code.matchAll(/\brequire\((["'])([^"'\n]+)\1\)/g)) named.add(name!)
+  for (const name of named) {
+    if (PAGE_IMPORTS.has(name)) continue
+    mistakes.push(asMistake(lineOf(source, new RegExp(`(["'\`])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`)), `${ONLY}, not "${name}"`))
+  }
+  // Anything else that loads a module: `require(` or `import(` given something other than one plain name.
+  if (/\bimport\s*\(/.test(code) || /\brequire\((?!(["'])[^"'\n]+\1\))/.test(code))
+    mistakes.push(asMistake(lineOf(source, /\b(?:import|require)\s*\((?!\s*(["'])[^"'\n]+\1\s*\))/), BY_NAME))
+  return mistakes
+}
+
+// The page is compiled alone, never bundled: esbuild reads no file for it, whatever the page asks to import. What it
+// imports is checked in the code that comes out, where every import is one `require`.
 async function compile(source: string): Promise<PageCode> {
   const tables = tablesNamed(source)
   try {
-    const built = await build({
-      stdin: { contents: source, loader: 'tsx', sourcefile: 'page.tsx' },
-      bundle: true, write: false, format: 'cjs', jsx: 'automatic', target: 'es2022', logLevel: 'silent', outfile: 'page.js',
-      plugins: [{
-        name: 'page-imports',
-        setup(the) {
-          the.onResolve({ filter: /.*/ }, ({ path, kind }) => {
-            if (kind === 'entry-point') return null
-            if (PAGE_IMPORTS.has(path)) return { path, external: true }
-            return { errors: [{ text: `A page may import only from react, @featherbase/ui-kit and @featherbase/sdk, not "${path}"` }] }
-          })
-        },
-      }],
-    })
-    const code = built.outputFiles[0]!.text
-    if (!/__export\(page_exports, \{[^}]*\bdefault: \(\) =>/.test(code)) return { code: null, mistakes: [NO_COMPONENT], tables }
+    const { code } = await transform(source, { loader: 'tsx', sourcefile: 'page.tsx', format: 'cjs', jsx: 'automatic', target: 'es2022', logLevel: 'silent' })
+    const mistakes = importMistakes(source, code)
+    if (mistakes.length) return { code: null, mistakes, tables }
+    if (!/__export\(\w+, \{[^}]*\bdefault: \(\) =>/.test(code)) return { code: null, mistakes: [NO_COMPONENT], tables }
     return { code, mistakes: [], tables }
   } catch (error) {
     const errors = (error as { errors?: Message[] }).errors
@@ -65,5 +79,7 @@ export function compilePage(source: string): Promise<PageCode> {
   if (compiled.size >= KEPT) compiled.delete(compiled.keys().next().value!)
   const made = compile(source)
   compiled.set(key, made)
+  // A compile that could not run at all is tried again the next time, never kept.
+  made.catch(() => compiled.delete(key))
   return made
 }

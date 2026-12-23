@@ -56,3 +56,17 @@ test('the Tables a page names are found, each with its line', async () => {
   const made = await compilePage(source)
   expect(made.tables).toEqual([{ table: 'Task', line: 4 }, { table: 'Reorder Line', line: 5 }, { table: 'Task', line: 5 }])
 })
+
+// A page is compiled alone: nothing on the server's disk is read for it, whatever it asks to import.
+test('an import worked out when the page runs is refused, and no file of the server is read', async () => {
+  for (const asked of ['import(`./${name}.json`)', "require('./' + name)", 'import(name)']) {
+    const page = await compilePage(`const name = 'package'\nexport default function Page() {\n  void ${asked}\n  return <p>Plan</p>\n}\n`)
+    expect(page.code, asked).toBeNull()
+    expect(page.mistakes, asked).toEqual(['Line 3: a page imports by name only, from react, @featherbase/ui-kit and @featherbase/sdk'])
+  }
+})
+
+test('a file of the server named outright is refused like any other import', async () => {
+  const page = await compilePage("import facts from './package.json'\nexport default function Page() {\n  return <p>{String(facts)}</p>\n}\n")
+  expect(page).toMatchObject({ code: null, mistakes: ['Line 1: a page may import only from react, @featherbase/ui-kit and @featherbase/sdk, not "./package.json"'] })
+})
