@@ -9,6 +9,7 @@ import { analyzeImportKeys, sendImportRun } from './import-run'
 export interface ImportFacts {
   fields_updated?: number
   fields_kept?: number
+  fields_unseen?: number
   changed: number
   unchanged: number
   rows_kept: number
@@ -54,6 +55,11 @@ export function ImportPreviewFacts({ report }: { report: ImportFacts }) {
       {(report.retired ?? 0) > 0 && (
         <p data-testid="iw-preview-retired">
           {fmtCount(report.retired ?? 0)} matched {report.retired === 1 ? 'row is' : 'rows are'} retired and {report.retired === 1 ? 'stays' : 'stay'} retired
+        </p>
+      )}
+      {(report.fields_unseen ?? 0) > 0 && (
+        <p data-testid="iw-preview-unseen">
+          {fmtCount(report.fields_unseen ?? 0)} {report.fields_unseen === 1 ? 'value is' : 'values are'} in a column you can't read. {report.fields_unseen === 1 ? 'It counts' : 'They count'} as {report.fields_unseen === 1 ? 'a change' : 'changes'} without being compared.
         </p>
       )}
       <p className="text-xs text-ink-muted">

@@ -8,6 +8,7 @@
 // display time.
 import { splitForSend, type CoercedRow } from 'shared'
 import type { PlatformCalls } from '../platform'
+import { fmtCount } from '../format'
 import { failureMessage } from '../refusal'
 
 // Named import threshold (packages/shared/src/import.ts): rows per :import call; log rows are per part. Previously
@@ -17,6 +18,8 @@ const IMPORT_CHUNK = 500
 export interface ImportFailure {
   sourceIndex: number
   message: string
+  /** #1667: the person may not add or change this row: sent, it would refuse the whole file. */
+  forbidden?: boolean
 }
 
 // UPS-R1's optional upsert arguments, as the server expects them.
@@ -67,7 +70,7 @@ export async function analyzeImportKeys(calls: Posts, opts: {
   return candidates
 }
 
-interface ImportRunReport {
+export interface ImportRunReport {
   // Dry runs: rows that passed validation. Real runs: inserted + updated.
   valid: number
   updated: number
@@ -77,6 +80,8 @@ interface ImportRunReport {
   failed: ImportFailure[]
   fields_updated: number
   fields_kept: number
+  /** #1667: values given for a column the person can't read, so not compared: each counts as a change. */
+  fields_unseen: number
   rows_kept: number
   conflicts: number
   tracks_changes: boolean | null
@@ -91,6 +96,8 @@ export async function sendImportRun(calls: Posts, opts: {
   // duplicate gate. Absent → today's append-always.
   upsert?: ImportUpsertArgs | null
   dryRun?: boolean
+  /** #1667: what the last check found. The rows the person may not add or change stay out, and are reported as they were. */
+  leaveOut?: ImportFailure[]
   // IMP-011: per-chunk context recorded in the Import Log (part/parts are
   // supplied by this module).
   context?: (part: number, parts: number) => Record<string, unknown>
@@ -100,8 +107,13 @@ export async function sendImportRun(calls: Posts, opts: {
   // when the caller knows the mapping, the column name otherwise.
   columnLabel?: (column: string) => string
 }): Promise<ImportRunReport> {
-  const { send, sendIdx, dupFailed } = splitForSend(opts.rows, opts.upsert?.key_column ?? null)
-  const failed: ImportFailure[] = [...dupFailed]
+  const leftOut = new Map((opts.leaveOut ?? []).filter((f) => f.forbidden).map((f) => [f.sourceIndex, f]))
+  // The keys are compared over the whole file first: leaving a row out never lets another with its key through.
+  const { send: all, sendIdx: allIdx, dupFailed } = splitForSend(opts.rows, opts.upsert?.key_column ?? null)
+  const kept = allIdx.flatMap((sourceIndex, at) => (leftOut.has(sourceIndex) ? [] : [at]))
+  const send = kept.map((at) => all[at])
+  const sendIdx = kept.map((at) => allIdx[at])
+  const failed: ImportFailure[] = [...dupFailed, ...allIdx.flatMap((sourceIndex) => leftOut.get(sourceIndex) ?? [])]
   let valid = 0
   let updated = 0
   let changed = 0
@@ -109,6 +121,7 @@ export async function sendImportRun(calls: Posts, opts: {
   let inserted = 0
   let fieldsUpdated = 0
   let fieldsKept = 0
+  let fieldsUnseen = 0
   let rowsKept = 0
   let conflicts = 0
   let retired = 0
@@ -122,6 +135,7 @@ export async function sendImportRun(calls: Posts, opts: {
       valid?: number
       fields_updated?: number
       fields_kept?: number
+      fields_unseen?: number
       rows_kept?: number
       conflicts?: number
       tracks_changes?: boolean
@@ -130,15 +144,20 @@ export async function sendImportRun(calls: Posts, opts: {
       unchanged?: number
       inserted?: number
       retired?: number
-      failed: { index: number; message: string; fields?: Record<string, string> }[]
+      failed: { index: number; message: string; fields?: Record<string, string>; forbidden?: true }[]
     }>(`/api/table/${encodeURIComponent(opts.table)}:import`, {
       rows: chunk,
       ...(opts.dryRun ? { dry_run: true } : {}),
       ...(opts.upsert ?? {}),
       ...(opts.context ? { context: opts.context(part, parts) } : {}),
+    }).catch((err: unknown) => {
+      // The parts before this one are in, under the same run: say so, whatever stopped the rest.
+      if (!opts.dryRun && at > 0 && err instanceof Error) err.message = `${err.message}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent`
+      throw err
     })
     fieldsUpdated += res.fields_updated ?? 0
     fieldsKept += res.fields_kept ?? 0
+    fieldsUnseen += res.fields_unseen ?? 0
     rowsKept += res.rows_kept ?? 0
     conflicts += res.conflicts ?? 0
     retired += res.retired ?? 0
@@ -153,10 +172,10 @@ export async function sendImportRun(calls: Posts, opts: {
     // The server's per-chunk index becomes a source index HERE and never
     // leaves this module (#115).
     failed.push(
-      ...res.failed.map((f) => ({ sourceIndex: sendIdx[f.index + at], message: failureMessage(f, opts.columnLabel) })),
+      ...res.failed.map((f) => ({ sourceIndex: sendIdx[f.index + at], message: failureMessage(f, opts.columnLabel), ...(f.forbidden ? { forbidden: true } : {}) })),
     )
   }
   failed.sort((a, b) => a.sourceIndex - b.sourceIndex)
   if (!opts.dryRun) valid = inserted + updated
-  return { valid, updated, changed, unchanged, inserted, failed, fields_updated: fieldsUpdated, fields_kept: fieldsKept, rows_kept: rowsKept, conflicts, tracks_changes: tracksChanges, retired }
+  return { valid, updated, changed, unchanged, inserted, failed, fields_updated: fieldsUpdated, fields_kept: fieldsKept, fields_unseen: fieldsUnseen, rows_kept: rowsKept, conflicts, tracks_changes: tracksChanges, retired }
 }
