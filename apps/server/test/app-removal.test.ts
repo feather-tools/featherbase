@@ -352,7 +352,33 @@ describe('what stays', () => {
     expect(seen).toMatchObject({ blockers: [], changes: [{ table: 'Memo', column: 'about', rows: 1, becomes: 'empty' }] })
     expect((await sql`select about from featherbase.memo`)[0].about).toBe('1')
     await remove(admin, 'storeroom')
-    expect(await admin.get(`/api/table/Memo/${memo.row_id}`)).toMatchObject({ title: 'Order more', about_table: null, about: null })
+    const opened = await admin.get<{ row_id: string; updated_at: string }>(`/api/table/Memo/${memo.row_id}`)
+    expect(opened).toMatchObject({ title: 'Order more', about_table: null, about: null })
+    expect(await save(admin, 'Memo', { row_id: opened.row_id, updated_at: opened.updated_at, title: 'Ordered' })).toMatchObject({ title: 'Ordered', about: null })
+  })
+
+  // #1764 lets a record keep its link while the linked app is off. Once that app is removed there is no row left to
+  // link to, so the link is cleared by the removal itself, or the removal is refused.
+  test("another app's record that kept its link while this app was off can be opened and saved after the removal", async ({ admin }) => {
+    const memo = table('visits.memo', [text('title'), { column_name: 'about_table', column_type: 'Reference', reference_table: 'Table' },
+      { column_name: 'about', column_type: 'Reference', table_column: 'about_table' }])
+    const visits = await appFolder('visits', [memo])
+    const store = await storeroom(admin)
+    await install(admin, [visits, store], 'visits')
+    const change = async (title: string) => {
+      const { row_id, updated_at } = await admin.get<{ row_id: string; updated_at: string }>('/api/table/visits.memo/1')
+      return save(admin, 'visits.memo', { row_id, updated_at, title })
+    }
+    await save(admin, 'visits.memo', { title: 'Order more', about_table: SHELF, about: '1' })
+    await switchOff(admin, 'storeroom')
+    await codeGone(visits)
+    expect(await change('While it is off')).toMatchObject({ about_table: SHELF, about: '1' })
+    // While the other app is off as well, nobody may change its record, so the removal waits.
+    await switchOff(admin, 'visits')
+    expect((await preview(admin, 'storeroom')).blockers).toEqual([expect.stringContaining("visits.memo 1 points at one of its Tables and can't be cleared: App visits is disabled")])
+    await admin.post('/api/set_app_enabled', { name: 'visits', enabled: true })
+    await remove(admin, 'storeroom')
+    expect(await change('After the removal')).toMatchObject({ title: 'After the removal', about_table: null, about: null })
   })
 
   test('one whose own rules refuse the change, or that is private, stops the removal instead', async ({ admin }) => {
@@ -383,6 +409,8 @@ describe('what stays', () => {
     expect(seen.tables.map((t) => t.table)).toEqual(['Crate', 'storeroom.line', SHELF])
     await remove(admin, 'storeroom')
     expect(await admin.get('/api/table/Yard/2')).toMatchObject({ title: 'South', shelf: '1' })
+    const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Yard/2')
+    expect(await save(admin, 'Yard', { row_id: '2', updated_at, title: 'South-west' })).toMatchObject({ title: 'South-west', shelf: '1' })
     expect(await rowsOf('permission', `role = 'Yard Reader'`)).toBe(1)
     await save(admin, 'Yard', { title: 'East', shelf: 'anything' })
     await admin.delete('/api/table_def/Yard')
