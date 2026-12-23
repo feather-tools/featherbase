@@ -107,6 +107,7 @@ import { appOperation, appOperationApart, withAppClientVersion, withInstalledApp
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
+import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -2276,6 +2277,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   })
   return true
 }
+servePageFrame(app) // #1410
 servePlatformModules(app) // ADR 0030 §4: the modules a package's page imports by name
 serveWebDist(app, webDist)
 

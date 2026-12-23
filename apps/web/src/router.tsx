@@ -9,6 +9,8 @@ import {
   useRouterState,
   useParams,
   useRouter,
+  defaultParseSearch,
+  useLocation,
 } from '@tanstack/react-router'
 import { STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
@@ -1005,8 +1007,8 @@ function DashboardPage() {
   )
 }
 
-// #1410: a runtime page, a screen saved as data and drawn from the shared parts (static segment).
-// Its state lives in the address, so the query string is the page's own.
+// #1410: a runtime page, one HTML file drawn in a sealed frame (static segment).
+// The query string is the page's own: its lists keep their filters there, and its script its choices.
 const pageRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'page/$name',
@@ -1016,11 +1018,11 @@ const pageRoute = createRoute({
 
 function RuntimePage() {
   const { name } = pageRoute.useParams()
-  const search = pageRoute.useSearch()
+  const search = useLocation({ select: (at) => at.searchStr })
   const navigate = pageRoute.useNavigate()
   return (
     <div data-testid="table-page">
-      <PageView key={name} name={name} search={search} onSearch={(next) => void navigate({ search: next, replace: true })} />
+      <PageView key={name} name={name} search={search} onSearch={(next) => void navigate({ search: defaultParseSearch(next), replace: true })} />
     </div>
   )
 }

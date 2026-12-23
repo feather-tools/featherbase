@@ -3,22 +3,20 @@
 // page tools of /mcp.
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
-import { PAGE_EXAMPLE, type PagePart } from 'shared'
+import { PAGE_STARTER } from 'shared'
 import { test } from './pg-test'
 import { expectRefused, grantRole, makeTable, patchDoc } from './fixtures'
 import { connectAgent, issueToken } from './agent-driver'
 
 const PAGE = '/api/table/Page'
-type Opened = { name: string; title: string; module: string; status: string; description: string | null; definition: { components: PagePart[] }; updated_at: string }
+type Opened = { name: string; title: string; module: string; status: string; description: string | null; html: string; updated_at: string; problem?: string | null }
 type Listing = { pages: { name: string; title: string; module: string; status: string }[] }
 type Home = { pages: { row_id: string; label: string; module: string | null; pages: { name: string; title: string; status: string }[] }[] }
 
-const definition = (parts: PagePart[] = [{ id: 'hello', component: 'Text', text: 'What to reorder next month' }], more: Record<string, unknown> = {}) => ({
-  version: '1.0',
-  components: [{ id: 'root', component: 'Page', title: 'Reorder Plan', children: parts.map((part) => part.id) }, ...parts],
-  ...more,
-})
-const page = (name: string, more: Record<string, unknown> = {}) => ({ row_id: name, title: 'Reorder Plan', module: 'Reorder', definition: definition(), ...more })
+const HELLO = '<p>What to reorder next month</p>'
+/** A draft page; with `status: 'Published'`, one everyone sees. */
+const page = (name: string, { status, html = HELLO, ...more }: Record<string, unknown> = {}) =>
+  ({ row_id: name, title: 'Reorder Plan', module: 'Reorder', [status === 'Published' ? 'html' : 'draft_html']: html, ...more })
 const fieldsOf = async (call: Promise<unknown>) => ((await expectRefused(call, 417)) as unknown as { fields: Record<string, string> }).fields
 const reorderLine = (admin: TestClient) =>
   makeTable(admin, { name: 'Reorder Line', module: 'Reorder', columns: ['item', 'category', 'month', 'sold_qty:Int', 'sold_value:Int', 'returned_qty:Int', 'returned_value:Int', 'suggested_qty:Int', 'suggested_value:Int', 'planned_qty:Int'] })
@@ -32,7 +30,7 @@ describe('#1410 who may open a page', () => {
 
     expect(await viewer.get<Opened>('/api/pages/reorder-plan')).toMatchObject({
       name: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', status: 'Published', description: 'Next month, by category',
-      definition: { version: '1.0', components: [{ id: 'root' }, { id: 'hello' }] },
+      html: HELLO,
     })
     await expectRefused(viewer.get('/api/pages/reorder-draft'), 404, 'There is no page "reorder-draft"')
     await expectRefused(viewer.get('/api/pages/nowhere'), 404, 'There is no page "nowhere"')
@@ -60,15 +58,33 @@ describe('#1410 who may open a page', () => {
   test('the version a page is opened with is the one its save takes', async ({ admin }) => {
     await admin.post(PAGE, page('reorder-plan'))
     const opened = await admin.get<Opened>('/api/pages/reorder-plan')
-    await patchDoc(admin, `${PAGE}/reorder-plan`, { status: 'Published', updated_at: opened.updated_at })
-    expect((await admin.get<Opened>('/api/pages/reorder-plan'))).toMatchObject({ status: 'Published', definition: { components: [{ id: 'root' }, { id: 'hello' }] } })
+    await patchDoc(admin, `${PAGE}/reorder-plan`, { html: opened.html, draft_html: null, updated_at: opened.updated_at })
+    expect((await admin.get<Opened>('/api/pages/reorder-plan'))).toMatchObject({ status: 'Published', html: HELLO })
     await expectRefused(patchDoc(admin, `${PAGE}/reorder-plan`, { title: 'Stale', updated_at: opened.updated_at }), 409, 'has been modified after you loaded it')
   })
 
-  test('anyone signed in reads what a page can be made of', async ({ createUser }) => {
-    const catalog = await (await createUser()).get<{ parts: Record<string, unknown>; version: string }>('/api/page_catalog')
-    expect(catalog.version).toBe('1.0')
-    expect(Object.keys(catalog.parts)).toContain('Table')
+  test('nobody says a page is published: it is, once it has been', async ({ admin }) => {
+    await admin.post(PAGE, page('reorder-plan', { status: undefined }))
+    await admin.post(PAGE, { ...page('second-plan'), status: 'Published' })
+    expect((await admin.get<Listing>('/api/pages')).pages.map((p) => p.status)).toEqual(['Draft', 'Draft'])
+  })
+})
+
+describe('#1410 what went wrong with a page', () => {
+  test('is kept from someone who may build, until the page is saved again; nobody else may say it', async ({ admin, createUser }) => {
+    await admin.post(PAGE, page('reorder-plan', { status: 'Published' }))
+    const { updated_at } = await admin.get<Opened>('/api/pages/reorder-plan')
+    const said = { problem: 'lines is not defined', updated_at }
+    const viewer = await createUser()
+    await expectRefused(viewer.post('/api/pages/reorder-plan/problem', said), 403)
+    await admin.post('/api/pages/reorder-plan/problem', said)
+    expect(await admin.get<Opened>('/api/pages/reorder-plan')).toMatchObject({ problem: 'lines is not defined', updated_at })
+    expect(await viewer.get<Opened>('/api/pages/reorder-plan')).not.toHaveProperty('problem')
+
+    await patchDoc(admin, `${PAGE}/reorder-plan`, { draft_html: '<p>Put right</p>', updated_at })
+    // A window still showing the page as it was says nothing about the page as it is.
+    await admin.post('/api/pages/reorder-plan/problem', said)
+    expect((await admin.get<Opened>('/api/pages/reorder-plan')).problem).toBeNull()
   })
 })
 
@@ -114,86 +130,69 @@ describe('#1410 the command bar finds a page by its title', () => {
 })
 
 describe('#1410 what the save check adds', () => {
-  test('a name that is not an address, a module that is the platform\'s own, and a definition that is not JSON are each named', async ({ admin }) => {
-    expect(await fieldsOf(admin.post(PAGE, page('Reorder Plan', { module: 'System', definition: '{"version":' })))).toEqual({
+  test('a name that is not an address, a module that is the platform\'s own, and a page with no HTML are each named', async ({ admin }) => {
+    expect(await fieldsOf(admin.post(PAGE, page('Reorder Plan', { module: 'System', html: ' ' })))).toEqual({
       row_id: 'A page\'s name is its address: lower-case words joined by hyphens, such as "reorder-plan"',
       module: '"System" is the platform\'s own module. Put this page in another module.',
-      definition: 'The definition is not valid JSON',
+      draft_html: 'A page needs its HTML',
     })
   })
 
-  test('a definition that arrives as text is stored as the object it is', async ({ admin }) => {
-    await admin.post(PAGE, page('reorder-plan', { definition: JSON.stringify(definition()) }))
-    expect((await admin.get<Opened>('/api/pages/reorder-plan')).definition.components.map((part) => part.id)).toEqual(['root', 'hello'])
+  test('the page to start from is right once its Table is there, and wrong without it', async ({ admin }) => {
+    const wrong = await fieldsOf(admin.post(PAGE, page('to-do', { html: PAGE_STARTER })))
+    expect(new Set(Object.values(wrong))).toEqual(new Set(['There is no Table "Task"']))
+    await makeTable(admin, { name: 'Task', module: 'To Do', columns: ['title', 'status', 'assigned_to', 'due_on:Date'] })
+    await admin.post(PAGE, page('to-do', { html: PAGE_STARTER }))
   })
 
-  test('the worked example is right once its Table is there, and wrong without it', async ({ admin }) => {
-    expect(await fieldsOf(admin.post(PAGE, page('reorder-plan', { definition: PAGE_EXAMPLE })))).toEqual({
-      'data.lines.table': 'There is no Table "Reorder Line"',
-      'components.plan_save.action.event.context.table': 'There is no Table "Reorder Line"',
-      'components.plan_accept.action.event.context.table': 'There is no Table "Reorder Line"',
-    })
+  test('a published page whose Table has since lost a column does not stop the draft that puts it right', async ({ admin }) => {
     await reorderLine(admin)
-    await admin.post(PAGE, page('reorder-plan', { definition: PAGE_EXAMPLE }))
-    expect((await admin.get<Opened>('/api/pages/reorder-plan')).definition.components).toHaveLength(PAGE_EXAMPLE.components.length)
-  })
-
-  test('a column a page filters by, orders by or writes that the Table does not have is named where it is used', async ({ admin }) => {
-    await reorderLine(admin)
-    const button: PagePart = { id: 'go', component: 'Button', label: 'Add', action: { event: { name: 'create_row', context: { table: 'Reorder Line', values: { item: 'Notebook A5', planed_qty: 760 } } } } }
-    const data = { lines: { table: 'Reorder Line', filters: [['mnth', '=', '2026-12']], order_by: 'catgory asc', columns: ['item', 'row_id', 'updated_at', 'created_at'] } }
-    expect(await fieldsOf(admin.post(PAGE, page('reorder-plan', { definition: definition([button], { data }) })))).toEqual({
-      'data.lines.filters.0': '"Reorder Line" has no column "mnth"',
-      'data.lines.order_by': '"Reorder Line" has no column "catgory"',
-      'components.go.action.event.context.values.planed_qty': '"Reorder Line" has no column "planed_qty"',
-    })
-  })
-
-  test('changing only a page\'s status checks the definition it already has', async ({ admin }) => {
-    await reorderLine(admin)
-    await admin.post(PAGE, page('reorder-plan', { definition: PAGE_EXAMPLE }))
+    await admin.post(PAGE, page('reorder-plan', { status: 'Published', html: '<fb-list table="Reorder Line" columns="item, planned_qty"></fb-list>' }))
+    const builderAgent = await connectAgent(await issueToken(admin))
+    await builderAgent.ok('remove_column', { table: 'Reorder Line', column: 'planned_qty' })
     const { updated_at } = await admin.get<Opened>('/api/pages/reorder-plan')
-    expect(await patchDoc(admin, `${PAGE}/reorder-plan`, { status: 'Published', updated_at })).toMatchObject({ status: 'Published' })
+    expect(await patchDoc(admin, `${PAGE}/reorder-plan`, { draft_html: '<fb-list table="Reorder Line" columns="item"></fb-list>', updated_at })).toMatchObject({ status: 'Published' })
   })
 })
 
 describe('#1410 the page tools of /mcp', () => {
+  const builder = async (createUser: (opts?: { roles?: string[] }) => Promise<TestClient>) => connectAgent(await issueToken(await createUser({ roles: ['System Manager'] })))
+
   test('an agent lists the pages its person may open, and reads one', async ({ admin, createUser }) => {
     await admin.post(PAGE, page('reorder-plan', { status: 'Published' }))
     await admin.post(PAGE, page('reorder-draft', { title: 'Reorder Draft' }))
     const viewer = await connectAgent(await issueToken(await createUser()))
     expect((await viewer.ok<Listing>('list_pages')).pages.map((p) => p.name)).toEqual(['reorder-plan'])
-    expect(await viewer.ok<Opened>('get_page', { name: 'reorder-plan' })).toMatchObject({ title: 'Reorder Plan', definition: { version: '1.0' } })
+    expect(await viewer.ok<Opened>('get_page', { name: 'reorder-plan' })).toMatchObject({ title: 'Reorder Plan', html: HELLO })
     const hidden = await viewer.call('get_page', { name: 'reorder-draft' })
     expect(hidden.isError).toBe(true)
     expect(text(hidden)).toBe('NotFoundError: There is no page "reorder-draft"')
   })
 
   test('save_page changes a page that exists only with the version get_page gave, and only what it names', async ({ admin, createUser }) => {
-    const agent = await connectAgent(await issueToken(await createUser({ roles: ['System Manager'] })))
-    await agent.ok('save_page', { name: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', description: 'Next month', definition: definition() })
-
-    const blind = await agent.call('save_page', { name: 'reorder-plan', status: 'Published' })
-    expect(text(blind)).toBe('ValidationError: This page exists. Read it first (get_page) and pass the updated_at it gave')
+    const agent = await builder(createUser)
+    await agent.ok('save_page', { name: 'reorder-plan', title: 'Reorder Plan', module: 'Reorder', description: 'Next month', html: HELLO })
+    expect(text(await agent.call('save_page', { name: 'reorder-plan', html: '<p>Two</p>' }))).toBe('ValidationError: This page exists. Read it first (get_page) and pass the updated_at it gave')
 
     const { updated_at } = await agent.ok<Opened>('get_page', { name: 'reorder-plan' })
-    expect(await agent.ok('save_page', { name: 'reorder-plan', status: 'Published', updated_at })).toMatchObject({ name: 'reorder-plan', address: '/featherbase/admin/page/reorder-plan', title: 'Reorder Plan', module: 'Reorder', status: 'Published' })
-    expect(await admin.get<Opened>('/api/pages/reorder-plan')).toMatchObject({ description: 'Next month', status: 'Published' })
-
-    const stale = await agent.call('save_page', { name: 'reorder-plan', title: 'Stale', updated_at })
-    expect(text(stale)).toMatch(/^ConflictError: Page reorder-plan has been modified after you loaded it/)
+    expect(await agent.ok('save_page', { name: 'reorder-plan', html: '<p>Two</p>', updated_at })).toMatchObject({ name: 'reorder-plan', address: '/featherbase/admin/page/reorder-plan', title: 'Reorder Plan', status: 'Draft' })
+    expect(await admin.get<Opened>('/api/pages/reorder-plan')).toMatchObject({ description: 'Next month', html: '<p>Two</p>' })
+    expect(text(await agent.call('save_page', { name: 'reorder-plan', html: '<p>Stale</p>', updated_at }))).toMatch(/^ConflictError: Page reorder-plan has been modified after you loaded it/)
   })
 
-  test('a wrong page is refused with one line per mistake, each saying where it is, and nothing is saved', async ({ admin, createUser }) => {
-    const agent = await connectAgent(await issueToken(await createUser({ roles: ['System Manager'] })))
-    const refused = await agent.call('save_page', { name: 'reorder-plan', title: 'Reorder Plan', definition: definition([{ id: 'spark', component: 'Sparkline' }, { id: 'hello', component: 'Text', text: 'Hello', varient: 'heading' }]) })
-    expect(refused.isError).toBe(true)
-    expect(text(refused).split('\n')).toEqual([
-      'ValidationError: The page has 2 mistakes. Nothing was saved.',
-      'components.spark.component: There is no part "Sparkline". The parts are: Page, Stack, Row, Text, Notice, RecordLink, Table, Toggle, Input, Button',
-      'components.hello.varient: Text has no setting "varient". Its settings: text, variant',
-    ])
-    expect((await admin.get<Listing>('/api/pages')).pages).toEqual([])
+  test('edit_page changes one place of a page and puts it in the draft; publish_page shows it to everyone', async ({ admin, createUser }) => {
+    await admin.post(PAGE, page('reorder-plan', { status: 'Published', html: '<h2>Plan</h2><p>One</p><p>Two</p>' }))
+    const agent = await builder(createUser), viewer = await createUser()
+    const { updated_at } = await agent.ok<Opened>('get_page', { name: 'reorder-plan' })
+    const twice = await agent.call('edit_page', { name: 'reorder-plan', updated_at, edits: [{ old_text: '<p>', new_text: '<b>' }] })
+    expect(twice.isError).toBe(true)
+    const edited = await agent.ok<Opened>('edit_page', { name: 'reorder-plan', updated_at, edits: [{ old_text: 'One', new_text: '1' }, { old_text: 'Two', new_text: '2' }] })
+    expect((await viewer.get<Opened>('/api/pages/reorder-plan')).html).toContain('One')
+    await agent.ok('publish_page', { name: 'reorder-plan', updated_at: edited.updated_at })
+    const live = await viewer.get<Opened>('/api/pages/reorder-plan')
+    expect(live.html).toBe('<h2>Plan</h2><p>1</p><p>2</p>')
+    const nothing = await agent.call('publish_page', { name: 'reorder-plan', updated_at: live.updated_at })
+    expect(text(nothing)).toBe('ValidationError: This page has no draft: everyone already sees it as it is')
   })
 
   test('adding a row whose id is taken tells someone who may not add rows only that, never that the id is in use', async ({ admin, createUser }) => {
@@ -208,7 +207,7 @@ describe('#1410 the page tools of /mcp', () => {
     await admin.post(PAGE, page('reorder-plan'))
     const agent = await connectAgent(await issueToken(await createUser()))
     for (const name of ['reorder-plan', 'another-plan']) {
-      const refused = await agent.call('save_page', { name, title: 'Reorder Plan', definition: definition() })
+      const refused = await agent.call('save_page', { name, title: 'Reorder Plan', module: 'Reorder', html: HELLO })
       expect(refused.isError).toBe(true)
       expect(text(refused)).toMatch(/^PermissionError: /)
     }
