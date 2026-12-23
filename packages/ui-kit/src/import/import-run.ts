@@ -152,7 +152,8 @@ export async function sendImportRun(calls: Posts, opts: {
       ...(opts.context ? { context: opts.context(part, parts) } : {}),
     }).catch((err: unknown) => {
       // The parts before this one are in, under the same run: say so, whatever stopped the rest.
-      if (!opts.dryRun && at > 0 && err instanceof Error) err.message = `${(err as { status?: number }).status ? err.message : 'The import was not answered'}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent`
+      if (!opts.dryRun && at > 0 && err instanceof Error)
+        err.message = `${(err as { status?: number }).status ? err.message : 'The import was not answered'}. The first ${fmtCount(at)} of ${fmtCount(send.length)} rows were already sent${mayHaveLanded(err) ? ', and the next ones may have been' : ''}`
       throw err
     })
     fieldsUpdated += res.fields_updated ?? 0
@@ -178,4 +179,10 @@ export async function sendImportRun(calls: Posts, opts: {
   failed.sort((a, b) => a.sourceIndex - b.sourceIndex)
   if (!opts.dryRun) valid = inserted + updated
   return { valid, updated, changed, unchanged, inserted, failed, fields_updated: fieldsUpdated, fields_kept: fieldsKept, fields_unseen: fieldsUnseen, rows_kept: rowsKept, conflicts, tracks_changes: tracksChanges, retired }
+}
+
+/** No answer, or one from a gateway that can't say whether the server finished: the rows sent may be in. */
+export function mayHaveLanded(err: unknown): boolean {
+  const { status } = err as { status?: number }
+  return !status || status >= 500
 }

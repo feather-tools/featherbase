@@ -409,9 +409,11 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
     const resolutions = upsert ? await resolveRows(meta, rows, upsert.keyColumn, person) : null
     // #1667: a check says which rows the person may not add or change, as long as they may do either; the import
     // refuses the whole request for one of them.
-    if (resolutions && args.dry_run) {
-      if (!(await mayAddOrChange(user.row_id, table))) await assertPermission(user.row_id, table, 'create')
-    } else if (resolutions) await assertRunPermitted(user.row_id, table, resolutions)
+    if (resolutions && !(args.dry_run && await mayAddOrChange(user.row_id, table))) {
+      // Someone with neither right may still change a row shared with them; a file that reaches no row reaches no share.
+      if (args.dry_run && resolutions.every((r) => r.action === 'fail')) await assertPermission(user.row_id, table, 'create')
+      await assertRunPermitted(user.row_id, table, resolutions)
+    }
 
     // IMP-007: dry run — same gates, schema-level validation of every row
     // (types, reqd, choices, name rules, existing-name conflicts), zero
