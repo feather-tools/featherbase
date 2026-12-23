@@ -107,3 +107,15 @@ test("the people in a ticket's Activity are plain text for a viewer who may not 
   expect(inActivity(t, 'Bala')).toEqual(['text'])
   expect(failures).toEqual([])
 })
+
+test('the people on a ticket are links again after one failed read of who the viewer is', async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await t.complaint()
+  const real = globalThis.fetch
+  let failed = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+    input === '/api/whoami' && !failed++ ? new Response('{}', { status: 503 }) : real(input, init))
+  await open(t, 'Administrator')
+  await waitFor(() => expect(requester(t)).toBe('link'))
+  expect(failed).toBeGreaterThan(0)
+})
