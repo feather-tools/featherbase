@@ -1,7 +1,7 @@
 // #1301: the people on a ticket are links for a viewer who may open them and plain text for one who
 // may not (#1230), and finding out never costs that viewer a refused request. Tickets' own page in jsdom
 // against the in-process server.
-import { waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole } from 'server/test/fixtures'
@@ -68,4 +68,36 @@ test('the people on a ticket are links for a System Manager', async ({ admin, cr
   await t.complaint()
   await open(t, 'Administrator')
   await waitFor(() => expect(requester(t)).toBe('link'))
+})
+
+/** A ticket assigned to Bala by Support, who also wrote a note on it: what its Activity tab says of each. */
+async function noteAndEdit(t: Tickets) {
+  await t.complaint()
+  await t.action('edit', { assigned_to: t.ids.Bala }, 'Support')
+  await t.action('note', { text: 'Rang the store.' }, 'Support')
+}
+/** How the Activity tab draws a person each time it names them: 'link' or 'text'. */
+const inActivity = (t: Tickets, name: string) =>
+  [...document.querySelectorAll(`.timeline [data-table="Person"][data-row="${t.ids[name]}"]`)].map((el) => el.getAttribute('data-record-link'))
+
+test("whoever wrote a note or made an edit, and whom it assigned, are links in a ticket's Activity", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await noteAndEdit(t)
+  await open(t, 'Administrator')
+  fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+  await waitFor(() => expect(inActivity(t, 'Support')).toEqual(['link', 'link']))
+  expect(inActivity(t, 'Bala')).toEqual(['link'])
+})
+
+test("the people in a ticket's Activity are plain text for a viewer who may not read Person", async ({ admin, createUser }) => {
+  const t = new Tickets(admin, createUser)
+  await noteAndEdit(t)
+  const failures = recordFailures()
+  await open(t, 'Support')
+  fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+  // Long enough for a question about the people to have been answered.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(inActivity(t, 'Support')).toEqual(['text', 'text'])
+  expect(inActivity(t, 'Bala')).toEqual(['text'])
+  expect(failures).toEqual([])
 })
