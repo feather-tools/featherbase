@@ -1,24 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import type { Backlink } from '@featherbase/ui-kit'
+import type { Backlink, Connection } from '@featherbase/ui-kit'
 import { api } from './api'
 
 // Relational navigation (#100): client hooks over the server's derived
-// reverse-reference map. `Connection` mirrors the :connections row action —
-// `filters` is ready to drop into /admin/$table?filters= as-is.
+// reverse-reference map. A connection's
+// `filters` are ready to drop into /admin/$table?filters= as-is.
 
 export type Filter = [string, string, unknown]
 
-export interface Connection {
-  table: string
-  column: string
-  via: string | null
-  count: number
-  filters: Filter[]
-  // #432: rows of that Table are written by the platform alone.
-  system_written?: boolean
-}
-
-export type { Backlink } from '@featherbase/ui-kit'
+export type { Backlink, Connection } from '@featherbase/ui-kit'
 
 /** The one query for a row's counted backlinks. */
 export function connectionsQuery(table: string, name: string) {

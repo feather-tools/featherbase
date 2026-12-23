@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { choiceLabel, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
 import { useRecordChanged,
-  CountChip, FieldGrid, GroupChip, LinkChip, NoneFold, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
+  CountChip, FieldGrid, GroupChip, LinkChip, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
   buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
   type FieldGridGroup,
 } from '@featherbase/ui-kit'
@@ -19,7 +19,7 @@ import { useConnections } from '../lib/connections'
 import { FileValue, arrangeFields, isBookkeeping, isEmpty, useFormArrangement, userSettingsQuery } from './FormArrangement'
 import { useI18n } from '../lib/i18n'
 import { ActivityTimeline } from './ActivityTimeline'
-import { LinkedRowsGroup } from './LinkedRowsGroup'
+import { GroupListLink, LinkedRowsGroup, NewLinkedRow } from './LinkedRowsGroup'
 import { Indicator } from './Indicator'
 import { RecordChips } from './RecordChips'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
@@ -189,11 +189,6 @@ function appCounted(groups: BacklinkGroup[], appGroups: RecordGroup[] | undefine
     const app = appGroupFor(appGroups, g.connection.table)
     return app ? { ...g, count: app.count ?? g.count, label: app.heading, worded: true } : g
   }), appGroups)
-}
-
-/** #1349 (board 4b): said once the counts are in and nothing with rows points at the record. */
-export function NothingPointsAt({ kind }: { kind: string }) {
-  return <span className="text-[13.5px] text-ink-muted">Nothing points at this {kind.toLowerCase()} yet.</span>
 }
 
 /**
@@ -559,16 +554,29 @@ function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: u
 // ---------- a row page's connections ----------
 
 /**
+ * #1267: a Person page's right column, the records linked to the person. The panel is the UI kit's (#1676), the same one
+ * an app's page shows; the Admin adds its pane, and its lists of each group.
+ */
+export function LinkedRecordsPanel({ table, row }: { table: string; row: string }) {
+  const nav = useNavigation()
+  const { t } = useI18n()
+  if (!nav) return null
+  return <LinkedRecords table={table} row={row} translate={t} onOpen={(to, id) => nav.push({ ...nav.step, pane: { table: to, row: id } })}
+    extras={(group, { total, rows }) => ({
+      empty: <NewLinkedRow group={group} record={row} />,
+      below: <GroupListLink group={group} total={total} rows={rows} />,
+    })} />
+}
+
+/**
  * #910 checklist 16: a row page's connections directly under its name — the
  * rows it points at and the counted groups that point at it, the same chips
  * as the drill pane. Opening one shows it in the pane.
  */
-export function RowConnections({ table, row, values, layout = 'chips', onSection, onGroup, appGroups }: {
+export function RowConnections({ table, row, values, onSection, onGroup, appGroups }: {
   table: string; row: string; values: Row | undefined
   /** #1340: the app's groups: its headings on the chips, its own groups as chips too, all in its order. */
   appGroups?: RecordGroup[]
-  /** #1267: 'list' is a Person page's right column, one group per line with its count. */
-  layout?: 'chips' | 'list'
   /** #1349: a worked-out section's chip in the count row goes to that section. */
   onSection?: (heading: string) => void
   /** #1340: an app's own group's chip goes to its section on the Links tab, by the group's key. */
@@ -576,40 +584,10 @@ export function RowConnections({ table, row, values, layout = 'chips', onSection
 }) {
   const nav = useNavigation()
   const meta = useMeta(table)
-  const cnx = useConnections(table, row, Boolean(values))
-  const groups = useBacklinkGroups(cnx.data?.connections)
-  // #1267: groups with no rows wait behind "Show N empty", opened in place.
-  const [showEmpty, setShowEmpty] = useState(false)
   if (!nav || !meta.data || !values) return null
   const links = forwardLinks(meta.data, values)
   const step = nav.step
   const open = (pane: NavPane) => nav.push({ ...step, pane })
-  const ordered = appCounted(groups, appGroups)
-  const full = ordered.filter((g) => g.count > 0)
-  const empty = ordered.filter((g) => g.count === 0)
-  const shown = showEmpty ? [...full, ...empty] : full
-  // #1349 (consistency check): the same fold as the pane and the Links tab.
-  const emptyToggle = empty.length > 0 && <NoneFold count={empty.length} open={showEmpty} onToggle={() => setShowEmpty((was) => !was)} />
-  // #1267 on #1218 slice 1: a Person's right column draws each group with
-  // LinkedRowsGroup, its rows named by what they point to; rows open in the pane.
-  if (layout === 'list') {
-    if (!links.length && !groups.length) return null
-    return (
-      <section aria-labelledby="connections-heading" data-testid="connections-list" className="flex min-w-0 flex-col gap-4">
-        <h2 id="connections-heading" className="text-sm font-medium text-ink-muted">Linked Records</h2>
-        {links.map((link) => (
-          <span key={link.column} className="flex min-w-0 items-center justify-between gap-2 text-sm">
-            <span className="text-ink-muted">{link.label}</span>
-            <PaneLink table={link.table} rowId={link.row_id} onOpen={open} />
-          </span>
-        ))}
-        {shown.map((g) => <LinkedRowsGroup key={g.key} table={table} record={row} group={g} onOpen={open} />)}
-        {/* Said only once the counts are in, never while they load. */}
-        {cnx.data && !full.length && !showEmpty && <p><NothingPointsAt kind={tableLabel(table, meta.data)} /></p>}
-        {emptyToggle && <span className="self-start">{emptyToggle}</span>}
-      </section>
-    )
-  }
   // #1349 item 1 (board 3): what the row points at, then the count row; a group with no rows has no chip here.
   return (
     <section aria-label="Connections" className="mb-4 flex min-w-0 flex-col gap-3">
