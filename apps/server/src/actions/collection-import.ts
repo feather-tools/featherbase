@@ -441,7 +441,9 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
           continue
         }
         try {
-          if (resolution) await assertRunPermitted(user.row_id, table, [resolution])
+          if (resolution) await orWhenRefused(() => assertRunPermitted(user.row_id, table, [resolution]), () => {
+            throw new AppError('PermissionError', resolution.action === 'update' ? 'You may not change the row this matches' : 'This matches no row, and you may not add one')
+          }, ['PermissionError'])
           if (resolution?.action === 'update') {
             // The matched name is the row's identity for this run; validate
             // the mapped values as the update they will become. The insert

@@ -1,0 +1,26 @@
+// #1667: what one import sends, and what it says when it stops part-way, against a stand-in for the page's client.
+import { expect, test, vi } from 'vitest'
+import { sendImportRun } from '@featherbase/ui-kit/import'
+
+const rows = (n: number) => Array.from({ length: n }, (_, sourceIndex) => ({ sourceIndex, values: { code: `C${sourceIndex}` } }))
+const upsert = { key_column: 'code', empty_cells: 'keep' as const, columns: ['code'] }
+
+test('a row the check said the person may not change stays out, and the others keep their row numbers', async () => {
+  const post = vi.fn(async () => ({ updated: 1, inserted: 0, failed: [{ index: 1, message: 'Bad value' }] }))
+  const report = await sendImportRun({ post } as never, { table: 'T', upsert, rows: rows(3),
+    leaveOut: [{ sourceIndex: 1, message: 'Not yours', forbidden: true }, { sourceIndex: 2, message: 'Only a bad value' }] })
+  expect(post).toHaveBeenCalledWith('/api/table/T:import', expect.objectContaining({ rows: [{ code: 'C0' }, { code: 'C2' }] }))
+  expect(report.failed).toEqual([{ sourceIndex: 1, message: 'Not yours', forbidden: true }, { sourceIndex: 2, message: 'Bad value' }])
+})
+
+test('leaving a row out never lets another row with its key through', async () => {
+  const post = vi.fn(async () => ({ updated: 1, inserted: 0, failed: [] }))
+  const twice = [{ sourceIndex: 0, values: { code: 'A' } }, { sourceIndex: 1, values: { code: 'A' } }, { sourceIndex: 2, values: { code: 'B' } }]
+  await sendImportRun({ post } as never, { table: 'T', upsert, rows: twice, leaveOut: [{ sourceIndex: 0, message: 'Not yours', forbidden: true }] })
+  expect(post).toHaveBeenCalledWith('/api/table/T:import', expect.objectContaining({ rows: [{ code: 'B' }] }))
+})
+
+test('a run refused after its first part says how much is in', async () => {
+  const post = vi.fn().mockResolvedValueOnce({ inserted: 500, failed: [] }).mockRejectedValueOnce(new Error('Not allowed'))
+  await expect(sendImportRun({ post } as never, { table: 'T', rows: rows(700) })).rejects.toThrow('Not allowed. The first 500 of 700 rows were already sent')
+})
