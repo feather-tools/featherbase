@@ -53,7 +53,7 @@ export async function logActivity(
 export async function logAccess(
   user: string,
   operation: string,
-  ref: { table?: string; row_id?: string; method?: string; scope?: string; required?: boolean } = {},
+  ref: { table?: string; row_id?: string; method?: string; scope?: string; required?: boolean; snapshot?: Record<string, unknown> } = {},
   db: Sql | TxSql = sql,
 ): Promise<void> {
   // #1222: whatever is read while viewing as someone is the tester's doing.
@@ -81,5 +81,7 @@ export async function logAccess(
     method: ref.method ?? null,
     // What the read was limited to (`store=1501`), when it was (#409); the column arrives in 0109.
     ...(ref.scope === undefined ? {} : { scope: ref.scope }),
+    // What a permanent removal took (#859, #1765).
+    ...(ref.snapshot === undefined ? {} : { snapshot: ref.snapshot as unknown as string }),
   })}`
 }
