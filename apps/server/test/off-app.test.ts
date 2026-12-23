@@ -29,6 +29,17 @@ describe.for(WAYS)('while Depot is %s', (way) => {
       expect((await client.get<{ tables: string[] }>('/api/navigable_tables')).tables.filter((t) => MINE.includes(t))).toEqual(['Order', 'shop.till'])
     }
   })
+
+  test('the packing lines both apps\' records hold are listed for the orders alone', async ({ admin, createUser }) => {
+    const { add, stop } = await depotAndShop(admin)
+    await add('Order', { row_id: 'O1', title: 'Pens', lines: [{ item: 'box' }] })
+    await add('Trip', { row_id: 'T1', title: 'Morning run', lines: [{ item: 'crate' }] })
+    const clerk = await reader(admin, createUser)
+    const items = async (client: TestClient) => (await client.get<{ data: { item: string }[] }>(`/api/table/Packing Line?fields=${encodeURIComponent('["item"]')}`)).data.map((r) => r.item).sort()
+    expect(await items(clerk)).toEqual(['box', 'crate'])
+    await stop(way)
+    for (const client of [admin, clerk]) expect(await items(client)).toEqual(['box'])
+  })
 })
 
 test('a failure that is no switched-off app still shows in the list of Tables', async ({ admin }) => {
