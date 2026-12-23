@@ -4,7 +4,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, type PlatformCalls } from '@featherbase/ui-kit'
+import { rowHref } from 'shared'
+import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); forgetOpens() })
 
@@ -25,13 +26,14 @@ const PEOPLE = [
   { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Ben Ortiz' },
 ]
 
-function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' | 'forbidden' | 'server', people = 'ok' as 'ok' | 'refused' | 'broken' | 'server' } = {}) {
+function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' | 'forbidden' | 'server', people = 'ok' as 'ok' | 'refused' | 'broken' | 'server', admin = false } = {}) {
   const reads: string[] = []
   const posts: [string, unknown][] = []
   const calls: PlatformCalls = {
     get: async <T,>(path: string) => {
       reads.push(path)
       if (path.endsWith(':meta')) return meta as T
+      if (path === '/api/whoami') return { capabilities: { admin } } as T
       if (path.startsWith('/api/people/pick')) {
         if (people === 'refused') throw new PlatformRefusal('You may not read Person', 403, 'PermissionError')
         if (people === 'broken') throw new Error('Failed to fetch')
@@ -270,6 +272,21 @@ test('a chosen row whose Table the person may not open has no way to it', async 
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
   await new Promise((settle) => setTimeout(settle, 50))
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
+})
+
+// #1703: the way to a chosen row follows a record link's rule.
+for (const admin of [true, false]) test(`on a package's page with no page for the row, someone who ${admin ? 'can' : "can't"} use the Admin has ${admin ? 'a way to it there' : 'no way to it'}`, async () => {
+  thisPageIsTheAdmin(false)
+  mayOpen('planner.site')
+  const { calls, reads } = client({ admin })
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('South Dock'))
+  await waitFor(() => expect(reads).toContain('/api/whoami'))
+  if (admin) expect(await screen.findByTestId('link-open-site')).toHaveAttribute('href', rowHref('planner.site', 'S-2'))
+  else {
+    await new Promise((settle) => setTimeout(settle, 50))
+    expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
+  }
 })
 
 test("the page's own ways to a chosen row take the place of the platform's", async () => {
