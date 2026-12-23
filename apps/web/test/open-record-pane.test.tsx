@@ -74,6 +74,28 @@ test('Cancel after a save refused over another change shows the record as it is 
   await waitFor(() => expect(field('999')).toHaveLength(1), { timeout: 8000 })
 }, 30_000)
 
+test('a record link in a form that covers the page opens in a new tab, still in the app, and the form stays', async ({ admin }) => {
+  const record = await lakeside(admin)
+  fireEvent.click(record.getByRole('button', { name: 'Close' }))
+  await noRecordOpen()
+  const form = document.createElement('dialog')
+  form.innerHTML = '<a>Lakeside</a>'
+  document.body.append(form)
+  const link = form.querySelector('a')!
+  link.href = LKS
+  form.open = true
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  fireEvent.click(link)
+  // Beside the page it would be under the form, out of reach.
+  expect(opened).toHaveBeenCalledWith(link.href, '_blank', 'noopener')
+  expect(document.querySelector('featherbase-record')).toBeNull()
+  form.open = false
+  fireEvent.click(link)
+  await recordOpen(/^Lakeside/)
+  expect(opened).toHaveBeenCalledTimes(1)
+  form.remove()
+}, 30_000)
+
 test('choosing the page the person is already on closes the record over it', async ({ admin }) => {
   const record = await lakeside(admin)
   window.location.hash = '#view=all'

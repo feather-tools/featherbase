@@ -176,6 +176,19 @@ describe('record sharing: giving', () => {
 })
 
 describe('record sharing: changing and ending', () => {
+  test('its history is dated when each thing happened, as every other change is', async ({ admin, createUser }) => {
+    const { viewer, guest } = await world(admin, createUser)
+    const { id } = await give(viewer, guest.user)
+    await viewer.delete(`/api/shares/${id}`)
+    // The test is one transaction, in which now() stands still at its start, before the record was made.
+    const { created, versions } = await admin.get<{ created: { created_at: string }; versions: { created_at: string; data: { sharing?: { action: string } } }[] }>(`/api/activity/${encodeURIComponent(NOTE.name)}/N-1`)
+    const shared = versions.filter((v) => v.data.sharing)
+    expect(shared.map((v) => v.data.sharing!.action)).toEqual(['shared', 'stopped'])
+    const times = [created.created_at, ...shared.map((v) => v.created_at)].map(Date.parse)
+    expect(times[1]).toBeGreaterThan(times[0]!)
+    expect(times[2]).toBeGreaterThan(times[1]!)
+  })
+
   test('an ended share can be given again, and an editor changes any', async ({ admin, createUser }) => {
     const { editor, viewer, guest } = await world(admin, createUser)
     const { id } = await give(viewer, guest.user)

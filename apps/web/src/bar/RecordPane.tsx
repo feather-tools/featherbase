@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { openRecordIn } from 'shared'
 import { Button, DrillPane, LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
@@ -83,7 +84,7 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
   const [{ host, root }] = useState(() => makeHost(accent))
   const place = shown && (shown.full ? 'full' : side)
   // What was clicked to open the first record; it gets focus back when the pane closes.
-  const opener = useRef<HTMLAnchorElement | null>(null)
+  const opener = useRef<{ link: HTMLAnchorElement; then: Element | null } | null>(null)
 
   // A plain click on a link to this page with a record open in it opens the record here; the browser keeps every other.
   useEffect(() => {
@@ -99,7 +100,14 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
         event.preventDefault()
         return records.close()
       }
-      if (!inside && !records.get().shown) opener.current = link
+      // A dialog covers the page, and what is beside it: there the record opens in a new tab, in the app all the same.
+      if (!inside && path.some((el) => el instanceof HTMLDialogElement && el.open) && openRecordIn(new URL(link.href).search)) {
+        event.preventDefault()
+        window.open(link.href, '_blank', 'noopener')
+        return
+      }
+      // A link in something that closes when it is chosen (a word's help) has handed the focus on by now.
+      if (!inside && !records.get().shown) opener.current = { link, then: document.activeElement }
       if (records.follow(link.href, inside)) event.preventDefault()
     }
     document.addEventListener('click', clicked)
@@ -152,9 +160,9 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
       host.remove()
       if (!hadFocus) return
       // The page may have drawn its link anew meanwhile.
-      const link = opener.current
+      const { link, then } = opener.current ?? {}
       const again = link && !link.isConnected ? [...document.querySelectorAll<HTMLAnchorElement>('a[data-record-link]')]
-        .find((one) => one.dataset.table === link.dataset.table && one.dataset.row === link.dataset.row) : link
+        .find((one) => one.dataset.table === link.dataset.table && one.dataset.row === link.dataset.row) ?? then as HTMLElement | null : link
       again?.focus({ preventScroll: true })
       opener.current = null
     }

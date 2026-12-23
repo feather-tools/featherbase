@@ -46,7 +46,7 @@ function isFor(term: GlossaryTerm, { table, column, word, app }: Word): boolean 
 }
 
 /** The way from a term's help to the glossary; the Admin gives its own, which stays in the page. */
-export type GlossaryWay = (term: GlossaryTerm, look: { className: string; onClick: () => void; children: ReactNode }) => ReactNode
+export type GlossaryWay = (term: GlossaryTerm, look: { className: string; children: ReactNode }) => ReactNode
 
 export function GlossaryHelp({ className, toGlossary, ...word }: Word & { className?: string; toGlossary?: GlossaryWay }) {
   const glossary = usePlatformRead<{ terms: GlossaryTerm[] }>('/api/glossary', { topics: ['glossary'] })
@@ -62,7 +62,7 @@ export function GlossaryHelp({ className, toGlossary, ...word }: Word & { classN
 
 /** On an app's page: only for someone who can use the Admin, where the glossary is, and in a new tab, so they stay in
  *  the app. */
-function GlossaryInANewTab({ id, ...look }: { id: string; className: string; onClick: () => void; children: ReactNode }) {
+function GlossaryInANewTab({ id, ...look }: { id: string; className: string; children: ReactNode }) {
   const me = usePlatformRead<{ capabilities?: { admin?: boolean } }>('/api/whoami')
   if (me.data?.capabilities?.admin !== true) return null
   return <a href={`/featherbase/admin/glossary#term-${id}`} target="_blank" rel="noreferrer" {...look} />
@@ -101,7 +101,6 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
 
   const way = {
     className: 'mt-2 inline-flex min-h-8 items-center text-action underline underline-offset-2 max-sm:min-h-11',
-    onClick: () => setOpen(false),
     children: 'Open in the glossary',
   }
   return (
@@ -138,12 +137,16 @@ function TermHelp({ term, toGlossary }: { term: GlossaryTerm; toGlossary?: Gloss
           role="dialog"
           aria-label={term.term}
           data-testid="glossary-help-panel"
-          // Inside a field's label: reading the help never focuses or toggles its control. A link still opens.
-          onClick={(e) => { if (!(e.target as Element).closest('a')) e.preventDefault() }}
+          // Inside a field's label: reading the help never focuses or toggles its control. A link still opens, and the
+          // help gives way to it, with the keyboard back on the "?".
+          onClick={(e) => {
+            if (!(e.target as Element).closest('a')) return e.preventDefault()
+            setOpen(false)
+            button.current?.focus()
+          }}
           className="absolute z-50 block w-80 whitespace-normal rounded-card border border-border bg-surface p-3 text-left text-sm font-normal normal-case text-ink shadow-lg"
         >
-          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen={term.canOpen}
-            onNavigate={toGlossary ? undefined : (href) => { window.open(href, '_blank', 'noopener') }} /></span>
+          <span className="block font-semibold"><RecordLink table="Glossary Term" rowId={term.id} name={term.term} canOpen={term.canOpen} /></span>
           <span className="mt-1 block [overflow-wrap:anywhere]">{term.definition}</span>
           {term.examples.length > 0 && (
             <span role="list" className="mt-2 block space-y-0.5 pl-5 text-ink-muted">
