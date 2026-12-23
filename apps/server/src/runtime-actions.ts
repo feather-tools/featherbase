@@ -20,6 +20,7 @@ import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
 import { logActivity } from './audit'
+import { installedRights } from './app-rights'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
 import { callerMail, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
@@ -102,7 +103,11 @@ export async function callerRoles(user: string): Promise<readonly string[]> {
   return Object.freeze([...new Set(await getRoles(user))].sort())
 }
 
-export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = []) {
+/** `changes` (#1772): the Tables the running action declares it changes. The person was let through to the action
+ *  by their level, so the action's own write to one of these Tables is not refused for want of an edit, add or
+ *  delete right of theirs, nor for a column only an action sets. They must still be able to read the row. */
+export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changes: readonly string[] = []) {
+  const trusted = (table: string) => changes.includes(table) ? { skipPermissions: true } : {}
   let open = true
   const readOnly = (table: string) => !allowed.includes(table) && linked.includes(table)
   let pending: Promise<unknown> | undefined
@@ -154,7 +159,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (typeof values.ref_table !== 'string' || typeof values.ref_name !== 'string') reject('Comment requires its document target')
       await locked(values.ref_table, values.ref_name)
     }
-    const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert')
+    const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert', trusted(table))
     // Recheck the finalized row, including defaults and trusted validation
     // hooks, rather than trusting only the incoming payload's references.
     await assertUserPermissions(user, meta, saved)
@@ -284,7 +289,9 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       }
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
-      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)])
+      // #1772: what this action may change for a person who could not edit it by hand, as its app declares.
+      const changes = (await installedRights(app))?.model.actions.find(declared => declared.name === name)?.changes ?? []
+      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changes)
       const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
       const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the

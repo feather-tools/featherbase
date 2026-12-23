@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
-import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
+import { PLATFORM_ROLES, getRoles, hasPermission, isPrivileged } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
 import { AppError, errorMessage } from './errors'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
@@ -15,6 +15,7 @@ import { appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
 import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
+import { hasApp, installedRights, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
 import { actionDeclaration, readDeclaration, scopeProviderDeclaration, validateOperationFacts, freezeJson, type DeclaredAppOperation } from './app-access'
 import type { ScopeProviderBinding } from './person-scope'
 import { loadAppSetup, secretEntries, secretsDeclaration, settingsDeclaration } from './app-settings'
@@ -243,6 +244,8 @@ const manifestSchema = z.object({
   bar: z.array(barControl).optional(),
   // #1046: the app's own gate check and who approves access to it.
   access: accessDeclaration.optional(),
+  // #1772: the app's levels: what each may do with its records and which of its actions it may use.
+  rights: rightsDeclaration.optional(),
   // #1222: View as. `role` is the app's own role whose holders may view as
   // another person, read-only; `people` is the read that finds and describes
   // people for the picker (payload { q } or { persons }), run as the tester.
@@ -528,6 +531,8 @@ export async function installedPackageDeclarations() {
  *  manifest alone as its files are loaded: no file read, no code run. */
 export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   const names = new Set(manifest.tables.map(t => t.name))
+  // #1772: levels that can't be true are refused here, so before the app is installed anywhere.
+  if (manifest.rights) resolveRights(manifest)
   const provider = manifest.scopeProvider
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
@@ -1151,6 +1156,8 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
           migration_ledger = ${sql.json(prepared.ledger)}, activation_pending = true,
           previous_artifact = ${sql.json({ version: prepared.prior.version, digest: prepared.prior.digest })},
           upgrade_plan = ${planId} where name = ${name}`
+        // #1772: its levels as this version declares them, for the people who hold them.
+        await syncAppRights(name)
         await syncAppGlossary(name, prepared.target.manifest.glossary, actor)
         // #1505: its declared rows, in step with this version's declaration.
         await syncDeclaredRows(name, version, prepared.target.manifest.tables,
@@ -1353,7 +1360,10 @@ export async function appCatalog(user: string) {
 /** Whether `user` may open the app's own pages: installed, active, with pages of its own this process serves, its entry
  *  Table readable and its gate passed. The app switcher lists exactly these. */
 async function opensApp(item: { active: boolean; ownPages?: boolean }, pkg: RuntimePackage, user: string) {
-  return item.active && !!item.ownPages && !!pkg.clientRoot && await hasPermission(user, pkg.entryTable, 'read') && await passesGate(pkg, user)
+  if (!item.active || !item.ownPages || !pkg.clientRoot) return false
+  // #1772: an app given by level opens for whoever has it, and for System Managers.
+  const open = (await installedRights(pkg.name)) ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
+  return open && await passesGate(pkg, user)
 }
 
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */

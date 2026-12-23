@@ -69,7 +69,9 @@ function heldRoleRows(principals: string[]) {
       join role ro on ro.row_id = btrim(r)
       where s.table_name = 'System Settings' and s.field = 'everyone_roles'
         and ro.row_id not in ${sql(PLATFORM_ROLES)})
-    select principal, role, null as app from held
+    -- #1772: a level's role (app:level) is held only through App Access, below: ticked by hand on a person, or
+    -- named in the roles everyone gets, it counts for nothing.
+    select principal, role, null as app from held where role !~ '^[a-z][a-z0-9_]{0,30}:'
     union all
     select distinct h.principal, b.app_role as role, b.app from app_role_binding b
     join installed_app a on a.name = b.app and a.enabled and not a.activation_pending
@@ -87,6 +89,18 @@ function heldRoleRows(principals: string[]) {
     where o.app_role not in ${sql(PLATFORM_ROLES)}
       and jsonb_typeof(a.manifest->'orgChartRoles') = 'array' and a.manifest->'orgChartRoles' ? o.app_role
       and jsonb_typeof(a.roles) = 'array' and a.roles ? o.app_role
+    union all
+    -- #1772: the level a person holds in an app they were given, while it is in force. app-rights.ts compiles
+    -- the level's record rights into grants to this role, and gives it to no one any other way.
+    select distinct w.principal, x.app || ':' || x.level as role, x.app from wanted w
+    join featherbase.app_access x on x.person = w.principal and (x.ends_on is null or x.ends_on >= current_date)
+    join installed_app a on a.name = x.app and a.enabled and not a.activation_pending
+    union all
+    -- #1772: one more thing one person was allowed on an app's records, while it and their app are in force.
+    select distinct w.principal, e.app || ':+' || substr(md5(e.person || '|' || e.thing || '|' || e.verb), 1, 16) as role, e.app from wanted w
+    join featherbase.app_access_extra e on e.person = w.principal and e.kind = 'record' and (e.ends_on is null or e.ends_on >= current_date)
+    join featherbase.app_access x on x.person = e.person and x.app = e.app and (x.ends_on is null or x.ends_on >= current_date)
+    join installed_app a on a.name = e.app and a.enabled and not a.activation_pending
     order by principal, app nulls first, role`
 }
 
