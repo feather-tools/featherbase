@@ -248,6 +248,31 @@ describe('NAV-001: via-link permission scoping', () => {
     expect(await listWith(user, ORDER, ord!.filters)).toEqual(['ORD-VISIBLE'])
   })
 
+  // #1676: the panel of linked records is on any app's page, so it is read by people of every role.
+  test('a link the reader may not see is left out, and the rest still answer', async ({ admin, createUser }) => {
+    await setup(admin)
+    await admin.post('/api/table_def', {
+      name: 'Cnx Badge', id_pattern: 'prompt', columns: [{ column_name: 'employee', column_type: 'Reference', reference_table: EMP }],
+    })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
+    await grant(admin, EMP)
+    await grant(admin, 'Cnx Badge')
+    // Attendance and orders are theirs to read, but not whom they are about.
+    const listed = async (table: string, column: string) => {
+      const { columns } = await admin.get<{ columns: { row_id: string; column_name: string }[] }>(`/api/table/Table/${encodeURIComponent(table)}`)
+      await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: table, role: ROLE, operation: 'read', column_rule: 'listed',
+        columns: [{ target_column: columns.find((c) => c.column_name === column)!.row_id }] } })
+    }
+    await listed(ATT, 'att_status')
+    await listed(ORDER, 'title')
+    const user = await createUser({ roles: [ROLE] })
+    await admin.post('/api/save_row', { table: ATT, row: { employee: 'E-001', att_status: 'Present' } })
+    await admin.post('/api/save_row', { table: ORDER, row: { row_id: 'ORD-1', title: 'one', lines: [{ employee: 'E-001' }] } })
+    await admin.post('/api/save_row', { table: 'Cnx Badge', row: { row_id: 'B-1', employee: 'E-001' } })
+
+    expect((await getConnections(user, 'E-001')).map((c) => [c.table, c.count])).toEqual([['Cnx Badge', 1]])
+  })
+
   test('more than 500 owners: exact count, filter has no cap at all', async ({ admin }) => {
     await setup(admin)
     // Bulk-seed 501 owners + one child row each straight through SQL — the
