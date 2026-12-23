@@ -635,8 +635,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // Cast the JSON text to jsonb explicitly — passing a JS string to a jsonb
   // column would otherwise double-encode it as a JSON string.
   await sql`
-    insert into installed_app (name, tables, roles, perms, waiting_grants, fixtures, sources, manifest)
-    values (${manifest.name}, ${sql.json(created)}, ${sql.json(access.roles)},
+    insert into installed_app (name, tables, adopted_tables, roles, perms, waiting_grants, fixtures, sources, manifest)
+    values (${manifest.name}, ${sql.json(created)}, ${sql.json(adopted.map((a) => a.table))}, ${sql.json(access.roles)},
             ${sql.json(access.perms)}, ${sql.json(access.waiting as never)}, ${sql.json(fixtures as never)},
             ${sql.json(provisioned.sources)},
             ${stored == null ? null : sql.json(stored as never)})`
