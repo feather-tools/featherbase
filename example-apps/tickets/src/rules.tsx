@@ -1,7 +1,7 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer; the card shows them as a list, a table or tiles.
-import { useEffect, useState, type ReactNode } from 'react'
-import { read, type RecordData } from './api'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { choice, read, saveChoice, type RecordData } from './api'
 import { person } from './ticket-words'
 import { Label } from './ticket-fields'
 
@@ -20,7 +20,7 @@ export type Rule = {
 type Mutate = (name: string, payload: RecordData) => Promise<boolean>
 export const LAYOUTS = ['List', 'Table', 'Tiles'] as const
 export type Layout = (typeof LAYOUTS)[number]
-const LAYOUT_KEY = 'tickets.rules.layout'
+const LAYOUT_CHOICE = 'rules.layout'
 const SEVERITY_TONE: Record<string, string> = { High: 'tone-negative', Medium: 'tone-caution', Low: 'tone-neutral' }
 const OPERATORS: [string, string][] = [['=', 'is'], ['!=', 'is not'], ['is blank', 'is blank'], ['is not blank', 'is not blank']]
 const valueless = (op: string) => op.includes('blank')
@@ -35,14 +35,26 @@ export function rowsHref(rule: Pick<Rule, 'table' | 'filters'>) {
 export function describeFilters(filters: Filter[]) {
   return filters.map(([column, op, value]) => `${column} ${OPERATORS.find(([key]) => key === op)?.[1] ?? op}${valueless(op) ? '' : ` "${String(value)}"`}`).join(' and ')
 }
-export function savedLayout(): Layout {
-  try {
-    const value = localStorage.getItem(LAYOUT_KEY)
-    return LAYOUTS.find((layout) => layout === value) ?? 'List'
-  } catch { return 'List' }
-}
-function keep(layout: Layout) {
-  try { localStorage.setItem(LAYOUT_KEY, layout) } catch { /* A browser that keeps nothing still switches. */ }
+/** The person's own layout, the same on every device: read each time the card opens, from the one last shown. */
+let lastLayout: Layout = 'List'
+let saving: Promise<unknown> = Promise.resolve()
+function useOwnLayout(): [Layout, (next: Layout) => void] {
+  const [layout, setLayout] = useState(lastLayout)
+  const picked = useRef(false)
+  useEffect(() => {
+    let shown = true
+    // After any save still on its way, so an answer from before it is never shown.
+    saving.then(() => choice<Layout>(LAYOUT_CHOICE)).then((kept) => {
+      if (!shown || picked.current) return
+      setLayout(lastLayout = LAYOUTS.find((each) => each === kept) ?? 'List')
+    }).catch(() => { /* Not read: the one last shown stays. */ })
+    return () => { shown = false }
+  }, [])
+  return [layout, (next) => {
+    picked.current = true
+    setLayout(lastLayout = next)
+    saving = saving.then(() => saveChoice(LAYOUT_CHOICE, next)).catch(() => { /* Not kept: it is still this page's. */ })
+  }]
 }
 
 function Severity({ value }: { value: string }) {
@@ -148,14 +160,13 @@ export function RulesCard({ rules, tables, owners, mutate, busy }: {
   mutate: Mutate
   busy: boolean
 }) {
-  const [layout, setLayout] = useState<Layout>(savedLayout)
+  const [layout, choose] = useOwnLayout()
   const [adding, setAdding] = useState(false)
   const editable = Array.isArray(tables)
   if (!rules.length && !editable) return null
   const left = rules.reduce((sum, rule) => sum + (rule.rows_left ?? 0), 0)
   // All clear only when every rule was counted: an uncounted one may still have rows.
   const summary = left ? `${rows(left)} still to fix` : rules.every((rule) => rule.rows_left === 0) ? 'All clear' : null
-  const choose = (next: Layout) => { setLayout(next); keep(next) }
   const edit = editable ? (rule: Rule) => <Remove rule={rule} mutate={mutate} busy={busy} /> : undefined
   const Shown = layout === 'Table' ? TableLayout : layout === 'Tiles' ? TilesLayout : ListLayout
   return (
