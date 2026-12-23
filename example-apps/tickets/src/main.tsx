@@ -43,6 +43,9 @@ function listInHash(): { view: string; kind: string } {
   return { view: VIEW_KEYS.includes(view) ? view : 'all', kind: hash.get('type') ?? '' }
 }
 
+/** The ticket the page's address names: an emailed link's (#1001), or the one open when the page is loaded again. */
+const ticketInAddress = () => new URLSearchParams(window.location.search).get('ticket') ?? ''
+
 /** #1233: what an empty view says, to the person it belongs to. "Assigned to me" lists open work only
  *  (its count and its default filter agree), so its empty state speaks of what is still to do. */
 const EMPTY: Record<string, [string, string]> = {
@@ -58,8 +61,7 @@ function App() {
     // #1397: which parent each sub-ticket sits under; the queue lists only the parent.
     [under, setUnder] = useState<Record<string, string>>({}),
     [detail, setDetail] = useState<Detail | null>(null)
-  // #1001: an emailed link opens its ticket.
-  const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('ticket') ?? ''),
+  const [selected, setSelected] = useState(ticketInAddress),
     [search, setSearch] = useState(''),
     [kind, setKind] = useState(() => listInHash().kind),
     [state, setState] = useState(''),
@@ -73,7 +75,7 @@ function App() {
   const [reload, setReload] = useState(0)
   const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
-  const [phone, setPhone] = useState<'list' | 'ticket'>(() => (new URLSearchParams(window.location.search).get('ticket') ? 'ticket' : 'list'))
+  const [phone, setPhone] = useState<'list' | 'ticket'>(() => (ticketInAddress() ? 'ticket' : 'list'))
   const queueSequence = useRef(0),
     detailSequence = useRef(0)
   const userId = session
@@ -213,6 +215,19 @@ function App() {
       visible.some((ticket) => ticket.row_id === id || ticket.row_id === under[id]) ? id : (visible[0]?.row_id ?? ''),
     )
   }, [visibleIds, loading])
+  // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
+  useEffect(() => {
+    if (selected === ticketInAddress()) return
+    const address = new URL(window.location.href)
+    if (selected) address.searchParams.set('ticket', selected)
+    else address.searchParams.delete('ticket')
+    window.history.replaceState(window.history.state, '', address)
+  }, [selected])
+  useEffect(() => {
+    const back = () => setSelected((id) => ticketInAddress() || id)
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
     name === 'mine'

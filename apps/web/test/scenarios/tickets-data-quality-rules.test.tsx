@@ -1,6 +1,7 @@
 // tickets-data-quality-rules (#1196), the scenarios a person takes on Tickets'
 // own page, rendered in jsdom against the real in-process server; the rest
 // are in apps/server/test/scenarios/.
+import { openRecordIn } from 'shared'
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe } from 'vitest'
 import { scenarioFor } from 'server/test/scenario'
@@ -140,9 +141,10 @@ describe('tickets-data-quality-rules: the rows a ticket covers', () => {
     await step('Bala opens the ticket', () => openCovered(x, 'Bala'))
     await step('"North Grocery" links to its Section record', async () => {
       expect(within(covered()).getByText('3 records · 1 fixed')).toBeInTheDocument()
-      // It is a link once the page has asked whether Bala can use the Admin (#1703).
       const link = await waitFor(() => within(covered()).getByRole('link', { name: 'North Grocery' }))
-      expect(link.getAttribute('href')).toBe('/featherbase/admin/table/section/row/North%20Grocery')
+      // It opens inside Tickets (#1744).
+      expect(link.getAttribute('href')).toMatch(/^\/tickets\//)
+      expect(openRecordIn(link.getAttribute('href')!)).toMatchObject({ table: 'Section', row: 'North Grocery' })
       expect(within(covered()).getByText('07-Nov-2026')).toBeInTheDocument()
     })
     await step('when Anjali opens the ticket, "North Grocery" is plain text', async () => {

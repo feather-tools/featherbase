@@ -258,7 +258,8 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .more-menu button:hover:not(:disabled) { background: var(--color-subtle); }
 
 /* #1233 (UX spec): the reading order and sizes the UI standard sets for the ticket page. */
-.split { grid-template-columns: 360px minmax(0, 1fr); }
+/* #1744: with a record open beside the page, the list gives way before the ticket does. */
+.split { grid-template-columns: clamp(240px, 36%, 360px) minmax(0, 1fr); }
 .ticket-title { font-weight: 500; color: var(--color-ink); }
 .ticket-meta { font-size: 13px; color: var(--color-ink-muted); }
 .ticket-meta .unassigned { color: var(--color-ink-subtle); }

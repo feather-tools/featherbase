@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { withOpenRecord } from 'shared'
+import { openRecordIn, withOpenRecord } from 'shared'
 import { buttonClasses, ExternalLink, pageOffered, type RecordPageFor } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { useBarAddress } from '../lib/bar-address'
@@ -76,7 +76,7 @@ export function useRecentHref(): (entry: Pick<RecentEntry, 'kind' | 'key' | 'pat
   return ({ kind, key, path }) => {
     const row = kind === 'row' ? /^row:([^/]+)\/(.+)$/s.exec(key) : null
     const appRoot = `/${window.location.pathname.split('/')[1]}/`
-    return (row && !path.startsWith(appRoot) && way(row[1], row[2])) || path
+    return (row && (!path.startsWith(appRoot) || openRecordIn(path)) && way(row[1], row[2])) || path
   }
 }
 

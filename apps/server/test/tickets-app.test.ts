@@ -11,7 +11,7 @@ import { sql } from '../src/db'
 
 const directory = resolve('../..', 'example-apps/tickets')
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.29' },
+  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.30' },
 }) }, client.token, client.user)
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -68,7 +68,7 @@ const serialized = (value: unknown) => JSON.stringify(value)
 describe('Tickets independently installed product contract (#810)', () => {
   test('the separately chosen package exists with the approved identity', async () => {
     const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.29', entryTable: 'tickets.ticket' })
+    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.30', entryTable: 'tickets.ticket' })
   })
 
   test('app-free discovery has no tickets; explicit install has no samples or fake integrations', async ({ admin, createUser }) => {
