@@ -43,3 +43,74 @@ test("a row whose address uses ? opens with no page load, in the same sidebar", 
   expect(loads).toBe(0)
   expect(await Promise.all(rows.map((row) => row.evaluate((element) => element.isConnected)))).toEqual([true, true, true])
 })
+
+// Between apps a page does load. What must hold is its first frame: `pagereveal` is said just before it is painted.
+// The server is slow to answer, and an app's own script slow to come, as on a poor connection.
+interface FirstFrame { rows: string[]; account: string | null; recent: string[]; left: number | null; width: number | null }
+declare global { interface Window { firstFrame?: FirstFrame; frameThen?: Element | null } }
+
+async function watchFirstFrames(page: Page) {
+  await page.addInitScript(() => {
+    const sidebar = () => document.querySelector('featherbase-sidebar') ?? document.querySelector<HTMLElement>('[data-testid=admin-sidebar]')
+    window.addEventListener('pagereveal', () => {
+      const element = sidebar()
+      const inside = element?.shadowRoot ?? element
+      const words = (at: string) => [...(inside?.querySelectorAll(at) ?? [])].map((found) => found.textContent ?? '')
+      const box = element?.getBoundingClientRect()
+      window.firstFrame = {
+        rows: words('[data-sidebar-section] a'), account: words('[data-testid=session-user]')[0] ?? null, recent: words('[data-testid=sidebar-recent]'),
+        left: box?.left ?? null, width: box?.width ?? null,
+      }
+      window.frameThen = element?.shadowRoot?.querySelector('.sidebar-frame') ?? null
+    })
+  })
+}
+async function slowServer(page: Page) {
+  const late = (ms: number) => async (route: { continue: () => Promise<void> }) => { await new Promise((done) => setTimeout(done, ms)); await route.continue().catch(() => {}) }
+  await page.route('**/api/**', late(1500))
+  await page.route('**/stockroom/main.js', late(700))
+}
+async function goTo(page: Page, app: string) {
+  await page.getByRole('button', { name: /^Switch application/ }).click()
+  await page.getByRole('menuitemradio', { name: app }).click()
+}
+/** The Admin and the app opened once in this tab, so it remembers both; the test ends on the Admin's page. */
+async function openBoth(page: Page) {
+  await page.goto('/stockroom/?page=all')
+  await expect(appRow(page, 'On Shelves')).toContainText('2')
+  await expect(page.getByTestId('sidebar-recent').first()).toBeVisible()
+  await page.goto('/featherbase/admin')
+  await expect(page.getByTestId('home-page-nav').getByRole('link').first()).toBeVisible()
+  await expect(page.getByTestId('sidebar-recent').first()).toBeVisible()
+}
+
+test("an app's first frame has its sidebar, and the app's page takes over that one", async ({ page }) => {
+  await openBoth(page)
+  await watchFirstFrames(page)
+  await slowServer(page)
+  await goTo(page, 'Stockroom')
+  await page.waitForURL(/stockroom/)
+  await expect.poll(() => page.evaluate(() => window.firstFrame)).toMatchObject({
+    rows: [expect.stringContaining('Everything'), expect.stringContaining('On Shelves'), expect.stringContaining('In Boxes')],
+    account: expect.stringContaining('Administrator'), recent: expect.arrayContaining([expect.stringContaining('Everything')]), left: 0, width: 240,
+  })
+  await expect(heading(page, 'Everything')).toBeVisible()
+  await expect(page.getByText('Blue pen')).toBeVisible()
+  expect(await page.locator('featherbase-sidebar').count()).toBe(1)
+  expect(await page.evaluate(() => window.frameThen !== null && window.frameThen === document.querySelector('.page featherbase-sidebar')?.shadowRoot?.querySelector('.sidebar-frame'))).toBe(true)
+})
+
+test("the Admin's first frame has its sidebar, with its modules and Recently Opened", async ({ page }) => {
+  await openBoth(page)
+  const modules = await page.getByTestId('home-page-nav').getByRole('link').allTextContents()
+  await page.goto('/stockroom/?page=all')
+  await expect(appRow(page, 'On Shelves')).toContainText('2')
+  await watchFirstFrames(page)
+  await slowServer(page)
+  await goTo(page, 'Featherbase')
+  await page.waitForURL(/admin/, { timeout: 20_000 })
+  await expect.poll(() => page.evaluate(() => window.firstFrame)).toMatchObject({
+    rows: expect.arrayContaining(modules), account: expect.stringContaining('Administrator'),
+    recent: expect.arrayContaining([expect.stringContaining('Everything')]), left: 0, width: 240,
+  })
+})
