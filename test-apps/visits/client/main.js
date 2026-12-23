@@ -1,4 +1,4 @@
-// #1670: a package's page placing the platform's record and person picker, and the field for any other column. No build: React and the kit come from the
+// #1670: an app's page placing the platform's record and person picker, and the field for any other column. No build: React and the kit come from the
 // platform's import map, and the kit's page client signs in by the cookie. The visit is named in the address
 // (`#VIS-1`); the page reads it, lets the person pick its site and lead, and saves with their own rights.
 import { createElement as h, useEffect, useState } from 'react'

@@ -91,7 +91,7 @@ function readDeclared(name, file) {
     if (error instanceof SiteFileError) throw new DevError(`${name}: ${siteFileName(name)} ${error.message}`)
     throw error
   }
-  if (!declared.packages.length) throw new DevError(`${name}: ${siteFileName(name)} lists no packages`)
+  if (!declared.packages.length) throw new DevError(`${name}: ${siteFileName(name)} lists no apps in its "packages"`)
   return declared
 }
 

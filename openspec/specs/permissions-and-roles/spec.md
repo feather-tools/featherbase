@@ -548,7 +548,7 @@ Then the delete is refused and the grant stays
 ### Requirement: An app's tables open the administration like any table's
 
 A grant to read an installed app's tables SHALL count towards the administration as a grant on any other
-table does, whether or not the app has pages of its own. Until modules replace it, signing in SHALL still
+table does, whether or not the app has pages of its own. For now, signing in SHALL still
 send a person whose own roles reach only an app with pages of its own (its tables, its read-only copies, or
 grants the app ships) to that app, handed to its address where it has one; the administration stays open to them when they choose it.
 

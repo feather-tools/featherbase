@@ -492,7 +492,7 @@ describe('activating an upgrade', () => {
   test('of a version that was never committed is refused', async ({ admin }) => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
-    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed package version')
+    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed app version')
   })
 
   test('that adds mandatory access a drifted Table already has is refused', async ({ admin }) => {

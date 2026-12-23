@@ -1,5 +1,5 @@
-// UI-017: free-form tags on a row, the same in the Admin and on any package's page (#1653). It reads and writes
-// through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on a package's page.
+// UI-017: free-form tags on a row, the same in the Admin and on any app's page (#1653). It reads and writes
+// through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on an app's page.
 import { useState } from 'react'
 import { buttonClasses, touchTargetClasses } from './Button'
 import { cardClasses } from './Card'

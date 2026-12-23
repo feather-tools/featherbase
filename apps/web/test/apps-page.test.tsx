@@ -78,12 +78,12 @@ test("an app's details name each dataset it declares and the data source it need
   expect(within(adds).getByText('Datasets and required data sources').nextElementSibling).toHaveTextContent('sales (source: datasetproof-warehouse)')
 })
 
-test('an empty server catalog tells the operator how to make a trusted package available', async ({ admin }) => {
+test('an empty server catalog tells the operator how to make a trusted app available', async ({ admin }) => {
   await discoverAppLibrary([], null)
   try {
     renderApps(admin)
     expect(await screen.findByRole('heading', { name: 'No apps available' })).toBeInTheDocument()
-    expect(screen.getByText(/Ask the operator to supply a trusted app package/)).toBeInTheDocument()
+    expect(screen.getByText(/Ask the operator to supply a trusted app on this server/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Prepare and install' })).not.toBeInTheDocument()
   } finally {
     cleanup()
@@ -92,7 +92,7 @@ test('an empty server catalog tells the operator how to make a trusted package a
 })
 
 // Exercise the real trusted-source build and install endpoint, with a tiny
-// disposable package instead of building a real app's client in every test run.
+// disposable app instead of building a real app's client in every test run.
 async function withSource(build: string, run: () => Promise<void>, manifestChanges: Record<string, unknown> = {}) {
   const root = await mkdtemp(resolve('test/.apps-page-'))
   try {
@@ -121,7 +121,7 @@ test('explicit preparation shows progress, installs only after building, and off
     expect(screen.getByRole('region', { name: 'Other tasks details' })).toHaveTextContent('This app grants access to the All role.')
     await userEvent.click(prepare)
     expect(await screen.findByRole('button', { name: 'Preparing and installing…' })).toBeDisabled()
-    expect(screen.getByText(/Preparing the package, then installing/)).toBeInTheDocument()
+    expect(screen.getByText(/Preparing the app, then installing/)).toBeInTheDocument()
     const settings = await screen.findByRole('link', { name: 'Configure settings' }, { timeout: 15000 })
     const roles = screen.getByRole('link', { name: 'Configure role mappings' })
     for (const [link, table] of [[settings, 'App Setting'], [roles, 'App Role Binding']] as const) {
@@ -301,7 +301,7 @@ test('an app that declares no Table permissions says so', async ({ admin }) => {
   }, { permissions: [] })
 })
 
-// A package built before discovery: the server needs no preparation to install it.
+// An app built before discovery: the server needs no preparation to install it.
 async function withBuiltPackage(run: () => Promise<void>) {
   const root = await mkdtemp(resolve('test/.apps-page-'))
   try {
@@ -317,7 +317,7 @@ async function withBuiltPackage(run: () => Promise<void>) {
   }
 }
 
-test('a package already built is ready to install, and installs without preparing', async ({ admin }) => {
+test('an app already built is ready to install, and installs without preparing', async ({ admin }) => {
   await withBuiltPackage(async () => {
     renderApps(admin)
     const list = await screen.findByRole('navigation', { name: 'Available apps' })
@@ -334,14 +334,14 @@ test('a package already built is ready to install, and installs without preparin
   })
 }, 30000)
 
-test('an installed app whose package is gone says its runtime package is unavailable', async ({ admin }) => {
+test('an installed app whose files are gone says they are unavailable', async ({ admin }) => {
   await withBuiltPackage(async () => {
     await admin.post('/api/apps/prepare-install', { name: 'other' })
     await discoverAppLibrary([], null)
     await loadInstalledApps()
     renderApps(admin)
     const details = await screen.findByRole('region', { name: 'Other tasks details' })
-    expect(details).toHaveTextContent('Installed on this instance, but its runtime package is unavailable. Ask the operator to restore the installed package.')
+    expect(details).toHaveTextContent('Installed on this instance, but its files are unavailable. Ask the operator to restore the installed version.')
   })
 }, 30000)
 

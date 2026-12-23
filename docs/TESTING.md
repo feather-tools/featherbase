@@ -44,7 +44,7 @@ pnpm check:e2e-dsl                               # e2e specs use the DSL fixture
 ```
 
 Run `pnpm apps:prepare` after installing dependencies and before the server
-and web suites: it builds the app packages the suites install
+and web suites: it builds the apps the suites install
 (`example-apps/tickets`, `test-apps/scope-proof` and the other test apps;
 the apps have their own npm lockfiles and are not pnpm workspace members). CI
 and `./init.sh` do this for you. It installs and builds; it does not run the

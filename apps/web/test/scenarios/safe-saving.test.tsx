@@ -1,4 +1,4 @@
-// #1671: a package's form saves as safely as the Admin's. The page is the app's own small form for a Task, built on
+// #1671: an app's form saves as safely as the Admin's. The page is the app's own small form for a Task, built on
 // the kit's useRecordForm, signed in as the page's own client is (the tab's stored sign-in). In-process server; the
 // socket is the realtime bridge, carrying the server's own events.
 import { join, resolve } from 'node:path'
@@ -45,7 +45,7 @@ function TaskForm() {
   )
 }
 
-scenario("A Task edited on a package's page while someone else changes it", async ({ admin, createUser }, step) => {
+scenario("A Task edited on an app's page while someone else changes it", async ({ admin, createUser }, step) => {
   const theirQuantity = async (quantity: number) => {
     const row = await admin.get<Record<string, unknown>>(TASK)
     await admin.post('/api/save_row', { table: 'other.task', row: { ...row, quantity } })

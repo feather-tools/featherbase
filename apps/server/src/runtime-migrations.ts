@@ -710,7 +710,7 @@ export function validateMigrations(name: string, version: string, tables: State,
     ids.add(migration.id)
     previous = migration.toVersion
   }
-  if (previous && previous !== version) refuse('Migration history does not reach the package version')
+  if (previous && previous !== version) refuse('Migration history does not reach the app\'s version')
   const operations = migrations.flatMap(m => m.operations)
   const baseline = structuredClone(tables)
   // A refusal names the step it is in, so whoever ships the app knows which one to look at.

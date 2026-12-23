@@ -14,7 +14,7 @@ export function anyTableFilters(rows: ColumnDef[]): unknown[] {
 }
 
 // UI-006: the Admin's linked-row field. The picker is the UI kit's (#1670), the
-// same one a package's page shows; the Admin adds its own ways to the chosen
+// same one an app's page shows; the Admin adds its own ways to the chosen
 // row (◎ shows it in the drill pane, ↗ opens its form, #910), "+ Create new",
 // and the names and titles it already batches for the whole form.
 export function LinkControl({

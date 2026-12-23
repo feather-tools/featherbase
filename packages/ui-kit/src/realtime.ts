@@ -2,7 +2,7 @@ import { realtimeFrames } from 'shared'
 
 // RT-001/002/003: a single shared WebSocket to the server. Views subscribe
 // to channels and receive events; the socket auto-reconnects. The Admin and
-// a package's page each make one (#1672).
+// an app's page each make one (#1672).
 
 export interface RealtimeEvent {
   channel: string

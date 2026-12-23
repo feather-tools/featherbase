@@ -195,7 +195,7 @@ Health can inspect the environment selected by the operator without mutating it.
 (`package.json` + `featherbase.json`, which states the app's `version`) and site (`sites/<site>.json`) under the
 paths from their files alone: no database, no browser, no app code. Each app is
 read as install reads it, so its upgrade steps replay to its declaration; each
-site's packages, settings and linked Tables are checked. `--since` also
+site's apps, settings and linked Tables are checked. `--since` also
 lists what changed since that commit and needs an owner: grants, steps that
 destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
@@ -267,7 +267,7 @@ Here `<client>` is the repository's name: the folder's, with no
 database left under the name it had before, `fb_<client>_<site>`, is
 renamed on the next start or setup, its uploads folder with it (rename it back
 to undo). If it is in use, start stops and prints the `ALTER DATABASE` to run
-once it is free. Its packages are built/installed and its settings are applied,
+once it is free. Its apps are built/installed and its settings are applied,
 with its `local` environment on top.
 `--environment dev` applies a different environment's; `--made-up-data`, for a
 site whose file declares a `madeUpData` script, is local-only and
@@ -281,7 +281,7 @@ exit 0 means it passed.
 
 ### One file per site
 
-A site is what people visit: its packages and its settings, in one file
+A site is what people visit: its apps and its settings, in one file
 ([ADR 0031](../adr/0031-one-file-per-site.md)). It runs as several
 environments (`local`, `dev`, `staging`, `production`), each with its own
 address and database:
@@ -406,9 +406,9 @@ the ones it has.
 ### One install per repository
 
 A client's repository is one npm install (ADR 0030 §3, #1625): a root
-`package.json` whose workspaces are its packages, and one `package-lock.json`
+`package.json` whose workspaces are its apps, and one `package-lock.json`
 beside it. Start runs `npm ci` there when that lockfile changed, then builds
-each package the site lists where it is, and serves it from there. The image
+each app the site lists where it is, and serves it from there. The image
 build does the same, from the same lockfile. A `client-apps/<client>/` kept in
 a platform checkout is laid out the same way.
 
@@ -421,12 +421,12 @@ acme-apps/
   sites/  docs/  featherbase-repo.json
 ```
 
-A package's page gets React, `@featherbase/ui-kit` and `@featherbase/sdk`
+An app's page gets React, `@featherbase/ui-kit` and `@featherbase/sdk`
 from the platform when it runs. Its build leaves them out through the SDK's
 Vite preset (`featherbasePackage()` from `@featherbase/sdk/vite`), so the
 repository holds only their types. Those come as tarballs in `.featherbase/`,
 packed from the platform's source at the commit the repository pins, and each
-package names them as `file:../.featherbase/<tarball>`:
+app names them as `file:../.featherbase/<tarball>`:
 
 ```json
 "dependencies": {
@@ -439,7 +439,7 @@ Outside a page there is no import map. So a component test gets the kit's
 and the SDK's real code from `@featherbase/app-test-kit`, which carries their
 source: name it as a devDependency
 (`"@featherbase/app-test-kit": "file:../.featherbase/featherbase-app-test-kit.tgz"`).
-The preset points both names at that source under Vitest, with the package's
+The preset points both names at that source under Vitest, with the app's
 own copy of React, so one `vite.config` serves the page build and the tests.
 A server bundle that imports a formatter (`fmtINR`, `fmtCount` and the others
 in `format.ts`) gets code from the kit's tarball, which carries that one file,
@@ -470,9 +470,9 @@ skills are never touched. A folder of its own with a shared skill's name is
 refused, not overwritten, and a skill the platform stops sharing is removed
 when it was not edited.
 
-A repository laid out the way it was before, with a lockfile in each package
+A repository laid out the way it was before, with a lockfile in each app
 and no root `package.json`, is refused by start and by the image build, saying
-what to change: add the root `package.json`, remove each package's
+what to change: add the root `package.json`, remove each app's
 `package-lock.json` and `node_modules`, and run `npm install` at the root.
 
 Advanced administration is grouped by purpose:
@@ -551,7 +551,7 @@ prepare or install apps. In an Amp orb it starts the stack under the orb service
 supervisor so it survives pause/resume. Use the printed portal for browser access.
 Outside an orb it retains the local background-server boot path.
 
-Tests that install runtime packages must prepare fixtures explicitly:
+Tests that install apps must prepare fixtures explicitly:
 
 ```bash
 pnpm apps:prepare
