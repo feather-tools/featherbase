@@ -154,6 +154,16 @@ test('Recently Opened and the command bar move the app, and load any other addre
   expect(leave).toHaveBeenCalledWith('/featherbase/admin/all-tables')
 }, 30_000)
 
+test("the logo beside the app's name goes to the app's first page without loading it", async ({ admin }) => {
+  const shown = followAddress()
+  const { sidebar, leave } = await openStockroom(admin, FOLLOWS)
+  const home = await sidebar.findByTestId('top-bar-home')
+  expect(fireEvent.click(home, { metaKey: true })).toBe(true)
+  expect(fireEvent.click(home)).toBe(false)
+  expect(shown).toEqual(['/stockroom/'])
+  expect(leave).not.toHaveBeenCalled()
+})
+
 test('a click with a modifier key, or one the app has handled, is left alone', async ({ admin }) => {
   const shown = followAddress()
   const { app, leave } = await openStockroom(admin, FOLLOWS)
