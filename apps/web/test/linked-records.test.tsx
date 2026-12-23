@@ -12,25 +12,31 @@ const titled = { title_column: 'title' }
 
 interface World { meta: Record<string, unknown>; record: Record<string, unknown>; connections: { table: string; count: number }[]; rows: Record<string, Record<string, unknown>[]>; titles?: Record<string, string>; refused?: RegExp; status?: number }
 function show(world: World, props: Partial<Parameters<typeof LinkedRecords>[0]> = {}, children?: React.ReactNode) {
+  // Each answer is a new one, as from a server.
   const get = vi.fn(async (path: string) => {
     if (world.refused?.test(path)) throw Object.assign(new Error('Not permitted'), { status: world.status ?? 403 })
     const url = new URL(path, 'http://made.up')
     const [, name, id] = /^\/api\/table\/([^/:]+)(?:\/([^:]+))?/.exec(url.pathname) ?? []
-    if (url.pathname.endsWith(':connections')) return { connections: world.connections }
-    if (url.pathname.endsWith(':meta')) return world.meta[name!]
-    if (id) return world.record
+    if (url.pathname.endsWith(':connections')) return structuredClone({ connections: world.connections })
+    if (url.pathname.endsWith(':meta')) return structuredClone(world.meta[name!])
+    if (id) return structuredClone(world.record)
     if (name === undefined) return { date_format: 'dd-mon-yyyy', currency: 'INR', currency_precision: 2, float_precision: 2 }
     const rows = world.rows[name] ?? []
-    return { data: rows.slice(0, Number(url.searchParams.get('limit_page_length'))), total: rows.length }
+    // As the server does: only the fields asked for come back.
+    const fields = JSON.parse(url.searchParams.get('fields') ?? '[]') as string[]
+    const asked = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => fields.includes(k))))
+    return { data: asked.slice(0, Number(url.searchParams.get('limit_page_length'))), total: rows.length }
   })
+  const heard = new Map<string, (event: { channel: string }) => void>()
+  const listen = (channels: string[], hear: (event: { channel: string }) => void) => { for (const c of channels) heard.set(c, hear); return () => {} }
   const post = vi.fn(async (_path: string, body: { rows: { table: string; row_id: string }[] }) => ({
     titles: body.rows.filter((r) => world.titles?.[r.row_id]).map((r) => ({ ...r, title: world.titles![r.row_id] })),
   }))
-  const calls = { get, post, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(), download: vi.fn() } as unknown as PlatformCalls
+  const calls = { get, post, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(), download: vi.fn(), listen } as unknown as PlatformCalls
   render(<PlatformProvider calls={calls}><RecordPagesProvider pageFor={(t, id) => `#${t}/${id}`}>
     <LinkedRecords table="Site" row="BAY" {...props} />{children}
   </RecordPagesProvider></PlatformProvider>)
-  return { get, world }
+  return { get, world, heard }
 }
 /** The window regains focus: every shown read is read again. */
 const focus = () => act(async () => { window.dispatchEvent(new Event('focus')) })
@@ -102,13 +108,14 @@ test('a page with a pane opens a linked record in it, and adds its own ways on',
   expect(screen.getByText('Visit: 1 of 1')).toBeInTheDocument()
 })
 
-test('the first record linked while the page is open shows', async () => {
+test('the first record linked while the page is open shows, whoever links it', async () => {
   const visits: Record<string, unknown>[] = []
   const connections = [from('Visit', 0)]
-  function Add() { const changed = usePlatformChange(); return <button onClick={() => { visits.push({ row_id: 'V-1', title: 'Gate', site: 'BAY' }); connections[0]!.count = 1; void changed('/api/table/Visit') }}>Add</button> }
-  show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections, rows: { Visit: visits } }, {}, <Add />)
+  const { heard } = show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections, rows: { Visit: visits } })
   expect(await screen.findByText('Nothing points at this site yet.')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  visits.push({ row_id: 'V-1', title: 'Gate', site: 'BAY' }); connections[0]!.count = 1
+  const channel = [...heard.keys()].find((c) => c.includes('Visit'))!
+  await act(async () => heard.get(channel)!({ channel }))
   expect(await screen.findByRole('link', { name: 'Gate' })).toBeInTheDocument()
   expect(screen.queryByText('Nothing points at this site yet.')).toBeNull()
 })
@@ -131,20 +138,47 @@ test('a read that fails for a moment keeps what is shown; one refused takes it a
   world.status = 403
   await focus()
   await waitFor(() => expect(screen.queryByRole('link', { name: 'Gate' })).toBeNull())
+  // A failure after the refusal does not bring it back.
+  world.status = 502
+  await focus()
+  expect(screen.queryByRole('link', { name: 'Gate' })).toBeNull()
+  world.refused = undefined
+  await focus()
+  expect(await screen.findByRole('link', { name: 'Gate' })).toBeInTheDocument()
+})
+
+test.each([401, 403, 404, 417])('a group refused (%i) while it shows loses its rows and its number', async (status) => {
+  const { world } = show({ meta: { Site: SITE, Visit: VISIT }, record: bayside, connections: [from('Visit', 1)], rows: { Visit: [{ row_id: 'V-1', title: 'Gate', site: 'BAY' }] } })
+  expect(await screen.findByRole('link', { name: 'Gate' })).toBeInTheDocument()
+  Object.assign(world, { refused: /Visit\?/, status })
+  await focus()
+  expect(await screen.findByRole('alert')).toHaveTextContent('These records could not be read.')
+  expect(screen.queryByRole('link', { name: 'Gate' })).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Visit' })).toBeInTheDocument()
+})
+
+test("a Table whose description could not be read says so, and does not load for ever", async () => {
+  show({ meta: { Site: SITE }, record: bayside, connections: [from('Visit', 1)], rows: {}, refused: /Visit:meta$/, status: 502 })
+  expect(await screen.findByRole('alert')).toHaveTextContent('These records could not be read.')
+  expect(screen.queryByText('Loading…')).toBeNull()
 })
 
 test("records whose title the reader may not see are still listed, in an order the server takes", async () => {
   const { get } = show({ meta: { Site: SITE, Visit: { ...VISIT, readable_columns: ['site'] } }, record: bayside, connections: [from('Visit', 1)], rows: { Visit: [{ row_id: 'V-1', site: 'BAY' }] } })
-  expect(await screen.findByTestId('linked-row')).toBeInTheDocument()
+  // Told by what it is and its code, never by the id its link holds.
+  expect(within(await screen.findByTestId('linked-row')).getByRole('link')).toHaveTextContent(/^Visit$/)
+  expect(screen.getByTestId('linked-row')).not.toHaveTextContent('BAY')
   expect(get.mock.calls.map(([path]) => decodeURIComponent(path)).filter((path) => /Visit\?/.test(path) && /title/.test(path))).toEqual([])
 })
 
 test("a record titled by a link reads by that record's name, never its id", async () => {
-  const posting = described('Posting', [link('person', 'Person'), column('note')], { title_column: 'person' })
+  const posting = described('Posting', [link('site', 'Site'), link('person', 'Person'), column('note')], { title_column: 'person' })
   show({ meta: { Site: SITE, Posting: posting, Person: described('Person', [], titled) }, record: bayside, connections: [from('Posting', 1)],
-    rows: { Posting: [{ row_id: 'P-1', person: 'psn_krfsb4bekjnt36wjxtus', note: 'Nights' }, { row_id: 'P-2', person: 'psn_aljzl2ydxfyd4l5ox25o', note: 'Days' }] }, titles: { psn_krfsb4bekjnt36wjxtus: 'Asha' } })
+    rows: { Posting: [{ row_id: 'P-1', site: 'BAY', person: 'psn_krfsb4bekjnt36wjxtus', note: 'Nights' }, { row_id: 'P-2', site: 'BAY', person: 'psn_aljzl2ydxfyd4l5ox25o', note: 'Days' }, { row_id: 'P-3', site: 'BAY', person: 'psn_aljzl2ydxfyd4l5ox25o' }] }, titles: { psn_krfsb4bekjnt36wjxtus: 'Asha' } })
   expect(await screen.findByRole('link', { name: 'Asha' })).toHaveAttribute('href', '#Posting/P-1')
   // One the reader may not read: the row's own words.
   expect(screen.getByRole('link', { name: 'Days' })).toHaveAttribute('href', '#Posting/P-2')
+  expect(screen.getByRole('link', { name: 'Posting' })).toHaveAttribute('href', '#Posting/P-3')
   expect(document.body.innerHTML).not.toMatch(/psn_/)
+  for (const row of screen.getAllByTestId('linked-row')) expect(row).not.toHaveTextContent('BAY')
 })
