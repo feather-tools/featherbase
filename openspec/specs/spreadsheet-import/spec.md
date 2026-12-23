@@ -107,12 +107,7 @@ digit, rather than being turned into a smaller number.
 An import request SHALL be refused as a whole, with nothing written, when the
 user may not add the rows it would add or change the rows it would change.
 This holds wherever in the request the refused row sits, and whether the
-reason is the Table, the row or one of its columns. A check SHALL be refused
-to a user who may neither add nor change rows of the Table; for anyone else it
-SHALL report each row they may not add or change, with the reason. A page
-SHALL leave out the rows its last check reported so. An app's page SHALL check
-the whole file before sending any of it, and send it only once the person has
-seen the rows left out.
+reason is the Table, the row or one of its columns.
 
 #### Scenario: A user who can't add rows is turned away
 
@@ -130,6 +125,21 @@ And no visit was added
 When they check the same file
 Then the check says two rows are ready and names the second as the one they may not add
 ```
+
+### Requirement: A check names the rows a person may not add or change
+
+A check SHALL be refused to a user who may neither add nor change rows of the
+Table, nor change the matched rows because they are shared with them. For
+anyone who may add or change rows of the Table it SHALL report each row they
+may not, with the reason. A page SHALL leave out the rows its last check
+reported so. An app's page SHALL check the whole file before sending any of it,
+and send it only once the person has seen the rows left out.
+
+#### Scenario: A row shared with the person can be checked
+
+- **WHEN** a user who may only read a table checks a file that changes the one
+  row shared with them for changing
+- **THEN** the check says that row changes, as the import then does
 
 ### Requirement: Add new rows or update the ones that match
 
