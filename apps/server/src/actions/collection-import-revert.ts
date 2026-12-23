@@ -76,7 +76,7 @@ export function planRevert<Row extends CurrentRow>(
     }
     // action === 'updated'
     if (!cur) plan.skipped.push({ row_id: t.row_id, reason: 'row-deleted' })
-    else if (back.has(t.row_id)) plan.skipped.push({ row_id: t.row_id, reason: 'put-back' })
+    else if (back.has(t.row_id) && !override.has(t.row_id)) plan.skipped.push({ row_id: t.row_id, reason: 'put-back' })
     else if (!stampMatches(t, cur) && !override.has(t.row_id))
       plan.skipped.push({ row_id: t.row_id, reason: 'edited-after' })
     else if (!trackChanges) plan.skipped.push({ row_id: t.row_id, reason: 'no-version-trail' })

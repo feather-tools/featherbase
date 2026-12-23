@@ -241,6 +241,17 @@ describe('#1667 who may undo what', () => {
     expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).not.toBeNull()
   })
 
+  test('a row two sheets of one import both changed goes all the way back when asked for by name', async ({ admin }) => {
+    await prices(admin)
+    await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
+    await change(admin, 'two-sheets', [{ item: 'Salt', price: 25 }])
+    await change(admin, 'two-sheets', [{ item: 'Salt', price: 30 }])
+    const { Salt } = await ids()
+    expect(await undo(admin, 'two-sheets')).toMatchObject({ restored: 1, skipped: [{ row_id: Salt, reason: 'edited-after' }] })
+    await undo(admin, 'two-sheets', { override: [Salt] })
+    expect(await stored()).toEqual({ Salt: 20 })
+  })
+
   test("undoing one's own rows does not close an import that also wrote an edited row they can't see", async ({ admin, createUser }) => {
     await prices(admin)
     const ben = await createUserWithRole(admin, createUser, ownRows)
