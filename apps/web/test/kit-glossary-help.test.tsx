@@ -2,10 +2,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { GlossaryHelp, PlatformProvider, PlatformRefusal, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
+import { GlossaryHelp, PlatformProvider, PlatformRefusal, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
 
 const term = (id: string, name: string, more: object = {}) => ({
-  id, term: name, app: null, appTitle: null, definition: `What ${name} means.`, examples: [], avoid: [], describes: [], picture: null,
+  id, canOpen: true, term: name, app: null, appTitle: null, definition: `What ${name} means.`, examples: [], avoid: [], describes: [], picture: null,
   editedHere: false, appWordingChanged: false, ...more,
 })
 const terms = [
@@ -20,7 +20,7 @@ const draw = async (calls: PlatformCalls, node: React.ReactNode) => {
 }
 const offered = () => screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label'))
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetOpens(); thisPageIsTheAdmin() })
+afterEach(() => { cleanup(); thisPageIsTheAdmin() })
 
 it('finds a word whatever its case, a Table by the term that describes it, and one app\'s term when named', async () => {
   const calls = platform(async () => ({ terms }))
@@ -44,14 +44,12 @@ it('shows nothing, and no error, while the glossary is read, when it is refused 
 })
 
 it('the term\'s name is a link for someone who may open it, and plain text for someone who may not', async () => {
-  const open = async (tables: string[]) => {
-    forgetOpens()
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ tables })))
-    await draw(platform(async () => ({ terms })), <GlossaryHelp word="Shelf" />)
+  const open = async (canOpen: boolean) => {
+    await draw(platform(async () => ({ terms: [term('t3', 'Shelf', { canOpen })] })), <GlossaryHelp word="Shelf" />)
     await userEvent.click(screen.getByRole('button'))
     return screen.findByRole('dialog', { name: 'Shelf' })
   }
-  const name = await within(await open(['Glossary Term'])).findByRole('link', { name: 'Shelf' })
+  const name = within(await open(true)).getByRole('link', { name: 'Shelf' })
   expect(name).toHaveAttribute('href', '/featherbase/admin/table/glossary-term/row/t3')
   // From an app's page it opens in a new tab: what the person was typing there stays.
   const opened = vi.spyOn(window, 'open').mockReturnValue(null)
@@ -59,7 +57,7 @@ it('the term\'s name is a link for someone who may open it, and plain text for s
   expect(opened).toHaveBeenCalledWith('/featherbase/admin/table/glossary-term/row/t3', '_blank', 'noopener')
   opened.mockRestore()
   cleanup()
-  const help = await open([])
+  const help = await open(false)
   expect(within(help).queryByRole('link', { name: 'Shelf' })).toBeNull()
   expect(within(help).getByText('Shelf')).toBeInTheDocument()
 })

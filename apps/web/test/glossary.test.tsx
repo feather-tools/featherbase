@@ -248,6 +248,28 @@ test('a term\'s name opens its record for someone who may open it, and is plain 
   expect(screen.queryByRole('link', { name: 'Planogram' })).not.toBeInTheDocument()
 })
 
+test('the "?" links a term\'s name only where the person may open that term', async ({ admin, createUser }) => {
+  await stockCount(admin)
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Counter' } })
+  await grantRole(admin, { table: 'Stock Count', role: 'Counter', can_read: true })
+  // Only the terms they made.
+  await sql`delete from permission where ref_table = 'Glossary Term' and operation = 'read'`
+  await grantRole(admin, { table: 'Glossary Term', role: 'Counter', can_read: true, can_create: true, own_rows_only: true })
+  const counter = await createUser({ email: 'counter@example.test', roles: ['Counter'] })
+  const own = (await addTerm(counter, { term: 'Recount', definition: 'A second walk along the aisle.', describes: [{ link_table: 'Stock Count' }] })).row_id
+  await renderApp('/featherbase/admin/table/stock-count', counter)
+  await userEvent.click(await screen.findByRole('button', { name: 'What is Recount?' }))
+  expect(await within(await screen.findByRole('dialog', { name: 'Recount' })).findByRole('link', { name: 'Recount' }))
+    .toHaveAttribute('href', `/featherbase/admin/table/glossary-term/row/${own}`)
+  await userEvent.click(screen.getByRole('button', { name: 'What is Stock count?' }))
+  const help = await screen.findByRole('dialog', { name: 'Stock count' })
+  expect(help).toHaveTextContent('One walk along an aisle')
+  expect(within(help).getByRole('link', { name: 'Open in the glossary' })).toBeInTheDocument()
+  // A wrong link would come late, from asking the server: long enough for it to arrive.
+  await new Promise((done) => setTimeout(done, 300))
+  expect(within(help).queryByRole('link', { name: 'Stock count' })).not.toBeInTheDocument()
+})
+
 // Moved from the deleted e2e/glossary.spec.ts. jsdom does not scroll, so the
 // scroll itself is stood in for: what is checked is that the page asks for
 // the chosen term, the one the address names, to be brought into view.
