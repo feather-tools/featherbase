@@ -1,13 +1,14 @@
 // runtime-pages' server scenarios (#1410): who may save a page, what a wrong
 // page is told, and an agent building one through /mcp. The scenarios a
 // person reads on screen are in apps/web/test/scenarios/.
-import { describe, expect } from 'vitest'
+import { describe, expect, onTestFinished } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { PAGE_STARTER } from 'shared'
 import { test } from '../pg-test'
 import { expectApiError, expectRefused, makeTable, patchDoc } from '../fixtures'
 import { scenarioFor } from '../scenario'
 import { connectAgent, issueToken, type Agent } from '../agent-driver'
+import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 
 const scenario = scenarioFor(test, 'runtime-pages')
 
@@ -63,6 +64,23 @@ describe('runtime-pages', () => {
       const refusal = await expectApiError(save, { status: 417 })
       expect((refusal as unknown as { fields: Record<string, string> }).fields).toEqual({ 'line 1': '"Reorder Line" has no column "planed_qty"' })
     })
+  })
+
+  scenario('A page can be changed while one of its apps is off', async ({ admin }, step) => {
+    onTestFinished(removeDepotAndShop)
+    const html = (heading: string) => `<h2>${heading}</h2><fb-list table="Reorder Line" columns="item"></fb-list><fb-list table="depot.place" columns="title"></fb-list>`
+    let world!: Awaited<ReturnType<typeof depotAndShop>>
+    await step('a page that lists "Reorder Line" and a Table of an app', async () => {
+      await reorderLine(admin)
+      world = await depotAndShop(admin)
+      await admin.post(PAGE, reorderPlan(html('Next month')))
+    })
+    await step('that app is switched off', () => world.stop('switched off'))
+    await step('the user changes the page\'s heading', async () => {
+      const { updated_at } = await admin.get<{ updated_at: string }>(`${PAGE}/reorder-plan`)
+      await patchDoc(admin, `${PAGE}/reorder-plan`, { draft_html: html('Next week'), updated_at })
+    })
+    await step('the change is saved', async () => expect(await admin.get(`${PAGE}/reorder-plan`)).toMatchObject({ draft_html: html('Next week') }))
   })
 
   scenario('A change is seen by everyone only once it is published', async ({ admin, createUser }, step) => {

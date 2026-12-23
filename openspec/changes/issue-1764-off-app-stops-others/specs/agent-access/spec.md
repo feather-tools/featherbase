@@ -17,18 +17,22 @@ Then "Customer" is listed
 And "Payroll" is not
 ```
 
-#### Scenario: An app that is not available leaves the other Tables listed
+#### Scenario: An app that is switched off leaves the other Tables listed
 
 ```gherkin
-Given the user can read "Customer" and a Table "Place" of the app "Depot"
-And the app "Depot" is <state>
+Given the user can read "Order" of the app "Shop" and "Place" of the app "Depot"
+And the app "Depot" is switched off
 When the agent asks which Tables it can work with
-Then "Customer" is listed
+Then "Order" is listed
 And "Place" is not
+```
 
-Examples:
-| state                          |
-| switched off                   |
-| switched off and its code gone |
-| on but its code gone           |
+#### Scenario: An app that can't run leaves the other Tables listed
+
+```gherkin
+Given the user can read "Order" of the app "Shop" and "Place" of the app "Depot"
+And the app "Depot" is on, but this server does not have its code
+When the agent asks which Tables it can work with
+Then "Order" is listed
+And "Place" is not
 ```
