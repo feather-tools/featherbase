@@ -308,7 +308,7 @@ export function MadeAppGone({ name }: { name: string }) {
   if (!catalog.data && !catalog.error) return null
   if (installed) return null
   return (
-    <div className="flex min-h-[60vh] items-center justify-center" data-testid="made-app-gone">
+    <div className="flex items-center justify-center py-24" data-testid="made-app-gone">
       <EmptyState title="This App Isn’t Here" body={`There is no app at ${madeAppHref(name)}, or it has not been opened to you.`}
         action={<a className="text-sm font-medium text-action hover:underline" href="/featherbase/">Back To Featherbase</a>} />
     </div>
