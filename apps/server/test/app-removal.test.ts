@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
 import { activeApps } from '../src/app-lifecycle'
 import { discoverPackages } from '../src/runtime-packages'
 import { createTable, createView } from '../src/table-engine'
@@ -309,6 +310,24 @@ describe('what stands in the way is named, and nothing is removed', () => {
     await expectRefused(ask(admin, { name: 'storeroom', planId, confirm: 'storeroom' }), 409, 'Order.shelf links to storeroom.shelf')
     expect(await rowsOf('table_def', `name = '${SHELF}'`)).toBe(1)
     expect(Number((await sql`select count(*)::int as n from storeroom.shelf`)[0].n)).toBe(2)
+  })
+
+  test('each can be cleared while the app is off and its code is gone, and then it is removed', async ({ admin }) => {
+    await storeroom(admin)
+    await createView({ name: 'Low Shelves', kind: 'view', view_of: SHELF, view_filters: [['title', '=', 'Bolts']] })
+    await createTable({ name: 'Order', module: 'Places', columns: [text('title'), link('shelf', SHELF)] })
+    await createTable({ name: 'Memo', module: 'Places', columns: [{ column_name: 'about_table', column_type: 'Reference', reference_table: 'Table' },
+      { column_name: 'about', column_type: 'Reference', table_column: 'about_table', choices: `${SHELF}\nOrder` }] })
+    await switchOff(admin, 'storeroom')
+    await codeGone()
+    invalidateMeta()
+    expect((await preview(admin, 'storeroom')).blockers).toHaveLength(3)
+    await admin.delete('/api/table_def/Low%20Shelves')
+    await admin.put('/api/table_def/Order', { name: 'Order', columns: [text('title')], remove_columns: ['shelf'] })
+    await admin.put('/api/table_def/Memo', { name: 'Memo', columns: [{ column_name: 'about_table', column_type: 'Reference', reference_table: 'Table' },
+      { column_name: 'about', column_type: 'Reference', table_column: 'about_table', choices: 'Order' }] })
+    expect((await preview(admin, 'storeroom')).blockers).toEqual([])
+    await remove(admin, 'storeroom')
   })
 
   test("someone's deeper access that rests on a grant the app made", async ({ admin }) => {
