@@ -175,7 +175,11 @@ class Wizard {
 
   async unchangedUndoText() {
     await this.user.click(screen.getByTestId('iw-revert-open-h0'))
-    return this.text(await screen.findByTestId('iw-revert-preview-h0', {}, WAIT))
+    const preview = await screen.findByTestId('iw-revert-preview-h0', {}, WAIT)
+    // Ten rows are named at first; the rest are a press away.
+    const more = within(preview).queryByRole('button', { name: / more$/ })
+    if (more) await this.user.click(more)
+    return this.text(preview)
   }
 
   // ---- A new table's columns ----

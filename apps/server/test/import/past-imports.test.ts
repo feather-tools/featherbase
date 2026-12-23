@@ -15,7 +15,7 @@ interface Run {
   run_id: string; file_name: string | null; inserted: number; updated: number; failed: number; added_there: number
   others: boolean; mine: boolean; reverted_at: string | null; undo_refusal: string | null
 }
-interface Opened { run: Run; rows: { row_id: string; wrote: string; now: string }[]; more_rows: number; reasons: string | null }
+interface Opened { run: Run; rows: { row_id: string; wrote: string; now: string }[]; more_rows: number }
 interface Undone { restored: number; deleted: number; skipped: { row_id: string; reason: string }[]; skipped_unseen?: boolean; failed: { row_id: string; message: string }[] }
 
 const prices = (admin: TestClient) => makeTable(admin, {
@@ -105,10 +105,7 @@ describe('#1667 who sees which past imports', () => {
     const ben = await createUserWithRole(admin, createUser, ownRows)
     await readsRecords(admin, ownRows.role)
     await bring(admin, 'admin-run', [{ item: 'Rice', price: 60 }, { item: 'Salt', price: 'many' }])
-    const { run, rows, more_rows, reasons } = await open(ben, 'admin-run')
-    expect({ run, rows, more_rows, reasons }).toMatchObject({ run: { inserted: 0, updated: 0, failed: 1, others: true }, rows: [], more_rows: 0, reasons: null })
-    // Why a row was refused can quote the file, so only the person who brought it is told.
-    expect((await open(admin, 'admin-run')).reasons).toContain('#1')
+    expect(await open(ben, 'admin-run')).toEqual({ run: expect.objectContaining({ inserted: 0, updated: 0, failed: 1, others: true }), rows: [], more_rows: 0 })
   })
 
   test('an import tells which of its rows were edited since and which are gone', async ({ admin, createUser }) => {
@@ -207,16 +204,52 @@ describe('#1667 who may undo what', () => {
     expect(said).toEqual({ added: 'Undoing this removes rows, and you may not delete rows here.', changed: null })
   })
 
-  test('an undo that could put nothing back leaves the import as it was, to undo later', async ({ admin }) => {
+  test('an undo that left refused rows stays open: later only those are left to undo', async ({ admin }) => {
     await prices(admin)
-    await bring(admin, 'admin-run', [{ item: 'Rice', price: 60 }])
+    await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
+    await change(admin, 'second', [{ item: 'Salt', price: 25 }, { item: 'Rice', price: 60 }, { item: 'Dal', price: 90 }])
+    const { Rice, Salt, Dal } = await ids()
     await makeTable(admin, { name: 'Past Order', columns: [{ column_name: 'price', column_type: 'Reference', reference_table: LIST }] })
-    const order = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Past Order', row: { price: (await ids()).Rice } })
-    expect(await undo(admin, 'admin-run')).toMatchObject({ deleted: 0, failed: [{ row_id: (await ids()).Rice }] })
-    expect((await runs(admin))[0].reverted_at).toBeNull()
+    const order = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Past Order', row: { price: Rice } })
+    expect(await undo(admin, 'second')).toMatchObject({ restored: 1, deleted: 1, failed: [{ row_id: Rice }] })
+    // What the undo put back is not a later edit, nor offered as one.
+    expect(await open(admin, 'second')).toMatchObject({
+      run: { reverted_at: null }, rows: [{ row_id: Salt, now: 'put-back' }, { row_id: Rice, now: 'there' }, { row_id: Dal, now: 'gone' }],
+    })
     await sql`delete from version where ref_name = ${order.row_id}`
     await admin.delete(`/api/table/Past%20Order/${order.row_id}`)
-    expect(await undo(admin, 'admin-run')).toMatchObject({ deleted: 1 })
-    expect((await runs(admin))[0].reverted_at).not.toBeNull()
+    expect(await undo(admin, 'second', { dry_run: true })).toMatchObject({
+      restored: 0, deleted: 1, skipped: [{ row_id: Salt, reason: 'put-back' }, { row_id: Dal, reason: 'already-gone' }],
+    })
+    expect(await undo(admin, 'second')).toMatchObject({ deleted: 1, failed: [] })
+    expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).not.toBeNull()
+    expect(await stored()).toEqual({ Salt: 20 })
+    // Edited after it was put back, it is an edit again.
+    await change(admin, 'third', [{ item: 'Salt', price: 21 }])
+    expect((await open(admin, 'second')).rows[0]).toMatchObject({ row_id: Salt, now: 'edited' })
+  })
+
+  test('an undo that only found later edits leaves the import open to undo those too', async ({ admin }) => {
+    await prices(admin)
+    await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
+    await change(admin, 'second', [{ item: 'Salt', price: 25 }])
+    await change(admin, 'third', [{ item: 'Salt', price: 26 }])
+    const { Salt } = await ids()
+    expect(await undo(admin, 'second')).toMatchObject({ restored: 0, deleted: 0, skipped: [{ row_id: Salt, reason: 'edited-after' }] })
+    expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).toBeNull()
+    expect(await undo(admin, 'second', { override: [Salt] })).toMatchObject({ restored: 1 })
+    expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).not.toBeNull()
+  })
+
+  test("undoing one's own rows does not close an import that also wrote an edited row they can't see", async ({ admin, createUser }) => {
+    await prices(admin)
+    const ben = await createUserWithRole(admin, createUser, ownRows)
+    await readsRecords(admin, ownRows.role)
+    await bring(ben, 'ben-run', [{ item: 'Rice', price: 60 }])
+    await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
+    await change(admin, 'second', [{ item: 'Rice', price: 65 }, { item: 'Salt', price: 25 }])
+    await change(admin, 'third', [{ item: 'Salt', price: 26 }])
+    expect(await undo(ben, 'second')).toMatchObject({ restored: 1, skipped_unseen: true })
+    expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).toBeNull()
   })
 })

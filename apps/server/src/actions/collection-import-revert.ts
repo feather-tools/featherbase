@@ -16,7 +16,7 @@ import { actionTransaction } from '../action-transaction'
 // recovery path).
 import { AppError, errorMessage, orWhenRefused } from '../errors'
 import { deleteDoc, saveDoc, getDoc } from '../document'
-import { isTheAddedRow, runParts, touchedBy, writtenRows, type StoredRow } from '../import-runs'
+import { isTheAddedRow, putBack, runParts, touchedBy, writtenRows, type StoredRow } from '../import-runs'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
 import { assertDocPermission, checkUserPermissions, getScopeMap, includesColumn, isPrivileged, isSharedWith, permissionScope, permittedColumns } from '../permissions'
 import { rowInPlaces } from '../place-scope'
@@ -28,6 +28,7 @@ import type { TouchedRow } from './collection-import'
 
 type SkipReason =
   | 'edited-after'
+  | 'put-back'
   | 'row-deleted'
   | 'already-gone'
   | 'unchanged'
@@ -60,6 +61,8 @@ export function planRevert<Row extends CurrentRow>(
   current: Map<string, Row>,
   override: Set<string>,
   trackChanges: boolean,
+  /** Rows an earlier undo of this run already put back. */
+  back: Set<string> = new Set(),
 ): Plan<Row> {
   const plan: Plan<Row> = { restores: [], deletes: [], skipped: [] }
   for (const t of recorded) {
@@ -73,6 +76,7 @@ export function planRevert<Row extends CurrentRow>(
     }
     // action === 'updated'
     if (!cur) plan.skipped.push({ row_id: t.row_id, reason: 'row-deleted' })
+    else if (back.has(t.row_id)) plan.skipped.push({ row_id: t.row_id, reason: 'put-back' })
     else if (!stampMatches(t, cur) && !override.has(t.row_id))
       plan.skipped.push({ row_id: t.row_id, reason: 'edited-after' })
     else if (!trackChanges) plan.skipped.push({ row_id: t.row_id, reason: 'no-version-trail' })
@@ -153,7 +157,7 @@ registerCollectionAction('import-revert', {
         `Import run ${runId} recorded no written rows (runs from before revert existed cannot be reverted)`,
       )
 
-    const { stored, told } = await writtenRows(user.row_id, meta, parts)
+    const { stored, told } = await writtenRows(user.row_id, meta, parts, { whole: true })
     const override = new Set(overrideArg as string[])
     // A row they can't read is not confirmed as one this run wrote.
     for (const name of override)
@@ -163,7 +167,7 @@ registerCollectionAction('import-revert', {
     // A row made later under an added row's id is not the import's to delete.
     const current = new Map(stored)
     for (const t of recorded) if (t.action === 'inserted' && !isTheAddedRow(t, stored.get(t.row_id))) current.delete(t.row_id)
-    const plan = planRevert(recorded, current, override, meta.track_changes)
+    const plan = planRevert(recorded, current, override, meta.track_changes, await putBack(table, runId, recorded.flatMap((t) => (t.version ? [t.row_id] : []))))
 
     // Before-values for every restore, in one read. Without them (a version
     // is a normal table row, and can go) a restore would fabricate data.
@@ -240,15 +244,19 @@ registerCollectionAction('import-revert', {
     }
 
     // J1.5: the run's log entries record the revert. System-written like the
-    // log itself; best-effort for the same reason writeImportLog is. When
-    // every row it tried was refused, nothing is undone and it stays open.
-    if (restored + deleted > 0 || !failed.length) {
+    // log itself; best-effort for the same reason writeImportLog is. A run
+    // stays open while there is more of it to undo: rows refused now, or
+    // edited rows nobody was asked about (nothing else was there to undo, or
+    // the person can't see them).
+    const undid = restored + deleted > 0
+    const askable = plan.skipped.some((s) => s.reason === 'edited-after' && (!undid || !told.has(s.row_id)))
+    const done = !failed.length && !askable
+    if (undid || done)
       await sql`update featherbase.import_conflict set closed = true where ref_table = ${table} and run_id = ${runId}`
-      const now = new Date().toISOString()
+    if (done)
       await sql`
         update ${sql(platformRelation(tableName('Import Log')))}
-        set reverted_at = ${now} where row_id = any(${parts.map((p) => p.row_id)})`.catch(() => {})
-    }
+        set reverted_at = ${new Date().toISOString()} where row_id = any(${parts.map((p) => p.row_id)})`.catch(() => {})
 
     return { restored, deleted, skipped, ...unseen, failed }
   },

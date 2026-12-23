@@ -6,7 +6,7 @@ import { TableImport } from './TableImport'
 /** A made-up platform with one answer about what may be imported, and a check that finds one row to refuse. Made once
  *  per story: the kit keeps one store per client. */
 const platform = (options: object, runs: object[] = []): PlatformCalls => ({
-  get: async <T,>(path: string) => (path.includes(':import-runs') ? { runs, more: false } : path.includes(':import-run?') ? { run: runs[0], rows: [], more_rows: 0, reasons: '#1: Quantity must be a whole number' } : options) as T,
+  get: async <T,>(path: string) => (path.includes(':import-runs') ? { runs, more: false } : path.includes(':import-run?') ? { run: runs[0], rows: [], more_rows: 0 } : options) as T,
   post: async <T,>(_path: string, body?: unknown) => ((body as { analyze_keys?: boolean }).analyze_keys
     ? { key_candidates: [{ column: 'item_name', matched: 2, complete: true, can_match: true }] }
     : { valid: 1, updated: 1, inserted: 0, changed: 1, unchanged: 0, tracks_changes: true, fields_updated: 1, failed: [{ index: 1, message: 'Quantity must be a whole number' }] }) as T,

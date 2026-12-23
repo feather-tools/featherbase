@@ -212,8 +212,12 @@ export async function rowsSeenBy(person: string, meta: TableMeta, keyColumn: str
     const everywhere = !definition || includesColumn(await permittedColumns(person, meta.name, 'read', ''), definition)
     for (const row of found) if (listed.has(row.row_id) && (everywhere || row.created_by === person)) seen.add(row.row_id)
   }
-  for (const { row_id } of found)
-    if (!seen.has(row_id) && await isSharedWith(person, meta.name, row_id, 'read')
+  const rest = found.map((r) => r.row_id).filter((row_id) => !seen.has(row_id))
+  // Asked once for all of them, so that a file of thousands is not thousands of questions; each hit is judged below.
+  const shared = rest.length ? await sql`select distinct share_name from share_in_force
+    where share_table = ${meta.name} and share_name = any(${rest}) and (person = ${person} or service_account = ${person}) and read = true` : []
+  for (const row_id of shared.map((r) => String(r.share_name)))
+    if (await isSharedWith(person, meta.name, row_id, 'read')
       && await orWhenRefused(async () => Boolean(await getDoc(meta.name, row_id, person)), () => false, ['PermissionError', 'NotFoundError'])) seen.add(row_id)
   return seen
 }

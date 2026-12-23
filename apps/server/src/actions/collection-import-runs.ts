@@ -1,7 +1,7 @@
 // #1667: a Table's past imports for a page to list, and one of them opened. The undo is ':import-revert'.
 import { registerCollectionAction } from '../actions'
 import { AppError } from '../errors'
-import { describeRun, listRuns, refusedReasons, runParts } from '../import-runs'
+import { describeRun, listRuns, runParts } from '../import-runs'
 import { getMeta, type TableMeta } from '../meta'
 import { hasPermission, hasSharedRow } from '../permissions'
 
@@ -27,12 +27,11 @@ registerCollectionAction('import-runs', {
 
 registerCollectionAction('import-run', {
   effect: 'read',
-  description: 'One past import ({ run_id }): the rows it wrote that the caller can read, as they are now, and why it refused others.',
+  description: 'One past import ({ run_id }): the rows it wrote that the caller can read, as they are now.',
   handler: async ({ table, args, user }) => {
     if (typeof args.run_id !== 'string' || !args.run_id) throw new AppError('ValidationError', 'Expected { run_id }')
     const meta = await openTo(user.row_id, table)
-    const parts = await runParts(user.row_id, table, args.run_id)
-    const { run, rows } = await describeRun(user.row_id, meta, parts)
-    return { run, rows: rows.slice(0, ROWS_SHOWN), more_rows: Math.max(0, rows.length - ROWS_SHOWN), reasons: await refusedReasons(user.row_id, parts) }
+    const { run, rows } = await describeRun(user.row_id, meta, await runParts(user.row_id, table, args.run_id))
+    return { run, rows: rows.slice(0, ROWS_SHOWN), more_rows: Math.max(0, rows.length - ROWS_SHOWN) }
   },
 })

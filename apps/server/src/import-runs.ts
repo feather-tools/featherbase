@@ -19,7 +19,6 @@ export interface RunPart {
   inserted: number | string | null
   updated: number | string | null
   failed: number | string | null
-  error_summary: string | null
   reverted_at: Date | null
   touched: TouchedRow[] | null
 }
@@ -45,9 +44,10 @@ export interface ImportRun {
   undo_refusal: string | null
 }
 
-/** One row a run wrote, as it is now. */
-export interface RunRow { row_id: string; wrote: 'added' | 'changed' | 'unchanged'; now: 'there' | 'edited' | 'gone' }
+/** One row a run wrote, as it is now; `put-back` by undoing this run. */
+export interface RunRow { row_id: string; wrote: 'added' | 'changed' | 'unchanged'; now: 'there' | 'edited' | 'put-back' | 'gone' }
 
+/** The row itself is read only where `whole` was asked. */
 export type StoredRow = Record<string, unknown> & { updated_at: Date; created_at: Date; created_by: string }
 
 const importLog = () => sql(platformRelation(tableName('Import Log')))
@@ -73,11 +73,11 @@ const touchedOf = (part: RunPart): TouchedRow[] => (Array.isArray(part.touched) 
 export const touchedBy = (parts: RunPart[]): TouchedRow[] => parts.flatMap(touchedOf)
 
 /** What these parts wrote as it is now, and the ids of it this person may be told of. */
-export async function writtenRows(person: string, meta: TableMeta, parts: RunPart[]): Promise<{ stored: Map<string, StoredRow>; told: Set<string> }> {
+export async function writtenRows(person: string, meta: TableMeta, parts: RunPart[], { whole = false } = {}): Promise<{ stored: Map<string, StoredRow>; told: Set<string> }> {
   const stored = new Map<string, StoredRow>()
   const ids = [...new Set(touchedBy(parts).map((t) => t.row_id))]
   if (ids.length)
-    for (const row of await sql<StoredRow[]>`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
+    for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([meta.row_key, 'created_by', 'created_at', 'updated_at'])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
       stored.set(String(row[meta.row_key]), row)
   const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, created_by: String(row.created_by) })))
   // A System Manager reads every row there was, but for private work (an access policy), which is nobody's by default.
@@ -91,13 +91,22 @@ export async function writtenRows(person: string, meta: TableMeta, parts: RunPar
 export const isTheAddedRow = (t: TouchedRow, row: StoredRow | undefined): boolean =>
   row !== undefined && row.created_at.getTime() === Date.parse(t.stamp)
 
-function rowNow(t: TouchedRow, row: StoredRow | undefined, tracked: boolean): RunRow {
+/** Of these rows, the ones whose last change was undoing this run: put back, not edited since. */
+export async function putBack(table: string, runId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const last = await sql<{ ref_name: string; undid: string | null }[]>`select distinct on (ref_name) ref_name, data->>'import_revert' as undid from version
+    where ref_table = ${table} and ref_name = any(${ids}) and created_at >= (select created_at from table_def where name = ${table})
+    order by ref_name, created_at desc, row_id desc`
+  return new Set(last.filter((v) => v.undid === runId).map((v) => String(v.ref_name)))
+}
+
+function rowNow(t: TouchedRow, row: StoredRow | undefined, tracked: boolean, back: Set<string>): RunRow {
   const gone = t.action === 'inserted' ? !isTheAddedRow(t, row) : !row
   return {
     row_id: t.row_id,
     // A Table that keeps no change history can't say that a matched row stayed as it was.
     wrote: t.action === 'inserted' ? 'added' : t.version || !tracked ? 'changed' : 'unchanged',
-    now: gone ? 'gone' : row!.updated_at.getTime() === Date.parse(t.stamp) ? 'there' : 'edited',
+    now: gone ? 'gone' : row!.updated_at.getTime() === Date.parse(t.stamp) ? 'there' : back.has(t.row_id) ? 'put-back' : 'edited',
   }
 }
 
@@ -116,7 +125,9 @@ const total = (parts: RunPart[], count: 'inserted' | 'updated' | 'failed') => pa
 export async function describeRun(person: string, meta: TableMeta, parts: RunPart[]): Promise<{ run: ImportRun; rows: RunRow[] }> {
   const { stored, told } = await writtenRows(person, meta, parts)
   const touched = touchedBy(parts)
-  const rows = touched.filter((t) => told.has(t.row_id)).map((t) => rowNow(t, stored.get(t.row_id), meta.track_changes))
+  const moved = touched.filter((t) => t.version && stored.has(t.row_id) && stored.get(t.row_id)!.updated_at.getTime() !== Date.parse(t.stamp))
+  const back = await putBack(meta.name, parts[0].run_id, moved.map((t) => t.row_id))
+  const rows = touched.filter((t) => told.has(t.row_id)).map((t) => rowNow(t, stored.get(t.row_id), meta.track_changes, back))
   const added = rows.filter((r) => r.wrote === 'added')
   // An import from before the rows were recorded has only the log's counts, which a System Manager may be told.
   const logged = !meta.access_policy && await isPrivileged(person)
@@ -135,7 +146,7 @@ export async function describeRun(person: string, meta: TableMeta, parts: RunPar
       added_there: added.filter((r) => r.now !== 'gone').length,
       others: rows.length < touched.length,
       reverted_at: parts.find((p) => p.reverted_at)?.reverted_at?.toISOString() ?? null,
-      undo_refusal: await undoRefusal(person, meta.name, touched),
+      undo_refusal: await undoRefusal(person, meta.name, touched.filter((t) => stored.has(t.row_id))),
     },
   }
 }
@@ -154,10 +165,4 @@ export async function listRuns(person: string, meta: TableMeta, limit: number): 
   const runs: ImportRun[] = []
   for (const id of ids) runs.push((await describeRun(person, meta, parts.filter((p) => p.run_id === id))).run)
   return { runs, more: picked.length > limit }
-}
-
-/** Why the import refused rows of its file: its messages can quote the file, so only whoever brought it is told. */
-export async function refusedReasons(person: string, parts: RunPart[]): Promise<string | null> {
-  const all = await isPrivileged(person)
-  return parts.flatMap((p) => (p.error_summary && (all || p.created_by === person) ? [p.error_summary] : [])).join('\n') || null
 }

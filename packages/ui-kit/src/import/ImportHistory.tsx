@@ -28,9 +28,8 @@ export interface ImportRun {
 }
 interface OpenedRun {
   run: ImportRun
-  rows: { row_id: string; wrote: 'added' | 'changed' | 'unchanged'; now: 'there' | 'edited' | 'gone' }[]
+  rows: { row_id: string; wrote: 'added' | 'changed' | 'unchanged'; now: 'there' | 'edited' | 'put-back' | 'gone' }[]
   more_rows: number
-  reasons: string | null
 }
 interface RevertReport {
   restored: number
@@ -43,12 +42,18 @@ interface RevertReport {
 const actionPath = (table: string, action: string) => `/api/table/${encodeURIComponent(table)}:${action}`
 const small = (variant?: 'primary') => buttonClasses({ ...(variant && { variant }), className: 'py-0.5 text-xs disabled:opacity-40' })
 
+const things = (n: number, one: string, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`
+/** Rows named before the rest wait behind a press. */
+const NAMED = 10
+
 /** Rows by name, each a link, with a few words after it. The server names only rows this person can read; until its
  *  name comes, and for a `gone` one, a row has its id. */
 function NamedRows({ table, rows }: { table: string; rows: { row_id: string; gone?: boolean; after: string }[] }) {
-  const there = rows.filter((r) => !r.gone)
+  const [all, setAll] = useState(false)
+  const shown = all ? rows : rows.slice(0, NAMED)
+  const there = shown.filter((r) => !r.gone)
   const names = useRowNames(there.map((r) => ({ table, row_id: r.row_id })))
-  return rows.map((r, i) => {
+  return <>{shown.map((r, i) => {
     const name = r.gone ? undefined : names[there.indexOf(r)]
     return (
       <span key={`${r.row_id} ${i}`}>
@@ -58,7 +63,9 @@ function NamedRows({ table, rows }: { table: string; rows: { row_id: string; gon
         {r.after}
       </span>
     )
-  })
+  })}{shown.length < rows.length && <> and{' '}
+    <button type="button" className="text-action underline-offset-2 hover:underline" onClick={() => setAll(true)}>{fmtCount(rows.length - shown.length)} more</button>
+  </>}</>
 }
 
 // Spec 0005 (RVT-J1): undo a run. Rehearse first (a dry run's counts before anything commits), then for real; rows
@@ -66,6 +73,7 @@ function NamedRows({ table, rows }: { table: string; rows: { row_id: string; gon
 // act over the named list (RVT-R5).
 const SKIP_WORDS: Record<string, string> = {
   'edited-after': 'edited after this import',
+  'put-back': 'already put back',
   'row-deleted': 'deleted since',
   'already-gone': 'already removed',
   unchanged: 'no changes to undo',
@@ -81,6 +89,16 @@ function Skipped({ table, report, word }: { table: string; report: RevertReport;
     <NamedRows table={table} rows={report.skipped.map((s) => ({ row_id: s.row_id, gone: GONE.has(s.reason), after: ` (${SKIP_WORDS[s.reason] ?? s.reason})` }))} />
     {report.skipped_unseen && (report.skipped.length ? ' and rows you can’t see' : 'rows you can’t see')}
   </>
+}
+
+/** The rows edited since the import, undone only when asked for. */
+function Anyway({ i, report, busy, onRevert }: { i: number | string; report: RevertReport; busy: boolean; onRevert: (rows: string[]) => void }) {
+  const edited = report.skipped.filter((s) => s.reason === 'edited-after').map((s) => s.row_id)
+  return edited.length > 0 && (
+    <button type="button" className={`${small()} ml-2`} data-testid={`iw-revert-override-${i}`} disabled={busy} onClick={() => onRevert(edited)}>
+      {edited.length === 1 ? 'Revert the edited row anyway' : `Revert the ${fmtCount(edited.length)} edited rows anyway`}
+    </button>
+  )
 }
 
 /** Undoing one run. `reverted`: it was undone before, so there is nothing to offer. */
@@ -112,31 +130,27 @@ export function RevertControl({ i, table, runId, reverted = false }: { i: number
     await changed(`list:${table}`)
   }
 
-  if (outcome) {
-    const editedAfter = outcome.skipped.filter((s) => s.reason === 'edited-after')
-    return (
-      <div className="mt-1 text-sm" data-testid={`iw-revert-result-${i}`}>
-        <span className={outcome.failed.length ? 'text-negative' : 'text-positive'}>
-          Reverted: {fmtCount(outcome.restored)} restored, {fmtCount(outcome.deleted)} deleted
-          <Skipped table={table} report={outcome} word="skipped" />
-          {outcome.failed.length > 0 && <>
-            ; failed <NamedRows table={table} rows={outcome.failed.map((f) => ({ row_id: f.row_id, after: `: ${f.message}` }))} />
-          </>}
-        </span>
-        {editedAfter.length > 0 && (
-          <button type="button" className={`${small()} ml-2`} data-testid={`iw-revert-override-${i}`} disabled={busy}
-            onClick={() => void revert({ override: editedAfter.map((s) => s.row_id) })}>
-            Revert these {fmtCount(editedAfter.length)} anyway
-          </button>
-        )}
-        {error && <span role="alert" className="ml-2 text-negative">{error}</span>}
-      </div>
-    )
-  }
+  const nothing = (r: RevertReport) => r.restored === 0 && r.deleted === 0
+  const progress = busy && <span className="ml-2 text-ink-muted" role="status">Working…</span>
+
+  if (outcome) return (
+    <div className="text-sm" data-testid={`iw-revert-result-${i}`}>
+      <span className={outcome.failed.length ? 'text-negative' : nothing(outcome) ? 'text-ink' : 'text-positive'}>
+        {nothing(outcome) ? 'Nothing was reverted' : `Reverted: ${fmtCount(outcome.restored)} restored, ${fmtCount(outcome.deleted)} deleted`}
+        <Skipped table={table} report={outcome} word="skipped" />
+        {outcome.failed.length > 0 && <>
+          ; failed <NamedRows table={table} rows={outcome.failed.map((f) => ({ row_id: f.row_id, after: `: ${f.message}` }))} />
+        </>}
+      </span>
+      <Anyway i={i} report={outcome} busy={busy} onRevert={(override) => void revert({ override })} />
+      {progress}
+      {error && <span role="alert" className="ml-2 text-negative">{error}</span>}
+    </div>
+  )
   if (reverted) return <span className="text-xs text-ink-subtle">reverted</span>
 
   return (
-    <div className="mt-1 text-sm" data-testid={`iw-revert-${i}`}>
+    <div className="text-sm" data-testid={`iw-revert-${i}`}>
       {preview === null ? (
         <button type="button" className={small()} data-testid={`iw-revert-open-${i}`} disabled={busy}
           onClick={async () => { const report = await ask({ dry_run: true }); if (report) setPreview(report) }}>
@@ -144,22 +158,25 @@ export function RevertControl({ i, table, runId, reverted = false }: { i: number
         </button>
       ) : (
         <span data-testid={`iw-revert-preview-${i}`}>
-          Will restore {fmtCount(preview.restored)} updated rows and delete {fmtCount(preview.deleted)} added rows
+          Will restore {things(preview.restored, 'updated row')} and delete {things(preview.deleted, 'added row')}
           <Skipped table={table} report={preview} word="skipping" />.{' '}
           <button type="button" className={`${small('primary')} ml-1`} data-testid={`iw-revert-confirm-${i}`}
-            disabled={busy || (preview.restored === 0 && preview.deleted === 0)} onClick={() => void revert()}>
+            disabled={busy || nothing(preview)} onClick={() => void revert()}>
             Revert
           </button>{' '}
+          {/* With nothing else to undo, pressing Revert first would tell nobody anything. */}
+          {nothing(preview) && <Anyway i={i} report={preview} busy={busy} onRevert={(override) => void revert({ override })} />}
           <button type="button" className={`${small()} ml-1`} onClick={() => setPreview(null)} disabled={busy}>Cancel</button>
         </span>
       )}
+      {progress}
       {error && <span role="alert" className="ml-2 text-negative">{error}</span>}
     </div>
   )
 }
 
-const WROTE = { added: 'added', changed: 'changed', unchanged: 'already the same' }
-const NOW = { there: '', edited: ', edited since', gone: ', gone since' }
+const WROTE = { added: 'added', changed: 'changed', unchanged: 'not changed' }
+const NOW = { there: '', edited: ', edited since', 'put-back': ', put back since', gone: ', gone since' }
 
 /** Who ran it: "you", else the person where the viewer may read them. */
 function RunBy({ run }: { run: ImportRun }) {
@@ -168,7 +185,7 @@ function RunBy({ run }: { run: ImportRun }) {
   return name?.state === 'read' ? <> by <RecordLink table="Person" rowId={run.by} name={name.title} canOpen="ask" /></> : null
 }
 
-/** One past import opened: who ran it and when, the rows it wrote, and why it refused others. */
+/** One past import opened: who ran it and when, and the rows it wrote. */
 function Opened({ table, runId, id }: { table: string; runId: string; id: string }) {
   const read = usePlatformRead<OpenedRun>(`${actionPath(table, 'import-run')}?run_id=${encodeURIComponent(runId)}`, { topics: [`list:${table}`] })
   if (!read.data) return (
@@ -176,7 +193,7 @@ function Opened({ table, runId, id }: { table: string; runId: string; id: string
       {!read.error ? 'Loading…' : (read.error as { status?: number }).status ? read.error.message : 'Could not read this import.'}
     </p>
   )
-  const { run, rows, more_rows, reasons } = read.data
+  const { run, rows, more_rows } = read.data
   return (
     <div id={id} className="mt-1 w-full border-l-2 border-border pl-3 text-sm [overflow-wrap:anywhere]" data-testid="import-run-opened">
       <p className="text-xs text-ink-muted">
@@ -189,7 +206,6 @@ function Opened({ table, runId, id }: { table: string; runId: string; id: string
       </ul>
       {more_rows > 0 && <p className="text-xs text-ink-muted">and {fmtCount(more_rows)} more</p>}
       {run.others && <p className="text-xs text-ink-muted" data-testid="import-run-others">It also wrote rows that you can’t see, or that are gone.</p>}
-      {reasons && <p className="mt-1 whitespace-pre-line text-xs text-ink-muted" data-testid="import-run-reasons">Not imported:{'\n'}{reasons}</p>}
     </div>
   )
 }
@@ -212,11 +228,13 @@ export function ImportHistory({ table, name = table, extra }: { table: string; n
       <div className="mb-1 text-xs font-medium text-ink-muted">Recent imports into {name}</div>
       {shown.runs.map((run, idx) => {
         const gone = run.inserted > 0 && run.added_there === 0
+        // Nothing of it is this person's to see, so nothing is theirs to undo.
+        const unseen = run.others && run.inserted + run.updated === 0
         const isOpen = open === run.run_id
         return (
           <div key={run.run_id} className="flex flex-wrap items-center gap-2 py-0.5 text-sm" data-testid={`iw-run-${idx}`}>
             <span className="[overflow-wrap:anywhere]">
-              {run.file_name ?? 'API import'} — {fmtCount(run.updated)} processed matches · {fmtCount(run.inserted)} added · {fmtCount(run.failed)} failed
+              {run.file_name ?? 'API import'} — {things(run.updated, 'processed match', 'processed matches')} · {fmtCount(run.inserted)} added · {fmtCount(run.failed)} failed
             </span>
             <span className="text-xs text-ink-muted">{fmtInstant(run.at)}</span>
             {gone && <span className="text-xs text-ink-subtle" data-testid={`iw-run-purged-${idx}`}>its added rows are gone</span>}
@@ -226,7 +244,7 @@ export function ImportHistory({ table, name = table, extra }: { table: string; n
             </button>
             {run.undo_refusal && !run.reverted_at ? <span className="text-xs text-ink-muted" data-testid={`iw-run-no-undo-${idx}`}>{run.undo_refusal}</span>
               // Added rows that are gone, and nothing else: there is nothing to undo.
-              : gone && run.updated === 0 && !run.others && !run.reverted_at ? null
+              : (gone && run.updated === 0 && !run.others || unseen) && !run.reverted_at ? null
               : <Writes><RevertControl i={`h${idx}`} table={table} runId={run.run_id} reverted={!!run.reverted_at} /></Writes>}
             {extra?.(run, idx)}
             {isOpen && <Opened table={table} runId={run.run_id} id={`import-run-${idx}`} />}

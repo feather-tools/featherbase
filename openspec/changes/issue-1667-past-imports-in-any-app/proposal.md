@@ -9,7 +9,7 @@ A person can now import a spreadsheet on an app's page, but looking back at past
 - The history counts and names only rows the person can read, and says when an import wrote others.
 - An undo is refused whole when it touches a row the person can't read or may not change back, column by column, before anything is written. A share to change a row counts, as it does everywhere else.
 - An undo works only on an import the person may see, and names only rows they can read.
-- An undo that could put nothing back no longer marks the import as undone.
+- An import an undo could not finish stays open, to undo the rest later.
 - Agents list a Table's imports by the same rules.
 
 ## Capabilities

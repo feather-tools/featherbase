@@ -70,7 +70,7 @@ test('RVT-J1: the bad run is reverted from the history strip: rehearsed, the edi
   const key = `h${runs[0].getAttribute('data-testid')!.slice('iw-run-'.length)}`
   await user.click(within(history).getByTestId(`iw-revert-open-${key}`))
   const preview = await within(history).findByTestId(`iw-revert-preview-${key}`)
-  expect(preview).toHaveTextContent('delete 1 added rows')
+  expect(preview).toHaveTextContent('delete 1 added row')
   // A row is named by its title, as a link to it (#1667).
   await waitFor(() => expect(preview).toHaveTextContent('Alpha (edited after this import)'))
   expect(within(preview).getByRole('link', { name: 'Alpha' })).toBeInTheDocument()

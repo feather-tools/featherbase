@@ -28,8 +28,7 @@ And she is still on the app's page
 
 An import in the history SHALL count and name only the rows the viewer can
 read, and rows of their own import that are gone since. When it wrote others,
-it SHALL say so without a count. Why the import refused rows of its file is
-told only to the person who ran it and to a System Manager.
+it SHALL say so without a count.
 
 #### Scenario: Two people look at one import
 
@@ -83,8 +82,10 @@ imports they ran.
 ### Requirement: Undoing twice changes nothing more
 
 Undoing an import that has already been undone SHALL change nothing and say
-so, and the history marks the import as undone. An undo that failed for every
-row it tried SHALL NOT mark it.
+so, and the history marks the import as undone. An import SHALL stay open to
+undo while a row an undo tried was refused, or while rows edited since are all
+that is left and nobody chose to undo them. A row already put back SHALL be
+told apart from one edited since.
 
 #### Scenario: A second undo
 
@@ -92,12 +93,18 @@ row it tried SHALL NOT mark it.
 - **THEN** the second undo restores and removes nothing
 - **AND** the history shows the import as undone
 
-#### Scenario: Nothing could be put back
+#### Scenario: A row could not be put back
 
-- **WHEN** every row an undo tries to put back is refused, because another
+- **WHEN** an undo puts back one row and is refused another, because another
   Table links to it
-- **THEN** each is named with the reason, and the import can still be undone
-  later
+- **THEN** the refused row is named with the reason, and the import can be
+  undone later for that row
+
+#### Scenario: Every row was edited since
+
+- **WHEN** every row an import changed has been edited since, and the user asks
+  to undo it
+- **THEN** the rows are named, and undoing them anyway is offered at once
 
 ### Requirement: Undo needs the permission the changes need
 
