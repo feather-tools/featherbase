@@ -5,7 +5,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { invalidateMeta } from '../src/meta'
 import { sql } from '../src/db'
 import { connectAgent, issueToken } from './agent-driver'
-import { expectRefused, grantRole } from './fixtures'
+import { expectRefused, expectStatus, grantRole } from './fixtures'
 import { depotAndShop, removeDepotAndShop, WAYS } from './off-app-world'
 import { test } from './pg-test'
 
@@ -74,6 +74,17 @@ describe.for(WAYS)('while Depot is %s', (way) => {
     const page = (html: string) => admin.post('/api/table/Page', { row_id: 'yard', title: 'Yard', module: 'Yard', draft_html: html })
     await expectRefused(page('<fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="titel"></fb-list>'), 417, 'The page has a mistake. Nothing was saved.')
     await page('<h2>Today</h2><fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="title"></fb-list>')
+  })
+
+  test('an order one of its trips links to is not deleted, for good or not', async ({ admin }) => {
+    const { add, stop } = await depotAndShop(admin)
+    await add('Order', { row_id: 'O1', title: 'Pens' })
+    await add('Trip', { row_id: 'T1', title: 'Morning run', order: 'O1' })
+    await stop(way)
+    const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Order/O1')
+    await expectStatus(await admin.fetch(`/api/table/Order/O1?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' }), 403)
+    await expectRefused(admin.post('/api/table/Order:purge', { ids: ['O1'], reason: 'Made by mistake', confirm: true }), 403)
+    expect(await sql`select o.row_id from featherbase."order" o join featherbase.trip t on t."order" = o.row_id`).toEqual([{ row_id: 'O1' }])
   })
 })
 
