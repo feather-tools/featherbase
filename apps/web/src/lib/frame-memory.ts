@@ -101,10 +101,12 @@ export function useRemembered<T>(key: string, value: T | undefined): T | undefin
   return value ?? (user ? (read(user).shown[key] as T | undefined) : undefined)
 }
 
-/** Whether this tab has already settled the person's history with the server: what the browser keeps of it is then
- *  shown at once on the next page, and settled again meanwhile. */
-export const historySettled = (user: string | undefined): boolean => Boolean(user && read(user).shown.history)
-export const rememberHistorySettled = (user: string) => { if (!historySettled(user)) write(user, (memory) => { memory.shown.history = true }) }
+/** The destinations, by key, of the person's history as this tab last had it from the server: the next page shows these
+ *  at once. The browser may keep others, which the server has not confirmed; they wait (navigation-history.ts). */
+export const confirmedHistory = (user: string): string[] | undefined => read(user).shown.history as string[] | undefined
+export const rememberHistory = (user: string, keys: string[]) => {
+  if (JSON.stringify(confirmedHistory(user)) !== JSON.stringify(keys)) write(user, (memory) => { memory.shown.history = keys })
+}
 
 /** Whether the page at this address had a sidebar when this tab last showed it (bar/stand-in.ts). */
 const sidebarKey = (path: string) => `sidebar:${path}`

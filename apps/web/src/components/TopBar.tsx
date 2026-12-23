@@ -78,6 +78,9 @@ export function useBrand() {
       return (await res.json()) as Brand
     },
     staleTime: Infinity,
+    // #1768: once it has failed, a part of the frame that shows and reads it too doesn't ask again: that would make the
+    // address unknown again, take that part away, and go round for ever.
+    retryOnMount: false,
   })
 }
 

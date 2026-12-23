@@ -13,7 +13,7 @@ import { ago, displayEntry, frequentActions, recentActions, sharedNames, uniqueB
 import { SIDEBAR_VIEWS_KEY, useNavigationSettings } from '../lib/nav-settings'
 import { pathHref } from '../lib/navigation'
 import { encodePath, type NavPath } from '../lib/nav-path'
-import { useNavigationHistory } from '../lib/navigation-history'
+import { useOfferedHistory } from '../lib/navigation-history'
 import { EntryLabel, useLiveDestinations, useRowTitle } from '../lib/row-titles'
 import { useShownTableLabel } from '../lib/meta'
 import { useSavedPageTitle } from '../lib/home-pages'
@@ -76,11 +76,12 @@ export function SidebarRecall() {
   const user = getSessionUser()
   const go = useGoTo()
   const rail = useSidebarRail()
-  const historyReady = useNavigationHistory(user?.row_id)
+  const mayOffer = useOfferedHistory(user?.row_id)
+  const historyReady = mayOffer !== null
   // #898: the command bar and the sidebar offer only rows that still exist.
   const remembered = historyReady && user ? [...recentActions(user.row_id, 20), ...frequentActions(user.row_id, 12)] : []
   const live = useLiveDestinations(remembered)
-  const offered = (entries: RecentEntry[]) => entries.filter((e) => live?.has(e.key))
+  const offered = (entries: RecentEntry[]) => entries.filter((e) => mayOffer?.(e.key) && live?.has(e.key))
 
   const sidebarCandidates = historyReady && user
     ? uniqueByDisplay(offered(recentActions(user.row_id, 20)).filter((e) => e.kind !== 'search')).slice(0, SIDEBAR_RECENT_CAP)
