@@ -1,0 +1,223 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "claims",
+  "version": "1.0.0",
+  "title": "Claims",
+  "summary": "Expense claims, from filing to payment",
+  "entryTable": "claims.claim",
+  "server": "server.mjs",
+  "actions": {
+    "version": 2,
+    "tables": [
+      "claims.claim"
+    ],
+    "operations": {
+      "submit": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "approve": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "send_back": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "pay": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      }
+    }
+  },
+  "rights": {
+    "levels": [
+      {
+        "name": "Claimant",
+        "summary": "Files claims and follows their own",
+        "records": {
+          "claims.claim": {
+            "view": "own",
+            "add": true,
+            "edit": "own"
+          },
+          "claims.category": {
+            "view": "all"
+          }
+        },
+        "actions": [
+          "submit"
+        ]
+      },
+      {
+        "name": "Approver",
+        "includes": "Claimant",
+        "summary": "Sees every claim and decides them",
+        "records": {
+          "claims.claim": {
+            "view": "all"
+          }
+        },
+        "actions": [
+          "approve",
+          "send_back"
+        ]
+      },
+      {
+        "name": "Manager",
+        "includes": "Approver",
+        "summary": "Runs the app: pays, corrects and tidies up",
+        "records": {
+          "claims.claim": {
+            "edit": "all",
+            "delete": "all"
+          },
+          "claims.category": {
+            "add": true,
+            "edit": "all",
+            "delete": "all"
+          }
+        },
+        "actions": [
+          "pay"
+        ]
+      }
+    ],
+    "actions": {
+      "submit": {
+        "label": "Submit",
+        "on": "claims.claim",
+        "changes": [
+          "claims.claim"
+        ],
+        "when": {
+          "status": [
+            "Draft",
+            "Sent Back"
+          ]
+        }
+      },
+      "approve": {
+        "label": "Approve",
+        "on": "claims.claim",
+        "changes": [
+          "claims.claim"
+        ],
+        "when": {
+          "status": [
+            "Submitted"
+          ]
+        }
+      },
+      "send_back": {
+        "label": "Send Back",
+        "on": "claims.claim",
+        "changes": [
+          "claims.claim"
+        ],
+        "when": {
+          "status": [
+            "Submitted"
+          ]
+        }
+      },
+      "pay": {
+        "label": "Mark As Paid",
+        "on": "claims.claim",
+        "changes": [
+          "claims.claim"
+        ],
+        "when": {
+          "status": [
+            "Approved"
+          ]
+        }
+      }
+    },
+    "onlyByActions": {
+      "claims.claim": [
+        "status",
+        "decided_by"
+      ]
+    }
+  },
+  "tables": [
+    {
+      "name": "claims.claim",
+      "label": "Claim",
+      "module": "Claims",
+      "id_pattern": "CLM-.####",
+      "title_column": "title",
+      "track_changes": true,
+      "columns": [
+        {
+          "column_name": "title",
+          "label": "What It Was For",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
+        },
+        {
+          "column_name": "amount",
+          "label": "Amount",
+          "column_type": "Currency",
+          "reqd": true,
+          "in_list_view": true
+        },
+        {
+          "column_name": "category",
+          "label": "Category",
+          "column_type": "Reference",
+          "reference_table": "claims.category",
+          "in_list_view": true
+        },
+        {
+          "column_name": "status",
+          "label": "Status",
+          "column_type": "Choice",
+          "choices": "Draft\nSubmitted\nApproved\nSent Back\nPaid",
+          "default_value": "Draft",
+          "in_list_view": true
+        },
+        {
+          "column_name": "decided_by",
+          "label": "Decided By",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "claims.category",
+      "label": "Category",
+      "module": "Claims",
+      "id_pattern": "prompt",
+      "title_column": "category_name",
+      "columns": [
+        {
+          "column_name": "category_name",
+          "label": "Category",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
+        }
+      ]
+    }
+  ]
+}

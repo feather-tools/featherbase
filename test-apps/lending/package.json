@@ -1,0 +1,1 @@
+{ "name": "@featherbase-test-apps/lending", "private": true, "type": "module", "files": ["featherbase.json"] }
