@@ -1499,15 +1499,18 @@ app.get('/api/print/:table/:name', async (c) => {
 
 // PLAT-007: the client records a data export here (CSV/XLSX are built in the
 // browser, so the log is client-notified). Read permission is required on the
-// exported Table — you can only log an export of data you could read.
+// exported Table — you can only log an export of data you could read. #1666:
+// `row` names one record of it (a script report), which must be readable too.
 app.post('/api/access_log', async (c) => {
-  const { table, method } = (await c.req.json().catch(() => ({}))) as {
+  const { table, row, method } = (await c.req.json().catch(() => ({}))) as {
     table?: string
+    row?: string
     method?: string
   }
   if (!table) throw new AppError('ValidationError', 'Expected { table }')
-  await assertPermission(who(c), table, 'read')
-  await logAccess(who(c), 'export', { table: table, method: method ?? 'csv' })
+  if (row) await getDoc(table, String(row), who(c))
+  else await assertPermission(who(c), table, 'read')
+  await logAccess(who(c), 'export', { table: table, row_id: row ? String(row) : undefined, method: method ?? 'csv' })
   return c.json({ ok: true })
 })
 
