@@ -19,6 +19,8 @@ interface Stored {
   recentPathTimes?: Record<string, unknown>
   /** #1650: whether the starred records are unfolded in the sidebar. */
   starredOpen?: boolean
+  /** #1654: whether the questions waiting for this person are unfolded in the sidebar. */
+  questionsOpen?: boolean
 }
 
 /** The Admin sidebar's saved views (GET /api/saved_views/sidebar), under the
@@ -67,6 +69,8 @@ export function useNavigationSettings() {
   return {
     starredOpen: settings.starredOpen === true,
     setStarredOpen: (starredOpen: boolean) => save({ starredOpen }),
+    questionsOpen: settings.questionsOpen === true,
+    setQuestionsOpen: (questionsOpen: boolean) => save({ questionsOpen }),
     ready: !stored.isPending,
     panePlace: PLACES.includes(settings.panePlace as PanePlaceValue) ? settings.panePlace! : 'auto',
     setPanePlace: (panePlace: PanePlaceValue) => save({ panePlace }),

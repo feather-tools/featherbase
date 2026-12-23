@@ -7,6 +7,7 @@ import { ROW_KEY, getMeta, physicalRowKey, type TableMeta } from './meta'
 import { RETIREMENT_COLUMNS, STANDARD_COLUMNS, canRetire, tableRelation } from './table-engine'
 import { getScopeMap, includesColumn, isPrivileged, permissionScope, permittedColumns, tableScope } from './permissions'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { hiddenNotesLeftOut } from './private-notes'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
@@ -214,7 +215,7 @@ export async function scopedWhere(
     extraConds.push((await parentScopeCond(meta.name, user)).frag)
   // #342: likewise a comment or an edit is only as visible as its row.
   if (ROW_ATTACHED_TABLES.has(meta.name))
-    extraConds.push((await attachedRowScopeCond(meta.name, user, callerFilters)).frag)
+    extraConds.push((await attachedRowScopeCond(meta.name, user, callerFilters)).frag, hiddenNotesLeftOut(meta.name, await tableRelation(meta.name), user))
   if (!bypass) {
     // #1454: a Table about places reads only within the person's places (or their own rows)
     const places = await placeCondition(table, user, tbl)
@@ -529,7 +530,7 @@ async function parentScopeCond(
 // A row of a source-bound Table is opened through the bound read gate, so
 // one passing that gate with no Data Scope narrowing it sees what hangs on
 // every row of it; anyone else reaches those through the row itself.
-async function attachedRowScopeCond(
+export async function attachedRowScopeCond(
   table: string,
   user: string,
   callerFilters: Filter[],

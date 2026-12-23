@@ -92,7 +92,7 @@ function syntheticApi(): Plugin {
           }
           if (request.method === 'GET' && /^\/api\/workflow\/(Lab Project|Lab Task)\/[\w-]+$/.test(path)) return send({ workflow: null })
           if (request.method === 'GET' && /^\/api\/tags\/(Lab Project|Lab Task)\/[\w-]+$/.test(path)) return send({ tags: [] })
-          if (request.method === 'GET' && /^\/api\/activity\/(Lab Project|Lab Task)\/[\w-]+$/.test(path)) return send({ comments: [], versions: [] })
+          if (request.method === 'GET' && /^\/api\/activity\/(Lab Project|Lab Task)\/[\w-]+$/.test(path)) return send({ created: null, comments: [], versions: [], people: {}, follow: 'Only When Named' })
           const meta = labTables.find((t) => path === `/api/table/${t.name}:meta` || path === `/api/table/${tableSlug(t.name)}:meta`)
           if (request.method === 'GET' && meta) return send(meta)
           if (request.method === 'GET' && path === '/api/table/Table') return send({ data: labTables.map((t) => ({ row_id: t.name, module: 'UI Lab', system: false })), total: labTables.length })

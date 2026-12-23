@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- Mockups for #1654 (comments for every package). Pictures are of comments.html, drawn with the look kit. Made-up names only. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comments For Every Package</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .read { max-width: 60rem; display: grid; gap: 1.25rem; }
+  .shot { width: 100%; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .side-shot { width: 15.75rem; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .beside { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+  .beside > :last-child { flex: 1 1 18rem; }
+  ul.fb-text, ol.fb-text { padding-left: 1.25rem; display: grid; gap: 0.375rem; }
+</style>
+</head>
+<body>
+<main class="fb-page fb-page--alone"><div class="read">
+  <header class="fb-page-header">
+    <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">Comments For Every Package</h1></div></div>
+    <div class="fb-status">One conversation on every record, and one page that finds what got buried. Mockups for issue 1654; nothing is built yet.</div>
+  </header>
+  <div class="fb-notice" role="status"><div>You can try it: <a class="fb-link" href="comments.html">open the working mockup</a>. Ask as one person, then use Look As to answer as the other.</div></div>
+  <h2 class="fb-section-title">1. The Conversation On A Record</h2>
+  <p class="fb-text">Every comment has a kind: plain, question, note or decision. Plain ones stay quiet; the other three stand on a grey block, so the eye finds them. The record’s own changes sit in between, in the order they happened.</p>
+  <img class="shot" src="shots/tickets.png" alt="A ticket in Tickets with its comments and history">
+  <p class="fb-text">The same ticket opened in the Admin shows the same conversation. It is one panel, and any package can place it on its page.</p>
+  <img class="shot" src="shots/admin.png" alt="The same ticket and conversation in the Admin">
+  <h2 class="fb-section-title">2. A Question, From Asking To Closing</h2>
+  <p class="fb-text"><strong>Ask.</strong> Choose Question, say who it is for, and a date if it matters.</p>
+  <img class="shot" src="shots/asking.png" alt="The writing box set to Question">
+  <p class="fb-text"><strong>It waits.</strong> The person asked sees Answer and Pass On.</p>
+  <img class="shot" src="shots/waiting.png" alt="A question waiting for an answer">
+  <p class="fb-text"><strong>Pass it on.</strong> To someone who knows, with a word for them. The person who asked sees who has it now.</p>
+  <img class="shot" src="shots/passing.png" alt="Passing a question on">
+  <p class="fb-text"><strong>Answered, then closed by the person who asked.</strong> If the answer isn’t enough, Ask Again opens it once more.</p>
+  <img class="shot" src="shots/closing.png" alt="An answered question with Close Question and Ask Again">
+  <h2 class="fb-section-title">3. One Page That Collects Them</h2>
+  <p class="fb-text">Questions to me, questions I asked, my notes, and decisions, from every Table. A question can be answered right here. A comment on a record you can’t open never appears.</p>
+  <img class="shot" src="shots/mine-to-me.png" alt="Questions To Me, with one opened to answer">
+  <img class="shot" src="shots/mine-asked.png" alt="Questions I Asked, answered ones first">
+  <img class="shot" src="shots/mine-notes.png" alt="My Notes">
+  <img class="shot" src="shots/mine-decisions.png" alt="Decisions">
+  <h2 class="fb-section-title">4. When A Comment Becomes Work</h2>
+  <p class="fb-text">More, then Turn Into A Ticket. The comment then shows the ticket, and the ticket links back.</p>
+  <img class="shot" src="shots/to-ticket-menu.png" alt="The More menu on a comment">
+  <img class="shot" src="shots/to-ticket-form.png" alt="The short form that makes the ticket">
+  <h2 class="fb-section-title">5. Follow Or Mute</h2>
+  <p class="fb-text">You follow a record by itself once you comment on it. Muted still tells you about a question that is for you.</p>
+  <img class="shot" src="shots/follow.png" alt="The Following menu with three choices">
+  <h2 class="fb-section-title">The Open Points</h2>
+  <ol class="fb-text"><li><a class="fb-link" href="question-1.html">How deep threads go</a></li><li><a class="fb-link" href="question-2.html">Who sees a note</a></li><li><a class="fb-link" href="question-3.html">Whose decisions appear on the collected page</a></li><li><a class="fb-link" href="question-4.html">Where the page sits in the sidebar</a></li><li><a class="fb-link" href="question-5.html">Turning a comment into work when Tickets isn’t installed</a></li><li><a class="fb-link" href="question-6.html">Tickets’ internal notes, which only support may read</a></li></ol>
+  <p class="fb-text">Siraj settled the first five on 22-Dec-2026, choosing option A each time. He postponed the sixth, so internal notes stay in Tickets as they are today.</p>
+  <h2 class="fb-section-title">Not In The Look Kit</h2>
+  <ul class="fb-text"><li>A menu that opens from a button. Drawn from the kit’s raised surface and quiet buttons.</li><li>The sidebar rows. The sidebar is the platform’s, so they are drawn inside its placeholder.</li></ul>
+</div></main>
+</body>
+</html>

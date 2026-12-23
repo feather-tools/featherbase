@@ -68,8 +68,8 @@ test('an edit by hand carries no agent mark', async ({ admin }) => {
   await depotTable(admin)
   const rowId = await agentThenHand(admin, await connectAgent(await issueToken(admin, LABEL)))
   const { timeline } = await openActivity(admin, rowId)
-  const byHand = entryFor(timeline, 'City: Salem → Madurai')
-  expect(byHand).toHaveTextContent(/^Administrator edited · /)
+  const byHand = entryFor(timeline, 'City from Salem to Madurai')
+  expect(byHand).toHaveTextContent(/^Administrator changed City from Salem to Madurai · /)
   expect(within(byHand).queryByTestId('activity-via')).toBeNull()
 })
 

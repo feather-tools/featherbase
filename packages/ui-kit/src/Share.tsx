@@ -5,6 +5,7 @@ import type { RecordShares, ShareMay } from 'shared'
 import { Button, buttonClasses, iconButtonClasses } from './Button'
 import { raisedClasses } from './Card'
 import { tagClasses } from './Chip'
+import { activityPath } from './Comments'
 import { inputClasses, labelClasses } from './Field'
 import { fmtDate } from './format'
 import { UserRound, X } from './icons'
@@ -101,7 +102,8 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
       return false
     } finally {
       // Drawn from the server either way: a refusal often means someone else changed it first.
-      await changed(sharesPath(table, row))
+      // The record's history says whom it is shared with, so that is read again too.
+      await changed(sharesPath(table, row), activityPath(table, row))
       setBusy(false)
       onChange?.()
     }

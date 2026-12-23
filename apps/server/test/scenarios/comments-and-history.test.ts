@@ -1,0 +1,161 @@
+// comments-and-history's fenced scenarios (#1654): kinds, private notes, threads and questions.
+import { describe, expect } from 'vitest'
+import { test } from '../pg-test'
+import { scenarioFor } from '../scenario'
+import { expectRefused } from '../fixtures'
+import { answer, ask, close, conversationWorld, one, passOn, say, seen, toldOf } from '../conversation-world'
+
+const scenario = scenarioFor(test, 'comments-and-history')
+type World = Awaited<ReturnType<typeof conversationWorld>>
+
+describe('comments-and-history', () => {
+  scenario('A decision is kept as a decision', async ({ admin, createUser }, step) => {
+    let w!: World
+    await step('Asha and Ravi can both open the order "Racks"', async () => { w = await conversationWorld(admin, createUser) })
+    await step('Asha comments "We buy the cheaper racks" on "Racks" as a decision', () => say(w.asha, w.racks, 'We buy the cheaper racks', { kind: 'Decision' }))
+    await step('Ravi sees it on "Racks" as a decision by Asha', async () =>
+      expect(await one(w.ravi, w.racks, 'We buy the cheaper racks')).toMatchObject({ kind: 'Decision', author_name: 'Asha Rao', question: null }))
+  })
+
+  scenario("Asha's own note", async ({ admin, createUser }, step) => {
+    let w!: World
+    const words = 'Ask for the yearly price, @ravi-1654'
+    await step('Asha and Ravi can both open the order "Racks"', async () => { w = await conversationWorld(admin, createUser) })
+    await step(`Asha keeps the note "${words}" on "Racks" only for herself`, () => say(w.asha, w.racks, words, { kind: 'Note', only_me: true }))
+    await step('Asha sees the note on "Racks"', async () => expect(await one(w.asha, w.racks, words)).toMatchObject({ kind: 'Note', only_me: true }))
+    await step('Ravi does not see it, and is told nothing', async () => {
+      expect(await seen(w.ravi, w.racks)).toEqual([])
+      expect(await toldOf(w.ravi)).toEqual([])
+    })
+    await step('a System Manager does not see it', async () => expect(await seen(admin, w.racks)).toEqual([]))
+  })
+
+  scenario('Only the writer hides a comment', async ({ admin, createUser }, step) => {
+    let w!: World, note!: string
+    await step(`Asha kept the note "Supplier's number" on the order "Racks" for everyone`, async () => {
+      w = await conversationWorld(admin, createUser)
+      note = await say(w.asha, w.racks, "Supplier's number", { kind: 'Note' })
+    })
+    let call!: Promise<unknown>
+    await step('a System Manager tries to make that note visible only to its writer', async () => {
+      const row = await admin.get<{ updated_at: string }>(`/api/table/Comment/${note}`)
+      call = admin.post('/api/save_row', { table: 'Comment', row: { row_id: note, updated_at: row.updated_at, only_me: true } })
+      await call.catch(() => {})
+    })
+    await step('it is refused, and Ravi still sees the note', async () => {
+      await expectRefused(call, 417)
+      expect(await one(w.ravi, w.racks, "Supplier's number")).toBeDefined()
+    })
+  })
+
+  scenario('A reply to a reply', async ({ admin, createUser }, step) => {
+    let w!: World, first!: string, reply!: string
+    await step('Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"', async () => {
+      w = await conversationWorld(admin, createUser)
+      first = await say(w.asha, w.racks, 'The racks came late')
+      reply = await say(w.ravi, w.racks, 'By two days', { reply_to: first })
+    })
+    await step('Asha replies "Noted" to Ravi\'s reply', () => say(w.asha, w.racks, 'Noted', { reply_to: reply }))
+    await step('"By two days" and "Noted" are both in the thread under "The racks came late", in that order', async () =>
+      expect((await seen(w.dev, w.racks)).filter((c) => c.reply_to === first).map((c) => c.content)).toEqual(['By two days', 'Noted']))
+  })
+
+  scenario('A comment with replies', async ({ admin, createUser }, step) => {
+    let w!: World, first!: string, call!: Promise<unknown>
+    await step('Asha commented "The racks came late" on the order "Racks" and Ravi replied "By two days"', async () => {
+      w = await conversationWorld(admin, createUser)
+      first = await say(w.asha, w.racks, 'The racks came late')
+      await say(w.ravi, w.racks, 'By two days', { reply_to: first })
+    })
+    await step('a System Manager deletes "The racks came late"', async () => { call = admin.delete(`/api/table/Comment/${first}`); await call.catch(() => {}) })
+    await step('it is refused because the comment has replies, and both stay', async () => {
+      await expectRefused(call, 417, 'has 1 reply')
+      expect(await seen(w.dev, w.racks)).toHaveLength(2)
+    })
+  })
+
+  scenario('Ravi answers', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks"', async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+      expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
+    })
+    await step('Ravi answers "The second one"', () => answer(w.ravi, w.racks, question, 'The second one'))
+    await step('the question is answered, with "The second one" as its answer', async () => {
+      expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Answered' })
+      expect(await one(w.dev, w.racks, 'The second one')).toMatchObject({ reply_to: question, reply_as: 'Answer', author_name: 'Ravi Nair' })
+    })
+  })
+
+  scenario("Someone who can't open the record", async ({ admin, createUser }, step) => {
+    let w!: World, call!: Promise<unknown>
+    await step(`Meena can't open the order "Racks"`, async () => { w = await conversationWorld(admin, createUser) })
+    await step('Asha asks Meena "Which supplier?" on "Racks"', async () => { call = ask(w.asha, w.racks, w.meena, 'Which supplier?'); await call.catch(() => {}) })
+    await step("it is refused because Meena can't open it, and nothing is asked", async () => {
+      await expectRefused(call, 417, "can't open this record")
+      expect(await seen(w.asha, w.racks)).toEqual([])
+      expect(await toldOf(w.meena)).toEqual([])
+    })
+  })
+
+  scenario('Ravi passes it to Dev', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"', async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+    })
+    await step('Ravi passes the question on to Dev with the words "You signed the bill"', () => passOn(w.ravi, question, w.dev, 'You signed the bill'))
+    await step('the question is with Dev, and shows that Ravi passed it on with "You signed the bill"', async () =>
+      expect((await one(w.asha, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Dev Pillai' },
+        passes: [{ from: { name: 'Ravi Nair' }, to: { name: 'Dev Pillai' }, words: 'You signed the bill' }] }))
+  })
+
+  scenario('Only the person it is with passes it on', async ({ admin, createUser }, step) => {
+    let w!: World, call!: Promise<unknown>
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"', async () => { w = await conversationWorld(admin, createUser) })
+    await step('Dev tries to pass the question on to Dev', async () => {
+      call = passOn(w.dev, await ask(w.asha, w.racks, w.ravi, 'Which supplier?'), w.dev)
+      await call.catch(() => {})
+    })
+    await step('it is refused, and the question is still with Ravi', async () => {
+      await expectRefused(call, 403)
+      expect((await one(w.asha, w.racks, 'Which supplier?'))!.question).toMatchObject({ with: { name: 'Ravi Nair' }, passes: [] })
+    })
+  })
+
+  const answered = async (admin: Parameters<typeof conversationWorld>[0], createUser: Parameters<typeof conversationWorld>[1]) => {
+    const w = await conversationWorld(admin, createUser)
+    const question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+    await answer(w.ravi, w.racks, question, 'The second one')
+    return { ...w, question }
+  }
+  const ANSWERED = `Ravi answered Asha's question "Which supplier?" on the order "Racks"`
+
+  scenario('Asha is satisfied', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof answered>>
+    await step(ANSWERED, async () => { w = await answered(admin, createUser) })
+    await step('Asha closes the question', () => close(w.asha, w.question))
+    await step('the question is closed', async () => expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question!.state).toBe('Closed'))
+  })
+
+  scenario("The answer isn't enough", async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof answered>>
+    await step(ANSWERED, async () => { w = await answered(admin, createUser) })
+    await step('Asha asks again "What did it cost?"', () => say(w.asha, w.racks, 'What did it cost?', { reply_to: w.question, reply_as: 'Ask Again' }))
+    await step('the question is open again with Ravi, and "What did it cost?" is in its thread', async () => {
+      expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
+      expect(await one(w.ravi, w.racks, 'What did it cost?')).toMatchObject({ reply_to: w.question })
+    })
+  })
+
+  scenario("Ravi can't close Asha's question", async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof answered>>, call!: Promise<unknown>
+    await step(ANSWERED, async () => { w = await answered(admin, createUser) })
+    await step('Ravi tries to close the question', async () => { call = close(w.ravi, w.question); await call.catch(() => {}) })
+    await step('it is refused, and the question stays answered', async () => {
+      await expectRefused(call, 403)
+      expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question!.state).toBe('Answered')
+    })
+  })
+})
