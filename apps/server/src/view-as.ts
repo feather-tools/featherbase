@@ -392,6 +392,8 @@ export function viewAsRoute(method: string, path: string, tester?: string, actin
   if (path.startsWith('/api/agent-auth/') || path === '/api/agent-connections' || path.startsWith('/api/agent-connections/')) return 'tester'
   // So are the parts of those pages about the tester's own person record.
   if (tester && path.startsWith(`/api/people/${encodeURIComponent(tester)}/`)) return 'tester'
+  // #1673: so are their choices in an app, read as well as saved: a page never shows one person's and saves another's.
+  if (path.startsWith('/api/app_choices/')) return 'tester'
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return 'read'
   // #1340: an app's facts about rows of its Table are a read sent as POST, answered as the person viewed.
   if (method === 'POST' && (/^\/api\/app_reads\/[^/]+\/[^/]+$/.test(path) || /^\/api\/records\/[^/]+\/describe$/.test(path) || READ_POSTS.has(path))) return 'read'
