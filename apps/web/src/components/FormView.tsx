@@ -38,7 +38,7 @@ import { ActionDisclosure } from '@featherbase/ui-kit'
 import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
-import { RowConnections, scrollToWhenShown } from './RowPane'
+import { LinkedRecordsPanel, RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
 import { OpenInApp, useOwnRecordPages } from './OpenInApp'
 import { RecordNav } from './RecordNav'
@@ -654,7 +654,7 @@ export function FormView({
     </div>
     {/* Only the Tables with panels of their own give the form a side column. */}
     {personPage && <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80" data-testid="person-right-column">
-      <RowConnections table={table} row={name} values={doc.data} layout="list" />
+      <LinkedRecordsPanel table={table} row={name} />
       {/* #1267: a glance at the newest events; the Activity tab holds them all. */}
       <div className="flex flex-col gap-2">
         <ActivityTimeline table={table} name={name} bare latest={3} />
