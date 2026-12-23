@@ -15,5 +15,6 @@
 
 ## 3. Finish
 
-- [x] 3.1 Frames recorded before and after, on a normal and a slow connection
-- [ ] 3.2 An independent check on screen
+- [x] 3.1 Tickets follows its address, in a new version
+- [x] 3.2 Frames recorded before and after, on a normal and a slow connection
+- [ ] 3.3 An independent check on screen

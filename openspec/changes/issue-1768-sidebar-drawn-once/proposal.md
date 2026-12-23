@@ -27,5 +27,5 @@ None.
 - **Shared, ui-kit:** `SidebarRows.followsAddress`; `setSidebarRows` and `useSidebarRows` take `null`.
 - **Web:** the bar's way to an address, the frame's memory, the sidebar element, the Admin's first draw.
 - **Server:** the bar's script in an app's served page holds the first paint.
-- **Tickets:** nothing yet. Its own rows never load the page (`#` addresses); it can say `followsAddress` in one line, once its layout is settled, so a recent ticket doesn't either.
+- **Tickets:** 0.2.33 says `followsAddress`, so a recent view or ticket opens without loading the page.
 - **Not here:** one page for all apps, which is the only way to move between apps with no page load at all.

@@ -299,6 +299,8 @@ function App() {
     count: typeCounts.get(key) ?? 0,
   }))
   useSidebarRows({
+    // #1768: the page follows Back and Forward (above), so the platform opens a view or a ticket in it, never loading it again.
+    followsAddress: true,
     current: [listAddress(view, kind), ...(kind ? [listAddress(view, '')] : [])],
     sections: [
       { id: 'views', items: viewRows },
