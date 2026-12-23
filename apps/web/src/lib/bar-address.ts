@@ -49,8 +49,15 @@ export function useBarAddress(): BarAddress | null {
 // changing or dropping a bar control's key; the browser announces neither. So
 // the bar wraps the two, once, to hear of each write: the wrapper calls the
 // browser's own method unchanged and then tells the bar (Codex round 1 on
-// #658). The notice is private to the bar; the page sees no new event.
-const historyWrites = new EventTarget()
+// #658).
+type HistoryWrite = 'pushState' | 'replaceState'
+const heardWrites = new Set<(method: HistoryWrite) => void>()
+/** Hears each write to the page's address, the app's and the platform's, until the returned function is called. */
+export function onHistoryWrite(hear: (method: HistoryWrite) => void): () => void {
+  watchHistoryWrites()
+  heardWrites.add(hear)
+  return () => { heardWrites.delete(hear) }
+}
 let watchingHistory = false
 function watchHistoryWrites() {
   if (watchingHistory) return
@@ -59,7 +66,7 @@ function watchHistoryWrites() {
     const browsers = window.history[method]
     window.history[method] = function (this: History, ...args: Parameters<History['pushState']>) {
       const result = browsers.apply(this, args)
-      historyWrites.dispatchEvent(new Event('write'))
+      for (const hear of [...heardWrites]) hear(method)
       return result
     }
   }
@@ -72,17 +79,16 @@ export function useDocumentAddress(): BarAddress {
   const [search, setSearch] = useState(window.location.search)
   const [pathname, setPathname] = useState(window.location.pathname)
   useEffect(() => {
-    watchHistoryWrites()
     const follow = () => {
       setSearch(window.location.search)
       setPathname(window.location.pathname)
     }
     follow()
     window.addEventListener('popstate', follow)
-    historyWrites.addEventListener('write', follow)
+    const unhear = onHistoryWrite(follow)
     return () => {
       window.removeEventListener('popstate', follow)
-      historyWrites.removeEventListener('write', follow)
+      unhear()
     }
   }, [])
   function set(key: string, value: string, { replace = false } = {}) {

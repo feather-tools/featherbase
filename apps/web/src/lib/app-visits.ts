@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { FEATHERBASE_ADMIN_DESTINATION } from 'shared'
+import { FEATHERBASE_ADMIN_DESTINATION, openRecordIn, rowHref, withoutOpenRecord } from 'shared'
 import { getSessionUser } from './api'
 import { recordAction, type RecentAction } from './recents'
 import { sidebarWords } from './sidebar-rail'
@@ -25,7 +25,7 @@ function sitePath(address: string): string | undefined {
  */
 export function appPageAction(app: { name: string; title: string }, open: readonly { label: string; address: string }[]): RecentAction | null {
   if (open.length === 0) return null
-  const here = sitePath(window.location.href)
+  const here = withoutOpenRecord(sitePath(window.location.href)!)
   const paths = open.map((row) => sitePath(row.address))
   const path = paths.find((at) => at === here) ?? paths[paths.length - 1]
   if (!path) return null
@@ -33,7 +33,8 @@ export function appPageAction(app: { name: string; title: string }, open: readon
   return { kind: 'page', key: `page:/${app.name}/|${words.join('|')}`, label: words.join(' \u00b7 '), sub: app.title, path }
 }
 
-/** The record a clicked link opens on the app's own page. A link to the Admin is the Admin's to record, and
+/** The record a clicked link opens on the app's own page, or inside the app (#1744): that one is remembered at its own
+ *  address, so it opens in whichever app the person is in next. A link to the Admin is the Admin's to record, and
  *  one to another app is that app's page once it loads. `name`: the words the link showed, kept as the
  *  record's label for a reader the server gives no title. */
 export function recordLinkAction(app: { name: string }, link: { table?: string; row?: string; href: string; name?: string }): RecentAction | null {
@@ -41,7 +42,8 @@ export function recordLinkAction(app: { name: string }, link: { table?: string; 
   if (!link.table || !link.row || !path) return null
   const root = `/${app.name}`
   if (path.startsWith(FEATHERBASE_ADMIN_DESTINATION.href) || !(path === root || ['/', '?', '#'].includes(path.charAt(root.length)) && path.startsWith(root))) return null
-  return { kind: 'row', key: `row:${link.table}/${link.row}`, label: link.name?.trim() || link.row, sub: link.table, path }
+  return { kind: 'row', key: `row:${link.table}/${link.row}`, label: link.name?.trim() || link.row, sub: link.table,
+    path: openRecordIn(path) ? rowHref(link.table, link.row) : path }
 }
 
 /** Tell every list of recents on the page (the sidebar's, the command bar's) to read again. */

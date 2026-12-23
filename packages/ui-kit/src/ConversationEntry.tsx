@@ -233,7 +233,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   }
   async function copyLink() {
     onSaid(null)
-    if (await closing.run(() => navigator.clipboard.writeText(`${page ? new URL(page, location.href).href : location.href.split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
+    if (await closing.run(() => navigator.clipboard.writeText(`${(page ? new URL(page, location.href).href : location.href).split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
   }
   const more: MenuItem[] = [
     ...(may.includes('make_ticket') ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),

@@ -496,6 +496,14 @@ function PaneLink({ table, rowId, onOpen, goThere = false, onFilter, filterDisab
     onFilter={onFilter} filterDisabledReason={filterDisabledReason} />
 }
 
+/** A linked row as an ordinary record link; one the viewer may not read is not named. */
+function LinkedRecord({ table, rowId }: { table: string; rowId: string }) {
+  const name = useRowName(table, rowId)
+  if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
+  if (name.state === 'unreadable') return <LinkChip label="" unreadable />
+  return <RecordLink table={table} rowId={rowId} name={name.title} detail={name.code} />
+}
+
 // ---------- a group's rows ----------
 
 /** #1218 slice 1: an opened group, its rows by what they point to (LinkedRowsGroup). */
@@ -509,15 +517,21 @@ function PanelGroup({ table, row, group, nav, onOpen }: { table: string; row: st
 
 const LONG = new Set(['Text', 'Long Text', 'JSON'])
 
-/** The row's fields as its form arranges them for this person (#795), read only. */
-export function PaneFields({ meta, row, onOpen, stacked = true }: { meta: TableMeta; row: Row; onOpen: (pane: NavPane) => void; stacked?: boolean }) {
+/** Whether a record's pane shows a column at all.
+ *  #1267: a Person's sign-in switches are set on its Sign-In lines only. */
+export const isPaneField = (meta: TableMeta) => {
+  const readable = new Set(dataColumns(meta).map((c) => c.column_name))
+  return (c: ColumnDef) => readable.has(c.column_name) && !NO_COLUMN_TYPES.has(c.column_type) && !isBookkeeping(c) && !managedBySignIn(meta.name, c.column_name)
+}
+
+/** The row's fields as its form arranges them for this person (#795), read only. A linked row opens through `onOpen`;
+ *  without it, it is an ordinary record link (a record open inside an app, #1744). */
+export function PaneFields({ meta, row, onOpen, stacked = true }: { meta: TableMeta; row: Row; onOpen?: (pane: NavPane) => void; stacked?: boolean }) {
   const settings = useSettings()
   const { t } = useI18n()
   const arrangement = useFormArrangement(meta.name, meta.columns.some((c) => c.column_type === 'Section Break'))
   if (!arrangement.ready) return <p className="text-sm text-ink-subtle">Loading…</p>
-  const readable = new Set(dataColumns(meta).map((c) => c.column_name))
-  // #1267: a Person's sign-in switches are set on its Sign-In lines only.
-  const shown = (c: ColumnDef) => readable.has(c.column_name) && !NO_COLUMN_TYPES.has(c.column_type) && !isBookkeeping(c) && !managedBySignIn(meta.name, c.column_name)
+  const shown = isPaneField(meta)
   let sets: { title?: string; fields: ColumnDef[] }[]
   if (arrangement.mode === 'source') {
     sets = [{ fields: [] }]
@@ -542,9 +556,9 @@ export function PaneFields({ meta, row, onOpen, stacked = true }: { meta: TableM
   return <FieldGrid groups={groups} stacked={stacked} />
 }
 
-function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: unknown; settings: Settings; onOpen: (pane: NavPane) => void }) {
+function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: unknown; settings: Settings; onOpen?: (pane: NavPane) => void }) {
   const { t } = useI18n()
-  if (col.column_type === 'Reference' && col.reference_table) return <PaneLink table={linkRowsTable(col)!} rowId={String(value)} onOpen={onOpen} />
+  if (col.column_type === 'Reference' && col.reference_table) return !onOpen ? <LinkedRecord table={linkRowsTable(col)!} rowId={String(value)} /> : <PaneLink table={linkRowsTable(col)!} rowId={String(value)} onOpen={onOpen} />
   // #1348: the same chips, codes and muted yes/no as the list.
   if (col.column_type === 'Check') return <span className="text-ink-subtle">{value ? 'Yes' : 'No'}</span>
   if (col.column_type === 'Choice' && isSourceColumn(col.column_name)) return <span className={tagClasses()}>{choiceLabel(String(value), col.choice_labels, t)}</span>
