@@ -93,6 +93,12 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
       const link = path.find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement && Boolean(el.href))
       if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return
       const inside = path.includes(host)
+      // A link to the page itself ("#view=…") that is already in the address moves nothing, so the browser says nothing:
+      // the person chose the page, and the record over it closes as it does for any other page.
+      if (!inside && records.get().shown && link.getAttribute('href')!.startsWith('#') && link.href === window.location.href) {
+        event.preventDefault()
+        return records.close()
+      }
       if (!inside && !records.get().shown) opener.current = link
       if (records.follow(link.href, inside)) event.preventDefault()
     }

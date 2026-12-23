@@ -7,6 +7,27 @@
 **Reason**: A record now opens inside the app, for everyone who may read it (ADR 0033, #1744).
 **Migration**: None. The next requirement replaces it.
 
+## MODIFIED Requirements
+
+### Requirement: A record opened inside an app is a recent place
+
+A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry. On an app's page it SHALL open inside that app. Elsewhere it SHALL open on the app's own page for it, if it was last opened on one, and otherwise in the Admin for someone who can use the Admin and in the app for anyone else. A record link that opens the Admin or another site SHALL be left to where it goes. A record the server titles for no one SHALL be listed under the name its link showed (#1549).
+
+#### Scenario: A record opened inside an app
+
+- **WHEN** someone clicks a record link that opens the record on the app's own page
+- **THEN** Recently Opened lists the record by its title, and choosing it opens the app's page for it
+
+#### Scenario: A record only the app shows
+
+- **WHEN** someone clicks the link of a record that only the app lets them read
+- **THEN** Recently Opened lists it under the name the link showed
+
+#### Scenario: One entry per record
+
+- **WHEN** someone opens a record in the Admin, then clicks its link inside an app
+- **THEN** Recently Opened has one entry for the record, which opens the app's page for it
+
 ## ADDED Requirements
 
 ### Requirement: Opening a record keeps the person in the app

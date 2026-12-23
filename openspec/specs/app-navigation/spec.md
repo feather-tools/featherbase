@@ -289,7 +289,7 @@ On an app's page the platform SHALL record the page the app's open sidebar rows 
 
 ### Requirement: A record opened inside an app is a recent place
 
-A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry, which reopens where the record was last opened. A record link that opens the Admin or another site SHALL be left to where it goes. A record the server titles for no one SHALL be listed under the name its link showed (#1549).
+A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry. On an app's page it SHALL open inside that app. Elsewhere it SHALL open on the app's own page for it, if it was last opened on one, and otherwise in the Admin for someone who can use the Admin and in the app for anyone else. A record link that opens the Admin or another site SHALL be left to where it goes. A record the server titles for no one SHALL be listed under the name its link showed (#1549).
 
 #### Scenario: A record opened inside an app
 

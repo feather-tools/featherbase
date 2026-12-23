@@ -128,9 +128,12 @@ export function useRecordForm<T extends Row = Row>({ table, row, follow = false 
       return true
     } catch (e) {
       const { status, fields, message } = (e ?? {}) as { status?: number; fields?: Record<string, string>; message?: string }
-      // Refused over someone else's change: what was typed stays, and the notice says why.
-      if (status === 409 && message?.includes(STALE)) setRefusedStale(true)
-      else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
+      // Refused over someone else's change: what was typed stays, the notice says why, and their version is read, for
+      // when the edits are dropped.
+      if (status === 409 && message?.includes(STALE)) {
+        setRefusedStale(true)
+        void changed(path)
+      } else if (fields && Object.keys(fields).length) setErrors(fields as Partial<Record<keyof T & string, string>>)
       else setRefusal(message || 'That did not save. Try again.')
       return false
     } finally {

@@ -61,6 +61,42 @@ test("someone changing the record is told of another's change, and keeps what th
   expect(record.getByRole('textbox', { name: /phone/i })).toHaveValue('220')
 }, 30_000)
 
+test('Cancel after a save refused over another change shows the record as it is now', async ({ admin }) => {
+  const record = await lakeside(admin)
+  fireEvent.click(await record.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(await record.findByRole('textbox', { name: /phone/i }), { target: { value: '220' } })
+  // The page never hears of this change: only the refused save tells it.
+  await change(admin, { phone: '999' })
+  fireEvent.click(record.getByRole('button', { name: 'Save' }))
+  await record.findByText('This record was changed in another session.', {}, { timeout: 8000 })
+  expect(record.getByRole('textbox', { name: /phone/i })).toHaveValue('220')
+  fireEvent.click(record.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(field('999')).toHaveLength(1), { timeout: 8000 })
+}, 30_000)
+
+test('choosing the page the person is already on closes the record over it', async ({ admin }) => {
+  const record = await lakeside(admin)
+  window.location.hash = '#view=all'
+  await noRecordOpen()
+  const choose = (href: string) => {
+    const link = document.createElement('a')
+    link.setAttribute('href', href)
+    document.body.append(link)
+    fireEvent.click(link)
+    link.remove()
+  }
+  const open = withOpenRecord(window.location.pathname + window.location.search + window.location.hash, { table: 'Store', row: 'LKS' })
+  choose(open)
+  await recordOpen(/^Lakeside/)
+  // The record's own link leaves it open; the page's does not.
+  choose(open)
+  await recordOpen(/^Lakeside/)
+  fireEvent.click(await record.findByRole('button', { name: 'Full Page' }))
+  choose('#view=all')
+  await noRecordOpen()
+  expect(window.location.hash).toBe('#view=all')
+}, 30_000)
+
 test('a change that arrives as someone starts typing never replaces what they typed', async ({ admin }) => {
   const record = await lakeside(admin)
   await change(admin, { phone: '999' })

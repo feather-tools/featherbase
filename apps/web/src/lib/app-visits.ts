@@ -9,8 +9,7 @@ import { sidebarWords } from './sidebar-rail'
 // declared by the app. The platform's bar already knows two things on an app's
 // page: the sidebar row that is open now, and every record link (RecordLink
 // writes its Table and row on the link). The first is a page, the second a
-// record under the identity the Admin gives it, so a record has one entry and
-// reopens where it was last opened.
+// record under the identity the Admin gives it, so a record has one entry.
 
 /** An address on this site as a recent's path: the same words for the same place, wherever it was written from. */
 function sitePath(address: string): string | undefined {
