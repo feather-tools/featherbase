@@ -2,7 +2,9 @@
 // compiled and drawn by the tests, so what the guide teaches is what works.
 import { LIST_PIECES } from './page'
 
-export const PAGE_STARTER = `import { Button, PageHeader, TableForm, TableList } from '@featherbase/ui-kit'
+// Typed as text: left to be inferred, the whole file would be written into the types an app's repository
+// installs, and its import lines read as imports of those types (tools/pack-app-packages.mjs).
+export const PAGE_STARTER: string = `import { Button, PageHeader, TableForm, TableList } from '@featherbase/ui-kit'
 import { RowButton, useMe, usePageParam, useRows } from '@featherbase/sdk'
 
 /** A date as the server keeps it, so many days from today. */
@@ -41,7 +43,7 @@ export default function ToDo() {
 `
 
 /** The page a new page starts as: its heading and one line. */
-export const blankPage = (title: string) => {
+export const blankPage = (title: string): string => {
   const component = title.replace(/[^A-Za-z0-9]+(.)?/g, (_gap, next: string | undefined) => (next ?? '').toUpperCase()).replace(/^[^A-Za-z]+/, '').replace(/^./, (first) => first.toUpperCase()) || 'Page'
   return `import { PageHeader } from '@featherbase/ui-kit'
 
@@ -56,7 +58,7 @@ export default function ${component}() {
 `
 }
 
-export const PAGE_GUIDE = `# Writing a page
+export const PAGE_GUIDE: string = `# Writing a page
 
 A page is one React component in one file (TypeScript and JSX). Save it as a draft with save_page: it opens at once, and nothing is built or deployed. Change it with edit_page: whoever has it open sees the change. Featherbase draws the sidebar; the page draws everything else, its heading included.
 
