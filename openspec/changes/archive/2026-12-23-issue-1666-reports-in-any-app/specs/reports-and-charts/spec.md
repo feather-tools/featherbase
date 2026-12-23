@@ -89,7 +89,7 @@ And the file names the same groups
 
 ### Requirement: Export a script report as answered
 
-A script report SHALL be exportable, as a CSV or XLSX file, with the columns and rows of the answer on screen, without running it again.
+A script report SHALL be exportable, as a CSV or XLSX file, with the columns and rows of the answer on screen, without running it again. Text in a CSV that a spreadsheet would run as a formula SHALL be written so it stays text.
 
 #### Scenario: Filters changed but not run
 
