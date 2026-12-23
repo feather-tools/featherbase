@@ -31,7 +31,7 @@ Then they are refused
 
 ### Requirement: Whoever may read people also finds them by code or username
 
-Someone who may read a person's record SHALL also find that person by their current employee code, and by their username where they may read it. Where that is what found the person, it SHALL be shown beside them. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
+Someone who may read a person's record SHALL also find that person by their current employee code, unless the code is restricted or hidden from them, and by their username where they may read it. Where that is what found the person, it SHALL be shown beside them. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
 
 #### Scenario: Someone who may read people finds them by code or username
 

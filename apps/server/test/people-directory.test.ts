@@ -86,6 +86,28 @@ describe('the people directory', () => {
     await sql`update identifier_system set sensitivity = 'Restricted' where row_id = 'pd-code'`
     expect(await labels(reader, 'pd-55')).toEqual(nobody)
     expect((await labels(admin, 'pd-55'))[0]).toEqual(['Kala Coded · pd-kala@example.test · PD-5501'])
+    // One that is hidden finds nobody, for an administrator too.
+    await sql`update identifier_system set sensitivity = 'Restricted, hidden' where row_id = 'pd-code'`
+    expect(await labels(admin, 'pd-55')).toEqual(nobody)
+  })
+
+  test('a right to read a column only of the people one added stays with those people', async ({ admin, createUser }) => {
+    const columns = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
+    const listed = (...names: string[]) => columns.columns.filter((c) => names.includes(c.column_name)).map((c) => ({ target_column: c.row_id }))
+    const read = (role: string, scope_mode: string, ...names: string[]) => admin.post('/api/save_row', { table: 'Permission', row: {
+      ref_table: 'Person', role, operation: 'read', scope_mode, column_rule: 'listed', columns: listed(...names) } })
+    for (const role of ['Pd Own Handles', 'Pd Own Names']) await admin.post('/api/save_row', { table: 'Role', row: { row_id: role } })
+    await read('Pd Own Handles', 'all', 'full_name')
+    await read('Pd Own Handles', 'creator', 'username')
+    await read('Pd Own Names', 'all', 'username')
+    await read('Pd Own Names', 'creator', 'full_name', 'email')
+    const viewer = (await createUser({ roles: ['Pd Own Handles'] })).user!
+    const [mine] = [await makePerson({ full_name: 'Mine Person', username: 'zzmine' }), await makePerson({ full_name: 'Other Person', username: 'zzother' })]
+    await sql`update person set created_by = ${viewer} where row_id = ${mine}`
+    expect(await pickPeople('zz', viewer)).toEqual([{ row_id: mine, label: 'Mine Person · @zzmine' }])
+    const account = (await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-own-names' })).row_id
+    await admin.post(`/api/service_accounts/${account}/roles`, { roles: ['Pd Own Names'] })
+    expect(await pickPeople('person', account)).toEqual([])
   })
 
   test('a search answers a short list, whatever it is asked for', async ({ createUser }) => {

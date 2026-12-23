@@ -194,12 +194,12 @@ describe('person-rename: names, not ids (review B-M2, B-M3)', () => {
     expect(await names(reader)).toEqual({ [handle]: '@ravi.m', [other]: 'Unnamed person' })
   })
 
-  test('the Person picker finds by name and address only, for an administrator too, and skips built-ins', async ({ admin }) => {
+  test('the Person picker finds by name, username or address, for someone who may read them, and skips built-ins', async ({ admin }) => {
     const asha = await makePerson({ full_name: 'Asha Kumar', username: 'handle.k' })
     const mail = await makePerson({ email: 'only.mail@x.test' })
     const pick = async (q: string) => (await admin.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)).people
     expect(await pick('asha')).toEqual([{ row_id: asha, label: 'Asha Kumar' }])
-    expect(await pick('handle.k')).toEqual([])
+    expect(await pick('handle.k')).toEqual([{ row_id: asha, label: 'Asha Kumar · @handle.k' }])
     expect(await pick('only.mail')).toEqual([{ row_id: mail, label: 'only.mail@x.test' }])
     expect((await pick('admin')).map((p) => p.row_id)).not.toContain('Administrator')
   })
