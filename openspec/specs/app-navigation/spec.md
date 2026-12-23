@@ -245,11 +245,9 @@ them SHALL see it, in the sidebar and in the command bar.
 ### Requirement: The sidebar holds still between apps
 
 Moving from one Featherbase page to another (an app, another app, the Admin) SHALL be a cross-page view transition
-in which the sidebar keeps its place and is not faded. The next page SHALL NOT be painted before its frame is drawn, and
-its first painted frame SHALL hold the sidebar as the tab last showed it: the person, the app's rows, and the platform's
-own groups. Where the app's page has not placed its sidebar yet, the platform SHALL draw it in its place, and the app's
-page SHALL take over that same sidebar. The server's answers then change only what differs, and signing out SHALL
-forget what the tab remembers (#1385, #1768).
+in which the sidebar keeps its place and is not faded. The next page's first painted frame SHALL hold the sidebar as the
+tab last showed it, whether or not the app has drawn its page yet, and the app's page SHALL take over that same sidebar.
+The server's answers then change only what differs. Signing out SHALL forget what the tab remembers (#1385, #1768).
 
 #### Scenario: Switching apps on a slow connection
 
