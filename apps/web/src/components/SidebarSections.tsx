@@ -115,7 +115,7 @@ function SidebarSection({ section, links }: { section: ShownSection; links: Sect
   if (rail && section.fold && section.title) return (
     <RailFold label={section.title} icon={section.fold} testid={testid} tone={section.tone}>
       {(close) => withKeys(section.items.flatMap((item) => [item, ...(item.children ?? [])])).map(({ key, row }) => (
-        <RailMenuItem key={key} close={close} current={row.current} onSelect={() => go(row.address)}>
+        <RailMenuItem key={key} href={row.address} close={close} current={row.current} onSelect={() => go(row.address)}>
           <span className="truncate">{row.label}</span>
           {Boolean(row.count) && <span className="text-ink-subtle tabular-nums">{fmtCount(row.count!)}</span>}
         </RailMenuItem>

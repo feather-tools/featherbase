@@ -111,11 +111,11 @@ export function SidebarRecall() {
   if (rail) return (
     <RailFold label="Recently Opened" icon={Clock} testid="sidebar-recents" tone="slate">
       {(close) => railRecents.map((item) => item.kind === 'walk' ? (
-        <RailMenuItem key={`walk:${encodePath(item.path)}`} close={close} onSelect={() => openWalk(item.path)}>
+        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={pathHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
           <span className="truncate" data-testid="sidebar-walk" title={item.label}>{walkShortLabel(item.label)}</span>
         </RailMenuItem>
       ) : (
-        <RailMenuItem key={item.entry.key} close={close} onSelect={() => openRecent(item.entry)}>
+        <RailMenuItem key={item.entry.key} href={recentHref(item.entry)} close={close} onSelect={() => openRecent(item.entry)}>
           <span className="truncate"><EntryLabel entry={item.entry} /><RecentDiffers entry={item.entry} shared={sharedRecentNames} /></span>
         </RailMenuItem>
       ))}
@@ -201,7 +201,7 @@ export function SidebarSavedViews() {
   if (rail) return (
     <RailFold label="Saved Views" icon={Bookmark} testid="sidebar-saved-views" tone="amber">
       {(close) => list.map((view) => (
-        <RailMenuItem key={view.row_id} close={close} onSelect={() => onOpen(hrefOf(view))}>
+        <RailMenuItem key={view.row_id} href={hrefOf(view)} close={close} onSelect={() => onOpen(hrefOf(view))}>
           <span className="truncate">{view.label}</span>
           <span className="truncate text-xs text-ink-subtle">{view.table}{view.mine ? '' : ' · shared'}</span>
         </RailMenuItem>

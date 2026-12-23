@@ -123,7 +123,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         style={app ? undefined : { viewTransitionName: SIDEBAR_TRANSITION_NAME }}
       >
         <div ref={top} className="shrink-0" data-testid="sidebar-slot-top" />
-        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2 py-1' : ''}`} data-testid="sidebar-links">
+        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2' : ''}`} data-testid="sidebar-links">
           {children}
           {/* #1385 (slice 4): in an app, the app's declared sections, drawn by the shared bar (TopBar); then
               (slice 2) the platform's defaults. */}

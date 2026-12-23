@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
+import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, withoutOpenRecord, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
 import { List } from '@featherbase/ui-kit'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
@@ -27,11 +27,14 @@ export function useAppSidebarRows(): SidebarRows | undefined {
   )
 }
 
+/** The page's own address, without the record open beside it (#1744). */
+const pageAddress = () => withoutOpenRecord(window.location.href)
+
 /** The page's whole address, followed as the app moves it by hash or history. */
 function usePageHref(): string {
-  const [href, setHref] = useState(window.location.href)
+  const [href, setHref] = useState(pageAddress)
   useEffect(() => {
-    const follow = () => setHref(window.location.href)
+    const follow = () => setHref(pageAddress())
     window.addEventListener('hashchange', follow)
     window.addEventListener('popstate', follow)
     const unhear = onHistoryWrite(follow)
@@ -44,7 +47,7 @@ function usePageHref(): string {
   return href
 }
 
-const resolved = (address: string) => new URL(address, window.location.href).href
+const resolved = (address: string) => new URL(address, pageAddress()).href
 
 /** Only what the platform may draw: a row goes somewhere on this site, under words that are not a default piece's. */
 function drawable(section: SidebarSection): SidebarSection {
