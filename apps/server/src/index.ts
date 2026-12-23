@@ -60,6 +60,7 @@ import {
 import './actions/core-row-actions'
 import './actions/collection-import'
 import './actions/collection-import-options'
+import './actions/collection-import-runs'
 import './actions/collection-import-revert'
 import './actions/source-actions'
 import './actions/motherduck-actions'
@@ -106,7 +107,7 @@ import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
 import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, rowHref, tableHref } from 'shared'
-import { appOperation, appOperationApart, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
+import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
 import { composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
@@ -2073,12 +2074,13 @@ app.get('/api/home_pages', async (c) => {
 // posture as the Home Pages endpoint.
 app.get('/api/navigable_tables', async (c) => {
   const user = who(c)
-  const rows = await sql<{ name: string }[]>`
-    select name from table_def where kind = 'table' and archived_at is null order by name`
-  const tables: string[] = []
+  const rows = await sql<{ name: string; owner_app: string | null }[]>`
+    select name, owner_app from table_def where kind = 'table' and archived_at is null order by name`
+  const readable = []
   for (const r of rows)
-    if ((await permissionScope(user, r.name, 'read')) !== 'none') tables.push(r.name)
-  return c.json({ tables })
+    if ((await permissionScope(user, r.name, 'read')) !== 'none') readable.push(r)
+  // #1764: a Table of an app that is off or can't run here opens for nobody, so it is offered to nobody.
+  return c.json({ tables: (await ofAvailableApps(readable)).map((r) => r.name) })
 })
 
 // RT-003: the caller's unread notification count.

@@ -30,7 +30,7 @@ test('history excludes pre-run-id logs without hiding a current revertable impor
   expect(history).not.toHaveTextContent('legacy.csv')
   const user = userEvent.setup()
   await user.click(within(history).getByTestId('iw-revert-open-h0'))
-  expect(await within(history).findByTestId('iw-revert-preview-h0')).toHaveTextContent('delete 1 added rows')
+  expect(await within(history).findByTestId('iw-revert-preview-h0')).toHaveTextContent('delete 1 added row')
   await user.click(within(history).getByRole('button', { name: 'Cancel' }))
   expect(await admin.get('/api/table/Iwv%20Shelf')).toMatchObject({ total: 2 })
   clearSession()
