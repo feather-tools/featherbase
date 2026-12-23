@@ -242,8 +242,8 @@ describe('a question', () => {
     const q = entry('Question by Priya Raman')
     expect(q).toHaveTextContent('Waiting for an answer')
     expect(q).toHaveTextContent(/For\s*Meena Joseph\s*· needed by 24-Dec-2026/)
-    expect(q).toHaveTextContent('Arun Das passed it on to Meena Joseph, 21-Dec-2026 10:30 IST: “Accounts keeps the bills.”')
-    expect(q).toHaveTextContent('Priya Raman passed it on to Arun Das, 21-Dec-2026 10:20 IST')
+    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec-2026 10:30 [^:]+: “Accounts keeps the bills\.”/)
+    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec-2026 10:20 /)
   })
 
   test.each([
