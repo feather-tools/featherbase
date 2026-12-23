@@ -9,6 +9,10 @@ matching, preview, check and confirmations as the Admin's import. Only that
 Table is offered, and no new Table is made. A workbook of several sheets
 SHALL ask which sheet to import, one at a time.
 
+No other file SHALL be taken while a check or an import is running. When an
+import without a match stops with some rows sent, or perhaps sent, the page
+SHALL ask before adding the file's rows again.
+
 #### Scenario: Import a stock list on the app's own page
 
 ```gherkin
