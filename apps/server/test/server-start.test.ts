@@ -198,7 +198,7 @@ describe('booting without an installed app', () => {
       await sql`insert into installed_app (name, manifest, enabled, runtime_package, package_version, artifact_digest)
         values ('other', ${sql.json({ name: 'other' })}, true, true, '0.0.1', ${await artifactDigest(realpathSync(other))})`
       // The loader's own reason, not "does not ship it": the image holds two copies that disagree.
-      await expect(startServer(0)).rejects.toThrow(/App other 0\.0\.1 can't be loaded from .*: Duplicate different artifacts for one package version/)
+      await expect(startServer(0)).rejects.toThrow(/App other 0\.0\.1 can't be loaded from .*: Duplicate different artifacts for one app version/)
     } finally {
       vi.unstubAllEnvs()
       rmSync(conflicting, { recursive: true, force: true })

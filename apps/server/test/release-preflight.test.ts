@@ -242,7 +242,7 @@ describe('release preflight: installed apps ship in the release', () => {
       vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([OTHER, conflicting]))
       await install('0.0.1', await artifactDigest(await realpath(OTHER)))
       // The loader's own reason, not "does not ship it": the image holds two copies that disagree.
-      await expect(preflightRelease({ environment: 'test' })).rejects.toThrow(/App other 0\.0\.1 can't be loaded from .*: Duplicate different artifacts for one package version/)
+      await expect(preflightRelease({ environment: 'test' })).rejects.toThrow(/App other 0\.0\.1 can't be loaded from .*: Duplicate different artifacts for one app version/)
     } finally {
       await rm(conflicting, { recursive: true, force: true })
     }
