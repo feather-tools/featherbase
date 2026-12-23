@@ -416,6 +416,8 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/install_app': 'app lifecycle',
     'POST /api/apps/prepare-install': 'app lifecycle; builds a trusted package and installs through the guarded lifecycle',
     'POST /api/uninstall_app': 'app lifecycle',
+    'POST /api/preview_app_removal': 'app lifecycle: run and rolled back (#1765)',
+    'POST /api/remove_app': 'app lifecycle: removes a switched-off app with everything of it (#1765)',
     'POST /api/run_auto_email_report': 'internal writer: queues email',
     'POST /api/run_script_report': 'read',
     'POST /api/server_script/:method': 'server scripts write through the guarded save',
