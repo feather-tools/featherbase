@@ -4,9 +4,10 @@
 // or comment. Who did it is not secret from the people who see it done, so a
 // person's DISPLAY NAME is returned without the viewer's Person read
 // permission. Nothing else about them is: never an address, never another
-// column. Callers pass only ids taken from rows the viewer may already read;
-// this is not a directory lookup (the generic /api/people/names stays read as
-// the viewer, people-directory.ts).
+// column. #1771: anyone signed in may ask for a person's name anyway
+// (people-directory.ts), so what is still judged here is an automation's given
+// name, and the @username of a person who has no name: callers pass only ids
+// taken from rows the viewer may already read.
 import { SYSTEM_ACTOR_LABELS } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
@@ -14,7 +15,7 @@ import { scopedWhere } from './query'
 import { canRetire, tableRelation } from './table-engine'
 import { getMeta } from './meta'
 import { isBound } from './sources/dispatch'
-import { displayName, principalNames } from './people-directory'
+import { displayName, fullNames, principalNames } from './people-directory'
 import { ROSTER_LINK_ACTOR } from './roster-link-actor'
 import { DECLARATION_ACTOR_PREFIX, INSTANCE_SETTINGS_ACTOR } from './managed-settings'
 
@@ -56,28 +57,30 @@ export async function actorNames(ids: Iterable<unknown>): Promise<Map<string, st
   return out
 }
 
-/** #1224 (Codex adversarial round 1): an app names only ids that ACTED on its
- *  own data — who created or last changed one of its Tables' rows, or made,
- *  changed or decided one of its change proposals. Any other id maps to null,
- *  so an app forwarding arbitrary ids is not a name lookup. System steps are
- *  names, not people, and always read as their phrase. */
+/** #1224 (Codex adversarial round 1): an app names people (#1771), and of the
+ *  automations only those that ACTED on its own data — who created or last
+ *  changed one of its Tables' rows, or made, changed or decided one of its
+ *  change proposals. Any other id maps to null. System steps are names, not
+ *  people, and always read as their phrase. */
 export async function appActorNames(app: string, ids: unknown): Promise<Record<string, string | null>> {
   const wanted = Array.isArray(ids)
     ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))].slice(0, 500) : []
   const out: Record<string, string | null> = Object.fromEntries(wanted.map((id) => [id, null]))
   if (!wanted.length) return out
-  const acted = new Set(wanted.filter((id) => ACTOR_LABELS[id] || id.startsWith(DECLARATION_ACTOR_PREFIX)))
-  const tables = await sql`
+  const people = await fullNames(wanted)
+  const acted = new Set(wanted.filter((id) => people.get(id) || ACTOR_LABELS[id] || id.startsWith(DECLARATION_ACTOR_PREFIX)))
+  const asked = wanted.filter((id) => !acted.has(id))
+  const tables = !asked.length ? [] : await sql`
     select physical_schema, physical_relation from table_def
     where owner_app = ${app} and physical_schema is not null and physical_relation is not null`
   // Its change proposals, then each of its own Tables: who made, changed or decided them.
-  const sources = [
+  const sources = !asked.length ? [] : [
     sql`select unnest(array[created_by, updated_by, maker, decided_by]) as id from change_proposal where app = ${app}
-        and (created_by = any(${wanted}) or updated_by = any(${wanted}) or maker = any(${wanted}) or decided_by = any(${wanted}))`,
+        and (created_by = any(${asked}) or updated_by = any(${asked}) or maker = any(${asked}) or decided_by = any(${asked}))`,
     ...tables.map((t) => {
       const relation = sql`${sql(String(t.physical_schema))}.${sql(String(t.physical_relation))}`
-      return sql`select created_by as id from ${relation} where created_by = any(${wanted})
-        union select updated_by from ${relation} where updated_by = any(${wanted})`
+      return sql`select created_by as id from ${relation} where created_by = any(${asked})
+        union select updated_by from ${relation} where updated_by = any(${asked})`
     }),
   ]
   // One after the other: inside a request they share its transaction.
@@ -90,14 +93,17 @@ export async function appActorNames(app: string, ids: unknown): Promise<Record<s
 /** #1224: names for the people who acted on rows of `table` that the viewer
  *  may read — who made, last changed or retired one of those rows, or
  *  archived the Table — even when the viewer may not read Person ("you can
- *  see who did what you can see"). The rows are read AS THE VIEWER (row rules,
- *  Data Scope, mandatory privacy); any other id maps to null, so this is no
- *  name lookup. */
+ *  see who did what you can see"). A person's name needs none of this (#1771).
+ *  For anyone else, and a person who has no name, the rows are read AS THE
+ *  VIEWER (row rules, Data Scope, mandatory privacy); an id that did nothing
+ *  there reads as the plain lookup says it. */
 export async function actorNamesOn(viewer: string, table: unknown, ids: unknown): Promise<Record<string, string | null>> {
   if (typeof table !== 'string' || !table || !Array.isArray(ids) || ids.some((id) => typeof id !== 'string'))
     throw new AppError('ValidationError', 'Expected { table, ids: [...] }', { table: 'a Table name', ids: 'a list of ids' })
-  const wanted = [...new Set(ids as string[])].filter(Boolean).slice(0, 500)
-  const out: Record<string, string | null> = Object.fromEntries(wanted.map((id) => [id, null]))
+  const asked = [...new Set(ids as string[])].filter(Boolean).slice(0, 500)
+  const out = await principalNames(asked, viewer)
+  const people = await fullNames(asked)
+  const wanted = asked.filter((id) => !people.get(id))
   if (!wanted.length) return out
   // A Table the viewer may not read here, or one that cannot be read this way
   // (source-bound, a settings Table), names nobody.
@@ -144,10 +150,6 @@ export async function actorNamesOn(viewer: string, table: unknown, ids: unknown)
     }
   }
   const named = await actorNames([...acted])
-  for (const id of acted) out[id] = named.get(id) ?? null
-  // Anyone this rule does not name is looked up as before, as the viewer: it
-  // only ever adds names (a row reached through a share, Codex round 11).
-  const rest = wanted.filter((id) => out[id] == null)
-  if (rest.length) for (const [id, name] of Object.entries(await principalNames(rest, viewer))) if (name) out[id] = name
+  for (const id of acted) out[id] = named.get(id) ?? out[id] ?? null
   return out
 }

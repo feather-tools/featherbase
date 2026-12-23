@@ -1,22 +1,22 @@
 // A person's current `stylehr-employee-code` identifier rows (#408,
 // person-resolution task 2.1) are what the manual procedures record: a joiner
-// recorded by hand is found by that code.
+// recorded by hand holds that code.
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { sql } from '../src/db'
 import { applySeedPack } from '../src/seed-packs'
+import { personLabels } from '../src/person-labels'
 import { configureDelegated } from './identity-fixtures'
 import { expectStatus, makePerson } from './fixtures'
 
 const CODE = 'stylehr-employee-code'
 
 describe('the manual procedures record a code on the person', () => {
-  test('a joiner recorded by hand is found by the picker by that code', async ({ admin }) => {
+  test('a joiner recorded by hand holds that code, for those who may read people', async ({ admin }) => {
     await applySeedPack('jeyarama')
     const joiner = await makePerson({ full_name: 'Joiner Jaya' })
     await admin.post(`/api/people/${joiner}/identifiers`, { system: CODE, value: 'rr-0103', note: 'Joiner, HR mail 23-Oct' })
-    const picked = (await admin.get<{ people: { row_id: string; label: string }[] }>('/api/people/pick?q=rr-0103')).people
-    expect(picked).toEqual([{ row_id: joiner, label: 'Joiner Jaya · RR-0103' }])
+    expect((await personLabels([joiner], 'Administrator')).get(joiner)).toMatchObject({ code: 'RR-0103' })
   })
 })
 

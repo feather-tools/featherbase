@@ -1,29 +1,76 @@
-import { describe, expect } from 'vitest'
+import { afterEach, describe, expect } from 'vitest'
+import { rm } from 'node:fs/promises'
 import { test } from './pg-test'
 import { sql } from '../src/db'
-import { personByEmail, pickPeople, principalNames } from '../src/people-directory'
+import { enabledPeople, personByEmail, pickPeople, principalNames } from '../src/people-directory'
+import { describingApp, said } from './describing-app'
 import { expectRefused, grantRole, makePerson, makeTable } from './fixtures'
 
-// What the people directory tells a viewer about other people: names and
-// addresses only as far as the viewer may read Person.
+// The people directory (#1771): names and email addresses for anyone signed in, and nothing more. Its scenarios are in
+// scenarios/finding-people.test.ts.
+const directories: string[] = []
+afterEach(async () => {
+  said().answer = undefined
+  said().delay = undefined
+  for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
+})
+
 describe('the people directory', () => {
   test('naming nobody answers with no names', async () => {
     expect(await principalNames([], 'Administrator')).toEqual({})
   })
 
-  test('a viewer who may read names but not addresses finds nobody by address', async ({ admin, createUser }) => {
-    await makePerson({ email: 'findable@example.com', full_name: 'Findable' })
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Name Reader' } })
-    const [fullName] = await sql`select row_id from column_def where parent = 'Person' and column_name = 'full_name'`
-    await admin.post('/api/save_row', { table: 'Permission', row: {
-      ref_table: 'Person', role: 'Name Reader', operation: 'read', scope_mode: 'all', column_rule: 'listed',
-      columns: [{ target_column: fullName.row_id }],
-    } })
-    const reader = await createUser({ roles: ['Name Reader'] })
-    expect(await personByEmail('findable@example.com', reader.user!)).toBeNull()
+  test('someone switched off, retired, merged away or built in is neither offered nor found by address', async ({ createUser }) => {
+    const viewer = (await createUser({ roles: [] })).user!
+    const ids: string[] = []
+    for (const [i, gone] of [{ enabled: false }, { retired_at: new Date() }, { enabled: false, replaced_by: viewer }, { built_in: true }].entries()) {
+      const id = await makePerson({ full_name: `Gone Person ${i}`, email: `gone-${i}@example.test` })
+      await sql`update person set ${sql(gone)} where row_id = ${id}`
+      ids.push(id)
+      expect(await personByEmail(`gone-${i}@example.test`, viewer), JSON.stringify(gone)).toBeNull()
+    }
+    expect(await pickPeople('gone person', viewer)).toEqual([])
+    expect(await enabledPeople([...ids, viewer], viewer)).toEqual([viewer])
+    // Their names stay on what names them.
+    expect(Object.values(await principalNames(ids, viewer))).toEqual([0, 1, 2, 3].map((i) => `Gone Person ${i}`))
   })
 
-  test('the person picker names someone with no name, username, address or code as (no name)', async () => {
+  test("an automation finds and names people only where it may read Person, and someone who isn't signed in never does", async ({ admin }) => {
+    const person = await makePerson({ full_name: 'Findable', email: 'findable@example.test' })
+    const account = (await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-finder' })).row_id
+    const asks = async (who: string) => [(await pickPeople('findable', who)).length, await enabledPeople([person], who),
+      await personByEmail('FINDABLE@example.test', who), (await principalNames([person], who))[person]]
+    expect(await asks(account)).toEqual([0, [], null, null])
+    expect(await asks('Guest')).toEqual([0, [], null, null])
+    await grantRole(admin, { table: 'Person', role: 'People Automation', can_read: true })
+    await admin.post(`/api/service_accounts/${account}/roles`, { roles: ['People Automation'] })
+    expect(await asks(account)).toEqual([1, [person], person, 'Findable'])
+  })
+
+  test('a search answers a short list, whatever it is asked for', async ({ createUser }) => {
+    const viewer = await createUser({ roles: [] })
+    await sql`insert into person (row_id, full_name, email, enabled, created_by, updated_by)
+      select 'psn_many' || lpad(i::text, 16, 'a'), 'Many Person ' || i, 'many' || i || '@example.test', true, 'Administrator', 'Administrator' from generate_series(1, 60) i`
+    const count = async (ask: string) => (await viewer.get<{ people: unknown[] }>(`/api/people/pick?q=many${ask}`)).people.length
+    expect([await count(''), await count('&limit=100000'), await count('&limit=-1'), await count('&limit=x')]).toEqual([10, 20, 1, 10])
+  })
+
+  test('namesakes are told apart by email alone where the app that describes people is late or says they have left', async ({ admin, createUser }) => {
+    const viewer = (await createUser({ roles: [] })).user!
+    await makePerson({ full_name: 'Twin Person', email: 'twin-1@example.test' })
+    await makePerson({ full_name: 'Twin Person', email: 'twin-2@example.test' })
+    directories.push(await describingApp(admin))
+    const labels = async () => (await pickPeople('twin', viewer)).map((p) => p.label)
+    said().answer = (persons) => persons.map((person) => ({ person, status: 'left', jobs: [{ job: 'Cashier' }] }))
+    expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
+    said().answer = (persons) => persons.map((person) => ({ person, status: 'current', jobs: [{ job: 'Cashier' }] }))
+    expect(await labels()).toEqual(['Twin Person · twin-1@example.test · Cashier', 'Twin Person · twin-2@example.test · Cashier'])
+    said().delay = 600
+    expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
+    await new Promise((done) => setTimeout(done, 700)) // the late answer ends inside this test's own transaction
+  })
+
+  test('the person picker names someone with neither a name nor an address as (no name)', async () => {
     const nobody = await makePerson({})
     expect((await pickPeople('', 'Administrator', 50)).find((p) => p.row_id === nobody)).toEqual({ row_id: nobody, label: '(no name)' })
   })

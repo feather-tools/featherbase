@@ -3,7 +3,7 @@ import { actorNames } from './actor-names'
 import { sql } from './db'
 import { getDoc } from './document'
 import { getMeta } from './meta'
-import { principalNames } from './people-directory'
+import { openablePeople } from './people-directory'
 import { who, type Env } from './route-context'
 
 // #1658: who a row is assigned to, for everyone who can open the row (the Admin and any app's page). The name
@@ -22,6 +22,6 @@ assignmentRoutes.get('/api/assignments/:table/:name', async (c) => {
     where ref_table = ${meta.view_of ?? table} and reference_name = ${name} and todo_status = 'Open' and retired_at is null and allocated_to is not null
     order by created_at, row_id`
   const ids = todos.map((t) => String(t.allocated_to))
-  const [names, readable] = [await actorNames(ids), await principalNames(ids, viewer)]
-  return c.json({ assignees: ids.map((id) => ({ id, name: names.get(id) ?? 'Unnamed person', can_open: readable[id] != null })) })
+  const [names, openable] = [await actorNames(ids), await openablePeople(ids, viewer)]
+  return c.json({ assignees: ids.map((id) => ({ id, name: names.get(id) ?? 'Unnamed person', can_open: openable.has(id) })) })
 })
