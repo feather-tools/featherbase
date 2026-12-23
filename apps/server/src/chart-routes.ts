@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { stampsOf } from './act-as'
-import { actorNames } from './actor-names'
+import { namesFor } from './actor-names'
 import { AppError } from './errors'
 import { getMeta, ROW_KEY } from './meta'
 import { countDocs, groupCount } from './query'
@@ -34,7 +34,8 @@ export async function chartBars(of: unknown, user: string): Promise<{ data: Bar[
     : await runReportChart(spec, user)
   // Whose records the bars are: the Table's own rows, the people its stamps name (created_by and the like), or a Reference.
   const meta = await getMeta(await storedTable(from))
-  const target = column === ROW_KEY ? from : (stampsOf(meta) as readonly string[]).includes(column) ? 'Person'
+  const stamp = (stampsOf(meta) as readonly string[]).includes(column)
+  const target = column === ROW_KEY ? from : stamp ? 'Person'
     : meta.columns.find((c) => c.column_name === column && c.column_type === 'Reference')?.reference_table
   // A bar that is one row of a report, under words of its own, opens that row. A sub-table's row has no page.
   if (!target) return { data, ...(data.some((bar) => bar.row_id) && meta.kind === 'table' ? { table: from } : {}) }
@@ -44,7 +45,7 @@ export async function chartBars(of: unknown, user: string): Promise<{ data: Bar[
   const titles = new Map((await rowTitles(user, ids.map((row_id) => ({ table: target, row_id })))).map((row) => [row.row_id, row.title]))
   // As on the rows themselves (row-people.ts): a person on a row this reader may read is named, also where the reader
   // may not open their record.
-  const names = target === 'Person' ? await actorNames(ids) : undefined
+  const names = target === 'Person' ? await namesFor(user, stamp ? ids : [], stamp ? [] : ids) : undefined
   return { table: target, data: data.map(({ label: id, value }) => ({
     label: (ownIds ? id : titles.get(id)) ?? (names && id ? names.get(id) ?? 'Unknown person' : id), value, ...(titles.has(id) ? { row_id: id } : {}),
   })) }

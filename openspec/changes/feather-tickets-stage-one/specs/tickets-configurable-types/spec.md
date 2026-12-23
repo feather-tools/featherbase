@@ -78,14 +78,14 @@ When Anjali submits a Data Quality Issue for SAP
 Then the ticket is assigned to Bala
 ```
 
-### Requirement: A person field offers every Person the requester may see
-A person field SHALL accept, and the form SHALL find by name, any Person the requester may read under the Person permission, including people who never used Tickets, and SHALL refuse anyone else.
+### Requirement: A person field offers everyone who still works here
+A person field SHALL accept, and the form SHALL find by name, anyone the platform's person picker offers, including people who never used Tickets and whoever the requester may not open, and SHALL refuse someone switched off.
 
 #### Scenario: An issue is raised for someone who never used Tickets
 
 ```gherkin
-Given a person who never used Tickets, whom Pat may see and Anjali may not
-When Pat raises a Data Quality Issue for that person
-Then the ticket shows that person's name, and Pat's form finds them by name
-And the same issue from Anjali is refused
+Given a person who never used Tickets, whose record Anjali may not open
+When Anjali raises a Data Quality Issue for that person
+Then the ticket shows that person's name, and Anjali's form finds them by name
+And the same issue is refused once that person is switched off
 ```

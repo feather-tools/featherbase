@@ -239,7 +239,7 @@ export function RecordPicker({
       const left = new Set(exclude)
       try {
         if (picker.peopleSearch) {
-          // Name, @username, address or employee code — never the id. The search answers a few at most, so a page that
+          // Name or email address — never the id. The search answers a few at most, so a page that
           // has left out many may see fewer.
           const res = await calls.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)
           if (version !== searchVersion.current) return
@@ -453,11 +453,11 @@ export function RecordPicker({
   )
 }
 
-/** The one picker for a person (#1670): found by name, @username, address or employee code through the people search,
- *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
-export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', words, ...props }:
+/** The one picker for a person (#1670): found by name or email address through the people search, which answers anyone
+ *  signed in (#1771), also by @username or employee code for whoever may read those, and shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
+export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or email', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
-  // Someone who may not look people up is told so, rather than shown an empty list.
-  const said = { refused: "You can't look people up here.", failed: 'People could not be read.', ...words }
+  // A search that was not answered says so, rather than showing an empty list.
+  const said = { refused: 'People could not be read.', failed: 'People could not be read.', ...words }
   return <RecordPicker table="Person" name={name} label={label} placeholder={placeholder} words={said} {...props} />
 }

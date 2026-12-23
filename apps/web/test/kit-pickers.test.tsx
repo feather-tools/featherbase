@@ -188,7 +188,7 @@ test("a person search the server refuses says so, rather than offering an empty 
   const { calls } = client({ people: 'refused' })
   render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
   fireEvent.focus(screen.getByRole('combobox'))
-  expect(await screen.findByRole('alert')).toHaveTextContent("You can't look people up here.")
+  expect(await screen.findByRole('alert')).toHaveTextContent('People could not be read.')
   expect(options()).toEqual([])
 })
 
@@ -209,7 +209,7 @@ test("the page's own words say what a refusal, a failure and finding nobody mean
   expect(await screen.findByText('Nobody found, or they have it already.')).toBeInTheDocument()
 })
 
-test("a person search the server fails to answer says it failed, not that the person may not look people up", async () => {
+test('a person search the server fails to answer says it failed', async () => {
   const { calls } = client({ people: 'server' })
   render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
   fireEvent.focus(screen.getByRole('combobox'))

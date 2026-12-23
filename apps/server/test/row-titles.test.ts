@@ -70,7 +70,7 @@ describe('POST /api/row_titles', () => {
       const reader = await createUser({ roles: ['Title Only Reader'] })
       const limited = await reader.post<Titles>('/api/row_titles', { rows })
       expect(limited.titles.sort((a, b) => a.row_id.localeCompare(b.row_id))).toEqual([
-        { table: name, row_id: 'owned-1', title: 'Unnamed person' },
+        { table: name, row_id: 'owned-1', title: 'Title Owner' },
         { table: name, row_id: 'unassigned-1', title: 'Waiting for an owner' },
       ])
     }

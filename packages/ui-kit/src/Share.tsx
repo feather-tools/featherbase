@@ -176,7 +176,7 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
   )
 }
 
-/** Finds a person as the viewer may look people up, with the platform's person picker (#1670); whoever has the record
+/** Finds a person with the platform's person picker (#1670); whoever has the record
  *  already is left out. Its list floats over the page, so the panel's edge can't cut it off. */
 function FindPerson({ taken, onPick }: { taken: string[]; onPick: (person: { row_id: string; label: string }) => void }) {
   const input = useId()
@@ -185,7 +185,7 @@ function FindPerson({ taken, onPick }: { taken: string[]; onPick: (person: { row
       <label className={labelClasses()} htmlFor={input}>Person</label>
       <PersonPicker name="share-person" label="Person" value={null} exclude={taken} floating pickOnly inputProps={{ id: input }}
         onChange={(person, label) => { if (person) onPick({ row_id: person, label: label ?? person }) }}
-        words={{ none: 'Nobody found, or they have it already.', refused: 'You can’t look people up here, so you can’t choose anyone to share with.' }} />
+        words={{ none: 'Nobody found, or they have it already.' }} />
     </div>
   )
 }

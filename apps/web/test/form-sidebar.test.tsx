@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { deleteStored } from 'server/src/storage'
+import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
 import { pickedFile, useNodeMultipart } from './node-multipart'
 
@@ -53,8 +54,7 @@ test('an assignment made on the row is still there when the row is opened again'
   await sql`insert into person ${sql({ row_id: 'psn_fsbmeenafsbmeenafsbm', created_by: 'Administrator', updated_by: 'Administrator', email: 'meena-fsb@example.com', full_name: 'Meena Fsb', enabled: true })}`
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
-  await userEvent.type(within(panel).getByTestId('assign-to'), 'meena-fsb@example.com')
-  await userEvent.click(within(panel).getByTestId('assign-submit'))
+  await assignTo(panel, 'Meena Fsb')
   await waitFor(() => expect(within(panel).getByTestId('assignee')).toHaveTextContent('Meena Fsb'))
 
   await openCollaboration(admin, rowId)

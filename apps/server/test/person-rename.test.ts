@@ -2,7 +2,7 @@
 // their own principal, one principal model (person / service_account, exactly
 // one set), opaque ids with built-ins kept, the sign-in table renamed.
 import { describe, expect } from 'vitest'
-import { makeClient } from 'feather-testing-postgres'
+import { makeClient, type TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { app } from '../src/index'
 import { sql } from '../src/db'
@@ -15,12 +15,6 @@ import { personByEmail } from '../src/people-directory'
 const rel = async (name: string) => (await sql`select to_regclass(${'featherbase.' + name}) as r`)[0].r
 
 describe('person-rename: the human record is a Person', () => {
-  test('an email lookup reports a scope database failure rather than saying the person does not exist', async ({ admin, createUser }) => {
-    const reader = await createUserWithRole(admin, createUser, { role: 'Directory Reader Failure', table: 'Person', can_read: true })
-    await sql`drop table data_scope`
-    await expect(personByEmail('person@example.test', reader.user!)).rejects.toMatchObject({ code: '42P01' })
-  })
-
   test('tables are renamed and /api/users is gone, with no alias', async ({ admin }) => {
     expect(await rel('person')).toBeTruthy()
     expect(await rel('user')).toBeNull()
@@ -187,59 +181,27 @@ describe('person-rename: names, not ids (review B-M2, B-M3)', () => {
     })
   })
 
-  test('names follow Person read and Data Scope: no read, no names; a scope narrows them (review A-a)', async ({ admin, createUser }) => {
-    const inScope = await makePerson({ full_name: 'Named In Scope' })
-    const outOfScope = await makePerson({ full_name: 'Named Out Of Scope' })
+  // #1771: what a viewer may read of Person, a Data Scope on it included, no longer decides whom they find and name.
+  test("a person without a name is told by their username only to a viewer who may read it", async ({ admin, createUser }) => {
+    const [handle, other] = [await makePerson({ username: 'ravi.m' }), await makePerson({ username: 'dev.p' })]
     const none = await createUser({ email: 'names.none@x.test' })
-    const ids = { ids: [inScope, outOfScope] }
-    expect((await none.post<{ names: Record<string, string | null> }>('/api/people/names', ids)).names).toEqual({ [inScope]: null, [outOfScope]: null })
+    const names = async (who: TestClient) => (await who.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [handle, other] })).names
+    expect(await names(none)).toEqual({ [handle]: 'Unnamed person', [other]: 'Unnamed person' })
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Name Reader' } })
     await grantRole(admin, { table: 'Person', role: 'Name Reader', can_read: true })
     const reader = await createUser({ email: 'names.reader@x.test', roles: ['Name Reader'] })
-    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: reader.user, allow_table: 'Person', for_value: inScope } })
-    expect((await reader.post<{ names: Record<string, string | null> }>('/api/people/names', ids)).names).toEqual({ [inScope]: 'Named In Scope', [outOfScope]: null })
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: reader.user, allow_table: 'Person', for_value: handle } })
+    expect(await names(reader)).toEqual({ [handle]: '@ravi.m', [other]: 'Unnamed person' })
   })
 
-  test('the Person picker searches name, username, address and employee code, labels "Name · handle", and skips built-ins', async ({ admin }) => {
-    const { sql: db } = await import('../src/db')
-    // person-resolution: the code a person is found by is a current
-    // employee-record identifier row, not the employee_code Custom Field.
-    const { applySeedPack } = await import('../src/seed-packs')
-    await applySeedPack('jeyarama')
-    const asha = await makePerson({ full_name: 'Asha Kumar', username: 'asha.k' })
+  test('the Person picker finds by name, username or address, for someone who may read them, and skips built-ins', async ({ admin }) => {
+    const asha = await makePerson({ full_name: 'Asha Kumar', username: 'handle.k' })
     const mail = await makePerson({ email: 'only.mail@x.test' })
-    const coded = await makePerson({ full_name: 'Coded Person' })
-    await db`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by)
-      values ('pid_pickcode4242aaaaaaaa', ${coded}, 'stylehr-employee-code', 'RR-4242', true, 'test', 'test')`
     const pick = async (q: string) => (await admin.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)).people
-    expect(await pick('asha')).toEqual([{ row_id: asha, label: 'Asha Kumar · @asha.k' }])
-    expect(await pick('ASHA.K')).toEqual([{ row_id: asha, label: 'Asha Kumar · @asha.k' }])
+    expect(await pick('asha')).toEqual([{ row_id: asha, label: 'Asha Kumar' }])
+    expect(await pick('handle.k')).toEqual([{ row_id: asha, label: 'Asha Kumar · @handle.k' }])
     expect(await pick('only.mail')).toEqual([{ row_id: mail, label: 'only.mail@x.test' }])
-    expect(await pick('rr-4242')).toEqual([{ row_id: coded, label: 'Coded Person · RR-4242' }])
     expect((await pick('admin')).map((p) => p.row_id)).not.toContain('Administrator')
-  })
-
-  test('the picker needs Person read and honours a Data Scope on Person', async ({ admin, createUser }) => {
-    const a = await makePerson({ full_name: 'Scope Pick A' })
-    await makePerson({ full_name: 'Scope Pick B' })
-    const none = await createUser({ email: 'no.read@x.test' })
-    await expectRefused(none.get('/api/people/pick?q=scope'), 403)
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Pick Reader' } })
-    await grantRole(admin, { table: 'Person', role: 'Pick Reader', can_read: true })
-    const reader = await createUser({ email: 'pick.reader@x.test', roles: ['Pick Reader'] })
-    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: reader.user, allow_table: 'Person', for_value: a } })
-    expect((await reader.get<{ people: { row_id: string }[] }>('/api/people/pick?q=scope pick')).people.map((p) => p.row_id)).toEqual([a])
-  })
-
-  test('an own-rows Person grant offers only the people this viewer created (review A-b)', async ({ admin, createUser }) => {
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Own People' } })
-    await grantRole(admin, { table: 'Person', role: 'Own People', can_read: true, can_create: true, own_rows_only: true })
-    const recruiter = await createUser({ email: 'own.people@x.test', roles: ['Own People'] })
-    const mine = await recruiter.post<{ row_id: string }>('/api/save_row', { table: 'Person', row: { email: 'own.pick.mine@x.test' } })
-    const { sql: db } = await import('../src/db')
-    await db`update person set full_name = 'Own Pick Mine' where row_id = ${mine.row_id}`
-    await makePerson({ full_name: 'Own Pick Theirs' })
-    expect((await recruiter.get<{ people: { row_id: string }[] }>('/api/people/pick?q=own pick')).people.map((p) => p.row_id)).toEqual([mine.row_id])
   })
 
   test('the token list names each owner', async ({ admin, createUser }) => {

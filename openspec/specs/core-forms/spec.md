@@ -586,33 +586,6 @@ When a visit planner opens the app's page for the visit "VIS-1"
 Then beside the site picker is a way to open "North Yard"
 ```
 
-### Requirement: One picker chooses a person, by what people know them by
-
-The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name, @username, address or employee code, show each by name and never by their id, and offer only the people the server's people search gives this person. A page MAY leave out people it has already chosen.
-
-#### Scenario: A visit's lead is picked by name on the app's page
-
-```gherkin
-Given the people "Asha Rao" and "Ben Ortiz"
-And a visit planner who may read people's names
-And the visit planner on the app's page for the visit "VIS-1"
-When the visit planner types "Asha" into the lead picker
-Then the visit planner is offered "Asha Rao" by name
-When the visit planner picks "Asha Rao" and saves the visit
-Then the visit's lead is "Asha Rao" in the Admin
-```
-
-#### Scenario: Someone who may not look people up is told so
-
-```gherkin
-Given the people "Asha Rao" and "Ben Ortiz"
-And a visit planner who may not read people
-And the visit planner on the app's page for the visit "VIS-1"
-When the visit planner types "Asha" into the lead picker
-Then the visit planner is told they can't look people up here
-And no one is offered
-```
-
 ### Requirement: An app's page learns which field is wrong
 
 When the platform refuses a call from an app's page and names the fields at fault, the refusal the SDK gives the page SHALL carry each field's words and the platform's error type, so the page can show them beside the box as the Admin's form does. A refusal that names no field SHALL carry its message and status as before.
@@ -681,4 +654,29 @@ Given the app "visits" with the visit "VIS-1"
 And a visit planner on the app's page for the visit "VIS-1"
 When the visit planner attaches the photo "gate.png" and saves the visit
 Then the visit's photo is "gate.png" in the Admin
+```
+
+### Requirement: One picker chooses a person, by name or email address
+
+The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name or email address, and by @username or employee code for someone who may read those, show each by name and never by their id, and offer the people the server's people search gives this person (Finding People). A page MAY leave out people it has already chosen.
+
+#### Scenario: A visit's lead is picked by name on the app's page
+
+```gherkin
+Given the people "Asha Rao" and "Ben Ortiz"
+And a visit planner who may not read people's records
+And the visit planner on the app's page for the visit "VIS-1"
+When the visit planner types "Asha" into the lead picker
+Then the visit planner is offered "Asha Rao" by name
+When the visit planner picks "Asha Rao" and saves the visit
+Then the visit's lead is "Asha Rao" in the Admin
+```
+
+#### Scenario: A list is filtered by a person found by name
+
+```gherkin
+Given the visit "VIS-1" led by "Asha Rao" and the visit "VIS-2" led by "Ben Ortiz"
+And a visit planner who may not read people's records
+When the visit planner filters the visits by the lead "Asha Rao", found by name
+Then the list shows only "VIS-1"
 ```
