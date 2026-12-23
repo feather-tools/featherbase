@@ -100,7 +100,7 @@ function followAddress() {
 }
 let stopFollowing = () => {}
 afterEach(() => stopFollowing())
-const FOLLOWS = { ...ROWS, followsAddress: true } as SidebarRows
+const FOLLOWS: SidebarRows = { ...ROWS, followsAddress: true }
 
 test('an app whose page follows its address is moved by its rows, one step of the history for each', async ({ admin }) => {
   const shown = followAddress()

@@ -52,7 +52,7 @@ export function rememberedRows(user: string | undefined, app: string): SidebarRo
 }
 
 export function rememberRows(user: string | undefined, app: string, rows: SidebarRows) {
-  if (user) write(user, (memory) => { memory.rows[app] = { sections: rows.sections } })
+  if (user) write(user, (memory) => { memory.rows[app] = { sections: rows.sections, ...(rows.followsAddress && { followsAddress: true }) } })
 }
 
 /** Signing out forgets every person's frame in this tab. */

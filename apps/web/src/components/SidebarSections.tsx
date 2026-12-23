@@ -48,8 +48,9 @@ export interface ShownSection {
 
 /** How the rows open: `router` in the Admin (its router, its active rows); `page` on an app's page, where each
  *  address is the browser's own (a hash or query on the app's page, or a page load), and an Admin address on an
- *  app's own address goes through the sign-in hand-off (useGoTo). */
-export type SectionLinks = 'router' | 'page'
+ *  app's own address goes through the sign-in hand-off (useGoTo); `app` on the page of an app that follows its
+ *  address (#1768), where the platform opens every row itself (lib/app-moves.ts). */
+export type SectionLinks = 'router' | 'page' | 'app'
 
 export function SidebarSections({ sections, links }: { sections: ShownSection[]; links: SectionLinks }) {
   // A section with no rows is not drawn, heading included.
@@ -147,7 +148,7 @@ function Row({ item, links, tone: groupTone, rail, go, nested = false }: {
   const mark = !item.glyph && (item.initials || !item.icon) ? railMark(item.label) : undefined
   const Icon = item.icon
   // Slice 5: on an app's page the open row wears the app's own colour (its accent's action token), icon too.
-  const worn = links === 'page' && item.current
+  const worn = links !== 'router' && item.current
   const tone = worn ? 'text-action' : groupTone
   const base = rail ? RAIL_ROW : touchRowClasses(`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm${nested ? ' pl-9 text-[13px]' : ''}`)
   const content = (
@@ -197,8 +198,8 @@ function Row({ item, links, tone: groupTone, rail, go, nested = false }: {
       aria-current={item.current ? 'page' : undefined}
       onClick={(e) => {
         setSidebarDrawerOpen(false)
-        // An Admin page from an app's page goes through the platform's own way there.
-        if (ADMIN_PATH.test(item.address) && PLAIN_CLICK(e)) {
+        // An Admin page from an app's page goes through the platform's own way there. A click the app has handled is done.
+        if ((links === 'app' || ADMIN_PATH.test(item.address)) && PLAIN_CLICK(e) && !e.defaultPrevented) {
           e.preventDefault()
           go(item.address)
         }

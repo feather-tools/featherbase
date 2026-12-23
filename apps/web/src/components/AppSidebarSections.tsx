@@ -115,5 +115,5 @@ export function AppSidebarSections({ app, title = app }: { app: string; title?: 
   // #1549: the page open now is a recent place. Read from the rows the app gave on this page (never the ones
   // remembered from the last), once its declared rows are known.
   useAppVisits({ name: app, title }, catalog.data ? openRows(shownAppSections(declared, given, here)) : [])
-  return <SidebarSections sections={shownAppSections(declared, rows, here)} links="page" />
+  return <SidebarSections sections={shownAppSections(declared, rows, here)} links={rows?.followsAddress ? 'app' : 'page'} />
 }
