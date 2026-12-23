@@ -90,6 +90,24 @@ test("the next page's first frame holds the platform's own groups too: Starred, 
   expect(next.getAllByTestId('sidebar-recent').map((row) => row.textContent)).toEqual(before)
 }, 30_000)
 
+test('a destination the server never confirmed in this tab stays hidden on the next page until the history is read', async ({ admin }) => {
+  const role = { kind: 'list', key: 'list:Role', label: 'Role', path: '/featherbase/admin/table/Role' }
+  await admin.post('/api/events', { events: [role] })
+  const first = openAppPage(admin)
+  await first.findByRole('link', { name: /^Role/ }, { timeout: 10_000 })
+  leavePage()
+  const key = `fc-recents:${admin.user}`
+  localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key)!), { kind: 'list', key: 'list:Old', label: 'Old Destination', path: '/featherbase/admin/table/Old', visits: [Date.now()] }]))
+
+  vi.spyOn(api, 'get').mockImplementation(() => new Promise(() => {}))
+  vi.spyOn(api, 'post').mockImplementation(() => new Promise(() => {}))
+  const next = openAppPage(admin)
+  await next.findByTestId('session-user')
+  const recent = next.getAllByTestId('sidebar-recent').map((row) => row.textContent)
+  expect(recent).toContainEqual(expect.stringContaining('Role'))
+  expect(recent).not.toContainEqual(expect.stringContaining('Old Destination'))
+}, 30_000)
+
 test('what the tab remembers is asked again, even what is otherwise asked once', () => {
   const settings = ['user-settings', '__navigation']
   const first = new QueryClient()
