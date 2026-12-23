@@ -17,7 +17,7 @@ function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap =
     if (body.dry_run) return { valid: body.rows.length, changed: 0, unchanged: 0, failed: [] }
     return sent(body)
   }
-  render(<PlatformProvider calls={{ get: async () => ({ ...OPTIONS, ...options }), post } as unknown as PlatformCalls}><TableImport table="pantry.item" /></PlatformProvider>)
+  render(<PlatformProvider calls={{ get: async (path: string) => (path.includes(':import-runs') ? { runs: [], more: false } : { ...OPTIONS, ...options }), post } as unknown as PlatformCalls}><TableImport table="pantry.item" /></PlatformProvider>)
   return sent
 }
 const csv = (name: string, codes: string[]) => new File([['Code', ...codes].join('\n')], name, { type: 'text/csv' })

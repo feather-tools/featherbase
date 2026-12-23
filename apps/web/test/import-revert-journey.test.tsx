@@ -60,7 +60,6 @@ test('RVT-J1: the bad run is reverted from the history strip: rehearsed, the edi
 
   // Someone edits Alpha after the run.
   await admin.post(`/api/table/${encodeURIComponent(DT)}:import`, { key_column: 'zone', rows: [{ zone: 'Alpha', pop: 99999 }] })
-  const alpha = (await zones()).Alpha.name
 
   // J1.1: back to the wizard with the Table preselected; rehearse first.
   await renderApp(`/featherbase/admin/import?table=${encodeURIComponent(DT)}`, admin)
@@ -72,13 +71,15 @@ test('RVT-J1: the bad run is reverted from the history strip: rehearsed, the edi
   await user.click(within(history).getByTestId(`iw-revert-open-${key}`))
   const preview = await within(history).findByTestId(`iw-revert-preview-${key}`)
   expect(preview).toHaveTextContent('delete 1 added rows')
-  expect(preview).toHaveTextContent(`${alpha} (edited after this import)`)
+  // A row is named by its title, as a link to it (#1667).
+  await waitFor(() => expect(preview).toHaveTextContent('Alpha (edited after this import)'))
+  expect(within(preview).getByRole('link', { name: 'Alpha' })).toBeInTheDocument()
 
   // J1.2: confirm. Charlie goes; Alpha stays edited, named in the report.
   await user.click(within(history).getByTestId(`iw-revert-confirm-${key}`))
   const result = await within(history).findByTestId(`iw-revert-result-${key}`)
   expect(result).toHaveTextContent('0 restored, 1 deleted')
-  expect(result).toHaveTextContent(`${alpha} (edited after this import)`)
+  await waitFor(() => expect(result).toHaveTextContent('Alpha (edited after this import)'))
 
   // J1.3: the Table agrees.
   const mid = await zones()

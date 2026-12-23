@@ -1,12 +1,12 @@
 ## 1. The server
 
-- [ ] 1.1 A Table's past imports, and one import's rows, by the person's own rights
-- [ ] 1.2 An undo follows the person's rights for each row and column, and names only rows they can read
+- [x] 1.1 A Table's past imports, and one import's rows, by the person's own rights
+- [x] 1.2 An undo follows the person's rights for each row and column, and names only rows they can read
 
 ## 2. The page
 
-- [ ] 2.1 History and undo move into the kit; the Admin's import page draws them from there
-- [ ] 2.2 Past imports under the import on an app's page
+- [x] 2.1 History and undo move into the kit; the Admin's import page draws them from there
+- [x] 2.2 Past imports under the import on an app's page
 
 ## 3. Checked
 

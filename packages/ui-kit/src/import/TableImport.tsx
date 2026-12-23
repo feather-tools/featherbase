@@ -1,6 +1,7 @@
 // #1667: importing a spreadsheet into one Table on any app's page. The app names the Table and nothing else; what the
 // person may bring is the server's answer (:import-options), and the matching, the preview, the check and the two
 // confirmations are the Admin wizard's own parts. Making a new Table from a file stays in the Admin.
+// Below it, the past imports into the Table, to look at and undo.
 import { useMemo, useRef, useState } from 'react'
 import { autoMapImportColumns, coerceRows, retiredColumnNotice } from 'shared'
 import { buttonClasses } from '../Button'
@@ -13,6 +14,7 @@ import { usePlatform, usePlatformChange, usePlatformRead } from '../platform'
 import { AppendWarning, CheckResult, CONFIRM_UPDATES_OVER, ConfirmUpdates, confirmsCount, rowCount } from './CheckAndConfirm'
 import { ColumnMatching, MatchKey, mappedColumns, type ColumnChoice, type MappableColumn } from './ColumnMatching'
 import { FileDrop } from './FileDrop'
+import { ImportHistory } from './ImportHistory'
 import { analyzeImportKeys, mayHaveLanded, sendImportRun, type ImportFailure, type ImportRunReport } from './import-run'
 import { countDataRows, excelRow, isImportableFile, parseWorkbook, type ParsedSheet } from './parse-file'
 import { SheetPreview } from './SheetPreview'
@@ -43,8 +45,12 @@ export function TableImport({ table }: { table: string }) {
   if (!options.data) return options.error
     ? <Notice tone="negative">{refusal(options.error, 'Could not read what you may import here.')}</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
-  if (options.data.reason) return <div data-testid="table-import-closed"><Notice>{options.data.reason}</Notice></div>
-  return <Writes><Import key={table} table={table} options={options.data} /></Writes>
+  return <>
+    {options.data.reason
+      ? <div data-testid="table-import-closed"><Notice>{options.data.reason}</Notice></div>
+      : <Writes><Import key={table} table={table} options={options.data} /></Writes>}
+    <ImportHistory key={`past ${table}`} table={table} name={tableLabel(table, { label: options.data.label })} />
+  </>
 }
 
 function Import({ table, options }: { table: string; options: ImportOptions }) {
