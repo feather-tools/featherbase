@@ -1,11 +1,15 @@
 // made-apps' server scenarios (#1757): who may make an app, who sees it, what taking an item off its sidebar does, and
 // saving it as code. The scenarios a person reads on screen are in apps/web/test/scenarios/.
-import { describe, expect } from 'vitest'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { afterAll, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import type { MadeApp } from 'shared'
 import { test } from '../pg-test'
 import { expectRefused, makeTable, patchDoc } from '../fixtures'
 import { scenarioFor } from '../scenario'
+import { discoverPackages } from '../../src/runtime-packages'
+import type { AppCode } from '../../src/app-code'
 
 const scenario = scenarioFor(test, 'made-apps')
 
@@ -17,6 +21,37 @@ const shopPlanning = (more: Record<string, unknown> = {}) => ({ row_id: 'shop_pl
 const reorderPlan = (admin: TestClient) => admin.post('/api/table/Page', { row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Shop Planning', source: HELLO })
 const opened = (as: TestClient) => as.get<MadeApp>('/api/made_apps/shop_planning')
 const change = async (admin: TestClient, values: Record<string, unknown>) => patchDoc(admin, `${APP}/shop_planning`, { ...values, updated_at: (await opened(admin)).updated_at })
+
+const REORDER = `import { PageHeader, TableList } from '@featherbase/ui-kit'
+
+export default function ReorderPlan() {
+  return (
+    <>
+      <PageHeader title="Reorder Plan" />
+      <TableList table="Reorder Line" />
+    </>
+  )
+}
+`
+async function reorderLine(admin: TestClient) {
+  await makeTable(admin, { name: 'Reorder Line', module: 'Shop Planning', title_column: 'item', columns: ['item', 'sold_qty:Int'] })
+  await admin.post('/api/table/Reorder%20Line', { item: 'Notebook A5', sold_qty: 820 })
+}
+const savedAsCode = (as: TestClient) => as.get<AppCode>('/api/made_apps/shop_planning/code')
+const fileOf = (code: AppCode, path: string) => code.files.find((file) => file.path === path)?.text
+
+const folders: string[] = []
+/** The saved files as a folder on this server, with the page its build would make. */
+async function written(code: AppCode) {
+  const folder = await mkdtemp(resolve('test/.made-app-'))
+  folders.push(folder)
+  for (const file of [...code.files, { path: 'dist/client/index.html', text: '<!doctype html><div id="root"></div>' }]) {
+    await mkdir(dirname(resolve(folder, file.path)), { recursive: true })
+    await writeFile(resolve(folder, file.path), file.text)
+  }
+  return folder
+}
+afterAll(async () => { for (const folder of folders) await rm(folder, { recursive: true, force: true }) })
 
 describe('made-apps', () => {
   scenario('Someone who may not build cannot make an app', async ({ admin, createUser }, step) => {
@@ -90,5 +125,76 @@ describe('an app\'s sidebar, below the scenarios', () => {
     expect(addable.tables.map((table) => table.name)).toContain('Reorder Line')
     expect(addable.tables.map((table) => table.name)).not.toContain('Person')
     await expectRefused((await createUser()).get('/api/made_apps/shop_planning/addable'), 403)
+  })
+
+  scenario('The folder holds each page unchanged', async ({ admin }, step) => {
+    let code!: AppCode
+    await step('the app "Shop Planning" with the page "Reorder Plan" and the Table "Reorder Line"', async () => {
+      await reorderLine(admin)
+      await admin.post('/api/table/Page', { row_id: 'reorder-plan', title: 'Reorder Plan', module: 'Shop Planning', source: REORDER })
+      await admin.post(APP, shopPlanning({ sidebar: [{ kind: 'Page', name: 'reorder-plan' }, { kind: 'Table', name: 'Reorder Line', label: 'Lines' }] }))
+    })
+    await step('the user saves the app as code', async () => { code = await savedAsCode(admin) })
+    await step('the folder holds the page "Reorder Plan" as it was written', () => {
+      expect(code.folder).toBe('shop_planning')
+      expect(fileOf(code, 'src/pages/reorder-plan.tsx')).toBe(REORDER)
+      // The main file draws it, and the sidebar is the builder's, in order.
+      expect(fileOf(code, 'src/main.tsx')).toContain("import ReorderPlanPage from './pages/reorder-plan'")
+      expect(JSON.parse(fileOf(code, 'featherbase.json')!).sidebar.sections[0].items).toEqual([
+        { label: 'Reorder Plan', icon: 'clipboard', address: '?page=reorder-plan' },
+        { label: 'Lines', icon: 'table', address: '?table=Reorder%20Line' },
+      ])
+    })
+    await step('the folder\'s manifest names the Table "Reorder Line" with its columns', () => {
+      const manifest = JSON.parse(fileOf(code, 'featherbase.json')!)
+      expect(manifest).toMatchObject({ name: 'shop_planning', title: 'Shop Planning', entryTable: 'Reorder Line' })
+      expect(manifest.tables).toHaveLength(1)
+      expect(manifest.tables[0]).toMatchObject({ name: 'Reorder Line', module: 'Shop Planning', title_column: 'item' })
+      expect(manifest.tables[0].columns.map((column: { column_name: string; column_type: string }) => [column.column_name, column.column_type])).toEqual([['item', 'Data'], ['sold_qty', 'Int']])
+    })
+  })
+
+  scenario('The installed app takes the made app\'s place and keeps its rows', async ({ admin }, step) => {
+    await step('the app "Shop Planning" with the Table "Reorder Line", which holds the row "Notebook A5"', async () => {
+      await reorderLine(admin)
+      await admin.post(APP, shopPlanning({ sidebar: [{ kind: 'Table', name: 'Reorder Line' }] }))
+      expect(await listed(admin)).toContain('Shop Planning')
+    })
+    await step('the app is saved as code and that code is installed', async () => {
+      await discoverPackages([await written(await savedAsCode(admin))])
+      const installed = await admin.post<{ tables: string[]; adopted: { table: string; differences: unknown[] }[] }>('/api/install_app', { name: 'shop_planning' })
+      // The Table is taken over as it stands: the code says what is here, so nothing differs.
+      expect(installed.adopted).toEqual([{ table: 'Reorder Line', addedColumns: [], instanceColumns: [], differences: [] }])
+    })
+    await step('"Shop Planning" is listed among the apps once', async () => {
+      const apps = (await admin.get<Listed>('/api/app_catalog')).filter((app) => app.title === 'Shop Planning')
+      expect(apps.map((app) => app.href)).toEqual(['/shop_planning/'])
+    })
+    await step('the row "Notebook A5" of "Reorder Line" is still there', async () => {
+      const rows = await admin.get<{ data: { row_id: string }[] }>('/api/table/Reorder%20Line')
+      expect(rows.data).toHaveLength(1)
+      expect(await admin.get(`/api/table/Reorder%20Line/${rows.data[0]!.row_id}`)).toMatchObject({ item: 'Notebook A5', sold_qty: 820 })
+    })
+  })
+
+  test('saving as code is for people who may build, and needs a Table of the app\'s own', async ({ admin, createUser }) => {
+    await admin.post(APP, shopPlanning({ open_to: 'Everyone' }))
+    await expectRefused((await createUser()).get('/api/made_apps/shop_planning/code'), 403)
+    await expectRefused(admin.get('/api/made_apps/shop_planning/code'), 417, 'Add a Table of the app\'s own to its sidebar first')
+  })
+
+  test('the zip holds every file under the app\'s folder', async ({ admin }) => {
+    await reorderLine(admin)
+    await admin.post(APP, shopPlanning({ sidebar: [{ kind: 'Table', name: 'Reorder Line' }] }))
+    const { zipOf } = await import('../../src/app-code')
+    const code = await savedAsCode(admin)
+    const zip = Buffer.from(zipOf(code))
+    // Stored, so each name and each file's text is in it as it is; the end record counts them.
+    for (const file of code.files) {
+      expect(zip.includes(Buffer.from(`shop_planning/${file.path}`))).toBe(true)
+      expect(zip.includes(Buffer.from(file.text))).toBe(true)
+    }
+    expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50)
+    expect(zip.readUInt16LE(zip.length - 12)).toBe(code.files.length)
   })
 })

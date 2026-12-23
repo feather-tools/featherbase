@@ -33,6 +33,13 @@ export function registerPageTools(tool: RegisterTool, api: Api) {
       return page
     })
 
+  tool('export_app',
+    'An app made inside Featherbase, as the folder of code it becomes: featherbase.json (its Tables under the names they have here, and its sidebar), '
+    + 'a main file, and each page\'s file unchanged. Write the files under `folder` in the apps repository, build, and install: the installed app takes the made one\'s place and keeps its rows. '
+    + '`notes` say what was left out and what to check.',
+    { name: z.string().min(1).describe('The app\'s name, as in its address: /featherbase/app/<name>') }, READS,
+    async ({ name }) => api('GET', `/api/made_apps/${encodeURIComponent(name)}/code`))
+
   tool('save_page',
     'Save a page\'s whole file as its draft: a new page, or one that exists (then pass updated_at). It is open at its address at once, and anyone who has it open sees the change. '
     + 'Only people who may build see a draft; publish_page shows it to everyone. '
