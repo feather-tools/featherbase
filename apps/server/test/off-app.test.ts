@@ -5,7 +5,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { invalidateMeta } from '../src/meta'
 import { sql } from '../src/db'
 import { connectAgent, issueToken } from './agent-driver'
-import { grantRole } from './fixtures'
+import { expectRefused, grantRole } from './fixtures'
 import { depotAndShop, removeDepotAndShop, WAYS } from './off-app-world'
 import { test } from './pg-test'
 
@@ -40,6 +40,33 @@ describe.for(WAYS)('while Depot is %s', (way) => {
     await stop(way)
     for (const client of [admin, clerk]) expect(await items(client)).toEqual(['box'])
   })
+
+  test('an order linking to its places opens, and saves with those links as they were', async ({ admin, createUser }) => {
+    const { add, stop } = await depotAndShop(admin)
+    const links = { place: 'P1', north: 'P1', about_table: 'depot.place', about: 'P1' }
+    await add('Order', { row_id: 'O1', title: 'Pens', ...links })
+    const clerk = await reader(admin, createUser)
+    await stop(way)
+    for (const client of [admin, clerk]) {
+      const order = await client.get<Record<string, unknown>>('/api/table/Order/O1')
+      expect(order).toMatchObject(links)
+      expect(await client.post('/api/save_row', { table: 'Order', row: { row_id: 'O1', updated_at: order.updated_at, title: `Pens for ${client.user}` } }))
+        .toMatchObject({ title: `Pens for ${client.user}`, ...links })
+      for (const read of ['/api/table/Order/O1:connections', '/api/table/Order/O1:capabilities', '/api/activity/Order/O1', '/api/table/Order'])
+        expect((await client.fetch(read)).status, read).toBe(200)
+    }
+  })
+
+  // Whether a place is there is Depot's to say, so a link to one is not taken on trust, nor told about.
+  test.for([{ place: 'P2' }, { place: 'P9' }, { north: 'P2' }, { about: 'P2' }, { about_table: 'depot.place', about: 'P1' }])(
+    'a new link to one of its places is refused: %o', async (link, { admin }) => {
+      const { add, stop } = await depotAndShop(admin)
+      const held = 'about_table' in link ? {} : { place: 'P1', north: 'P1', about_table: 'depot.place', about: 'P1' }
+      await add('Order', { row_id: 'O1', title: 'Pens', ...held })
+      await stop(way)
+      const [{ updated_at }] = await sql`select updated_at from featherbase."order" where row_id = 'O1'`
+      await expectRefused(admin.post('/api/save_row', { table: 'Order', row: { row_id: 'O1', updated_at, ...link } }), 403, 'PermissionError: App depot')
+    })
 })
 
 test('a failure that is no switched-off app still shows in the list of Tables', async ({ admin }) => {

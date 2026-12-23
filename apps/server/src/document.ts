@@ -9,7 +9,7 @@ import { AppError, orWhenRefused } from './errors'
 import { refusalSubject, tableWords } from './refusals'
 import { sessionMayAddWayIn } from './session-context'
 import { actingMark, viewingAs } from './view-as-context'
-import { appOperation } from './app-lifecycle'
+import { appOperation, orWhenAppUnavailable } from './app-lifecycle'
 import { afterCommitOf, afterDocumentCommit } from './action-transaction'
 import { mayPurge } from './purge'
 import { UNTICK_INSTEAD, assertNothingRetained, deleteInstead, repointRowActivity, retainedActivityCounts, retainedDocumentCounts } from './document-activity'
@@ -17,7 +17,7 @@ import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
 import { fileColumns, ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
-import { RESERVED_COLUMNS, canRetire, seriesKey, tableName, tableRelation } from './table-engine'
+import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
 import { holdBeforeRowLock } from './row-lock-order'
@@ -306,6 +306,11 @@ async function mapDbError(meta: TableMeta, err: unknown, refTable?: unknown): Pr
   throw err as Error
 }
 
+// #1764: where the row a link points at is stored. A link kept from before stands while its Table's app is off or can't
+// run here, as long as the row is there; a new one is refused like anything else asked of that app.
+const linkedRelation = (target: string, kept: boolean) =>
+  kept ? orWhenAppUnavailable(() => tableRelation(target), () => storedRelation(target)) : tableRelation(target)
+
 // META-008: every Reference value must point at an existing row of the
 // target Table. Local targets are checked inside the save transaction;
 // source-bound targets are asked of their source.
@@ -337,10 +342,14 @@ async function validateLinks(
       continue
     }
     // #1021: a link to a view stores a row of its base. The row is checked
-    // there, and then against the view's filter, below.
-    const view = linkedDef.kind === 'view' ? await getMeta(linked) : null
-    const target = view ? String(linkedDef.view_of) : linked
-    const [targetMeta] = view ? await tx`select * from table_def where name = ${target}` : [linkedDef]
+    // there, and then against the view's filter, below. A value kept from
+    // before stays, even once its row has left the view, so the rows linking
+    // to it are never locked by that.
+    const kept = old != null && String(own(old, f.column_name)) === String(value)
+    const isView = linkedDef.kind === 'view'
+    const view = isView && !kept ? await getMeta(linked) : null
+    const target = isView ? String(linkedDef.view_of) : linked
+    const [targetMeta] = isView ? await tx`select * from table_def where name = ${target}` : [linkedDef]
     // A source-bound target has no local table: ask its source (EDS-5). Like
     // the native lookup, this checks existence only, not the caller's access.
     // It runs outside the save transaction, so it is best-effort: the source
@@ -352,7 +361,7 @@ async function validateLinks(
     }
     const mandatory = !!targetMeta.access_policy || targetMeta.kind === 'sub_table'
     const [row] = await tx`
-      select ${mandatory ? tx`*` : tx`1`} from ${tx(await tableRelation(target))}
+      select ${mandatory ? tx`*` : tx`1`} from ${tx(await linkedRelation(target, kept))}
       where ${tx(physicalRowKey(target))} = ${String(value)}
       ${targetMeta.owner_app ? tx`for key share` : tx``}`
     if (mandatory) {
@@ -361,11 +370,8 @@ async function validateLinks(
     }
     if (!row)
       errors[prefix + f.column_name] = `${target} ${String(value)} does not exist`
-    // #1021: a new or changed value must be one of the view's rows. A value
-    // kept from before stays, even once its row has left the view, so the
-    // rows linking to it are never locked by that.
-    else if (view && !(old != null && String(own(old, f.column_name)) === String(value))
-      && !(await rowsInView(tx, view, [String(value)], await tableRelation(target))).has(String(value)))
+    // #1021: a new or changed value must be one of the view's rows.
+    else if (view && !(await rowsInView(tx, view, [String(value)], await tableRelation(target))).has(String(value)))
       errors[prefix + f.column_name] = `${target} ${String(value)} is not one of the ${linked} rows`
   }
   if (Object.keys(errors).length)
@@ -385,11 +391,11 @@ async function anyTableLinkProblem(tx: typeof sql, f: TableMeta['columns'][numbe
   if (allowed.length && !allowed.includes(target)) return `${target} is not one of the Tables this column links to`
   const [def] = await tx`select kind, data_source from table_def where name = ${target}`
   if (!def || !linkableTable(def)) return `${target} cannot be linked to`
-  const targetMeta = await getMeta(target)
-  const [found] = await tx`select 1 from ${tx(await tableRelation(target))}
-    where ${tx(targetMeta.row_key)} = ${value} for key share`
-  if (!found) return `${target} ${value} does not exist`
   const unchanged = old != null && [f.column_name, f.table_column!].every((c) => String(own(old, c)) === String(own(row, c)))
+  if (!unchanged) await getMeta(target)
+  const [found] = await tx`select 1 from ${tx(await linkedRelation(target, unchanged))}
+    where ${tx(physicalRowKey(target))} = ${value} for key share`
+  if (!found) return `${target} ${value} does not exist`
   if (!unchanged && await orWhenRefused(() => getDoc(target, value, user).then(() => false), () => true))
     return `${target} ${value} does not exist`
   return null
@@ -2395,9 +2401,10 @@ async function linksOutsideViews(meta: TableMeta, row: RowValues): Promise<strin
     if (f.column_type !== 'Reference' || !f.reference_base || !Object.hasOwn(row, f.column_name)) continue
     const value = own(row, f.column_name)
     if (value == null || value === '') continue
-    const view = await getMeta(f.reference_table!)
-    const inside = await rowsInView(sql, view, [String(value)], await tableRelation(f.reference_base))
-    if (!inside.has(String(value))) out.push(f.column_name)
+    // #1764: while the view's app is off or can't run here nobody can say, so the row's page says nothing of it.
+    const inside = await orWhenAppUnavailable(
+      async () => rowsInView(sql, await getMeta(f.reference_table!), [String(value)], await tableRelation(f.reference_base!)), () => null)
+    if (inside && !inside.has(String(value))) out.push(f.column_name)
   }
   return out
 }
