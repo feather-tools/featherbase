@@ -13,7 +13,7 @@ import { useCapabilities, useShellKind } from '../lib/session'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { TopBar } from '../components/TopBar'
-import { MadeAppSidebar } from '../components/MadeApp'
+import { MadeAppGone, MadeAppSidebar, useLinksStayInApp } from '../components/MadeApp'
 import { useMadeApp } from '../lib/made-app'
 import { madeAppHref } from 'shared'
 import { SidebarRecall, SidebarSavedViews } from '../components/SidebarDefaults'
@@ -49,6 +49,7 @@ export function AdminLayout({ fillHeight }: { fillHeight: boolean }) {
 function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
   const kind = useShellKind()
   const made = useMadeApp()
+  useLinksStayInApp(made.name !== null)
   // #489 item 10: while whoami loads, the bar's frame and name are drawn and
   // its right side stays empty — no flash of the wrong items.
   if (kind === 'loading' || kind === 'failed')
@@ -67,6 +68,14 @@ function AdminLayoutForKind({ fillHeight }: { fillHeight: boolean }) {
   // #1757: an app made here and open to everyone is for people with no Table of their own to read, too: the server
   // said they may open it, and each screen in it still asks what they may read.
   if (kind === 'no-access' && made.name && !made.error) return made.app ? <AdminShell fillHeight={fillHeight} /> : null
+  // An app's address with no app behind it for this person is no screen of the Admin, whatever comes after it.
+  if (made.name && made.error)
+    return (
+      <div className="flex min-h-screen flex-col bg-canvas">
+        <TopBar home="admin" />
+        <MadeAppGone name={made.name} />
+      </div>
+    )
   if (kind === 'no-access') return <NoAccessPage />
   return <AdminShell fillHeight={fillHeight} />
 }

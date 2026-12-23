@@ -53,7 +53,10 @@ test('an app is made, built up and shown as code', async ({ page, session }) => 
 
   // A page: a name, and it is in the sidebar and open, as a draft.
   await page.getByTestId('made-app-build').getByRole('button', { name: 'New Page' }).click()
-  await page.getByRole('dialog', { name: 'New Page' }).getByRole('textbox', { name: 'Title' }).fill('Reorder Plan')
+  // Opened from the sidebar, the dialog is still the page's own: centred, at its full width.
+  const asked = page.getByRole('dialog', { name: 'New Page' })
+  expect((await asked.boundingBox())!.width).toBeGreaterThan(400)
+  await asked.getByRole('textbox', { name: 'Title' }).fill('Reorder Plan')
   await page.getByRole('button', { name: 'Make Page' }).click()
   await expect(page).toHaveURL(new RegExp(`${APP}/page/reorder-plan$`))
   const drawn = page.frameLocator('[data-testid="page-frame"]')
@@ -72,11 +75,35 @@ test('an app is made, built up and shown as code', async ({ page, session }) => 
   await expect(drawn.getByRole('row', { name: /Notebook A5/ })).toBeVisible()
   await page.screenshot({ path: 'test-results/made-app-2-page.png' })
 
+  // Published, it is no draft in the sidebar either.
+  await page.getByRole('button', { name: 'Publish' }).click()
+  await expect(page.getByTestId('made-app-nav').getByRole('link', { name: /Reorder Plan/ })).not.toContainText('Draft')
+
   // A record on the page opens inside the app.
   await drawn.getByRole('row', { name: /Notebook A5/ }).getByRole('link').first().click()
   await expect(page).toHaveURL(new RegExp(`${APP}/table/reorder-line/row/`))
   await expect(page.getByTestId('made-app-nav')).toBeVisible()
   await page.screenshot({ path: 'test-results/made-app-3-row.png' })
+
+  // So does a person named on the row, and a Table found with Search or Command.
+  await page.getByRole('link', { name: 'Administrator' }).first().click()
+  await expect(page).toHaveURL(new RegExp(`${APP}/.*person`, 'i'))
+  await expect(page.getByTestId('made-app-nav')).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Reorder Line')
+  await page.getByRole('option', { name: /Reorder Line/ }).first().click()
+  await expect(page).toHaveURL(new RegExp(`${APP}/table/reorder-line`))
+  await expect(page.getByTestId('made-app-nav')).toBeVisible()
+
+  // Arrange Sidebar: each row can be read and renamed, and a new name shows in the sidebar.
+  await page.getByTestId('made-app-build').getByRole('button', { name: 'Arrange Sidebar' }).click()
+  const arrange = page.getByRole('dialog', { name: 'Arrange Sidebar' })
+  const label = arrange.getByRole('textbox', { name: 'Label of Reorder Line' })
+  expect((await label.boundingBox())!.width).toBeGreaterThan(200)
+  await page.screenshot({ path: 'test-results/made-app-5-arrange.png' })
+  await label.fill('Lines')
+  await arrange.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByTestId('made-app-nav').getByRole('link', { name: 'Lines' })).toBeVisible()
 
   // The app as code: the same page file, and the Table in the manifest.
   await page.getByTestId('made-app-build').getByRole('link', { name: 'Save As Code' }).click()
@@ -104,5 +131,5 @@ test('an app is made, built up and shown as code', async ({ page, session }) => 
   await page.getByRole('button', { name: /^Switch application/ }).first().click()
   await page.getByTestId('app-switcher-item').filter({ hasText: 'Shop Planning' }).click()
   await expect(page).toHaveURL(new RegExp(`${APP}`))
-  await expect(page.getByTestId('made-app-nav').getByRole('link', { name: 'Reorder Line' })).toBeVisible()
+  await expect(page.getByTestId('made-app-nav').getByRole('link', { name: 'Lines' })).toBeVisible()
 })

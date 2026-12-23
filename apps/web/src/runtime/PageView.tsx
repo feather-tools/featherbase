@@ -64,6 +64,8 @@ export function PageView({ name, search, onSearch }: {
     }
     await client.invalidateQueries({ queryKey: ['page', name] })
     void client.invalidateQueries({ queryKey: ['home-pages'] })
+    // #1757: an app's sidebar marks a draft.
+    void client.invalidateQueries({ queryKey: ['made-app'] })
   }
   return (
     <div className="flex flex-col" style={{ minHeight: 'calc(100vh - 5rem)' }}>

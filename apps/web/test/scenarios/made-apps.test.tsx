@@ -158,7 +158,8 @@ describe('made-apps', () => {
   test('an app still open to builders only is not there for anyone else', async ({ admin, createUser }) => {
     await withHours(admin, 'Builders')
     open(APP, await createUser())
-    expect(await screen.findByTestId('no-access', undefined, WAIT)).toBeInTheDocument()
+    // The page says so in the app's own words, and offers the way back: it is not a refusal of Featherbase.
+    expect(await screen.findByTestId('made-app-gone', undefined, WAIT)).toHaveTextContent('This App Isn’t Here')
     expect(screen.queryByTestId('made-app-nav')).toBeNull()
   })
 })

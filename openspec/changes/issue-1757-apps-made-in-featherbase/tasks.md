@@ -22,4 +22,5 @@
 
 ## 4. Checks
 
-- [ ] 4.1 Scenarios, typechecks, the real browser, an independent verifier against the issue's checklist
+- [x] 4.1 Scenarios, typechecks, the real browser, an independent verifier against the issue's checklist
+- [ ] 4.2 The owner accepts ADR 0034; then this change is archived and the PR queued

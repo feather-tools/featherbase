@@ -1,11 +1,13 @@
 // #1757 (ADR 0034): what an app made inside Featherbase adds to the Admin's shell: its own sidebar, the rows its
 // builder adds things with, and the app's first screen. Everything else in the app is the Admin's own screen.
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { createPortal } from 'react-dom'
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MADE_APP_NAME, blankPage, madeAppHref, nameFromTitle, pageHref, tableHref, type MadeApp, type MadeAppItem, type MadeAppLink } from 'shared'
 import { ArrowDown, ArrowUp, Braces, Button, EmptyState, Field, FileText, List, PageHeader, Pencil, Plus, Table, TextInput, Upload, X, cx, iconButtonClasses, raisedClasses, useToast } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
+import { pageLoad } from '../lib/page-load'
 import { enterMadeApp, saveSidebar, useMadeApp } from '../lib/made-app'
 import { SidebarSections, type ShownSection } from './SidebarSections'
 
@@ -25,13 +27,15 @@ function Dialog({ title, onClose, children, wide = false }: { title: string; onC
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
-  return (
+  // Drawn on the page itself: opened from the sidebar, it would otherwise be held inside the sidebar's column.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={raisedClasses(cx('w-full p-5', wide ? 'max-w-xl' : 'max-w-md'))} onClick={(event) => event.stopPropagation()}>
         <h2 id={titleId} className="mb-3 text-base font-semibold text-ink">{title}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -211,7 +215,7 @@ function Arrange({ app, onClose }: { app: MadeApp; onClose: () => void }) {
         </div>
         <label className="flex items-start gap-2 text-sm text-ink">
           <input type="checkbox" className="mt-0.5" checked={everyone} onChange={(event) => setEveryone(event.target.checked)} />
-          <span>Open to everyone<span className="block text-xs text-ink-muted">Until then only people who may build see this app. Their roles still decide what each person may read.</span></span>
+          <span>Open To Everyone<span className="block text-xs text-ink-muted">Until then only people who may build see this app. Their roles still decide what each person may read.</span></span>
         </label>
         {error && <p role="alert" className="whitespace-pre-wrap text-sm text-negative">{error}</p>}
         <div className="flex justify-end gap-2">
@@ -225,28 +229,28 @@ function Arrange({ app, onClose }: { app: MadeApp; onClose: () => void }) {
 
 /** The app's own address, with nothing after it: its first item, or the screen an empty app starts with. */
 export function MadeAppHome() {
-  const { name, app, error } = useMadeApp()
+  const { app } = useMadeApp()
   const navigate = useNavigate()
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<'page' | 'existing' | null>(null)
   const first = app?.sidebar[0]
   useEffect(() => {
     if (!first) return
     if (first.kind === 'Page') void navigate({ to: '/featherbase/admin/page/$name', params: { name: first.name }, replace: true })
     else void navigate({ to: '/featherbase/admin/table/$table', params: { table: first.name }, search: { filters: undefined }, replace: true })
   }, [first?.kind, first?.name]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (error) return <EmptyState title="This app isn’t here" body={`There is no app at ${madeAppHref(name ?? '')}, or it has not been opened to you.`} />
   if (!app || first) return null
   if (!app.builds) return <EmptyState title={app.title} body="Nothing has been opened to you here yet." />
   return (
     <div data-testid="made-app-start">
       <PageHeader title={app.title} status="This app is empty. Add what it needs; each thing you add goes in its sidebar." />
       <div className="mt-6 grid max-w-3xl gap-3 sm:grid-cols-2">
-        <Start icon={<Plus aria-hidden size={18} />} label="New Page" body="A screen of your own. It opens at once, as a draft." onPress={() => setAsking(true)} />
+        <Start icon={<Plus aria-hidden size={18} />} label="New Page" body="A screen of your own. It opens at once, as a draft." onPress={() => setAsking('page')} />
         <Start icon={<Table aria-hidden size={18} />} label="New Table" body="Featherbase’s own Table builder." onPress={() => void navigate({ to: '/featherbase/admin/new-table' })} />
         <Start icon={<Upload aria-hidden size={18} />} label="Import From Excel Or CSV" body="A Table made from a file, with its rows." onPress={() => void navigate({ to: '/featherbase/admin/import', search: { table: undefined } })} />
+        <Start icon={<List aria-hidden size={18} />} label="Existing Page Or Table" body="Something already in Featherbase, put in this sidebar." onPress={() => setAsking('existing')} />
       </div>
-      <p className="mt-4 text-sm text-ink-muted">Or put a page or Table that exists in the sidebar: Existing Page Or Table, on the left.</p>
-      {asking && <NewPage app={app} onClose={() => setAsking(false)} onMade={(page) => { setAsking(false); void navigate({ to: '/featherbase/admin/page/$name', params: { name: page } }) }} />}
+      {asking === 'page' && <NewPage app={app} onClose={() => setAsking(null)} onMade={(page) => { setAsking(null); void navigate({ to: '/featherbase/admin/page/$name', params: { name: page } }) }} />}
+      {asking === 'existing' && <Existing app={app} onClose={() => setAsking(null)} />}
     </div>
   )
 }
@@ -293,4 +297,40 @@ export function NewApp() {
       </form>
     </div>
   )
+}
+
+/** An app's address with no app behind it for this person. Saved as code and installed, the app is at its own address
+ *  now, and the window goes there; otherwise the page says so, whatever part of the app was asked for. */
+export function MadeAppGone({ name }: { name: string }) {
+  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: () => api.get<{ name: string; href: string; made?: boolean }[]>('/api/app_catalog') })
+  const installed = catalog.data?.find((app) => app.name === name && !app.made)
+  useEffect(() => { if (installed) pageLoad.assign(installed.href) }, [installed])
+  if (!catalog.data && !catalog.error) return null
+  if (installed) return null
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center" data-testid="made-app-gone">
+      <EmptyState title="This App Isn’t Here" body={`There is no app at ${madeAppHref(name)}, or it has not been opened to you.`}
+        action={<a className="text-sm font-medium text-action hover:underline" href="/featherbase/">Back To Featherbase</a>} />
+    </div>
+  )
+}
+
+/** Inside an app, a link to an Admin address opens inside the app, whoever drew the link: a person's record on a row,
+ *  a result of a search. A new tab or window stays the browser's. */
+export function useLinksStayInApp(inApp: boolean): void {
+  const router = useRouter()
+  useEffect(() => {
+    if (!inApp) return
+    const follow = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!link || link.target || link.hasAttribute('download')) return
+      const to = new URL(link.href, window.location.href)
+      if (to.origin !== window.location.origin || !/^\/featherbase\/admin(?:\/|$)/.test(to.pathname)) return
+      event.preventDefault()
+      void router.navigate({ href: `${to.pathname}${to.search}${to.hash}` })
+    }
+    document.addEventListener('click', follow)
+    return () => document.removeEventListener('click', follow)
+  }, [inApp, router])
 }
