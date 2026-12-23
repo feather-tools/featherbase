@@ -1,1 +1,7 @@
-{ "name": "@featherbase-test-apps/lending", "private": true, "type": "module", "files": ["featherbase.json"] }
+{
+  "name": "@featherbase-test-apps/lending",
+  "private": true,
+  "type": "module",
+  "files": ["featherbase.json"],
+  "scripts": { "build": "node -p \"'Nothing to build: this app is its featherbase.json'\"" }
+}
