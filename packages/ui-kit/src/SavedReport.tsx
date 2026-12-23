@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import type { ListFilter as Filter } from 'shared'
 import { CannotOpen } from './CannotOpen'
+import { panelClasses } from './Card'
 import type { ListTableMeta } from './list-columns'
 import { usePlatformRead } from './platform'
 import { metaPath, standingError } from './platform-reads'
@@ -18,7 +19,12 @@ interface ReportRow { report_type?: string | null; ref_table?: string | null; co
 type Heading = 'h1' | 'h2' | 'h3'
 
 /** `heading`: the title's element, where the report is the whole page (`h1`). */
-export function SavedReport({ name, heading }: { name: string; heading?: Heading }) {
+export function SavedReport(report: { name: string; heading?: Heading }) {
+  // A white panel of its own, as the list has: its grey cards and controls would be lost on the page's canvas.
+  return <section className={panelClasses('p-7')} aria-label={report.name}><ReportOf {...report} /></section>
+}
+
+function ReportOf({ name, heading }: { name: string; heading?: Heading }) {
   const { data, error, refresh } = usePlatformRead<ReportRow>(`/api/table/Report/${encodeURIComponent(name)}`)
   const refused = standingError(data, error)
   if (refused) return <CannotOpen what="report" error={refused} name={name} retry={() => void refresh()} />
