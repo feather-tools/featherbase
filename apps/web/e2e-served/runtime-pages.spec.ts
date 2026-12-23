@@ -40,3 +40,21 @@ test('the page to start from works in its frame, and a change to it shows withou
   await send('patch', '/api/table/Page/to-do', { draft_html: PAGE_STARTER.replace('Due This Week', 'Due In Seven Days'), updated_at: saved.updated_at })
   await expect(drawn.getByText('Due In Seven Days')).toBeVisible()
 })
+
+// A page made while trying an attendance screen: some browsers never say that a script written in the page has run.
+test("a page's scripts run in order in a browser that does not say when each has run, and a wrong one is reported", async ({ page, request, session }) => {
+  const headers = await adminAuth(request)
+  await page.addInitScript(() => document.addEventListener('load', (event) => {
+    if (event.target instanceof HTMLScriptElement && !event.target.src) event.stopImmediatePropagation()
+  }, true))
+  const html = `<p id="said">Nothing yet</p>
+<script type="module">await new Promise((go) => setTimeout(go, 50)); window.first = 'First'</script>
+<script type="module">throw new Error('The second is wrong')</script>
+<script type="module">document.getElementById('said').textContent = window.first + ', then third' // the last line is a comment</script>`
+  const saved = await request.post('/api/table/Page', { headers, data: { row_id: 'in-order', title: 'In Order', module: 'To Do', draft_html: html } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+
+  await session.visit('/featherbase/admin/page/in-order')
+  await expect(page.frameLocator('[data-testid="page-frame"]').locator('#said')).toHaveText('First, then third')
+  await expect.poll(async () => (await (await request.get('/api/table/Page/in-order', { headers })).json()).problem).toContain('The second is wrong')
+})

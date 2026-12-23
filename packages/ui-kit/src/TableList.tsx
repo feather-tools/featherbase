@@ -341,7 +341,11 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     const id = String(row.row_id)
     if (lead.column_name === 'row_id' || blank(row[lead.column_name])) return id
     const into = linkTable(lead, row)
-    if (into) return linkNames.get(`${into}\u0000${String(row[lead.column_name])}`) ?? rowDisplayTitle(meta.data!, row, id)
+    if (into) {
+      const linked = linkNames.get(`${into}\u0000${String(row[lead.column_name])}`)
+      // Not to be named to this person: said plainly, since the row's own words would read as this column's value.
+      return linked === null ? UNSEEN_ROW : linked ?? rowDisplayTitle(meta.data!, row, id)
+    }
     return words(lead, row)
   }
   const cellOf = (column: ListColumn, row: Record<string, unknown>): ReactNode => {

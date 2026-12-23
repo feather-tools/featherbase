@@ -78,17 +78,32 @@ function mirrorAddress(tell: (search: string) => void): () => void {
   return () => undo.forEach((each) => each())
 }
 
+/** How long the page waits for one script before the rest of it goes on. */
+const SCRIPT_WAIT = 10_000
+
 /** Runs the page's scripts in order, as a page loaded the ordinary way would; resolves when all have run. */
-async function runScripts(root: HTMLElement): Promise<void> {
+async function runScripts(root: HTMLElement, own: Window, problem: (message: string) => void): Promise<void> {
   for (const written of root.querySelectorAll('script')) {
     if (written.type && !/^(module|text\/javascript|application\/javascript)$/.test(written.type)) continue
     const script = document.createElement('script')
     for (const { name, value } of written.attributes) script.setAttribute(name, value)
     script.textContent = written.textContent
-    // An inline module says when it has run; a plain script has run by the time it is in the page.
-    const ran = written.type === 'module' ? new Promise((done) => { script.onload = script.onerror = done }) : null
-    written.replaceWith(script)
-    await ran
+    // A plain script written in the page has run by the time it is in it.
+    if (written.type !== 'module' && !written.src) { written.replaceWith(script); continue }
+    await new Promise<void>((done) => {
+      const RAN = 'featherbase-script-ran'
+      const over = () => { clearTimeout(waiting); own.removeEventListener('error', over); own.removeEventListener(RAN, over); done() }
+      const waiting = setTimeout(() => { problem('A script on this page has not finished after 10 seconds. The scripts after it were started without it.'); over() }, SCRIPT_WAIT)
+      // A file says when it has run. Browsers differ on a module written in the page, so it says so itself, on its
+      // last line; one that fails never gets there, and the window hears of that.
+      script.onload = script.onerror = over
+      if (!written.src) {
+        script.textContent += `\n;dispatchEvent(new Event('${RAN}'))`
+        own.addEventListener(RAN, over)
+        own.addEventListener('error', over)
+      }
+      written.replaceWith(script)
+    })
   }
 }
 
@@ -139,7 +154,7 @@ export function startPage(port: MessagePort, root: HTMLElement): () => void {
     })
     seen.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'data-header', 'data-primary'] })
     stop.push(() => seen.disconnect())
-    await runScripts(root)
+    await runScripts(root, own, problem)
     scriptsRun = true
     drawAgain()
   }
