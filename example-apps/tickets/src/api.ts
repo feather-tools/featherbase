@@ -85,16 +85,20 @@ export function action(name: string, payload: object) {
 }
 type Capabilities = { manage?: boolean; tables?: string[] }
 let capabilities: { token: string | null; answer: Promise<Capabilities> } | undefined
-/** The platform's whoami capabilities for this person, asked once per signed-in session; none when it can't answer. */
+/** The platform's whoami capabilities for this person, asked once per signed-in session; none when it
+ *  can't answer, and then the next question asks again (#1745). */
 function platformCapabilities(): Promise<Capabilities> {
   const token = localStorage.getItem('fc_token')
   if (capabilities?.token === token) return capabilities.answer
-  const answer = (async () => {
+  const answer: Promise<Capabilities> = (async () => {
     const response = await fetch('/api/whoami', {
       credentials: 'same-origin',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }).catch(() => null)
-    if (!response?.ok) return {}
+    if (!response?.ok) {
+      if (capabilities?.answer === answer) capabilities = undefined
+      return {}
+    }
     return ((await response.json()) as { capabilities?: Capabilities }).capabilities ?? {}
   })()
   capabilities = { token, answer }
