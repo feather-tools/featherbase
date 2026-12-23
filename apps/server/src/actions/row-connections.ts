@@ -1,3 +1,4 @@
+import { orWhenRefused } from '../errors'
 import { permissionRefusal } from '../refusals'
 import { ROW_KEY, getBacklinks, getMeta } from '../meta'
 import { getDoc } from '../document'
@@ -68,51 +69,24 @@ registerRowAction('connections', {
     await getDoc(table, name, user.row_id)
 
     const connections: Connection[] = []
-    for (const bl of await getBacklinks(table)) {
-      if ((await permissionScope(user.row_id, bl.table, 'read')) === 'none') continue
-      if (bl.via) {
-        // NAV-002: the via-link filter is a compact relationship filter the
-        // list engine evaluates server-side — no name list to disclose, no
-        // 500-owner cap, and the shareable URL never goes stale.
-        const filters: Filter[] = [
-          [ROW_KEY, 'related', { via: bl.via, column: bl.column, table, filters: [[ROW_KEY, '=', name]] }],
-        ]
-        connections.push({
-          table: bl.table,
-          column: bl.column,
-          via: bl.via,
-          count: await countDocs(bl.table, filters, user.row_id),
-          filters,
-          system_written: (await getMeta(bl.table)).system_written === true,
-        })
-      } else {
-        const filters: Filter[] = [[bl.column, '=', name]]
-        connections.push({
-          table: bl.table,
-          column: bl.column,
-          via: null,
-          count: await countDocs(bl.table, filters, user.row_id),
-          filters,
-          system_written: (await getMeta(bl.table)).system_written === true,
-        })
-      }
+    // The count is what the caller's own list of these rows would hold. A link they may not see (its column, or the
+    // sub-table it sits in, is not theirs to read) can't be filtered by, and is left out like a Table they can't
+    // read: neither counted nor named, and the rest still answer (#1676).
+    const add = async (link: { table: string; column: string; via: string | null }, filters: Filter[]) => {
+      if ((await permissionScope(user.row_id, link.table, 'read')) === 'none') return
+      const count = await orWhenRefused(() => countDocs(link.table, filters, user.row_id), () => null, ['ValidationError', 'PermissionError'])
+      if (count === null) return
+      const { table: from, column, via } = link
+      connections.push({ table: from, column, via, count, filters, system_written: (await getMeta(from)).system_written === true })
     }
+    // NAV-002: the via-link filter is a compact relationship filter the list engine evaluates server-side: no name
+    // list to disclose, no 500-owner cap, and the shareable URL never goes stale.
+    const through = (via: string, column: string): Filter[] => [[ROW_KEY, 'related', { via, column, table, filters: [[ROW_KEY, '=', name]] }]]
+    for (const bl of await getBacklinks(table)) await add(bl, bl.via ? through(bl.via, bl.column) : [[bl.column, '=', name]])
     // #881: rows that link here through a link to a row of any Table, named
     // by its Table column and its row column together.
-    for (const link of await anyTableBacklinks(sql, table)) {
-      if ((await permissionScope(user.row_id, link.table, 'read')) === 'none') continue
-      const filters: Filter[] = link.via
-        ? [[ROW_KEY, 'related', { via: link.via, column: link.column, table, filters: [[ROW_KEY, '=', name]] }]]
-        : [[link.table_column, '=', table], [link.column, '=', name]]
-      connections.push({
-        table: link.table,
-        column: link.column,
-        via: link.via,
-        count: await countDocs(link.table, filters, user.row_id),
-        filters,
-        system_written: (await getMeta(link.table)).system_written === true,
-      })
-    }
+    for (const link of await anyTableBacklinks(sql, table))
+      await add(link, link.via ? through(link.via, link.column) : [[link.table_column, '=', table], [link.column, '=', name]])
     return { connections }
   },
 })
