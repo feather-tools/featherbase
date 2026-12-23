@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
 import {
-  SummaryReport, buttonClasses, inputClasses, labelClasses, raisedClasses, summaryChart, summaryShape, withReadableColumns, type SummaryChoice,
+  Notice, SummaryReport, buttonClasses, inputClasses, labelClasses, raisedClasses, summaryChart, summaryShape, withReadableColumns, type SummaryChoice,
 } from '@featherbase/ui-kit'
 import { ApiError, api, listResource } from '../lib/api'
 import { useMeta } from '../lib/meta'
@@ -130,6 +130,7 @@ export function ReportView({
   const label = (columnName: string) => available.find((f) => f.column_name === columnName)?.label ?? columnName
 
   const tools = (
+    <>
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <div className="relative">
         <button
@@ -233,6 +234,13 @@ export function ReportView({
         )}
       </div>
     </div>
+    {/* Without this the Table's own summary would pass for the report asked for. */}
+    {savedDoc.isError && (
+      <div className="mb-3" data-testid="saved-report-refused">
+        <Notice tone="negative">“{report}” can’t be opened: it isn’t here, or you may not read it. This is the Table’s own summary.</Notice>
+      </div>
+    )}
+    </>
   )
 
   // RPT-006: what the chart is drawn of + pin to a dashboard

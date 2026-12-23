@@ -188,6 +188,10 @@ export function SummaryReport({
     if (name === undefined) return <span className="text-ink-subtle">…</span>
     return <RecordLink table={record.table} rowId={record.row_id} name={name ?? UNSEEN_ROW} canOpen={name !== null} />
   }
+  /** A bar's name: a bar per row is that row, so its name leads there unless it names a record of its own. */
+  const barName = ({ label, row }: { label: string; row: Row }) => (groupBy || recordOf(chartColumn, row)
+    ? shown(label, chartColumn, row)
+    : <RecordLink table={table} rowId={String(row.row_id)} name={words(label, chartColumn)} />)
   function cell(row: Row, name: string): ReactNode {
     const v = row[name]
     if (v == null || v === '') return '—'
@@ -325,7 +329,7 @@ export function SummaryReport({
       )}
 
       {/* RPT-006: the chart of what the report shows. */}
-      {!closed && (
+      {!closed && !rowsError && (
         <div className={cardClasses('mt-4 p-4')} data-testid="report-chart">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium text-ink">Chart</div>
@@ -334,7 +338,7 @@ export function SummaryReport({
           <div className="space-y-2">
             {bars.map((bar, i) => (
               <div key={`${bar.label}-${i}`} className="flex items-center gap-2" data-testid={`chart-bar-${bar.label}`}>
-                <div className="w-24 shrink-0 truncate text-xs text-ink-muted">{bar.label ? shown(bar.label, chartColumn, bar.row) : '—'}</div>
+                <div className="w-24 shrink-0 truncate text-xs text-ink-muted">{bar.label ? barName(bar) : '—'}</div>
                 <div className="h-5 flex-1 rounded bg-subtle">
                   <div className="h-5 rounded bg-action" style={{ width: `${Math.round((bar.value / longest) * 100)}%`, minWidth: bar.value ? '2px' : 0 }} />
                 </div>
@@ -363,7 +367,8 @@ function ReportGroup({ group, label, columns, numeric, kindOf, fmt, bodyRow }: {
     <>
       <tr className="cursor-pointer border-t border-border bg-action-tint/60" data-testid="group-header" data-group={group.key} onClick={() => setOpen((o) => !o)}>
         <td className="px-3 py-1.5 font-medium text-ink">
-          <span className="mr-1 inline-block w-3 text-ink-subtle">{open ? '▾' : '▸'}</span>
+          {/* The row takes the click; the arrow is what the keyboard reaches. */}
+          <button type="button" aria-expanded={open} aria-label="Rows of this group" className="mr-1 inline-block w-3 text-left text-ink-subtle">{open ? '▾' : '▸'}</button>
           {/* A group named by a record: its link opens the record and leaves the group as it is. */}
           <span onClick={(e) => { if ((e.target as Element).closest('a')) e.stopPropagation() }}>{label}</span>{' '}
           <span data-testid="group-count">({fmt(group.count)})</span>

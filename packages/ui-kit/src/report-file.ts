@@ -7,7 +7,13 @@ import { saveFile } from './save-file'
 export type ReportCells = (string | number)[][]
 export type ReportFormat = 'csv' | 'xlsx'
 
-const quoted = (value: string | number) => (/[",\n\r]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value))
+// A spreadsheet runs a CSV cell that starts like a formula, whoever typed it: a leading apostrophe keeps it text. A
+// number is left as it is. (An XLSX cell says for itself that it is text.)
+const asText = (value: string) => (/^[=+\-@\t\r]/.test(value) && Number.isNaN(Number(value)) ? `'${value}` : value)
+function quoted(value: string | number): string {
+  const text = typeof value === 'string' ? asText(value) : String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
 
 async function fileOf(cells: ReportCells, format: ReportFormat): Promise<Blob> {
   if (format === 'csv') return new Blob([cells.map((row) => row.map(quoted).join(',')).join('\n')], { type: 'text/csv' })
