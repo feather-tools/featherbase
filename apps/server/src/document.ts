@@ -28,6 +28,7 @@ import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApprovers
 import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { hangsOnHiddenNote, noteHiddenFrom } from './private-notes'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, linkTargetNames, rowsInView } from './views'
@@ -39,6 +40,7 @@ import { assertSecurityWriter, directWriteRestriction, isSecurityTable, security
 import {
   assertDocPermission,
   assertPermission,
+  hasPermission,
   assertSystemManager,
   checkUserPermissions,
   filterReadFields,
@@ -478,11 +480,13 @@ async function assertParentReadable(row: RowValues, user: string) {
 // them (a share shows every column). The row's activity is the way in for
 // everyone else. Mandatory privacy also applies to privileged callers.
 async function assertAttachedRowReadable(table: string, row: RowValues, user: string) {
+  const refused = async () => new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
+  // #1654: a note kept to its writer, and what hangs on it, is refused to everyone else, privileged callers too.
+  if ((table === 'Comment' && noteHiddenFrom(row, user)) || await hangsOnHiddenNote(row, user)) throw await refused()
   if (await isPrivileged(user) && !(await hasMandatoryRowAccess(String(row.ref_table ?? ''), String(row.ref_name ?? '')))) return
   const refTable = row.ref_table ? String(row.ref_table) : ''
   const refName = row.ref_name ? String(row.ref_name) : ''
   if (!refTable || !refName) return
-  const refused = async () => new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
   // A comment or file may sit on a comment, edit or file that is itself on a
   // plain row, one level deep (assertAttachedTarget); a deeper chain, which
   // only a direct write could leave, is refused rather than followed, so it
@@ -958,6 +962,24 @@ interface SaveOptions {
   managedValues?: RowValues
 }
 
+/**
+ * #1728: a file chosen on a record not yet saved, or by a page that names no row, was uploaded for its Table only, so as
+ * a private file it opens for whoever may read that File row. The save that creates or changes the record ties it to the
+ * record, in the same change, so it opens for whoever may open the record: only a private file this record's own file
+ * columns point to, that this person uploaded for this Table, and that no row holds yet. A public file (every one
+ * uploaded before #1728 too), a loose upload, someone else's, or one for another Table stays as it is, and a refused
+ * save ties nothing.
+ */
+async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, user: string) {
+  const urls = meta.columns
+    .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image')
+    .map((column) => row[column.column_name])
+    .filter((value): value is string => typeof value === 'string' && value !== '')
+  if (!urls.length) return
+  await tx`update file set ref_name = ${String(row[meta.row_key])}
+    where file_url in ${tx(urls)} and ref_table = ${meta.name} and ref_name is null and created_by = ${user} and is_private`
+}
+
 function assertStoredFileUrl(meta: TableMeta, row: RowValues, allowed: unknown) {
   if (meta.name === 'File' && String(row.file_url ?? '') !== String(allowed ?? ''))
     throw new AppError('ValidationError', 'file_url is managed by uploads and cannot be assigned or changed')
@@ -1041,8 +1063,11 @@ async function writeDoc(
       select 1 from ${sql(await tableRelation(table))}
       where ${sql(meta.row_key)} = ${String(values[ROW_KEY])}`
     if (exists) {
-      if (mode === 'insert')
+      if (mode === 'insert') {
+        // Someone who may not make a row does not learn that this one is there.
+        if (!opts.skipPermissions) await assertPermission(user, table, 'create')
         throw new AppError('ConflictError', `${table} ${values[ROW_KEY]} already exists`)
+      }
       return updateDoc(meta, String(values[ROW_KEY]), values, user, Boolean(opts.skipPermissions), opts.managedValues)
     }
     // In upsert mode an unknown name on a generated-id Table is almost
@@ -1050,8 +1075,11 @@ async function writeDoc(
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
     if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
-    if (meta.id_pattern !== 'prompt' && values.amended_from == null && mode !== 'insert')
-      throw new AppError('NotFoundError', `${table} ${values[ROW_KEY]} not found`)
+    // Checked as an update of it would be, so someone who may not change it can't tell "missing" from "not yours".
+    // On a Table whose rows are named by hand, or for an amended copy, the save makes the row if they may make one.
+    const makesRow = (meta.id_pattern === 'prompt' || values.amended_from != null) && (Boolean(opts.skipPermissions) || await hasPermission(user, table, 'create'))
+    if (mode !== 'insert' && !makesRow)
+      await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
   } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
@@ -1145,6 +1173,7 @@ async function writeDoc(
         await saveChildren(stx, meta, rowId, input, user, writeTiers, 'create', user, !opts.skipPermissions)
       const accessChanges = await accessChildChanges(stx, meta, String(rowId), finalChildInputs, accessBefore)
       await recordVersion(stx, meta, String(rowId), inserted[0] as RowValues, inserted[0] as RowValues, user, accessChanges, true)
+      await tieChosenFiles(stx, meta, inserted[0] as RowValues, user)
       ctx.row = { ...(inserted[0] as RowValues) }
       await runHooks('after_insert', ctx)
       await runHooks('after_save', ctx)
@@ -1320,11 +1349,6 @@ async function updateDoc(
   managedValues: RowValues = {},
 ): Promise<RowValues> {
   const table = await tableRelation(meta.name)
-  if (values.updated_at == null)
-    throw new AppError(
-      'ValidationError',
-      'Updates must include the updated_at timestamp of the loaded row',
-    )
   // A write-share grants full field access; otherwise honor tiers.
   // #975: a trusted save is the platform's own, such as an approved Change Proposal: approving
   // is not editing, so neither the maker's nor the approver's grants are what it runs on.
@@ -1332,31 +1356,6 @@ async function updateDoc(
   let writeTiers = sharedWrite
     ? new Set(ALL_COLUMNS)
     : await permittedColumns(user, meta.name, 'write')
-  const fieldValues = validateValues(
-    meta,
-    pickFieldValues(meta, values, managedValues),
-    'update',
-  )
-  assertRequiredChildren(meta, values, 'update')
-  // WF-003: the workflow-bound state field only changes through workflow
-  // actions (apply_workflow_action) — a direct save changing it would bypass
-  // the role-gated transitions.
-  {
-    const wf = await getActiveWorkflow(meta.name)
-    if (wf) {
-      const sf = stateField(wf)
-      if (sf in fieldValues) {
-        const [current] = await sql`
-          select ${sql(sf)} as v from ${sql(table)} where ${sql(meta.row_key)} = ${name}`
-        if (current && String(fieldValues[sf] ?? '') !== String(current.v ?? ''))
-          throw new AppError(
-            'ValidationError',
-            `${sf} is controlled by workflow "${wf.row_id}" — use a workflow action to change it`,
-          )
-      }
-    }
-  }
-
   // Snapshot of the row before this save, for post-commit transition checks.
   let previous: RowValues | undefined
   let attemptedRow: RowValues = {}
@@ -1376,6 +1375,24 @@ async function updateDoc(
         await assertUserPermissions(user, meta, existing as RowValues)
         writeTiers = await permittedColumns(user, meta.name, 'write', String(existing.created_by))
       }
+      // After the checks above, so someone who may not change the row learns nothing from it (#1702).
+      if (values.updated_at == null)
+        throw new AppError(
+          'ValidationError',
+          'Updates must include the updated_at timestamp of the loaded row',
+        )
+      const fieldValues = validateValues(meta, pickFieldValues(meta, values, managedValues), 'update')
+      assertRequiredChildren(meta, values, 'update')
+      // WF-003: the workflow-bound state field only changes through workflow
+      // actions (apply_workflow_action) — a direct save changing it would bypass
+      // the role-gated transitions.
+      const wf = await getActiveWorkflow(meta.name)
+      const sf = wf && stateField(wf)
+      if (wf && sf && sf in fieldValues && String(fieldValues[sf] ?? '') !== String(existing[sf] ?? ''))
+        throw new AppError(
+          'ValidationError',
+          `${sf} is controlled by workflow "${wf.row_id}" — use a workflow action to change it`,
+        )
       const dbModified = (existing.updated_at as Date).getTime()
       const sentModified = new Date(expectedStamp(values.updated_at)).getTime()
       if (Number.isNaN(sentModified) || dbModified !== sentModified)
@@ -1447,6 +1464,7 @@ async function updateDoc(
         await saveChildren(stx, meta, name, input, user, writeTiers, 'write', String(existing.created_by), !sharedWrite)
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
+      await tieChosenFiles(stx, meta, updated as RowValues, user)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)

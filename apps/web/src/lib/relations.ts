@@ -4,7 +4,9 @@ import type { Connection } from './connections'
 import { dataColumns } from './list-view-columns'
 import { linkRowsTable, metaQuery, tableLabel, type TableMeta } from './meta'
 import { rowTitleQuery } from './row-titles'
-import { OPAQUE_ID, UNSEEN_ROW } from 'shared'
+import { shownCode, type RowName } from '@featherbase/ui-kit'
+
+export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from '@featherbase/ui-kit'
 
 // #910 D3: what the drill pane, the map and the tree show about one row,
 // composed from reads the server already scopes by permission — the row
@@ -119,27 +121,7 @@ export function groupRowsQuery(connection: Pick<Connection, 'table' | 'filters'>
 }
 
 // ---------- D5: name first, then the code people use ----------
-
-// Ids the platform makes up: content hashes, plain counters, opaque person
-// ids and numbered series ("PL-.####").
-function generatedIds(pattern: string): boolean {
-  return pattern === 'hash' || pattern === 'integer' || pattern.startsWith('opaque:') || /\.#+$/.test(pattern)
-}
-
-/** The code shown after a linked row's name: its id, when the Table has a
- *  title column and its ids are codes people use (set by a column, a source's
- *  key or the person creating the row), and the name does not already say it. */
-export function shownCode(meta: Pick<TableMeta, 'title_column' | 'id_pattern' | 'data_source'>, rowId: string, title: string): string | undefined {
-  if (!meta.title_column || meta.title_column === 'row_id') return undefined
-  if (!meta.data_source && generatedIds(meta.id_pattern)) return undefined
-  if (OPAQUE_ID.test(rowId) || rowId === title) return undefined
-  // #1218: a key composed from the name ("LKS-Bags & Silk-2026-11-17" for "Bags & Silk") adds nothing a person reads.
-  if (title.trim() && rowId.toLowerCase().includes(title.trim().toLowerCase())) return undefined
-  return rowId
-}
-
-/** A linked row as people read it: its name, and the code that follows it. */
-export type RowName = { state: 'loading' } | { state: 'unreadable' } | { state: 'read'; title: string; code?: string }
+// How a named row reads is the UI kit's (#1665); the titles here come from the Admin's own cache.
 
 /** The names of these rows, for this viewer, in the same order (D5). */
 export function useRowNames(refs: { table: string; row_id: string }[]): RowName[] {
@@ -156,28 +138,6 @@ export function useRowNames(refs: { table: string; row_id: string }[]): RowName[
 
 export function useRowName(table: string | undefined, rowId: string | undefined): RowName {
   return useRowNames(table && rowId ? [{ table, row_id: rowId }] : [])[0] ?? { state: 'loading' }
-}
-
-
-/** A row as a filter names it, in a chip and on the path bar: its title alone
- *  (#792, #1276: "Site: Bayside"), or the neutral words. */
-export function filterRowName(name: RowName | undefined): string {
-  return name?.state === 'read' ? name.title : rowNameText(name ?? { state: 'loading' })
-}
-
-/** A row name as one string: "Enchakkal Supermarket · 1503", or the neutral words. */
-export function rowNameText(name: RowName, loading = '…'): string {
-  if (name.state === 'unreadable') return UNSEEN_ROW
-  if (name.state === 'loading') return loading
-  return name.code ? `${name.title} · ${name.code}` : name.title
-}
-
-/** The order a group lists its rows in: by code where rows have codes people
- *  use, else by name, so "the first 20" are the same 20 every time. */
-export function groupOrder(meta: Pick<TableMeta, 'title_column' | 'id_pattern' | 'data_source'>): string | undefined {
-  const title = meta.title_column && meta.title_column !== 'row_id' ? meta.title_column : undefined
-  if (title && (meta.data_source || !generatedIds(meta.id_pattern))) return 'row_id asc'
-  return title ? `${title} asc` : undefined
 }
 
 /** #1237: the groups of a row's connections, named as people read them: each

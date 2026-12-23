@@ -4,7 +4,7 @@
 // verifier's.
 import { renderHook } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
-import { useFitToWindow } from '../src/lib/fit-to-window'
+import { useFitToWindow } from '@featherbase/ui-kit'
 
 afterEach(() => document.body.replaceChildren())
 

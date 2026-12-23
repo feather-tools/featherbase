@@ -12,6 +12,7 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/connect': 'an agent\'s sign-in request: opened by the agent with its own query (#1207)',
   '/featherbase/reset-password': 'credential recovery entry flow',
   '/featherbase/set-password': 'password invite entry flow (#1257)',
+  '/featherbase/questions-and-notes': 'own page, from the sidebar and page catalogue (#1654)',
   '/featherbase/starred': 'own page, from the sidebar and page catalogue (#1650)',
   '/featherbase/unavailable': 'reached by a redirect for an address with nothing there (#1328)',
   '/featherbase/oauth-callback': 'one-time authentication callback',

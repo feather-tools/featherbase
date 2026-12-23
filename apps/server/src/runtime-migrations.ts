@@ -38,9 +38,12 @@ const ownedTableName = z.string().regex(/^[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0
 // #1587: a link to another app's Table may be optional (optional-links.ts):
 // plain values until that Table exists.
 const optionalLink = z.boolean().optional()
-const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean }, ctx: z.RefinementCtx) => {
+const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean; public_files?: boolean }, ctx: z.RefinementCtx) => {
   if (c.optional_link && (c.column_type !== 'Reference' || !c.reference_table))
     ctx.addIssue({ code: 'custom', path: ['optional_link'], message: 'Only a link to a Table can be optional' })
+  // #1728: a file column may say its files are public; no other column has files.
+  if (c.public_files && c.column_type !== 'Attach' && c.column_type !== 'Attach Image')
+    ctx.addIssue({ code: 'custom', path: ['public_files'], message: "Only a file column's files can be public" })
 }
 const column = columnSchema.extend({ column_name: columnName, optional_link: optionalLink }).strict().superRefine(onlyOnALink)
 const declaredColumn = columnSchema.extend({ optional_link: optionalLink }).superRefine(onlyOnALink)

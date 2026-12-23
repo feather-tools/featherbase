@@ -11,15 +11,19 @@ import { usePlatformRead } from './platform'
 // and whether the viewer may open it.
 
 /** Where a record opens when an app has a page of its own for its Table (a
- *  Dash section, a Tasker task); `undefined` falls back to the Featherbase record. */
-export type RecordPageFor = (table: string, rowId: string) => string | undefined
+ *  Dash section, a Tasker task); `undefined` falls back to the Featherbase record, and `null` says the viewer has
+ *  no page to open it on, so its name is plain text. */
+export type RecordPageFor = (table: string, rowId: string) => string | null | undefined
 
 const RecordPages = createContext<RecordPageFor>(() => undefined)
 
 /** An app maps its own Tables to its own pages, once, around its screens. */
 export function RecordPagesProvider({ pageFor, children }: { pageFor: RecordPageFor; children: ReactNode }) {
   const outer = useContext(RecordPages)
-  return <RecordPages.Provider value={(table, rowId) => pageFor(table, rowId) ?? outer(table, rowId)}>{children}</RecordPages.Provider>
+  return <RecordPages.Provider value={(table, rowId) => {
+    const page = pageFor(table, rowId)
+    return page === undefined ? outer(table, rowId) : page
+  }}>{children}</RecordPages.Provider>
 }
 
 // #1703: a record that opens in the Admin is a link only for someone who can use the Admin, the test the Starred list
@@ -73,9 +77,9 @@ export function useCanOpen(table: string, ask = true): boolean {
 export function useWayToRecord(table: string, rowId: string, given: boolean | 'ask', address?: string): string | null {
   const asked = useCanOpen(table, given === 'ask')
   const page = useContext(RecordPages)(table, rowId)
-  const own = address ?? page
+  const own = address ?? page // null: the app says the viewer has no page to open it on, so the Admin isn't one either
   const mayUseAdmin = useMayUseAdmin(own === undefined && given !== false)
-  if (!(given === 'ask' ? asked : given)) return null
+  if (own === null || !(given === 'ask' ? asked : given)) return null
   return own ?? (mayUseAdmin ? rowHref(table, rowId) : null)
 }
 
@@ -114,7 +118,8 @@ export function RecordLink({
   className?: string
 }) {
   // In a row that is itself the link, that link decides where it goes, so nothing is asked for these words.
-  const to = useWayToRecord(table, rowId, given, href ?? (inLink ? rowHref(table, rowId) : undefined))
+  const noPage = useContext(RecordPages)(table, rowId) === null
+  const to = useWayToRecord(table, rowId, given, href ?? (inLink && !noPage ? rowHref(table, rowId) : undefined))
   const canOpen = to !== null
   const label = name?.trim() || 'Unnamed record'
   const words = (

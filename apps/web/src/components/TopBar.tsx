@@ -26,6 +26,7 @@ import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
 import { NotificationBell, SidebarRecall, SidebarSavedViews } from './SidebarDefaults'
 import { SidebarStarred } from './SidebarStarred'
+import { SidebarQuestions } from './SidebarQuestions'
 import { SidebarRailContext } from './SidebarRail'
 import { AppSidebarSections } from './AppSidebarSections'
 
@@ -293,6 +294,7 @@ export function TopBar({
         {caps && slots.defaults && createPortal(
           <SidebarRailContext.Provider value={rail}>
             <SidebarStarred />
+            <SidebarQuestions />
             <SidebarRecall />
             {canUseAdmin && <SidebarSavedViews />}
           </SidebarRailContext.Provider>,

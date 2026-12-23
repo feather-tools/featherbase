@@ -5,7 +5,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ActionDisclosure } from '../src/components/ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 
 type Box = { left: number; width: number }
 

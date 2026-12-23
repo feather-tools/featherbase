@@ -13,6 +13,7 @@ import {
   permittedColumns,
   tableScope,
 } from '../permissions'
+import { assertPlainValue } from '../query'
 import { isSensitiveColumn } from '../sensitive-columns'
 import { getDriver, getSource, assertAllowed } from './registry'
 import { REFUSAL_CODE } from './types'
@@ -257,6 +258,7 @@ async function mapFilters(
       continue
     }
     if (!OPS.has(op)) throw new AppError('ValidationError', `Unknown filter operator ${op}`)
+    assertPlainValue(field, op, value)
     mapped.push({
       column: requireSourceColumn(bind, field, 'filter'),
       op: op as Exclude<SourceFilter['op'], 'related'>,

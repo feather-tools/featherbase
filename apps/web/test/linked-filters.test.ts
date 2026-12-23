@@ -3,13 +3,12 @@ import {
   chainFilter,
   chainText,
   choiceCountQuery,
-  exploreTables,
-  exploreToList,
   fitsDepth,
   linkOptions,
   parseChain,
   type ChainStep,
-} from '../src/lib/linked-filters'
+} from '@featherbase/ui-kit'
+import { exploreTables, exploreToList } from '../src/lib/linked-filters'
 import type { TableMeta } from '../src/lib/meta'
 
 // #1276: Linked to… filters. A made-up merchandise world: Section → Subcategory

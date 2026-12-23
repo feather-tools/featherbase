@@ -57,6 +57,8 @@ export interface ColumnDef {
   tier: 'basic' | 'restricted'
   // #473: one plain line shown under the control on every form (0121).
   description?: string | null
+  // #1728: a file column whose files are public (0196); every other file column's are private.
+  public_files?: boolean
   // EDS-3: on a source-bound Table, the true column name on the source when
   // it differs from column_name (reserved/illegal names). Null = same name.
   source_column: string | null

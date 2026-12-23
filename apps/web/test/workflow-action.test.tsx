@@ -5,10 +5,15 @@
 import { tableSlug } from 'shared'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { afterEach } from 'vitest'
+import { bridgeRealtime } from './realtime-bridge'
 import { test, expect, renderApp } from './pg-test'
 
 const DT = 'Wfa Task'
 const ENC = encodeURIComponent(DT)
+
+let bridge: ReturnType<typeof bridgeRealtime> | undefined
+afterEach(() => { localStorage.clear(); bridge?.(); bridge = undefined })
 
 test('WF-002: the Approve button moves the row to Approved and records who took it', async ({ admin }) => {
   await admin.post('/api/table_def', {
@@ -32,6 +37,7 @@ test('WF-002: the Approve button moves the row to Approved and records who took 
   })
   await admin.post(`/api/table/${ENC}`, { row_id: 'wfa-1', title: 'Approve me' })
 
+  bridge = bridgeRealtime()
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}/row/wfa-1`, admin)
   await waitFor(() => expect(screen.getByTestId('workflow-state')).toHaveTextContent(/^Draft$/))
   const actions = await screen.findByTestId('workflow-actions')
@@ -39,6 +45,9 @@ test('WF-002: the Approve button moves the row to Approved and records who took 
 
   await waitFor(() => expect(screen.getByTestId('workflow-state')).toHaveTextContent(/^Approved$/))
   await waitFor(() => expect(screen.queryByTestId('workflow-action-Approve')).not.toBeInTheDocument())
+  // #1671: the form took the approved record as it is now, and calls it no one else's change.
+  await new Promise((done) => setTimeout(done, 1000))
+  expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
   const filters = encodeURIComponent(JSON.stringify([['ref_name', '=', 'wfa-1']]))
   const fields = encodeURIComponent(JSON.stringify(['action', 'to_state', 'actor']))
   const trail = await admin.get<{ data: { action: string; to_state: string; actor: string }[] }>(

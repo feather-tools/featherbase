@@ -59,4 +59,16 @@ describe('a record on a package page', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(asked).toEqual([])
   })
+
+  test.each([true, false])('a record the page says has nowhere to open is plain text, whoever looks (uses the Admin: %s)', async (admin) => {
+    const asked = serve({ admin })
+    render(<RecordPagesProvider pageFor={() => null}>
+      <RecordLink table="Site" rowId="LKS" name="Lakeside" /><RecordLink table="Site" rowId="RVB" name="Riverbend" inLink />
+    </RecordPagesProvider>)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    for (const name of ['Lakeside', 'Riverbend'])
+      expect(screen.getByText(name).closest('[data-record-link]')).toHaveAttribute('data-record-link', 'text')
+    expect(asked).toEqual([])
+  })
 })

@@ -48,6 +48,9 @@ export { Assignments, assignmentsPath } from './Assignments'
 export { CountChip, GroupChip, NoneFold } from './GroupChip'
 export { Hint, PeekCard } from './PeekCard'
 export { FieldGrid, type FieldGridField, type FieldGridGroup } from './FieldGrid'
+export { LeaveWarning } from './LeaveWarning'
+export { ChangedElsewhere, SaveNotice, useChangedElsewhere, useRecordForm, type RecordForm } from './RecordForm'
+export { SaveState } from './SaveState'
 export { DrillPane, PaneSection } from './DrillPane'
 export { PathBar, RecentPaths, type PathStep } from './PathBar'
 export { TreeOutline, type TreeNode } from './TreeOutline'
@@ -58,6 +61,10 @@ export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPick
 export { AttachControl, ColumnControl, ColumnField, type ColumnControlProps, type KitColumn } from './ColumnField'
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
+export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordActivity } from './Comments'
+export { commentAnchor } from './ConversationEntry'
+export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'
+export type { ChangeFormat, ChangeWords, RecordVersion } from './ConversationChanges'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
 export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
 export { Calendar } from './Calendar'
@@ -76,15 +83,18 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any package's page
-export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, listDefaultsWith, listFields, listLeader, listOrder, readableLinks, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'
 export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 export { TableList } from './TableList'
+export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
+export { failureMessage } from './refusal'
+export { isArchived, isRowsReadOnly, isSourceReadOnly, isSystemWritten } from './rows-read-only'
 export { Indicator, indicatorHue, isSourceColumn } from './Indicator'
-export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWording, type LinkedFilterAdding } from './ListFilterChips'
+export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWording } from './ListFilterChips'
 
 // How a kit component reads and writes the platform's data, in the Admin and on any package's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
@@ -96,3 +106,22 @@ export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, 
 
 // The theme
 export { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, THEMES, followBarTheme, followDevice, paintOnto, paintTheme, paintedChoice, type Theme } from './theme'
+// #1665: Linked to… chains and Quick Filter's lists, read and built as the Admin's list does.
+export {
+  chainDepth, chainFilter, chainTables, chainText, choiceCountQuery, fitsDepth, linkDepth, linkFilter, linkKey, linkOptions, parseChain,
+  stepFilters, type Backlink, type ChainStep, type Filter, type Link, type LinkOption,
+} from './linked-filters'
+export {
+  MAX_NARROW_LISTS, QUICK_FILTER, narrowLists, pickFilter, readPick, setPick, splitPicks, togglePick,
+  type MetaOf, type NarrowList, type NarrowStep, type Picked,
+} from './narrow'
+export { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
+export { LinkedFilterBuilder, LinkedFilterWords, useChainCountTip, useLinkOptions } from './LinkedFilter'
+export { filterRowName, groupOrder, rowNameText, shownCode, type RowName } from './row-names'
+export { useFitToWindow } from './fit-to-window'
+export { ActionDisclosure } from './ActionDisclosure'
+export { ColumnChooser } from './ColumnChooser'
+export { ListTotal, isDurationColumn, summableColumn } from './ListTotal'
+export { QuickFilterBeside, useQuickFilter, type QuickFilterParts } from './QuickFilter'
+export { ViewsMenu } from './ViewsMenu'
+export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from './SavedViews'

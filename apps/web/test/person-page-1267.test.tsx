@@ -128,6 +128,26 @@ test('Turn Off right after Set Up, before the page reads the Person again, still
   } finally { spy.mockRestore() }
 })
 
+test("after a sign-in switch, the details save over the record as it is now, with no notice of someone else's change", async ({ admin, createUser }) => {
+  await configureMicrosoft({ self_link: true })
+  const lena = await createUser({ email: 'lena.1671@bisquared.example', fullName: 'Lena Before' })
+  await renderApp(rowHref('Person', lena.user!), admin)
+  const panel = await screen.findByTestId('user-sign-in-methods')
+  const setUp = await openLine(panel, 'sign-in-line-microsoft')
+  await userEvent.click(within(setUp).getByRole('button', { name: 'Set Up' }))
+  await within(panel).findByTestId('user-method-expected-microsoft')
+  // Long enough for the details to have read the record again.
+  await new Promise((done) => setTimeout(done, 1000))
+  expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument()
+  const name = screen.getByLabelText('Full Name')
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Lena After')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Saved')
+  expect((await sql`select full_name, expects_microsoft_sign_in from person where row_id = ${lena.user!}`)[0])
+    .toMatchObject({ full_name: 'Lena After', expects_microsoft_sign_in: true })
+}, 30_000)
+
 test("a StyleHR link's Change dialog renames its login ID; ended links wait behind Show N ended", async ({ admin, createUser }) => {
   await configureDelegated()
   const sara = await createUser({ email: 'sara.1267@example.com' })
