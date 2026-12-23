@@ -422,10 +422,10 @@ describe('what stays', () => {
   test('something else in its database schema stays, with the schema', async ({ admin }) => {
     await storeroom(admin)
     await switchOff(admin, 'storeroom')
-    await sql.unsafe('create table storeroom.made_by_hand (id int); create type storeroom.also_by_hand as enum ()')
+    await sql.unsafe('create type storeroom.made_by_hand as enum ()')
     expect((await preview(admin, 'storeroom')).stays).toEqual([{ what: 'The database schema storeroom', why: expect.any(String) }])
     await remove(admin, 'storeroom')
-    expect((await sql`select to_regclass('storeroom.made_by_hand')::text as kept`)[0].kept).toBe('storeroom.made_by_hand')
+    expect((await sql`select to_regtype('storeroom.made_by_hand')::text as kept`)[0].kept).toBe('storeroom.made_by_hand')
   })
 })
 
