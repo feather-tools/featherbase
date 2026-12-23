@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { test } from './pg-test'
 import { sql } from '../src/db'
 import { enabledPeople, personByEmail, pickPeople, principalNames } from '../src/people-directory'
+import { callerDocuments } from '../src/runtime-actions'
 import { describingApp, said } from './describing-app'
 import { expectRefused, grantRole, makePerson, makeTable } from './fixtures'
 
@@ -68,6 +69,23 @@ describe('the people directory', () => {
     said().delay = 600
     expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
     await new Promise((done) => setTimeout(done, 700)) // the late answer ends inside this test's own transaction
+  })
+
+  test('an app writes a person into a row for someone who may not read people; a record they may not read stays refused', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Pd Closed', columns: ['title'] })
+    await makeTable(admin, { name: 'Pd Visit', columns: [{ column_name: 'lead', column_type: 'Reference', reference_table: 'Person' },
+      { column_name: 'about', column_type: 'Reference', reference_table: 'Pd Closed' }] })
+    await grantRole(admin, { role: 'Pd Planner', table: 'Pd Visit', can_read: true, can_create: true })
+    const closed = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'Pd Closed', row: { title: 'Not theirs' } })).row_id
+    const planner = (await createUser({ roles: ['Pd Planner'] })).user!
+    const lead = await makePerson({ full_name: 'Lead Person' })
+    const create = (values: Record<string, string>) => {
+      const access = callerDocuments('visits', ['Pd Visit'], planner)
+      return access.documents.create('Pd Visit', values).finally(() => access.close().catch(() => {}))
+    }
+    expect(await create({ lead })).toMatchObject({ lead })
+    await expect(create({ lead, about: closed })).rejects.toMatchObject({ type: 'PermissionError' })
+    await expect(create({ lead: 'psn_nobodyaaaaaaaaaaaaa' })).rejects.toMatchObject({ type: 'ValidationError' })
   })
 
   test('the person picker names someone with neither a name nor an address as (no name)', async () => {
