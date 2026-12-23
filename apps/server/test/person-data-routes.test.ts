@@ -1,6 +1,7 @@
 // #1771: anyone signed in finds a person by name, and learns their name and email address: nothing else, by no route.
 // Every route the server has is asked about a person, by someone whose one role reads Tasks and nothing of Person. The
-// list comes from the server itself, so a new route is asked too, with no change here. Made-up people throughout.
+// list comes from the server itself, so a new route is asked too; one that doesn't understand the
+// questions fails the test until it is asked properly. Made-up people throughout.
 import { afterEach, describe, expect } from 'vitest'
 import { rm } from 'node:fs/promises'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
@@ -27,6 +28,24 @@ const SAYS_EMAIL = ['GET /api/people/pick', 'GET /api/conversation/:table/:name/
 
 /** Left out: they answer nobody's question about a person, and would end or change the asker's own sign-in. */
 const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|reset_password|password_invite|oauth|set_password|handoff|agent-auth|me)\b|\/deliver|\/api\/view_as|\/mcp$|\/\.well-known|\/featherbase\/modules|\/preview|\/\*$)/
+
+/** Routes that neither answer nor refuse the questions asked below: they write, serve files, or need something of their
+ *  own that a person's record isn't part of. An app's own reads and actions are its code: what they may learn of people
+ *  is `ctx.people` (people-directory.test.ts). A new route that isn't understood here fails the test: ask it properly,
+ *  or add it here on purpose. */
+const UNASKED = [
+  'GET /api/app_bar/:app', 'GET /api/identifiers', 'GET /api/pages/:name', 'GET /api/script_report/:name', 'GET /api/signed_url',
+  'GET /files/:stored', 'GET /privacy', 'GET /privacy/', 'GET /private/files/:stored', 'POST /api/access_request',
+  'POST /api/access_request/:id/:decision', 'POST /api/access_tokens', 'POST /api/app_actions/:app/:action', 'POST /api/app_reads/:app/:read',
+  'POST /api/comments/:id/ticket', 'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events',
+  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard', 'POST /api/questions/:id/close',
+  'POST /api/questions/:id/pass_on', 'POST /api/request_trail', 'POST /api/reset_password_request', 'POST /api/run_script_report',
+  'POST /api/saved_views', 'POST /api/saved_views/:name/share', 'POST /api/server_script/:method', 'POST /api/set_language', 'POST /api/set_theme',
+  'POST /api/shares', 'POST /api/stars/move', 'POST /api/table/:table/:name', 'POST /api/tags', 'POST /api/upload_file',
+  'GET /api/table/:table:motherduck_databases', 'GET /api/table/:table:row_sources', 'GET /api/table/:table:purge_run_remaining',
+  'GET /api/table/:table/:name:introspect', 'GET /api/table/:table/:name:tables', 'GET /api/table/:table/:name:preview',
+  'GET /api/table/:table/:name:copy_check_key',
+]
 
 const directories: string[] = []
 afterEach(async () => {
@@ -79,13 +98,16 @@ const asks = (w: World) => {
   const about = { table: 'Person', name: w.priya, row_id: w.priya, id: w.priya, person: w.priya }
   return ['', query({ ...about, q: 'Priya', query: 'Priya', search: 'Priya' }), query({ q: HIDDEN.username, query: HIDDEN.username, value: '9000011122' }),
     query({ fields: ['row_id', 'full_name', 'email', 'username'], order_by: 'username asc', filters: [['username', '=', HIDDEN.username]] }),
-    query({ ...about, table: TASK, fields: ['*'], for: 'mention', q: 'pri' })]
+    query({ ...about, table: TASK, fields: ['*'], for: 'mention', q: 'pri' }),
+    query({ of: { table: TASK, group_by: 'lead', filters: [] } }), query({ of: { table: 'Person', group_by: 'username', filters: [] } })]
 }
 const bodies = (w: World) => [
   { table: 'Person', row_id: w.priya, name: w.priya, id: w.priya, ids: [w.priya], people: [w.priya], persons: [w.priya], person: w.priya, rows: [w.priya],
     columns: ['username'], q: 'Priya', filters: [['username', '=', HIDDEN.username]], payload: { ids: [w.priya] } },
   { table: TASK, row_id: w.task, rows: [w.task, w.own], columns: ['lead'], ids: [w.priya], refs: [{ table: 'Person', row_id: w.priya }],
     titles: [{ table: 'Person', row_id: w.priya }], group_by: 'lead', column: 'lead', filters: [] },
+  { rows: [{ table: TASK, row_id: w.own }, { table: 'Person', row_id: w.priya }] },
+  { table: TASK, row_id: w.own, person: w.priya, assign_to: w.priya, may: 'view', row: { title: 'Count shelf 6', lead: w.priya } },
 ]
 
 test('no route tells someone who may not read people more than a name and an email address', async ({ admin, createUser }) => {
@@ -103,18 +125,24 @@ test('no route tells someone who may not read people more than a name and an ema
     for (const secret of SECRETS) if (words.includes(secret)) told.set(route, (told.get(route) ?? new Set()).add(secret))
     if (words.includes(EMAIL) && !SAYS_EMAIL.includes(route)) told.set(route, (told.get(route) ?? new Set()).add(EMAIL))
   }
-  let answered = 0
+  let answered = 0, refused = 0
+  const silent: string[] = []
   for (const route of [...routes, ...reads]) {
     const [method, path] = route.split(' ') as [string, string]
     // `:table:meta` is a parameter and a suffix, not two parameters.
     const [, bare, suffix = ''] = /^(.*?\/:\w+?)(:[a-z_-]+)?$/.exec(path) ?? [null, path]
+    const before = answered + refused
     for (const address of addresses(bare!, w))
       for (const ask of method === 'GET' ? asks(w) : bodies(w)) {
         const res = await w.asha.fetch(`${address}${suffix}${method === 'GET' ? ask : ''}`, method === 'GET' ? {} : { method, body: JSON.stringify(ask) })
         if (res.ok) answered += 1
+        if (res.status === 403) refused += 1
         await learn(route, res)
       }
+    if (answered + refused === before) silent.push(route)
   }
+  // Every route answered or refused her, but for the ones known not to understand these questions.
+  expect(silent.filter((route) => !UNASKED.includes(route))).toEqual([])
   // The walk really did ask: this many answers came back.
   expect(answered).toBeGreaterThan(100)
   expect(Object.fromEntries([...told].map(([route, what]) => [route, [...what]]))).toEqual({})
