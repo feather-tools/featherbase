@@ -90,13 +90,13 @@ let capabilities: { token: string | null; answer: Promise<Capabilities> } | unde
 function platformCapabilities(): Promise<Capabilities> {
   const token = localStorage.getItem('fc_token')
   if (capabilities?.token === token) return capabilities.answer
-  const answer: Promise<Capabilities> = (async () => {
+  const answer = (async () => {
     const response = await fetch('/api/whoami', {
       credentials: 'same-origin',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }).catch(() => null)
     if (!response?.ok) {
-      if (capabilities?.answer === answer) capabilities = undefined
+      if (capabilities?.token === token) capabilities = undefined
       return {}
     }
     return ((await response.json()) as { capabilities?: Capabilities }).capabilities ?? {}
