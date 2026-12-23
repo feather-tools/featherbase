@@ -58,6 +58,7 @@ export {
   Settings,
   ShieldLock,
   Star,
+  MessageCircle,
   Sun,
   Table,
   Target,

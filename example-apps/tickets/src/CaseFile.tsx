@@ -19,8 +19,8 @@ import { ReportFeedbackFacts } from './report-feedback-facts'
 import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
-import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { Notice, RecordLink, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
+import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
+import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 // State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
@@ -192,6 +192,15 @@ function Field({
 export const SETTINGS_HREF = `/featherbase/admin/table/app-setting?filters=${encodeURIComponent(
   JSON.stringify([['app', '=', 'tickets']]),
 )}`
+
+/** A ticket a comment became opens here, not in the Admin. */
+const ticketPage = (table: string, row: string) => (table === 'tickets.ticket' ? ticketHref(row) : undefined)
+
+/** A ticket's history says its type and state as the rest of the page does. */
+const COMMENT_WORDS = {
+  label: (column: string) => (column === 'ticket_state' ? 'Status' : undefined),
+  value: (column: string, value: unknown) => (column === 'kind' ? kindLabel(String(value)) : column === 'ticket_state' ? stateLabel(String(value)) : undefined),
+}
 
 // What this person can do on this ticket now: the same conditions that enable
 // each action's form in the tabs below.
@@ -1253,6 +1262,14 @@ export function CaseFile({
             )}
           </>
         )}
+        {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
+            ticket. Internal notes stay on the Activity tab, for support. Kept on the page while another tab is
+            shown, so a comment being written is not lost. */}
+        <div className="platform-part mt-4" hidden={tab !== 'Request'}>
+          <RecordPagesProvider pageFor={ticketPage}>
+            <Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} words={COMMENT_WORDS} />
+          </RecordPagesProvider>
+        </div>
       </section>
     </>
   )

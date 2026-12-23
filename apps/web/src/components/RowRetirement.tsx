@@ -17,7 +17,6 @@ function useRefreshAfterRetirement(table: string, name: string) {
   return () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ['doc', table] }),
     queryClient.invalidateQueries({ queryKey: ['list', table] }),
-    queryClient.invalidateQueries({ queryKey: ['activity', table, name] }),
     queryClient.invalidateQueries({ queryKey: ['row-capabilities'] }),
     // #959: the Recent chips over the list ask again whether it is retired.
     queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] }),

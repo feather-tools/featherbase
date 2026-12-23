@@ -8,7 +8,7 @@ import { inputClasses } from './Field'
 import { ChevronDown } from './icons'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
-import { useCanOpen, useRecordHref } from './RecordLink'
+import { useWayToRecord } from './RecordLink'
 
 
 const status = (err: unknown) => (err as { status?: number } | undefined)?.status
@@ -292,11 +292,10 @@ export function RecordPicker({
     && (givenUnseen ?? (refused(chosen.error) || status(chosen.error) === 404))
   const shown = query ?? (noAccess ? `${target} (no access)` : null) ?? (unseen ? UNSEEN_ROW : valueLabel ?? String(value ?? ''))
   // Every record shown is a way to it (#1227): where the page gives no ways of its own, the chosen row opens on the
-  // app's own page for it (RecordPagesProvider), else its Featherbase record, if the person may open its Table.
+  // app's own page for it, else its Featherbase record, where the person can open it: a record link's rule (#1703).
   const ownWay = ends === undefined && !forFilter && hasValue && Boolean(rowsTable)
-  const mayOpen = useCanOpen(rowsTable ?? '', ownWay)
-  const wayTo = useRecordHref(rowsTable ?? '', String(value ?? ''))
-  const theEnds = ends !== undefined ? ends : ownWay && mayOpen && !unseen && !noAccess ? (
+  const wayTo = useWayToRecord(rowsTable ?? '', String(value ?? ''), ownWay ? 'ask' : false)
+  const theEnds = ends !== undefined ? ends : ownWay && wayTo !== null && !unseen && !noAccess ? (
     <a href={wayTo} aria-label={`Open ${valueLabel ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
       className="rounded px-1 text-sm text-ink-subtle hover:text-action">↗</a>
   ) : null

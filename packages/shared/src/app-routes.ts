@@ -58,6 +58,8 @@ export const ACCOUNT_SIGN_IN_METHODS_PATH = `${ACCOUNT_ROOT}/sign-in-methods`
 export const ACCOUNT_CONNECTED_APPS_PATH = `${ACCOUNT_ROOT}/connected-apps`
 /** #1650: the person's starred records, on every address, with or without the Admin. */
 export const STARRED_PATH = '/featherbase/starred'
+/** #1654: the questions to and from the person, their notes, and decisions, from every record they can open. */
+export const QUESTIONS_AND_NOTES_PATH = '/featherbase/questions-and-notes'
 /** #1508: the signed-in tester's own Act as sessions, each with its changes and Undo. */
 export const ACCOUNT_ACT_AS_SESSIONS_PATH = `${ACCOUNT_ROOT}/act-as-sessions`
 

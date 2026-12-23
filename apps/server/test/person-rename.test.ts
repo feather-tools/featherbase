@@ -263,7 +263,7 @@ describe('person-rename: review minors', () => {
   })
 
   test('an address is not a mention: name@gmail.com notifies nobody', async ({ admin }) => {
-    const { mentionedNames } = await import('../src/controllers/comment')
+    const { mentionedNames } = await import('../src/mentions')
     expect(mentionedNames('write to asha@gmail.com and @ravi.m, cc @[Asha Kumar]')).toEqual({ usernames: ['ravi.m'], names: ['asha kumar'] })
     // Shape, not a domain list: an @ after a non-space character is an address;
     // an @ that starts a word is a mention; a trailing full stop is punctuation.
