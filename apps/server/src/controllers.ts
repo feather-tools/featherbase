@@ -26,6 +26,8 @@ export interface HookContext {
   undo?: { session: string }
   /** #1498: while acting, a row's grids as they were before this save replaced them (Act as's record of the change). */
   oldGrids?: Record<string, Record<string, unknown>[]> | null
+  /** #1855: the files this save moved to another file column, each with the one it remembered before, for Undo. */
+  movedFiles?: Record<string, string>
 }
 
 export type Hook = (ctx: HookContext) => void | Promise<void>
