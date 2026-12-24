@@ -12,14 +12,14 @@ import { useOpening, type Opening } from './opening'
 import { IconButton, useListKeys, useRangeSelection, useWidth } from './parts'
 import { RecordPanel } from './RecordPanel'
 import { CardRows, TableRows } from './Rows'
-import { NO_GROUPS, TWO_CLICKS, nextListSort, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
+import { NO_GROUPS, TWO_CLICKS, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
 import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const PLAIN: RecordGrouping<never> = { name: NO_GROUPS, label: 'None', groups: (rows) => (rows.length ? [{ key: 'all', title: '', rows }] : []) }
 
-/** What the list remembers while it is on the page: its rows as last drawn, the record last seen open, and the last
- *  click, for the second of two. */
-interface Memory { ids: string[]; seen: string | null; click: { id: string; at: number }; turned: string | null }
+/** What the list remembers while it is on the page: its rows as last drawn, the record last seen open, the last click,
+ *  for the second of two, and its picked rows, for when an open record leaves the whole page again. */
+interface Memory { picked?: { scope: string; settled: unknown; ids: ReadonlySet<string> }; ids: string[]; seen: string | null; click: { id: string; at: number }; turned: string | null }
 
 export function OneList<R extends RecordRow>({ list: given }: { list: RecordListPieces<R> }) {
   const groupings = (given.groupings?.length ? given.groupings : [PLAIN]) as RecordGrouping<R>[]
@@ -135,7 +135,9 @@ function ListPane<R extends RecordRow>({ list, opening, place, row, move, memory
   const shown = groups.flatMap((g) => g.rows), ids = shown.map((r) => r.row_id)
   // What a search hides has not left the list.
   const whole = seeking ? groupsOf(sorted(typeof list.rows === 'function' ? list.rows(false) : list.rows)).flatMap((g) => g.rows.map((r) => r.row_id)) : ids
-  const selection = useRangeSelection(`${list.name}:${group}`, board ? [] : ids, list.settled)
+  const scope = `${list.name}:${group}`, selection = useRangeSelection(scope, board ? [] : ids, list.settled), before = useRef(memory.current.picked)
+  useEffect(() => { if (before.current?.scope === scope && before.current.settled === list.settled) selection.select(before.current.ids) }, [])
+  useEffect(() => { memory.current.picked = { scope, settled: list.settled, ids: selection.selected } })
 
   // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
   useEffect(() => { if (opening.settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [opening.settled])
@@ -186,15 +188,15 @@ function ListPane<R extends RecordRow>({ list, opening, place, row, move, memory
     const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
     move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
   }
-  const drawn = { list, room, groups, open: instead ? null : open, onOpen }, narrow = cards && beside
+  const drawn = { list, room, groups, open: instead ? null : open, onOpen }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (
     <section ref={area} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
       className={cx('flex min-h-0 flex-col bg-surface', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
       <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords}
         onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} />
       {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
-        : phone || narrow ? <CardRows {...drawn} searching={Boolean(seeking)} />
-          : <TableRows {...drawn} searching={Boolean(seeking)} sort={sort} onSort={(c) => opening.setSort(nextListSort(sort, c.name, c.newestFirst))} selection={selection} />}
+        : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking)} />
+          : <TableRows {...drawn} {...inHand} searching={Boolean(seeking)} />}
     </section>
   )
 }
