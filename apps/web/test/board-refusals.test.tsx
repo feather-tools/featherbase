@@ -148,7 +148,6 @@ for (const [view, seed] of Object.entries(DRAGS)) {
 
   test(`${view}: Escape cancels the drag, and letting go then neither moves nor opens`, async ({ admin }) => {
     const { name, thing, target } = await seed(admin)
-    const at = location.pathname
     fireEvent.pointerDown(name)
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(carried(thing)).toBe(false)
@@ -157,13 +156,13 @@ for (const [view, seed] of Object.entries(DRAGS)) {
     fireEvent.click(name)
     await settled()
     expect(within(screen.getByTestId(target)).queryByTestId(thing)).toBeNull()
-    expect(location.pathname).toBe(at)
+    expect(name).toBeInTheDocument()
     // The next click opens it.
     fireEvent.pointerDown(name)
     landOn(thing)
     fireEvent.pointerUp(name)
     fireEvent.click(name)
-    await waitFor(() => expect(location.pathname).not.toBe(at))
+    await waitFor(() => expect(screen.queryByTestId(target)).toBeNull())
   })
 }
 

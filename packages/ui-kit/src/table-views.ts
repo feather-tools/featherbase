@@ -1,7 +1,6 @@
 // What the board, the calendar and the timeline share (#1663): a Table's metadata as they read it, its rows with which
 // of them this person may change, and the one way they save a moved card, event or bar. Every read and save goes
 // through the page's PlatformCalls, so the server decides who sees and changes what, with the person's own rights.
-import type { DragEvent, PointerEvent } from 'react'
 import type { PlatformCalls } from './platform'
 
 export type ViewRow = Record<string, unknown> & { row_id?: unknown; updated_at?: unknown }
@@ -87,10 +86,3 @@ export async function saveAsShown(calls: PlatformCalls, table: string, row: View
     return (err as { status?: number }).status ? (err as Error).message : failed
   }
 }
-
-/** #1710: a card or an event is picked up anywhere on it, its name too. The name is a link: a click still opens it (one
- *  dropped elsewhere is no click), its menu button does not pick up, and the browser does not drag it as a link. */
-export const pickUp = (start: () => void) => ({
-  onPointerDown: (e: PointerEvent) => { if (!e.button && !e.ctrlKey) start() },
-  onDragStart: (e: DragEvent) => e.preventDefault(),
-})

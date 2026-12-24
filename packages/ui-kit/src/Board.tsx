@@ -2,15 +2,16 @@
 // It reads and saves through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on
 // an app's page. Which cards may move is the server's to say: the list read answers `writable` for the grouping
 // column, row by row, with the person's own rights.
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { choiceLabel } from 'shared'
 import { fmtCount } from './format'
 import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
 import { pillClasses } from './StatusPill'
+import { CARRIED_CLASSES, useCarry } from './carry'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { changeable, pickUp, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
+import { changeable, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
 type Row = ViewRow
 
@@ -49,7 +50,8 @@ export function Board({
   const changed = usePlatformChange()
   const meta = usePlatformRead<ViewMeta>(boardMetaPath(table))
   const [error, setError] = useState<string | null>(null)
-  const [dragging, setDragging] = useState<Dragging | null>(null)
+  const view = useRef<HTMLDivElement>(null)
+  const [dragging, carry] = useCarry<Dragging>(view, drop)
 
   const choices = boardChoices(meta.data)
   const field = groupBy && choices.some((column) => column.column_name === groupBy) ? groupBy : choices[0]?.column_name
@@ -88,18 +90,14 @@ export function Board({
     await changed(tablePath(table))
   }
 
-  function drop(e: React.PointerEvent) {
-    if (!dragging) return
-    const landed = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-column]')
-    const to = landed?.getAttribute('data-column')
-    const card = dragging
-    setDragging(null)
+  function drop(card: Dragging, onto: Element) {
+    const to = onto.closest('[data-column]')?.getAttribute('data-column')
     // Only a choice takes a card: the column for rows with no value, or with one no longer offered, takes none.
     if (to && options.includes(to)) void move(card.row, card.from, to)
   }
 
   return (
-    <div data-testid="kanban-view" onPointerUp={drop}>
+    <div ref={view} data-testid="kanban-view">
       <div className="mb-4 flex items-center justify-between">
         <div>
           {title}
@@ -142,10 +140,10 @@ export function Board({
                     data-testid="kanban-card"
                     data-card={id}
                     data-movable={String(mayMove)}
-                    {...(mayMove && pickUp(() => setDragging({ row, from: column })))}
+                    {...(mayMove && carry({ row, from: column }))}
                     className={cx(
                       'rounded-md border border-border bg-surface p-2 text-sm shadow-sm',
-                      mayMove && 'cursor-grab select-none',
+                      mayMove && CARRIED_CLASSES,
                       dragging?.row.row_id === row.row_id && 'opacity-50',
                     )}
                   >
