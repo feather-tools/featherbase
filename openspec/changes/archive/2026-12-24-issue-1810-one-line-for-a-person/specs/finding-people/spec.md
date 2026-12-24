@@ -2,7 +2,7 @@
 
 ### Requirement: Whoever may read people also finds them by code or username
 
-Someone who may read a person's record SHALL find that person with their line (`person-line`), and SHALL also find them by their current employee code, unless the code is restricted or hidden from them, by the code on a record of theirs that this viewer may open, and by their username where they may read it. What found the person SHALL be shown beside them where the line does not already say it. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
+Someone who may read a person's record SHALL find that person with their line (`person-line`). They SHALL also find them by any employee code of theirs that this viewer may see, and by their username where they may read it. What found the person SHALL be shown beside them where the line does not already say it. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
 
 #### Scenario: Someone who may read people finds them by code or username
 

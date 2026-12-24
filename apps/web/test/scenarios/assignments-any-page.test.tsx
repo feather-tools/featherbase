@@ -80,7 +80,7 @@ scenario("A row assigned on an app's page is assigned in the Admin too", async (
   await step("the Admin's form for the Task shows it is assigned to Priya", async () => {
     const panel = await inTheAdmin(admin, row)
     await waitFor(() => expect(names(panel)).toEqual(['Priya Aap']), LONG)
-    expect(within(panel).getByRole('link', { name: 'Priya Aap' })).toHaveAttribute('href', expect.stringContaining(priya.user!))
+    expect(within(panel).getByRole('link', { name: /^Priya Aap/ })).toHaveAttribute('href', expect.stringContaining(priya.user!))
   })
   await step('Priya is told', async () => { expect(await told(priya)).toBe(1) })
   await step('the user assigns the Task to Alex in the Admin', async () => {
