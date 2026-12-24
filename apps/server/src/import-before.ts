@@ -4,14 +4,14 @@
 import { normalized } from './import-corrections'
 import { describeRun, importLog, isTheAddedRow, seenParts, touchedBy, type RunPart, type StoredRow } from './import-runs'
 import { rowsSeenBy } from './actions/collection-import'
-import { sql, withTransaction } from './db'
+import { sql, withinTime } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
-import { hasPermission, hasSharedRow, includesColumn, isPrivileged, permissionScope, permittedColumns } from './permissions'
+import { hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns } from './permissions'
 import { tableRelation } from './table-engine'
 
 /** The database time one import's check may take, in all. */
 const CHECK_TAKES = 2000
-/** How many of a person's imports of the same contents are looked at for rows still there. */
+/** How many of a person's imports of the same contents, or of one name, are looked at for rows still there. */
 const MOST_ALIKE = 5
 
 /** `begun`: the run of the file that the page last began and had no last answer to. */
@@ -29,19 +29,11 @@ export function importedFile(given: unknown): ImportedFile | undefined {
   return { name: named(file.name), sheets: of('name'), fingerprints: of('fingerprint'), begun: named(file.begun) }
 }
 
-/** `look` in no more than `ms` of database time; null when that ran out, or it failed. `ms` answers what it took. */
-async function within<T>(ms: number, look: (inTime: () => void) => Promise<T>): Promise<{ found: T | null; ms: number }> {
+/** `look` within `ms`; null when that ran out, or it failed. `ms` answers what it took. */
+async function within<T>(ms: number, look: (inTime: () => Promise<void>) => Promise<T>): Promise<{ found: T | null; ms: number }> {
   const began = performance.now()
-  const took = () => performance.now() - began
-  const found = await withTransaction(async () => {
-    const [was] = await sql`select current_setting('statement_timeout') as timeout`
-    const limit = async (value: string) => { await sql`select set_config('statement_timeout', ${value}, true)` }
-    await limit(String(Math.ceil(ms)))
-    const answer = await look(() => { if (took() > ms) throw new Error('Out of time') })
-    await limit(String(was!.timeout))
-    return answer
-  }).catch(() => null)
-  return { found, ms: found === null ? ms : took() }
+  const found = await withinTime(ms, look).catch(() => null) ?? null
+  return { found, ms: found === null ? ms : performance.now() - began }
 }
 
 /** The parts of this person's run that are not undone. */
@@ -67,7 +59,7 @@ async function told(person: string, meta: TableMeta, parts: RunPart[]): Promise<
 
 /**
  * `same`: this person's own import of the same contents, not undone, with rows it added still there. `alike`: else
- * their last import of a file of that name and sheet, whose rows the file's may be compared with. `recorded`: whether
+ * their last few imports of a file of that name and sheet, whose rows the file's may be compared with. `recorded`: whether
  * the run the page began got any rows in, undone or not. `unique`: of `columns`, those that take a value once.
  */
 export async function broughtBefore(person: string, meta: TableMeta, file: ImportedFile, columns: string[]) {
@@ -79,48 +71,51 @@ export async function broughtBefore(person: string, meta: TableMeta, file: Impor
     const added = sql`${own} and reverted_at is null and inserted > 0`
     for (const { run_id } of await sql`select run_id from ${importLog()} where ${added} and fingerprint = any(${file.fingerprints}::text[])
       group by run_id order by max(created_at) desc limit ${MOST_ALIKE}`) {
-      inTime()
+      await inTime()
       const parts = await ownRun(person, meta, String(run_id))
       if ((await addedRows(meta, parts)).length) return { recorded, same: await told(person, meta, parts), alike: null }
     }
-    const [last] = await sql`select run_id from ${importLog()} where ${added} and file_name = ${file.name} and sheet_name = any(${file.sheets}::text[])
-      order by created_at desc limit 1`
-    return { recorded, same: null, alike: last ? String(last.run_id) : null }
+    const last = await sql`select run_id from ${importLog()} where ${added} and file_name = ${file.name} and sheet_name = any(${file.sheets}::text[])
+      group by run_id order by max(created_at) desc limit ${MOST_ALIKE}`
+    return { recorded, same: null, alike: last.length ? last.map((r) => String(r.run_id)) : null }
   })
   return { recorded: false, same: null, alike: null, ...found, unique, left_ms: CHECK_TAKES - ms }
 }
 
-/** The earlier import, if a row it added is there still and holds every value one of these rows gives, in what this
- *  person may read of it. */
-export async function broughtRows(person: string, meta: TableMeta, run: string, rows: unknown[], columns: string[], left: number) {
+/** The latest of these earlier imports of which a row it added is there still and holds every value one of these rows gives,
+ *  in what this person may read of it. */
+export async function broughtRows(person: string, meta: TableMeta, runs: string[], rows: unknown[], columns: string[], left: number) {
   const time = Math.min(CHECK_TAKES, left > 0 ? left : 0)
   if (!time) return { brought: null, left_ms: 0 }
   const { found, ms } = await within(time, async (inTime) => {
     const compared = await readableEverywhere(person, meta, columns)
-    const parts = await ownRun(person, meta, run)
-    if (!compared.length || !parts.length) return { brought: null }
-    const there = await addedRows(meta, parts, compared.map((c) => c.column_name))
-    const seen = await isPrivileged(person) ? null
-      : await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), created_by: r.created_by })))
-    const stored = seen ? there.filter((r) => seen.has(String(r.key_of_row))) : there
+    if (!compared.length) return { brought: null }
     const plain = (row: Record<string, unknown>, column: TableMeta['columns'][number]) => {
       const value = row[column.column_name]
       return normalized(typeof value === 'string' ? value.trim() : value, column.column_type)
     }
-    // A row is looked up by all the values it gives at once: many rows of one shop cost no more than of many shops.
-    const held = new Map<string, Set<string>>()
-    for (const row of rows as (Record<string, unknown> | null)[]) {
-      let given
-      try { given = compared.filter((column) => plain(row ?? {}, column) !== null) } catch { continue }
-      if (!given.length) continue
-      if (given.some((column) => Number.isNaN(plain(row!, column)))) continue
-      const values = (of: Record<string, unknown>) => JSON.stringify(given.map((column) => plain(of, column)))
-      const which = given.map((column) => column.column_name).join('\n')
-      if (!held.has(which)) {
-        inTime()
-        held.set(which, new Set(stored.map(values)))
+    for (const run of runs.slice(0, MOST_ALIKE)) {
+      await inTime()
+      const parts = await ownRun(person, meta, run)
+      if (!parts.length) continue
+      const there = await addedRows(meta, parts, compared.map((c) => c.column_name))
+      const seen = await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), created_by: r.created_by })))
+      const stored = there.filter((r) => seen.has(String(r.key_of_row)))
+      // A row is looked up by all the values it gives at once: many rows of one shop cost no more than of many shops.
+      const held = new Map<string, Set<string>>()
+      for (const row of rows as (Record<string, unknown> | null)[]) {
+        let given
+        try { given = compared.filter((column) => plain(row ?? {}, column) !== null) } catch { continue }
+        if (!given.length) continue
+        if (given.some((column) => Number.isNaN(plain(row!, column)))) continue
+        const values = (of: Record<string, unknown>) => JSON.stringify(given.map((column) => plain(of, column)))
+        const which = given.map((column) => column.column_name).join('\n')
+        if (!held.has(which)) {
+          await inTime()
+          held.set(which, new Set(stored.map(values)))
+        }
+        if (held.get(which)!.has(values(row!))) return { brought: await told(person, meta, parts) }
       }
-      if (held.get(which)!.has(values(row!))) return { brought: await told(person, meta, parts) }
     }
     return { brought: null }
   })

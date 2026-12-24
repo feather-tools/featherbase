@@ -8,14 +8,14 @@ import { createUserWithRole, expectApiError, makeTable } from '../fixtures'
 const T = 'Brought Before'
 const PATH = `/api/table/${encodeURIComponent(T)}:import`
 interface Brought { told: { file_name: string | null; at: string; rows: number } | null }
-interface Before { same: Brought | null; alike: string | null; recorded: boolean; unique: string[]; left_ms: number }
+interface Before { same: Brought | null; alike: string[] | null; recorded: boolean; unique: string[]; left_ms: number }
 interface Asked { name?: string; print?: string; sheet?: string; begun?: string }
 const zones = (admin: TestClient) => makeTable(admin, { name: T, columns: ['zone', 'pop:Int', { column_name: 'code', column_type: 'Data', unique: true }] })
 const ask = (as: TestClient, { name = 'zones.csv', print = 'one', sheet = 'Sheet1', begun }: Asked = {}) =>
   as.post<Before>(`${PATH}-before`, { columns: ['zone'], file: { name, sheets: [{ name: sheet, fingerprint: print }], begun } })
 /** Whether rows of `zones` are among the ones that run added. */
-const compare = async (as: TestClient, run_id: string, rows: Record<string, unknown>[], more = {}) =>
-  (await as.post<{ brought: Brought | null; left_ms: number }>(`${PATH}-before`, { run_id, columns: ['zone', 'pop'], rows, within_ms: 2000, ...more }))
+const compare = async (as: TestClient, run_id: string | string[], rows: Record<string, unknown>[], more = {}) =>
+  (await as.post<{ brought: Brought | null; left_ms: number }>(`${PATH}-before`, { run_ids: [run_id].flat(), columns: ['zone', 'pop'], rows, within_ms: 2000, ...more }))
 const bring = (as: TestClient, run_id: string, zones: string[], { name = 'zones.csv', print = 'one', part = 1, parts = 1 } = {}) =>
   as.post(PATH, { rows: zones.map((zone) => ({ zone })), context: { run_id, file_name: name, sheet_name: 'Sheet1', fingerprint: print, part, parts } })
 const everything = { role: 'Zone Keeper', table: T, can_read: true, can_write: true, can_create: true, can_delete: true }
@@ -31,7 +31,7 @@ describe('whether a file already put rows in a Table', () => {
     const same = { told: { file_name: 'zones.csv', at: expect.any(String), rows: 3 } }
     expect(await ask(admin)).toMatchObject({ same, alike: null })
     expect(await ask(admin, { name: 'copy.csv' })).toMatchObject({ same })
-    expect(await ask(admin, { print: 'corrected' })).toMatchObject({ same: null, alike: 'cut' })
+    expect(await ask(admin, { print: 'corrected' })).toMatchObject({ same: null, alike: ['cut'] })
     expect(await ask(admin, { print: 'other', sheet: 'Sheet2' })).toMatchObject({ same: null, alike: null })
     expect(await ask(admin, { name: 'other.csv', print: 'other' })).toMatchObject({ same: null, alike: null })
     const kept = JSON.stringify(await sql`select fingerprint, file_name, sheet_name, error_summary, touched from featherbase.import_log where run_id = 'cut'`)
@@ -51,6 +51,17 @@ describe('whether a file already put rows in a Table', () => {
     expect((await compare(admin, 'mine', [{ zone: 'B', pop: 'many' }])).brought).toBeNull()
     await undo(admin, 'mine')
     expect((await compare(admin, 'mine', [{ zone: 'B' }])).brought).toBeNull()
+  })
+
+  test('a corrected file is known by any of the last few imports of its name', async ({ admin }) => {
+    await zones(admin)
+    await bring(admin, 'first', ['A', 'B'])
+    await bring(admin, 'second', ['C', 'D', 'E'], { print: 'two' })
+    const { same, alike } = await ask(admin, { print: 'first, corrected' })
+    expect([same, alike]).toEqual([null, ['second', 'first']])
+    expect((await compare(admin, alike!, [{ zone: 'A' }, { zone: 'b' }])).brought).toMatchObject({ told: { rows: 2 } })
+    expect((await compare(admin, alike!, [{ zone: 'E' }, { zone: 'A' }])).brought).toMatchObject({ told: { rows: 3 } })
+    expect((await compare(admin, alike!, [{ zone: 'F' }])).brought).toBeNull()
   })
 
   test('has a limited time, past which nothing is asked', async ({ admin }) => {

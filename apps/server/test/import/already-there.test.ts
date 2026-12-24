@@ -54,6 +54,28 @@ describe('rows that are already there', () => {
     expect((await ask(shop, [{ price: 4.5 }])).rows_there).toBe(0)
   })
 
+  // #1861: the database compares the rows, so each type's own idea of the same value has to hold there too.
+  test('are compared in each column\'s own type', async ({ admin }) => {
+    await makeTable(admin, { name: 'Already Zone', id_pattern: 'prompt', columns: ['label'] })
+    await admin.post('/api/save_row', { table: 'Already Zone', row: { row_id: 'North' } })
+    await makeTable(admin, { name: T, id_pattern: 'ALT-.###', columns: ['item', 'quantity:Int', 'ratio:Float', 'price:Currency', 'fresh:Check',
+      'bought:Date', 'seen_at:Datetime', 'extra:JSON', { column_name: 'zone', column_type: 'Reference', reference_table: 'Already Zone' }] })
+    await admin.post(PATH, { rows: [{ item: 'Red Rice', quantity: 10, ratio: 0.1, price: 4.5, fresh: true, bought: '2026-01-02', seen_at: '2026-01-02T04:05:00.123Z', extra: { a: 1, b: [2] }, zone: 'North' }] })
+    const there = async (row: Record<string, unknown>) =>
+      (await ask(admin, [{ item: 'Red Rice', ...row }], ['item', 'quantity', 'ratio', 'price', 'fresh', 'bought', 'seen_at', 'extra', 'zone'])).rows_there
+    for (const row of [{ quantity: '10.0' }, { ratio: '0.10' }, { price: '4.50' }, { fresh: 1 }, { bought: '2026-01-02T00:00:00Z' }, { seen_at: '2026-01-02T09:35:00.123+05:30' }, { extra: { b: [2], a: 1 } }, { zone: ' North ' }])
+      expect([row, await there(row)]).toEqual([row, 1])
+    for (const row of [{ item: 'red rice' }, { item: 'Red  Rice' }, { quantity: 'ten' }, { ratio: 0.11 }, { price: 4.51 }, { fresh: false }, { bought: '2026-01-03' }, { seen_at: '2026-01-02T04:05:00.124Z' }, { seen_at: 'soon' }, { extra: { a: 1 } }, { zone: 'north' }])
+      expect([row, await there(row)]).toEqual([row, 0])
+  })
+
+  test('a value the database cannot hold is not there', async ({ admin }) => {
+    await makeTable(admin, { name: T, columns: ['item', 'extra:JSON'] })
+    await admin.post(PATH, { rows: [{ item: 'Rice', extra: { a: 1 } }] })
+    for (const odd of [{ item: 'Rice \ud83d' }, { item: 'Ri\0ce' }, { item: 'Rice', extra: { a: 'x\0' } }, { item: 'Rice', extra: { 'a\0': 1 } }, { item: 'Rice', extra: ['\udc00'] }])
+      expect([odd, (await ask(admin, [odd, { item: 'Rice' }], ['item', 'extra'])).rows_there]).toEqual([odd, 1])
+  })
+
   test('are counted only when asked for', async ({ admin }) => {
     await stock(admin)
     expect(await admin.post(PATH, { analyze_keys: true, columns: ['item'], rows: [rice] })).not.toHaveProperty('rows_there')
