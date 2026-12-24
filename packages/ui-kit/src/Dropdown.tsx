@@ -1,12 +1,13 @@
 // #1799: the one dropdown. A real <select> is the field, so forms, labels, required checks and screen readers work as
 // the browser gives them; only the list it opens is ours. The list is read from the select's own options, so a page
-// writes plain <option>s and <optgroup>s. A finger still gets the device's list, which is better there than ours.
+// writes plain <option>s and <optgroup>s; `data-dot={statusHue(value)}` gives a status its colour. A finger still gets the device's list, which is better there than ours.
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent, type MouseEvent, type Ref, type SelectHTMLAttributes,
 } from 'react'
 import { cx } from './cx'
 import { raisedClasses } from './Card'
+import { statusDotClasses } from './Chip'
 import { Check } from './icons'
 import { useTopLayer } from './TopLayer'
 
@@ -34,13 +35,13 @@ const CHEVRON: CSSProperties = {
   backgroundSize: '16px',
 }
 
-interface Choice { at: number; label: string; group: string; disabled: boolean }
+interface Choice { at: number; label: string; group: string; disabled: boolean; dot?: string }
 
 const choicesOf = (select: HTMLSelectElement): Choice[] =>
   [...select.options].flatMap((o, at) => {
     if (o.hidden) return []
     const group = o.parentElement instanceof HTMLOptGroupElement ? o.parentElement : null
-    return [{ at, label: o.label.trim() || 'None', group: group?.label ?? '', disabled: o.disabled || Boolean(group?.disabled) }]
+    return [{ at, label: o.label.trim() || 'None', group: group?.label ?? '', disabled: o.disabled || Boolean(group?.disabled), dot: o.dataset.dot }]
   })
 
 /** What the field is called on the page. A label wrapped around the select holds its options too: those are left out. */
@@ -74,6 +75,7 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
   const shown = needle ? choices.filter((c) => `${c.group} ${c.label}`.toLocaleLowerCase().includes(needle)) : choices
   const optionId = (at: number) => `${id}-${at}`
   const current = select.current?.selectedIndex ?? -1
+  const dotted = choices.some((c) => c.dot)
 
   useTopLayer(open, panel, select, 'list')
 
@@ -214,6 +216,7 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
                   onMouseMove={() => { if (!c.disabled && c.at !== active) setActive(c.at) }}
                   onClick={() => pick(c)}
                   className={pickList.choice(c.at === active, c.disabled ? 'cursor-not-allowed opacity-50' : undefined)}>
+                  {dotted && <span aria-hidden data-choice-dot={c.dot} className={cx('size-2 shrink-0 rounded-full', statusDotClasses(c.dot))} />}
                   <span className="min-w-0 flex-1 break-words">{c.label}</span>
                   {c.at === current && <Check aria-hidden size={16} className="shrink-0 text-action" />}
                 </div>

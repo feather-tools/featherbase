@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
-import { Field, Select } from '@featherbase/ui-kit'
+import { ColumnControl, Field, Select } from '@featherbase/ui-kit'
 
 const CITIES = ['Alappuzha', 'Kannur', 'Kochi', 'Kollam', 'Kottayam', 'Munnar', 'Palakkad', 'Thrissur', 'Varkala', 'Wayanad']
 
@@ -113,6 +113,14 @@ test('groups have headings, an empty choice reads None, and a switched-off one c
   expect(changed).not.toHaveBeenCalled()
   await userEvent.click(within(list()).getByRole('option', { name: 'None' }))
   expect(field()).toHaveValue('')
+})
+
+test('a status shows the colour its chip has elsewhere, and a plain word none', async () => {
+  render(<ColumnControl table="Task" column={{ column_name: 'state', column_type: 'Choice', choices: 'Open\nDraft\nPurple' }}
+    value="Open" onChange={() => {}} inputProps={{ 'aria-label': 'City' }} />)
+  await userEvent.click(field())
+  const dots = within(list()).getAllByRole('option').map((o) => o.querySelector('[data-choice-dot]')?.getAttribute('data-choice-dot') ?? '')
+  expect(dots).toEqual(['', 'green', 'amber', ''])
 })
 
 test('a finger gets the device’s own list, and a switched-off field opens nothing', () => {

@@ -4,6 +4,7 @@
 // a chip never show one filter twice.
 import { useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, type ListFilter as Filter } from 'shared'
+import { statusHue } from './Chip'
 import { inputClasses, SearchInput, Select } from './Field'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
 
@@ -234,7 +235,7 @@ export function StandardFilters({
                 .split('\n')
                 .filter(Boolean)
                 .map((o) => (
-                  <option key={o} value={o}>
+                  <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>
                     {choiceLabel(o, f.choice_labels, t)}
                   </option>
                 ))}

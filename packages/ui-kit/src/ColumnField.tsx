@@ -6,6 +6,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
+import { statusHue } from './Chip'
 import { Dropdown } from './Dropdown'
 import { growingClasses, inputClasses, labelClasses } from './Field'
 import { formatValue, type DisplaySettings } from './display-values'
@@ -67,7 +68,7 @@ export function ColumnControl({
         <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={`${className} pr-9`} {...common}>
           <option value="" />
           {(column.choices ?? '').split('\n').filter(Boolean).map((o) => (
-            <option key={o} value={o}>{choiceLabel(o, column.choice_labels, translate)}</option>
+            <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>{choiceLabel(o, column.choice_labels, translate)}</option>
           ))}
         </Dropdown>
       )

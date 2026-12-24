@@ -6,6 +6,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
 import { buttonClasses } from './Button'
 import { formatValue, type DisplaySettings } from './display-values'
+import { statusHue } from './Chip'
 import { inputClasses, Select } from './Field'
 import { FilterChip } from './FilterChip'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
@@ -284,7 +285,7 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
           >
             <option value="">Choose a value</option>
             {(column!.choices ?? '').split('\n').filter(Boolean).map((raw) => (
-              <option key={raw} value={raw}>{choiceLabel(raw, column!.choice_labels, t)}</option>
+              <option key={raw} value={raw} data-dot={statusHue(raw) ?? undefined}>{choiceLabel(raw, column!.choice_labels, t)}</option>
             ))}
           </Select>
         ) : <input
