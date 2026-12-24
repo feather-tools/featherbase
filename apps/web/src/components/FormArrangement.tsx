@@ -9,6 +9,7 @@ import { ROW_STAMPS, linkRowsTable, type ColumnDef, type TableMeta } from '../li
 import { PrincipalLink } from '../lib/people'
 import { ActingBy, useActingMarks } from './ActAs'
 import { formatValue, type Settings } from '../lib/settings'
+import { SubTableRows } from './ListRows'
 import { RowTitle } from '../lib/row-titles'
 import { RowLink } from '../lib/row-name'
 import { useIsSystemManager } from '../lib/session'
@@ -49,7 +50,7 @@ export function kindOf(f: ColumnDef, value: unknown): Kind {
   if (k) return k
   return typeof value === 'string' && FILE_PATH.test(value) ? 'file' : 'text'
 }
-export const isEmpty = (v: unknown) => v === null || v === undefined || v === ''
+export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)
 // A connected column named like a platform column (updated_by) is stored
 // under another name, so its label is checked too.
 export const isBookkeeping = (f: ColumnDef) =>
@@ -356,9 +357,12 @@ export function ValueField({ field, value, meta, settings, columns }: {
   const labelId = `${id}-label`
   const noteId = `${id}-unlinked`
   const unlinked = Boolean(unlinkedSourceTable(field, meta))
-  const long = LONG_TEXT.has(field.column_type) || kind === 'json'
+  // #1755: a sub-table's rows, as rows.
+  const rows = field.column_type === 'Sub-table' && Array.isArray(value) ? value as Record<string, unknown>[] : null
+  const long = LONG_TEXT.has(field.column_type) || kind === 'json' || rows !== null
   let shown: ReactNode
   if (isEmpty(value)) shown = <span className="text-ink-subtle">—</span>
+  else if (rows) shown = <SubTableRows field={field} rows={rows} settings={settings} byName aria-labelledby={labelId} />
   else if (kind === 'link' && field.reference_table) {
     // A link that names its Table always has one to read rows from.
     const target = linkRowsTable(field)!

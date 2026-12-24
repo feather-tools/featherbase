@@ -1,6 +1,7 @@
+import { sql } from './db'
 import { getMeta, type TableMeta } from './meta'
 import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
-import { ALL_COLUMNS, coversRow, filterReadFields, includesColumn, isPrivileged, isSharedWith, permissionGrants, permittedColumns, type ColumnSelection } from './permissions'
+import { ALL_COLUMNS, coversRow, filterReadFields, hasPermission, hasSharedRow, includesColumn, isPrivileged, isSharedWith, permissionGrants, permittedColumns, type ColumnSelection } from './permissions'
 
 type RowValues = Record<string, unknown>
 
@@ -39,6 +40,24 @@ export async function childColumns(user: string, table: string, childTable: stri
     }
   }
   return columns
+}
+
+/** #1755: what someone reads of a sub-table through the records that hold its rows: its columns, over every Table with
+ *  a column of it that they may read, or null where there is none. The rows arrive with their record, whatever their
+ *  own right on the sub-table; a shared record is read whole. */
+export async function columnsReadOnRecords(user: string, subTable: string): Promise<ColumnSelection | null> {
+  const holders = await sql`select distinct parent from column_def where column_type = 'Sub-table' and row_table = ${subTable}`
+  let read: ColumnSelection | null = null
+  for (const { parent } of holders) {
+    const holder = await getMeta(String(parent))
+    if (await hasSharedRow(user, holder.name)) return new Set(['*'])
+    if (!(await hasPermission(user, holder.name, 'read'))) continue
+    const selection = await permittedColumns(user, holder.name, 'read')
+    for (const grid of holder.columns)
+      if (grid.column_type === 'Sub-table' && grid.row_table === subTable && includesColumn(selection, grid))
+        read = new Set([...read ?? [], ...await childColumns(user, holder.name, subTable, grid.row_id, 'read')])
+  }
+  return read
 }
 
 export async function readerFor(user: string, table: string, action: 'read' | 'write', row?: StoredRow): Promise<RowReader> {

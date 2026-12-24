@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { api } from '../lib/api'
@@ -192,7 +193,10 @@ function AppDetails({ app, installed, repositoryUrl }: { app: CatalogApp; instal
             {app.installed && installed && <StatusPill tone={installed.enabled ? 'positive' : 'caution'}>{installed.enabled ? 'Enabled' : 'Disabled'}</StatusPill>}
           </div>
         </div>
-        {app.installed && installed && <div className="flex flex-wrap items-center gap-3"><EnableApp app={app} enabled={installed.enabled} /></div>}
+        {app.installed && installed && <div className="flex flex-wrap items-center gap-3">
+          <EnableApp app={app} enabled={installed.enabled} />
+          {!installed.enabled && <Link to="/featherbase/admin/apps/$name/remove" params={{ name: app.name }} className={buttonClasses({ variant: 'danger' })}>Remove App</Link>}
+        </div>}
         {app.installed ? (
           app.preparation.state === 'unavailable'
             ? <Notice tone="caution">Installed on this instance, but its files are unavailable. Ask the operator to restore the installed version.</Notice>
@@ -294,15 +298,15 @@ function AppDetails({ app, installed, repositoryUrl }: { app: CatalogApp; instal
   )
 }
 
-export function Apps() {
-  const [selectedName, setSelectedName] = useState<string | null>(null)
+/** `chosen` is the app whose details are shown, else the first; the page's address keeps it. */
+export function Apps({ chosen, onChoose }: { chosen?: string; onChoose: (name: string) => void }) {
   const apps = useQuery({
     queryKey: ['apps'],
     queryFn: () => api.get<{ catalog: CatalogApp[]; installed: InstalledApp[]; build: BuildInfo }>('/api/apps'),
     refetchInterval: query => query.state.data?.catalog.some(app => app.preparation.state === 'preparing') ? 2000 : false,
   })
   const catalog = apps.data?.catalog ?? []
-  const selected = catalog.find(app => app.name === selectedName) ?? catalog[0]
+  const selected = catalog.find(app => app.name === chosen) ?? catalog[0]
   return (
     <div className="space-y-4" data-testid="apps-page">
       <header><h1 className="text-lg font-semibold text-ink">Apps</h1><p className="mt-1 text-sm text-ink-muted">Inspect what an app adds and needs, then choose what to install on this instance.</p></header>
@@ -316,7 +320,7 @@ export function Apps() {
             key={app.name}
             type="button"
             aria-current={app.name === selected.name ? 'true' : undefined}
-            onClick={() => setSelectedName(app.name)}
+            onClick={() => onChoose(app.name)}
             className={cx('w-full rounded-control border p-3 text-left focus-visible:outline-2 focus-visible:outline-focus', app.name === selected.name ? 'border-action bg-action-tint' : 'border-transparent hover:bg-subtle')}
           >
             <span className="block font-semibold text-ink">{app.title}</span>

@@ -24,7 +24,7 @@ import { actorNames } from './actor-names'
 import { ROW_KEY, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
-import { rowForCaller } from './row-readers'
+import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
 import { loadControllers } from './controllers'
@@ -491,10 +491,15 @@ export const REDIRECT_PROVIDERS = { google: GOOGLE, microsoft: MICROSOFT } as co
 // records. Start over on the admin address instead, before any challenge or
 // cookie is minted here (and before this host's budget is charged).
 function startGoogleOnAdmin(c: Context, next: () => Promise<void>) {
+  return toListedAddress(c) ?? next()
+}
+
+/** The same address on the listed Admin host, when the request came to a host the list does not name. */
+function toListedAddress(c: Context) {
   const list = config.instanceAddresses
-  if (!list || matchAddress(list, requestHost(c.req.url))) return next()
+  if (!list || matchAddress(list, requestHost(c.req.url))) return null
   const url = new URL(c.req.url)
-  return c.redirect(`${linkAddress(list, url.hostname.toLowerCase()).address}${url.pathname}${url.search}`)
+  return c.redirect(`${linkAddress(list, requestHost(c.req.url)).address}${url.pathname}${url.search}`)
 }
 
 async function startRedirectSignIn(c: Context, provider: RedirectProvider) {
@@ -729,6 +734,8 @@ app.get('/api/handoff/bind', publicLimit('HANDOFF'), async (c) => {
 // and in every proxy log); this reuses the same one-time handoff code and the
 // SPA's existing /oauth-callback page, so there is no second way in and no
 // new client code.
+// #1807: on an unlisted host it moves first: the code it hands over works only on the address that made it.
+app.get('/preview', (c, next) => toListedAddress(c) ?? next())
 app.get('/preview', async (c) => {
   const config = previewLogin()
   if (!config || !previewKeyMatches(c.req.query('key'), config.key)) return c.notFound()
@@ -897,6 +904,11 @@ app.get('*', (c, next) => {
   if (!legacyHumanRoot.test(url.pathname)) return next()
   return c.redirect(`/featherbase${url.pathname}${url.search}`, 308)
 })
+
+// #1807: a page on a host the list does not name moves to the listed one before anyone signs in. A sign-in
+// belongs to one address, so one finished elsewhere would lose the page and not count here.
+// An API call stays, even one that accepts HTML.
+app.get('*', (c, next) => (isPageNavigation(c) && !c.req.path.startsWith('/api/') ? toListedAddress(c) : null) ?? next())
 
 // #488: an address that opens an app shows that app and the sign-in pages it
 // needs, nothing else. `/`, every other Featherbase page and every other app's
@@ -2124,11 +2136,16 @@ app.get('/api/table/:table', async (c) => {
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
     // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
-    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
-    if (!byShare) await assertPermission(user.row_id, stored, 'read')
+    const byRole = await hasPermission(user.row_id, stored, 'read')
+    const byShare = !byRole && await hasSharedRow(user.row_id, stored)
+    // #1755: a sub-table's rows arrive with their record, so its layout does too, with the columns read there as well as
+    // those their own right on it gives.
+    const onRecords = !byShare && meta.kind === 'sub_table' ? await columnsReadOnRecords(user.row_id, stored) : null
+    if (!byShare && !onRecords) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*'])
+      : new Set([...onRecords ?? [], ...byRole ? await permittedColumns(user.row_id, stored, 'read') : []])
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     // #1342: no read or write takes a credential column, so neither list offers one.

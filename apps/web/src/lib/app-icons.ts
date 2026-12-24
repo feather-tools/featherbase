@@ -1,7 +1,7 @@
 import type { AppTabIcon, SidebarIcon } from 'shared'
 import {
   ArrowLeftRight, Building2, CircleAlert, CircleCheck, ClipboardList, Folder, Layers, LayoutGrid, Lightbulb, Link2, Package,
-  RefreshCw, Rows3, Settings, Shield, SlidersHorizontal, Store, Tag, TrendingUp, TriangleAlert, Truck, UserRoundCheck, Users, Wrench,
+  RefreshCw, Rows3, Settings, Shield, SlidersHorizontal, Store, Tag, Ticket, TrendingUp, TriangleAlert, Truck, UserRoundCheck, Users, Wrench,
 } from 'lucide-react'
 import { CalendarDays, ChartColumn, Check, House, Inbox, List, ListChecks, Table, Target, UserRound, type LucideIcon } from '@featherbase/ui-kit'
 
@@ -9,7 +9,7 @@ import { CalendarDays, ChartColumn, Check, House, Inbox, List, ListChecks, Table
  *  phone tabs (#380) and its row in the app switcher's menu (#1236). */
 export const APP_ICON: Record<AppTabIcon, LucideIcon> = {
   home: House, report: ChartColumn, target: Target, list: List,
-  checklist: ListChecks, calendar: CalendarDays, inbox: Inbox, person: UserRound,
+  checklist: ListChecks, calendar: CalendarDays, inbox: Inbox, person: UserRound, ticket: Ticket,
 }
 
 /** #1385 (slice 4): the icon each word of the sidebar's icon set draws, for an app's declared rows. */

@@ -506,7 +506,7 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
             await checkLinksForUpdate(meta, planned, user.row_id, current)
             // The changed row must stay among the rows the person may reach, unless it is shared with them to change.
             if (!(await isSharedWith(user.row_id, table, resolution.row_id!, 'write')))
-              await assertUserPermissions(user.row_id, meta, { ...current, ...planned })
+              await assertUserPermissions(user.row_id, meta, { ...current, ...planned }, 'given')
             fieldsUpdated += plan.fields_updated + unseen.length
             fieldsUnseen += unseen.length
             fieldsKept += plan.fields_kept

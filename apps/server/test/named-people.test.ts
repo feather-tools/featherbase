@@ -133,6 +133,12 @@ describe('reading an errand that names Bram', () => {
       const open = { row: 200, steps: true, step: 200, activity: 200, history: true, comments: true, files: true, file: 200, print: 200, links: 200, may: 200 }
       const shut = { row: 403, steps: false, step: 403, activity: 403, history: false, comments: false, files: false, file: 403, print: 403, links: 403, may: 403 }
       expect(opens).toEqual({ asha: open, bram: open, chitra: shut })
+      // #1740: an errand that is not there answers Chitra as this one does, so she cannot tell which it is.
+      const answer = async (row: string) => {
+        const res = await w.chitra.fetch(ERRAND.rowUrl(row))
+        return { status: res.status, body: (await res.text()).replaceAll(row, '<row>') }
+      }
+      expect(await answer('no-such-errand')).toEqual(await answer(id))
       const may = async (client: TestClient) => {
         const c = await client.get<Row>(`${ERRAND.rowUrl(id)}:capabilities`)
         return { write: c.write, delete: c.delete }

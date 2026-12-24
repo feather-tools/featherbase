@@ -45,7 +45,7 @@ describe('a Table about places', () => {
     const reader = await createUser({ roles: ['Answer Reader'] })
     await withPlaces(NORTH_AND_SOUTH_KIDS, async () => {
       expect(await reader.get(`/api/table/${encodeURIComponent(ANSWER)}/a3`)).toMatchObject({ body: 'south kids' })
-      await expectRefused(reader.get(`/api/table/${encodeURIComponent(ANSWER)}/a4`), 403, 'outside the places the org chart gives you')
+      await expectRefused(reader.get(`/api/table/${encodeURIComponent(ANSWER)}/a4`), 403, 'is outside what you may work with')
     })
   })
 

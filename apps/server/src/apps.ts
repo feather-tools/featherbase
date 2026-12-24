@@ -463,7 +463,7 @@ async function teardownFixtures(fixtures: FixtureRef[]): Promise<void> {
     // so uninstall leaves them as they are.
     if (await isSettingsTable(ref.table)) continue
     try {
-      await deleteDoc(ref.table, ref.row_id)
+      await deleteDoc(ref.table, ref.row_id, undefined, { trusted: true })
     } catch (err) {
       if (err instanceof AppError && err.type === 'NotFoundError') continue
       throw err

@@ -38,14 +38,28 @@ export function validateRowTitleRequest(body: unknown): RowRef[] {
 }
 
 /** `withStatus` (#1650) adds each row's status and whether it is finished, read from the same columns as its title. */
-export async function rowTitles(user: string, refs: readonly RowRef[], opts: { titleColumnOnly?: boolean; withStatus?: boolean } = {}): Promise<RowTitle[]> {
+export async function rowTitles(user: string, refs: readonly RowRef[], opts: TitleOptions = {}): Promise<RowTitle[]> {
+  return (await rowTitlesWithin(user, refs, opts)).titles
+}
+
+interface TitleOptions { titleColumnOnly?: boolean; withStatus?: boolean }
+
+/** The same, waiting at most `wait` milliseconds for outside data sources, all read at once (#1682). `late` names the
+ *  Tables whose source had not answered: whether this person may read those rows is not known yet, so none is told. */
+export async function rowTitlesWithin(user: string, refs: readonly RowRef[], opts: TitleOptions, wait?: number): Promise<{ titles: RowTitle[]; late: string[] }> {
   const byTable = new Map<string, Set<string>>()
   for (const r of refs) byTable.set(r.table, (byTable.get(r.table) ?? new Set()).add(r.row_id))
   const out: RowTitle[] = []
+  const missing = (rows: readonly RowRef[], found: readonly RowTitle[]) =>
+    rows.filter((r) => !found.some((t) => t.table === r.table && t.row_id === r.row_id))
+  const outside = new Map<string, Promise<RowTitle[]>>()
   for (const [table, ids] of byTable) {
     const bound = await getMeta(table).then((m) => (isBound(m) ? m : null), () => null)
     if (bound) {
-      out.push(...(await boundTitles(bound, [...ids], user, opts)))
+      const read = boundTitles(bound, [...ids], user, opts)
+        .then(async (found) => [...found, ...await sharedTitles(user, missing(refs.filter((r) => r.table === table), found), opts)])
+      read.catch(() => {}) // awaited below; a failure before then is not a crash
+      outside.set(table, read)
       continue
     }
     // A Table this caller cannot read here (an AppError) is left out; any
@@ -85,13 +99,26 @@ export async function rowTitles(user: string, refs: readonly RowRef[], opts: { t
         ...(opts.withStatus ? recordStatus(readable.columns, row) : {}) })
     }
   }
-  out.push(...(await sharedTitles(user, refs.filter((r) => !out.some((t) => t.table === r.table && t.row_id === r.row_id)), opts)))
-  return out
+  out.push(...(await sharedTitles(user, missing(refs.filter((r) => !outside.has(r.table)), out), opts)))
+  if (!outside.size) return { titles: out, late: [] }
+  let timer: NodeJS.Timeout | undefined
+  const tooLong = wait === undefined ? null : new Promise<null>((resolve) => { timer = setTimeout(resolve, wait, null) })
+  const late: string[] = []
+  try {
+    await Promise.all([...outside].map(async ([table, read]) => {
+      const found = await (tooLong ? Promise.race([read, tooLong]) : read)
+      if (found) out.push(...found)
+      else late.push(table)
+    }))
+  } finally {
+    clearTimeout(timer)
+  }
+  return { titles: out, late }
 }
 
 /** #1661: the rows a list leaves out though this person opens them, through a share still in force. Each is opened
  *  as its page opens it, so whatever closes the page closes the title. */
-async function sharedTitles(user: string, refs: readonly RowRef[], opts: { titleColumnOnly?: boolean; withStatus?: boolean }): Promise<RowTitle[]> {
+async function sharedTitles(user: string, refs: readonly RowRef[], opts: TitleOptions): Promise<RowTitle[]> {
   if (!refs.length) return []
   const shares = await sql`
     select share_table, share_name from share_in_force
@@ -123,7 +150,7 @@ export async function rowLabel(user: string, table: string, rowId: string): Prom
 // A source-bound Table's rows live at its data source, so they are read
 // through the same scoped list a bound Table's list view uses. A source that
 // refuses or is down leaves these rows out, like any unreadable Table.
-async function boundTitles(meta: TableMeta, ids: string[], user: string, opts: { titleColumnOnly?: boolean; withStatus?: boolean }): Promise<RowTitle[]> {
+async function boundTitles(meta: TableMeta, ids: string[], user: string, opts: TitleOptions): Promise<RowTitle[]> {
   const granted = await permittedColumns(user, meta.name, 'read', NOBODYS_ROW)
   const columns = meta.columns.filter((c) => includesColumn(granted, c)
     && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)

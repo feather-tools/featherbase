@@ -60,3 +60,37 @@ test("the refusal goes once the person leaves the star", async () => {
   await userEvent.tab()
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+/** The star of each record, with the page's reads answered by `get`. */
+function renderReads(get: (path: string) => Promise<unknown>) {
+  const none = async <T,>() => ({}) as T
+  const calls = { get: vi.fn(get), put: none, delete: none, post: none, patch: none, upload: none } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><RecordStar table="Task" row="T-1" name="Buy milk" /><RecordStar table="Store" row="2" name="Anna Nagar" /></PlatformProvider>)
+}
+
+test('stars that could not be read say so, and a press asks for them again (#1689)', async () => {
+  let down = true
+  renderReads(async () => { if (down) throw new Error('down'); return { stars: [{ table: 'Task', row_id: 'T-1' }] } })
+  const milk = await screen.findByRole('button', { name: 'Star: Buy milk. Your stars could not be loaded. Press to try again.' })
+  expect(milk).toBeEnabled()
+  expect(milk).toHaveAttribute('title', 'Your stars could not be loaded. Press to try again.')
+  down = false
+  await userEvent.click(milk)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Star: Buy milk' })).toHaveAttribute('aria-pressed', 'true'))
+  expect(screen.getByRole('button', { name: 'Star: Anna Nagar' })).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a slow outside source holds back only the stars on its own Tables (#1682)', async () => {
+  let answer!: () => void
+  const slow = new Promise<void>((resolve) => { answer = resolve })
+  const milk = { table: 'Task', row_id: 'T-1' }
+  renderReads(async (path) => {
+    if (!path.endsWith('?wait=all')) return { stars: [milk], waiting_for: ['Store'] }
+    await slow
+    return { stars: [milk, { table: 'Store', row_id: '2' }] }
+  })
+  expect(await star('Buy milk')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Star: Anna Nagar' })).toBeDisabled()
+  answer()
+  expect(await star('Anna Nagar')).toHaveAttribute('aria-pressed', 'true')
+})
