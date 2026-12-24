@@ -6,7 +6,7 @@ import { StarredLink } from '../components/StarredLink'
 import { useGoTo } from '../components/go-to'
 import { tableLabel, useMeta } from '../lib/meta'
 import { usePageTitle } from '../lib/page-title'
-import { moved, starKey, useStarChange, useStars, type Star } from '../lib/stars'
+import { moved, starKey, useStarChange, useStars, useWaitingStars, type Star } from '../lib/stars'
 
 // #1650: every record the person starred, from all Tables, in the order they choose. Finished ones step aside into
 // a folded group; their place is kept for when they are reopened.
@@ -17,6 +17,7 @@ export function Starred() {
   usePageTitle('Starred')
   const stars = useStars()
   const change = useStarChange()
+  const waiting = useWaitingStars().length > 0
   const [finishedOpen, setFinishedOpen] = useState(false)
   if (stars.isPending) return <PageHeader title="Starred" status="Loading…" />
   if (!stars.data) return (
@@ -30,7 +31,8 @@ export function Starred() {
     <div className="flex flex-col gap-4" data-testid="starred-page">
       <PageHeader title="Starred" count={toDo.length > 0 && fmtCount(toDo.length)}
         status={toDo.length > 1 ? 'Only you see this list. Drag a row to put the next thing to do first.' : 'Only you see this list.'} />
-      {toDo.length > 0 ? <ToDo stars={toDo} onMove={change.move} /> : (
+      {waiting && <p role="status" className="text-sm text-ink-muted">More starred records are still loading…</p>}
+      {toDo.length > 0 ? <ToDo stars={toDo} onMove={change.move} /> : !waiting && (
         <EmptyState icon={StarIcon} title={finished.length ? 'Nothing Left To Do' : 'Nothing Starred'}
           body="Star a record on its page or on its row in a list, and it shows here." />
       )}
