@@ -77,6 +77,23 @@ test('a lost connection is remembered when the person leaves the import and come
   expect(sent).toHaveBeenCalledTimes(1)
 }, 60_000)
 
+test('an import cut short by leaving the page while rows were on their way is asked about too', async ({ admin }) => {
+  await makeTable(admin, { name: 'Iws Zone', columns: ['zone', 'pop:Int'] })
+  const first = await renderApp('/featherbase/admin/import?table=Iws%20Zone', admin)
+  const sent = answerImports((() => new Promise(() => {})) as never)
+  await upload('zones-reload.csv', 'zone,pop', ['Z1,1', 'Z2,2'])
+  const user = userEvent.setup()
+  await press(user)
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+  first.unmount()
+  clearSession()
+  await renderApp('/featherbase/admin/import?table=Iws%20Zone', admin)
+  await upload('zones-reload.csv', 'zone,pop', ['Z1,1', 'Z2,2'])
+  await press(user)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('An import of this file did not finish, so some or all of its rows may be there already.')
+  expect(sent).toHaveBeenCalledTimes(1)
+}, 60_000)
+
 test('rows that are there twice already are warned about like rows that are there once', async ({ admin }) => {
   const { url } = await makeTable(admin, { name: 'Iws Zone', columns: ['zone', 'pop:Int'] })
   for (let i = 0; i < 2; i++) await admin.post(`${url}:import`, { rows: [{ zone: 'A', pop: 1 }, { zone: 'B', pop: 2 }] })

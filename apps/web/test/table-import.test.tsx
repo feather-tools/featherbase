@@ -54,6 +54,30 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   expect(sent).toHaveBeenCalledTimes(2)
 })
 
+test('an import cut short by leaving the page is asked about when the same file is picked again', async () => {
+  const sent = open(() => new Promise(() => {}))
+  await pick(csv('left.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+  cleanup()
+  open(sent)
+  await pick(csv('left.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('An import of this file did not finish, so some or all of its rows may be there already.')
+  expect(sent).toHaveBeenCalledTimes(1)
+})
+
+test('an import the server refused whole is not asked about', async () => {
+  let refuse = true
+  open(async ({ rows }) => { if (refuse) throw Object.assign(new Error('No create permission'), { status: 403 }); return { inserted: rows.length, failed: [] } })
+  await pick(csv('refused.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  await screen.findByTestId('iw-error')
+  refuse = false
+  await userEvent.click(screen.getByTestId('iw-import'))
+  expect(await screen.findByTestId('iw-result-0')).toHaveTextContent('Imported 1 row')
+})
+
 test('a gateway error does not say the rows stayed out, so the next press asks', async () => {
   const sent = open(async () => { throw Object.assign(new Error('Request failed (504)'), { status: 504 }) })
   await pick(csv('one.csv', ['A']))
@@ -90,6 +114,7 @@ test('someone who may only add rows is warned that they are already there', asyn
   await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
   const warning = await screen.findByTestId('iw-append-warning')
   expect(warning).not.toHaveTextContent('Choose a matching column')
+  expect(warning).not.toHaveTextContent('did not finish')
   expect(sent).not.toHaveBeenCalled()
 })
 

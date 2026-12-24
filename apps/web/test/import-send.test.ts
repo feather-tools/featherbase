@@ -40,3 +40,37 @@ test('of several sheets sent as one import, the rows of the sheets before count 
   importFinished(...file)
   expect(importStopped(...file)).toBe(false)
 })
+
+// Each fresh copy of the module is a page loaded anew: after a reload, or in another tab.
+const pageAnew = async () => { vi.resetModules(); return import('@featherbase/ui-kit/import') }
+const signIn = (row_id: string) => localStorage.setItem('fc_user', JSON.stringify({ row_id }))
+
+test('#1759: an import that stopped is remembered by a page loaded anew, for that person, until it goes in', async () => {
+  signIn('asha')
+  const file = ['pantry.item', 'many.csv', ['Sheet1']] as const
+  const first = await pageAnew()
+  first.importStarted(...file)
+  expect(first.noteStoppedImport(new TypeError('Failed to fetch'), ...file)).toMatch(/Some rows may have been imported/)
+  expect((await pageAnew()).importStopped(...file)).toBe(true)
+  expect((await pageAnew()).importStopped('pantry.item', 'other.csv', ['Sheet1'])).toBe(false)
+  signIn('ravi')
+  expect((await pageAnew()).importStopped(...file)).toBe(false)
+  signIn('asha')
+  const last = await pageAnew()
+  last.importStarted(...file)
+  last.importFinished(...file)
+  expect((await pageAnew()).importStopped(...file)).toBe(false)
+})
+
+test('#1759: a refusal of the first part forgets only what it started itself', async () => {
+  signIn('asha')
+  const refused = Object.assign(new Error('No create permission'), { status: 403 })
+  const file = (name: string) => ['pantry.item', name, ['S']] as const
+  const fresh = file('new.csv'), stopped = file('stopped.csv')
+  const page = await pageAnew()
+  page.importStarted(...stopped)
+  page.noteStoppedImport(new TypeError('Failed to fetch'), ...stopped)
+  for (const file of [fresh, stopped]) { page.importStarted(...file); expect(page.noteStoppedImport(refused, ...file)).toBeNull() }
+  expect(page.importStopped(...fresh)).toBe(false)
+  expect(page.importStopped(...stopped)).toBe(true)
+})
