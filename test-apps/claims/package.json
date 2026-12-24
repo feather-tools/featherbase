@@ -2,6 +2,6 @@
   "name": "@featherbase-test-apps/claims",
   "private": true,
   "type": "module",
-  "files": ["featherbase.json", "server.mjs"],
+  "files": ["featherbase.json", "server.mjs", "client"],
   "scripts": { "build": "node --check server.mjs" }
 }

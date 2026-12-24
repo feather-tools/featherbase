@@ -439,6 +439,88 @@ describe('no way round', () => {
   })
 })
 
+describe("a job's pages and reads inside an app", () => {
+  type Catalog = { name: string; sidebar?: { items: { label: string }[] }[]; closedPages?: { address: string; title: string; needs: string[] }[] }[]
+  const claimsIn = async (client: TestClient) => (await client.get<Catalog>('/api/app_catalog')).find((app) => app.name === 'claims')
+  const page = (client: TestClient, address: string) => client.fetch(address, { headers: { accept: 'text/html' } })
+  const read = (client: TestClient, name: string) => client.fetch(`/api/app_reads/claims/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload: {} }) })
+
+  test("a page outside the person's jobs is not in the sidebar or the command palette, and its address names the job", async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    const claims = await claimsIn(asha)
+    expect(claims?.sidebar?.flatMap((section) => section.items.map((item) => item.label))).toEqual(['My Claims', 'Categories'])
+    expect(claims?.closedPages).toEqual([
+      { address: '/claims/?view=decide', title: 'To Decide', needs: ['Decide Claims'] },
+      { address: '/claims/?view=pay', title: 'To Pay', needs: ['Pay Claims'] },
+    ])
+    const offered = (await asha.get<{ pages: { label: string }[] }>('/api/command_destinations')).pages.map((p) => p.label).filter((label) => label.startsWith('Claims'))
+    expect(offered).toEqual(expect.arrayContaining(['Claims — My Claims', 'Claims — Categories']))
+    expect(offered).not.toEqual(expect.arrayContaining(['Claims — To Decide']))
+    expect(offered).not.toEqual(expect.arrayContaining(['Claims — To Pay']))
+
+    const refused = await page(asha, '/claims/?view=decide')
+    expect(refused.status).toBe(403)
+    const said = await refused.text()
+    expect(said).toContain('You Can&#39;t Open To Decide')
+    expect(said).toContain('This needs the job Decide Claims in Claims. A System Manager can give it.')
+    // Not the app's own page: its bundle is not sent.
+    expect(said).not.toContain('main.js')
+    expect((await page(asha, '/claims/?view=decide&x=1')).status).toBe(403)
+    // Her own page, the page no job names, and the app's root all open.
+    for (const open of ['/claims/?view=mine', '/claims/?view=categories', '/claims/'])
+      expect((await page(asha, open)).status, open).toBe(200)
+  })
+
+  test('a job opens its page: a level, one more job, and a System Manager', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const chitra = await createUser({ roles: [] })
+    await give(admin, chitra, 'claims', 'approver')
+    expect((await page(chitra, '/claims/?view=decide')).status).toBe(200)
+    expect((await page(chitra, '/claims/?view=pay')).status).toBe(403)
+    await allow(admin, chitra, 'claims', 'pay_claims', { reason: 'Covers payments' })
+    expect((await page(chitra, '/claims/?view=pay')).status).toBe(200)
+    expect((await claimsIn(chitra))?.closedPages).toBeUndefined()
+    expect((await page(admin, '/claims/?view=pay')).status).toBe(200)
+    expect((await claimsIn(admin))?.sidebar?.flatMap((section) => section.items.map((item) => item.label))).toEqual(['My Claims', 'To Decide', 'To Pay', 'Categories'])
+  })
+
+  test('a read a job names is answered only for its holders; a read no job names, for everyone who has the app', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    const chitra = await createUser({ roles: [] })
+    const gita = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    await give(admin, chitra, 'claims', 'approver')
+    expect((await read(asha, 'my_claims')).status).toBe(200)
+    expect((await read(asha, 'categories')).status).toBe(200)
+    const refused = await read(asha, 'to_decide')
+    expect(refused.status).toBe(403)
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toBe('This needs the job Decide Claims in Claims. A System Manager can give it.')
+    expect((await read(asha, 'to_pay')).status).toBe(403)
+    expect((await read(chitra, 'to_decide')).status).toBe(200)
+    expect((await read(chitra, 'to_pay')).status).toBe(403)
+    expect((await read(admin, 'to_pay')).status).toBe(200)
+    // Someone without the app asks for nothing, not even the read no job names.
+    expect((await read(gita, 'categories')).status).toBe(403)
+    // The access page says what no job names.
+    const described = await admin.get<{ open_reads: string[]; open_pages: { title: string }[]; duties: { key: string; reads: string[] }[] }>('/api/app_rights/app/claims')
+    expect(described.open_reads).toEqual(['categories'])
+    expect(described.open_pages.map((p) => p.title)).toEqual(['Categories'])
+    expect(described.duties.find((d) => d.key === 'decide_claims')?.reads).toEqual(['to_decide'])
+  })
+
+  test('a site that takes a job out of a level closes its page and its read to that level', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const chitra = await createUser({ roles: [] })
+    await give(admin, chitra, 'claims', 'approver')
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'approver', duty: 'decide_claims', held: false })
+    expect((await page(chitra, '/claims/?view=decide')).status).toBe(403)
+    expect((await read(chitra, 'to_decide')).status).toBe(403)
+  })
+})
+
 describe('found in review', () => {
   test("someone asking about themselves is told only what they hold, and nothing of an app they don't have", async ({ admin, createUser }) => {
     await installBoth(admin)
@@ -494,7 +576,8 @@ describe('a mistake is caught before the app is installed', () => {
     expect(refused((m) => { m.rights.duties[2].actions = ['refund'] })).toBe('rights: the job Pay Claims names the action refund, which the app does not declare')
     expect(refused((m) => { m.rights.duties[2].actions = [] })).toBe("rights: no job may use the action pay: name it in a job's actions, or nobody but a System Manager can use it")
     expect(refused((m) => { m.rights.duties[0].records['claims.category'] = { edit: 'all' } })).toBe('rights: the job File Claims may edit every record of claims.category but not view them')
-    expect(refused((m) => { m.rights.duties[0].pages = ['?view=mine'] })).toBe("rights: the job File Claims names the page ?view=mine, which is not an address in the app's sidebar")
+    expect(refused((m) => { m.rights.duties[0].pages = ['?view=refunds'] })).toBe("rights: the job File Claims names the page ?view=refunds, which is not an address in the app's sidebar")
+    expect(refused((m) => { m.rights.duties[0].reads = ['refunds'] })).toBe('rights: the job File Claims names the read refunds, which the app does not declare')
     expect(refused((m) => { m.rights.onlyByActions['claims.claim'] = ['stage'] })).toBe('rights: onlyByActions names the column stage, which claims.claim does not have')
     expect(refused((m) => { m.permissions = [{ table: 'claims.claim', role: 'All', can_read: true }] })).toBe("rights: an app with levels declares no grants on its own Tables: say it in a job's records")
   })

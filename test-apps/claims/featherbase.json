@@ -7,6 +7,7 @@
   "summary": "Expense claims, from filing to payment",
   "entryTable": "claims.claim",
   "server": "server.mjs",
+  "client": "client",
   "actions": {
     "version": 2,
     "tables": [
@@ -47,6 +48,78 @@
       }
     }
   },
+  "reads": {
+    "version": 1,
+    "tables": [
+      "claims.claim",
+      "claims.category"
+    ],
+    "operations": {
+      "my_claims": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "to_decide": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "to_pay": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "categories": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      }
+    }
+  },
+  "sidebar": {
+    "version": 1,
+    "sections": [
+      {
+        "id": "claims",
+        "title": "Claims",
+        "items": [
+          {
+            "label": "My Claims",
+            "address": "?view=mine",
+            "icon": "inbox"
+          },
+          {
+            "label": "To Decide",
+            "address": "?view=decide",
+            "icon": "check-circle"
+          },
+          {
+            "label": "To Pay",
+            "address": "?view=pay",
+            "icon": "clipboard"
+          },
+          {
+            "label": "Categories",
+            "address": "?view=categories",
+            "icon": "tag"
+          }
+        ]
+      }
+    ]
+  },
   "rights": {
     "duties": [
       {
@@ -64,6 +137,12 @@
         },
         "actions": [
           "submit"
+        ],
+        "pages": [
+          "?view=mine"
+        ],
+        "reads": [
+          "my_claims"
         ]
       },
       {
@@ -80,6 +159,12 @@
         "actions": [
           "approve",
           "send_back"
+        ],
+        "pages": [
+          "?view=decide"
+        ],
+        "reads": [
+          "to_decide"
         ]
       },
       {
@@ -92,6 +177,12 @@
         },
         "actions": [
           "pay"
+        ],
+        "pages": [
+          "?view=pay"
+        ],
+        "reads": [
+          "to_pay"
         ]
       }
     ],

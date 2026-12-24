@@ -27,3 +27,16 @@ function step(name) {
 
 export const actions = { submit: step('submit'), approve: step('approve'), send_back: step('send_back'), pay: step('pay') }
 
+
+// What each page lists. The platform decides who may ask: a job names the read (the manifest's `rights`), and a read
+// no job names, like `categories`, is open to everyone who has the app. Each list is read as the person asking, so
+// it never holds a claim they can't view.
+const claims = (filters) => async ({ documents }) => ({
+  claims: await documents.list('claims.claim', { fields: ['row_id', 'title', 'amount', 'status', 'created_by'], filters, order_by: 'created_at desc' }),
+})
+export const reads = {
+  my_claims: async (context) => claims([['created_by', '=', context.user]])(context),
+  to_decide: claims([['status', '=', 'Submitted']]),
+  to_pay: claims([['status', '=', 'Approved']]),
+  categories: async ({ documents }) => ({ categories: await documents.list('claims.category', { fields: ['row_id', 'category_name'], order_by: 'category_name asc' }) }),
+}
