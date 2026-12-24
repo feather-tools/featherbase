@@ -1,7 +1,7 @@
 // UI-022: a Table's rows on a timeline, a bar from each row's start to its end, the same in the Admin and on any
 // app's page (#1663). It reads and saves through the page's PlatformCalls (platform.ts), and asks the list read
 // which rows this person may change on their end column, with their own rights (table-views.ts).
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
@@ -45,7 +45,9 @@ export function Timeline({
   const meta = usePlatformRead<ViewMeta>(viewMetaPath(table))
   const [error, setError] = useState<string | null>(null)
   // The bar being stretched, and the end it shows meanwhile.
-  const [resize, setResize] = useState<{ bar: Bar; startX: number; end: number } | null>(null)
+  const [resize, setResize] = useState<{ bar: Bar; end: number } | null>(null)
+  const held = useRef<AbortController | null>(null)
+  useEffect(() => () => held.current?.abort(), [])
 
   const dates = readableColumnsOf(meta.data, 'Date').map((column) => column.column_name)
   // A column the page names is used only where this person can read it, never quietly swapped for another; one it
@@ -95,19 +97,25 @@ export function Timeline({
     await changed(tablePath(table))
   }
 
-  function onPointerMove(e: React.PointerEvent) {
-    if (!resize) return
-    setResize({ ...resize, end: resize.bar.e + Math.round((e.clientX - resize.startX) / DAY_W) })
-  }
-  function onPointerUp() {
-    if (!resize) return
-    const { bar, end } = resize
-    setResize(null)
-    void stretch(bar, Math.max(end, bar.s))
+  /** The bar's end follows the pointer until it lets go. On the window: the pointer may leave the view meanwhile. */
+  function hold(e: React.PointerEvent, bar: Bar) {
+    if (e.button) return
+    e.preventDefault()
+    held.current?.abort()
+    const { signal } = (held.current = new AbortController())
+    const startX = e.clientX
+    let end = bar.e
+    const letGo = () => { held.current?.abort(); setResize(null) }
+    window.addEventListener('pointermove', (move) => {
+      end = bar.e + Math.round((move.clientX - startX) / DAY_W)
+      setResize({ bar, end })
+    }, { signal })
+    window.addEventListener('pointerup', () => { letGo(); void stretch(bar, Math.max(end, bar.s)) }, { signal })
+    window.addEventListener('pointercancel', letGo, { signal })
   }
 
   return (
-    <div data-testid="gantt-view" onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+    <div data-testid="gantt-view">
       <div className="mb-4 flex items-center justify-between">
         <div>{title}</div>
         {actions}
@@ -154,7 +162,7 @@ export function Timeline({
                       {mayChange && (
                         <div
                           data-testid={`gantt-resize-${bar.id}`}
-                          onPointerDown={(e) => { e.preventDefault(); setResize({ bar, startX: e.clientX, end: bar.e }) }}
+                          onPointerDown={(e) => hold(e, bar)}
                           className="absolute right-0 top-0 h-4 w-2 cursor-ew-resize rounded-r bg-scrim/35"
                         />
                       )}

@@ -21,7 +21,7 @@ import { actingAs, runViewingAs } from './view-as-context'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
-import { ROW_KEY, getMeta, resolveTableName } from './meta'
+import { ROW_KEY, fileColumns, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
@@ -1551,6 +1551,10 @@ app.post('/api/upload_file', async (c) => {
   // its holders legitimately attach to their own rows.
   const refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
   const refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
+  // #1704: the file column it was chosen for, so the column's restriction covers it, saved there or not.
+  const refColumn = typeof body.ref_column === 'string' && body.ref_column ? body.ref_column : null
+  if (refColumn && !(refTable && fileColumns(await getMeta(refTable)).includes(refColumn)))
+    throw new AppError('ValidationError', `${refColumn} is not a file column of ${refTable ?? 'any Table named'}`)
   // A ref_table with no ref_name attaches to the TABLE rather than to any
   // one row (DEL-R7 registers such files so deleting the Table sweeps them),
   // so the Table's own read grant is what there is to check.
@@ -1585,7 +1589,7 @@ app.post('/api/upload_file', async (c) => {
     },
     who(c),
     'insert',
-    { uploadedFileUrl: stored.file_url, attachedRowWritable },
+    { uploadedFileUrl: stored.file_url, attachedRowWritable, ...(refColumn ? { uploadedForColumn: refColumn } : {}) },
   )
   // thumbnail_url is a read_only, system-managed field, so it's set with a
   // direct write (the save lifecycle ignores client values for read_only
@@ -1605,7 +1609,7 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
+    select row_id, file_url, ref_table, ref_name, ref_column, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {

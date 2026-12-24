@@ -56,8 +56,9 @@ export interface PlatformLive { table: string; row?: string }
 
 const channelOf = ({ table, row }: PlatformLive) => (row === undefined ? `list:${table}` : `row:${table}:${row}`)
 
-/** A file from the platform: its bytes, and the name the platform gave it, when it gave one. */
-export interface PlatformFile { blob: Blob; name: string | null }
+/** A file from the platform: its bytes, and the name the platform gave it, when it gave one. `inPlace`: the platform
+ *  says a browser may show it; any other file (a web page, an SVG) is only ever saved, or it could run as the page. */
+export interface PlatformFile { blob: Blob; name: string | null; inPlace?: boolean }
 
 /** The file in an answer the platform did not refuse. Its name in any script (`filename*=UTF-8''…`) is taken over
  *  the plain one. */
@@ -67,20 +68,22 @@ async function fileOf(response: Response): Promise<PlatformFile> {
   const plain = /filename="([^"]+)"/.exec(disposition)
   let name = plain?.[1] ?? null
   if (utf8) try { name = decodeURIComponent(utf8[1].trim()) } catch { /* a malformed name: the plain one stands */ }
-  return { blob: await response.blob(), name }
+  return { blob: await response.blob(), name, inPlace: /^inline\b/i.test(disposition) }
 }
 
-/** A file to upload, and the row it is attached to. `private` is the default: a public file is served to anyone with
+/** A file to upload, and the row it is attached to. `column`: the file column of `table` it was chosen for, so that
+ *  whoever may not read the column doesn't see the file (#1704). `private` is the default: a public file is served to anyone with
  *  its address, so it is a choice made in words, never one forgotten. */
-export interface PlatformUpload { file: Blob; name?: string; table?: string; row?: string; private?: boolean }
+export interface PlatformUpload { file: Blob; name?: string; table?: string; row?: string; column?: string; private?: boolean }
 
 /** The form /api/upload_file takes. */
-function uploadForm({ file, name, table, row, private: isPrivate = true }: PlatformUpload): FormData {
+function uploadForm({ file, name, table, row, column, private: isPrivate = true }: PlatformUpload): FormData {
   const form = new FormData()
   form.append('file', file, name ?? (file as File).name ?? 'file')
   form.append('is_private', isPrivate ? '1' : '0')
   if (table) form.append('ref_table', table)
   if (row) form.append('ref_name', row)
+  if (table && column) form.append('ref_column', column)
   return form
 }
 

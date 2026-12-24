@@ -262,6 +262,8 @@ test('two tabs each keep what they have not saved yet', async ({ admin }) => {
   passThrough()
   openPage('other', admin, { page })
   await waitFor(async () => expect(await choices(admin)).toEqual({ layout: { per: [['b', 'Table']] } }))
+  // The tab hears back after the server has saved, and only then does the browser know it for the next page.
+  await waitFor(() => expect(JSON.stringify(localStorage)).toContain('Table'))
   sessionStorage.clear()
   for (const [key, value] of first) sessionStorage.setItem(key, value)
   openPage('other', admin, { page })

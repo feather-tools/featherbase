@@ -302,6 +302,44 @@ describe('two grants that reach different columns', () => {
   })
 })
 
+describe('a file in a column', () => {
+  // #1751 beside PERM-007: a member reads the payslip column only on the jobs they created or that name them.
+  test('read only on one\'s own rows opens on a row that names them, and on no other', async ({ admin, createUser }) => {
+    const job = await makeTable(admin, { name: 'Slip Job', title_column: 'title', columns: [
+      'title', { column_name: 'doer', column_type: 'Reference', reference_table: 'Person' }, { column_name: 'payslip', column_type: 'Attach', tier: 'restricted' }] })
+    const role = 'Slip Doer'
+    await grantRole(admin, { role, table: 'Slip Job', can_read: true })
+    await grantRole(admin, { role, table: 'Slip Job', tier: 'restricted', own_rows_only: true, person_columns: ['doer'], can_read: true })
+    await grantRole(admin, { role, table: 'File', can_read: true })
+    const [bram, chitra] = [await createUser({ roles: [role] }), await createUser({ roles: [role] })]
+    const urls: string[] = []
+    const upload = async (name: string) => {
+      const form = new FormData()
+      form.append('file', new File([name], name, { type: 'text/plain' }))
+      for (const [k, v] of Object.entries({ ref_table: 'Slip Job', is_private: '1' })) form.append(k, v)
+      const { file_url } = (await (await expectStatus(await admin.fetch('/api/upload_file', { method: 'POST', body: form }), 201)).json()) as { file_url: string }
+      urls.push(file_url)
+      return file_url
+    }
+    try {
+      const [his, theirs] = [await upload('june.txt'), await upload('july.txt')]
+      const named = String((await admin.post<Row>(job.url, { title: 'June', doer: bram.user, payslip: his })).row_id)
+      const other = String((await admin.post<Row>(job.url, { title: 'July', payslip: theirs })).row_id)
+      const on = async (client: TestClient, id: string) => (await client.get<{ files: Row[] }>(`/api/files/${encodeURIComponent('Slip Job')}/${id}`)).files.map((f) => f.file_url)
+      const inFileTable = async (client: TestClient, url: string) => (await client.get<{ total: number }>(tableRef('File').listUrl({ fields: ['row_id'], filters: [['file_url', '=', url]] }))).total
+      const seen = async (client: TestClient) => ({
+        named: await on(client, named), other: await on(client, other),
+        table: [await inFileTable(client, his), await inFileTable(client, theirs)],
+        open: [await status(client.fetch(his)), await status(client.fetch(theirs))],
+      })
+      expect(await seen(bram)).toEqual({ named: [his], other: [], table: [1, 0], open: [200, 403] })
+      expect(await seen(chitra)).toEqual({ named: [], other: [], table: [0, 0], open: [403, 403] })
+    } finally {
+      for (const url of urls) await deleteStored(url).catch(() => {})
+    }
+  })
+})
+
 describe('the setting', () => {
   test('is refused on a grant for every row, on a column that is no link to a person, on another table and on a sub-table', async ({ admin }) => {
     await makeTable(admin, { name: 'Set Step', kind: 'sub_table', columns: [{ column_name: 'by', column_type: 'Reference', reference_table: 'Person' }] })
