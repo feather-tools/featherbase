@@ -4,7 +4,7 @@ export { AppendWarning, CONFIRM_UPDATES_OVER, CheckResult, ConfirmUpdates, confi
 export { ColumnMatching, MatchKey, mappedColumns, type ColumnChoice, type MappableColumn } from './ColumnMatching'
 export { FileDrop } from './FileDrop'
 export { ImportHistory, RevertControl, type ImportRun } from './ImportHistory'
-export { analyzeImportKeys, importFinished, importStopped, noteStoppedImport, rowsAlreadyThere, sendImportRun, type ImportFailure, type ImportKeyCandidate, type ImportUpsertArgs } from './import-run'
+export { analyzeImportKeys, askBeforeAdding, fingerprintOf, importFinished, importStarted, noteStoppedImport, sendImportRun, unansweredRun, type WhyAsk, type ImportFailure, type ImportKeyCandidate, type ImportUpsertArgs } from './import-run'
 export { countDataRows, excelRow, isBlankRow, isImportableFile, parseWorkbook, type ParsedSheet, type SheetVisibility } from './parse-file'
 export { ImportPreviewFacts, type ImportFacts } from './PreviewFacts'
 export { SheetPreview, previewCell } from './SheetPreview'

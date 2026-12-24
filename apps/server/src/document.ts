@@ -1530,7 +1530,7 @@ async function updateDoc(
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
       await tieChosenFiles(stx, meta, updated as RowValues, user)
-      await rememberFileColumns(stx, meta, name, String(existing.created_by), user, filesBefore)
+      ctx.movedFiles = await rememberFileColumns(stx, meta, name, String(existing.created_by), user, filesBefore)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)
