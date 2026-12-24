@@ -716,10 +716,7 @@ export function validateMigrations(name: string, version: string, tables: State,
   // A refusal names the step it is in, so whoever ships the app knows which one to look at.
   for (const migration of [...migrations].reverse())
     for (const op of [...migration.operations].reverse()) {
-      try { backward(baseline, op) } catch (error) {
-        if (error instanceof AppError) refuse(`step ${migration.id}: ${error.message}`)
-        throw error
-      }
+      try { backward(baseline, op) } catch (error) { refuse(`step ${migration.id}: ${errorMessage(error)}`) }
     }
   if (!sameDeclaration(replayForward(name, baseline, operations), tables))
     refuse('Migration history does not replay to the final declaration')
