@@ -100,7 +100,9 @@ export function needsEmail<T extends { title: string; person?: PersonLabel }>(pe
 }
 
 /** #1496: a person named on a row, as POST /api/row_people answers: name, label, whether the viewer may open them. */
-export interface NamedPerson { id: string; name: string; label?: PersonLabel; can_open: boolean }
+export interface NamedPerson { id: string; name: string; label?: PersonLabel; can_open: boolean
+  /** Someone else would read the same, so their email is shown too (`withEmail`). */
+  alike?: true }
 /** #1496: …and, when a tester acting as them put them there (#1469), that tester. */
 export type RowPerson = NamedPerson & { acting?: { tester: NamedPerson } }
 /** #1496: POST /api/row_people's answer: row id → person column → who. */

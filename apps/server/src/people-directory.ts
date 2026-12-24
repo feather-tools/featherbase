@@ -8,7 +8,7 @@
 // Person itself is the generic read path's, as the viewer; nothing here widens that. Whoever may read a person's
 // username or employee code there finds them by it here too (`knownBy`).
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, orWhenRefused } from './errors'
 import { scopedWhere } from './query'
 import { getMeta } from './meta'
 import { assertPermission, getRolesMany } from './permissions'
@@ -50,12 +50,7 @@ const listedBy = () => sql`lower(regexp_replace(trim(coalesce(nullif(trim(displa
 
 /** A Table read as `viewer`; null when they may not read it at all. */
 async function readableTable(table: string, viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
-  try {
-    return await scopedWhere(table, viewer, filters)
-  } catch (error) {
-    if (error instanceof AppError && error.type === 'PermissionError') return null
-    throw error
-  }
+  return orWhenRefused(() => scopedWhere(table, viewer, filters), () => null, ['PermissionError'])
 }
 
 /** Of these people, those whose record the viewer may open, with their username where the viewer may read it. */
@@ -106,8 +101,25 @@ export async function namedPeople(ids: unknown, viewer: string): Promise<Record<
   const names = await principalNames(ids, viewer)
   const named = Object.entries(names).filter((entry): entry is [string, string] => entry[1] !== null)
   const wanted = named.map(([id]) => id)
-  const [labels, openable] = await Promise.all([personLabels(wanted, viewer), openablePeople(wanted, viewer)])
-  return Object.fromEntries(named.map(([id, name]) => [id, { id, name, ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: openable.has(id) }]))
+  const twins = await sharingAName(wanted, viewer)
+  const [labels, openable] = await Promise.all([personLabels([...wanted, ...twins.keys()], viewer), openablePeople(wanted, viewer)])
+  // As in a list to choose from (personLines): the email only where two people would read the same.
+  const alike = new Set([...needsEmail([...twins].map(([id, p]) => ({ id, ...p, person: labels.get(id) })))].flatMap((p) => (p.email ? [p.id] : [])))
+  return Object.fromEntries(named.map(([id, name]) => {
+    const label = alike.has(id) ? { ...labels.get(id), email: twins.get(id)!.email! } : labels.get(id)
+    return [id, { id, name, ...(label ? { label } : {}), ...(alike.has(id) ? { alike: true as const } : {}), can_open: openable.has(id) }]
+  }))
+}
+
+/** Of the people offered, those who share a name with one of these, these included, each with their email: what looking
+ *  for that name answers anyone signed in. */
+async function sharingAName(ids: string[], viewer: string): Promise<Map<string, { title: string; email: string | null }>> {
+  const theirs = ids.length ? await peopleFor(viewer) : null
+  if (!theirs) return new Map()
+  const rows = await sql`select row_id, full_name, email, count(*) over (partition by ${nameKey()}) as sharing from person
+    where ${offered()} and ${theirs.only} and trim(full_name) <> ''
+      and ${nameKey()} in (select ${nameKey()} from person where row_id = any(${ids}))`
+  return new Map(rows.filter((r) => Number(r.sharing) > 1).map((r) => [String(r.row_id), { title: displayName(r), email: (r.email as string | null) || null }]))
 }
 
 /** #963: which of these ids are people the viewer would be offered. */

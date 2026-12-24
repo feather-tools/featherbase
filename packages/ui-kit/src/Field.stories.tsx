@@ -42,7 +42,7 @@ export const WithError: Story = {
 export const Disabled: Story = { args: { label: 'Store', children: <TextInput defaultValue="1501 Attakulangara" disabled /> } }
 
 export const LongText: Story = {
-  args: { label: 'Description', hint: 'Grows with its words, then scrolls', children: <TextArea defaultValue={'Opens at nine.\nThe goods lift is at the back.\nParking is behind the shop.\nAsk for the keys at the front desk.'} /> },
+  args: { label: 'Description', hint: 'Grows with its words, then scrolls', children: <TextArea defaultValue={'Opens at nine.\nThe goods lift is at the back.\nParking is behind the shop.\nAsk for the keys at the counter.'} /> },
 }
 
 export const Password: Story = {

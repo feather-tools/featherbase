@@ -20,7 +20,7 @@ export type { PersonLabel } from 'shared'
 export const DESCRIBE_WAIT_MS = 300
 
 /** What a person's own record says of them, each where the viewer may read it. */
-interface Describable { email: string | null; external_label: string | null; external_position: string | null; external_company: string | null }
+interface Describable { email: string | null; external_label: string | null; external_position: string | null; external_company: string | null; built_in: boolean }
 
 /** THE VIEWER RULE (#1810, #1771): of these people, those whose full line this viewer may be told, which is those whose
  *  Person record they may read; with each one's email, External Label, Position and Company where they may read those. This is the only place
@@ -32,7 +32,7 @@ export async function describable(ids: string[], viewer: string): Promise<Map<st
   const { table, where, cols, readExpression } = scoped
   const column = (name: string) => (cols.has(name) ? readExpression(name) : sql`null::text`)
   const rows = await sql<(Describable & { row_id: string })[]>`select row_id, nullif(${column('email')}, '') as email, ${column('external_label')} as external_label,
-      nullif(trim(${column('external_position')}), '') as external_position, nullif(trim(${column('external_company')}), '') as external_company
+      nullif(trim(${column('external_position')}), '') as external_position, nullif(trim(${column('external_company')}), '') as external_company, coalesce(built_in, false) as built_in
     from ${sql(table)} where ${where} and row_id = any(${ids})`
   return new Map(rows.map((r) => [r.row_id, r]))
 }
@@ -53,9 +53,12 @@ export async function personLabels(persons: readonly string[], viewer: string, w
   // The app layer: never longer than `wait` (item 2). It cannot fail on the app: describePeople reads a
   // failing or late app as unknown, and the record checks treat a refusal as unreadable.
   const described = await within(wait, appLayer(ids, viewer, own))
-  for (const [id, said] of described ?? []) {
-    const person = people.get(id)!
-    labels.set(id, { ...(said.standing === 'external' ? fromOutside(person) : said), ...(person.email ? { email: person.email } : {}) })
+  for (const [id, person] of people) {
+    // What their own record says of someone from outside holds whatever the app says, unless it says they are staff.
+    // Only the bare word External waits for an app that is ready and doesn't know them.
+    const said = described?.get(id)
+    const layer = said && said.standing !== 'external' ? said : person.built_in ? undefined : fromOutside(person) ?? said
+    if (layer) labels.set(id, { ...layer, ...(person.email ? { email: person.email } : {}) })
   }
   return labels
 }
@@ -66,9 +69,10 @@ const codeParts = (code: string | undefined, more: string[]): Pick<PersonLabel, 
 /** The External Label's choices. */
 const OUTSIDE: Record<string, OutsideStanding> = { Consultant: 'consultant', Vendor: 'vendor', 'Group Company': 'group-company' }
 
-/** What someone from outside reads as (#1812), all of it from their own Person; with nothing filled in, External. */
-const fromOutside = (p: Describable): PersonLabel => ({ standing: OUTSIDE[p.external_label ?? ''] ?? 'external',
-  ...(p.external_position ? { role: p.external_position } : {}), ...(p.external_company ? { place: p.external_company } : {}) })
+/** What someone's own Person says of them as someone from outside (#1812); undefined with nothing filled in. */
+const fromOutside = (p: Describable): PersonLabel | undefined =>
+  p.external_label || p.external_position || p.external_company ? { standing: OUTSIDE[p.external_label ?? ''] ?? 'external',
+    ...(p.external_position ? { role: p.external_position } : {}), ...(p.external_company ? { place: p.external_company } : {}) } : undefined
 
 /** Resolves to the promise's value, or null after `ms`; the promise is left to finish on its own. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {

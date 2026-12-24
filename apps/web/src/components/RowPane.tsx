@@ -572,9 +572,9 @@ function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: u
  * an app's page shows; the Admin adds its pane, and its lists of each group.
  */
 export function LinkedRecordsPanel({ table, row }: { table: string; row: string }) {
-  const nav = useNavigation()
+  // A Person's own page always has the walk around it.
+  const nav = useNavigation()!
   const { t } = useI18n()
-  if (!nav) return null
   return <LinkedRecords table={table} row={row} translate={t} onOpen={(to, id) => nav.push({ ...nav.step, pane: { table: to, row: id } })}
     extras={(group, { total, rows }) => ({
       empty: <NewLinkedRow group={group} record={row} />,

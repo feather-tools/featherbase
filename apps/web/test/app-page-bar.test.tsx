@@ -15,7 +15,7 @@ import { afterEach, vi } from 'vitest'
 import { ACCOUNT_SIGN_IN_METHODS_PATH, FEATHERBASE_ADMIN_DESTINATION } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
-import { setSession } from '../src/lib/api'
+import { api, setSession } from '../src/lib/api'
 import { BAR_CHANGE_EVENT } from '../src/lib/bar-address'
 import { mountBar } from '../src/bar/mount'
 import { APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT } from '@featherbase/ui-kit/theme'
@@ -427,4 +427,23 @@ test('with no stores, the bar writes nothing into the address', async ({ admin, 
   await bar.findByTestId('session-user')
   await settle()
   expect(window.location.search).toBe('?tab=2')
+})
+
+test("what the app's options depend on goes with the request for them, and changing it asks again", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked: string[] = []
+  const get = api.get
+  vi.spyOn(api, 'get').mockImplementation((path: string) => {
+    if (!path.startsWith('/api/app_bar/')) return get(path) as never
+    asked.push(path)
+    const north = path.includes('area=north')
+    return Promise.resolve({ controls: [{ picker: 'Store', sets: 'store', dependsOn: ['area'],
+      options: north ? [{ value: 'N1', label: 'North One' }, { value: 'N2', label: 'North Two' }] : [{ value: 'S1', label: 'South One' }, { value: 'S2', label: 'South Two' }] }] }) as never
+  })
+  const bar = openAppPage(reader, '/barproof/?area=south&store=S1')
+  await waitFor(() => expect(asked).toContain('/api/app_bar/barproof?area=south'))
+  act(() => window.history.pushState(null, '', '/barproof/?area=north&store=N2'))
+  await waitFor(() => expect(asked).toContain('/api/app_bar/barproof?area=north'))
+  await waitFor(() => expect(bar.getByRole('combobox', { name: 'Store' })).toHaveTextContent('North Two'))
+  vi.restoreAllMocks()
 })
