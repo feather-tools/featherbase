@@ -37,7 +37,7 @@ And no password hash is mentioned
 The agent SHALL be able to find rows of a Table by conditions on their columns, in an order it
 chooses, a page at a time, and be told how many rows match in all. A page SHALL hold at most 100
 rows, so a large Table never floods the agent. An agent that names no columns SHALL get every
-column it may read.
+column it may read except its nested rows.
 
 #### Scenario: Customers in one city
 
