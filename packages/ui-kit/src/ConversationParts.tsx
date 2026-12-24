@@ -54,7 +54,8 @@ export function useSendKeys({ oneLine = false } = {}) {
     if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return
     if (!(withCommand(event) || oneLine) || !(event.target as Element).matches('input, textarea')) return
     event.preventDefault()
-    button.current?.click()
+    // Enter held a moment too long after opening a form is not a second press.
+    if (!event.repeat) button.current?.click()
   }
   return { button: { ref: button, 'aria-keyshortcuts': 'Meta+Enter Control+Enter' }, onKeyDown }
 }
@@ -233,8 +234,11 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
   const [found, setFound] = useState<FoundPerson[] | null>(null)
   const [active, setActive] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
+  /** The arrows went to someone in the list since it opened. */
+  const walked = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const list = useId()
+  useEffect(() => { if (!open) walked.current = false }, [open])
   // Opened again on somebody chosen, it offers everyone, not only the one it already has.
   const query = chosen ? '' : typed.trim()
 
@@ -268,11 +272,11 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step) {
       event.preventDefault()
-      if (open && found?.length) setActive((active + step + found.length) % found.length)
+      if (open && found?.length) { setActive((active + step + found.length) % found.length); walked.current = true }
       setOpen(true)
     }
-    // With somebody chosen, Cmd+Enter sends (#1783) rather than choose again from the list that reopened.
-    if (event.key === 'Enter' && !(chosen && withCommand(event))) {
+    // With somebody chosen, Cmd+Enter sends (#1783) rather than choose again from a list that only reopened.
+    if (event.key === 'Enter' && !(chosen && withCommand(event) && !walked.current)) {
       event.preventDefault()
       const person = open && found?.[active]
       if (person) choose(person)
