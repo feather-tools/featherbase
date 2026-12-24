@@ -36,7 +36,8 @@ And the list says which Jobs are in each
 ### Requirement: A record opens beside its list
 
 Opening a record SHALL keep the list in view beside it, and opening it twice in a row SHALL give it the whole page. The
-arrow keys SHALL step to the next record and Escape SHALL go back one step.
+arrow keys SHALL step to the next record and Escape SHALL go back one step. Once the open record leaves the list the next
+one SHALL open, unless the page says that it closes.
 
 #### Scenario: Look through the Jobs from the keyboard
 
