@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { SYSTEM_ACTOR_LABELS, OPAQUE_ID, type NamedPerson } from 'shared'
 import { PersonLabel } from './PersonLabel'
+import { LinkChip } from './LinkChip'
 import { usePlatform, type PlatformCalls } from './platform'
 
 /** The most ids one call takes (people-directory.ts MAX_NAMES). */
@@ -59,4 +60,13 @@ export function PersonById({ id, given, layout = 'inline', ...rest }: { id: stri
   const person = useNamedPerson(id)
   if (person) return <PersonLabel rowId={id} name={person.name} label={person.label} canOpen={person.can_open} layout={layout} {...rest} />
   return <PersonLabel rowId={id} name={given ?? (person === undefined ? '…' : 'Unnamed person')} canOpen={false} layout={layout} {...rest} />
+}
+
+/** A linked record the viewer may not open. Who a person is, is told to everyone signed in (#1810), so they read by their
+ *  line, as plain text; anything else, and nobody the platform can name, is only "Not visible to you". */
+export function UnseenRecord({ table, rowId }: { table: string; rowId: string }) {
+  const person = useNamedPerson(table === 'Person' && OPAQUE_ID.test(rowId) ? rowId : null)
+  if (person === undefined) return <span className="text-sm text-ink-subtle">…</span>
+  if (person) return <PersonLabel rowId={rowId} name={person.name} label={person.label} canOpen={false} layout="inline" className="text-sm" />
+  return <LinkChip label="" unreadable />
 }

@@ -8,7 +8,7 @@ import { activityPath } from './Comments'
 import { formatValue, type DisplaySettings } from './display-values'
 import { fmtCount } from './format'
 import { NoneFold } from './GroupChip'
-import { LinkChip } from './LinkChip'
+import { UnseenRecord } from './people'
 import { linkRowsTable, tableLabel, titleListColumn, type ListColumnDef, type ListTableMeta } from './list-columns'
 import { GROUP_ROWS, backlinkGroups, farSideCode, farSides, forwardLinks, groupFacts, groupRowFields, type BacklinkGroup, type Connection, type FarSide, type ForwardLink } from './linked-rows'
 import { usePlatformRead } from './platform'
@@ -128,7 +128,7 @@ function PointsTo({ links, onOpen }: { links: ForwardLink[]; onOpen?: OpenLinked
   return links.map((link, i) => (
     <span key={link.column} className="flex min-w-0 items-center justify-between gap-2 text-sm">
       <span className="text-ink-muted">{link.label}</span>
-      {names[i]!.state === 'unreadable' ? <LinkChip label="" unreadable />
+      {names[i]!.state === 'unreadable' ? <UnseenRecord table={link.table} rowId={link.row_id} />
         : <Named table={link.table} row={link.row_id} name={names[i]!} onOpen={onOpen} />}
     </span>
   ))

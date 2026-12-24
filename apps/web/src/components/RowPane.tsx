@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { choiceLabel, nameColumns, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
 import { useRecordChanged,
-  CountChip, FieldGrid, GroupChip, LinkChip, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
+  CountChip, FieldGrid, GroupChip, LinkChip, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, UnseenRecord, X,
   buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
   type FieldGridGroup,
 } from '@featherbase/ui-kit'
@@ -461,7 +461,7 @@ function ChipLink({ table, rowId, onOpen, onFilter, filterDisabledReason }: {
 }) {
   const name = useRowName(table, rowId)
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
-  if (name.state === 'unreadable') return <LinkChip label="" unreadable />
+  if (name.state === 'unreadable') return <UnseenRecord table={table} rowId={rowId} />
   const text = nameAndCode(name.title, name.code)
   return <>
     {/* #1282 C14 (UI owner, 18-Nov-2026): a plain click peeks, one level deeper in this pane;
@@ -485,7 +485,7 @@ function PaneLink({ table, rowId, onOpen, goThere = false, onFilter, filterDisab
 }) {
   const name = useRowName(table, rowId)
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
-  if (name.state === 'unreadable') return <LinkChip label="" unreadable />
+  if (name.state === 'unreadable') return <UnseenRecord table={table} rowId={rowId} />
   const open = () => onOpen({ table, row: rowId })
   return <LinkChip label={name.title} code={name.code} onOpen={open} onGoThere={goThere ? open : undefined}
     onFilter={onFilter} filterDisabledReason={filterDisabledReason} />
@@ -495,7 +495,7 @@ function PaneLink({ table, rowId, onOpen, goThere = false, onFilter, filterDisab
 function LinkedRecord({ table, rowId }: { table: string; rowId: string }) {
   const name = useRowName(table, rowId)
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
-  if (name.state === 'unreadable') return <LinkChip label="" unreadable />
+  if (name.state === 'unreadable') return <UnseenRecord table={table} rowId={rowId} />
   return <RecordLink table={table} rowId={rowId} name={name.title} detail={name.code} />
 }
 

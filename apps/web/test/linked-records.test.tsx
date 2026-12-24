@@ -61,7 +61,7 @@ test('a record the reader may not read is never named, nor its id drawn', async 
 test('a person the reader may not open is named by their full line, and is no link', async () => {
   const [lead, gone] = ['psn_aaaaaaaaaaaaaaaaaaaa', 'psn_bbbbbbbbbbbbbbbbbbbb']
   const TASK = described('Task', [column('title'), link('lead', 'Person', 'Lead'), link('helper', 'Person', 'Helper')], titled)
-  show({ meta: { Site: TASK }, record: { row_id: 'BAY', title: 'Count shelf 4', lead, helper: gone }, connections: [],
+  show({ meta: { Site: TASK }, record: { row_id: 'BAY', title: 'Count shelf 4', lead, helper: gone }, connections: [], rows: {},
     people: { [lead]: { id: lead, name: 'Arun Prakash', can_open: false, label: { code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside' } } } })
   expect(await screen.findByText('Arun Prakash')).toBeInTheDocument()
   expect(screen.getByTestId('person-label')).toHaveTextContent('Arun Prakash · KL-RR-0001 · Staff at Lakeside')
