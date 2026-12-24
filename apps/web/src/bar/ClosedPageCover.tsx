@@ -45,7 +45,8 @@ export function ClosedPageCover({ app }: { app: { name: string; title: string } 
   const address = useWholeAddress()
   const closed = closedPageAt(address, catalog.data?.find((entry) => entry.name === app.name)?.closedPages ?? [])
   const left = useSidebarEdge(Boolean(closed))
-  if (!closed) return null
+  // The server already answered this address with the refusal itself: nothing to cover.
+  if (!closed || document.querySelector('main [data-testid="needs-duty"]')) return null
   return (
     <div data-testid="closed-page-cover" className="fixed bottom-0 right-0 z-30 overflow-auto bg-canvas p-6"
       style={{ top: 'var(--featherbase-bar-height, 48px)', left }}>

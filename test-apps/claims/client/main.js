@@ -44,7 +44,8 @@ function App() {
     addEventListener('popstate', moved)
     return () => removeEventListener('popstate', moved)
   }, [])
-  return h(Page, { view })
+  // A page of its own each time: nothing of the page before is drawn under the next one's title.
+  return h(Page, { view, key: view })
 }
 
 createRoot(document.getElementById('root')).render(h(App))
