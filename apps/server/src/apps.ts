@@ -642,6 +642,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
             ${stored == null ? null : sql.json(stored as never)})`
   // #1772: nobody has the app yet, so this compiles nothing; it clears what an earlier install of the name left.
   if (manifest.runtime_package) await (await import('./app-rights')).syncAppRights(manifest.name)
+  // An app can take a site-made Table as its own: the Admin's jobs on such a Table end.
+  await (await import('./app-rights')).syncAppRights((await import('shared')).ADMIN_APP)
   // After the ledger row: a runtime app's job runs only while its app is
   // installed and enabled, so its first run is queued once the app is.
   await ensureSchedulerJobs(manifest)

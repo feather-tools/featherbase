@@ -12,7 +12,7 @@ import { tableAccessPolicy } from './mandatory-access'
 import { AppError, errorMessage } from './errors'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
-import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, sidebarAddressUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
+import { ADMIN_APP, WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, sidebarAddressUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
 import { closedPages, hasApp, installedRights, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
@@ -1159,6 +1159,8 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
           upgrade_plan = ${planId} where name = ${name}`
         // #1772: its levels as this version declares them, for the people who hold them.
         await syncAppRights(name)
+        // A step of the upgrade can take a site-made Table or make it one that decides access: the Admin's jobs on it end.
+        await syncAppRights(ADMIN_APP)
         await syncAppGlossary(name, prepared.target.manifest.glossary, actor)
         // #1505: its declared rows, in step with this version's declaration.
         await syncDeclaredRows(name, version, prepared.target.manifest.tables,

@@ -2142,6 +2142,8 @@ async function renameDocImpl(
     if (!(await seesEveryColumn(user, meta, String(existing.created_by), 'write')))
       throw new AppError('PermissionError', `You may change only some columns of ${meta.label ?? table}, so you can't rename a row.`)
     await assertUserPermissions(user, meta, existing as RowValues)
+    // #1772: what a role was given follows its new name; the old name is left with nothing.
+    if (table === 'Role') await tx`update featherbase.app_grant set holder = ${target} where holder_kind = 'role' and holder = ${oldName}`
     const [clash] = await tx`select 1 from ${tx(tbl)} where ${tx(meta.row_key)} = ${target}`
     if (clash) throw new AppError('ConflictError', `${table} ${target} already exists`)
     // #465 D5: neither a locked row's id, nor the id a locked field refers

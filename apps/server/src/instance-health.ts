@@ -513,7 +513,7 @@ interface HealthHistoryEntry {
 
 /** Checks whose result only a System Manager is told (#1772): a watcher who is no System Manager sees that the
  *  check exists and is kept for them, and nothing that says how it went. */
-const KEPT_FOR_MANAGERS = new Set(['administrator-password'])
+export const KEPT_FOR_MANAGERS = new Set(['administrator-password'])
 export const KEPT_MESSAGE = 'Only a System Manager is told the result of this check.'
 
 /** Instance Health as someone who only watches it is shown it: the kept checks carry no result, no history and no

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { AppError } from './errors'
 import { getMeta, resolveTableName } from './meta'
-import { createTable, deleteTable, setIdPattern, updateTable } from './table-engine'
+import { createTable, deleteTable, setIdPattern, syncAdminRights, updateTable } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
 import { archiveTable, unarchiveTable } from './table-archive'
@@ -9,8 +9,6 @@ import { assertPermission, assertSystemManager } from './permissions'
 import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
-import { withTransaction } from './db'
-import { ADMIN_APP } from 'shared'
 
 export const tableDefRoutes = new Hono<Env>()
 
@@ -19,8 +17,7 @@ export const tableDefRoutes = new Hono<Env>()
 tableDefRoutes.use('/api/table_def/*', async (c, next) => {
   await next()
   if (c.req.method === 'GET' || !c.res.ok) return
-  const { syncAppRights } = await import('./app-rights')
-  await withTransaction(() => syncAppRights(ADMIN_APP))
+  await syncAdminRights()
 })
 
 // #74: `system` marks tables created by the migration chain. It is set only

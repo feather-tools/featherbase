@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isSensitiveColumn } from './sensitive-columns'
-import { DEFAULT_ID_PATTERN, namingColumn, prettifyLabel, tableSlug } from 'shared'
-import { inAppTransaction, sql, type TxSql } from './db'
+import { ADMIN_APP, DEFAULT_ID_PATTERN, namingColumn, prettifyLabel, tableSlug } from 'shared'
+import { inAppTransaction, sql, withTransaction, type TxSql } from './db'
 import { AppError } from './errors'
 import { assertNotSystemWritten } from './system-written'
 import { DELETED_AT_SOURCE } from './sources/table-copy'
@@ -1328,6 +1328,14 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
   // claim that an already committed deletion was refused.
   await sql.begin((tx) => logAccess(user, 'delete_table', { table: meta.name }, tx))
     .catch(() => console.warn('Table deleted; deletion audit could not be recorded'))
+  // #1772: by whatever road the Table went, the Admin's jobs on it end with it.
+  await syncAdminRights()
+}
+
+/** #1772: the Admin's compiled rights, rebuilt after a change to what Tables there are or what they are. */
+export async function syncAdminRights(): Promise<void> {
+  const { syncAppRights } = await import('./app-rights')
+  await withTransaction(() => syncAppRights(ADMIN_APP))
 }
 
 /** #932: every Copy again finds the deleted-at-source marker by its name, so

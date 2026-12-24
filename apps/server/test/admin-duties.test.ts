@@ -378,16 +378,17 @@ describe('no road round a job (review, round two)', () => {
   })
 
   test('the health job does not count the check kept for System Managers, so its result tells a watcher nothing more (review, round two)', async ({ admin }) => {
-    const { enqueue, drainDue } = await import('../src/jobs')
+    const { enqueue, drainJobs } = await import('../src/jobs')
     const { HEALTH_CHECK_JOB } = await import('../src/instance-health')
     const full = await admin.get<{ checks: { key: string; ok: boolean }[] }>('/api/instance-health')
     const open = full.checks.filter((c) => c.key !== 'administrator-password')
     const failing = open.filter((c) => !c.ok).length
     await sql`delete from background_job`
     await enqueue(HEALTH_CHECK_JOB, {}, { trigger: 'manual' })
-    await drainDue()
-    const [{ last_result }] = await sql`select last_result from scheduled_job where method = ${HEALTH_CHECK_JOB}`
-    expect(String(last_result)).toContain(failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`)
+    await sql`update background_job set run_at = now() where job_status = 'queued'`
+    await drainJobs()
+    const [{ result }] = await sql`select result from job_execution where method = ${HEALTH_CHECK_JOB} order by started_at desc limit 1`
+    expect(String(result)).toContain(failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`)
   })
 
   test('a watcher is not told whether the Administrator still has the default password', async ({ admin, createUser }) => {
