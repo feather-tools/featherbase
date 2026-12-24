@@ -104,7 +104,7 @@ export function adminPageNeedsManage(slug: string): boolean {
  *  (home, builders, browsers) — never logged as a Table's list. */
 // `explore` only redirects to a filtered list since Explore retired (#1276).
 export const ADMIN_UNRECORDED_ROOTS = [
-  'new-table', 'import', 'jobs', 'setup', 'all-tables', 'settings', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
+  'new-table', 'import', 'jobs', 'access', 'setup', 'all-tables', 'settings', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
 ] as const
 
 /** Admin first segments whose second segment names the page (`/dashboard/Sales`). */
