@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { choiceLabel, rowDisplayTitle, tableHref, wallTimeToInstant, type ListFilter } from 'shared'
+import { choiceLabel, nameColumns, rowDisplayTitle, tableHref, wallTimeToInstant, type ListFilter } from 'shared'
 import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, type SentencePart } from '@featherbase/ui-kit'
 import { ApiError, api, listResource } from '../lib/api'
 import { UNSEEN_ROW } from 'shared'
@@ -55,7 +55,7 @@ function sideQuery(table: string, meta: TableMeta | undefined, limit: number) {
     queryKey: ['side', table, limit, title ?? null],
     enabled: Boolean(meta),
     staleTime: 60_000,
-    queryFn: () => listResource(table, { fields: ['row_id', ...(title ? [title] : [])], order_by: title ? `${title} asc` : undefined, limit_page_length: limit }),
+    queryFn: () => listResource(table, { fields: ['row_id', ...(title ? nameColumns(meta) : [])], order_by: title ? `${title} asc` : undefined, limit_page_length: limit }),
   }
 }
 

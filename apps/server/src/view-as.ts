@@ -14,6 +14,7 @@
 // tester naming the person; Recent and Frequently used are read from them.
 import { randomUUID } from 'node:crypto'
 import { sql, type TxSql } from './db'
+import { UNNAMED, nameIn, nameOfPerson } from './person-name'
 import { AppError } from './errors'
 import { logAccess } from './audit'
 import { getRoles, hasPermission, isPrivileged } from './permissions'
@@ -100,10 +101,7 @@ async function unviewable(tester: string, person: string, acting = false): Promi
   return null
 }
 
-async function nameOf(person: string): Promise<string> {
-  const [row] = await sql`select coalesce(nullif(trim(full_name), ''), '@' || nullif(username, ''), 'Unnamed person') as name from person where row_id = ${person}`
-  return String(row?.name ?? 'Unnamed person')
-}
+const nameOf = async (person: string) => (await nameOfPerson(person)) ?? UNNAMED
 
 /**
  * The View as this request runs under, checked afresh: a live row for this
@@ -141,12 +139,12 @@ export async function activeViewAs(user: SessionUser, { told = true }: { told?: 
     await closeSockets(session)
     throw new AppError('ConflictError', VIEW_AS_ENDED)
   }
-  const [viewed] = await sql`select row_id, email, full_name from person where row_id = ${person}`
+  const [viewed] = await sql`select row_id, email, full_name, display_name from person where row_id = ${person}`
   const name = await nameOf(person)
   return {
     as: { tester: user.row_id, person, name, ...(acting ? { acting: true, session: String(row.act_session) } : {}) },
     // The tester's sign-in claims stay: they are this session's, and sign-out ends it.
-    user: { row_id: person, kind: 'person', email: (viewed.email as string | null) ?? null, full_name: (viewed.full_name as string | null) ?? null, sign_in: user.sign_in },
+    user: { row_id: person, kind: 'person', email: (viewed.email as string | null) ?? null, full_name: nameIn(viewed) || null, sign_in: user.sign_in },
   }
 }
 
@@ -289,8 +287,8 @@ async function describe(tester: string, persons: string[], told: Map<string, Vie
     const answer = await (await packages()).runGrant(app.app, 'read', app.people, { payload: { persons: unsaid } }, tester).catch(() => null)
     for (const entry of peopleOf(answer)) said.set(entry.person, entry)
   }
-  const names = new Map((await sql`select row_id, coalesce(nullif(trim(full_name), ''), '@' || nullif(username, '')) as name from person where row_id = any(${persons})`)
-    .map((r) => [String(r.row_id), r.name as string | null]))
+  const names = new Map((await sql`select row_id, full_name, display_name, username from person where row_id = any(${persons})`)
+    .map((r) => [String(r.row_id), nameIn(r) || (r.username ? `@${r.username}` : null)]))
   return persons.map((person) => {
     const label = labels.get(person) ?? said.get(person)?.label
     return { person, name: names.get(person) ?? (said.get(person)?.name || 'Unnamed person'), ...(label ? { label } : {}) }
@@ -331,7 +329,7 @@ export async function searchViewAs(user: SessionUser, q: unknown): Promise<ViewA
   // #1810: and by a code or @username, where the tester may read it.
   const known = [...(await knownBy(like, user.row_id)).keys()]
   const named = (await sql`select row_id from person
-    where enabled and not built_in and (full_name ilike ${like} or row_id = any(${known}) ${app.app ? sql`` : sql`or email ilike ${like}`})
+    where enabled and not built_in and (full_name ilike ${like} or display_name ilike ${like} or row_id = any(${known}) ${app.app ? sql`` : sql`or email ilike ${like}`})
     order by full_name, row_id limit ${SEARCH_LIMIT}`).map((r) => String(r.row_id)).filter((id) => !listed.has(id))
   const people = await describe(user.row_id, [...listed, ...named], new Map(answer.map((entry) => [entry.person, entry])))
   return (await viewableOnly(user.row_id, people, app.acts)).slice(0, SEARCH_LIMIT)

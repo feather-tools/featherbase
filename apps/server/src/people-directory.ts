@@ -18,16 +18,9 @@ import { needsEmail, personLine, personMetaText, type NamedPerson, type PersonLa
 import { knownOnRecords } from './person-codes'
 import { DESCRIBE_WAIT_MS, describable, personLabels, within } from './person-labels'
 import { describePeople } from './person-standing'
+import { UNNAMED, displayName, nameIn, shownNames } from './person-name'
 
 const MAX_NAMES = 500
-const UNNAMED = 'Unnamed person'
-
-/** A person's display name: full name, else @username — never an address
- *  (an address is personal data the name surfaces travel to), else
- *  "Unnamed person". */
-export function displayName(r: Record<string, unknown>): string {
-  return String(r.full_name ?? '').trim() || (r.username ? `@${String(r.username)}` : UNNAMED)
-}
 
 /** #912: the caller's own name, which their session already shows them
  *  (whoami), so no Person read permission is involved. */
@@ -50,8 +43,10 @@ async function peopleFor(viewer: string) {
 
 /** The people offered: working accounts, never a built-in, merged-away or retired one. A service account is no person. */
 export const offered = () => sql`enabled and not coalesce(built_in, false) and replaced_by is null and retired_at is null`
-/** A name as two people share it: whatever the letter case and spacing. */
+/** A Full Name as two people share it, and as a mention writes it: whatever the letter case and spacing. */
 export const nameKey = () => sql`lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g'))`
+/** What a list of people is in order of: the name each reads by first. */
+const listedBy = () => sql`lower(regexp_replace(trim(coalesce(nullif(trim(display_name), ''), full_name)), '\\s+', ' ', 'g'))`
 
 /** A Table read as `viewer`; null when they may not read it at all. */
 async function readableTable(table: string, viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
@@ -61,13 +56,6 @@ async function readableTable(table: string, viewer: string, filters: Parameters<
     if (error instanceof AppError && error.type === 'PermissionError') return null
     throw error
   }
-}
-
-/** The full names of these people, whoever they are now: someone switched off or merged away keeps their name on old
- *  records. A person without one maps to "". Nobody is asked whether they may know: `principalNames` does that. */
-export async function fullNames(ids: string[]): Promise<Map<string, string>> {
-  const rows = ids.length ? await sql`select row_id, full_name from person where row_id = any(${ids})` : []
-  return new Map(rows.map((r) => [String(r.row_id), String(r.full_name ?? '').trim()]))
 }
 
 /** Of these people, those whose record the viewer may open, with their username where the viewer may read it. */
@@ -91,9 +79,9 @@ export async function principalNames(ids: unknown, viewer: string): Promise<Reco
   const theirs = await peopleFor(viewer)
   if (theirs) {
     const named = await sql`select row_id from person where row_id = any(${wanted}) and ${theirs.only}`
-    const names = await fullNames(named.map((r) => String(r.row_id)))
+    const names = await shownNames(named.map((r) => String(r.row_id)))
     const handles = await openablePeople([...names].flatMap(([id, name]) => (name ? [] : [id])), viewer)
-    for (const [id, full_name] of names) out[id] = displayName({ full_name, username: handles.get(id) })
+    for (const [id, name] of names) out[id] = name || displayName({ username: handles.get(id) })
   }
   // #1224: the name an admin gave an account shows to those who may read
   // Service Account; anyone else gets "Automation (<label>)", no more than the
@@ -159,9 +147,12 @@ export async function knownBy(like: string, viewer: string): Promise<Map<string,
 /** Someone a search found, before anything is said of who they are. */
 export interface FoundPerson {
   row_id: string
+  /** What they read by (person-name.ts). */
   name: string
+  /** Their Full Name alone: what a mention is written with. */
+  full_name: string
   email: string | null
-  /** How many of the people offered have this name. */
+  /** How many of the people offered have this Full Name. */
   sharing: number
   /** Their email address is all that has these words, so it is shown. */
   by_email?: boolean
@@ -181,16 +172,16 @@ export async function findPeople(q: string, viewer: string, limit = 10): Promise
   const like = `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
   const known = all ? new Map<string, string>() : await knownBy(like, viewer)
   const rows = await sql`
-    select row_id, trim(full_name) as name, email, ${nameKey()} as key,
-      coalesce(full_name ilike ${like}, false) as named, coalesce(email ilike ${like}, false) as addressed from person
+    select row_id, full_name, display_name, email, ${nameKey()} as key,
+      (coalesce(full_name ilike ${like}, false) or coalesce(display_name ilike ${like}, false)) as named, coalesce(email ilike ${like}, false) as addressed from person
     where ${offered()} and ${theirs.only}
-      and (${all}::boolean or full_name ilike ${like} or email ilike ${like} or row_id = any(${[...known.keys()]}))
-    order by coalesce(nullif(${nameKey()}, ''), lower(email)) collate "C", lower(email) collate "C", row_id collate "C"
+      and (${all}::boolean or full_name ilike ${like} or display_name ilike ${like} or email ilike ${like} or row_id = any(${[...known.keys()]}))
+    order by coalesce(nullif(${listedBy()}, ''), lower(email)) collate "C", lower(email) collate "C", row_id collate "C"
     limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
   const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
   const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person
     where ${offered()} and ${theirs.only} and ${nameKey()} = any(${keys}) group by 1` : []).map((r) => [String(r.key), Number(r.people)]))
-  return rows.map((r) => ({ row_id: String(r.row_id), name: String(r.name ?? ''), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1,
+  return rows.map((r) => ({ row_id: String(r.row_id), name: nameIn(r), full_name: String(r.full_name ?? '').trim(), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1,
     ...(!all && !r.named && r.addressed ? { by_email: true } : {}),
     ...(!r.named && !r.addressed && known.has(String(r.row_id)) ? { known: known.get(String(r.row_id))! } : {}) }))
 }
@@ -225,7 +216,7 @@ export async function tableMembers(table: string, viewer: string) {
   const meta = await getMeta(table)
   if (!meta.access_policy) throw new AppError('PermissionError', 'This Table has no member directory')
   await assertPermission(viewer, table, 'read')
-  const people = await sql`select row_id, full_name, username from person where enabled and replaced_by is null`
+  const people = await sql`select row_id, full_name, display_name, username from person where enabled and replaced_by is null`
   // #1298: everyone's roles in one query, exactly as getRoles gives each one.
   const held = await getRolesMany(people.map((person) => String(person.row_id)))
   const policy = meta.access_policy

@@ -213,7 +213,7 @@ describe('person-line', () => {
       for (const [operation, columns] of [['read', ['full_name', 'email', 'username']], ['update', ['username']]] as const) {
         const [grant] = await sql`insert into permission ${sql({ row_id: `ln-names-${operation}`, role: 'Ln Names', ref_table: 'Person', operation, scope_mode: 'all', column_rule: 'listed' })} returning row_id`
         for (const c of columns)
-          await sql`insert into permission_column (row_id, parent, parenttype, parentfield, target_column)
+          await sql`insert into featherbase.permission_column (row_id, parent, parenttype, parentfield, target_column)
             select ${`ln-${operation}-${c}`}, ${String(grant!.row_id)}, 'Permission', 'columns', row_id from column_def where parent = 'Person' and column_name = ${c}`
       }
       meena = await createUser({ email: 'meena-ln4@example.test', roles: ['Ln Names'] })

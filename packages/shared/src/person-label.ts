@@ -73,6 +73,15 @@ export function sameCode(a: string, b: string): boolean {
   return short !== '' && (short === long || (long.endsWith(short) && /[^\p{L}\p{N}]/u.test(long[long.length - short.length - 1]!)))
 }
 
+/** A person's name (#1813): the name people know them by, then their Full Name in brackets. Said once where the two are the
+ *  same, whatever the letter case and spacing, or where one is missing. The only place the two are put together. */
+export function personName(full: unknown, display: unknown): string {
+  const [name, known] = [full, display].map((v) => String(v ?? '').trim()) as [string, string]
+  const plain = (v: string) => v.replace(/\s+/g, ' ').toLowerCase()
+  if (!name || !known || plain(name) === plain(known)) return name || known
+  return `${known} (${name})`
+}
+
 /** A person in one line of text: their name, then who they are. `also`: what found them, said where the line does not
  *  already say it. The Person Label component draws the same line with the name as a link. */
 export function personLine(name: string, label: PersonLabel | undefined, { withEmail, also }: { withEmail?: boolean; also?: string } = {}): string {

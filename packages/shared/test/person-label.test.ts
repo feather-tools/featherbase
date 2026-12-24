@@ -1,7 +1,8 @@
 // #1345: the words beside a person's name, the one place they are put together,
 // so every surface reads alike. Made-up people.
 import { describe, expect, test } from 'vitest'
-import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personName, rowDisplayTitle, personMetaText, sameCode } from '../src/person-label'
+import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personName, personMetaText, sameCode } from '../src/person-label'
+import { nameColumns, rowDisplayTitle } from '../src/row-title'
 
 describe('personMeta', () => {
   test('code · role at place, each where known; with none of them, the email', () => {
@@ -98,5 +99,8 @@ describe('personName', () => {
     const meta = { name: 'Person', title_column: 'full_name', columns: [{ column_name: 'full_name', column_type: 'Data' }, { column_name: 'display_name', column_type: 'Data' }] }
     expect(rowDisplayTitle(meta, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 'psn_1')).toBe('Asha (Ashalatha Menon)')
     expect(rowDisplayTitle({ ...meta, name: 'Store' }, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 's1')).toBe('Ashalatha Menon')
+    expect(nameColumns(meta)).toEqual(['full_name', 'display_name'])
+    expect(nameColumns({ ...meta, name: 'Store' })).toEqual(['full_name'])
+    expect(nameColumns({ name: 'Store', title_column: 'row_id' })).toEqual([])
   })
 })

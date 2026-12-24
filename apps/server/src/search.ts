@@ -170,8 +170,9 @@ async function searchPeople(people: Record<string, unknown>, records: Record<str
     events.push({ table: String(t.name), hits: kept })
   })
   const listed = [...hits.values()].slice(0, PEOPLE)
-  const labels = await personLabels(listed.map((h) => h.row_id), user)
-  return [{ table: 'Person', hits: listed.map((h) => (labels.has(h.row_id) ? { ...h, person: labels.get(h.row_id) } : h)) }, ...events]
+  const ids = listed.map((h) => h.row_id)
+  const [labels, names] = await Promise.all([personLabels(ids, user), personTitles(ids, user)])
+  return [{ table: 'Person', hits: listed.map((h) => ({ ...h, title: names.get(h.row_id) ?? h.title, ...(labels.has(h.row_id) ? { person: labels.get(h.row_id) } : {}) })) }, ...events]
 }
 
 /** The person each of `rowIds` is the record of, through `column`, where the viewer may read that column. */

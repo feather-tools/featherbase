@@ -595,7 +595,7 @@ function AccountMenu({ inMenu, inSidebar }: {
   // person-rename: a person's id is opaque (`psn_…`); never draw initials from it.
   const shown = user?.full_name || user?.email || user?.row_id || ''
   const initials = (user?.full_name || user?.email || user?.row_id || '?')
-    .split(/[\s@.]+/)
+    .split(/[\s@.()]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase())
