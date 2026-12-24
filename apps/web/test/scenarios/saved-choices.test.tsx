@@ -5,6 +5,7 @@ import { afterEach, beforeEach } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
+import { clearSession, signOut } from '../../src/lib/api'
 import { answered, gate, installApps, interceptChoices, leaveApps, openPage, pick, shown } from '../saved-choice-page'
 
 const scenario = scenarioFor(test, 'personal-preferences')
@@ -41,7 +42,8 @@ scenario('The choice is there before the answer', async ({ admin, createUser }, 
     await waitFor(async () => expect(await choices(asha)).toEqual({ layout: 'Tiles' }))
   })
   const slow = gate()
-  await step('she opens the page again in the same tab, and the answer is slow', () => {
+  await step('she opens the page again in a new tab, and the answer is slow', () => {
+    sessionStorage.clear()
     passThrough = interceptChoices(async (_method, _body, through) => { await slow.opened; return through() })
     openPage('other', asha)
   })
@@ -49,7 +51,7 @@ scenario('The choice is there before the answer', async ({ admin, createUser }, 
   slow.open()
 })
 
-scenario('A tab that has not seen the choice', async ({ admin, createUser }, step) => {
+scenario('A browser that has not seen the choice', async ({ admin, createUser }, step) => {
   const asha = await person(createUser, 'asha')
   await installApps(admin, 'other')
   await step('Asha chose "Tiles" for "layout" on a page of "other"', () => keep(asha, 'Tiles'))
@@ -66,6 +68,45 @@ scenario('A tab that has not seen the choice', async ({ admin, createUser }, ste
     slow.open()
     await answered()
     expect(shown()).toHaveTextContent('Tiles')
+  })
+})
+
+scenario('Signing out forgets the choices', async ({ admin, createUser }, step) => {
+  const asha = await person(createUser, 'asha')
+  const bala = await person(createUser, 'bala')
+  await installApps(admin, 'other')
+  const remembered = (as: TestClient) => Object.keys({ ...localStorage, ...sessionStorage }).some((key) => key.startsWith('featherbase:') && key.includes(as.user!))
+  await step('Asha and Bala are both signed in on a browser that has shown their choices', async () => {
+    for (const as of [bala, asha]) { await keep(as, 'Tiles'); openPage('other', as); await answered() }
+    expect([remembered(asha), remembered(bala)]).toEqual([true, true])
+  })
+  await step('Asha signs out and the browser continues as Bala', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input) === '/api/accounts/sign_out'
+      ? Response.json({ token: bala.token, user: { row_id: bala.user } }) : real(input, init))) as typeof fetch
+    try { expect(await signOut()).toMatchObject({ ok: true, next: { row_id: bala.user } }) } finally { globalThis.fetch = real }
+  })
+  await step('nothing of Asha\'s choices is left in the browser', () => expect(remembered(asha)).toBe(false))
+  await step('Bala\'s are still there', () => expect(remembered(bala)).toBe(true))
+  await step('when Bala signs out too, nothing of his is left either', () => { clearSession(); expect(remembered(bala)).toBe(false) })
+})
+
+scenario('A choice changed without a pause is saved once it rests', async ({ admin, createUser }, step) => {
+  const asha = await person(createUser, 'asha')
+  await installApps(admin, 'other')
+  const saved: unknown[] = []
+  await step('a page of "other" shows Asha\'s choice "layout"', async () => {
+    openPage('other', asha)
+    await answered()
+    passThrough = interceptChoices(async (_method, { value }, through) => { saved.push(value); return through() })
+  })
+  await step('it changes many times within a second and comes to rest at "Tiles"', async () => {
+    for (const layout of ['Table', 'List', 'Table', 'List', 'Table', 'Tiles']) { pick(layout); await new Promise((done) => setTimeout(done, 60)) }
+    expect(shown()).toHaveTextContent('Tiles')
+  })
+  await step('it is saved once, as "Tiles"', async () => {
+    await waitFor(async () => expect(await choices(asha)).toEqual({ layout: 'Tiles' }))
+    expect(saved).toEqual(['Tiles'])
   })
 })
 
@@ -102,10 +143,9 @@ scenario('A choice made while the connection is down', async ({ admin, createUse
     await waitFor(() => expect(tried).toBe(1))
   })
   await step('the page shows "Tiles"', () => expect(shown()).toHaveTextContent('Tiles'))
-  await step('once the connection is back, the next page she opens saves it', async () => {
+  await step('it is saved once the connection is back', async () => {
     passThrough()
-    openPage('other', asha)
-    expect(shown()).toHaveTextContent('Tiles')
+    window.dispatchEvent(new Event('online'))
     await waitFor(async () => expect(await choices(asha)).toEqual({ layout: 'Tiles' }))
     expect(shown()).toHaveTextContent('Tiles')
   })

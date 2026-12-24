@@ -110,18 +110,19 @@ And her other choices in "other" are untouched
 
 ### Requirement: A page opens with the choice in place
 
-A page SHALL be drawn with the person's choice from the start when the browser tab has shown it before, on the same
-page or another of the same app. A tab that hasn't SHALL show the page's start value until the choice arrives.
+A page SHALL be drawn with the person's choice from the start when the browser has shown it to them before, in any tab,
+on the same page or another of the same app. A browser that hasn't SHALL show the page's start value until the choice
+arrives. When a person signs out, the browser SHALL forget their choices, also when it continues as another account.
 
 #### Scenario: The choice is there before the answer
 
 ```gherkin
 Given Asha chose "Tiles" for "layout" on a page of "other"
-When she opens the page again in the same tab, and the answer is slow
+When she opens the page again in a new tab, and the answer is slow
 Then the page shows "Tiles" from its first drawing
 ```
 
-#### Scenario: A tab that has not seen the choice
+#### Scenario: A browser that has not seen the choice
 
 ```gherkin
 Given Asha chose "Tiles" for "layout" on a page of "other"
@@ -130,11 +131,30 @@ Then the page shows its start value "List"
 And it shows "Tiles" once the answer has come
 ```
 
+#### Scenario: Signing out forgets the choices
+
+```gherkin
+Given Asha and Bala are both signed in on a browser that has shown their choices
+When Asha signs out and the browser continues as Bala
+Then nothing of Asha's choices is left in the browser
+And Bala's are still there
+And when Bala signs out too, nothing of his is left either
+```
+
 ### Requirement: The last choice wins and none is lost
 
-When a person changes a choice several times, the last one SHALL be kept. A choice that couldn't be saved, because the
-connection failed or the page was left too soon, SHALL stay on the screen without a message and be saved with the next
-choice or the next page of the app in that tab.
+When a person changes a choice several times, the last one SHALL be kept, and it SHALL be saved once it has come to
+rest, or at once when the page is hidden or left. A choice that couldn't be saved, because the connection failed or the
+page was left too soon, SHALL stay on the screen without a message, hold up no other, and be saved when the connection
+is back, with the next choice, or by the next page of the app in that tab.
+
+#### Scenario: A choice changed without a pause is saved once it rests
+
+```gherkin
+Given a page of "other" shows Asha's choice "layout"
+When it changes many times within a second and comes to rest at "Tiles"
+Then it is saved once, as "Tiles"
+```
 
 #### Scenario: Three quick changes
 
@@ -151,7 +171,7 @@ And another device reads "List"
 Given a page of "other" shows Asha's choice "layout"
 When she picks "Tiles" while the connection is down
 Then the page shows "Tiles"
-And once the connection is back, the next page she opens saves it
+And it is saved once the connection is back
 ```
 
 ### Requirement: A choice the page no longer understands is left aside

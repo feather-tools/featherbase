@@ -1,10 +1,10 @@
 // #1800: useSavedChoice beyond its spec scenarios (test/scenarios/saved-choices.test.tsx).
 import { act, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { platformCallsForThisPage, signPageCallsAs, useSavedChoice } from '@featherbase/ui-kit'
 import { adminCalls } from '../src/lib/api'
 import { test, expect } from './pg-test'
-import { Layout, answered, gate, installApps, interceptChoices, leaveApps, openPage, pick, shown } from './saved-choice-page'
+import { LAYOUTS, Layout, answered, gate, installApps, interceptChoices, leaveApps, openPage, pick, shown } from './saved-choice-page'
 
 let passThrough = () => {}
 beforeEach(() => sessionStorage.clear())
@@ -93,6 +93,121 @@ test('a choice the platform refuses stays on the screen and is not sent again', 
   await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Table' }))
 })
 
+test('a refused choice is named in the console once, with the platform\'s words', async ({ admin }) => {
+  await installApps(admin, 'other')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    openPage('other', admin)
+    await answered()
+    let sent = 0
+    passThrough = interceptChoices(async () => { sent++; return Response.json({ error: { type: 'ValidationError', message: 'A choice may hold 8 KB' } }, { status: 417 }) })
+    pick('Tiles')
+    await waitFor(() => expect(sent).toBe(1))
+    pick('Table')
+    await waitFor(() => expect(sent).toBe(2))
+    await waitFor(() => expect(warn.mock.calls).toEqual([['The choice "layout" was not saved: A choice may hold 8 KB']]))
+  } finally { warn.mockRestore() }
+})
+
+/** Names of what is sent, in order; `answer` says what becomes of each. */
+function sends(answer: (value: unknown, through: () => Promise<Response>) => Promise<Response> = (_value, through) => through()) {
+  const sent: unknown[] = []
+  passThrough = interceptChoices((method, { value }, through) => { if (method !== 'PUT') return through(); sent.push(value); return answer(value, through) })
+  return sent
+}
+
+test('a choice being dragged is sent once, when it comes to rest', async ({ admin }) => {
+  await installApps(admin, 'other')
+  openPage('other', admin)
+  await answered()
+  const sent = sends()
+  for (const layout of ['Table', 'Tiles', 'List', 'Table', 'Tiles', 'List', 'Table', 'Tiles']) {
+    pick(layout)
+    await new Promise((done) => setTimeout(done, 60))
+  }
+  expect(sent).toEqual([])
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
+  expect(sent).toEqual(['Tiles'])
+})
+
+const hide = (state: 'hidden' | 'visible') => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+test.for(['hidden', 'left'])('a page %s sends what is waiting at once, so that it outlives the page', async (how, { admin }) => {
+  await installApps(admin, 'other')
+  openPage('other', admin)
+  await answered()
+  const real = globalThis.fetch
+  const sent: unknown[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT') sent.push([JSON.parse(String(init.body)), init.keepalive])
+    return real(input, init)
+  }) as typeof fetch
+  passThrough = () => { globalThis.fetch = real }
+  try {
+    pick('Tiles')
+    expect(sent).toEqual([])
+    if (how === 'hidden') hide('hidden')
+    window.dispatchEvent(new Event('pagehide'))
+    await Promise.resolve()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(sent).toEqual([[{ value: 'Tiles' }, true]])
+  } finally { hide('visible') }
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
+  await new Promise((done) => setTimeout(done, 400))
+  expect(sent).toHaveLength(1)
+})
+
+test('one choice that cannot be saved does not hold up the ones after it', async ({ admin }) => {
+  await installApps(admin, 'other')
+  const page = <><Layout per="a" label="A" /><Layout per="b" label="B" /></>
+  openPage('other', admin, { page })
+  await waitFor(() => expect(shown('A')).toHaveAttribute('aria-busy', 'false'))
+  const sent = sends(async (value, through) => (value === 'Tiles' ? new Response('{}', { status: 500 }) : through()))
+  pick('Tiles', 'A')
+  pick('Table', 'B')
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: { per: [['b', 'Table']] } }))
+  expect(sent).toEqual(['Tiles', 'Table'])
+  expect([shown('A').textContent, shown('B').textContent]).toEqual(['Tiles', 'Table'])
+})
+
+test('two tabs each keep what they have not saved yet', async ({ admin }) => {
+  await installApps(admin, 'other')
+  const page = <><Layout per="a" label="A" /><Layout per="b" label="B" /></>
+  /** What a tab holds: its own store, while the browser's is shared. */
+  const tab = () => Object.entries({ ...sessionStorage })
+  passThrough = interceptChoices(async () => { throw new TypeError('Failed to fetch') })
+  openPage('other', admin, { page })
+  pick('Tiles', 'A')
+  const first = tab()
+  sessionStorage.clear()
+  openPage('other', admin, { page })
+  expect(shown('A')).toHaveTextContent('List')
+  pick('Table', 'B')
+  passThrough()
+  openPage('other', admin, { page })
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: { per: [['b', 'Table']] } }))
+  sessionStorage.clear()
+  for (const [key, value] of first) sessionStorage.setItem(key, value)
+  openPage('other', admin, { page })
+  expect([shown('A').textContent, shown('B').textContent]).toEqual(['Tiles', 'Table'])
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: { per: [['a', 'Tiles'], ['b', 'Table']] } }))
+})
+
+test('a value that is not in the list does not compile', () => {
+  const Wrong = () => {
+    const [layout, setLayout] = useSavedChoice('layout', 'List', { valid: LAYOUTS })
+    // @ts-expect-error -- not one of the layouts
+    const wrong = () => setLayout('Mosaic')
+    // @ts-expect-error -- nor is a start value
+    useSavedChoice('layout', 'Mosaic', { valid: LAYOUTS })
+    // @ts-expect-error -- nor can it be read as one
+    return <button onClick={wrong}>{layout === 'Mosaic'}</button>
+  }
+  expect(Wrong).toBeTypeOf('function')
+})
+
 test('with the choices unreadable the page shows its start value and still switches', async ({ admin }) => {
   await installApps(admin, 'other')
   passThrough = interceptChoices(async () => new Response('{}', { status: 503 }))
@@ -145,7 +260,8 @@ test('a page the browser brings back from before shows what has been chosen sinc
   const { recall, remember } = await import('@featherbase/ui-kit/tab-memory')
   // The page after it, a copy of the kit of its own, chose Tiles.
   await admin.put('/api/app_choices/other/layout', { value: 'Tiles' })
-  remember(admin.user!, 'choices:other', { ...recall<object>(admin.user!, 'choices:other'), choices: { layout: 'Tiles' } })
+  expect(recall(admin.user!, 'choices:other', 'browser')).toEqual({})
+  remember(admin.user!, 'choices:other', { layout: 'Tiles' }, 'browser')
   act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })) })
   expect(shown()).toHaveTextContent('Tiles')
   await waitFor(() => expect(shown()).toHaveAttribute('aria-busy', 'false'))
