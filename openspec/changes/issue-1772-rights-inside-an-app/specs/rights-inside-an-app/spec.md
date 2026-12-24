@@ -231,6 +231,11 @@ Table that stops being givable SHALL lose the rights its jobs gave at once.
 - **WHEN** a role that held an app is deleted and a role of the same name is made
 - **THEN** the people who hold the new role do not have the app
 
+#### Scenario: A role renamed
+
+- **WHEN** a role that holds an app is renamed
+- **THEN** the people who hold it keep the app, and a new role given the old name has nothing
+
 #### Scenario: An app's role named like a job
 
 - **WHEN** an installed app declares a role named like an Admin job and a person holds it
