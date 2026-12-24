@@ -4,7 +4,7 @@ The platform repository ships its own Tickets app. The Tickets being built and u
 
 ## What Changes
 
-- **BREAKING:** `example-apps/tickets` is removed, with its specs, its tests, its seed tool and `tickets.tgz` in the packed kit. The `example-apps` folder goes with it: nothing else lived there.
+- **BREAKING:** `example-apps/tickets` is removed, with its specs, its tests, its seed tool and `tickets.tgz` in the packed kit. Nothing else lived in `example-apps`; the tools still know the folder.
 - The platform's image holds no app. A site's image holds the apps its site file names, as before.
 - **Repairs**, a small made-up app in `test-apps/repairs`, takes the place of Tickets wherever a platform test or scenario only needed "an installed app". It is not offered to anyone as an app to install.
 - The made-up client's site is `made_up_client/repairs-only`, so `pnpm dev` still starts something to click through.

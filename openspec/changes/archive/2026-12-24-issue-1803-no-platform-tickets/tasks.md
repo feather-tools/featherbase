@@ -12,4 +12,4 @@
 
 ## 3. Checked
 
-- [ ] 3.1 The made-up site starts and can be clicked through
+- [x] 3.1 The made-up site starts and can be clicked through

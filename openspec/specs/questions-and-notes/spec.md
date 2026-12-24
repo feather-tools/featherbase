@@ -96,9 +96,9 @@ The record a question, note or decision is about SHALL open in the Admin for a S
 
 ```gherkin
 Given the user can't use the Admin
-And has a note on the ticket "Freezer alarm" and one on the errand "Call the electrician", whose table has no page of its own
+And has a note on the repair "Freezer alarm" and one on the errand "Call the electrician", whose table has no page of its own
 When the user opens their notes
-Then "Freezer alarm" leads to its page in Tickets
+Then "Freezer alarm" leads to its page in Repairs
 And "Call the electrician" is plain text
 ```
 
