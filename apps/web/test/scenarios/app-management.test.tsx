@@ -17,6 +17,7 @@ import { sql } from 'server/src/db'
 import { withNamedVariable } from 'server/src/env'
 import { scenarioFor } from 'server/test/scenario'
 import { appFolder, install as installMadeUp, link, save, switchOff, table, text } from 'server/test/app-removal-world'
+import { holdResponses } from '../held-requests'
 import { test, expect, renderApp, renderSession, onScreen, screenSession } from '../pg-test'
 
 type Client = Parameters<typeof renderApp>[1]
@@ -410,6 +411,8 @@ describe('app-management', () => {
       await step('the user opens the page to remove that app', () => renderApp(REMOVE, admin))
       await step('the page names the link that stands in the way', () =>
         onScreen().assertText("Storeroom can't be removed yet").assertText('visits.visit.shelf (the app visits) links to storeroom.shelf. Remove that link first'))
+      await step('the Table it is in is a link that opens it', () =>
+        expect(screen.getByRole('link', { name: 'visits.visit' }).getAttribute('href')).toBe('/featherbase/admin/table/visits.visit'))
       await step('there is no way to confirm the removal', () =>
         onScreen().refuteText('to confirm').refuteText('And Its Data'))
     } finally { await resetLibrary() }
@@ -440,6 +443,29 @@ describe('app-management', () => {
         // No verb for a button that can't be pressed.
         expect(screen.getByRole('button', { name: 'Remove Storeroom And Its Data' })).toBeDisabled()
       })
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  scenario('The user leaves while the app is being removed', async ({ admin }, step) => {
+    try {
+      let held!: ReturnType<typeof holdResponses>
+      await step('the user has confirmed the removal of an app and it is not finished', async () => {
+        await storeroom(admin, ['Bolts'])
+        await switchOff(admin, 'storeroom')
+        await renderSession(REMOVE, admin)
+        await userEvent.type(await screen.findByRole('textbox', { name: 'Type storeroom to confirm' }, { timeout: 15_000 }), 'storeroom')
+        held = holdResponses('/api/remove_app')
+        await userEvent.click(screen.getByRole('button', { name: 'Remove Storeroom And Its Data' }))
+        await held.asked
+      })
+      await step('the user has gone to another page', async () => {
+        await userEvent.click(screen.getByTestId('all-tables-link'))
+        await screen.findByTestId('all-tables-page', {}, LONG)
+      })
+      await step('the removal finishes', () => held.release())
+      await step('the user is told that the app was removed', () => onScreen().assertText('Storeroom was removed, with its data.'))
+      await step('the user is still on the page they went to', () =>
+        expect(screen.getByTestId('all-tables-page')).toBeInTheDocument())
     } finally { await resetLibrary() }
   }, 60_000)
 

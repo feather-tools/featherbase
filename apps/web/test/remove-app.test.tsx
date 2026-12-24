@@ -261,7 +261,8 @@ describe('leaving while it is being removed', () => {
 
   test('says it was removed and refreshes the rest, and leaves the person where they are', async ({ admin }) => {
     const left = await leave(admin)
-    const asked = () => vi.mocked(globalThis.fetch).mock.calls.filter(([to]) => to === '/api/apps').length
+    // The app switcher's list, which this page shows too.
+    const asked = () => vi.mocked(globalThis.fetch).mock.calls.filter(([to]) => to === '/api/app_catalog').length
     const before = asked()
     left.release()
     expect(await screen.findByText('Storeroom was removed, with its data.', {}, LONG)).toBeInTheDocument()
@@ -277,7 +278,7 @@ describe('leaving while it is being removed', () => {
   })
 
   test('says so when nobody can tell whether it was removed', async ({ admin }) => {
-    const left = await leave(admin, () => switchOn(admin))
+    const left = await leave(admin, async () => { await switchOn(admin) })
     left.release()
     expect(await screen.findByText("Can't tell whether Storeroom was removed. App storeroom is switched on. Switch it off first, then remove it", {}, LONG)).toBeInTheDocument()
     stillThere(left)

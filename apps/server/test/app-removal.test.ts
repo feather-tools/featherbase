@@ -429,6 +429,7 @@ describe('what stays', () => {
     const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Yard/2')
     expect(await save(admin, 'Yard', { row_id: '2', updated_at, title: 'South-west' })).toMatchObject({ title: 'South-west', shelf: '1' })
     expect(await rowsOf('permission', `role = 'Yard Reader'`)).toBe(1)
+    expect((await sql`select h.label from home_page_link l join home_page h on h.row_id = l.parent where l.link_to = 'Yard' and h.module = 'Storeroom'`)).toEqual([{ label: 'Outdoors' }])
     await save(admin, 'Yard', { title: 'East', shelf: 'anything' })
     await admin.delete('/api/table_def/Yard')
   })

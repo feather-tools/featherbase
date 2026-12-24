@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
-import { Button, Card, Field, Notice, PageHeader, RecordLink, TABLE_CLASSES, TextInput, buttonClasses, cellClasses, countedLabel, fmtCount, headCellClasses, useToast } from '@featherbase/ui-kit'
+import { Button, Card, Field, Notice, PageHeader, RecordLink, Sentence, TABLE_CLASSES, TextInput, buttonClasses, cellClasses, countedLabel, fmtCount, headCellClasses, sentenceText, useToast, type SentencePart } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { usePageTitle } from '../lib/page-title'
 
@@ -14,7 +14,7 @@ interface Preview {
   title: string
   version: string | null
   planId: string
-  blockers: string[]
+  blockers: SentencePart[][]
   tables: { table: string; label: string; rows: number }[]
   goes: { what: string; count: number }[]
   roles: { role: string; people: number }[]
@@ -40,6 +40,9 @@ const CHANGE = {
   text: (column: string, rows: number) => `The link in ${column} becomes plain text in ${rowsWord(rows)}`,
   gone: (column: string) => `The column ${column} goes`,
 }
+
+/** A Table by its name, opening its list. */
+const TableName = ({ name, canOpen }: { name: string; canOpen: boolean }) => <RecordLink table="Table" rowId={name} name={name} href={tableHref(name)} canOpen={canOpen} />
 
 const RoleName = ({ role }: { role: string }) => <RecordLink table="Role" rowId={role} name={role} />
 
@@ -107,7 +110,7 @@ function WhatHappens({ preview }: { preview: Preview }) {
         <Card title="What Changes">
           <div className="space-y-1 p-4 text-sm text-ink">
             {changes.map((c) => (
-              <Line key={`${c.table}.${c.column}`} what={<RecordLink table="Table" rowId={c.table} name={c.table} href={tableHref(c.table)} canOpen={open.data?.tables.includes(c.table) ?? false} />}>
+              <Line key={`${c.table}.${c.column}`} what={<TableName name={c.table} canOpen={open.data?.tables.includes(c.table) ?? false} />}>
                 {CHANGE[c.becomes](c.column, c.rows)}
               </Line>
             ))}
@@ -117,7 +120,7 @@ function WhatHappens({ preview }: { preview: Preview }) {
       <Card title="What Stays">
         <div className="space-y-1 p-4 text-sm text-ink">
           {stays.map((s) => <Line key={s.what} what={<Staying what={s.what} />}>{s.why}</Line>)}
-          <Line what={<>The <RecordLink table="Table" rowId="Access Log" name="Access Log" href={tableHref('Access Log')} /></>}>It keeps who removed this app, and when</Line>
+          <Line what={<>The <TableName name="Access Log" canOpen /></>}>It keeps who removed this app, and when</Line>
         </div>
       </Card>
     </>
@@ -149,35 +152,47 @@ export function RemoveApp({ name }: { name: string }) {
   const toast = useToast()
   const back = { to: '/featherbase/admin/apps', search: { app: name } } as const
   // Never read again behind the reader's back: what they confirm is what they read.
-  const preview = useQuery({
+  const removal = {
     queryKey: ['app-removal', name],
     queryFn: () => api.post<Preview>('/api/preview_app_removal', { name }),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  })
+  }
+  const preview = useQuery(removal)
+  // A removal goes on when the person leaves the page: they are told how it ended, and stay where they are.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   // The app's title until the preview gives it, and when there is none.
   const apps = useQuery({ queryKey: ['apps'], queryFn: () => api.get<{ catalog: { name: string; title: string }[] }>('/api/apps') })
   const title = preview.data?.title ?? apps.data?.catalog.find((app) => app.name === name)?.title ?? name
   usePageTitle(`Remove ${title}`)
   const [said, setSaid] = useState<{ changed: true } | { changed: false; reason: string } | null>(null)
+  // The app is in the frame, the lists and the Tables' details; all but this page's preview are read again.
+  const refreshTheRest = () => client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'app-removal' })
   const remove = useMutation({
     mutationFn: async (seen: Preview) => {
       setSaid(null)
       try {
         await api.post('/api/remove_app', { name, planId: seen.planId, confirm: name })
       } catch (error) {
+        const reason = (error as Error).message
         // A fresh preview says whether anything changed; the refusal's words, or a lost connection, can't.
         // With no preview (the app is gone or on, the server can't be reached) the reason for that is what is shown.
-        const { data: now, isSuccess } = await preview.refetch()
-        if (!isSuccess) return
-        const same = now.planId === seen.planId && !now.blockers.length
-        setSaid(same ? { changed: false, reason: (error as Error).message } : { changed: true })
+        const now = await client.fetchQuery({ ...removal, staleTime: 0 }).catch((why: Error) => why)
+        if (now instanceof Error) {
+          if (here.current) return
+          await refreshTheRest()
+          toast({ tone: 'negative', message: `Can't tell whether ${seen.title} was removed. ${now.message}` })
+        } else if (!here.current) toast({ tone: 'negative', message: `${seen.title} was not removed. ${reason}` })
+        else setSaid(now.planId === seen.planId && !now.blockers.length ? { changed: false, reason } : { changed: true })
         return
       }
-      // The app is in the frame, the lists and the Tables' details; all but this page's preview are read again.
-      await client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'app-removal' })
-      await navigate({ ...back, replace: true })
+      await refreshTheRest()
+      if (here.current) await navigate({ ...back, replace: true })
       toast({ tone: 'positive', message: `${seen.title} was removed, with its data.` })
     },
   })
@@ -205,7 +220,13 @@ export function RemoveApp({ name }: { name: string }) {
         <>
           <Notice tone="caution">
             <strong className="font-semibold">{title} can't be removed yet</strong>
-            {data.blockers.map((b) => <p key={b}>{b}</p>)}
+            {data.blockers.map((b) => (
+              <p key={sentenceText(b)}>
+                <Sentence parts={b} renderRecord={({ table, row, name, canOpen = false }) => table === 'Table'
+                  ? <TableName name={name} canOpen={canOpen} />
+                  : <RecordLink table={table} rowId={row} name={name} canOpen={canOpen} />} />
+              </p>
+            ))}
           </Notice>
           <div className="flex flex-wrap justify-end gap-2">{lookAgain('Check Again', 'primary')}{toApps}</div>
         </>

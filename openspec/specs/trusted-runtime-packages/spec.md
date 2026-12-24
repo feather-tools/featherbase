@@ -1236,7 +1236,7 @@ And removing the Stores app is refused
 
 ### Requirement: A removal takes only what the app created
 
-A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row.
+A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row. Such a Table SHALL stay in the section of the sidebar that the app moved it into, and the preview says which.
 
 #### Scenario: A Table it took over is an ordinary Table again
 
