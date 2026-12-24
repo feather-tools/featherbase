@@ -106,6 +106,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a read that failed is asked again: twice at most, and never after a refusal (401/403/404/417), which would
+ *  only leave the page waiting. An answer that was cut off (#1791) carries a good status and is asked again. */
+export const askAgain = (failures: number, error: unknown): boolean =>
+  !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failures < 2
+
 /** One request with this session's headers (its token, the app versions it
  *  pinned), and the 401 rule; the answer's body is the caller's to read.
  *  #1265: the search streams its answer, so it reads the body itself. */
@@ -118,7 +123,10 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   if (token && endpoint !== '/api/runtime_app_versions' &&
       !PUBLIC_API_PATHS.has(endpoint)) {
     if (runtimeSnapshot?.token !== token) {
-      runtimeSnapshot = { token, versions: request<string[]>('/api/runtime_app_versions') }
+      const asked = { token, versions: request<string[]>('/api/runtime_app_versions') }
+      runtimeSnapshot = asked
+      // A list that did not come is asked for again by the next call; kept, it would fail every call until a reload.
+      asked.versions.catch(() => { if (runtimeSnapshot === asked) runtimeSnapshot = undefined })
     }
     const snapshot = runtimeSnapshot
     versions = await snapshot.versions
