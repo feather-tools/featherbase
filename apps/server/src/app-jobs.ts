@@ -8,6 +8,7 @@
 // recorded in the Access Log.
 import { z } from 'zod'
 import { APP_JOB_GRANTS, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
+import { actionTransaction } from './action-transaction'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
@@ -326,7 +327,8 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       }
       // Keep the job open until every owner scope has closed: an unawaited
       // callback cannot commit a write after the job has already succeeded.
-      if (job.documents) await withTransaction(run)
+      // What its saves tell others waits for the whole job to commit.
+      if (job.documents) await actionTransaction(run)
       else await run()
     } catch (error) {
       if (refusedGrant) {

@@ -9,6 +9,7 @@ import { inAppTransaction, sql } from './db'
 import { withStablePermissionReads } from './permission-reads'
 import { appOperation, assertAppAvailable, assertStillServing, servingIdentity } from './app-lifecycle'
 import { canonicalJson, recordAppAccessRefusal, withAppAuthorization, type DeclaredAppOperation } from './app-access'
+import { afterDocumentCommit } from './action-transaction'
 import { AppError } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
@@ -20,6 +21,7 @@ import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
+import { publishTableEvent } from './realtime'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
 import { callerMail, readsRow } from './runtime-mail'
@@ -122,6 +124,13 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     catch (error) { failure = error; throw error }
     finally { pending = undefined }
   }
+  // #1689: the pages watching a Table hear, once the action's changes are saved, that it changed: once for each Table.
+  const told = new Set<string>()
+  async function changed(table: string) {
+    if (told.has(table)) return
+    told.add(table)
+    await afterDocumentCommit(async () => publishTableEvent(table))
+  }
   async function metaFor(table: string, appendComment = false, write = false) {
     if (!allowed.includes(table) && (write || !linked.includes(table))) reject(`Action has not declared Table ${table}`)
     const meta = await getMeta(table)
@@ -156,6 +165,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(values.ref_table, values.ref_name)
     }
     const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert')
+    await changed(table)
     // Recheck the finalized row, including defaults and trusted validation
     // hooks, rather than trusting only the incoming payload's references.
     await assertUserPermissions(user, meta, saved)
@@ -209,6 +219,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
+      await changed(table)
     }),
     // #925, #1661: whether the caller reads this row because setReaders names
     // them or a person shared it with them. Never fails the handler.
@@ -245,6 +256,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(table, id)
       if (typeof updatedAt !== 'string') reject('Delete requires updatedAt')
       await deleteDoc(table, id, user, { expectUpdatedAt: updatedAt })
+      await changed(table)
     }),
   })
   return { documents, async close() {
