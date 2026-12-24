@@ -101,3 +101,26 @@ test('while a package is off, the decisions on its records are left out and the 
   await sql`update installed_app set enabled = false where name = 'tickets'`
   expect(await found()).toEqual([['Closed at 20:00'], 1, 1])
 })
+
+test('a note on a record whose package is off is left out of the list until it is on again', async ({ admin, createUser }) => {
+  await TICKETS.install(admin)
+  const w = await conversationWorld(admin, createUser)
+  const ticket = (await w.ravi.post<{ row_id: string }>(`/api/comments/${await say(w.asha, w.lakeside, WORDS)}/ticket`, { title: 'The light is out' })).row_id
+  await say(w.ravi, { table: 'tickets.ticket', row_id: ticket }, 'Call after six', { kind: 'Note' })
+  const notes = async () => (await collected(w.ravi, 'notes')).items.map((n) => n.content)
+  expect(await notes()).toEqual(['Call after six'])
+  await sql`update installed_app set enabled = false where name = 'tickets'`
+  expect(await notes()).toEqual([])
+  await sql`update installed_app set enabled = true where name = 'tickets'`
+  expect(await notes()).toEqual(['Call after six'])
+})
+
+test('a ticket made from a comment is not shown to someone who may not open it', async ({ admin, createUser }) => {
+  await TICKETS.install(admin)
+  const w = await conversationWorld(admin, createUser)
+  const { row_id } = await w.ravi.post<{ row_id: string }>(`/api/comments/${await say(w.asha, w.lakeside, WORDS)}/ticket`, { title: 'The light is out' })
+  await sql`delete from has_role where parent = ${w.asha.user!} and role <> 'Conv Commenter' and role <> ${READER}`
+  await sql`delete from permission where ref_table = 'tickets.ticket' and role = 'All'`
+  expect((await shown(w, w.asha)).became ?? []).toEqual([])
+  expect(await sql`select ticket from comment_ticket`).toEqual([{ ticket: row_id }])
+})

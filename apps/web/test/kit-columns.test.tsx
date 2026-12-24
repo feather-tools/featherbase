@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ColumnField, PlatformProvider, fmtCurrency, type PlatformCalls, type PlatformUpload } from '@featherbase/ui-kit'
+import { ColumnControl, ColumnField, PlatformProvider, fmtCurrency, type PlatformCalls, type PlatformUpload } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 
@@ -196,4 +196,17 @@ test('a read-only date shows only the value as the settings write it, once', asy
   const box = await screen.findByRole('textbox', { name: 'Checked on' })
   await waitFor(() => expect(box).toHaveValue('20-Dec-2026'))
   expect(screen.queryByTestId('preview-checked_on')).not.toBeInTheDocument()
+})
+
+test('a linked row picked in the field is the column\'s value', async () => {
+  const changed = vi.fn()
+  draw(<Held column="site" changed={changed} />)
+  fireEvent.focus(await screen.findByRole('combobox', { name: /Site/ }))
+  fireEvent.mouseDown(await screen.findByTestId('link-option'))
+  await waitFor(() => expect(changed).toHaveBeenCalledWith('S-1'))
+})
+
+test('a link to a row of any Table has no box to pick in until its Table is chosen', () => {
+  draw(<ColumnControl table="visits.visit" column={{ column_name: 'about', column_type: 'Reference', table_column: 'about_table' }} value={null} onChange={() => {}} />)
+  expect(screen.getByPlaceholderText('Choose its Table first')).toBeDisabled()
 })

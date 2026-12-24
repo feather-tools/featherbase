@@ -2,7 +2,7 @@
 // that is not a clash, bulk edit beside the ticks, the keyboard, two clicks in
 // a row, the phone cards, List And Record's cards, and an unmarked column.
 import { tableHref } from 'shared'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, vi } from 'vitest'
 import { grantRole } from 'server/test/fixtures'
@@ -98,6 +98,31 @@ test('a save the server refuses goes back, with the reason and a link to the row
   fireEvent.click(await tick('Send the invoice'))
   await waitFor(() => expect(screen.queryByTestId('tick-refused')).toBeNull())
   await waitFor(async () => expect(await done(admin, 'b')).toBe(false))
+})
+
+test('two ticks on one row before the first one shows are one save', async ({ admin }) => {
+  await seed(admin, [{ column_name: 'paid', label: 'Paid', column_type: 'Check', in_list_view: true }])
+  await open(admin)
+  const real = globalThis.fetch
+  let saves = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (init?.method === 'PATCH') saves++; return real(input, init) })
+  const milk = await tick('Buy milk')
+  const paid = await screen.findByRole('checkbox', { name: 'Paid: Buy milk' })
+  act(() => { milk.click(); paid.click() })
+  await waitFor(async () => expect(await done(admin, 'a')).toBe(true))
+  expect(saves).toBe(1)
+  await waitFor(() => expect(milk).not.toHaveAttribute('aria-busy'))
+})
+
+test('a refusal about another column names it as the list does', async ({ admin }) => {
+  const place = { column_name: 'place', label: 'Where To', column_type: 'Data' }
+  await seed(admin, [place])
+  await open(admin)
+  const real = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (init?.method === 'PATCH'
+    ? Response.json({ error: { type: 'ValidationError', message: 'Not saved', fields: { place: 'say where before it is done' } } }, { status: 417 }) : real(input, init)))
+  fireEvent.click(await tick('Buy milk'))
+  expect(await screen.findByTestId('tick-refused')).toHaveTextContent('Not saved — Where To: say where before it is done')
 })
 
 test('a save that never reached the server goes back and says so', async ({ admin }) => {

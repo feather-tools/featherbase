@@ -56,6 +56,13 @@ describe('an app\'s choices (#1673)', () => {
     expect([await kept(priya), await kept(meena)]).toEqual(['Tiles', 'Table'])
   })
 
+  test('a request that is not JSON is refused, and the choice stays', async ({ admin, createUser }) => {
+    const as = await asha(admin, createUser)
+    await save(as, 'Table')
+    const res = await as.fetch(at(), { method: 'PUT', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'actionproof@1.0.0' }, body: '{ "value":' })
+    expect([res.status, await kept(as)]).toEqual([400, 'Table'])
+  })
+
   test('each choice is kept beside the others, whatever it holds, and null clears one', async ({ admin, createUser }) => {
     const as = await asha(admin, createUser)
     for (const [name, value] of [['layout', 'Tiles'], ['open', false], ['columns', ['a', 'b']], ['__proto__', { wide: true }]] as const)

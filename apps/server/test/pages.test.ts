@@ -214,3 +214,12 @@ describe('#1410 the page tools of /mcp', () => {
     expect((await admin.get<Listing>('/api/pages')).pages.map((p) => p.name)).toEqual(['reorder-plan'])
   })
 })
+
+test('what went wrong is kept only when the request says what and in which version', async ({ admin }) => {
+  await admin.post(PAGE, page('reorder-plan'))
+  for (const body of ['{ "problem":', JSON.stringify({ problem: 'lines is not defined' })]) {
+    const res = await admin.fetch('/api/pages/reorder-plan/problem', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    expect(res.status).toBe(417)
+  }
+  expect((await admin.get<Opened>('/api/pages/reorder-plan')).problem).toBeNull()
+})

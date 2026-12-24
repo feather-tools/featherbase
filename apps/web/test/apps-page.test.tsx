@@ -359,6 +359,13 @@ test('an installed app is disabled after a confirmation, and enabled again in on
     expect(dialog).toHaveTextContent('Disabling Other tasks stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(await admin.get('/api/apps')).toMatchObject({ installed: [expect.objectContaining({ name: 'other', enabled: true })] })
+    // Escape, or a click outside the question, leaves it too.
+    await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
+    await userEvent.click(screen.getByRole('dialog').parentElement!)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disable' }))
     expect(await within(details).findByRole('button', { name: 'Enable app' })).toBeInTheDocument()
@@ -386,4 +393,3 @@ committedTest('an app being prepared shows so in the list, and the page follows 
     }
   })
 }, 30000)
-
