@@ -541,6 +541,66 @@ function InlineChildren({
   )
 }
 
+/** A sub-table's rows, only read: each cell by its column's type, under the columns this person may read. `byName`: a
+ *  linked row reads by its name, as on a record's own page; in a list's opened row, by its key. */
+export function SubTableRows({ field, rows, settings, byName = false, ...named }: {
+  field: import('../lib/meta').ColumnDef
+  rows: Record<string, unknown>[]
+  settings: Settings
+  byName?: boolean
+  'aria-labelledby'?: string
+}) {
+  const { t } = useI18n()
+  const childMeta = useMeta(field.row_table ?? '')
+  if (childMeta.isError) return <p className="text-xs text-negative">These rows could not be read.</p>
+  if (!childMeta.data) return null
+  const cols = readColumns(childMeta.data)
+  return (
+    <table className="w-full text-xs" {...named}>
+      <thead>
+        <tr>
+          {cols.map((c) => (
+            <th key={c.column_name} className={headCellClasses({ kind: columnKind(c), className: 'h-auto rounded-none py-1 text-xs' })}>
+              {c.label ?? c.column_name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={String(r.row_id ?? i)}>
+            {cols.map((c) => (
+              <td key={c.column_name} className={cellClasses({ kind: columnKind(c), className: 'h-auto py-1 text-xs text-ink' })}>
+                {byName && c.column_type === 'Reference' && c.table_column && r[c.table_column] && r[c.column_name] ? (
+                  <RowLink table={String(r[c.table_column])} rowId={String(r[c.column_name])} />
+                ) : c.column_type === 'Reference' && c.reference_table && r[c.column_name] ? (
+                  byName ? <RowLink table={c.reference_base ?? c.reference_table} rowId={String(r[c.column_name])} />
+                    : <NestedLink table={c.reference_base ?? c.reference_table} rowId={String(r[c.column_name])} />
+                ) : (
+                  c.column_type === 'Choice' && r[c.column_name] != null
+                    ? choiceLabel(String(r[c.column_name]), c.choice_labels, t)
+                    : cell(r[c.column_name], c.column_type, settings)
+                )}
+              </td>
+            ))}
+          </tr>
+        ))}
+        {!rows.length && (
+          <tr>
+            <td colSpan={cols.length} className="px-3 py-3 text-center text-ink-subtle">
+              No rows
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  )
+}
+
+/** The columns a sub-table's rows show: not one the Table hides, nor one this person may not read. */
+const readColumns = (meta: import('../lib/meta').TableMeta) => meta.columns.filter((f) =>
+  !NO_COLUMN_TYPES.has(f.column_type) && !f.hidden && (meta.readable_columns?.includes(f.column_name) ?? true))
+
 function InlineChildGrid({
   field,
   rows,
@@ -550,53 +610,15 @@ function InlineChildGrid({
   rows: Record<string, unknown>[]
   settings: Settings
 }) {
-  const { t } = useI18n()
   const childMeta = useMeta(field.row_table ?? '')
   if (!childMeta.data) return null
-  const cols = childMeta.data.columns.filter(
-    (f) => !NO_COLUMN_TYPES.has(f.column_type) && !f.hidden,
-  )
-  const currencyCols = cols.filter((c) => c.column_type === 'Currency')
+  const currencyCols = readColumns(childMeta.data).filter((c) => c.column_type === 'Currency')
   return (
     <div className="overflow-hidden rounded-control bg-surface" data-testid={`inline-children-${field.column_name}`}>
       <div className="px-3 py-1 text-xs font-semibold text-ink-muted">
         {field.label ?? field.column_name} ({fmtCount(rows.length)})
       </div>
-      <table className="w-full text-xs">
-        <thead>
-          <tr>
-            {cols.map((c) => (
-              <th key={c.column_name} className={headCellClasses({ kind: columnKind(c), className: 'h-auto rounded-none py-1 text-xs' })}>
-                {c.label ?? c.column_name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={String(r.row_id ?? i)}>
-              {cols.map((c) => (
-                <td key={c.column_name} className={cellClasses({ kind: columnKind(c), className: 'h-auto py-1 text-xs text-ink' })}>
-                  {c.column_type === 'Reference' && c.reference_table && r[c.column_name] ? (
-                    <NestedLink table={c.reference_base ?? c.reference_table} rowId={String(r[c.column_name])} />
-                  ) : (
-                    c.column_type === 'Choice' && r[c.column_name] != null
-                      ? choiceLabel(String(r[c.column_name]), c.choice_labels, t)
-                      : cell(r[c.column_name], c.column_type, settings)
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {!rows.length && (
-            <tr>
-              <td colSpan={cols.length} className="px-3 py-3 text-center text-ink-subtle">
-                No rows
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      <SubTableRows field={field} rows={rows} settings={settings} />
       {currencyCols.length > 0 && rows.length > 0 && (
         <div className="bg-subtle px-3 py-1 text-xs text-ink-muted">
           {currencyCols

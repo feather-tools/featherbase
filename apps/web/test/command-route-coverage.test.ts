@@ -45,6 +45,7 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/waiting-for-access': 'manager page catalogue',
   '/featherbase/admin/instance-health': 'manager page catalogue',
   '/featherbase/admin/apps': 'manager page catalogue',
+  '/featherbase/admin/apps/$name/remove': 'requires a chosen app, from its details on the Apps page (#1765)',
   '/featherbase/admin/glossary': 'page catalogue',
   '/featherbase/admin/setup': 'manager page catalogue',
   '/featherbase/admin/setup/person': 'Administrator-only page catalogue',

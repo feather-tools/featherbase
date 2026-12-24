@@ -201,13 +201,13 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
       {!NO_COLUMN_TYPES.has(column.column_type) && (
         <PaneSection title="Needs">
           {/* needs-column: the column that must be filled first. Saved at once; the server refuses a required column. */}
-          <select className={inputClasses()} aria-label="Needs" value={column.needs_column ?? ''} disabled={save.isPending}
+          <Select aria-label="Needs" value={column.needs_column ?? ''} disabled={save.isPending}
             onChange={(e) => change({ needs_column: e.target.value || null })} data-testid="column-pane-needs">
             <option value="">Nothing</option>
             {def.columns.filter((c) => c.column_name !== column.column_name && !NO_COLUMN_TYPES.has(c.column_type)).map((c) => (
               <option key={c.column_name} value={c.column_name}>{nameOf(c)}</option>
             ))}
-          </select>
+          </Select>
           <p className="mt-1 text-xs text-ink-muted">Until it is filled, the field waits, greyed out, and holds no value.</p>
         </PaneSection>
       )}

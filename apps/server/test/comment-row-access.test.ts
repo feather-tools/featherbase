@@ -120,7 +120,8 @@ describe('#342: comments follow the row they are on', () => {
     )
     expect(activity.comments).toEqual([expect.objectContaining({ content: 'my note', row_id: expect.any(String) })])
     const res = await agent.fetch(`/api/activity/${encodeURIComponent(PLAIN)}/${encodeURIComponent('nope')}`)
-    await expectStatus(res, 404)
+    // They read their own rows only, so they are not told that a row is not there (#1740).
+    await expectStatus(res, 403)
   })
 })
 

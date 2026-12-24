@@ -21,10 +21,10 @@ import { actingAs, runViewingAs } from './view-as-context'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
-import { ROW_KEY, getMeta, resolveTableName } from './meta'
+import { ROW_KEY, fileColumns, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
-import { rowForCaller } from './row-readers'
+import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
 import { loadControllers } from './controllers'
@@ -491,10 +491,15 @@ export const REDIRECT_PROVIDERS = { google: GOOGLE, microsoft: MICROSOFT } as co
 // records. Start over on the admin address instead, before any challenge or
 // cookie is minted here (and before this host's budget is charged).
 function startGoogleOnAdmin(c: Context, next: () => Promise<void>) {
+  return toListedAddress(c) ?? next()
+}
+
+/** The same address on the listed Admin host, when the request came to a host the list does not name. */
+function toListedAddress(c: Context) {
   const list = config.instanceAddresses
-  if (!list || matchAddress(list, requestHost(c.req.url))) return next()
+  if (!list || matchAddress(list, requestHost(c.req.url))) return null
   const url = new URL(c.req.url)
-  return c.redirect(`${linkAddress(list, url.hostname.toLowerCase()).address}${url.pathname}${url.search}`)
+  return c.redirect(`${linkAddress(list, requestHost(c.req.url)).address}${url.pathname}${url.search}`)
 }
 
 async function startRedirectSignIn(c: Context, provider: RedirectProvider) {
@@ -729,6 +734,8 @@ app.get('/api/handoff/bind', publicLimit('HANDOFF'), async (c) => {
 // and in every proxy log); this reuses the same one-time handoff code and the
 // SPA's existing /oauth-callback page, so there is no second way in and no
 // new client code.
+// #1807: on an unlisted host it moves first: the code it hands over works only on the address that made it.
+app.get('/preview', (c, next) => toListedAddress(c) ?? next())
 app.get('/preview', async (c) => {
   const config = previewLogin()
   if (!config || !previewKeyMatches(c.req.query('key'), config.key)) return c.notFound()
@@ -897,6 +904,11 @@ app.get('*', (c, next) => {
   if (!legacyHumanRoot.test(url.pathname)) return next()
   return c.redirect(`/featherbase${url.pathname}${url.search}`, 308)
 })
+
+// #1807: a page on a host the list does not name moves to the listed one before anyone signs in. A sign-in
+// belongs to one address, so one finished elsewhere would lose the page and not count here.
+// An API call stays, even one that accepts HTML.
+app.get('*', (c, next) => (isPageNavigation(c) && !c.req.path.startsWith('/api/') ? toListedAddress(c) : null) ?? next())
 
 // #488: an address that opens an app shows that app and the sign-in pages it
 // needs, nothing else. `/`, every other Featherbase page and every other app's
@@ -1539,6 +1551,10 @@ app.post('/api/upload_file', async (c) => {
   // its holders legitimately attach to their own rows.
   const refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
   const refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
+  // #1704: the file column it was chosen for, so the column's restriction covers it, saved there or not.
+  const refColumn = typeof body.ref_column === 'string' && body.ref_column ? body.ref_column : null
+  if (refColumn && !(refTable && fileColumns(await getMeta(refTable)).includes(refColumn)))
+    throw new AppError('ValidationError', `${refColumn} is not a file column of ${refTable ?? 'any Table named'}`)
   // A ref_table with no ref_name attaches to the TABLE rather than to any
   // one row (DEL-R7 registers such files so deleting the Table sweeps them),
   // so the Table's own read grant is what there is to check.
@@ -1573,7 +1589,7 @@ app.post('/api/upload_file', async (c) => {
     },
     who(c),
     'insert',
-    { uploadedFileUrl: stored.file_url, attachedRowWritable },
+    { uploadedFileUrl: stored.file_url, attachedRowWritable, ...(refColumn ? { uploadedForColumn: refColumn } : {}) },
   )
   // thumbnail_url is a read_only, system-managed field, so it's set with a
   // direct write (the save lifecycle ignores client values for read_only
@@ -1593,7 +1609,7 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
+    select row_id, file_url, ref_table, ref_name, ref_column, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {
@@ -2122,11 +2138,16 @@ app.get('/api/table/:table', async (c) => {
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
     // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
-    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
-    if (!byShare) await assertPermission(user.row_id, stored, 'read')
+    const byRole = await hasPermission(user.row_id, stored, 'read')
+    const byShare = !byRole && await hasSharedRow(user.row_id, stored)
+    // #1755: a sub-table's rows arrive with their record, so its layout does too, with the columns read there as well as
+    // those their own right on it gives.
+    const onRecords = !byShare && meta.kind === 'sub_table' ? await columnsReadOnRecords(user.row_id, stored) : null
+    if (!byShare && !onRecords) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*'])
+      : new Set([...onRecords ?? [], ...byRole ? await permittedColumns(user.row_id, stored, 'read') : []])
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     // #1342: no read or write takes a credential column, so neither list offers one.

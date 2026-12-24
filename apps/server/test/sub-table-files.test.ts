@@ -197,8 +197,8 @@ describe('#1735: a file in a sub-table row belongs to the record', () => {
     const onRow = await uploaded(writer, 'on-row.png', LINE)
     const check = await save(writer, { lines: [{ photo: open }, { photo: loose }, { photo: onRow }] })
     // As they were left before this change: one for the sub-table only, one on the sub-table row itself.
-    await sql`update file set ref_table = ${LINE}, ref_name = null where file_url = ${loose}`
-    await sql`update file set ref_table = ${LINE}, ref_name = ${check.lines[2]!.row_id} where file_url = ${onRow}`
+    await sql`update file set ref_table = ${LINE}, ref_name = null, ref_column = null where file_url = ${loose}`
+    await sql`update file set ref_table = ${LINE}, ref_name = ${check.lines[2]!.row_id}, ref_column = null where file_url = ${onRow}`
     expect(await tiedTo(open)).toEqual({ table: LINE, row: null })
     expect(await opens(api, open)).toBe(200)
     expect(await opens(reader, loose)).toBe(403)
