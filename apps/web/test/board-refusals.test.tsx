@@ -70,17 +70,22 @@ test('Board: a card dropped after someone else deleted its row says why it did n
   expect(await screen.findByTestId('kanban-error')).toHaveTextContent(/not found/i)
 })
 
-test('Board: pressing a card\'s title link does not pick the card up', async ({ admin }) => {
+test('Board: a card dragged by its name moves, and only by the main button', async ({ admin }) => {
   await seedBoard(admin)
   await renderApp(`/featherbase/admin/table/${tableSlug(BOARD)}/view/kanban`, admin)
   await waitFor(() => expect(screen.getAllByTestId('kanban-card')).toHaveLength(1))
-  const before = ((await admin.get(`/api/table/${enc(BOARD)}/d1`)) as { updated_at: string }).updated_at
-  fireEvent.pointerDown(within(screen.getByTestId('kanban-card')).getByRole('link', { name: 'Deal One' }))
+  const name = () => within(screen.getByTestId('kanban-card')).getByRole('link', { name: 'Deal One' })
   landOn('kanban-column-Won')
+  // The other button opens the link's menu.
+  fireEvent.pointerDown(name(), { button: 2 })
   fireEvent.pointerUp(screen.getByTestId('kanban-view'))
   await new Promise((r) => setTimeout(r, 200))
   expect(within(screen.getByTestId('kanban-column-Open')).getByText('Deal One')).toBeInTheDocument()
-  expect(((await admin.get(`/api/table/${enc(BOARD)}/d1`)) as { updated_at: string }).updated_at).toBe(before)
+  // The browser's own drag of a link would take the pointer away.
+  expect(fireEvent.dragStart(name())).toBe(false)
+  fireEvent.pointerDown(name())
+  fireEvent.pointerUp(screen.getByTestId('kanban-view'))
+  await waitFor(() => expect(within(screen.getByTestId('kanban-column-Won')).getByText('Deal One')).toBeInTheDocument())
 })
 
 test('Calendar: an event dropped after someone else deleted its row says why it did not move', async ({ admin }) => {
@@ -94,16 +99,17 @@ test('Calendar: an event dropped after someone else deleted its row says why it 
   expect(await screen.findByTestId('calendar-error')).toHaveTextContent(/not found/i)
 })
 
-test('Calendar: pressing an event\'s title link does not pick the event up', async ({ admin }) => {
+test('Calendar: an event dragged by its name moves', async ({ admin }) => {
   await seedSchedule(admin, { row_id: 's1', title: 'Kickoff', start_date: thisMonth(3) })
   await renderApp(`/featherbase/admin/table/${tableSlug(SCHED)}/view/calendar`, admin)
   const from = await screen.findByTestId(`cal-cell-${thisMonth(3)}`)
-  fireEvent.pointerDown(await within(from).findByRole('link', { name: 'Kickoff' }))
+  const name = await within(from).findByRole('link', { name: 'Kickoff' })
+  expect(fireEvent.dragStart(name)).toBe(false)
+  fireEvent.pointerDown(name)
   landOn(`cal-cell-${thisMonth(5)}`)
   fireEvent.pointerUp(screen.getByTestId('calendar-view'))
-  await new Promise((r) => setTimeout(r, 200))
-  expect(within(screen.getByTestId(`cal-cell-${thisMonth(3)}`)).getByText('Kickoff')).toBeInTheDocument()
-  expect(String(((await admin.get(`/api/table/${enc(SCHED)}/s1`)) as { start_date: string }).start_date).slice(0, 10)).toBe(thisMonth(3))
+  await waitFor(() => expect(within(screen.getByTestId(`cal-cell-${thisMonth(5)}`)).getByText('Kickoff')).toBeInTheDocument())
+  expect(String(((await admin.get(`/api/table/${enc(SCHED)}/s1`)) as { start_date: string }).start_date).slice(0, 10)).toBe(thisMonth(5))
 })
 
 test('Timeline: a bar resized after someone else deleted its row says why it did not change', async ({ admin }) => {
