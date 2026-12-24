@@ -165,13 +165,15 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   const written = (text.trim() !== '' && text !== first) || person !== null || (kind === 'change_kind' && newKind !== comment.kind)
   useEffect(() => { keep.current({ form: kind, text, person, newKind, was }, written) }, [kind, text, person, newKind, was, written])
   const asker = firstName(comment.author_name)
+  // Whether the reply was the answer: somebody else's may have come first.
+  const answered = useRef(false)
   const id = comment.row_id
   const content = text.trim()
 
   const FORMS: Record<FormKind, { label: string; hint?: string; button: string; send: () => Promise<unknown>; said?: string }> = {
     reply: {
-      label: 'Your Reply', button: 'Reply', send: () => actions.onReply(id, { content }),
-      ...(comment.may.includes('answer') && { hint: `${asker} is told, and closes the question once satisfied.`, said: `Answered. ${asker} can now close it or ask again.` }),
+      label: 'Your Reply', button: 'Reply', send: async () => { answered.current = (await actions.onReply(id, { content }))?.reply_as === 'Answer' },
+      ...(comment.may.includes('answer') && { hint: `${asker} is told, and closes the question once satisfied.` }),
     },
     ask_again: {
       label: 'What Is Still Missing?', hint: `The question opens again for ${firstName(comment.question?.with.name ?? '')}.`, button: 'Ask Again',
@@ -197,7 +199,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   const optional = kind === 'pass_on' || kind === 'close_unanswered'
   async function save() {
     if (!filledIn(box.current) || (!content && !optional && kind !== 'change_kind')) return
-    if (await run(form.send)) onDone(form.said)
+    if (await run(form.send)) onDone(answered.current ? `Answered. ${asker} can now close it or ask again.` : form.said)
   }
   const field = { value: text, readOnly: busy, required: !optional, autoFocus: kind !== 'pass_on' && !draft }
   return (
@@ -254,7 +256,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
   function done(said?: string) {
-    if ((form === 'reply' && !may.includes('answer')) || form === 'ask_again') setThreadOpen(true)
+    if ((form === 'reply' && !said) || form === 'ask_again') setThreadOpen(true)
     leave()
     onSaid(said ?? null)
   }

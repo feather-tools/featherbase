@@ -81,7 +81,8 @@ export interface ConversationProps {
   mayComment: boolean
   people?: ConversationPeople
   onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; only_me?: boolean }) => Promise<unknown>
-  onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<unknown>
+  /** Resolves to the reply as saved: only the server knows whether it was the answer. */
+  onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<{ reply_as?: string | null } | void>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
   /** `noLongerNeeded`: why, or nothing, for a question that still waits. */
   onClose: (commentId: string, noLongerNeeded?: string) => Promise<unknown>

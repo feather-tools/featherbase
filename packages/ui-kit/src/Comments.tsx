@@ -45,12 +45,13 @@ export function useCommentActions() {
   const calls = usePlatform()
   const changed = usePlatformChange()
   return ({ table, row_id }: { table: string; row_id: string }) => {
-    const sent = async (call: Promise<unknown>) => {
+    const sent = async <T,>(call: Promise<T>): Promise<T> => {
       // A refusal says why in the platform's words; anything else was not answered, and says no more than that.
-      await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
+      const done = await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
       await changed(COMMENTS_TOPIC)
+      return done
     }
-    const save = (values: Record<string, unknown>) => sent(calls.post('/api/save_row', { table: 'Comment', row: values }))
+    const save = (values: Record<string, unknown>) => sent(calls.post<{ reply_as?: string | null }>('/api/save_row', { table: 'Comment', row: values }))
     const on = `/api/conversation/${encodeURIComponent(table)}/${encodeURIComponent(row_id)}`
     const question = (id: string) => `/api/questions/${encodeURIComponent(id)}`
     const find = async <T,>(query: string, more = '') => (await calls.get<{ people: T[] }>(`${on}/people?q=${encodeURIComponent(query)}${more}`)).people
