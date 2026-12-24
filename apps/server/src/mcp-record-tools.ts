@@ -107,7 +107,8 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
     ({ q, limit }) => api('GET', `/api/people/pick?${new URLSearchParams({ q, ...(limit ? { limit: String(limit) } : {}) })}`))
 
   tool('comment_on_row',
-    'Add a comment to a row\'s conversation, as you: everyone who can open the row reads it. Refused where you could not comment on the row\'s page.',
+    'Add a comment to a row\'s conversation, as you: everyone who can open the row reads it. '
+    + 'To name someone so that they are told, write @[Full Name], as find_people gives the name; @name without the brackets may reach nobody. Refused where you could not comment on the row\'s page.',
     { table: tableArg, id: idArg, text: z.string().min(1).describe('The comment') }, ADDS,
     ({ table, id, text }) => api('POST', tablePath('Comment'), { ref_table: table, ref_name: id, content: text }))
 
