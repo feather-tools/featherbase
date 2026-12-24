@@ -20,6 +20,7 @@ import { getSystemSettings } from './settings'
 import { readsRow } from './runtime-mail'
 import { isBound } from './sources/dispatch'
 import { canRetire, tableRelation } from './table-engine'
+import { heldFiles, rememberFileColumns } from './file-columns'
 import { gridRows } from './grid-rows'
 import { actingAs, asOneself, type ActingMark } from './view-as-context'
 import { sessionScope } from './view-as'
@@ -325,6 +326,8 @@ async function undoAsOneself(user: SessionUser, id: string) {
       const undone: Row[] = []
       state.reason = await tx.savepoint(async (sp) => {
         let to: Row | null | undefined
+        const db = sp as unknown as Db
+        const filesBefore = await heldFiles(db, meta!, rowId)
         for (const change of changes) {
           if (to && change.after && !sameInstant((change.after as Row).updated_at, to.updated_at)) break
           if (change.kind === 'created') {
@@ -348,6 +351,8 @@ async function undoAsOneself(user: SessionUser, id: string) {
           to = change.kind === 'created' ? null : change.before as Row
           undone.push(change)
         }
+        // #1751: a file is back in the column it was in, and remembers it.
+        if (to) await rememberFileColumns(db, meta!, rowId, String(to.created_by), user.row_id, filesBefore)
         state.to = to
         return undefined
       }).catch((error: unknown) => error instanceof AppError ? error.message : `It could not be put back: ${error instanceof Error ? error.message : 'the database refused it'}`)

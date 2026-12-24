@@ -3,12 +3,12 @@
 // record are scenarios/record-files.test.tsx.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Files, PlatformProvider, PlatformRefusal, filesPath, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 
-const QUOTE = { row_id: 'F-1', file_name: 'quote.pdf', file_url: '/private/files/ab_quote.pdf', is_private: true, thumbnail_url: null, may_remove: true }
+const QUOTE = { row_id: 'F-1', file_name: 'quote.pdf', file_url: '/private/files/ab_quote.pdf', is_private: true, thumbnail_url: null, may_remove: true, shown_in_place: true }
 const NOTES = { ...QUOTE, row_id: 'F-2', file_name: 'notes.txt', file_url: '/private/files/cd_notes.txt', may_remove: false }
 
 function renderFiles({ files = [QUOTE, NOTES], upload = true, readOnly = false, calls = {} }: { files?: object[]; upload?: boolean; readOnly?: boolean; calls?: Partial<PlatformCalls> } = {}) {
@@ -26,11 +26,68 @@ function renderFiles({ files = [QUOTE, NOTES], upload = true, readOnly = false, 
   return { ...made, get }
 }
 
-// The address, never a copy of the file made in the page: only then do the server's headers decide that an uploaded
-// web page or SVG is saved and never runs as the app (apps/server/test/record-files.test.ts).
-test('each file opens at its own address, with nothing of the sign-in in it', async () => {
+test('each file has its own address, with nothing of the sign-in in it', async () => {
   renderFiles()
   expect(await screen.findByRole('link', { name: 'quote.pdf' })).toHaveAttribute('href', '/private/files/ab_quote.pdf')
+})
+
+// #1704: the browser's cookie may be another account's than the page's, so a file is read through the page's own calls.
+// Whether it is shown or saved stays the server's to say, of the very answer that carried it
+// (apps/server/test/record-files.test.ts).
+describe('a file opens as the account the page is using', () => {
+  const tab = { location: { href: '' }, opener: {}, close: vi.fn() }
+  const opened = vi.fn(() => tab as unknown as Window)
+  const saved: string[] = []
+  beforeEach(() => {
+    tab.location.href = ''; saved.length = 0; vi.clearAllMocks()
+    vi.stubGlobal('open', opened)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:copy')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download) })
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const answers = (inPlace: boolean) => vi.fn(async () => ({ blob: new Blob(['x']), name: 'quote.pdf', inPlace }))
+  // userEvent would follow the anchor through the click stubbed above; a plain press is what is meant.
+  const press = async (name: string, init = {}) => fireEvent.click(await screen.findByRole('link', { name }), init)
+
+  test('one the browser shows opens in a new tab', async () => {
+    const { download } = renderFiles({ calls: { download: answers(true) } })
+    expect(await press('quote.pdf')).toBe(false)
+    await waitFor(() => expect(tab.location.href).toBe('blob:copy'))
+    expect(download).toHaveBeenCalledWith('/private/files/ab_quote.pdf')
+    expect(tab.opener).toBeNull()
+    expect(saved).toEqual([])
+  })
+
+  test('one the server says to save is saved under its name, and never opened, even where the list said it could be', async () => {
+    renderFiles({ files: [QUOTE, { ...NOTES, shown_in_place: false }], calls: { download: answers(false) } })
+    await press('notes.txt')
+    await waitFor(() => expect(saved).toEqual(['quote.pdf']))
+    expect(opened).not.toHaveBeenCalled()
+    await press('quote.pdf')
+    await waitFor(() => expect(saved).toHaveLength(2))
+    expect(tab.location.href).toBe('')
+    expect(tab.close).toHaveBeenCalled()
+  })
+
+  test('a refusal is said on the page, and no empty tab is left', async () => {
+    renderFiles({ calls: { download: async () => { throw new PlatformRefusal('You may not open this', 403, 'PermissionError') } } })
+    await press('quote.pdf')
+    await waitFor(() => expect(screen.getByTestId('attach-error')).toHaveTextContent('You may not open this'))
+    expect(tab.close).toHaveBeenCalled()
+  })
+
+  test('a file is saved when the browser allows no new tab', async () => {
+    opened.mockReturnValueOnce(null as unknown as Window)
+    renderFiles({ calls: { download: answers(true) } })
+    await press('quote.pdf')
+    await waitFor(() => expect(saved).toEqual(['quote.pdf']))
+  })
+
+  test("a press that asks the browser for its own way of opening a link is left to it", async () => {
+    const { download } = renderFiles({ calls: { download: answers(true) } })
+    expect(await press('quote.pdf', { metaKey: true })).toBe(true)
+    expect(download).not.toHaveBeenCalled()
+  })
 })
 
 test('a file is added to the record without asking for it to be public, and the list is read again', async () => {

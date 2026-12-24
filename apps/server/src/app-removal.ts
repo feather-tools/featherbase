@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto'
 import { withTransaction, sql } from './db'
 import { AppError } from './errors'
+import { leaveFileColumn } from './file-column-names'
 import { afterCommitOf, afterDocumentCommit, discardingEffects } from './action-transaction'
 import { allowedTables, anyTableLinkColumns } from './any-table-link'
 import { ofAvailableApps, provisionApp } from './app-lifecycle'
@@ -340,6 +341,7 @@ async function loosenLinks(going: string[], staying: string[], user: string, blo
       where parent = any(${staying}) and (reference_table = any(${going}) or row_table = any(${going})) order by 1, 2`) {
     const table = String(c.parent), column = String(c.column_name)
     if (c.column_type === 'Sub-table') {
+      await leaveFileColumn(sql, table, column)
       await sql`delete from column_def where parent = ${table} and column_name = ${column}`
       await sql`delete from custom_field where dt = ${table} and column_name = ${column}`
       changes.push({ table, column, rows: 0, becomes: 'gone' })
