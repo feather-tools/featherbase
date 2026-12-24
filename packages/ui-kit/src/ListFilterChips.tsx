@@ -37,11 +37,7 @@ function asText(value: unknown): string {
   try {
     return String(value)
   } catch {
-    try {
-      return JSON.stringify(value) ?? ''
-    } catch {
-      return ''
-    }
+    return JSON.stringify(value)
   }
 }
 
