@@ -61,7 +61,7 @@ choice, and separate what you measured from what you assume.
 
 Shortcuts: the dev login is Administrator / admin; agents
 connect at /mcp with an access token I issue from my account page; the repo's
-Tickets app (example-apps/tickets) is a fuller app to compare against.
+made-up Repairs app (test-apps/repairs) is a complete app to compare against.
 ```
 
 The agent does the work on your machine; nothing is sent anywhere except to
@@ -243,8 +243,8 @@ jobs and email, and installable apps. All of it is specified in
 
 **Apps on top**
 - Installable apps add their own Tables, roles and pages on the same platform.
-  The repo ships [Tickets](example-apps/tickets) (requests with types, routing
-  and approvals). Apps built for one client live in that client's own repository.
+  Apps built for one client live in that client's own repository. The repo ships
+  none; its tests use a small made-up one, [Repairs](test-apps/repairs).
 
 </details>
 
@@ -367,7 +367,7 @@ flowchart TB
 | `apps/web` | React UI: the one list view and form view, admin, import wizard |
 | `packages/ui-kit` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/ui-kit/look-kit)) |
 | `packages/shared` | Contracts and types shared by server and web |
-| `example-apps` · `client-apps` | Apps shipped with the platform · apps built for one client |
+| `client-apps` · `test-apps` | Apps built for one client · made-up apps the tests install |
 | `openspec/specs` | What the system promises: the sole authority on behaviour |
 | `adr` | Decisions and why ([stack](adr/0006-stack-react-hono-postgres.md), [layers](adr/0011-platform-app-instance.md), [agents over MCP](adr/0021-agents-reach-featherbase-through-the-http-api-over-mcp.md)) |
 

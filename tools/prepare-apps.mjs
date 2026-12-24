@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// `pnpm apps:prepare`: install and build the apps this repo ships that are their
-// own npm projects (Tickets, with its package-lock.json), and build the
-// scope-proof fixture. It does not test them: that is each app's `npm test`,
-// and CI's app-tests and unit-web jobs.
+// `pnpm apps:prepare`: install and build the made-up apps the tests and the
+// made-up site use that need it: Repairs, its own npm project with its own
+// package-lock.json, and the scope-proof fixture.
 //
 // They are run with npm, as their lockfiles say, but in npm's own environment.
 // pnpm hands its settings to every script it runs as npm_config_* variables
@@ -19,8 +18,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)))
 
 const steps = [
-  ['ci', '--prefix', 'example-apps/tickets', '--ignore-scripts'],
-  ['run', 'build', '--prefix', 'example-apps/tickets'],
+  ['ci', '--prefix', 'test-apps/repairs', '--ignore-scripts'],
+  ['run', 'build', '--prefix', 'test-apps/repairs'],
   ['run', 'build', '--prefix', 'test-apps/scope-proof'],
 ]
 for (const args of steps) {

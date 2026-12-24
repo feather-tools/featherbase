@@ -1,0 +1,6 @@
+{
+  "name": "@featherbase-learning/other",
+  "type": "module",
+  "featherbase": "featherbase.json",
+  "files": ["featherbase.json", "server.mjs", "client"]
+}

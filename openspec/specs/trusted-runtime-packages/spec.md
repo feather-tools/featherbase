@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An app such as Tickets is built and delivered on its own, separately from
+An app is built and delivered on its own, separately from
 Featherbase itself. Installing it, opening it, upgrading it, and turning it
 off keeps its data safe, keeps it out of every other app's way, and never
 requires rebuilding Featherbase. Featherbase only installs apps that have
@@ -531,10 +531,10 @@ Then the platform destination is named "Featherbase"
 #### Scenario: An installed app preserves the platform name
 
 ```gherkin
-Given the user is a System Manager with Tickets installed
-When the user inspects the destination switcher while using Tickets
+Given the user is a System Manager with Repairs installed
+When the user inspects the destination switcher while using Repairs
 Then the platform destination is named "Featherbase"
-And Tickets retains its own app name
+And Repairs retains its own app name
 ```
 
 ### Requirement: An app owns its screen under the shared top bar
@@ -544,26 +544,26 @@ An app SHALL own its address, document, state, content and styling outside share
 #### Scenario: A missing piece stays missing
 
 ```gherkin
-Given the user is using Tickets
-When a piece of Tickets' content cannot load
+Given the user is using Repairs
+When a piece of Repairs' content cannot load
 Then that piece is shown as missing
-And neither Tickets' home nor Featherbase replaces it
+And neither Repairs' home nor Featherbase replaces it
 ```
 
 #### Scenario: Signing in returns to the app that was opened
 
 ```gherkin
 Given the user is signed out
-When the user opens a nested Tickets address with a selected ticket and signs in
-Then the same address and selected ticket survive refreshing the page
+When the user opens a nested Repairs address with a selected repair and signs in
+Then the same address and selected repair survive refreshing the page
 ```
 
 #### Scenario: An app can be delivered without rebuilding core
 
 ```gherkin
-Given Featherbase has been built without Tickets' client files
-When built Tickets is installed
-Then Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
+Given Featherbase has been built without Repairs' client files
+When built Repairs is installed
+Then Repairs opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
 ```
 
 ### Requirement: An app's page follows the person's theme
@@ -594,13 +594,13 @@ step. An app that provides people's scope SHALL be told, each time it works out 
 person holds. Both SHALL be the roles Featherbase itself enforces for the person, read fresh, and an app SHALL learn
 only that person's own roles, never another person's.
 
-#### Scenario: Tickets offers a step to the holder of a role
+#### Scenario: Repairs offers a step to the holder of a role
 
 ```gherkin
-Given a Data Quality Issue that Bala has marked fixed
-And a person who holds the "Data Quality Verifier" role and is not involved in the ticket
-When that person opens the ticket in Tickets
-Then Tickets offers that person the verification
+Given a repair that Bala has been given and has started
+And a person who holds the "Repairs Team" role and is not involved in the repair
+When that person opens the repair in Repairs
+Then Repairs offers that person to finish it
 ```
 
 #### Scenario: A role taken away stops counting at once
@@ -615,9 +615,9 @@ An **App** SHALL be able to name an **accent**, one of the colours Featherbase p
 #### Scenario: An app's page and navigation take its accent
 
 ```gherkin
-Given Tickets names the green accent
-When the user opens Tickets
-Then Tickets' main buttons and its selected view in the shared navigation are green
+Given Repairs names the green accent
+When the user opens Repairs
+Then Repairs' main buttons and its selected view in the shared navigation are green
 When the user switches to the dark theme in the shared bar
 Then they are the dark theme's green
 ```
@@ -1303,6 +1303,78 @@ And the app "Depot" is switched off
 When the user deletes the order, for good or not
 Then the delete is refused
 And the order is still there
+```
+
+### Requirement: Apps can protect stable identities and retained records
+
+An app SHALL be able to refuse the renaming and deletion of its own Tables' rows, for everyone, the Administrator too.
+The refusal SHALL come before anything changes, and SHALL give nobody a permission they did not have.
+
+#### Scenario: Seeing a row that everyone shares does not let anyone rename it
+
+```gherkin
+Given Anjali has reported a repair that everyone sees in the list
+And the user is another person without the team's role
+When the user attempts to rename Anjali's repair
+Then the rename is refused and the original number still opens her private report for Anjali
+```
+
+#### Scenario: Administrator cannot erase protected history
+
+```gherkin
+Given Anjali's repair has a note of what was found
+When Administrator attempts to delete that note using the current revision
+Then deletion is refused and the note remains, attributed, in the repair's history
+```
+
+### Requirement: An app's actions and reads know their caller's own name
+
+An app's actions and reads SHALL be told the caller's own display name (the full name, or else `@username`), the name
+the caller's session already shows them. They SHALL never be told another person's name or contact data this way, and
+the caller SHALL need no permission to read Person for it.
+
+#### Scenario: Repairs records the name of the person acting
+
+```gherkin
+Given the user is signed in as Anjali
+When the user reports the repair "Freezer alarm"
+Then the repairs team sees who reported it by the name Anjali's own session shows, not by her person id
+```
+
+### Requirement: An install or enable takes effect without a restart
+
+An app installed or enabled by another process while the server runs SHALL work on its next request, with no restart,
+when this server holds exactly that app. When it cannot run here, its refusals and the Apps screen SHALL state the
+plain reason and what to do, and SHALL still be recorded and refuse.
+
+#### Scenario: An app turned on by another process works at once
+
+```gherkin
+Given Repairs was turned off and then turned on again by another process while the server ran
+When Anjali opens Repairs
+Then Repairs answers without a restart
+```
+
+#### Scenario: A changed app under the same version says why
+
+```gherkin
+Given the installed Repairs records a different build of its version than the one this server holds
+When Anjali opens Repairs
+Then the refusal says its files changed under the same version and how to fix it
+```
+
+### Requirement: An administrator may let an app read named instance Tables
+
+An administrator SHALL be able to list instance Tables in an app's declared `linked_tables` setting. That app's actions
+and reads SHALL then read those Tables, and never write them, as the caller, with the caller's own permissions: what the
+caller may not read SHALL read as nothing. System Tables and data sources SHALL be refused.
+
+#### Scenario: Repairs reads a linked instance Table as the person asking
+
+```gherkin
+Given an administrator lists a Building Table that only Pat may read in Repairs' linked_tables setting
+When Pat and Anjali open the form for a new repair
+Then Pat's Place field offers the buildings and Anjali's offers none
 ```
 
 ## Deferred

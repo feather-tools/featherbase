@@ -1,0 +1,12 @@
+{
+  "packages": [
+    "platform:test-apps/repairs"
+  ],
+  "settings": {},
+  "environments": {
+    "local": { "settings": {} },
+    "dev": { "settings": {} },
+    "staging": { "settings": {} },
+    "production": { "settings": {} }
+  }
+}

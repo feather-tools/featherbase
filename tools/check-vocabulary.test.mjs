@@ -70,7 +70,7 @@ test('an archived change keeps the words it was written with', () => {
 })
 
 test('scope: app sources, the UI kit and SDK, every app folder, openspec, docs and root markdown, minus the allowlisted files', () => {
-  for (const f of ['apps/web/src/index.css', 'apps/server/src/a/b.ts', 'openspec/changes/x/design.md', 'docs/VISION.md', 'README.md', 'CLAUDE.md', 'client-apps/x/y/README.md', 'client-apps/x/CLAUDE.md', 'packages/ui-kit/src/Board.tsx', 'packages/sdk/vite.mjs', 'example-apps/tickets/src/server.ts', 'test-apps/visits/client/main.js']) {
+  for (const f of ['apps/web/src/index.css', 'apps/server/src/a/b.ts', 'openspec/changes/x/design.md', 'docs/VISION.md', 'README.md', 'CLAUDE.md', 'client-apps/x/y/README.md', 'client-apps/x/CLAUDE.md', 'packages/ui-kit/src/Board.tsx', 'packages/sdk/vite.mjs', 'test-apps/repairs/src/server.ts', 'test-apps/visits/client/main.js']) {
     assert.equal(inScope(f), true, f)
   }
   for (const f of ['CONTEXT.md', 'apps/web/e2e/a.spec.ts', 'tools/x.mjs', 'apps/web/README.md', 'sub/README.md', 'packages/shared/src/x.ts']) {

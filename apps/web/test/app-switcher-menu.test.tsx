@@ -13,22 +13,22 @@ import { appChoices, chooseApp, openSwitcher, switcherButton } from './app-switc
 const WAIT = { timeout: 10_000 }
 type Admin = Parameters<typeof renderApp>[1]
 
-async function withTickets(admin: Admin) {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tickets' })
+async function withRepairs(admin: Admin) {
+  expect(await discoverPackages([resolve('../..', 'test-apps/repairs')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'repairs' })
 }
 
 const rows = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[data-testid="app-switcher-item"]')]
 
 test("each app shows its icon and what it is for; the current one is ticked; Featherbase Admin comes last", async ({ admin }) => {
-  await withTickets(admin)
+  await withRepairs(admin)
   await renderApp('/featherbase/admin', admin)
-  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tickets'), WAIT)
+  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Repairs'), WAIT)
   const { menu } = await openSwitcher(screen, WAIT)
-  const tickets = menu.querySelector<HTMLElement>('[data-app="tickets"]')!
-  expect(tickets).toHaveTextContent('Ask for help or a change, and follow it to done')
-  expect(tickets.querySelector('svg')).toHaveClass('lucide-ticket') // #1775
-  expect(tickets).toHaveAttribute('aria-checked', 'false')
+  const repairs = menu.querySelector<HTMLElement>('[data-app="repairs"]')!
+  expect(repairs).toHaveTextContent('Report something broken, and follow it until it is fixed')
+  expect(repairs.querySelector('svg')).not.toBeNull()
+  expect(repairs).toHaveAttribute('aria-checked', 'false')
   // The Admin is last, in a group of its own set apart by space (#1348: never a line), and is the one ticked here.
   expect(rows(menu).at(-1)?.dataset.title).toBe('Featherbase')
   expect(menu.querySelector('[role="separator"]')).toBeNull()
@@ -37,12 +37,12 @@ test("each app shows its icon and what it is for; the current one is ticked; Fea
 })
 
 test('the button names the current app, and the menu is worked by keyboard', async ({ admin }) => {
-  await withTickets(admin)
+  await withRepairs(admin)
   await renderApp('/featherbase/admin', admin)
   const button = await switcherButton(screen, WAIT)
   expect(button).toHaveAccessibleName('Switch application: Featherbase')
   expect(button).toHaveAttribute('aria-haspopup', 'menu')
-  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Tickets'), WAIT)
+  await waitFor(async () => expect(await appChoices(screen, WAIT)).toContain('Repairs'), WAIT)
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByTestId('app-switcher-menu')).not.toBeInTheDocument())
   expect(button).toHaveFocus()

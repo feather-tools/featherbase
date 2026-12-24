@@ -11,7 +11,7 @@ function folders(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const platform = join(dir, 'platform')
   const root = join(dir, 'acme-apps')
-  for (const app of [join(platform, 'example-apps', 'tickets'), join(root, 'board'), join(root, 'apps', 'shelf')]) {
+  for (const app of [join(platform, 'test-apps', 'repairs'), join(root, 'board'), join(root, 'apps', 'shelf')]) {
     mkdirSync(app, { recursive: true })
     writeFileSync(join(app, 'featherbase.json'), '{}')
   }
@@ -30,7 +30,7 @@ test('a bare path is a folder of the repository', (t) => {
 
 test('platform:<path> is an app in the platform\'s source', (t) => {
   const { platform, context } = folders(t)
-  assert.deepEqual(resolveApp('platform:example-apps/tickets', context), { entry: 'platform:example-apps/tickets', folder: join(platform, 'example-apps', 'tickets'), own: false })
+  assert.deepEqual(resolveApp('platform:test-apps/repairs', context), { entry: 'platform:test-apps/repairs', folder: join(platform, 'test-apps', 'repairs'), own: false })
 })
 
 test('inside the platform, the repository is client-apps/<name>/: the same entries resolve', (t) => {
@@ -40,7 +40,7 @@ test('inside the platform, the repository is client-apps/<name>/: the same entri
   writeFileSync(join(root, 'board', 'featherbase.json'), '{}')
   const context = { root, platform }
   assert.equal(resolveApp('board', context).folder, join(root, 'board'))
-  assert.equal(resolveApp('platform:example-apps/tickets', context).folder, join(platform, 'example-apps', 'tickets'))
+  assert.equal(resolveApp('platform:test-apps/repairs', context).folder, join(platform, 'test-apps', 'repairs'))
 })
 
 test('the older form, an address in a platform checkout, is refused with what to write', (t) => {
@@ -50,7 +50,7 @@ test('the older form, an address in a platform checkout, is refused with what to
   writeFileSync(join(root, 'board', 'featherbase.json'), '{}')
   const context = { root, platform }
   assert.throws(() => resolveApp('client-apps/acme/board', context), refusal(/has no featherbase.json .*A folder of the repository is named from its root: write "board"$/))
-  assert.throws(() => resolveApp('example-apps/tickets', context), refusal(/has no featherbase.json .*The platform has it: write "platform:example-apps\/tickets"$/))
+  assert.throws(() => resolveApp('test-apps/repairs', context), refusal(/has no featherbase.json .*The platform has it: write "platform:test-apps\/repairs"$/))
   // No hint when the platform has no such app either.
   assert.throws(() => resolveApp('example-apps/missing', context), refusal(/has no featherbase.json \(looked in [^)]*\)$/))
 })
@@ -79,15 +79,15 @@ test('inside the platform, a repository is named by its folder, and a file there
 
 test('an absolute path is refused', (t) => {
   const { root, context } = folders(t)
-  assert.throws(() => resolveApp(join(root, 'board'), context), refusal(/is an absolute path\. Name a folder of the repository, as in "todo", or an app of the platform, as in "platform:example-apps\/tickets"/))
+  assert.throws(() => resolveApp(join(root, 'board'), context), refusal(/is an absolute path\. Name a folder of the repository, as in "todo", or an app of the platform, as in "platform:test-apps\/repairs"/))
   assert.throws(() => resolveApp('platform:/etc', context), refusal(/is an absolute path/))
   assert.throws(() => resolveApp('C:\\apps\\board', context), refusal(/is an absolute path/))
 })
 
 test('a path out of the repository is refused, even to an app that is there', (t) => {
   const { context } = folders(t)
-  assert.throws(() => resolveApp('../platform/example-apps/tickets', context), refusal(/leaves the repository's folder .*An app of the platform is named "platform:<path>"/))
-  assert.throws(() => resolveApp('board/../../platform/example-apps/tickets', context), refusal(/leaves the repository's folder/))
+  assert.throws(() => resolveApp('../platform/test-apps/repairs', context), refusal(/leaves the repository's folder .*An app of the platform is named "platform:<path>"/))
+  assert.throws(() => resolveApp('board/../../platform/test-apps/repairs', context), refusal(/leaves the repository's folder/))
   assert.throws(() => resolveApp('..', context), refusal(/leaves the repository's folder/))
   assert.throws(() => resolveApp('platform:../acme-apps/board', context), refusal(/leaves the platform's source/))
   // Going up and back in is still inside.

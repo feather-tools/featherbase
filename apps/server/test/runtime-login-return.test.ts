@@ -9,14 +9,14 @@ import { discoverPackages } from '../src/runtime-packages'
 import { expectStatus } from './fixtures'
 
 test('a signed-out deep link into an app keeps its repeated and escaped query through the sign-in redirect', async ({ admin, api }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  expect(await discoverPackages([resolve('../..', 'test-apps/repairs')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'repairs' })
 
-  const res = await api.fetch('/tickets/?review=deep-link&note=37%20cartons%2F83&review=again', {
+  const res = await api.fetch('/repairs/?review=deep-link&note=37%20cartons%2F83&review=again', {
     headers: { accept: 'text/html' },
   })
   await expectStatus(res, 302)
   expect(res.headers.get('location')).toBe(
-    '/featherbase/login?next=%2Ftickets%2F%3Freview%3Ddeep-link%26note%3D37%2520cartons%252F83%26review%3Dagain',
+    '/featherbase/login?next=%2Frepairs%2F%3Freview%3Ddeep-link%26note%3D37%2520cartons%252F83%26review%3Dagain',
   )
 })

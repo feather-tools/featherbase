@@ -122,11 +122,11 @@ test('when the server cannot say what the person may use, the Admin says so and 
 })
 
 test('choosing another application in the switcher goes to its address', async ({ admin }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
-  if (await isInstalled('tickets')) await uninstallApp('tickets')
-  await installApp('tickets')
+  expect(await discoverPackages([resolve('../..', 'test-apps/repairs')])).toEqual([])
+  if (await isInstalled('repairs')) await uninstallApp('repairs')
+  await installApp('repairs')
   const reports = navigationReports()
   await renderApp('/featherbase/admin', admin)
-  await chooseApp(screen, 'Tickets', { timeout: 8000 })
+  await chooseApp(screen, 'Repairs', { timeout: 8000 })
   expect(reports()).toHaveLength(1)
 })

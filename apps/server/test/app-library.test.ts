@@ -54,10 +54,18 @@ async function startPreparing(admin: TestClient, root: string) {
 }
 
 test('the manager catalog offers repository apps without registering their code', async ({ admin }) => {
-  const result = await admin.get<{ available: string[]; catalog: { name: string; title: string; preparation: { state: string }; installed: boolean }[] }>('/api/apps')
-  expect(result.catalog).toContainEqual(expect.objectContaining({ name: 'tickets', title: 'Tickets', installed: false, preparation: { state: 'needed' } }))
-  expect(result.catalog.map(app => app.name)).not.toContain('other')
-  expect(result.available).not.toContain('tickets')
+  const root = await sourceRepository()
+  try {
+    // Beside it, one of the platform's own test apps, which is offered to nobody.
+    await cp(resolve('../..', 'test-apps/pantry'), resolve(root, 'test-apps/pantry'), { recursive: true })
+    await discoverAppLibrary([], root)
+    const result = await admin.get<{ available: string[]; catalog: { name: string; title: string; preparation: { state: string }; installed: boolean }[] }>('/api/apps')
+    expect(result.catalog).toEqual([expect.objectContaining({ name: 'other', title: 'Other tasks', installed: false, preparation: { state: 'needed' } })])
+    expect(result.available).not.toContain('other')
+  } finally {
+    await discoverAppLibrary([], null)
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('ambiguous source packages and folders without repository metadata are not offered', async ({ admin }) => {
@@ -135,7 +143,7 @@ test('an explicit choice builds a trusted source app before installing it', asyn
 })
 
 // #1625: a client's repository may hold its own copy of a package the
-// checkout also has (BIsquared's tickets beside example-apps/tickets). The
+// checkout also has (a client's app beside one in example-apps). The
 // site's own path is the one used; the checkout's copy is not added beside it.
 test('a package an explicit path supplies is taken from there, not also from the checkout', async ({ admin }) => {
   const root = await sourceRepository()

@@ -21,8 +21,8 @@ import { usePageTitle } from '../lib/page-title'
 /** A group heading in sentence case ("Store layout"), its acronyms kept ("SAP masters"). */
 const sentence = (words: string) => words.split(/\s+/).map((w, i) => (/^[A-Z0-9]{2,}$/.test(w) ? w : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ')
 
-/** The Tables whose label can differ from their name: an app's ("tickets.ticket"
- *  reads "Ticket") and a view. Every other Table is named by its name. */
+/** The Tables whose label can differ from their name: an app's ("repairs.repair"
+ *  reads "Repair") and a view. Every other Table is named by its name. */
 const mayHaveLabel = (t: TableSummary) => t.row_id.includes('.') || t.kind === 'view'
 
 export function AllTablesPage() {

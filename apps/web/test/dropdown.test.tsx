@@ -1,5 +1,6 @@
 // #1799: a choice opens the kit's own list, over a real <select> that forms, labels and validation still use.
-import { readdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useState } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
@@ -174,8 +175,9 @@ test('a finger gets the device’s own list, and a switched-off field opens noth
 
 test('no screen draws a <select> of its own: Select and Dropdown are the only ones', () => {
   const root = join(__dirname, '../../..')
-  const files = ['apps/web/src', 'packages/ui-kit/src', 'example-apps/tickets/src'].flatMap((dir) =>
-    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx') && !f.endsWith('.stories.tsx')).map((f) => join(dir, f)))
+  const files = execFileSync('git', ['ls-files', 'apps/web/src', 'packages/ui-kit/src', 'test-apps'], { cwd: root, encoding: 'utf8' }).split('\n')
+    .filter((f) => /\.(tsx|html)$/.test(f) && !f.endsWith('.stories.tsx') && existsSync(join(root, f)))
+  expect(files).toContain('test-apps/repairs/src/main.tsx')
   // A closing tag: comments speak of a <select>, only markup closes one.
   const own = files.filter((f) => f !== 'packages/ui-kit/src/Dropdown.tsx' && readFileSync(join(root, f), 'utf8').includes('</select>'))
   expect(own).toEqual([])

@@ -203,7 +203,7 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
       {open && (
         <div
           ref={panel}
-          // platform-part: an app's own stylesheet stops here (Tickets).
+          // platform-part: an app's own stylesheet may stop here.
           className={pickList.panel('platform-part absolute z-50 m-0 border-0')}
           onKeyDown={listKeys}
           // The list may be drawn inside the field's label, whose click would go to the field.

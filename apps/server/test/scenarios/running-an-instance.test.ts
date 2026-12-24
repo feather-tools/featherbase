@@ -21,7 +21,7 @@ import { scenarioFor } from '../scenario'
 
 const scenario = scenarioFor(test, 'running-an-instance')
 const ROOT = resolve(__dirname, '../../../..')
-const TICKETS = join(ROOT, 'example-apps/tickets')
+const REPAIRS_FOLDER = join(ROOT, 'test-apps/repairs')
 const SECRET = 'running-an-instance-private-secret'
 type Result = { status: number | null; stdout: string; stderr: string }
 type Sql = ReturnType<typeof postgres>
@@ -90,38 +90,38 @@ async function prepare(instance: Instance) {
   return result
 }
 
-/** Tickets installed by explicit name, with a ticket of the person's own in it. */
-async function seedTicket(instance: Instance) {
-  const installed = await featherbase(['advanced', 'apps', 'install-app', 'tickets'],
-    { ...instance.env, FEATHERBASE_APP_PATHS: JSON.stringify([TICKETS]) })
+/** Repairs installed by explicit name, with a repair of the person's own in it. */
+async function seedRepair(instance: Instance) {
+  const installed = await featherbase(['advanced', 'apps', 'install-app', 'repairs'],
+    { ...instance.env, FEATHERBASE_APP_PATHS: JSON.stringify([REPAIRS_FOLDER]) })
   expect(installed.status, installed.stdout + installed.stderr).toBe(0)
-  const tickets = await ticketStore(instance)
-  const [ticket] = await instance.sql`insert into ${instance.sql(tickets)} (row_id, title, owner, created_by, updated_by)
-    values (${`FT-${randomUUID().slice(0, 8)}`}, 'Preserve this acceptance ticket', 'Administrator', 'Administrator', 'Administrator') returning row_id`
-  return String(ticket!.row_id)
+  const repairs = await repairStore(instance)
+  const [repair] = await instance.sql`insert into ${instance.sql(repairs)} (row_id, title, reported_by, created_by, updated_by)
+    values (${`REP-${randomUUID().slice(0, 8)}`}, 'Preserve this acceptance repair', 'Administrator', 'Administrator', 'Administrator') returning row_id`
+  return String(repair!.row_id)
 }
 
-/** Where Tickets keeps its tickets: the app's own storage, found by its column. */
-async function ticketStore(instance: Instance) {
+/** Where Repairs keeps its repairs: the app's own storage, found by its column. */
+async function repairStore(instance: Instance) {
   const stores = await instance.sql`select table_schema, table_name from information_schema.columns
-    where column_name = 'ticket_state' and table_schema <> 'information_schema'`
-  expect(stores, "Tickets' ticket storage").toHaveLength(1)
+    where column_name = 'repair_state' and table_schema <> 'information_schema'`
+  expect(stores, "Repairs' repair storage").toHaveLength(1)
   return `${stores[0]!.table_schema}.${stores[0]!.table_name}`
 }
 
-async function preserved(instance: Instance, ticket: string) {
-  const [tickets] = await instance.sql`select enabled from featherbase.installed_app where name = 'tickets'`
-  expect(tickets, 'Tickets is still installed').toMatchObject({ enabled: true })
-  const [row] = await instance.sql`select title from ${instance.sql(await ticketStore(instance))} where row_id = ${ticket}`
-  expect(row?.title).toBe('Preserve this acceptance ticket')
+async function preserved(instance: Instance, repair: string) {
+  const [repairs] = await instance.sql`select enabled from featherbase.installed_app where name = 'repairs'`
+  expect(repairs, 'Repairs is still installed').toMatchObject({ enabled: true })
+  const [row] = await instance.sql`select title from ${instance.sql(await repairStore(instance))} where row_id = ${repair}`
+  expect(row?.title).toBe('Preserve this acceptance repair')
 }
 
 async function noInstalledApps(instance: Instance) {
   expect(await instance.sql`select name from featherbase.installed_app`).toHaveLength(0)
-  // Nor any app's storage: no Tickets ticket table under any name.
-  expect(await instance.sql`select table_name from information_schema.columns where column_name = 'ticket_state'`).toHaveLength(0)
+  // Nor any app's storage: no table of repairs under any name.
+  expect(await instance.sql`select table_name from information_schema.columns where column_name = 'repair_state'`).toHaveLength(0)
   expect(await instance.sql`select table_name from information_schema.tables where table_schema = 'featherbase'
-    and (table_name like 'tickets.%' or table_name like 'dash.%')`).toHaveLength(0)
+    and (table_name like 'repairs.%' or table_name like 'dash.%')`).toHaveLength(0)
 }
 
 /** Every built file of the client and test apps: path, time and size. */
@@ -195,14 +195,14 @@ describe('running-an-instance', () => {
 
   scenario('Starting again keeps a chosen app', async (_, step) => {
     let instance!: Instance
-    let ticket = ''
-    await step('the user has explicitly installed Tickets on a development instance', async () => {
+    let repair = ''
+    await step('the user has explicitly installed Repairs on a development instance', async () => {
       instance = await localInstance()
       await prepare(instance)
-      ticket = await seedTicket(instance)
+      repair = await seedRepair(instance)
     })
     await step('the user starts Featherbase again without choosing an instance or any apps', () => start(instance))
-    await step('Tickets and its existing tickets are still installed', () => preserved(instance, ticket))
+    await step('Repairs and its existing repairs are still installed', () => preserved(instance, repair))
   }, 240_000)
 
   // ---- Discover the command line without prior knowledge ----
@@ -242,15 +242,15 @@ describe('running-an-instance', () => {
 
   scenario('Setup is safe to repeat', async (_, step) => {
     let instance!: Instance
-    let ticket = ''
+    let repair = ''
     let again!: Result
     await step('the user has prepared a local Featherbase instance', async () => {
       instance = await localInstance()
       await prepare(instance)
-      ticket = await seedTicket(instance)
+      repair = await seedRepair(instance)
     })
     await step('the user runs the preparation command again', async () => { again = await prepare(instance) })
-    await step('existing data and installed apps are preserved', () => preserved(instance, ticket))
+    await step('existing data and installed apps are preserved', () => preserved(instance, repair))
     await step('the user is told what changed and how to start the instance', () => {
       expect(again.stdout).toMatch(/schema is up to date/)
       expect(again.stdout).toMatch(/Next: featherbase start/)

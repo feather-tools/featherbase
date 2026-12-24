@@ -2,11 +2,10 @@
 # are built (#587). Its own workflow, so test.yml's required checks are
 # unchanged. It pushes nothing and logs in to no registry.
 #
-# It builds both targets of apps/server/Dockerfile, then checks that:
-#   - the `platform` target (what publish-image.yml publishes) holds no app
-#     and sets no FEATHERBASE_APP_PATHS;
-#   - the default target (what Railway builds) still holds Tickets, with
-#     today's FEATHERBASE_APP_PATHS;
+# It builds apps/server/Dockerfile for the platform and for a client site,
+# then checks that:
+#   - the platform's image (what publish-image.yml publishes, and what a build
+#     that names no site ends on) holds no app and sets no FEATHERBASE_APP_PATHS;
 #   - the platform image runs the release and passes `cli boot-check`
 #     against a throwaway Postgres;
 #   - a throwaway client image FROM it, adding the `other` fixture app with
@@ -84,25 +83,14 @@ jobs:
 
       # Reads the cache publish-image.yml writes on main; never writes one, so
       # pull requests cannot change what main's publish builds from.
-      - name: Build the platform target
+      - name: Build the platform's image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/server/Dockerfile
-          target: platform
           load: true
           push: false
           tags: featherbase-platform:ci
-          cache-from: type=gha,scope=platform-image
-
-      - name: Build the default target
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: apps/server/Dockerfile
-          load: true
-          push: false
-          tags: featherbase-default:ci
           cache-from: type=gha,scope=platform-image
 
       # `app_paths` prints the image's FEATHERBASE_APP_PATHS, or `unset`.
@@ -116,18 +104,6 @@ jobs:
             fi
           done
           echo "platform image: no app folders, no FEATHERBASE_APP_PATHS"
-
-      - name: The default image holds Tickets
-        run: |
-          app_paths=$(docker image inspect featherbase-default:ci --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^FEATHERBASE_APP_PATHS=//p')
-          expected='["/app/example-apps/tickets"]'
-          [ "$app_paths" = "$expected" ] || { echo "FEATHERBASE_APP_PATHS=$app_paths, expected $expected"; exit 1; }
-          for app in tickets; do
-            for file in package.json featherbase.json dist; do
-              docker run --rm featherbase-default:ci test -e "/app/example-apps/$app/$file" || { echo "missing /app/example-apps/$app/$file"; exit 1; }
-            done
-          done
-          echo "default image: Tickets present; FEATHERBASE_APP_PATHS=$app_paths"
 
       # --network host: the Postgres service listens on the runner's 5432.
       - name: The platform image releases and passes boot-check
@@ -165,8 +141,8 @@ jobs:
 
       - name: The image for a client site deploys its packages and settings
         run: |
-          docker buildx build --builder default --load -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=made_up_client/tickets-only -t featherbase-instance:ci .
-          docker run --rm featherbase-instance:ci sh -c 'test -e /app/client-apps/made_up_client/sites/tickets-only.json && ls -d /app/instance-apps/tickets-*'
+          docker buildx build --builder default --load -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=made_up_client/repairs-only -t featherbase-instance:ci .
+          docker run --rm featherbase-instance:ci sh -c 'test -e /app/client-apps/made_up_client/sites/repairs-only.json && ls -d /app/instance-apps/repairs-*'
           psql_new() { docker run --rm --network host postgres:18.6 psql "postgres://postgres:postgres@127.0.0.1:5432/postgres" -c "create database instance_check"; }
           psql_new
           # Made-up values for a database created and destroyed with this job.
@@ -175,6 +151,6 @@ jobs:
             -e GOOGLE_CLIENT_SECRET=made-up -e MICROSOFT_CLIENT_SECRET=made-up -e SERVICE_ACCOUNT=made-up \
             featherbase-instance:ci pnpm --filter server pre-deploy; }
           run | tee first.log
-          grep -q "installed tickets" first.log || { echo "the first deploy did not install tickets"; exit 1; }
+          grep -q "installed repairs" first.log || { echo "the first deploy did not install repairs"; exit 1; }
           run | tee second.log
           grep -q 'settings:apply: nothing changed' second.log

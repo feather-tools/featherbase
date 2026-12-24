@@ -8,7 +8,6 @@
 // jsdom paints nothing through the platform's stylesheet and makes no full
 // page loads: the accent's painted colour is read from the stylesheet's own
 // rules, and a full load is the page's request for one.
-import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -22,7 +21,8 @@ import { setUserPassword } from 'server/src/auth'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { sandboxRequest } from 'server/test/pg-test-shared'
 import { scenarioFor } from 'server/test/scenario'
-import { pinned } from 'server/test/tickets-world'
+import { REPAIRS } from 'server/test/made-up-app'
+import { Repairs } from 'server/test/repairs-world'
 import { setSession } from '../../src/lib/api'
 import { mountBar } from '../../src/bar/mount'
 import { FeatherbaseSidebar } from '../../src/bar/sidebar'
@@ -32,7 +32,6 @@ import { appChoices, switcherButton } from '../app-switcher'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 const REPO = resolve('../..')
-const TICKETS = join(REPO, 'example-apps/tickets')
 const BAR_PROOF = join(REPO, 'test-apps/fixtures/bar-proof')
 const OTHER = join(REPO, 'test-apps/other')
 const PASSWORD = 'trusted-runtime-admin-pw'
@@ -158,10 +157,10 @@ function sidebarFrame() {
   return sidebar.shadowRoot!.querySelector<HTMLElement>('.sidebar-frame')!
 }
 
-/** Tickets installed; it opens for everyone. */
-async function installTickets(admin: TestClient) {
-  expect(await discoverPackages([TICKETS])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tickets' })
+/** Repairs installed; it opens for everyone. */
+async function installRepairs(admin: TestClient) {
+  expect(await discoverPackages([REPAIRS.directory])).toEqual([])
+  await admin.post('/api/install_app', { name: 'repairs' })
 }
 
 describe('trusted-runtime-packages', () => {
@@ -184,42 +183,38 @@ describe('trusted-runtime-packages', () => {
 
   scenario('An installed app preserves the platform name', async ({ admin }, step) => {
     let appBar!: ReturnType<typeof within>
-    await step('the user is a System Manager with Tickets installed', () => installTickets(admin))
-    await step('the user inspects the destination switcher while using Tickets', async () => {
-      const { bar } = await openAppPage(admin, 'tickets')
+    await step('the user is a System Manager with Repairs installed', () => installRepairs(admin))
+    await step('the user inspects the destination switcher while using Repairs', async () => {
+      const { bar } = await openAppPage(admin, 'repairs')
       appBar = bar
       await switcherButton(bar, LONG)
     })
     await step('the platform destination is named "Featherbase"', async () => {
       await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain(FEATHERBASE_ADMIN_DESTINATION.label))
     })
-    await step('Tickets retains its own app name', async () => {
-      await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain('Tickets'))
+    await step('Repairs retains its own app name', async () => {
+      await waitFor(async () => expect(await appChoices(appBar, LONG)).toContain('Repairs'))
     })
   })
 
   // ---- An app owns its screen under the shared top bar ----
 
-  scenario('Signing in returns to the app that was opened', async ({ admin }, step) => {
+  scenario('Signing in returns to the app that was opened', async ({ admin, createUser }, step) => {
     let deep = ''
     let loginAt = ''
-    let ticket = ''
+    let repair = ''
     const loads: string[] = []
     await step('the user is signed out', async () => {
-      await installTickets(admin)
       await setUserPassword('Administrator', PASSWORD)
-      ticket = String((await pinned(admin).post<{ result: { ticket: { row_id: string } } }>('/api/app_actions/tickets/create', {
-        idempotencyKey: randomUUID(),
-        payload: { title: 'Selected nested ticket', original: 'Selected nested ticket', kind: 'generic', details: {} },
-      })).result.ticket.row_id)
+      repair = (await new Repairs(REPAIRS.pinned(admin), async (o) => REPAIRS.pinned(await createUser(o))).report('Selected nested repair')).row_id
     })
-    await step('the user opens a nested Tickets address with a selected ticket and signs in', async () => {
-      deep = `/tickets/review/37?filter=a%26b&owner=me#ticket=${ticket}`
+    await step('the user opens a nested Repairs address with a selected repair and signs in', async () => {
+      deep = `/repairs/review/37?filter=a%26b&owner=me#repair=${repair}`
       // The server sends a signed-out visit to sign in with the address; the browser keeps the fragment.
       const visit = await sandboxRequest(deep.split('#')[0]!, { headers: { accept: 'text/html' } })
       expect(visit.status).toBe(302)
-      loginAt = `${visit.headers.get('location')}#ticket=${ticket}`
-      expect(loginAt).toBe(`/featherbase/login?next=${encodeURIComponent('/tickets/review/37?filter=a%26b&owner=me')}#ticket=${ticket}`)
+      loginAt = `${visit.headers.get('location')}#repair=${repair}`
+      expect(loginAt).toBe(`/featherbase/login?next=${encodeURIComponent('/repairs/review/37?filter=a%26b&owner=me')}#repair=${repair}`)
       const error = console.error
       vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
         const text = args.map(String).join(' ')
@@ -234,17 +229,17 @@ describe('trusted-runtime-packages', () => {
       // Signed in, the page loads the app's address in full (a browser makes that load).
       await waitFor(() => expect(loads).toHaveLength(1), LONG)
     })
-    await step('the same address and selected ticket survive refreshing the page', async () => {
-      expect(safeLoginNext(new URLSearchParams(loginAt.split('?')[1]!.split('#')[0]).get('next')!, `#ticket=${ticket}`)).toBe(deep)
+    await step('the same address and selected repair survive refreshing the page', async () => {
+      expect(safeLoginNext(new URLSearchParams(loginAt.split('?')[1]!.split('#')[0]).get('next')!, `#repair=${repair}`)).toBe(deep)
       const token = localStorage.getItem('fc_token')
       expect(token, 'signed in').toBeTruthy()
-      // Opened and refreshed: the same address serves Tickets, and the selected ticket is there.
+      // Opened and refreshed: the same address serves Repairs, and the selected repair is there.
       for (let load = 0; load < 2; load++) {
         const page = await sandboxRequest(deep.split('#')[0]!, { headers: { accept: 'text/html', authorization: `Bearer ${token}` } })
         expect(page.status).toBe(200)
-        expect(await page.text()).toContain('<featherbase-bar data-app="tickets"')
+        expect(await page.text()).toContain('<featherbase-bar data-app="repairs"')
       }
-      expect((await pinned(admin).get<{ title: string }>(`/api/table/tickets.ticket/${ticket}`)).title).toBe('Selected nested ticket')
+      expect((await REPAIRS.pinned(admin).get<{ title: string }>(`/api/table/repairs.repair/${repair}`)).title).toBe('Selected nested repair')
     })
   })
 
@@ -286,17 +281,17 @@ describe('trusted-runtime-packages', () => {
     let bar!: Awaited<ReturnType<typeof openAppPage>>['bar']
     let html = ''
     let frame!: HTMLElement
-    await step('Tickets names the green accent', async () => {
-      expect(manifest(TICKETS).accent).toBe('green')
-      expect(await discoverPackages([TICKETS])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tickets' })
+    await step('Repairs names the green accent', async () => {
+      expect(manifest(REPAIRS.directory).accent).toBe('green')
+      expect(await discoverPackages([REPAIRS.directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'repairs' })
     })
-    await step('the user opens Tickets', async () => {
+    await step('the user opens Repairs', async () => {
       deviceIs('light')
-      ;({ bar, html } = await openAppPage(admin, 'tickets'))
+      ;({ bar, html } = await openAppPage(admin, 'repairs'))
       frame = sidebarFrame()
     })
-    await step("Tickets' main buttons and its selected view in the shared navigation are green", async () => {
+    await step("Repairs' main buttons and its selected view in the shared navigation are green", async () => {
       // The app's page carries the accent its buttons are painted from; the bar and the navigation beside it.
       expect(html).toMatch(/<html[^>]*data-featherbase-accent="green"/)
       const root = await bar.findByTestId('bar-theme-root')

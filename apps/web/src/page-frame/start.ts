@@ -43,7 +43,7 @@ function scriptApi(say: (message: FromFrame) => void, facts: PageFacts, toast: (
       void changed(table)
       return saved
     },
-    /** One of an installed app's own actions, or reads: "tickets/close". What the app returned comes back, as the
+    /** One of an installed app's own actions, or reads: "repairs/assign". What the app returned comes back, as the
      *  SDK's `act` and `read` give it to an app's own page. */
     run: (action: string, payload: Row = {}) => returned(pageCalls.post(`/api/app_actions/${action}`, { idempotencyKey: crypto.randomUUID(), payload })),
     read: (read: string, payload: Row = {}) => returned(pageCalls.post(`/api/app_reads/${read}`, { payload })),

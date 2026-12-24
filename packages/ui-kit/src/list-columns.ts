@@ -250,8 +250,8 @@ export function linkRowsTable(column: { reference_table?: string | null; referen
   return column.reference_base ?? column.reference_table ?? null
 }
 
-/** #1237: a Table as people read it, its label ("Ticket"), never its internal
- *  name ("tickets.ticket") unless it has no label. The name while the label loads. */
+/** #1237: a Table as people read it, its label ("Repair"), never its internal
+ *  name ("repairs.repair") unless it has no label. The name while the label loads. */
 export function tableLabel(table: string, meta: Pick<ListTableMeta, 'label'> | undefined): string {
   return meta?.label?.trim() || unlabelledWords(table)
 }

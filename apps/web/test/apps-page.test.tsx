@@ -13,6 +13,7 @@ import { overrideVariable, withNamedVariable } from 'server/src/env'
 import { setSession } from '../src/lib/api'
 import { Apps } from '../src/pages/Apps'
 import { test, committedTest, expect, renderApp } from './pg-test'
+import { sourceCheckout } from './source-checkout'
 import { holdResponses } from './held-requests'
 import { appChoices } from './app-switcher'
 
@@ -30,23 +31,24 @@ function renderApps(admin: { token?: string | null; user?: string | null }) {
   return client
 }
 
-test('the real catalog offers example and client apps, keeps the list alongside selected declarations, and excludes fixtures', async ({ admin }) => {
-  await discoverAppLibrary([CLIENT_APP])
+test('the catalog offers example and client apps, keeps the list alongside selected declarations, and excludes fixtures', async ({ admin }) => {
+  const checkout = await sourceCheckout()
+  onTestFinished(async () => { await discoverAppLibrary([]); await rm(checkout, { recursive: true, force: true }) })
+  await discoverAppLibrary([CLIENT_APP], checkout)
   renderApps(admin)
   const list = await screen.findByRole('navigation', { name: 'Available apps' })
-  // Whichever clients' apps this checkout holds, the list has the client app and the example app, in name order.
+  // The client's app and the platform's, in name order; the test app beside them is not offered.
   const offered = within(list).getAllByRole('button').map(button => button.textContent ?? '')
-  expect(offered.filter(name => /Dash|Tickets/.test(name))).toEqual([expect.stringMatching(/Dash/), expect.stringMatching(/Tickets/)])
-  expect(offered.filter(name => /proof|stand-in|Other/i.test(name))).toEqual([])
-  const ticketsChoice = within(list).getByRole('button', { name: /Tickets/ })
-  expect(ticketsChoice).toHaveTextContent('Not installed · Needs preparation')
-  await userEvent.click(ticketsChoice)
-  const details = screen.getByRole('region', { name: 'Tickets details' })
-  expect(details).toHaveTextContent('tickets.ticket')
+  expect(offered).toEqual([expect.stringMatching(/Dash/), expect.stringMatching(/Repairs/)])
+  const repairsChoice = within(list).getByRole('button', { name: /Repairs/ })
+  expect(repairsChoice).toHaveTextContent('Not installed · Needs preparation')
+  await userEvent.click(repairsChoice)
+  const details = screen.getByRole('region', { name: 'Repairs details' })
+  expect(details).toHaveTextContent('repairs.repair')
   expect(details).toHaveTextContent(/Version .+Requires platform 2026-10/)
-  expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Private request')
-  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('read, edit, create, delete')
-  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Tickets Support')
+  expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Private report')
+  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('read, edit, create')
+  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Repairs Team')
   expect(within(details).getByRole('button', { name: 'Prepare and install' })).toBeEnabled()
   expect(within(details).queryByRole('textbox')).not.toBeInTheDocument()
   expect(within(details).queryByRole('link', { name: 'Configure settings' })).not.toBeInTheDocument()
@@ -181,7 +183,7 @@ test("an app's declarations read in words: a grant on every column, its role map
 })
 
 test('an app list the network could not load says so, and Try again loads it', async ({ admin }) => {
-  await discoverAppLibrary([])
+  await discoverAppLibrary([CLIENT_APP])
   let down = true
   const real = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

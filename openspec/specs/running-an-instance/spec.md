@@ -500,9 +500,9 @@ And no client app or test app was built by the startup command
 #### Scenario: Starting again keeps a chosen app
 
 ```gherkin
-Given the user has explicitly installed Tickets on a development instance
+Given the user has explicitly installed Repairs on a development instance
 When the user starts Featherbase again without choosing an instance or any apps
-Then Tickets and its existing tickets are still installed
+Then Repairs and its existing repairs are still installed
 ```
 
 ### Requirement: Discover the command line without prior knowledge

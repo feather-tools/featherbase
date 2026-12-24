@@ -102,17 +102,17 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 
 | What | Where |
 |---|---|
-| Setup, commands, source map | `README.md` (one site: `pnpm dev made_up_client/tickets-only`; boot and smoke-test: `./init.sh`) |
+| Setup, commands, source map | `README.md` (one site: `pnpm dev made_up_client/repairs-only`; boot and smoke-test: `./init.sh`) |
 | Behaviour: what the system promises | `openspec/specs/`, the sole authority |
 | Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
 | Words and the words they retire | `CONTEXT.md` |
 | How tests are built and run | `docs/TESTING.md` |
 | Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
 | Issues, ratings and labels | the `issue-workflow` skill; `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
-| Apps shipped with the platform (Tickets); apps the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
+| Made-up apps the tests install (Repairs, for one). The platform ships no app ([ADR 0035](adr/0035-the-platform-ships-no-app.md)) | `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
 | What an app may use from the platform | `@featherbase/ui-kit` (the names in `packages/ui-kit/src/index.ts`) and `@featherbase/sdk` (the names in `packages/sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`); `featherbase validate` refuses any other name. A page gets both, and React, from the platform at run time: its build uses the preset `@featherbase/sdk/vite`, and the server writes the import map ([ADR 0030](adr/0030-packages-and-modules.md) §4). Another repository typechecks against their types only, packed by `pnpm apps:pack <folder>` |
-| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<site>`, each site one file, `sites/<site>.json` ([ADR 0031](adr/0031-one-file-per-site.md)). This repository keeps only `client-apps/made_up_client/`, the site `made_up_client/tickets-only` |
-| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the site `made_up_client/tickets-only`, never a client's folder |
+| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<site>`, each site one file, `sites/<site>.json` ([ADR 0031](adr/0031-one-file-per-site.md)). This repository keeps only `client-apps/made_up_client/`, the site `made_up_client/repairs-only` |
+| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the site `made_up_client/repairs-only`, never a client's folder |
 
 Don't add a document when a spec, test, ADR or PR body can carry it. A claim
 about the code that no check can verify drifts; don't write it down as fact.

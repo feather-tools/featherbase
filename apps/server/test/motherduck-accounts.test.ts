@@ -8,7 +8,7 @@ import { sql } from '../src/db'
 import { overrideVariable } from '../src/env'
 import { _setMotherDuckUsersFetch, fileReviewTicketsUnderUmbrella, listMotherDuckUsers, motherDuckSyncAccount, MotherDuckSyncStop, syncMotherDuckAccounts, type MotherDuckUser } from '../src/motherduck-accounts'
 import { makePerson, patchDoc, searchLines } from './fixtures'
-import { resolve } from 'node:path'
+import { TICKETS } from './made-up-app'
 import { discoverPackages } from '../src/runtime-packages'
 
 type Listed = Partial<MotherDuckUser> & { id: string; username: string }
@@ -55,8 +55,7 @@ describe('#1346: the MotherDuck account sync', () => {
 
   test('three statuses, a link by email, one ticket per unlinked account, closed once linked', async ({ admin }) => {
     overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
-    expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
-    await admin.post('/api/install_app', { name: 'tickets' })
+    await TICKETS.install(admin)
     // Tickets lets only its support people assign and close; the instance lists the sync's account there.
     const setSupport = (ids: string[]) => sql`insert into app_setting (row_id, app, setting, value) values ('tickets.support_users', 'tickets', 'support_users', ${JSON.stringify(ids)})
       on conflict (row_id) do update set value = excluded.value`
@@ -96,8 +95,6 @@ describe('#1346: the MotherDuck account sync', () => {
       { username: 'ravi_md', account_status: 'Active', person: ravi, removed: false, ticketed: false },
     ])
     const [ticket] = await sql`select t.title, t.assigned_to, r.original from tickets.ticket t
-      join tickets.open_request r on r.row_id = t.row_id where t.title like '%asha_reports%'
-      union all select t.title, t.assigned_to, r.original from tickets.ticket t
       join tickets.request r on r.row_id = t.row_id where t.title like '%asha_reports%'`
     expect(ticket).toMatchObject({ title: 'Link MotherDuck user asha_reports to a person', assigned_to: reviewer })
     // Raised for the reviewer, so they can read who it may be.
@@ -204,8 +201,7 @@ describe('#1346: the MotherDuck account sync', () => {
 describe('#1397: the review tickets under one umbrella', () => {
   async function ready(admin: TestClient) {
     overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
-    await discoverPackages([resolve('../..', 'example-apps/tickets')])
-    await admin.post('/api/install_app', { name: 'tickets' })
+    await TICKETS.install(admin)
     await sql`insert into app_setting (row_id, app, setting, value) values ('tickets.support_users', 'tickets', 'support_users', ${JSON.stringify([await motherDuckSyncAccount()])})
       on conflict (row_id) do update set value = excluded.value`
     const reviewer = await makePerson({ email: 'reviewer-1397@example.com', full_name: 'Reviewer Person' })

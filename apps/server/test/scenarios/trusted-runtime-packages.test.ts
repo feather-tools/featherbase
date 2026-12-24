@@ -1,14 +1,12 @@
 // trusted-runtime-packages' scenarios the server proves (#1070): what it
-// serves for an installed app, what it refuses to install, and the Tickets
-// package's guarantees through its actions and reads. Each test is one fenced
-// scenario of the effective spec (openspec/specs/trusted-runtime-packages and
-// the active change feather-tickets-stage-one), step by step; what a person
-// sees in the shared bar is in apps/web/test/scenarios/.
-import { randomUUID } from 'node:crypto'
+// serves for an installed app, what it refuses to install, and what an app is
+// told and may protect through its actions and reads. Each test is one fenced
+// scenario of the effective spec, step by step; what a person sees in the
+// shared bar is in apps/web/test/scenarios/.
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, vi } from 'vitest'
-import { makeClient, type CreateUserFn, type TestClient } from 'feather-testing-postgres'
+import { type CreateUserFn, type TestClient } from 'feather-testing-postgres'
 import { APP_ACCENTS } from 'shared'
 import { loadInstalledApps, setAppEnabled } from '../../src/apps'
 import { sql } from '../../src/db'
@@ -18,33 +16,20 @@ import { appLibraryPaths } from '../../src/app-library'
 import { appPathsFromEnvironment } from '../../src/app-delivery'
 import { expectRefused, expectStatus, grantRole, makeTable } from '../fixtures'
 import { depotAndShop, removeDepotAndShop } from '../off-app-world'
+import { REPAIRS } from '../made-up-app'
 import { test as pgTest } from '../pg-test'
+import { ADMINISTRATOR, TEAM, Repairs, setting, type Reply } from '../repairs-world'
 import { scenarioFor } from '../scenario'
 
 const REPO = resolve(__dirname, '../../../..')
-const TICKETS = join(REPO, 'example-apps/tickets')
 const PLUM = join(REPO, 'test-apps/fixtures/plum-accent')
 const OTHER = join(REPO, 'test-apps/other')
-const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'featherbase.json'), 'utf8')) as { version: string }).version
 
-// Tickets records an upgrade step: its Tables and actions answer only a client
-// that names the installed version, as its own page does.
-const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${TICKETS_VERSION}` },
-}) }, client.token, client.user)
-const test = pgTest.extend<{ tickets: TestClient; people: CreateUserFn }>({
-  tickets: async ({ admin }, use) => use(pinned(admin)),
-  people: async ({ createUser }, use) => use(async (options) => pinned(await createUser(options))),
+const test = pgTest.extend<{ repairs: TestClient; people: CreateUserFn }>({
+  repairs: async ({ admin }, use) => use(REPAIRS.pinned(admin)),
+  people: async ({ createUser }, use) => use(async (options) => REPAIRS.pinned(await createUser(options))),
 })
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
-
-type Ticket = { row_id: string; updated_at: string; ticket_state: string; owner: string; [key: string]: any }
-const act = async (client: TestClient, name: string, payload: object) =>
-  (await client.post<any>(`/api/app_actions/tickets/${name}`, { idempotencyKey: randomUUID(), payload })).result
-const read = async (client: TestClient, name: string, payload: object = {}) =>
-  (await client.post<any>(`/api/app_reads/tickets/${name}`, { payload })).result.answer
-const revision = (ticket: Ticket) => ({ row_id: ticket.row_id, updated_at: ticket.updated_at })
-const detail = (client: TestClient, ticket: Ticket) => read(client, 'detail', { row_id: ticket.row_id })
 const save = (admin: TestClient, table: string, row: object) => admin.post<any>('/api/save_row', { table, row })
 
 /** The request's answer, refused or not, as the browser receives it. */
@@ -57,69 +42,10 @@ async function attempt(promise: Promise<Response>) {
 }
 const refused = (status: number) => expect([403, 409, 417]).toContain(status)
 
-async function setting(admin: TestClient, name: string, value: unknown) {
-  const filters = encodeURIComponent(JSON.stringify([['row_id', '=', `tickets.${name}`]]))
-  const current = (await admin.get<any>(`/api/table/App%20Setting?filters=${filters}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)).data[0]
-  await admin.post('/api/save_row', { table: 'App Setting', row: { row_id: `tickets.${name}`, updated_at: current?.updated_at, value: JSON.stringify(value) } })
-}
-
-/** Tickets installed, its requesters and support staff, as the support settings name them. */
-async function ticketsWorld(admin: TestClient, people: CreateUserFn) {
-  expect(await discoverPackages([TICKETS])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tickets' })
-  const person = (name: string, staff = false) =>
-    people({ email: `${name}@tickets.example.test`, fullName: name[0]!.toUpperCase() + name.slice(1), roles: staff ? ['Tickets Support'] : [] })
-  const w = {
-    anjali: await person('anjali'), colleague: await person('colleague'),
-    support: await person('triager', true), verifier: await person('verifier', true), bala: await person('bala', true),
-  }
-  await setting(admin, 'support_users', [w.support.user, w.verifier.user, w.bala.user])
-  await setting(admin, 'verification_admins', [w.verifier.user])
-  await setting(admin, 'approval_routes', { Kerala: [w.bala.user] })
-  return w
-}
-type World = Awaited<ReturnType<typeof ticketsWorld>>
-
-const create = async (client: TestClient, kind: string, details: object, original: string) =>
-  (await act(client, 'create', { title: original, original, kind, details })).ticket as Ticket
-
-/** A Data Quality Issue type routed to a source system's primary owner, with the approved transitions. */
-async function dataQualityType(admin: TestClient, w: World, readers = 'All') {
-  await makeTable(admin, { name: 'Source System', title_column: 'source_system', columns: ['source_system'] })
-  await makeTable(admin, { name: 'System Owner', columns: [
-    { column_name: 'source_system', column_type: 'Reference', reference_table: 'Source System' }, 'person', 'is_primary:Check'] })
-  await grantRole(admin, { role: readers, table: ['Source System', 'System Owner'], can_read: true })
-  const systems: Record<string, string> = {}
-  for (const name of ['SAP', 'StyleHR']) systems[name] = String((await save(admin, 'Source System', { source_system: name })).row_id)
-  await save(admin, 'System Owner', { source_system: systems.SAP, person: w.bala.user, is_primary: true })
-  await setting(admin, 'linked_tables', ['Source System', 'System Owner'])
-  const transitions = [
-    { state: 'Raised', action: 'Confirm', next_state: 'Fix planned', allowed: 'assignee', fields: ['fix_what', 'fix_where', 'target_date'] },
-    { state: 'Fix planned', action: 'Mark fixed', next_state: 'Fixed: to verify', allowed: 'assignee', fields: ['what_changed'] },
-    { state: 'Fixed: to verify', action: 'Verify', next_state: 'Closed', allowed: 'requester' },
-    { state: 'Fixed: to verify', action: 'Verify', next_state: 'Closed', allowed: 'Data Quality Verifier' },
-    { state: 'Fixed: to verify', action: 'Not fixed', next_state: 'Fix planned', allowed: 'requester', fields: ['still_wrong'] },
-  ]
-  const type = await save(admin, 'tickets.ticket_type', { type_key: 'data_quality_issue', label: 'Data Quality Issue', enabled: true,
-    states: ['Raised', 'Fix planned', 'Fixed: to verify', 'Closed'].join('\n'), done_states: 'Closed',
-    routing: JSON.stringify({ field: 'source_system', table: 'System Owner', match: 'source_system', person: 'person', primary: 'is_primary' }),
-    transitions: JSON.stringify(transitions) })
-  let order = 0
-  for (const [field_name, label, field_type, extra] of [
-    ['source_system', 'Source system', 'link', { link_table: 'Source System', link_label: 'source_system' }],
-    ['urgency', 'Urgency', 'choice', { choices: 'Now\nLater' }],
-    ['fix_what', 'What will be fixed', 'long text', {}], ['fix_where', 'Where it will be fixed', 'text', {}],
-    ['target_date', 'Target date', 'date', {}], ['what_changed', 'What was changed', 'long text', {}],
-    ['still_wrong', 'What is still wrong', 'long text', {}],
-  ] as const)
-    await save(admin, 'tickets.type_field', { ticket_type: type.row_id, field_order: ++order, field_name, label, field_type, ...extra })
-  return systems
-}
-
-/** Tickets installed from `directory`; it opens for everyone. */
-async function installTickets(admin: TestClient, directory = TICKETS) {
+/** Repairs installed from `directory`; it opens for everyone. */
+async function installRepairs(admin: TestClient, directory = REPAIRS.directory) {
   expect(await discoverPackages([directory])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await admin.post('/api/install_app', { name: 'repairs' })
 }
 const page = (client: TestClient, path: string) => client.fetch(path, { headers: { accept: 'text/html' } })
 
@@ -287,15 +213,15 @@ describe('trusted-runtime-packages', () => {
 
   scenario('A missing piece stays missing', async ({ admin }, step) => {
     let missing!: Response
-    await step('the user is using Tickets', async () => {
-      await installTickets(admin)
-      const home = await page(admin, '/tickets/')
+    await step('the user is using Repairs', async () => {
+      await installRepairs(admin)
+      const home = await page(admin, '/repairs/')
       await expectStatus(home, 200)
-      expect(await home.text()).toContain('<featherbase-bar data-app="tickets"')
+      expect(await home.text()).toContain('<featherbase-bar data-app="repairs"')
     })
-    await step("a piece of Tickets' content cannot load", async () => { missing = await admin.fetch('/tickets/missing-navigation-proof.js') })
+    await step("a piece of Repairs' content cannot load", async () => { missing = await admin.fetch('/repairs/missing-navigation-proof.js') })
     await step('that piece is shown as missing', () => expectStatus(missing, 404))
-    await step("neither Tickets' home nor Featherbase replaces it", async () => {
+    await step("neither Repairs' home nor Featherbase replaces it", async () => {
       expect(missing.headers.get('content-type') ?? '').not.toContain('text/html')
       const body = await missing.text()
       expect(body).not.toContain('<featherbase-bar')
@@ -306,25 +232,25 @@ describe('trusted-runtime-packages', () => {
   scenario('An app can be delivered without rebuilding core', async ({ admin }, step) => {
     let delivered = ''
     try {
-      await step("Featherbase has been built without Tickets' client files", async () => {
-        // The platform's own pages name no app: none of its routes is Tickets'.
+      await step("Featherbase has been built without Repairs' client files", async () => {
+        // The platform's own pages name no app: none of its routes is Repairs'.
         const routes = await readFile(join(REPO, 'apps/web/src/router.tsx'), 'utf8')
-        expect(routes.toLowerCase()).not.toContain('tickets')
+        expect(routes.toLowerCase()).not.toContain('repairs')
       })
-      await step('built Tickets is installed', async () => {
+      await step('built Repairs is installed', async () => {
         // Its built package, delivered on its own beside the platform.
-        delivered = await mkdtemp(resolve('test/.delivered-tickets-'))
-        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(TICKETS, file), join(delivered, file), { recursive: true })
-        await installTickets(admin, delivered)
+        delivered = await mkdtemp(resolve('test/.delivered-repairs-'))
+        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(REPAIRS.directory, file), join(delivered, file), { recursive: true })
+        await installRepairs(admin, delivered)
       })
-      await step('Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
-        const home = await page(admin, '/tickets/')
+      await step('Repairs opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
+        const home = await page(admin, '/repairs/')
         await expectStatus(home, 200)
         const html = await home.text()
-        expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets"')
+        expect(html).toContain('<featherbase-bar data-app="repairs" data-title="Repairs"')
         expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
-        const script = /src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
-        expect(script, "the page loads Tickets' own built script").toBeDefined()
+        const script = /src="(\/repairs\/[^"]+\.js)"/.exec(html)?.[1]
+        expect(script, "the page loads Repairs' own built script").toBeDefined()
         const served = await admin.fetch(script!)
         await expectStatus(served, 200)
         expect(served.headers.get('content-type')).toContain('javascript')
@@ -338,31 +264,25 @@ describe('trusted-runtime-packages', () => {
 
   // ---- An app knows the roles of the person it acts for ----
 
-  scenario('Tickets offers a step to the holder of a role', async ({ tickets, people }, step) => {
-    let w!: World
-    let ticket!: Ticket
-    let holder!: TestClient
-    await step('a Data Quality Issue that Bala has marked fixed', async () => {
-      w = await ticketsWorld(tickets, people)
-      const systems = await dataQualityType(tickets, w)
-      ticket = await create(w.anjali, 'data_quality_issue', { source_system: systems.SAP, urgency: 'Now' }, 'Two plants carry both door numbers')
-      expect(ticket.assigned_to).toBe(w.bala.user)
-      ticket = (await act(w.bala, 'transition', { ...revision(ticket), action: 'Confirm',
-        values: { fix_what: 'Door number', fix_where: 'SAP plant master', target_date: '2026-11-10' } })).ticket
-      ticket = (await act(w.bala, 'transition', { ...revision(ticket), action: 'Mark fixed',
-        values: { what_changed: 'Corrected the door number for plant 1100' } })).ticket
-      expect(ticket.ticket_state).toBe('Fixed: to verify')
+  scenario('Repairs offers a step to the holder of a role', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    let offered = false
+    await step('a repair that Bala has been given and has started', async () => {
+      await w.report()
+      await w.assign('Bala')
+      await w.action('move', { state: 'Started' }, 'Bala')
     })
-    await step('a person who holds the "Data Quality Verifier" role and is not involved in the ticket', async () => {
-      await grantRole(tickets, { role: 'Data Quality Verifier', table: 'tickets.ticket', can_read: true })
-      holder = await people({ email: 'dq-verifier@tickets.example.test', fullName: 'DQ Verifier', roles: ['Data Quality Verifier'] })
-      expect([ticket.owner, ticket.assigned_to]).not.toContain(holder.user)
+    await step('a person who holds the "Repairs Team" role and is not involved in the repair', async () => {
+      const holder = await w.person('Leela', [TEAM])
+      expect([w.repair.reported_by, w.repair.assigned_to]).not.toContain(holder.user)
+      // Someone else who is not involved either is offered nothing.
+      expect((await w.open('Colleague')).may_move).toBe(false)
     })
-    let offered: string[] = []
-    await step('that person opens the ticket in Tickets', async () => {
-      offered = ((await detail(holder, ticket)).actions ?? []).map((a: { action: string }) => a.action)
+    await step('that person opens the repair in Repairs', async () => { offered = (await w.open('Leela')).may_move })
+    await step('Repairs offers that person to finish it', async () => {
+      expect(offered).toBe(true)
+      expect((await w.action('move', { state: 'Done' }, 'Leela')).body.result.repair.repair_state).toBe('Done')
     })
-    await step('Tickets offers that person the verification', () => expect(offered).toContain('Verify'))
   })
 
   // ---- An app can choose its accent colour ----
@@ -373,7 +293,7 @@ describe('trusted-runtime-packages', () => {
       await step('an app names an accent that Featherbase does not provide', async () => {
         const manifest = JSON.parse(await readFile(join(PLUM, 'featherbase.json'), 'utf8')) as { accent: string }
         expect(APP_ACCENTS as readonly string[]).not.toContain(manifest.accent)
-        await discoverPackages([TICKETS, PLUM])
+        await discoverPackages([REPAIRS.directory, PLUM])
       })
       await step('a System Manager installs that app', async () => {
         answer = await attempt(admin.fetch('/api/install_app', { method: 'POST', body: JSON.stringify({ name: 'plumproof' }) }))
@@ -390,130 +310,109 @@ describe('trusted-runtime-packages', () => {
     }
   })
 
-  // ---- Packages can protect stable identities and retained records ----
+  // ---- An app can protect its rows' names and records ----
 
-  scenario('Shared ticket visibility cannot rename a stable reference', async ({ tickets, people }, step) => {
-    let w!: World
-    let ticket!: Ticket
-    const original = 'Please give me MotherDuck access'
-    let answer!: { status: number; body: unknown }
-    await step('Anjali has an access ticket visible in the shared queue', async () => {
-      w = await ticketsWorld(tickets, people)
-      ticket = await create(w.anjali, 'access', { email: 'anjali@example.com', scope: 'Gold sales, read only' }, original)
+  scenario('Seeing a row that everyone shares does not let anyone rename it', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    const details = 'It rings all night'
+    let answer!: Reply
+    await step('Anjali has reported a repair that everyone sees in the list', async () => {
+      await w.report('Freezer alarm', details)
+      expect((await w.read('list', {}, 'Colleague')).repairs.map((r: { row_id: string }) => r.row_id)).toContain(w.repair.row_id)
     })
-    await step('the user is another requester without support permissions', async () => {
-      const roles = await sql`select role from has_role where parent = ${w.colleague.user!}`
-      expect(roles.map((r) => r.role)).not.toContain('Tickets Support')
+    await step('the user is another person without the team\'s role', async () => {
+      const roles = await sql`select role from has_role where parent = ${w.ids.Colleague!}`
+      expect(roles.map((r) => r.role)).not.toContain(TEAM)
     })
-    await step("the user attempts to rename Anjali's ticket", async () => {
-      answer = await attempt(w.colleague.fetch(`/api/table/tickets.ticket/${ticket.row_id}:rename`,
-        { method: 'POST', body: JSON.stringify({ new_name: 'changed-by-another-requester' }) }))
+    await step("the user attempts to rename Anjali's repair", async () => {
+      answer = await w.call('Colleague', `/api/table/repairs.repair/${w.repair.row_id}:rename`, { new_name: 'changed-by-another-person' })
     })
-    await step("the rename is refused and the original reference still opens its private request for Anjali", async () => {
+    await step('the rename is refused and the original number still opens her private report for Anjali', async () => {
       refused(answer.status)
-      const saved = await detail(w.anjali, ticket)
-      expect(saved.ticket.row_id).toBe(ticket.row_id)
-      expect(saved.details.original).toBe(original)
+      expect(await w.open('Anjali')).toMatchObject({ repair: { row_id: w.repair.row_id }, details })
     })
   })
 
-  scenario('Administrator cannot erase protected evidence', async ({ tickets, people }, step) => {
-    let w!: World
-    let ticket!: Ticket
+  scenario('Administrator cannot erase protected history', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
     let before!: Record<string, unknown>
-    let answer!: { status: number; body: unknown }
-    await step("Anjali's missing-invoice ticket has a recorded mismatch", async () => {
-      w = await ticketsWorld(tickets, people)
-      const complaint = 'Invoices cleared two days ago are missing from the report'
-      ticket = await create(w.anjali, 'freshness', { complaint }, complaint)
-      ticket = (await act(w.support, 'evidence', { ...revision(ticket), expected: '2 invoices from source-check-1', observed: '0 from report-check-1',
-        reference: 'source-check-1; report-check-1', observed_at: '2026-11-03T09:00:00Z', finding: 'confirmed_mismatch' })).ticket
+    let answer!: Reply
+    await step("Anjali's repair has a note of what was found", async () => {
+      await w.report()
+      await w.action('move', { state: 'Started', note: 'The door seal is torn' }, 'Farida')
     })
-    await step('Administrator attempts to delete its evidence using the current revision', async () => {
-      const event = (await detail(w.support, ticket)).privateEvents.find((e: { operation: string }) => e.operation === 'evidence')
-      before = await tickets.get(`/api/table/tickets.event/${event.row_id}`)
-      answer = await attempt(tickets.fetch(`/api/table/tickets.event/${event.row_id}?updated_at=${encodeURIComponent(String(before.updated_at))}`, { method: 'DELETE' }))
+    await step('Administrator attempts to delete that note using the current revision', async () => {
+      const [event] = (await w.open('Farida')).history
+      before = await repairs.get(`/api/table/repairs.event/${event.row_id}`)
+      answer = await w.call(ADMINISTRATOR, `/api/table/repairs.event/${event.row_id}?updated_at=${encodeURIComponent(String(before.updated_at))}`, undefined, 'DELETE')
     })
-    await step('deletion is refused and the evidence remains attributed in support history', async () => {
+    await step("deletion is refused and the note remains, attributed, in the repair's history", async () => {
       refused(answer.status)
-      expect(await tickets.get(`/api/table/tickets.event/${before.row_id}`)).toEqual(before)
-      const text = JSON.stringify(await detail(w.support, ticket))
-      for (const value of ['source-check-1', 'report-check-1', w.support.user!]) expect(text).toContain(value)
+      expect(await repairs.get(`/api/table/repairs.event/${before.row_id}`)).toEqual(before)
+      expect((await w.open('Farida')).history).toEqual([expect.objectContaining({ note: 'The door seal is torn', by: w.ids.Farida })])
     })
   })
 
   // ---- An app's actions and reads know their caller's own name ----
 
-  scenario('Tickets records the name of the person acting', async ({ tickets, people }, step) => {
-    let w!: World
-    let ticket!: Ticket
-    await step('the user is signed in as Anjali', async () => { w = await ticketsWorld(tickets, people) })
-    await step('the user submits "Please check the Palakkad totals" as a free-text request', async () => {
-      ticket = await create(w.anjali, 'generic', {}, 'Please check the Palakkad totals')
-    })
-    await step("support sees the requester by the name Anjali's own session shows, not by her person id", async () => {
-      const own = (await read(w.anjali, 'session')).user.full_name
-      expect(own).toBeTruthy()
-      expect(own).not.toBe(w.anjali.user)
-      expect((await detail(w.support, ticket)).names[ticket.owner]).toBe(own)
+  scenario('Repairs records the name of the person acting', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    await step('the user is signed in as Anjali', async () => { await w.setup() })
+    await step('the user reports the repair "Freezer alarm"', async () => { await w.report() })
+    await step("the repairs team sees who reported it by the name Anjali's own session shows, not by her person id", async () => {
+      const { name } = await w.read('session', {}, 'Anjali')
+      expect(name).toBe('Anjali')
+      expect((await w.open('Farida')).names[w.repair.reported_by]).toBe(name)
     })
   })
 
   // ---- An install or enable takes effect without a restart ----
 
-  scenario('Tickets turned on by another process works at once', async ({ tickets, people }, step) => {
-    let w!: World
-    let answer!: Response
-    await step('Tickets was turned off and then turned on again by another process while the server ran', async () => {
-      w = await ticketsWorld(tickets, people)
-      await setAppEnabled('tickets', false)
+  scenario('An app turned on by another process works at once', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    let answer!: Reply
+    await step('Repairs was turned off and then turned on again by another process while the server ran', async () => {
+      await w.setup()
+      await setAppEnabled('repairs', false)
       // Another process turns it back on: the database changes, this server is not told.
-      await sql`update installed_app set enabled = true where name = 'tickets'`
+      await sql`update installed_app set enabled = true where name = 'repairs'`
     })
-    await step('Anjali opens Tickets', async () => {
-      answer = await w.anjali.fetch('/api/app_reads/tickets/session', { method: 'POST', body: JSON.stringify({ payload: {} }) })
-    })
-    await step('Tickets answers without a restart', () => expectStatus(answer, 200))
+    await step('Anjali opens Repairs', async () => { answer = await w.call('Anjali', '/api/app_reads/repairs/session', { payload: {} }) })
+    await step('Repairs answers without a restart', () => expect(answer.status).toBe(200))
   })
 
-  scenario('A changed app under the same version says why', async ({ tickets, people }, step) => {
-    let w!: World
-    let answer!: Response
-    await step('the installed Tickets 0.1.0 records a different build than the one this server holds', async () => {
-      w = await ticketsWorld(tickets, people)
-      await setAppEnabled('tickets', false)
-      await sql`update installed_app set enabled = true, artifact_digest = 'an-earlier-build' where name = 'tickets'`
+  scenario('A changed app under the same version says why', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    let answer!: Reply
+    await step('the installed Repairs records a different build of its version than the one this server holds', async () => {
+      await w.setup()
+      await setAppEnabled('repairs', false)
+      await sql`update installed_app set enabled = true, artifact_digest = 'an-earlier-build' where name = 'repairs'`
     })
-    await step('Anjali opens Tickets', async () => {
-      answer = await w.anjali.fetch('/api/app_reads/tickets/session', { method: 'POST', body: JSON.stringify({ payload: {} }) })
-    })
-    await step('the refusal says its files changed under the same version and how to fix it', async () => {
-      const refusal = await expectRefused(answer, 403)
-      expect(refusal.message).toMatch(/files changed on this server under the same version.*install-app tickets/)
+    await step('Anjali opens Repairs', async () => { answer = await w.call('Anjali', '/api/app_reads/repairs/session', { payload: {} }) })
+    await step('the refusal says its files changed under the same version and how to fix it', () => {
+      expect(answer.status).toBe(403)
+      expect(answer.body.error.message).toMatch(/files changed on this server under the same version.*install-app repairs/)
     })
   })
 
   // ---- An administrator may let an app read named instance Tables ----
 
-  scenario('Tickets reads a linked instance Table as the requester', async ({ tickets, people }, step) => {
-    let w!: World
-    let pat!: TestClient
-    const forms: Record<string, any> = {}
-    await step("an administrator lists a Source System Table that only Pat may read in Tickets' linked_tables setting", async () => {
-      w = await ticketsWorld(tickets, people)
-      await grantRole(tickets, { role: 'Tickets Person Reader', table: 'Person', can_read: true })
-      pat = await people({ email: 'pat@tickets.example.test', fullName: 'Pat', roles: ['All', 'Tickets Person Reader'] })
-      await dataQualityType(tickets, w, 'Tickets Person Reader')
+  scenario('Repairs reads a linked instance Table as the person asking', async ({ repairs, people }, step) => {
+    const w = new Repairs(repairs, people)
+    const places: Record<string, string[]> = {}
+    await step("an administrator lists a Building Table that only Pat may read in Repairs' linked_tables setting", async () => {
+      await w.setup()
+      await makeTable(repairs, { name: 'Building', id_pattern: 'prompt', columns: ['city'] })
+      for (const row_id of ['Lakeside', 'Hill House']) await save(repairs, 'Building', { row_id, city: 'Pune' })
+      await grantRole(repairs, { role: 'Building Reader', table: 'Building', can_read: true })
+      await w.person('Pat', ['Building Reader'])
+      await setting(repairs, 'repairs.linked_tables', ['Building'])
     })
-    await step('Pat and Anjali open the Data Quality Issue form', async () => {
-      for (const [name, client] of [['Pat', pat], ['Anjali', w.anjali]] as const)
-        forms[name] = (await read(client, 'form')).types.find((type: { key: string }) => type.key === 'data_quality_issue')
+    await step('Pat and Anjali open the form for a new repair', async () => {
+      for (const name of ['Pat', 'Anjali']) places[name] = (await w.read('session', {}, name)).places
     })
-    await step("Pat's Source system field offers its rows and Anjali's offers none", () => {
-      const options = (form: any) => form.fields.find((f: { name: string }) => f.name === 'source_system').options.map((o: { label: string }) => o.label).sort()
-      expect(options(forms.Pat)).toEqual(['SAP', 'StyleHR'])
-      expect(options(forms.Anjali)).toEqual([])
-    })
+    await step("Pat's Place field offers the buildings and Anjali's offers none", () => expect(places).toEqual({ Pat: ['Hill House', 'Lakeside'], Anjali: [] }))
   })
 
   // ---- #1764: an app that is off stops only itself ----

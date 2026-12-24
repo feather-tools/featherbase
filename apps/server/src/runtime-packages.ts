@@ -67,7 +67,7 @@ const tabsDeclaration = z.object({
     // Visible characters only: no zero-width or direction-control marks.
     label: z.string().trim().min(1).max(APP_TAB_LABEL_MAX).regex(/^[^\p{C}]*$/u, 'a tab label is visible text').refine(label => /[^\p{Z}]/u.test(label), 'a tab label is visible text'),
     icon: z.enum(APP_TAB_ICONS),
-    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root, or a page of this site, like "/tickets/"'),
+    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root, or a page of this site, like "/repairs/"'),
   }).strict()).min(2).max(5)
     .refine(items => new Set(items.map(item => item.path)).size === items.length, 'each tab opens a path of its own'),
 }).strict()
@@ -163,7 +163,7 @@ const manifestSchema = z.object({
   summary: z.string().min(1).max(80).optional(),
   icon: z.enum(APP_TAB_ICONS).optional(),
   // #1237: the app's own page for a row of one of its Tables, as an address
-  // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
+  // with {row} for the row's id ("/repairs/?repair={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
   // ADR 0030 §1: rules on another app's (or the instance's) Table, declared so the Table's settings

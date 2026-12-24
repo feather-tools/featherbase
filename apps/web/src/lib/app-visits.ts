@@ -18,8 +18,8 @@ function sitePath(address: string): string | undefined {
 }
 
 /**
- * The app page the open sidebar rows name. Usually one row is open. Where the app marks several (Tickets' view
- * and the type chosen in it), the page is all of them: their words together, at the address of the one that
+ * The app page the open sidebar rows name. Usually one row is open. Where the app marks several (a view
+ * and a filter chosen in it), the page is all of them: their words together, at the address of the one that
  * is the page's own, else of the last. Its identity is the app and those words, not the address, which an
  * app may rewrite as its pickers move (a Dash report keeps the store and month chosen).
  */

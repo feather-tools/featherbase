@@ -237,12 +237,12 @@ function clientRepo(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const platform = join(dir, 'platform')
   const repo = join(dir, 'acme-apps')
-  mkdirSync(join(platform, 'example-apps', 'tickets'), { recursive: true })
-  writeFileSync(join(platform, 'example-apps', 'tickets', 'featherbase.json'), JSON.stringify({ name: 'tickets' }))
+  mkdirSync(join(platform, 'test-apps', 'repairs'), { recursive: true })
+  writeFileSync(join(platform, 'test-apps', 'repairs', 'featherbase.json'), JSON.stringify({ name: 'repairs' }))
   mkdirSync(join(repo, 'board', 'src'), { recursive: true })
   writeFileSync(join(repo, 'board', 'featherbase.json'), JSON.stringify({ name: 'board', title: 'Board', secrets: ['BOARD_KEY'] }))
   mkdirSync(join(repo, 'sites'), { recursive: true })
-  writeFileSync(join(repo, 'sites', 'main.json'), JSON.stringify({ packages: ['board', 'platform:example-apps/tickets'] }))
+  writeFileSync(join(repo, 'sites', 'main.json'), JSON.stringify({ packages: ['board', 'platform:test-apps/repairs'] }))
   writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   // One install for the repository (#1625): its packages are its workspaces.
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ private: true, workspaces: ['board'] }))
@@ -256,13 +256,13 @@ test('run from a client\'s own repository, its instance and apps are found there
   const instance = resolveInstance('acme/main', platform, { cwd: repo })
   assert.equal(instance.clientFolder, repo)
   assert.equal(instance.settingsFile, join(repo, 'sites', 'main.json'))
-  const [board, tickets] = instance.apps
+  const [board, repairs] = instance.apps
   assert.deepEqual([board.name, board.title, board.secrets], ['board', 'Board', ['BOARD_KEY']])
   // Built where it is, from the repository's one install; served from there.
   assert.deepEqual([board.root, board.repo], [join(repo, 'board'), repo])
-  assert.equal(instanceEnvironment(instance).FEATHERBASE_APP_PATHS, JSON.stringify([join(repo, 'board'), join(platform, 'example-apps', 'tickets')]))
+  assert.equal(instanceEnvironment(instance).FEATHERBASE_APP_PATHS, JSON.stringify([join(repo, 'board'), join(platform, 'test-apps', 'repairs')]))
   // The platform's own app is built where it is, from its own install.
-  assert.deepEqual([tickets.root, tickets.repo], [join(platform, 'example-apps', 'tickets'), undefined])
+  assert.deepEqual([repairs.root, repairs.repo], [join(platform, 'test-apps', 'repairs'), undefined])
 })
 
 test('--client-folder names the repository from anywhere, relative to the current folder', (t) => {
@@ -454,7 +454,7 @@ test('a package delivered on its own is installed with its repository', (t) => {
   assert.equal(repositoryOf(join(inside, 'board')), inside)
   const { repo } = clientRepo(t)
   assert.equal(repositoryOf(join(repo, 'board')), repo)
-  assert.equal(repositoryOf(join(platform, 'example-apps', 'tickets')), undefined)
+  assert.equal(repositoryOf(join(platform, 'test-apps', 'repairs')), undefined)
 })
 
 test('start and the image build refuse an inherited skill edited by hand (#1648)', (t) => {
