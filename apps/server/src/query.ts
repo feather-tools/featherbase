@@ -132,7 +132,6 @@ export async function readFiltered<T>(filters: Filter[] | undefined, read: () =>
 /** Every plain value the filters test a column against, those inside related filters included. */
 function plainValues(filters: unknown): { field: string; value: unknown }[] {
   return (Array.isArray(filters) ? filters : []).flatMap((filter): { field: string; value: unknown }[] => {
-    if (!Array.isArray(filter)) return []
     const [field, , value] = filter as [string, string, unknown]
     if (value && typeof value === 'object' && !Array.isArray(value)) return plainValues((value as { filters?: unknown }).filters)
     return (Array.isArray(value) ? value : [value]).filter((v) => v !== null).map((v) => ({ field, value: v }))

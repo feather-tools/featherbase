@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, test } from 'vitest'
+import { exportedNames } from '../src/package-imports'
 import { formatReport, validate } from '../src/validate'
 import { main } from '../src/validate-cli'
 import { runMain } from './command-io'
@@ -170,6 +171,21 @@ describe('instances', () => {
     const { root } = repo((edit) => edit('sites/main.json', (s) => { s.environments.production.settings['Sign In Method'] = {} }))
     const report = await validate({ paths: [root] })
     expect(messages(report.errors)).toContain('production: Sign In Method takes a list of rows, each with a row_id')
+  })
+
+  test('settings of the wrong kind are an error saying where', async () => {
+    const { root } = repo((edit) => edit('sites/main.json', (s) => { s.settings = ['Sign In Method'] }))
+    const report = await validate({ paths: [root] })
+    expect(report.errors).toEqual([{ where: 'sites/main.json', message: expect.stringMatching(/^The settings file is malformed: settings /) }])
+  })
+
+  test('two sites of one repository are both checked, and its missing name is reported once', async () => {
+    const { root } = repo()
+    cpSync(join(root, 'sites/main.json'), join(root, 'sites/second.json'))
+    rmSync(join(root, 'featherbase-repo.json'))
+    const report = await validate({ paths: [root] })
+    expect(report.instances.map((site) => site.path)).toEqual(['sites/main.json', 'sites/second.json'])
+    expect(report.errors).toEqual([{ where: 'sites/main.json', message: expect.stringContaining('has no featherbase-repo.json') }])
   })
 
   test('a site file that is not JSON is an error under the file', async () => {
@@ -602,6 +618,23 @@ describe("the platform's UI and SDK", () => {
       'src/a.test.tsx:4 imports OldSection from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
       'src/a.test.tsx:5 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
     ])
+  })
+
+  test('a default import is refused, alone or beside names: neither package has one', async () => {
+    const root = withSource({
+      'src/a.ts': `import kit from '@featherbase/ui-kit'\n`,
+      'src/b.ts': `import kit, { Button } from '@featherbase/ui-kit'\n`,
+      'src/none.ts': `export const none = 1\n`,
+    })
+    const refused = (where: string) => `${where} imports default from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports`
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([refused('src/a.ts:1'), refused('src/b.ts:1')])
+  })
+
+  test('an entry file passing on a file that is not there is an error naming both', () => {
+    const { root } = repo()
+    const entry = join(root, 'index.ts')
+    writeFileSync(entry, `export * from './gone'\n`)
+    expect(() => exportedNames(entry)).toThrow(`${entry} passes on ./gone, which is not there`)
   })
 
   test("an old entry says which package took its place", async () => {

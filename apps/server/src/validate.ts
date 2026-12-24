@@ -11,8 +11,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // How a site file is read and names its apps: the readers local start and the image build use too.
-import { InstanceAppError, RepoNameError, repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
-import { filesRoot, formerLayout, readSite, SiteFileError, SITES_FOLDER, siteSettings } from '../../../tools/site-file.mjs'
+import { repoNameOf, resolveApp } from '../../../tools/instance-apps.mjs'
+import { filesRoot, formerLayout, readSite, SITES_FOLDER, siteSettings } from '../../../tools/site-file.mjs'
 import { checkSettingsFile, type InstanceSettingsFile } from './instance-settings'
 import { PLATFORM_ROLES } from './permissions'
 import { canonical } from './runtime-migrations'
@@ -70,7 +70,6 @@ function discover(path: string, found: Found = { apps: [], instances: [], former
   return found
 }
 
-const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'))
 const appOf = (table: string) => (table.includes('.') ? table.slice(0, table.indexOf('.')) : null)
 const and = (names: Iterable<string>) => [...new Set(names)].sort().join(', ')
 
@@ -244,10 +243,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   const nameRepository = (root: string, where: string) => {
     if (named.has(root)) return
     named.add(root)
-    try { repoNameOf(root, platformRoot) } catch (error) {
-      if (!(error instanceof RepoNameError)) throw error
-      errors.push({ where, message: error.message })
-    }
+    try { repoNameOf(root, platformRoot) } catch (error) { errors.push({ where, message: errorMessage(error) }) }
   }
   for (const folder of [...new Set(found.instances)].sort()) {
     const where = name(folder)
@@ -258,47 +254,41 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     let complete = true
     let site: ReturnType<typeof readSite>
     try { site = readSite(folder) } catch (error) {
-      if (!(error instanceof SiteFileError)) throw error
-      fail(error.message)
+      fail(errorMessage(error))
       continue
     }
-    try {
-      if (!options.instanceApps && !site.packages.length) fail('lists no apps in its "packages"')
-      const context = { root: filesRoot(folder), platform: platformRoot }
-      if (!options.instanceApps) nameRepository(context.root, where)
-      for (const path of options.instanceApps ?? site.packages) {
-        let appFolder: string
-        if (options.instanceApps) appFolder = path
-        else {
-          try {
-            appFolder = resolveApp(path, context).folder
-          } catch (error) {
-            if (!(error instanceof InstanceAppError)) throw error
-            complete = false
-            fail(`lists ${path}, which ${error.message}`)
-            continue
-          }
+    if (!options.instanceApps && !site.packages.length) fail('lists no apps in its "packages"')
+    const context = { root: filesRoot(folder), platform: platformRoot }
+    if (!options.instanceApps) nameRepository(context.root, where)
+    for (const path of options.instanceApps ?? site.packages) {
+      let appFolder: string
+      if (options.instanceApps) appFolder = path
+      else {
+        try {
+          appFolder = resolveApp(path, context).folder
+        } catch (error) {
+          complete = false
+          fail(`lists ${path}, which ${errorMessage(error)}`)
+          continue
         }
-        // An app that is not valid is reported once, under its own folder.
-        const declaration = await declare(appFolder)
-        if (!declaration) { complete = false; continue }
-        instance.apps.push(declaration.manifest.name)
-        for (const table of tablesOf(declaration.manifest)) tables.add(table)
       }
-    } catch (error) { fail(errorMessage(error)) }
-    try {
-      const checked = checkSettingsFile(siteSettings(site))
-      for (const message of checked.problems) fail(message)
-      instance.environments = checked.environments
-      instance.file = checked.file
-      if (checked.file && !checked.environments.length)
-        listed.push({ where, message: 'names no environments: every environment gets the same settings' })
-      const links = checked.file && complete ? linkedTables(checked.file).filter((table) => !tables.has(table)) : []
-      for (const table of new Set(links.filter(appOf)))
-        fail(`links the Table ${table}, which none of the site's apps declares`)
-      const plain = links.filter((table) => !appOf(table))
-      if (plain.length) listed.push({ where, message: `links ${and(plain)}: declared by none of its apps (the platform's own, or made on the site)` })
-    } catch (error) { fail(errorMessage(error)) }
+      // An app that is not valid is reported once, under its own folder.
+      const declaration = await declare(appFolder)
+      if (!declaration) { complete = false; continue }
+      instance.apps.push(declaration.manifest.name)
+      for (const table of tablesOf(declaration.manifest)) tables.add(table)
+    }
+    const checked = checkSettingsFile(siteSettings(site))
+    for (const message of checked.problems) fail(message)
+    instance.environments = checked.environments
+    instance.file = checked.file
+    if (checked.file && !checked.environments.length)
+      listed.push({ where, message: 'names no environments: every environment gets the same settings' })
+    const links = checked.file && complete ? linkedTables(checked.file).filter((table) => !tables.has(table)) : []
+    for (const table of new Set(links.filter(appOf)))
+      fail(`links the Table ${table}, which none of the site's apps declares`)
+    const plain = links.filter((table) => !appOf(table))
+    if (plain.length) listed.push({ where, message: `links ${and(plain)}: declared by none of its apps (the platform's own, or made on the site)` })
   }
 
   // 3. What one app says about another: Tables it links or grants, roles it grants to.

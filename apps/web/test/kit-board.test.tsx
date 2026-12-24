@@ -238,3 +238,9 @@ test('a move refused because the row was deleted meanwhile takes its card off th
   expect(await screen.findByTestId('kanban-error')).toHaveTextContent('not found')
   await waitFor(() => expect(screen.queryByText('Paint the fence')).not.toBeInTheDocument())
 })
+
+test('a Table the platform refuses to describe says it could not be read', async () => {
+  const calls = { get: async (path: string) => { throw new PlatformRefusal(`You may not read ${path}`, 403, 'PermissionError') } } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><Board table="planner.job" /></PlatformProvider>)
+  expect(await screen.findByRole('alert')).toHaveTextContent('This Table could not be read.')
+})

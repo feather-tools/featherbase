@@ -210,6 +210,7 @@ describe('encodePath / decodePath', () => {
     ['a relationship filter with via but no column', { screen: 'list', table: 'PO', filters: [['row_id', 'related', { table: 'Item', via: 'PO Line' }]] }],
     ['a relationship filter whose via is not a name', { screen: 'list', table: 'PO', filters: [['row_id', 'related', { table: 'Item', via: 7, column: 'item' }]] }],
     ['a relationship filter with a sub-table field but no via', { screen: 'list', table: 'PO', filters: [['row_id', 'related', { table: 'Item', parentfield: 'lines' }]] }],
+    ['a starred list that says anything but true', { screen: 'list', table: 'Site', starred: false }],
     ['more filters than a step keeps', { screen: 'list', table: 'Site', filters: Array.from({ length: 51 }, (_, i) => [`c${i}`, '=', i]) }],
     ['a group that is not an object', { screen: 'list', table: 'Site', pane: { table: 'Site', row: 'r', group: 'Plant' } }],
     ['a group whose via is not a name', { screen: 'list', table: 'Site', pane: { table: 'Site', row: 'r', group: { table: 'Plant', column: 'site', via: 7 } } }],

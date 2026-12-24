@@ -255,3 +255,11 @@ describe('#1735: the uploader opens a file that is on no record yet', () => {
     }
   })
 })
+
+test("a record whose sub-table has no file columns still lists its own files", async ({ admin }) => {
+  await makeTable(admin, { name: 'Plain Line', kind: 'sub_table', columns: ['note'] })
+  await makeTable(admin, { name: 'Plain Check', columns: ['title', 'photo:Attach Image', { column_name: 'lines', column_type: 'Sub-table', row_table: 'Plain Line' }] })
+  const photo = await uploaded(admin, 'gate.png', 'Plain Check')
+  const check = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Plain Check', row: { title: 'North gate', photo, lines: [{ note: 'a' }] } })
+  expect((await admin.get<{ files: { file_name: string }[] }>(`/api/files/Plain%20Check/${check.row_id}`)).files.map((file) => file.file_name)).toEqual(['gate.png'])
+})
