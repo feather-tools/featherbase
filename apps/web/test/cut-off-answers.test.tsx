@@ -34,12 +34,12 @@ test('a cut-off answer is not remembered: the next page starts from the last who
 })
 
 test("in an app's page a cut-off answer is a failure too, not nothing", async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => cutOff()))
-  await expect(pageClient().get('/api/home_pages')).rejects.toMatchObject({ message: "The server's answer did not arrive whole. Check, then try again.", status: 200 })
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/x' ? cutOff() : Response.json([])))
+  await expect(pageClient().get('/api/x')).rejects.toMatchObject({ message: "The server's answer did not arrive whole. Check, then try again.", status: 200 })
 })
 
 test('an answer of null is still an answer', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(null)))
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => Response.json(path === '/api/x' ? null : [])))
   expect(await api.get('/api/x')).toBeNull()
   expect(await pageClient().get('/api/x')).toBeNull()
 })
