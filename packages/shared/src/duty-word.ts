@@ -8,9 +8,10 @@ export const DUTY_WORD = { one: 'Job', many: 'Jobs', lower: 'job', lowerMany: 'j
 export const ADMIN_APP = 'admin'
 export const ADMIN_APP_TITLE = 'Admin'
 
-/** What a closed page or request says when a job would open it. */
-export function needsDutyMessage(dutyName: string, appTitle: string): string {
-  return `This needs the ${DUTY_WORD.lower} ${dutyName} in ${appTitle === ADMIN_APP_TITLE ? 'the Admin' : appTitle}. A System Manager can give it.`
+/** What a closed page or request says when a job would open it: one job, or any one of several. */
+export function needsDutyMessage(dutyName: string | readonly string[], appTitle: string): string {
+  const names = typeof dutyName === 'string' ? [dutyName] : dutyName
+  return `This needs the ${DUTY_WORD.lower} ${names.join(' or ')} in ${appTitle === ADMIN_APP_TITLE ? 'the Admin' : appTitle}. A System Manager can give it.`
 }
 
 /** The Admin's own jobs, by the page each opens: the web app's routes and the server's refusals name the same ones. */

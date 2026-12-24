@@ -49,6 +49,9 @@ export const rightsDeclaration = z.object({
     pages: z.array(z.string().min(1)).optional(),
     records: z.record(z.string().min(1), recordRights).optional(),
     actions: z.array(actionName).optional(),
+    /** Reads the app declares that only this job's holders may ask for. A read no job names is open to everyone
+     *  who has the app. */
+    reads: z.array(actionName).optional(),
   }).strict()).max(40).optional(),
   levels: z.array(z.object({
     name: levelName,
@@ -86,6 +89,8 @@ export interface Duty {
   /** For a Table the job may view: the only columns it may read. Every column, when the Table is not named. */
   readable?: Record<string, string[]>
   actions: string[]
+  /** The app's reads only this job's holders may ask for. */
+  reads: string[]
   /** The Admin's: the requests of its pages that no Table grant covers. */
   routes: string[]
 }
@@ -98,6 +103,8 @@ export interface RightsModel {
   duties: Duty[]
   actions: DeclaredAction[]
   tables: string[]
+  /** Every read the app declares. One no job names is open to everyone who has the app. */
+  reads: string[]
   onlyByActions: Record<string, string[]>
 }
 
@@ -107,7 +114,8 @@ interface ManifestForRights {
   roles?: string[]
   permissions?: { table: string }[]
   actions?: { version: 1; names: string[]; tables: string[] } | { version: 2; operations: Record<string, unknown>; tables: string[] }
-  sidebar?: { sections: { items: { address: string; label?: string; children?: { address: string }[] }[] }[] }
+  reads?: { operations?: Record<string, unknown> }
+  sidebar?: { sections: { items: { address: string; label?: string; children?: { address: string; label?: string }[] }[] }[] }
   rights?: RightsDeclaration
 }
 
@@ -121,8 +129,8 @@ const titleCase = (name: string) => name.split('_').map((word) => word.charAt(0)
 /** The two jobs every Table has without anyone writing them. */
 function tableDuties(table: string, label: string): Duty[] {
   return [
-    { key: `view:${table}`, name: `View ${label} Records`, auto: 'view', pages: [], records: { [table]: { ...noRights(), view: 'all' } }, columns: {}, actions: [], routes: [] },
-    { key: `change:${table}`, name: `Change ${label} Records`, auto: 'change', pages: [], records: { [table]: allRights() }, columns: {}, actions: [], routes: [] },
+    { key: `view:${table}`, name: `View ${label} Records`, auto: 'view', pages: [], records: { [table]: { ...noRights(), view: 'all' } }, columns: {}, actions: [], reads: [], routes: [] },
+    { key: `change:${table}`, name: `Change ${label} Records`, auto: 'change', pages: [], records: { [table]: allRights() }, columns: {}, actions: [], reads: [], routes: [] },
   ]
 }
 
@@ -153,12 +161,13 @@ export function usesLevels(manifest: ManifestForRights): boolean {
 export function resolveRights(manifest: ManifestForRights): RightsModel {
   const tables = manifest.tables.map((table) => table.name)
   const actions = actionNames(manifest)
+  const reads = Object.keys(manifest.reads?.operations ?? {})
   const rights = manifest.rights
   const auto = manifest.tables.flatMap((table) => tableDuties(table.name, table.label ?? table.name))
   if (!rights)
     return {
-      declared: false, tables, onlyByActions: {},
-      duties: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', auto: 'everything', pages: [], columns: {}, routes: [],
+      declared: false, tables, reads, onlyByActions: {},
+      duties: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', auto: 'everything', pages: [], columns: {}, reads: [], routes: [],
         records: Object.fromEntries(tables.map((table) => [table, allRights()])), actions }, ...auto],
       levels: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', duties: ['everything'] }],
       actions: actions.map((name) => ({ name, label: titleCase(name), changes: [] })),
@@ -185,9 +194,10 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
       if (RECORD_VERBS.some((verb) => now[verb] !== 'no')) records[table] = now
     }
     for (const action of declared.actions ?? []) if (!actions.includes(action)) fail(`${what} names the action ${action}, which the app does not declare`)
+    for (const read of declared.reads ?? []) if (!reads.includes(read)) fail(`${what} names the read ${read}, which the app does not declare`)
     for (const page of declared.pages ?? []) if (!addresses.has(page)) fail(`${what} names the page ${page}, which is not an address in the app's sidebar`)
     duties.push({ key, name: declared.name, ...(declared.summary && { summary: declared.summary }), auto: null, pages: declared.pages ?? [], records,
-      columns: {}, actions: [...new Set(declared.actions ?? [])], routes: [] })
+      columns: {}, actions: [...new Set(declared.actions ?? [])], reads: [...new Set(declared.reads ?? [])], routes: [] })
   }
   duties.push(...auto)
   /** A level names a job by its name, or a Table's own job by its key. */
@@ -232,7 +242,7 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
   // The order an administrator reads them in: as the jobs first name them.
   const inOrder = [...new Set([...duties.flatMap((duty) => duty.actions), ...actions])]
   return {
-    declared: true, levels, duties, tables, onlyByActions: rights.onlyByActions ?? {},
+    declared: true, levels, duties, tables, reads, onlyByActions: rights.onlyByActions ?? {},
     actions: inOrder.map((name) => {
       const facts = rights.actions?.[name]
       return { name, label: facts?.label ?? titleCase(name), ...(facts?.on && { on: facts.on }), changes: facts?.changes ?? [], ...(facts?.when && { when: facts.when }) }
@@ -252,13 +262,13 @@ async function adminRights(): Promise<InstalledRights> {
     and not decides_scope and archived_at is null and (to_jsonb(d)->'access_policy' is null or to_jsonb(d)->'access_policy' = 'null'::jsonb) order by name`
   const tables = made.map((r) => ({ name: String(r.name), label: String(r.label ?? r.name) })).filter((t) => !NEVER_GIVEN_TABLES.has(t.name))
   const named: Duty[] = ADMIN_DUTIES.map((duty) => ({
-    key: duty.key, name: duty.name, summary: duty.summary, auto: null, pages: duty.pages, columns: duty.columns, ...(duty.readable && { readable: duty.readable }), actions: [], routes: duty.routes,
+    key: duty.key, name: duty.name, summary: duty.summary, auto: null, pages: duty.pages, columns: duty.columns, ...(duty.readable && { readable: duty.readable }), actions: [], reads: [], routes: duty.routes,
     records: Object.fromEntries(Object.entries(duty.records).map(([table, given]) => [table, { ...noRights(), ...given }])),
   }))
   return {
     app: ADMIN_APP, title: ADMIN_APP_TITLE, summary: "The platform's own pages and Tables", changes: [],
     pageTitles: Object.fromEntries(ADMIN_DUTIES.flatMap((duty) => duty.pages).map((slug) => [slug, adminPageTitle(slug) ?? slug])),
-    model: { declared: true, levels: [], actions: [], onlyByActions: {},
+    model: { declared: true, levels: [], actions: [], reads: [], onlyByActions: {},
       duties: [...named, ...tables.flatMap((t) => tableDuties(t.name, t.label))],
       tables: [...new Set([...ADMIN_DUTIES.flatMap((duty) => Object.keys(duty.records)), ...tables.map((t) => t.name)])] },
   }
@@ -287,7 +297,8 @@ export async function installedRights(app: string): Promise<InstalledRights | nu
     level.duties = change.held ? [...level.duties, duty] : level.duties.filter((key) => key !== duty)
     changes.push({ level: level.key, duty, held: Boolean(change.held), changed_by: String(change.changed_by), changed_at: new Date(change.changed_at as string).toISOString() })
   }
-  const pageTitles = Object.fromEntries((manifest.sidebar?.sections ?? []).flatMap((section) => section.items.map((item) => [item.address, item.label ?? item.address])))
+  const pageTitles = Object.fromEntries((manifest.sidebar?.sections ?? []).flatMap((section) => section.items.flatMap((item) => [item, ...(item.children ?? [])]))
+    .map((row) => [row.address, row.label ?? row.address]))
   return { app, title: manifest.title ?? app, ...(manifest.summary && { summary: manifest.summary }), model, changes, pageTitles }
 }
 
@@ -315,6 +326,40 @@ export async function usableActions(person: string, app: string): Promise<Set<st
   const rights = await installedRights(app)
   if (!rights) return new Set()
   return new Set(actionsOf(rights.model, await heldDuties(person, app)))
+}
+
+/** The app's reads this person may not ask for, each with the jobs that would open it: a read a job names, when
+ *  they hold none of the jobs that name it. Nothing for a System Manager, or in an app not given by level. */
+export async function closedReads(person: string, app: string): Promise<Map<string, string[]>> {
+  const rights = await installedRights(app)
+  const closed = new Map<string, string[]>()
+  if (!rights || await isAsked(person)) return closed
+  const held = new Set(await heldDuties(person, app))
+  for (const read of rights.model.reads) {
+    const naming = rights.model.duties.filter((duty) => duty.reads.includes(read))
+    if (naming.length && !naming.some((duty) => held.has(duty.key))) closed.set(read, naming.map((duty) => duty.name))
+  }
+  return closed
+}
+
+/** The app's pages closed to this person: a sidebar address a job names, when they hold none of the jobs that name
+ *  it. The address is as the app declares it (`?view=x`, `#x`, or a path). */
+export async function closedPages(person: string, app: string): Promise<{ address: string; title: string; needs: string[] }[]> {
+  const rights = await installedRights(app)
+  if (!rights || await isAsked(person)) return []
+  const held = new Set(await heldDuties(person, app))
+  const closed = []
+  for (const address of new Set(rights.model.duties.flatMap((duty) => duty.pages))) {
+    const naming = rights.model.duties.filter((duty) => duty.pages.includes(address))
+    if (!naming.some((duty) => held.has(duty.key))) closed.push({ address, title: rights.pageTitles[address] ?? address, needs: naming.map((duty) => duty.name) })
+  }
+  return closed
+}
+
+/** What an app's refusal says when a job would open the read. */
+export async function readRefusal(person: string, app: string, read: string): Promise<string | null> {
+  const needs = (await closedReads(person, app)).get(read)
+  return needs ? needsDutyMessage(needs, (await installedRights(app))!.title) : null
 }
 
 /** Every job a person holds, by app: what the shell draws from. */
@@ -559,6 +604,9 @@ async function describeApp(rights: InstalledRights) {
     tables: model.tables.map((name) => ({ name, label: label.get(name) ?? name, only_by_actions: model.onlyByActions[name] ?? [] })),
     actions: model.actions.map((a) => ({ name: a.name, label: a.label, on: a.on ?? null, changes: a.changes })),
     duties: model.duties.map((duty) => ({ ...duty, summary: duty.summary ?? null, pages: duty.pages.map((slug) => ({ slug, title: rights.pageTitles[slug] ?? slug })) })),
+    // What no job names is open to everyone who has the app; the access page says so.
+    open_pages: Object.entries(rights.pageTitles).filter(([slug]) => !model.duties.some((duty) => duty.pages.includes(slug))).map(([slug, title]) => ({ slug, title })),
+    open_reads: model.reads.filter((read) => !model.duties.some((duty) => duty.reads.includes(read))),
     levels: model.levels.map((level) => ({ ...level, summary: level.summary ?? null, changed: rights.changes.filter((c) => c.level === level.key) })),
   }
 }

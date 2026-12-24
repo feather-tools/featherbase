@@ -102,14 +102,14 @@ import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth
 import { deliverAutoEmailReport } from './auto-email-report'
 import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
-import { packageTitle, appCatalog, appAsset } from './runtime-packages'
+import { packageTitle, appCatalog, appAsset, closedAppPages } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
-import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, rowHref, tableHref } from 'shared'
+import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, closedPageAt, needsDutyMessage, rowHref, tableHref } from 'shared'
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
-import { composeRuntimeShell } from './runtime-shell'
+import { closedPageDocument, composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
@@ -956,6 +956,15 @@ app.get('*', async (c, next) => {
     }
     const { file, bytes, catalog, clientEntry, frameOrigins, accent } = resource
     if (path.extname(file) === '.html') c.set('frameOrigins', frameOrigins)
+    // #1772: a page of the app that this person's jobs do not include is not served: the answer names the job,
+    // under the same bar and sidebar. (A page named only by a #hash never reaches the server; the bar closes it.)
+    const shut = path.extname(file) === '.html' && clientEntry && user
+      ? closedPageAt(`${url.pathname}${url.search}`, await closedAppPages(user.row_id, name)) : undefined
+    if (shut) {
+      const entry = catalog.find((item) => item.name === name)!
+      const page = closedPageDocument(shut.title, needsDutyMessage(shut.needs, entry.title))
+      return c.html(withPlatformModules(composeRuntimeShell(page, { name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent })), 403, { 'Cache-Control': 'no-store' })
+    }
     const types: Record<string, string> = {
       '.html': 'text/html',
       '.js': 'text/javascript',

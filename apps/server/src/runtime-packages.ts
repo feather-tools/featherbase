@@ -12,10 +12,10 @@ import { tableAccessPolicy } from './mandatory-access'
 import { AppError, errorMessage } from './errors'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
-import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
+import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, sidebarAddressUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
-import { hasApp, installedRights, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
+import { closedPages, hasApp, installedRights, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
 import { actionDeclaration, readDeclaration, scopeProviderDeclaration, validateOperationFacts, freezeJson, type DeclaredAppOperation } from './app-access'
 import type { ScopeProviderBinding } from './person-scope'
 import { loadAppSetup, secretEntries, secretsDeclaration, settingsDeclaration } from './app-settings'
@@ -1322,13 +1322,21 @@ async function areaProblem(area: DeclaredArea): Promise<string | null> {
 
 /** #1385 (slice 5): the declared rows this person may see: a row for some of the app's roles only to those who
  *  hold one. The `roles` field stays on the server. */
-async function sidebarFor(user: string, sections: readonly SidebarSection[]): Promise<SidebarSection[]> {
+async function sidebarFor(user: string, sections: readonly SidebarSection[], closed: ReadonlySet<string> = new Set()): Promise<SidebarSection[]> {
   const gated = sections.some(section => section.items.some(item => item.roles))
   const held = gated ? new Set(await getRoles(user)) : new Set<string>()
   return sections.map(section => ({
     ...section,
-    items: section.items.filter(item => !item.roles || item.roles.some(role => held.has(role))).map(({ roles: _roles, ...item }) => item),
+    // #1772: a page the person's jobs do not include is left out, and so is each closed row under an open one.
+    items: section.items.filter(item => !closed.has(item.address) && (!item.roles || item.roles.some(role => held.has(role))))
+      .map(({ roles: _roles, ...item }) => ({ ...item, ...(item.children && { children: item.children.filter(child => !closed.has(child.address)) }) })),
   }))
+}
+
+/** #1772: the app's pages closed to this person, each address resolved under the app's root, with the jobs that
+ *  would open it. The page route refuses these addresses, and the catalog tells the page and the bar. */
+export async function closedAppPages(user: string, app: string) {
+  return (await closedPages(user, app)).map(page => ({ ...page, address: sidebarAddressUnder(appHref(app), page.address) }))
 }
 
 export async function appCatalog(user: string) {
@@ -1338,7 +1346,8 @@ export async function appCatalog(user: string) {
     const pkg = packages.get(item.name)
     // Its installation declares pages of its own (#659's classification), and
     // this process holds them to serve.
-    if (item.active && pkg && await opensApp(item, pkg, user))
+    if (item.active && pkg && await opensApp(item, pkg, user)) {
+      const closed = await closedPages(user, pkg.name)
       result.push({
         name: pkg.name, title: pkg.title, href: appHref(pkg.name),
         // #1236: the switcher's menu draws each app's icon and one line, in its accent.
@@ -1351,8 +1360,12 @@ export async function appCatalog(user: string) {
         ...(pkg.manifest.areas && { areas: await realAreas(pkg.name, pkg.manifest.areas) }),
         ...(pkg.manifest.tabs && { tabs: appTabLinks(appHref(pkg.name), pkg.manifest.tabs.items) }),
         // #1385 (slice 4): the app's own sidebar sections, addresses under its root.
-        ...(pkg.manifest.sidebar && { sidebar: sidebarSectionsUnder(appHref(pkg.name), await sidebarFor(user, pkg.manifest.sidebar.sections)) }),
+        ...(pkg.manifest.sidebar && { sidebar: sidebarSectionsUnder(appHref(pkg.name), await sidebarFor(user, pkg.manifest.sidebar.sections, new Set(closed.map(page => page.address)))) }),
+        // #1772: the pages closed to this person, so the bar draws the refusal at their addresses and the app's
+        // page can leave them out.
+        ...(closed.length && { closedPages: closed.map(page => ({ ...page, address: sidebarAddressUnder(appHref(pkg.name), page.address) })) }),
       })
+    }
   }
   return result
 }

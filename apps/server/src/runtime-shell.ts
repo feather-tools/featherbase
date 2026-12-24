@@ -39,6 +39,18 @@ function escapeHtml(value: string): string {
   })[character]!)
 }
 
+/** #1772: what is served in place of an app's page at an address this person's jobs do not include. It keeps the
+ *  platform's bar and sidebar (composeRuntimeShell adds the bar), and says which job would open the page. Drawn
+ *  with the platform's own colours, which the bar paints onto the document. */
+export function closedPageDocument(title: string, message: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title></head>
+<body style="margin:0;background:var(--color-canvas,#f4f5f6);color:var(--color-ink,#1c2126);font:14px/1.45 var(--font-sans,system-ui)">
+<div style="display:grid;grid-template-columns:auto minmax(0,1fr);min-height:100dvh"><featherbase-sidebar></featherbase-sidebar>
+<main style="padding:3rem 1.5rem"><section data-testid="needs-duty" style="max-width:28rem;margin:0 auto;padding:2rem;border-radius:12px;background:var(--color-canvas,#f4f5f6);text-align:center">
+<h1 style="margin:0 0 .5rem;font-size:1rem;font-weight:600">You Can&#39;t Open ${escapeHtml(title)}</h1>
+<p style="margin:0;color:var(--color-ink-muted,#4b5560)">${escapeHtml(message)}</p></section></main></div></body></html>`
+}
+
 export function composeRuntimeShell(html: string, app: ShellApp): string {
   const accent = app.accent && app.accent !== DEFAULT_APP_ACCENT ? escapeHtml(app.accent) : undefined
   const script = `${app.tabs && !HAS_VIEWPORT.test(html) ? VIEWPORT : ''}<script type="module" src="${BAR_SCRIPT}" blocking="render"></script>${VIEW_TRANSITION}`

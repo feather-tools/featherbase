@@ -118,3 +118,21 @@ export function sidebarSectionsUnder(root: string, sections: readonly SidebarSec
     })),
   }))
 }
+
+/** #1772: a page of an app that is closed to this person, and the jobs that would open it. */
+export interface ClosedPage { address: string; title: string; needs: string[] }
+
+/** The closed page an address is on, if any. An address is on a page when it is at the page's path, carries each
+ *  of the page's query values, and, for a page named by a hash, has that hash. The server never sees a hash, so a
+ *  page named only by one is closed by the platform's bar on the page itself. */
+export function closedPageAt(href: string, closed: readonly ClosedPage[]): ClosedPage | undefined {
+  const at = new URL(href, 'https://app.invalid')
+  const path = (value: string) => value.replace(/\/+$/, '')
+  return closed.find((page) => {
+    const want = new URL(page.address, 'https://app.invalid')
+    if (path(want.pathname) !== path(at.pathname)) return false
+    if (want.hash && want.hash !== at.hash) return false
+    for (const [key, value] of want.searchParams) if (at.searchParams.get(key) !== value) return false
+    return true
+  })
+}
