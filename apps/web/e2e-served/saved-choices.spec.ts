@@ -9,8 +9,11 @@ test.beforeAll(async ({ request }) => {
   const answer = await request.post('/api/login', { data: ADMIN })
   const headers = { Authorization: `Bearer ${((await answer.json()) as { token: string }).token}` }
   expect([201, 409]).toContain((await request.post('/api/install_app', { headers, data: { name: 'stockroom' } })).status())
+  // They may open the Admin, but are not System Managers: the Admin's offer to set up is for the time before a second one.
+  expect((await request.post('/api/save_row', { headers, data: { table: 'Role', row: { row_id: 'Choices Reader' } } })).status()).toBe(201)
+  expect((await request.post('/api/save_row', { headers, data: { table: 'Permission', row: { ref_table: 'Person', role: 'Choices Reader', operation: 'read' } } })).status()).toBe(201)
   for (const { usr, pwd } of PEOPLE) {
-    const made = await request.post('/api/save_row', { headers, data: { table: 'Person', row: { email: usr, full_name: usr, roles: [{ role: 'System Manager' }] } } })
+    const made = await request.post('/api/save_row', { headers, data: { table: 'Person', row: { email: usr, full_name: usr, roles: [{ role: 'Choices Reader' }] } } })
     expect(made.status(), await made.text()).toBe(201)
     const set = await request.post('/api/set_password', { headers, data: { user: ((await made.json()) as { row_id: string }).row_id, password: pwd } })
     expect(set.status(), await set.text()).toBe(200)
