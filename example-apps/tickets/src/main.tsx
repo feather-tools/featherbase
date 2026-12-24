@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/ui-kit'
+import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -362,7 +362,7 @@ function App() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select
+          <Dropdown
             aria-label="Filter by state"
             value={state}
             onChange={(e) => setState(e.target.value)}
@@ -375,7 +375,7 @@ function App() {
                 {value}
               </option>
             ))}
-          </select>
+          </Dropdown>
           <span className="toolbar-end">{connectionStatus}{newTicket}</span>
         </div>
         {error && (

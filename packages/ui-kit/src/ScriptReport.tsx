@@ -5,7 +5,7 @@ import { choiceLabel } from 'shared'
 import { buttonClasses } from './Button'
 import { CannotOpen } from './CannotOpen'
 import { cardClasses } from './Card'
-import { inputClasses, labelClasses } from './Field'
+import { inputClasses, labelClasses, Select } from './Field'
 import { Notice } from './Notice'
 import { usePlatform, usePlatformRead } from './platform'
 import { standingError } from './platform-reads'
@@ -32,9 +32,9 @@ function FilterControl({ def, id, value, onChange, t }: { def: FilterDef; id: st
   const common = { id, 'data-testid': `sr-filter-${def.column_name}` }
   if (def.column_type === 'Choice')
     return (
-      <select {...common} className={inputClasses()} value={String(value)} onChange={(e) => onChange(e.target.value)}>
+      <Select {...common} value={String(value)} onChange={(e) => onChange(e.target.value)}>
         {(def.choices ?? '').split('\n').map((o) => <option key={o} value={o}>{o ? choiceLabel(o, def.choice_labels, t) : '(any)'}</option>)}
-      </select>
+      </Select>
     )
   if (def.column_type === 'Check')
     return <input {...common} type="checkbox" className="cursor-pointer" checked={ticked(value)} onChange={(e) => onChange(e.target.checked ? '1' : '')} />

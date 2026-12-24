@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
-import { DrillPane, PaneSection, RecordLink, RoundTick, TextArea, buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { DrillPane, PaneSection, RecordLink, RoundTick, TextArea, buttonClasses, inputClasses, labelClasses, raisedClasses, Select } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, isSystemWritten, isView, type ColumnDef, type TableMeta } from '../lib/meta'
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
@@ -272,10 +272,10 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
             onChange={(e) => setAdding((a) => ({ ...a, column_name: e.target.value, nameTouched: true }))} />
         </label>
         <label className={field}>Type
-          <select className={inputClasses()} value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
+          <Select value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
             {COLUMN_TYPES.map((t) => <option key={t} value={t}>{typeWords(t)}</option>)}
             <option value={ANY_TABLE_LINK}>{ANY_TABLE_LINK}</option>
-          </select>
+          </Select>
         </label>
         {adding.column_type === ANY_TABLE_LINK && (
           <label className={field}>Allowed Tables (one per line; none allows any)

@@ -81,8 +81,11 @@ export function useTopLayer(open: boolean, panel: RefObject<HTMLElement | null>,
       if (place === 'list') {
         s.width = 'max-content'
         s.maxWidth = `${Math.min(Math.max(r.width, 420), window.innerWidth - 2 * EDGE)}px`
-        const p = placeList(r, { width: el!.getBoundingClientRect().width }, { width: window.innerWidth, height: window.innerHeight })
+        // As wide as its longest choice was when it opened: a search that leaves short ones does not shrink it.
+        const width = el!.getBoundingClientRect().width
+        const p = placeList(r, { width }, { width: window.innerWidth, height: window.innerHeight })
         for (const side of ['left', 'top', 'bottom', 'minWidth', 'maxHeight'] as const) s[side] = p[side] === undefined ? 'auto' : `${p[side]}px`
+        s.minWidth = `${Math.max(p.minWidth, width)}px`
         return
       }
       if (place === 'below-start' || place === 'below-end') s.top = `${r.bottom + GAP}px`

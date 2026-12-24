@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { choiceLabel, rowDisplayTitle, tableHref, wallTimeToInstant, type ListFilter } from 'shared'
-import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, inputClasses, type SentencePart } from '@featherbase/ui-kit'
+import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, inputClasses, type SentencePart, Dropdown } from '@featherbase/ui-kit'
 import { ApiError, api, listResource } from '../lib/api'
 import { UNSEEN_ROW } from 'shared'
 import { forwardLinks, ALL_ROWS, useRowName, type BacklinkGroup } from '../lib/relations'
@@ -486,10 +486,10 @@ function FormField({ column, value, onChange }: { column: ColumnDef; value: unkn
     control = <input type="checkbox" checked={value === true} aria-label={label} onChange={(e) => onChange(e.target.checked)} />
   } else if (column.column_type === 'Choice') {
     control = (
-      <select value={shown} aria-label={label} onChange={(e) => onChange(e.target.value)} className={smallField()}>
+      <Dropdown value={shown} aria-label={label} onChange={(e) => onChange(e.target.value)} className={smallField('w-auto pr-9')}>
         <option value="">{column.reqd ? 'Choose' : 'optional'}</option>
         {(column.choices ?? '').split('\n').filter(Boolean).map((c) => <option key={c} value={c}>{choiceLabel(c, column.choice_labels, t)}</option>)}
-      </select>
+      </Dropdown>
     )
   } else {
     const numeric = ['Int', 'Float', 'Currency', 'Percent'].includes(column.column_type)

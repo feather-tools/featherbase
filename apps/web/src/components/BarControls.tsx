@@ -4,7 +4,7 @@ import { useRouter, useRouterState } from '@tanstack/react-router'
 import { api } from '../lib/api'
 import { announceBarChange, useBarAddress } from '../lib/bar-address'
 import { cx } from '@featherbase/ui-kit'
-import { Check, ChevronDown } from '@featherbase/ui-kit'
+import { Check, ChevronDown, pickList } from '@featherbase/ui-kit'
 
 // #642 (design E8): the controls an app declares for the shared top bar,
 // drawn by the platform — the app never runs its own code in the bar
@@ -269,7 +269,7 @@ function BarPicker({ control }: { control: BarControl }) {
         style={{ maxHeight }}
         // On a phone the list spans the bar (the header is its frame), so a long
         // option is never cut at either edge of the screen.
-        className="absolute top-full z-30 mt-1 flex flex-col rounded-card border border-border bg-surface p-1 shadow-lg max-sm:inset-x-2 sm:right-0 sm:min-w-60 sm:max-w-[calc(100vw-2rem)]"
+        className={pickList.panel('absolute top-full z-30 mt-1 max-sm:inset-x-2 sm:right-0 sm:min-w-60 sm:max-w-[calc(100vw-2rem)]')}
       >
         {filterable && (
           <input
@@ -284,11 +284,11 @@ function BarPicker({ control }: { control: BarControl }) {
             onKeyDown={moveOrChoose}
             onBlur={onBlur}
             data-testid={`bar-filter-${control.sets}`}
-            className="mb-1 min-h-control shrink-0 rounded-control border border-border-control bg-surface px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            className={pickList.search}
           />
         )}
         {filterable && shown.length === 0 && (
-          <p className="px-2 py-2 text-sm text-ink-muted" data-testid={`bar-no-match-${control.sets}`}>
+          <p className={pickList.empty} data-testid={`bar-no-match-${control.sets}`}>
             No {control.picker.toLowerCase()} matches
           </p>
         )}
@@ -312,16 +312,10 @@ function BarPicker({ control }: { control: BarControl }) {
               aria-selected={index === currentIndex}
               onClick={() => choose(index)}
               onMouseEnter={() => setActive(index)}
-              className={cx(
-                'flex min-h-control cursor-pointer items-center gap-2 rounded-control px-2 text-sm text-ink',
-                index === active && 'bg-action-tint',
-                index === currentIndex && 'font-semibold',
-              )}
+              className={pickList.choice(index === active, 'pointer-coarse:min-h-control')}
             >
-              <span className="flex w-4 shrink-0 justify-center text-action" aria-hidden>
-                {index === currentIndex && <Check size={14} />}
-              </span>
-              <span className="truncate">{option.label}</span>
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {index === currentIndex && <Check aria-hidden size={16} className="shrink-0 text-action" />}
             </li>
           )})}
         </ul>

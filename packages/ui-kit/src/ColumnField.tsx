@@ -6,6 +6,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
+import { Dropdown } from './Dropdown'
 import { growingClasses, inputClasses, labelClasses } from './Field'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
@@ -63,12 +64,12 @@ export function ColumnControl({
       )
     case 'Choice':
       return (
-        <select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={className} {...common}>
+        <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={`${className} pr-9`} {...common}>
           <option value="" />
           {(column.choices ?? '').split('\n').filter(Boolean).map((o) => (
             <option key={o} value={o}>{choiceLabel(o, column.choice_labels, translate)}</option>
           ))}
-        </select>
+        </Dropdown>
       )
     case 'Date':
       return <input type="date" value={value ? String(value).slice(0, 10) : ''} onChange={(e) => onChange(e.target.value || null)} className={className} {...common} />

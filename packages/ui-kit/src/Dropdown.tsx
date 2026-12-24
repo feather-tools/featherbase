@@ -16,7 +16,7 @@ const SEARCH_FROM = 7
 /** The look of a list to pick from, shared by every picker: the panel, its search box, a group's heading, a choice. */
 export const pickList = {
   panel: (className?: string) => raisedClasses(cx('flex flex-col overflow-hidden p-1.5 text-ink', className)),
-  search: 'block w-full shrink-0 border-0 border-b border-border bg-transparent px-3 pt-1.5 pb-2.5 text-sm text-ink outline-none placeholder:text-ink-subtle',
+  search: 'sticky -top-1.5 z-10 block w-full shrink-0 border-0 border-b border-border bg-raised px-3 pt-1.5 pb-2.5 text-sm text-ink outline-none placeholder:text-ink-subtle focus-visible:border-focus',
   heading: 'px-3 pt-2 pb-0.5 text-xs font-medium text-ink-muted',
   /** `active` is the choice the arrow keys are on. */
   choice: (active = false, className?: string) => cx(
@@ -26,10 +26,9 @@ export const pickList = {
   empty: 'px-3 py-2 text-sm text-ink-muted',
 }
 
-// A mid grey that reads on the light and the dark field alike: a background image cannot use a colour token.
 const CHEVRON: CSSProperties = {
   appearance: 'none',
-  backgroundImage: `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7b8798" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>')}")`,
+  backgroundImage: 'var(--image-chevron)',
   backgroundRepeat: 'no-repeat',
   backgroundPosition: 'right 0.625rem center',
   backgroundSize: '16px',
