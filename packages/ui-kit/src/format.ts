@@ -125,6 +125,25 @@ export function fmtTimelineDay(d: Date, now: Date = new Date()): string {
   return `${WEEKDAYS[d.getDay()]}, ${fmtDate(day)}`
 }
 
+const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** A day without its year when that is the current one: "24-Dec", "30-Dec-2025" (reader's calendar). */
+export function fmtShortDay(d: Date, now: Date = new Date()): string {
+  const day = fmtDate(localIsoDay(d))
+  return d.getFullYear() === now.getFullYear() ? day.slice(0, -5) : day
+}
+
+/** The heading over one day of a history (#1793): "Today, 24-Dec", "Yesterday, 23-Dec", "Monday, 21-Dec", "Tuesday, 30-Dec-2025". */
+export function fmtDayHeading(d: Date, now: Date = new Date()): string {
+  const near = fmtTimelineDay(d, now)
+  return `${near === 'Today' || near === 'Yesterday' ? near : WEEKDAYS_LONG[d.getDay()]}, ${fmtShortDay(d, now)}`
+}
+
+/** The time of day a person says: "8:28 am", "12:05 pm" (reader's clock). */
+export function fmtTimeOfDay(d: Date): string {
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'am' : 'pm'}`
+}
+
 /** How long ago an instant was: "just now", "1 minute ago", "3 hours ago", "2 days ago". */
 export function fmtAgo(value: string | Date, now: Date = new Date()): string {
   const minutes = Math.floor((now.getTime() - new Date(value).getTime()) / 60_000)
