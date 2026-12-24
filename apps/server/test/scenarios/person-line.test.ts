@@ -95,7 +95,8 @@ describe('person-line', () => {
       for (const who of both) for (const table of ['Person', 'Ln Staff', 'Ln Store']) expect((await who.fetch(`/api/table/${encodeURIComponent(table)}`)).status).toBe(403)
     })
     await step('each of them looks for "arun", and opens a record that names him', async () => {
-      answer = await Promise.all(both.map(async (who) => { const him = await named(who); return [await labels(who, 'arun'), personLine(him.name, him.label), him] }))
+      answer = []
+      for (const who of both) { const him = await named(who); answer.push([await labels(who, 'arun'), personLine(him.name, him.label), him]) }
     })
     await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside" both times, to both', () =>
       expect(answer.map((one) => (one as unknown[]).slice(0, 2))).toEqual([[[line], line], [[line], line]]))
@@ -104,14 +105,15 @@ describe('person-line', () => {
         expect(one[2]).toEqual({ id: arun, name: 'Arun Prakash', can_open: false, label: { standing: 'current', code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside' } })
       for (const who of both) expect([403, 404]).toContain((await who.fetch(`/api/table/Person/${arun}`)).status)
     })
-    await step('they look for "KL-RR-0001"', async () => { answer = await Promise.all(both.map((who) => labels(who, 'KL-RR-0001'))) })
+    await step('they look for "KL-RR-0001"', async () => { answer = [await labels(both[0]!, 'KL-RR-0001'), await labels(both[1]!, 'KL-RR-0001')] })
     await step('they find nobody', () => expect(answer).toEqual([[], []]))
     await step("someone who isn't signed in asks who he is", async () => {
       answer = [(await api.fetch('/api/people/labels', { method: 'POST', body: JSON.stringify({ ids: [arun] }) })).status, (await personLabels([arun], 'Guest')).size]
     })
     await step('they are refused', () => expect(answer).toEqual([401, 0]))
     // A page of many asks the app that describes people once.
-    const many = await Promise.all(Array.from({ length: 40 }, (_, i) => makePerson({ full_name: `Many Person ${i}` })))
+    const many: string[] = []
+    for (let i = 0; i < 40; i++) many.push(await makePerson({ full_name: `Many Person ${i}` }))
     asked = 0
     const { people } = await both[0]!.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [arun, ...many] })
     expect([Object.keys(people).length, asked]).toEqual([41, 1])

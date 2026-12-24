@@ -2,8 +2,8 @@
 // wherever a human reads it the name is shown instead, and a person is found by what is shown.
 //
 // Everyone signed in finds and names anyone here, with no right to read the Person Table, so what it answers is fixed:
-// the name, the email and, only for people who share a name, the job and store. Whoever may be told who a person is reads
-// their full line instead (#1810; person-labels.ts `describable` decides). It takes text or ids and nothing else.
+// the name, who the person is in one line (#1810; person-labels.ts decides what that says), and the email where the line
+// needs it. It takes text or ids and nothing else.
 // No caller can ask it for another column, filter or order, and it matches and sorts only by what it shows. Reading
 // Person itself is the generic read path's, as the viewer; nothing here widens that. Whoever may read a person's
 // username or employee code there finds them by it here too (`knownBy`).
@@ -14,10 +14,9 @@ import { getMeta } from './meta'
 import { assertPermission, getRolesMany } from './permissions'
 import { serviceAccountName } from './actor-names'
 import { readsRestricted } from './person-identifiers'
-import { needsEmail, personLine, personMetaText, type NamedPerson, type PersonLabel } from 'shared'
-import { knownOnRecords } from './person-codes'
-import { DESCRIBE_WAIT_MS, describable, personLabels, within } from './person-labels'
-import { describePeople } from './person-standing'
+import { needsEmail, personLine, type NamedPerson, type PersonLabel } from 'shared'
+import { isSignedInPerson, knownOnRecords } from './person-codes'
+import { DESCRIBE_WAIT_MS, personLabels, readablePeople } from './person-labels'
 import { UNNAMED, displayName, nameIn, shownNames } from './person-name'
 
 const MAX_NAMES = 500
@@ -34,8 +33,7 @@ export async function ownDisplayName(user: string): Promise<string> {
  *  of the system: those whose name and email it may read in Person. Someone who isn't signed in: null, nobody. Wrapped, for a query that is awaited is a query that is run. */
 async function peopleFor(viewer: string) {
   if (viewer === 'Guest') return null
-  const [person] = await sql`select 1 from person where row_id = ${viewer} and enabled`
-  if (person) return { only: sql`true` }
+  if (await isSignedInPerson(viewer)) return { only: sql`true` }
   const scoped = await readableTable('Person', viewer, [])
   return scoped && ['full_name', 'email'].every((column) => scoped.cols.has(column) && !scoped.creatorColumns.has(column))
     ? { only: sql`row_id in (select row_id from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>})` } : null
@@ -140,7 +138,7 @@ export async function personByEmail(address: string, viewer: string): Promise<st
 }
 
 /** The people known by these words, with what matched, as it is shown: a current employee code, or a code on a record of
- *  theirs the viewer may read (person-codes.ts), of those whose line the viewer may be told; else their @username, where
+ *  theirs the viewer may read (person-codes.ts), of those whose record the viewer may read; else their @username, where
  *  the viewer may read that column in Person. */
 export async function knownBy(like: string, viewer: string): Promise<Map<string, string>> {
   const scoped = await readableTable('Person', viewer, [])
@@ -152,8 +150,8 @@ export async function knownBy(like: string, viewer: string): Promise<Map<string,
   const own = await sql`select i.person_id, min(i.value collate "C") as code from person_identifier i join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
     where upper_inf(i.valid) and s.sensitivity = any(${plain}) and i.value ilike ${like} group by 1`
   const codes = new Map([...await knownOnRecords(like, viewer), ...own.map((r) => [String(r.person_id), String(r.code)] as const)])
-  const told = await describable([...codes.keys()], viewer)
-  return new Map([...handles.map((r) => [String(r.row_id), `@${String(r.username)}`] as const), ...[...codes].filter(([id]) => told.has(id))])
+  const read = await readablePeople([...codes.keys()], viewer)
+  return new Map([...handles.map((r) => [String(r.row_id), `@${String(r.username)}`] as const), ...[...codes].filter(([id]) => read.has(id))])
 }
 
 /** Someone a search found, before anything is said of who they are. */
@@ -198,23 +196,13 @@ export async function findPeople(q: string, viewer: string, limit = 10): Promise
     ...(!r.named && !r.addressed && known.has(String(r.row_id)) ? { known: known.get(String(r.row_id))! } : {}) }))
 }
 
-/** Each person found in one line, as every list of people to choose from shows them (#1810). Whoever may be told who they
- *  are reads their full line. Anyone else reads the name and email and, only for people who share a name, the job and
- *  store, where an app says what those are (#1267). */
+/** Each person found in one line, as every list of people to choose from shows them (#1810): the same for everyone who
+ *  finds them, with the email where nothing else is known, two would read the same, or the email is what found them. */
 export async function personLines(found: FoundPerson[], viewer: string, { wait = DESCRIBE_WAIT_MS, labels: given }: { wait?: number; labels?: Map<string, PersonLabel> } = {}): Promise<{ row_id: string; label: string }[]> {
   const labels = given ?? await personLabels(found.map((p) => p.row_id), viewer, wait)
-  const alike = found.filter((p) => p.sharing > 1 && !labels.has(p.row_id)).map((p) => p.row_id)
-  // An app that is off, late or failing says nothing: the email still tells them apart.
-  const described = alike.length ? await within(wait, describePeople(alike)) : null
-  const told = found.map((p) => ({ ...p, title: p.name, person: labels.has(p.row_id) ? { ...labels.get(p.row_id), ...(p.email ? { email: p.email } : {}) } : undefined }))
-  const same = needsEmail(told.filter((p) => p.person))
-  return told.map((p) => {
-    if (p.person) return { row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), also: p.known }) }
-    const standing = described?.get(p.row_id)
-    const job = standing?.status === 'current' ? standing.jobs[0] : undefined
-    const apart = job && { role: job.business_role?.name ?? job.job, ...(job.site ? { place: job.site.name } : {}) }
-    return { row_id: p.row_id, label: [personLine(p.name, p.email ? { email: p.email } : undefined), personMetaText(apart), p.known].filter(Boolean).join(' · ') }
-  })
+  const told = found.map((p) => ({ ...p, title: p.name, person: { ...labels.get(p.row_id), ...(p.email ? { email: p.email } : {}) } }))
+  const same = needsEmail(told)
+  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), also: p.known }) }))
 }
 
 /** The person picker's answer: a short list, however many are asked for. */

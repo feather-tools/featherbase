@@ -212,8 +212,8 @@ export async function linkingAccounts(viewer: string): Promise<LinkingAccount[]>
  *  list of ten does. */
 const SCREEN_WAIT_MS = 1000
 
-/** The people a username reads as, as a ticket for `reviewer` lists them: what is written there is what they may read.
- *  With no reviewer set, only what everyone may. */
+/** The people a username reads as, as a ticket for `reviewer` lists them: what is written there is what they may be told.
+ *  With no reviewer set, the names and email addresses alone. */
 async function candidates(username: string, reviewer: string | null): Promise<string[]> {
   const people = (await suggestedPeople([username])).get(username) ?? []
   return (await personLines(people, reviewer ?? 'Guest', { wait: DESCRIBE_MS })).map((p) => `- ${p.label}`)

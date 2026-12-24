@@ -15,7 +15,8 @@ import { PersonLabel } from './PersonLabel'
  * - No code: `role at place`. Nothing at all: the email. From outside: `Managing Director at Lakeside Fashions · Group Company`,
  *   each where known, or `External`. Former staff: `Former Staff · left … · code`.
  * - An app's page that holds only a person's id draws `PersonById`, which reads who they are, once for the whole page.
- * - The server works the values out, and leaves out any part the viewer may not read. Made-up people.
+ * - Everyone signed in reads these words; the server works them out. The name is a link only to someone who may open the
+ *   person, and an email, a `+1 code` chip and a leaving day come only to someone who may read them. Made-up people.
  * - **Acting (#1496)**: a tester acting as the person put them there: ` · by <tester> (acting)` after the name, the
  *   same words on every screen. Apps take it from `POST /api/row_people` with `RowPersonLabel`.
  */

@@ -3,11 +3,12 @@
 //
 // A person's codes come from two places. The identifier systems keep some, each with its own sensitivity. The app that
 // describes people (Dash, from its Employee rows) says one, asked as the app's own actor: it is the one shown, because
-// it is the one people use, but only to a viewer who could read that very code without us:
-//   - it is among the identifiers of the person that this viewer sees in plain, or
-//   - it is on a record of the person that this viewer may read: the key or a searched column of a row in a Table whose
+// it is the one people use, to everyone signed in (the owner, 24-Dec-2026). An automation sees it only where it could
+// read that very code without us:
+//   - it is among the identifiers of the person that it sees in plain, or
+//   - it is on a record of the person that it may read: the key or a searched column of a row in a Table whose
 //     `person_column` names them (their Employee row), or
-//   - it is the viewer's own, or the viewer may read everything.
+//   - it may read everything.
 // And never where an identifier system withholds that same code from this viewer, with or without its prefix.
 // Otherwise the person's own current code that the viewer may see stands.
 import { sameCode } from 'shared'
@@ -18,6 +19,13 @@ import { isPrivileged } from './permissions'
 import { readsRestricted } from './person-identifiers'
 import { scopedWhere } from './query'
 import { machineKeys, searchedColumns } from './record-titles'
+
+/** Whether this viewer is a person who signs in, which is who may be told who anyone is: no automation, no step of the
+ *  system, and not someone who isn't signed in or is switched off. */
+export async function isSignedInPerson(viewer: string): Promise<boolean> {
+  // Guest has a Person row of its own, and is nobody signed in.
+  return viewer !== 'Guest' && (await sql`select 1 from person where row_id = ${viewer} and enabled`).length > 0
+}
 
 /** A person's codes in the identifier systems, as one viewer may see them. */
 export interface OwnCodes {
@@ -95,8 +103,8 @@ async function onRecords(viewer: string, { ids, like }: { ids?: string[]; like?:
  *  gives, for those it gives one. */
 export async function shownCodes(ids: string[], viewer: string, own: Map<string, OwnCodes>, said: Map<string, string>): Promise<Map<string, { code?: string; more: string[] }>> {
   const open = new Map([...said].filter(([id, code]) => !own.get(id)?.withheld.some((kept) => sameCode(kept, code))))
-  const all = open.size > 0 && await isPrivileged(viewer)
-  const seen = (id: string) => all || id === viewer || [...(own.get(id)?.current ?? []), ...(own.get(id)?.ended ?? [])].includes(open.get(id)!)
+  const all = open.size > 0 && (await isSignedInPerson(viewer) || await isPrivileged(viewer))
+  const seen = (id: string) => all || [...(own.get(id)?.current ?? []), ...(own.get(id)?.ended ?? [])].includes(open.get(id)!)
   const asked = [...open.keys()].filter((id) => !seen(id))
   const records = asked.length ? await onRecords(viewer, { ids: asked }) : new Map<string, string[]>()
   return new Map(ids.map((id) => {
