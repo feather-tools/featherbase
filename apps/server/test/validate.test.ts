@@ -66,6 +66,14 @@ describe('what it finds and checks', () => {
     expect(report.apps.map((app) => app.name)).toEqual(['stock'])
   })
 
+  test('an app may name the ticket icon for itself and for a sidebar row (#1775)', async () => {
+    const { root } = repo((edit) => edit(SHELF, (json) => {
+      json.icon = 'ticket'
+      json.sidebar = { version: 1, sections: [{ id: 'views', items: [{ label: 'All Tickets', address: '#all', icon: 'ticket' }] }] }
+    }))
+    expect(messages((await validate({ paths: [root] })).errors)).toBe('')
+  })
+
   test('an upgrade chain that does not replay to the declaration is an error', async () => {
     // The step adds the column labelled Site; the declaration now says otherwise.
     const { root } = repo((edit) => edit(SHELF, (m) => { m.tables[0].columns[3].label = 'Place' }))
