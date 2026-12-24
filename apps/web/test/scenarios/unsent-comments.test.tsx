@@ -13,6 +13,7 @@ import { scenarioFor } from 'server/test/scenario'
 import { sandboxRequest } from 'server/test/pg-test-shared'
 import { clearSession, setSession } from '../../src/lib/api'
 import { test, expect, renderApp } from '../pg-test'
+import { commentBox, nothingWritten } from '../comment-box'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 const LONG = { timeout: 15_000 }
@@ -49,6 +50,7 @@ async function open(record: Place) {
 }
 const box = () => within(screen.getByRole('region', { name: 'Write' }))
 const written = () => box().getByTestId('comment-input')
+const nothing = () => expect(nothingWritten()).toBe(true)
 const press = (name: string, inside: Pick<typeof screen, 'getByRole'> = screen) => userEvent.click(inside.getByRole('button', { name }))
 const comment = (words: string) => within(screen.getByText(words, { selector: '[data-testid="comment-content"]' }).closest('article')!)
 
@@ -61,18 +63,17 @@ scenario('A question waits on its record', async ({ admin, createUser }, step) =
     await press('Question', box())
     await userEvent.type(box().getByRole('combobox', { name: 'Who Is It For?' }), 'Ravi')
     await userEvent.click(await screen.findByRole('option', { name: /Ravi Nair/ }, LONG))
-    await userEvent.type(written(), 'Which supplier?')
+    await userEvent.type(await commentBox(), 'Which supplier?')
   })
   await step('she opens the store "Lakeside"', () => open(w.lakeside))
   await step('she has nothing written there', () => {
-    expect(written()).toHaveValue('')
-    expect(box().queryByRole('combobox', { name: 'Who Is It For?' })).toBeNull()
+    nothing()
   })
   await step('she goes back to "Racks"', () => open(w.racks))
   await step(/for Ravi is there to send$/, async () => {
     expect(written()).toHaveValue('Which supplier?')
-    expect(box().getByRole<HTMLInputElement>('combobox', { name: 'Who Is It For?' }).value).toMatch(/^Ravi Nair/)
-    await press('Ask', box())
+    expect(box().getByText('Ravi Nair')).toBeVisible()
+    await press('Ask Question', box())
     await waitFor(async () => expect((await one(w.asha, w.racks, 'Which supplier?'))?.question?.with.name).toBe('Ravi Nair'), LONG)
   })
 }, 60_000)
@@ -105,7 +106,7 @@ scenario('Sent words are gone', async ({ admin, createUser }, step) => {
     w = await world(admin, createUser)
     signIn(w.asha)
     await open(w.racks)
-    await userEvent.type(written(), 'Which supplier?')
+    await userEvent.type(await commentBox(), 'Which supplier?')
     await open(w.lakeside)
     await open(w.racks)
     expect(written()).toHaveValue('Which supplier?')
@@ -113,11 +114,11 @@ scenario('Sent words are gone', async ({ admin, createUser }, step) => {
   await step('she sends it, leaves again and comes back', async () => {
     await userEvent.click(box().getByTestId('comment-submit'))
     await screen.findByText('Which supplier?', { selector: '[data-testid="comment-content"]' }, LONG)
-    await waitFor(() => expect(written()).toHaveValue(''))
+    await waitFor(nothing)
     await open(w.lakeside)
     await open(w.racks)
   })
-  await step('she has nothing written on "Racks"', () => expect(written()).toHaveValue(''))
+  await step('she has nothing written on "Racks"', nothing)
 }, 60_000)
 
 scenario('Ravi signs in after Asha', async ({ admin, createUser }, step) => {
@@ -126,7 +127,7 @@ scenario('Ravi signs in after Asha', async ({ admin, createUser }, step) => {
     w = await world(admin, createUser)
     signIn(w.asha)
     await open(w.racks)
-    await userEvent.type(written(), 'Ask for a discount')
+    await userEvent.type(await commentBox(), 'Ask for a discount')
   })
   await step('she signs out and Ravi signs in, in the same tab', async () => {
     cleanup()
@@ -135,14 +136,14 @@ scenario('Ravi signs in after Asha', async ({ admin, createUser }, step) => {
     signIn(w.ravi)
     await open(w.racks)
   })
-  await step('Ravi has nothing written on "Racks"', () => expect(written()).toHaveValue(''))
+  await step('Ravi has nothing written on "Racks"', nothing)
   await step('Ravi signs out and Asha signs in again', async () => {
     cleanup()
     clearSession()
     signIn(await again(w.asha))
     await open(w.racks)
   })
-  await step('Asha has nothing written on "Racks"', () => expect(written()).toHaveValue(''))
+  await step('Asha has nothing written on "Racks"', nothing)
 }, 60_000)
 
 scenario('Priya acts as Meena', async ({ admin, createUser }, step) => {
@@ -154,12 +155,12 @@ scenario('Priya acts as Meena', async ({ admin, createUser }, step) => {
     record = { table: WORK, row_id: (await w.meena.post<{ row_id: string }>('/api/save_row', { table: WORK, row: { row_id: 'shelf', title: 'Count the shelf' } })).row_id }
     signIn(w.priya)
     await open(record)
-    await userEvent.type(written(), 'Count it again')
+    await userEvent.type(await commentBox(), 'Count it again')
   })
   await step('she acts as Meena', async () => { await start(w.priya, w.meena.user); await open(record) })
   await step('nothing is written on the row', async () => {
     expect(written()).toHaveValue('')
-    await userEvent.type(written(), 'Written as Meena')
+    await userEvent.type(await commentBox(), 'Written as Meena')
   })
   await step('she stops acting as Meena', async () => { await exit(w.priya); await open(record) })
   await step('"Count it again" is there to send', () => expect(written()).toHaveValue('Count it again'))

@@ -14,6 +14,7 @@ import { fireEvent } from '@testing-library/dom'
 import { vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { test, expect, renderApp } from './pg-test'
+import { commentBox } from './comment-box'
 
 const DT = 'Cmt Row'
 
@@ -41,7 +42,7 @@ async function openRow(admin: Admin, rowId: string) {
   fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
   const panel = await screen.findByTestId('activity-timeline')
   // the box is offered once the server has said this person may comment
-  await screen.findByTestId('comment-input')
+  await commentBox()
   return panel
 }
 

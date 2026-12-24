@@ -43,6 +43,13 @@ describe('a comment written directly', () => {
     const { people } = await admin.get<{ people: { row_id: string }[] }>(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/people?q=`)
     expect(people.map((p) => p.row_id).sort()).toEqual([w.asha.user, w.ravi.user, w.dev.user].sort())
   })
+
+  test('whom a question may be put to says whether the asker may open them (#1827)', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const ravi = async (as: TestClient) => (await as.get<{ people: { can_open: boolean }[] }>(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/people?q=Ravi`)).people.map((p) => p.can_open)
+    expect(await ravi(admin)).toEqual([true])
+    expect(await ravi(w.asha)).toEqual([false])
+  })
 })
 
 describe('a question', () => {

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Comments, PlatformProvider, PlatformRefusal, type PlatformCalls } from '@featherbase/ui-kit'
+import { commentBox, nothingWritten } from './comment-box'
 
 const DEV = 'psn_dev'
 function page() {
@@ -32,13 +33,13 @@ test('a change made elsewhere on the page shows at once, naming only the people 
 test('a draft stays with its record when the page moves to another', async () => {
   const { at } = page()
   const { rerender } = render(at('A', '1'))
-  await screen.findByTestId('comment-input')
+  await screen.findByRole('region', { name: 'Write' })
   rerender(at('B', '1'))
-  await screen.findByTestId('comment-input')
+  await screen.findByRole('region', { name: 'Write' })
   rerender(at('A', '1'))
-  await userEvent.type(await screen.findByTestId('comment-input'), 'For A')
+  await userEvent.type(await commentBox(), 'For A')
   rerender(at('B', '1'))
-  await waitFor(() => expect(screen.getByTestId('comment-input')).toHaveValue(''))
+  await waitFor(() => expect(nothingWritten()).toBe(true))
 })
 
 const comment = (row_id: string, may: string[], more: object = {}) => ({ row_id, content: 'It jams.', created_by: DEV, author_name: 'Dev Pillai', created_at: '2026-12-22T09:00:00Z', updated_at: '2026-12-22T09:00:00Z',
@@ -53,7 +54,7 @@ async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(as
     return { enable_discussion: true, columns: [] }
   })
   const { unmount } = render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}><Comments table="Order" row="A" /></PlatformProvider>)
-  await screen.findByTestId('comment-input')
+  await screen.findByRole('region', { name: 'Write' })
   return { leave: unmount, post }
 }
 const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
@@ -68,17 +69,17 @@ describe('words not sent yet', () => {
   test('a note comes back as the note it was', async () => {
     const { leave } = await shown()
     await userEvent.click(kinds().getByRole('button', { name: 'Note' }))
-    await userEvent.type(screen.getByTestId('comment-input'), 'Ask for the yearly price')
+    await userEvent.type(await commentBox(), 'Ask for the yearly price')
     leave()
     const { post } = await shown()
     expect(kinds().getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'true')
-    await press('Keep Note')
+    await press('Save Note')
     expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: { ref_table: 'Order', ref_name: 'A', content: 'Ask for the yearly price', kind: 'Note' } })
   })
 
   test('words cleared from the box, and a reply cancelled, are not there again', async () => {
     const { leave } = await shown([comment('C', ['reply'])])
-    await userEvent.type(screen.getByTestId('comment-input'), 'Hm')
+    await userEvent.type(await commentBox(), 'Hm')
     await userEvent.clear(screen.getByTestId('comment-input'))
     await press('Reply')
     await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when?')
@@ -86,7 +87,7 @@ describe('words not sent yet', () => {
     leave()
     expect(sessionStorage).toHaveLength(0)
     await shown([comment('C', ['reply'])])
-    expect(screen.getByTestId('comment-input')).toHaveValue('')
+    expect(nothingWritten()).toBe(true)
     expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
   })
 
@@ -140,29 +141,30 @@ describe('words not sent yet', () => {
     const post = vi.fn(() => new Promise((resolve, reject) => { settle = (went) => (went ? resolve({}) : reject(Object.assign(new Error('No.'), { status: 403 }))) }))
     for (const [went, left] of [[false, 'Hello'], [true, '']] as const) {
       const { leave } = await shown([], { post })
-      if (!went) await userEvent.type(screen.getByTestId('comment-input'), 'Hello')
+      if (!went) await userEvent.type(await commentBox(), 'Hello')
       await userEvent.click(screen.getByTestId('comment-submit'))
       leave()
       settle(went)
       await new Promise((done) => setTimeout(done, 20))
       const back = await shown()
-      expect(screen.getByTestId('comment-input')).toHaveValue(left)
+      if (left) expect(screen.getByTestId('comment-input')).toHaveValue(left)
+      else expect(nothingWritten()).toBe(true)
       back.leave()
     }
   })
 
   test('another reader of the same record finds nothing, and a tab that keeps nothing still works', async () => {
     const { leave } = await shown()
-    await userEvent.type(screen.getByTestId('comment-input'), 'For me')
+    await userEvent.type(await commentBox(), 'For me')
     leave()
     const other = await shown([], { viewer: 'two' })
-    expect(screen.getByTestId('comment-input')).toHaveValue('')
+    expect(nothingWritten()).toBe(true)
     other.leave()
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     try {
       await shown()
-      await userEvent.type(screen.getByTestId('comment-input'), 'Still works')
+      await userEvent.type(await commentBox(), 'Still works')
       expect(screen.getByTestId('comment-input')).toHaveValue('Still works')
     } finally { vi.restoreAllMocks() }
   })
@@ -177,15 +179,15 @@ describe('sending from the keyboard', () => {
 
   test('a new comment goes with Cmd+Enter too, and Enter alone only makes a line', async () => {
     const { post } = await shown()
-    await userEvent.type(screen.getByTestId('comment-input'), 'One{Enter}two')
+    await userEvent.type(await commentBox(), 'One{Enter}two')
     expect(post).not.toHaveBeenCalled()
-    await userEvent.type(screen.getByTestId('comment-input'), '{Meta>}{Enter}{/Meta}')
+    await userEvent.type(await commentBox(), '{Meta>}{Enter}{/Meta}')
     expect(post).toHaveBeenCalledExactlyOnceWith('/api/save_row', { table: 'Comment', row: expect.objectContaining({ content: 'One\ntwo' }) })
   })
 
   test('an empty box sends nothing', async () => {
     const { post } = await shown()
-    await userEvent.type(screen.getByTestId('comment-input'), SEND)
+    await userEvent.type(await commentBox(), SEND)
     expect(post).not.toHaveBeenCalled()
   })
 
@@ -247,6 +249,7 @@ describe('sending from the keyboard', () => {
 
   test('the keys are named beside the button', async () => {
     await shown([comment('C', ['reply'])])
+    await commentBox()
     expect(within(screen.getByRole('region', { name: 'Write' })).getByText('Ctrl+Enter to send')).toBeVisible()
     await press('Reply')
     expect(screen.getAllByText('Ctrl+Enter to send')).toHaveLength(2)
@@ -318,7 +321,7 @@ test('a change reads by its column: a tick, a day, a time, and words as they are
 
 test('the people offered after an @ are chosen with the arrows, or put away with Escape', async () => {
   const { get } = record()
-  const box = await screen.findByTestId('comment-input')
+  const box = await commentBox()
   const chosen = () => within(screen.getByTestId('mention-list')).getByRole('option', { selected: true }).textContent
   await userEvent.type(box, 'Ask @a')
   await screen.findByTestId('mention-list')

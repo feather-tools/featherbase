@@ -12,6 +12,7 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { scenarioFor } from 'server/test/scenario'
 import type { TestClient } from 'feather-testing-postgres'
 import { test, expect, renderApp } from '../pg-test'
+import { commentBox } from '../comment-box'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 const OTHER = join(resolve('../..'), 'test-apps/other')
@@ -61,8 +62,8 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
     await userEvent.click(write.getByRole('button', { name: 'Question' }))
     await userEvent.type(write.getByRole('combobox', { name: 'Who Is It For?' }), 'Ravi')
     await userEvent.click(await screen.findByRole('option', { name: /Ravi Nair/ }, LONG))
-    await userEvent.type(write.getByTestId('comment-input'), 'Is it cold enough?')
-    await userEvent.click(write.getByRole('button', { name: 'Ask' }))
+    await userEvent.type(await commentBox(), 'Is it cold enough?')
+    await userEvent.click(write.getByRole('button', { name: 'Ask Question' }))
     await screen.findByText('Is it cold enough?', { selector: '[data-testid="comment-content"]' }, LONG)
   })
   await step("the Admin's form for the Task shows the question, waiting for Ravi", async () => {
