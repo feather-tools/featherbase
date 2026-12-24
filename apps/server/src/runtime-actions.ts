@@ -158,7 +158,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert')
     // Recheck the finalized row, including defaults and trusted validation
     // hooks, rather than trusting only the incoming payload's references.
-    await assertUserPermissions(user, meta, saved)
+    await assertUserPermissions(user, meta, saved, 'given')
     for (const column of meta.columns) {
       // Comment's Table pointer is authorized through its concrete target,
       // not by granting callers broad access to platform Table metadata.

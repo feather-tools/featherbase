@@ -40,11 +40,11 @@ const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|reset_password|p
  *  is `ctx.people` (people-directory.test.ts). A new route that isn't understood here fails the test: ask it properly,
  *  or add it here on purpose. */
 const UNASKED = [
-  'GET /api/app_bar/:app', 'GET /api/identifiers', 'GET /api/pages/:name', 'GET /api/script_report/:name', 'GET /api/signed_url',
+  'GET /api/app_bar/:app', 'GET /api/identifiers', 'GET /api/pages/:name', 'GET /api/signed_url',
   'GET /files/:stored', 'GET /privacy', 'GET /privacy/', 'GET /private/files/:stored', 'POST /api/access_request',
   'POST /api/access_request/:id/:decision', 'POST /api/access_tokens', 'POST /api/app_actions/:app/:action', 'POST /api/app_reads/:app/:read',
-  'POST /api/comments/:id/ticket', 'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events',
-  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard', 'POST /api/questions/:id/close',
+  'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events',
+  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard',
   'POST /api/questions/:id/pass_on', 'POST /api/request_trail', 'POST /api/reset_password_request', 'POST /api/run_script_report',
   'POST /api/saved_views', 'POST /api/saved_views/:name/share', 'POST /api/server_script/:method', 'POST /api/set_language', 'POST /api/set_theme',
   'POST /api/shares', 'POST /api/stars/move', 'POST /api/table/:table/:name', 'POST /api/tags', 'POST /api/upload_file',
