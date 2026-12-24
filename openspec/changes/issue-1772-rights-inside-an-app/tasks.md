@@ -1,4 +1,4 @@
-## 1. Build
+## 1. First draft (23-Dec-2026)
 
 - [x] 1.1 The list of apps a person has, levels, a site's changes and one-person exceptions (migration 0217)
 - [x] 1.2 `rights` in an app's `featherbase.json`, checked when the app loads, each mistake named in words
@@ -7,10 +7,20 @@
 - [x] 1.5 Apps And Access: every app, one app's people and levels, one person's apps and why
 - [x] 1.6 A record's buttons for the actions the person may use
 - [x] 1.7 Two made-up apps (`test-apps/claims`, `test-apps/lending`) and the site `made_up_client/rights-trial`
-- [x] 1.8 Review of the permissions part by a fresh agent; its cheap findings fixed
 
-## 2. Hand-off
+## 2. Rework to the agreed design: jobs (24-Dec-2026)
 
-- [ ] 2.1 The owner tries it and gives feedback
-- [ ] 2.2 Decide what "only by actions" means for a System Manager
-- [ ] 2.3 An ADR for the decision, then archive
+- [ ] 2.1 Jobs in `rights`: pages, records and actions together; a level is a set of jobs; View and Change for
+      every Table without being written (migration 0219 replaces the first draft's three tables)
+- [ ] 2.2 Access given to a person or to a role; one more job with a reason and an end date
+- [ ] 2.3 The Admin as an app with two jobs: Link MotherDuck Accounts, Watch Health And Jobs
+- [ ] 2.4 What is never a job, refused when declared
+- [ ] 2.5 A refusal names the job; the word "Job" kept in one place
+- [ ] 2.6 Screens: levels as sets of jobs, a job opened as a grid, give to a role, Why with its sources
+- [ ] 2.7 Claims declares jobs (File Claims, Decide Claims, Pay Claims); the trial site and its made-up people
+- [ ] 2.8 Checked in a headless browser as each made-up person, and over HTTP for the refusals
+
+## 3. Hand-off
+
+- [ ] 3.1 The owner tries it and gives feedback
+- [ ] 3.2 An ADR for the decision, then archive
