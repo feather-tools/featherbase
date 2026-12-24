@@ -7,7 +7,7 @@ People are told apart by who they are, not only by name. One line says it, the s
 
 ### Requirement: A person reads the same wherever they are described
 
-Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to everyone signed in, whatever else they may read. An automation is told only what its own roles read. It SHALL be the same for a person being chosen, one already chosen on a record and one linked to something. A name inside a sentence or a list column stays a name.
+Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to everyone signed in, whatever else they may read. An automation is told only what its own roles read. It SHALL be the same for a person being chosen, one already chosen on a record, one named under a record's title and one linked to something. A name inside a sentence or a list column stays a name.
 
 #### Scenario: The same line while choosing, once linked and in search
 
@@ -32,6 +32,18 @@ Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
 When someone who may not read people's records opens the Task
 Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
 And his own record stays closed to them
+```
+
+#### Scenario: The line under a record's title
+
+```gherkin
+Given a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakeside
+When a System Manager opens the Task
+Then the line under its title reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside", a link to his record
+When someone who may not read people's records opens the Task
+Then the line under its title reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside", and is no link
+When they open the Task in the panel beside its list
+Then the panel reads the same, and is no link
 ```
 
 ### Requirement: What is not known is left out of the line
@@ -129,6 +141,8 @@ Then he reads "Arun Prakash · RR-0001" in less than 1 second
 And to someone who may not read people's records he reads "Arun Prakash"
 When the app fails instead
 Then he still reads "Arun Prakash" to them, and "Arun Prakash · RR-0001" to the System Manager
+When the app is turned off
+Then he reads the same to both as when it fails
 ```
 
 #### Scenario: One answer for a page's requests

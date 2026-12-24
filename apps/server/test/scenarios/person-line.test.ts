@@ -353,6 +353,14 @@ describe('person-line', () => {
     await step('he still reads "Arun Prakash" to them, and "Arun Prakash · RR-0001" to the System Manager', async () => {
       expect([await seen(outsider), await seen(manager)]).toEqual(['Arun Prakash', 'Arun Prakash · RR-0001'])
     })
+    await step('the app is turned off', async () => {
+      said().answer = (persons) => persons.map((person) => ({ person, status: 'current', code: 'KL-RR-0001' }))
+      expect(await seen(outsider)).toBe('Arun Prakash · KL-RR-0001')
+      expect((await admin.fetch('/api/set_app_enabled', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'barproof', enabled: false }) })).status).toBe(200)
+    })
+    await step('he reads the same to both as when it fails', async () => {
+      expect([await seen(outsider), await seen(manager)]).toEqual(['Arun Prakash', 'Arun Prakash · RR-0001'])
+    })
   })
 
   scenario("One answer for a page's requests", async ({ admin, createUser }, step) => {

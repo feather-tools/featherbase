@@ -97,3 +97,41 @@ test('a linked MotherDuck account shows who its person is, the name a link to th
   expect(lines.map((l) => l.textContent)).toEqual([`Person: ${LINE}`, `Person: ${LINE}`])
   expect(within(lines[0]!).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
 })
+
+scenario("The line under a record's title", async ({ admin, createUser }, step) => {
+  let task!: string, arun!: string, reader!: TestClient
+  const open = async (who: TestClient, path = `/row/${task}`) => { document.body.innerHTML = ''; await renderApp(`/featherbase/admin/table/${tableSlug('Lh Task')}${path}`, who) }
+  /** The person under the title, once named: the line, its hover words, and where it leads. */
+  const under = async (area: HTMLElement) => {
+    const person = await within(area).findByTestId('linked-person', undefined, LONG)
+    await waitFor(() => expect(person).toHaveTextContent(/^Arun Prakash/), LONG)
+    return { reads: person.textContent, hover: person.title, leads: within(person).queryByRole('link')?.getAttribute('href') ?? null }
+  }
+  const header = () => screen.findByRole('region', { name: 'Connections' }, LONG)
+  await step('a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakeside', async () => {
+    arun = await arunAtLakeside(admin)
+    await makeTable(admin, { name: 'Lh Task', title_column: 'title', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
+    task = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'Lh Task', row: { title: 'Count shelf 4', lead: arun } })).row_id
+  })
+  await step('a System Manager opens the Task', () => open(admin))
+  await step(`the line under its title reads "${LINE}", a link to his record`, async () => {
+    expect(await under(await header())).toEqual({ reads: LINE, hover: LINE, leads: rowHref('Person', arun) })
+  })
+  await step("someone who may not read people's records opens the Task", async () => {
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Lh Reader' } })
+    await grantRole(admin, { role: 'Lh Reader', table: 'Lh Task', can_read: true })
+    reader = await createUser({ email: 'reader-lh@example.test', roles: ['Lh Reader'] })
+    await open(reader)
+  })
+  await step(`the line under its title reads "${LINE}", and is no link`, async () => {
+    expect(await under(await header())).toEqual({ reads: LINE, hover: LINE, leads: null })
+  })
+  await step('they open the Task in the panel beside its list', async () => {
+    await open(reader, '')
+    const line = (await screen.findByRole('link', { name: 'Count shelf 4' }, LONG)).closest('tr')!
+    await userEvent.click(within(line).getAllByRole('cell').at(-1)!)
+  })
+  await step('the panel reads the same, and is no link', async () => {
+    expect(await under(await screen.findByTestId('record-chips', undefined, LONG))).toEqual({ reads: LINE, hover: LINE, leads: null })
+  })
+}, 60_000)
