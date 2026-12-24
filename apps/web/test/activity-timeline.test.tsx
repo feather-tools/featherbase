@@ -120,7 +120,10 @@ test('nested JSON history shows both saved values and allows long values to wrap
   const row = await admin.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: T, row: { extra: before } })
   await admin.post('/api/save_row', { table: T, row: { ...row, extra: after } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent(`changed Extra from ${JSON.stringify(before)} to ${JSON.stringify(after)}`))
+  // #1781: a value too long for a sentence is under the line, folded, with all of it there to open.
+  await waitFor(() => expect(screen.getByTestId('activity-version')).toHaveTextContent('changed Extra ·'))
+  expect(within(diff).getAllByRole('definition').map((d) => d.firstChild!.textContent!.replace(/Show more$/, ''))).toEqual([before, after].map((value) => JSON.stringify(value)))
+  expect(within(diff).getByRole('button', { name: 'Show more' })).toBeInTheDocument()
   expect(diff).not.toHaveTextContent('[object Object]')
   for (const value of [before, after]) {
     const shown = within(diff).getByText(JSON.stringify(value))
