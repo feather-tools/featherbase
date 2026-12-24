@@ -22,8 +22,7 @@ import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
-import { callerMail, readsRow } from './runtime-mail'
-import { emailLeavesSite } from './email'
+import { callerMail, mailAnswers, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
 
@@ -413,7 +412,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: Object.freeze({ leavesSite: emailLeavesSite() }), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: mailAnswers(), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

@@ -159,6 +159,9 @@ export interface RuntimeActionContext {
     /** #1829: whether an email sent now leaves this site for a real inbox. False on a site with no mail server, which
      *  only stores it: a page then never says someone was told by email. */
     readonly leavesSite: boolean
+    /** #1829: whether an email sent now would reach this person: email leaves the site, and they are enabled and have
+     *  an address. Only yes or no: never the address, nor why not. */
+    reaches(person: string): Promise<boolean>
     /** Whether this person may read this row of the app's own Tables, so an
      *  email to them can leave out what they could not read. */
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
@@ -210,8 +213,8 @@ export interface DatasetAnswer {
 
 export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'documents' | 'mail' | 'changeProposals'> {
   readonly documents: Pick<RuntimeActionContext['documents'], 'get' | 'list' | 'count' | 'activity' | 'isReader'>
-  /** #1829: a read may ask whether email leaves this site; it sends none. */
-  readonly mail: Pick<RuntimeActionContext['mail'], 'leavesSite'>
+  /** #1829: a read may ask whether email leaves this site, or reaches a person; it sends none. */
+  readonly mail: Pick<RuntimeActionContext['mail'], 'leavesSite' | 'reaches'>
   /** #967: what this outbound read's `prepare` answered; undefined everywhere else. */
   readonly prepared?: unknown
   /** #975: a read can list proposals, never make or decide one. */
