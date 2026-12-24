@@ -8,7 +8,7 @@ import { afterDocumentCommit } from './action-transaction'
 import { config } from './config'
 import { sql } from './db'
 import { getDoc } from './document'
-import { queueEmail } from './email'
+import { emailLeavesSite, queueEmail } from './email'
 import { AppError } from './errors'
 import { appLinkOrigin } from './instance-addresses'
 
@@ -20,15 +20,29 @@ function logSkip(app: string, person: string, reason: string, message: Message):
     ...(message.ref_table ? { ref_table: message.ref_table, reference_name: message.reference_name } : {}) }))
 }
 
-export async function send(app: string, person: string, message: Message): Promise<void> {
+/** The address an email to this person goes to, or why there is none. */
+async function addressOf(person: string): Promise<{ to: string } | { skip: string }> {
   const [row] = await sql`select email, enabled, built_in from person where row_id = ${person}`
   // A merged-away person is always disabled (person_replaced_is_disabled).
-  const skip = !row ? 'unknown_person' : !row.enabled ? 'disabled' : row.built_in ? 'built_in'
-    : !String(row.email ?? '').trim() ? 'no_email' : null
-  if (skip) return logSkip(app, person, skip, message)
+  const to = String(row?.email ?? '').trim()
+  if (!row) return { skip: 'unknown_person' }
+  if (!row.enabled) return { skip: 'disabled' }
+  if (row.built_in) return { skip: 'built_in' }
+  return to ? { to } : { skip: 'no_email' }
+}
+
+/** #1829: what an app may ask of email without sending any. `reaches` answers yes or no: never the address, nor why. */
+export const mailAnswers = (): Pick<RuntimeActionContext['mail'], 'leavesSite' | 'reaches'> => Object.freeze({
+  leavesSite: emailLeavesSite(),
+  reaches: async (person: string) => emailLeavesSite() && 'to' in await addressOf(person),
+})
+
+export async function send(app: string, person: string, message: Message): Promise<void> {
+  const address = await addressOf(person)
+  if ('skip' in address) return logSkip(app, person, address.skip, message)
   const origin = message.path === undefined ? null : appLinkOrigin(config.instanceAddresses, config.environment, app)
   await queueEmail({
-    to: String(row.email).trim(),
+    to: address.to,
     subject: message.subject.replace(/\s+/g, ' ').trim(),
     body: origin ? `${message.body}\n\nOpen it here: ${origin}${appHref(app)}${message.path}` : message.body,
     ref_table: message.ref_table,
@@ -49,6 +63,7 @@ export async function readsRow(person: string, table: string, rowId: string): Pr
 
 export function callerMail(app: string, allowed: string[]): RuntimeActionContext['mail'] {
   return Object.freeze({
+    ...mailAnswers(),
     async mayRead(person: string, table: string, rowId: string) {
       if (!allowed.includes(table)) throw new AppError('ValidationError', `Action has not declared Table ${table}`)
       return readsRow(person, table, rowId)
