@@ -454,7 +454,7 @@ describe('following', () => {
     draw({ follow: 'Following', onFollow })
     await press('Following')
     expect(screen.getByRole('menuitemradio', { name: /^✓ Following/ })).toHaveAttribute('aria-checked', 'true')
-    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Muted/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^MutedTold only about a question to you, or an answer to yours$/ }))
     expect(onFollow).toHaveBeenCalledWith('Muted')
     expect(screen.queryByRole('menu')).toBeNull()
     await press('Following')

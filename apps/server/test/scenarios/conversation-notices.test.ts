@@ -2,6 +2,7 @@
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
+import { sql } from '../../src/db'
 import { drainJobs, enqueue } from '../../src/jobs'
 import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
 
@@ -20,6 +21,21 @@ describe('notifications-email-and-webhooks', () => {
       answer(w.ravi, w.racks, await ask(w.asha, w.racks, w.ravi, 'Which supplier?'), 'The second one'))
     await step('Ravi was told that Asha has a question for him', async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you']))
     await step('Asha was told that Ravi answered her question', async () => expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
+  })
+
+  scenario('Asha is answered on a record she muted', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks", and then muted its conversation', async () => {
+      w = await conversationWorld(admin, createUser)
+      await sql`update person set username = 'asha-1654' where row_id = ${w.asha.user!}`
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+      await follow(w.asha, w.racks, 'Muted')
+    })
+    await step('Dev comments "They arrived, @asha-1654" on "Racks" and Ravi answers the question', async () => {
+      await say(w.dev, w.racks, 'They arrived, @asha-1654'); await answer(w.ravi, w.racks, question, 'The second one')
+    })
+    await step("Asha is told that Ravi answered her question, and nothing about Dev's comment", async () =>
+      expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
   })
 
   scenario('The day passes', async ({ admin, createUser }, step) => {
