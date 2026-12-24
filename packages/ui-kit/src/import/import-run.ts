@@ -10,6 +10,8 @@ import { splitForSend, type CoercedRow } from 'shared'
 import type { PlatformCalls } from '../platform'
 import { fmtCount } from '../format'
 import { failureMessage } from '../refusal'
+import { recall, remember, signedInPerson } from '../tab-memory'
+import type { ParsedSheet } from './parse-file'
 
 // Named import threshold (packages/shared/src/import.ts): rows per :import call; log rows are per part. Previously
 // declared once per caller.
@@ -43,11 +45,64 @@ interface KeyQuestion { table: string; rows: CoercedRow[]; columns: string[] }
 
 export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts, false)).candidates
 
-/** #1759: whether adding these rows would add them again: a column of theirs matches one stored row each, or every row
- *  is there already, once or more. */
-export async function rowsAlreadyThere(calls: Posts, opts: KeyQuestion): Promise<boolean> {
+/** #1759: why to ask before adding a file's rows. `before`: the person imported this file into the Table already.
+ *  `unfinished`: an import of it began here and got no answer. `there`: the rows are there, whoever brought them. */
+export type WhyAsk = { why: 'before'; file_name: string | null; at: string; rows: number } | { why: 'unfinished' } | { why: 'there' }
+
+/** The person's earlier import of the file; null where they may not be told of it. */
+interface Brought { told: { file_name: string | null; at: string; rows: number } | null }
+/** What the server knows of their imports of the file (import-before.ts). */
+interface BroughtBefore { same: Brought | null; alike: string | null; recorded: boolean; unique: string[]; left_ms: number }
+/** Rows compared at once with those an earlier import added. */
+const COMPARED = 2000
+
+/** #1759: whether adding these rows may add some a second time, and why. Null: nothing says so. */
+export async function askBeforeAdding(calls: Posts, opts: KeyQuestion & { file: string; sheets: ParsedSheet[] }): Promise<WhyAsk | null> {
+  if (!opts.rows.length) return null
+  const columns = [...new Set(opts.columns)]
+  const begun = unansweredRun(opts.table, opts.file, opts.sheets.map((s) => s.sheetName))
+  const sheets = await Promise.all(opts.sheets.map(async (s) => ({ name: s.sheetName, fingerprint: await fingerprintOf(s) })))
+  // Without an answer the import goes on, by what the page knows itself.
+  const ask = <T>(body: object) => calls.post<T>(`/api/table/${encodeURIComponent(opts.table)}:import-before`, { columns, ...body }).catch(() => null)
+  const before = await ask<BroughtBefore>({ file: { name: opts.file, begun, sheets } })
+  const brought = ({ told }: Brought): WhyAsk => (told ? { why: 'before', ...told } : { why: 'there' })
+  const eligible = tellingApart(opts.rows, columns)
+  // Every row carries a value its column takes only once, so none can go in twice.
+  if (!before?.unique.some((column) => eligible.includes(column))) {
+    if (before?.same) return brought(before.same)
+    if (begun && !before?.recorded) return { why: 'unfinished' }
+    let left = before?.alike ? before.left_ms : 0
+    for (let at = 0; at < opts.rows.length && left > 0; at += COMPARED) {
+      const part = await ask<{ brought: Brought | null; left_ms: number }>({ run_id: before!.alike, rows: opts.rows.slice(at, at + COMPARED).map((r) => r.values), within_ms: left })
+      if (part?.brought) return brought(part.brought)
+      left = part?.left_ms ?? 0
+    }
+  }
   const { candidates, all_there } = await analyze(calls, opts, true)
-  return all_there || candidates.some((c) => c.complete)
+  return all_there || candidates.some((c) => c.complete) ? { why: 'there' } : null
+}
+
+/** The columns that hold a value in every row, and each value once. */
+const tellingApart = (rows: CoercedRow[], columns: string[]): string[] => columns.filter((column) => {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = row.values[column] == null ? '' : String(row.values[column]).trim()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+  }
+  return true
+})
+
+const fingerprints = new WeakMap<ParsedSheet, Promise<string | undefined>>()
+/** #1759: a digest of a sheet's contents: the same file is known by it under any name, and nothing in it can be read
+ *  back. Undefined where the browser makes none; the file's name is left then. */
+export function fingerprintOf(sheet: ParsedSheet): Promise<string | undefined> {
+  const made = fingerprints.get(sheet) ?? (async () => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([sheet.headers, sheet.rows])))
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 32)
+  })().catch(() => undefined)
+  fingerprints.set(sheet, made)
+  return made
 }
 
 async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Promise<{ candidates: ImportKeyCandidate[]; all_there: boolean }> {
@@ -55,15 +110,7 @@ async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Pro
   // Check the whole target (including grouped sheets) before chunking:
   // otherwise the same key in different parts looks one-to-one to the server.
   const columns = [...new Set(opts.columns)]
-  const eligible = columns.filter((column) => {
-    const seen = new Set<string>()
-    for (const row of opts.rows) {
-      const key = row.values[column] == null ? '' : String(row.values[column]).trim()
-      if (!key || seen.has(key)) return false
-      seen.add(key)
-    }
-    return true
-  })
+  const eligible = tellingApart(opts.rows, columns)
   let candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
   let all_there = countRows
   for (let at = 0; at < opts.rows.length && (candidates.length || all_there); at += IMPORT_CHUNK) {
@@ -200,25 +247,48 @@ export async function sendImportRun(calls: Posts, opts: {
 // Errors of runs that had rows in when they stopped.
 const partlySent = new WeakSet<Error>()
 
-/** No answer, or one from a gateway that can't say whether the server finished: the rows sent may be in. */
+/** No answer, one from a gateway that can't say whether the server finished, or a yes cut off half-way: the rows sent
+ *  may be in. */
 function mayHaveLanded(err: unknown): boolean {
   const { status } = err as { status?: number }
-  return !status || status >= 500
+  return !status || status < 400 || status >= 500
 }
 
-// #1759: the files whose import stopped with rows in, or perhaps in, for as long as the page is open: adding them again
-// is asked about, also when the same file is picked again or the person comes back from looking at the list.
-const stoppedFiles = new Set<string>()
+// #1759: the server knows what every import put in, once a batch is done. What it can't say yet is known here: the run
+// a page began and has had no last answer to, so that a page left or reloaded meanwhile doesn't add the rows again. It
+// is the browser's, under who signed in (and this page's, where the browser keeps nothing), and only for as long as a
+// batch can take.
 type FileInTable = readonly [table: string, file: string, sheets: readonly string[]]
-const fileKey = (...file: FileInTable) => JSON.stringify(file)
+type Runs = Record<string, { run: string; at: number }>
+const PART = 'unanswered-imports'
+const A_BATCH_TAKES = 5 * 60_000
+let inThisPage: Runs = {}
+const fileKey = (...file: FileInTable) => JSON.stringify([signedInPerson() ?? null, ...file])
 
-export const importStopped = (...file: FileInTable): boolean => stoppedFiles.has(fileKey(...file))
-export const importFinished = (...file: FileInTable): void => { stoppedFiles.delete(fileKey(...file)) }
+function begunRuns(): Runs {
+  const person = signedInPerson()
+  const all = { ...inThisPage, ...(person ? recall<Runs>(person, PART, 'browser') : {}) }
+  return Object.fromEntries(Object.entries(all).filter(([, { at }]) => Date.now() - at < A_BATCH_TAKES))
+}
+function keepRuns(runs: Runs): void {
+  inThisPage = runs
+  const person = signedInPerson()
+  if (person) remember(person, PART, runs, 'browser')
+}
 
-/** Remember a run that failed while sending, and say what may be in. Null when nothing is: the server refused its first part. */
+/** Before a run's first rows are sent. */
+export const importStarted = (run: string, ...file: FileInTable): void => keepRuns({ ...begunRuns(), [fileKey(...file)]: { run, at: Date.now() } })
+/** The run began here that may still be putting this file's rows in. */
+export const unansweredRun = (...file: FileInTable): string | undefined => begunRuns()[fileKey(...file)]?.run
+export function importFinished(...file: FileInTable): void {
+  const { [fileKey(...file)]: _, ...others } = begunRuns()
+  keepRuns(others)
+}
+
+/** What may be in of a run that failed while sending. Null when nothing is: the server refused its first part. */
 export function noteStoppedImport(err: unknown, ...file: FileInTable): string | null {
-  const partly = err instanceof Error && partlySent.has(err)
-  if (!partly && !mayHaveLanded(err)) return null
-  stoppedFiles.add(fileKey(...file))
-  return partly ? `${err.message}.` : 'The import was not answered. Some rows may have been imported: check before importing again.'
+  if (err instanceof Error && partlySent.has(err)) return `${err.message}.`
+  if (mayHaveLanded(err)) return 'The import was not answered. Some rows may have been imported: check before importing again.'
+  importFinished(...file)
+  return null
 }
