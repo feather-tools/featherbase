@@ -44,7 +44,7 @@ export function PickMenu({ anchor, label, width = 320, held = false, scrolls = f
 }
 
 /** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. */
-export interface PickOption { label: string; icon?: ReactNode; on?: boolean; bad?: boolean }
+export interface PickOption { label: string; icon?: ReactNode; on?: boolean; bad?: boolean; disabled?: boolean }
 /** A short list, such as the statuses. The arrow keys move through it. */
 export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; width?: number; onPick: (label: string, at: number) => void; onClose: () => void }) {
   const [at, setAt] = useState(0)
@@ -60,9 +60,9 @@ export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClos
           setAt(next)
           ;(e.currentTarget.children[next] as HTMLElement | undefined)?.focus()
         }}>
-        {options.map(({ label: words, icon, on, bad }, i) => (
-          <button key={words} ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2')}
-            onClick={() => onPick(words, i)}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
+        {options.map(({ label: words, icon, on, bad, disabled }, i) => (
+          <button key={words} ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-disabled={disabled || undefined} aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2', disabled && 'opacity-50')}
+            onClick={() => { if (!disabled) onPick(words, i) }}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
         ))}
       </div>
     </PickMenu>

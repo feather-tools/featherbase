@@ -47,7 +47,7 @@ export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type 
 export { KindTag, LinkActions, LinkChip, nameAndCode, smallActionClasses } from './LinkChip'
 export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, pageOffered, thisPageIsTheAdmin, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
 export { ActingBy, PersonLabel, RowPersonLabel } from './PersonLabel'
-export { PersonById, useNamedPerson } from './people'
+export { LinkedPerson, PersonById, namesAPerson, useNamedPerson } from './people'
 export { Assignments, assignmentsPath } from './Assignments'
 export { CountChip, GroupChip, NoneFold } from './GroupChip'
 export { Hint, PeekCard } from './PeekCard'
