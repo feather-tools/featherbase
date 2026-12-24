@@ -116,7 +116,7 @@ export async function namedPeople(ids: unknown, viewer: string): Promise<Record<
 async function sharingAName(ids: string[], viewer: string): Promise<Map<string, { title: string; email: string | null }>> {
   const theirs = ids.length ? await peopleFor(viewer) : null
   if (!theirs) return new Map()
-  const rows = await sql`select row_id, full_name, email, count(*) over (partition by ${nameKey()}) as sharing from person
+  const rows = await sql`select row_id, full_name, display_name, email, count(*) over (partition by ${nameKey()}) as sharing from person
     where ${offered()} and ${theirs.only} and trim(full_name) <> ''
       and ${nameKey()} in (select ${nameKey()} from person where row_id = any(${ids}))`
   return new Map(rows.filter((r) => Number(r.sharing) > 1).map((r) => [String(r.row_id), { title: displayName(r), email: (r.email as string | null) || null }]))
