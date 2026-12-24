@@ -237,3 +237,18 @@ export const PeopleYouMayNotOpen: Story = {
 export const Acting: Story = {
   args: { ...empty, comments: [{ ...light, acting: { tester: 'IT-2003', tester_name: 'Arun Das', person: 'PR-1007' } }] },
 }
+
+/** Reply and More show over a comment's first line, which leaves them room and goes on below. */
+export const InANarrowPanel: Story = {
+  args: { ...empty, comments: [light, waiting, warranty] },
+  decorators: [(Story) => <div style={{ width: 330 }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    for (const comment of within(canvasElement).getAllByRole('article')) {
+      const tools = within(comment).getByRole('button', { name: 'More' }).parentElement!.parentElement!.getBoundingClientRect()
+      const line = document.createRange()
+      line.selectNodeContents(within(comment).getByTestId('comment-author').parentElement!)
+      const covered = [...line.getClientRects()].filter((r) => r.width > 0 && r.right > tools.left && r.left < tools.right && r.bottom > tools.top && r.top < tools.bottom)
+      await expect(covered).toEqual([])
+    }
+  },
+}

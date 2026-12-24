@@ -99,10 +99,10 @@ function Standing({ question, mine, asker }: { question: Question; mine: boolean
   return <span title={more || undefined} className="text-xs text-ink-subtle">· {state === 'Closed' && question.no_longer_needed ? 'Closed without an answer' : state}</span>
 }
 
-function Head({ comment, people, timed = false }: { comment: ConversationComment; people: ConversationPeople; timed?: boolean }) {
+function Head({ comment, people, timed = false, className }: { comment: ConversationComment; people: ConversationPeople; timed?: boolean; className?: string }) {
   const { question } = comment
   return (
-    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted">
+    <div className={cx('flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted', className)}>
       {comment.kind !== 'Comment' && !comment.reply_to && <KindWord kind={comment.kind} />}
       {comment.reply_as === 'Ask Again' && <span className={cx('font-semibold', KIND_LOOK.Question.ink)}>Asked Again</span>}
       <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
@@ -185,6 +185,11 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   keep.current = onDraft
   const written = (text.trim() !== '' && text !== first) || person !== null || (kind === 'change_kind' && newKind !== comment.kind)
   useEffect(() => { keep.current({ form: kind, text, person, newKind, was }, written) }, [kind, text, person, newKind, was, written])
+  // Words there already are gone on with: the caret starts after them, not before.
+  useEffect(() => {
+    const words = kind === 'edit' ? box.current!.querySelector('textarea') : null
+    words?.setSelectionRange(words.value.length, words.value.length)
+  }, [kind])
   const asker = firstName(comment.author_name)
   // Whether the reply was the answer: somebody else's may have come first.
   const answered = useRef(false)
@@ -278,6 +283,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
+  /** The keyboard goes back to the comment when its form is cancelled, not to the top of the page. */
+  const tools = useRef<HTMLDivElement>(null)
+  const [cancelled, setCancelled] = useState(false)
+  useEffect(() => {
+    if (!cancelled) return
+    tools.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus()
+    setCancelled(false)
+  }, [cancelled])
   function done(said?: string) {
     if ((form === 'reply' && !said) || form === 'ask_again') setThreadOpen(true)
     leave()
@@ -310,11 +323,13 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     may.includes('ask_again') && <button key="ask_again" {...link} {...writes} onClick={() => start('ask_again')}>Ask Again</button>,
     replyWaits && <button key="reply" {...link} {...writes} onClick={() => start('reply')}>Reply</button>,
   ].filter(Boolean)
+  const replyFloats = may.includes('reply') && !replyWaits
   return (
     <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
       className={time && besideTimeClasses(time)}>
       <div className={cx('group/entry relative flex min-w-0 flex-col gap-0.5', KIND_LOOK[comment.kind].frame)}>
-        <Head comment={comment} people={people} timed={!!time} />
+        {/* Its first line leaves room for what shows at its end. */}
+        <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
         {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
         {question && <QuestionLines question={question} people={people} />}
         {answers.length > 0 && <Replies replies={answers} people={people} />}
@@ -327,14 +342,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
         {form
           ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
-            onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={leave} /></Writes>
+            onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={() => { leave(); setCancelled(true) }} /></Writes>
           : (
             <div className={cx('flex flex-wrap items-center gap-x-3.5', !links.length && 'pointer-fine:contents')}>
               {links}
               {/* Under a mouse these sit at the top right, and show when the comment is pointed at or holds the keyboard. */}
-              <div className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
+              <div ref={tools} className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
                 'pointer-fine:absolute pointer-fine:top-0.5 pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
-                {may.includes('reply') && !replyWaits && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
+                {replyFloats && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
                 <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={more} busy={closing.busy} />
               </div>
             </div>
