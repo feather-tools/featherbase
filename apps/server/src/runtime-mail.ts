@@ -8,7 +8,7 @@ import { afterDocumentCommit } from './action-transaction'
 import { config } from './config'
 import { sql } from './db'
 import { getDoc } from './document'
-import { queueEmail } from './email'
+import { emailLeavesSite, queueEmail } from './email'
 import { AppError } from './errors'
 import { appLinkOrigin } from './instance-addresses'
 
@@ -49,6 +49,7 @@ export async function readsRow(person: string, table: string, rowId: string): Pr
 
 export function callerMail(app: string, allowed: string[]): RuntimeActionContext['mail'] {
   return Object.freeze({
+    leavesSite: emailLeavesSite(),
     async mayRead(person: string, table: string, rowId: string) {
       if (!allowed.includes(table)) throw new AppError('ValidationError', `Action has not declared Table ${table}`)
       return readsRow(person, table, rowId)
