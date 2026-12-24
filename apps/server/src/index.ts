@@ -2125,12 +2125,14 @@ app.get('/api/table/:table', async (c) => {
     // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
     const byRole = await hasPermission(user.row_id, stored, 'read')
     const byShare = !byRole && await hasSharedRow(user.row_id, stored)
-    // #1755: a sub-table's rows arrive with their record, so its layout does too.
-    const onRecords = !byRole && !byShare && meta.kind === 'sub_table' ? await columnsReadOnRecords(user.row_id, stored) : null
+    // #1755: a sub-table's rows arrive with their record, so its layout does too, with the columns read there as well as
+    // those their own right on it gives.
+    const onRecords = !byShare && meta.kind === 'sub_table' ? await columnsReadOnRecords(user.row_id, stored) : null
     if (!byShare && !onRecords) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : onRecords ?? await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*'])
+      : new Set([...onRecords ?? [], ...byRole ? await permittedColumns(user.row_id, stored, 'read') : []])
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     // #1342: no read or write takes a credential column, so neither list offers one.
