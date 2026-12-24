@@ -1163,6 +1163,16 @@ describe('many people at once', () => {
       expect(PEOPLE.map((person) => together.get(person))).toEqual(PEOPLE.map((_, i) => placed(Array.from({ length: i % 4 }))))
     })
 
+  test('a limit no list accepts is refused, never read as no place', async ({ admin }) => {
+    for (const limit of [Number.NaN, 2.5]) {
+      const binding = await crowd(admin, async (documents, person) => placed(await documents.list(T, { filters: [['who', '=', person]], limit_page_length: limit }) as Row[]))
+      const together = await resolvePersonScopes(PEOPLE, binding)
+      expect([...together.values()].every((answer) => (answer as { reason?: string }).reason === 'provider')).toBe(true)
+      await sql`delete from person where row_id in ${sql(PEOPLE)}`
+      await admin.delete(`/api/table_def/${encodeURIComponent(T)}`)
+    }
+  })
+
   test('nobody is answered while people’s roles cannot be read', async ({ admin }) => {
     const binding = await crowd(admin, async () => [{ label: 'North', filters: { store: ['N1'] } }])
     await sql`alter table has_role rename to has_role_away`
