@@ -9,7 +9,7 @@ An app that shows reports built elsewhere (a dashboard in a warehouse tool, embe
 - **A reader's reach becomes a report's filters, in the platform.** The platform turns the places a reader covers into the filters a report reads, or a refusal when the report cannot show that reach. It is never wider than the reach. (Slice 1, built in this change's first PR.)
 - **Reports are rows the platform lists and opens.** An app declares that it has reports and which scope keys narrow them; the platform offers each reader theirs and opens one. (Slice 2.)
 - **One report page.** The page that shows a report, its choices (which place, which month) and a plain reason when it cannot open. (Slice 3.)
-- **Giving reports.** A person, a role, a job or a bundle of reports; who has what, and why. (Slice 4.)
+- **Giving reports.** To a person, a Featherbase role or a Business Role, singly or as a bundle of reports; who has what, and why. The platform answers for every receiver itself (design D7). Whether a job stays a receiver is open (design O1).
 - **Adding a report.** Pick one from the engine, see what each person will see in it, add it. (Slice 5.)
 - **Report engines.** What builds and serves a report sits behind a small interface. The first engine embeds MotherDuck Dives.
 
@@ -30,5 +30,5 @@ The slices are built in the order of `design.md` D8: filters, the engine, giving
 - Platform server: a new module for reach-to-filters, handed to an app's reads through the read context; later, report reads, grants and engines.
 - `packages/shared`: the read context's type gains `reports`.
 - Shop Floor: the report page and the giving screens, in later slices.
-- Dash: one version step per slice, code only; its report code leaves slice by slice.
-- No data moves in slice 1. Slices 2 and 4 decide where report rows and grants live (design D2, D7).
+- The client package that has this code today: it lives in its own repository since 22-Dec-2026, so it is switched over there after each slice lands here. Slices 1 and 2 were switched while it was still in this repository.
+- No data moves in slices 1 and 2. Where grants are kept is open (design O2); report rows stay in the package's Table (design D2).
