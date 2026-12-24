@@ -56,7 +56,6 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
     move({ open: place.open, full: true })
   }
 
-  if (!opening.known) return <div className="min-h-0 min-w-0 flex-1 bg-surface" aria-busy="true" />
   const draw = list.record ?? ((row: R, at: RecordAt) => <RecordPanel table={list.table} row={row.row_id} at={at} />)
   const record = row && draw(row, at)
   if (row && phone && !list.instead) return <Beside phone label={list.recordLabel}><div key={row.row_id} className="contents">{record}</div></Beside>
@@ -139,7 +138,7 @@ function ListPane<R extends RecordRow>({ list, opening, place, row, move, memory
   const selection = useRangeSelection(`${list.name}:${group}`, board ? [] : ids, list.settled)
 
   // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
-  useEffect(() => { if (!phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [])
+  useEffect(() => { if (opening.settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [opening.settled])
   // Once the open record has left the list (archived, moved, given away) the one after it opens.
   const key = whole.join()
   useLayoutEffect(() => {

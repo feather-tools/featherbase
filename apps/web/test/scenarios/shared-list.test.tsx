@@ -238,18 +238,18 @@ scenario('The site\'s default reaches whoever has not chosen', async ({ admin, c
     await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.layout'), LONG)
   })
   await step('a System Manager makes cards the site\'s default for that page', () => admin.put(`/api/table_view_default/${JOBS}`, { page: 'planner:jobs', settings: { layout: 'cards' } }))
-  await step('the page opens as a board for Asha', async () => { await open(asha, list, true); expect(layoutNow()).toBe('board') })
+  await step('the page opens as a board for Asha', async () => { await open(asha, list, true); await waitFor(() => expect(layoutNow()).toBe('board'), LONG) })
   await step('it opens as cards for Bala, still grouped by "Stage"', async () => {
     await open(bala, list, true)
-    expect(layoutNow()).toBe('cards')
+    await waitFor(() => expect(layoutNow()).toBe('cards'), LONG)
     expect(screen.getByTestId('group')).toHaveAttribute('aria-label', 'Open')
   })
-  await step('Asha goes back to the default', async () => { await open(asha, list, true); await click(screen.getByTestId('to-default')) })
+  await step('Asha goes back to the default', async () => { await open(asha, list, true); await click(await screen.findByTestId('to-default', {}, LONG)) })
   await step('the page opens as cards for her too', async () => {
     expect(layoutNow()).toBe('cards')
     await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).not.toHaveProperty('list\\.layout'), LONG)
     await open(asha, list, true)
-    expect(layoutNow()).toBe('cards')
+    await waitFor(() => expect(layoutNow()).toBe('cards'), LONG)
   })
 })
 
@@ -257,7 +257,7 @@ scenario('The site\'s default reaches whoever has not chosen', async ({ admin, c
 function slowOpening(slow: ReturnType<typeof gate>) {
   const real = globalThis.fetch, held = { given: 0, end: () => { globalThis.fetch = real } }
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (!/^\/api\/(app_choices|table_view_default)\//.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return real(input, init)
+    if (!/^\/api\/(app_choices\/|table_view_default\/.*\?page=)/.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return real(input, init)
     await slow.opened
     try { return await real(input, init) } finally { held.given++ }
   }) as typeof fetch
@@ -304,6 +304,6 @@ scenario('A link shows its own layout and changes nobody\'s choice', async ({ ad
   await step('without the link the page still opens as a table for her', async () => {
     cleanup()
     await open(asha, { start: { layout: 'cards' }, ...at(null) }, true)
-    expect(layoutNow()).toBe('table')
+    await waitFor(() => expect(layoutNow()).toBe('table'), LONG)
   })
 })

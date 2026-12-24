@@ -37,7 +37,7 @@ Rejected: the list always writing the address. Every link ever shared to an app 
 
 ### 4. Four sources for how a list opens, kept apart
 
-In order: this person's last choice on this page, the site's default for the page, the app's start, the plain start. Each setting (layout, group, sort, record beside or not, widths) is settled by itself. They are never copied into one another, so a changed default reaches everyone who has not chosen, and clearing a person's choices takes them back to it. A link comes before all four, and is shown without being kept.
+In order: this person's last choice on this page, the site's default for the page, the app's start, the plain start. Each setting (layout, group, sort, record beside or not, widths) is settled by itself. They are never copied into one another, so a changed default reaches everyone who has not chosen, and clearing a person's choices takes them back to it. A link comes before all four, and is shown without being kept. The list waits for none of them: it is drawn with what the browser last had, else the app's start, and an answer that comes once the person has begun waits for the next time. That is the platform's rule for remembered choices (#1800), and the site's default is read under the same one.
 
 Rejected: saving the whole view when a person changes one part. A person who once sorted a list would never see a new default layout.
 

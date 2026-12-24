@@ -25,7 +25,7 @@
 // Whose it is: the signed-in person's, also while they view as or act as someone (#1673).
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { PLATFORM_CHOICES, choiceIn, withChoice, type OwnChoices } from 'shared'
-import { onPageSignIn, onForget, whosePage, type PlatformCalls } from './platform'
+import { onPageSignIn, onForget, usePlatformRead, whosePage, type PlatformCalls } from './platform'
 import { recall, remember, signedInPerson } from './tab-memory'
 
 interface Pick { name: string; per?: string; value: unknown }
@@ -192,6 +192,8 @@ class Choices {
   private keepWaiting(): void { if (this.person) remember(this.person, this.waiting, this.unsaved) }
 }
 
+/** How often the person has clicked or typed, on whatever page of this window. */
+let touches = 0
 let open: Choices | undefined
 /** The choices of whoever is signed in now, in the app whose page this is. */
 function here(): Choices {
@@ -211,7 +213,7 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') open?.saveNow() })
   window.addEventListener('online', () => open?.saveSoon())
   // A click on a touch screen too, but not a scroll. Before the page's own listeners, so what a click picks is let go.
-  for (const begun of ['mousedown', 'click', 'keydown', 'input']) window.addEventListener(begun, () => open?.hold(), true)
+  for (const begun of ['mousedown', 'click', 'keydown', 'input']) window.addEventListener(begun, () => { touches++; open?.hold() }, true)
 }
 
 const kindOf = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value)
@@ -253,4 +255,19 @@ export function useSavedChoice<T>(name: string, start: T, { valid, per }: SavedC
     here().pick({ name, value: value ?? null, ...(per === undefined ? {} : { per }) })
   }, [name, per])
   return [shown(), set, choices.isKnown(name, per)]
+}
+
+/** #1819: something else a page opens by, asked of the server (a site's default for it), under the rule of the choices:
+ *  what this browser last had is there at once, and an answer that comes after the person has begun is for the next page.
+ *  The second value is false while there is neither, and stays false for an answer that came too late. */
+export function useOpeningAnswer<T>(path: string | null): [answer: T | undefined, known: boolean] {
+  const { data, error } = usePlatformRead<T>(path)
+  const person = signedInPerson(), part = `opening:${path}`
+  useEffect(() => { if (path && person && data !== undefined) remember(person, part, data, 'browser') }, [path, person, part, data])
+  const shown = useRef<{ path: string | null; from: number; now: [T | undefined, boolean] }>(null)
+  if (shown.current?.path !== path || shown.current.from === touches) {
+    const answer = data ?? (path && person ? recall<T>(person, part, 'browser') : undefined)
+    shown.current = { path, from: touches, now: [answer, !path || answer !== undefined || error !== undefined] }
+  }
+  return shown.current.now
 }
