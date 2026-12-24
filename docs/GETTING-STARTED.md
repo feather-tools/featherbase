@@ -202,8 +202,8 @@ destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<site>] [--yes]` uses the same database selection
-as start: no name defaults to `featherbase`; `made_up_client/tickets-only` defaults to
-`featherbase_made_up_client_tickets-only`. An explicit `DATABASE_URL` overrides either default.
+as start: no name defaults to `featherbase`; `made_up_client/repairs-only` defaults to
+`featherbase_made_up_client_repairs-only`. An explicit `DATABASE_URL` overrides either default.
 Without `--yes`, reset prints the database, absolute storage path and file count,
 changes nothing and exits `1`. Confirmation removes that database and isolated
 uploads only, then says `Next: featherbase setup`; setup is never automatic.
@@ -252,15 +252,15 @@ The development shortcut `pnpm dev` also starts only Featherbase. To build,
 install and configure the apps of a named site, name it explicitly:
 
 ```bash
-featherbase start made_up_client/tickets-only
+featherbase start made_up_client/repairs-only
 ```
 
-The `pnpm dev made_up_client/tickets-only` shortcut does the same. A named site
+The `pnpm dev made_up_client/repairs-only` shortcut does the same. A named site
 is one file, `client-apps/<client>/sites/<site>.json` (below). This repository holds
-only `made_up_client/tickets-only`; a client's own sites live in the client's repository.
+only `made_up_client/repairs-only`; a client's own sites live in the client's repository.
 Its `packages` name each app the way a repository of its own does (below): a
 folder of `client-apps/<client>/`, as in `"dash"`, or `"platform:<path>"` for
-an app of the platform's source, as in `"platform:example-apps/tickets"`.
+an app of the platform's source, as in `"platform:test-apps/repairs"`.
 Here `<client>` is the repository's name: the folder's, with no
 `featherbase-repo.json` needed. They default to database
 `featherbase_<client>_<site>`, unless `DATABASE_URL` overrides it. A
@@ -288,7 +288,7 @@ address and database:
 
 ```json
 {
-  "packages": ["dash", "platform:example-apps/tickets"],
+  "packages": ["dash", "tickets"],
   "settings": { "System Settings": { "privacy_notice": { "file": "../docs/privacy-notice.md" } } },
   "environments": {
     "local": { "settings": {} },
@@ -362,11 +362,12 @@ finds). It is lowercase letters, digits and
 no `featherbase-repo.json` or with a name that is not one of those, and the
 image build refuses a site named for another repository.
 
-Its site file's `packages` names each app by its folder in that repository, and an
-app of the platform with `platform:`:
+Its site file's `packages` names each app by its folder in that repository. An app kept
+in the platform's own repository is named with `platform:`; today that is only Repairs,
+the made-up app its tests use:
 
 ```json
-{ "packages": ["company-assets", "tickets", "platform:example-apps/tickets"] }
+{ "packages": ["company-assets", "tickets", "platform:test-apps/repairs"] }
 ```
 
 A path is read from the repository's root, the folder holding `sites/`.
@@ -377,9 +378,9 @@ image build and `featherbase validate` all read the site file with
 `tools/site-file.mjs` and its entries with `tools/instance-apps.mjs`.
 
 Entries once named each app by its place in a platform checkout
-(`client-apps/<client>/<app>`, `example-apps/tickets`). That form is no longer
+(`client-apps/<client>/<app>`, `test-apps/repairs`). That form is no longer
 read: such an entry is refused with the form to write instead (`"<app>"`, or
-`"platform:example-apps/tickets"`).
+`"platform:test-apps/repairs"`).
 
 Run `featherbase start` from that repository's root, using this checkout's
 command:
@@ -483,65 +484,15 @@ featherbase advanced people --help
 featherbase advanced apps install-app <explicit-app-name>
 ```
 
-From a checkout, an app is found only on `FEATHERBASE_APP_PATHS`. To try Tickets,
+From a checkout, an app is found only on `FEATHERBASE_APP_PATHS`. The platform
+ships no app of its own. To try Repairs, the small made-up app its tests use,
 build it with `pnpm apps:prepare`, then set
-`FEATHERBASE_APP_PATHS='["<absolute checkout>/example-apps/tickets"]'` for both
-`install-app tickets` and `start`. Tickets opens for everyone who signs in; its
-**Tickets Support** role is given on a Person. The default image already carries
-Tickets on that path.
+`FEATHERBASE_APP_PATHS='["<absolute checkout>/test-apps/repairs"]'` for both
+`install-app repairs` and `start`. Repairs opens for everyone who signs in; its
+**Repairs Team** role, which gives a repair to someone, is given on a Person.
+`featherbase start made_up_client/repairs-only` does all of this for you.
 
 There is no public marketplace or automatic download of unreviewed code.
-
-### Explicit opt-in: Feather Tickets
-
-Tickets is a separate product app in `example-apps/tickets`. Build it with `npm ci --prefix example-apps/tickets` followed by
-`npm run build --prefix example-apps/tickets`. Add that folder's absolute path
-to the JSON array `FEATHERBASE_APP_PATHS` in your untracked `.env.local`, restart
-the server, then choose Tickets in app administration (or run
-`featherbase advanced apps install-app tickets`). Either takes effect at once,
-with no second restart; if the app cannot run, the Apps screen and every
-Tickets request say why. Ordinary startup does not install it or create
-sample requests.
-
-An instance adds its own ticket types without a release: a System Manager
-adds a row to Tickets' *Ticket type* Table (its states, one per line, the
-first being where a ticket starts; its done states; the state a reopened
-ticket returns to; optional routing) and one *Ticket type field* row per
-field (text, long text, choice, date, person or link). A link field reads an
-instance Table only when that Table is listed in the `linked_tables` setting,
-and always with the requester's own permissions.
-
-Requesters share public ticket summaries and progress. Original request details
-stay with the submitter and support; employee verification and investigation
-evidence remain support-only. Give staff the `Tickets Support` role and configure
-the app's settings with person IDs, not display names: `support_users`,
-`verification_admins` and `fulfillment_admins` are JSON arrays; `approval_routes`
-maps regions to arrays of alternative approvers; `restricted_resources` is a
-JSON array of restricted resource names. `assignees` is a JSON array of people
-support may assign tickets to without giving them support rights; the assign
-picker also offers everyone in the other lists. Assigning a ticket to someone
-else emails them, once the save commits; creating a ticket never sends mail.
-Missing authority or routing blocks
-access decisions. Use the existing App Setting/instance-settings interface.
-
-Tickets uses ordinary platform Table permissions: Administrator and System
-Manager retain privileged read access. The `Tickets Support` role grants private
-reads independently of action membership; removing someone from an action
-setting alone does not revoke that role's read access. A private ticket's
-assignee and the person it is raised for read its request through a read-only
-share of that one row, which Tickets resets whenever either changes.
-
-For an explicitly disposable, local development instance only:
-
-```bash
-node tools/seed-tickets-development.mjs --url=http://127.0.0.1:8000
-```
-
-This opt-in walkthrough creates fictional people and requests through the real
-server. It refuses remote destinations, non-development databases and queues
-containing real requests. It never connects to StyleHR, email, MotherDuck or
-GitHub. Stage one records manual verification, decisions, fulfillment and
-investigation; live integrations are a separate stage.
 
 ### Boot and smoke-test for contributors
 
