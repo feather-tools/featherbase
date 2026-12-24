@@ -13,6 +13,7 @@ import { renameColumn } from '../src/table-rename'
 import { describingApp, said } from './describing-app'
 import { personLabels, within } from '../src/person-labels'
 import { sql } from '../src/db'
+import { withAppClientVersion } from '../src/app-lifecycle'
 
 type Hit = { table: string; row_id: string; title: string; person?: Record<string, unknown> }
 const group = async (client: TestClient, query: string, table: string) =>
@@ -240,6 +241,18 @@ describe('#1345: the app that says who people are adds role and place; everyone 
     // And in search, as the viewer: each of the three reads the role and the store.
     const people = await group(viewer, 'Meena Ravikumar', 'Person')
     expect(people.map((h) => [h.person?.role, 'place' in (h.person ?? {})])).toEqual([['Store Manager', true], ['Store Manager', true], ['Store Manager', true]])
+  })
+
+  // An app's page names only its own app's version. The role's Table belongs to the app that describes people, so a
+  // picker in any other app would lose the role's name and say the job's words: one person, two lines.
+  test("the role's name is the same whichever app's page asks, once the app that keeps the role has been upgraded", async ({ admin }) => {
+    const { ids } = await threeMeenas(admin)
+    await describing(admin)
+    await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'Store Head', body: 'role' } })
+    await sql`update installed_app set migration_ledger = '[{"id":"a_step"}]'::jsonb where name = 'barproof'`
+    said().answer = (persons) => persons.map((person) => ({ person, status: 'current', jobs: [{ job: 'Store Manager (job words)', business_role: { table: 'barproof.note', id: 'Store Head', name: 'App words' } }] }))
+    const role = (page: string) => withAppClientVersion(page, async () => (await personLabels([ids[0]!], 'Administrator')).get(ids[0]!)?.role)
+    expect([await role('barproof@1.0.0'), await role('other@1.0.0'), await role('')]).toEqual(['Store Head', 'Store Head', 'Store Head'])
   })
 
   test("a job with no business role reads by its words, and the Person page gives everyone the code the label does (#1810)", async ({ admin, createUser }) => {
