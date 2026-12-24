@@ -129,6 +129,20 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     expect(page.rows[0]).not.toHaveProperty('lines')
   })
 
+  // #1342: the cause, not only Person: any Table, and the nested rows inside one, may have a credential column.
+  test('describe_table and query_rows leave credential columns out, and keep a column hidden on the form', async ({ admin }) => {
+    await makeTable(admin, { name: 'Mcp Key Line', module: 'Custom', kind: 'sub_table', columns: ['item', 'api_key'] })
+    const device = await makeTable(admin, { name: 'Mcp Device', module: 'Custom', columns: [
+      'title', 'token_hash', { column_name: 'shelf', column_type: 'Data', hidden: true }, { column_name: 'keys', column_type: 'Sub-table', row_table: 'Mcp Key Line' }] })
+    await admin.post(device.url, { title: 'Till 1', shelf: 'A3' })
+    const agent = await connectAgent(await issueToken(admin))
+    const { columns } = await agent.ok<{ columns: { name: string; columns?: { name: string }[] }[] }>('describe_table', { table: 'Mcp Device' })
+    expect(columns.map((c) => c.name)).toEqual(['title', 'shelf', 'keys'])
+    expect(columns.at(-1)!.columns!.map((c) => c.name)).toEqual(['item'])
+    const { rows } = await agent.ok<Page>('query_rows', { table: 'Mcp Device' })
+    expect(rows).toEqual([{ row_id: expect.any(String), title: 'Till 1', shelf: 'A3', updated_at: expect.any(String) }])
+  })
+
   test('query_rows pages on with offset and returns only the columns asked for', async ({ admin, createUser }) => {
     await notes(admin, 5)
     const { agent } = await keeper(createUser)
