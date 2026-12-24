@@ -13,7 +13,7 @@ const optional = (key: keyof PageViewSettings) => (value: unknown) => pageViewSe
 export const pageDefaultPath = (table: string, page: string) => `/api/table_view_default/${encodeURIComponent(table)}?page=${encodeURIComponent(page)}`
 
 export function useOpening({ name, table, link, start, besideFor = name, layouts, groups }: {
-  name: string; table: string; link: PageViewSettings; start?: PageViewSettings; besideFor?: string; layouts: readonly RecordLayout[]; groups: string[]
+  name: string; table?: string; link: PageViewSettings; start?: PageViewSettings; besideFor?: string; layouts: readonly RecordLayout[]; groups: string[]
 }) {
   const [layout, setLayout] = useSavedChoice<RecordLayout | undefined>('list.layout', undefined, { per: name, valid: optional('layout') })
   const [group, setGroup] = useSavedChoice<string | undefined>('list.group', undefined, { per: name, valid: optional('group') })
@@ -22,7 +22,7 @@ export function useOpening({ name, table, link, start, besideFor = name, layouts
   const [width, setWidth] = useSavedChoice<number | undefined>('list.width', undefined, { per: name, valid: optional('width') })
   const [cardsWidth, setCardsWidth] = useSavedChoice<number | undefined>('list.cardsWidth', undefined, { per: name, valid: optional('cardsWidth') })
   const { app } = whosePage()
-  const [site, siteIn] = useOpeningAnswer<{ default: TableViewDefault<PageViewSettings> | null }>(app && app !== PLATFORM_CHOICES ? pageDefaultPath(table, `${app}:${name}`) : null)
+  const [site, siteIn] = useOpeningAnswer<{ default: TableViewDefault<PageViewSettings> | null }>(table && app && app !== PLATFORM_CHOICES ? pageDefaultPath(table, `${app}:${name}`) : null)
   const person: PageViewSettings = { layout, group, sort, beside, width, cardsWidth }
   const may = useMemo(() => ({ layouts, groups }), [layouts.join(), groups.join()])
   const rest = { site: site?.default?.settings, app: start }

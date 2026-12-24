@@ -287,6 +287,33 @@ scenario('Pick and sort the Jobs as cards', async ({ admin, createUser }, step) 
   })
 })
 
+scenario('Rows that open nothing', async ({ admin, createUser }, step) => {
+  const real = globalThis.fetch, asked: string[] = []
+  await step('a page that lists the Jobs "Paint the fence" and "Fix the gate" to a user who may not read Jobs', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    const guest = await planner(createUser, 'chitra', [])
+    globalThis.fetch = ((input, init) => { asked.push(decodeURIComponent(String(input))); return real(input, init) }) as typeof fetch
+    openPage('planner', guest, { page: <ToastProvider><RecordList name="shown" record={false} label="Jobs" rows={[FENCE, GATE].map((title, i) => ({ row_id: `JOB-${i + 1}`, title }))} nameOf={(job) => job.title}
+      columns={[{ name: 'title', label: 'Title', sort: (job) => job.title, cell: (job) => job.title }]} card={(job) => job.title} empty={{ title: 'No Jobs', body: 'None.' }} /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+  })
+  const shown = () => screen.getAllByTestId('row').map((row) => row.textContent)
+  try {
+    await step('the user clicks "Fix the gate"', () => click(screen.getAllByTestId('row')[1]!))
+    await step('nothing opens beside the list or in its place', () => {
+      expect(screen.queryByTestId('beside')).toBeNull()
+      expect(screen.queryByTestId('full-page')).toBeNull()
+      expect(shown()).toEqual([FENCE, GATE])
+    })
+    await step('the user sorts the list by "Title"', () => click(screen.getByTestId('sort-title')))
+    await step('"Fix the gate" is first', () => expect(shown()).toEqual([GATE, FENCE]))
+    await step('the server was asked nothing about Jobs', async () => {
+      await waitFor(() => expect(asked.some((path) => path.startsWith('/api/app_choices/planner'))).toBe(true), LONG)
+      expect(asked.filter((path) => path.includes(JOBS))).toEqual([])
+    })
+  } finally { globalThis.fetch = real }
+})
+
 scenario('The site\'s default reaches whoever has not chosen', async ({ admin, createUser }, step) => {
   const list: Partial<TablePieces> = { name: 'jobs', start: { group: 'stage' } }
   let asha: TestClient, bala: TestClient

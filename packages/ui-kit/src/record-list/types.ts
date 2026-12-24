@@ -131,8 +131,9 @@ export type PlainRow = RecordRow & Record<string, unknown>
 export interface RecordListPieces<R extends RecordRow> {
   /** Which list this is: what a person last chose here, and the site's default, are kept by this name. */
   name: string
-  /** The Table its rows are of. */
-  table: string
+  /** The Table its rows are of. Unsaid (with `record={false}`), the list asks the server nothing about it: for rows the
+   *  viewer may see here but may not read as records. */
+  table?: string
   /** The list's name on the page. */
   label: string
   icon?: ReactNode
@@ -162,8 +163,10 @@ export interface RecordListPieces<R extends RecordRow> {
   search?: (row: R) => readonly (string | null | undefined)[]
   /** What a card says: on the board, in the cards layout and on a phone. */
   card: (row: R, room: ListRoom) => ReactNode
-  /** The open record: beside the list, or on the whole page. Unsaid, its number, title, fields and comments. */
-  record?: (row: R, at: RecordAt) => ReactNode
+  /** The open record: beside the list, or on the whole page. Unsaid, its number, title, fields and comments. False: a
+   *  list with no record beside it, whose rows open nothing; what is a link in them still is one. It is as tall as its
+   *  rows, so that it sits among other things on a page. */
+  record?: false | ((row: R, at: RecordAt) => ReactNode)
   /** What a record is called here, for a screen reader. */
   recordLabel?: string
   /** Something else in the open record's place, such as a form for a new one. No row is marked. As a function it is given

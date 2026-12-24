@@ -233,3 +233,24 @@ test('an app groups its rows by a word of theirs in a line', async () => {
   await click(screen.getByTestId('group-by'))
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['None', 'Stage'])
 })
+
+test('a list with no record beside it opens nothing: not by itself, on a click, by the keys or by a link', async () => {
+  await draw(<RecordList {...pieces({ record: false, table: undefined, place: { open: 'J-2', full: true, layout: null, group: null }, onMove: () => { throw new Error('nothing moves') } })} />)
+  const nothing = () => { expect(screen.queryByTestId('beside')).toBeNull(); expect(screen.queryByTestId('full-page')).toBeNull(); expect(titles()).toEqual(JOBS.map((job) => job.title)) }
+  nothing()
+  expect(row('Fix the gate')).not.toHaveAttribute('aria-current')
+  expect(row('Fix the gate')).not.toHaveClass('cursor-pointer')
+  await click(row('Fix the gate'))
+  await click(row('Fix the gate'), 2)
+  await press('ArrowDown')
+  await press('Enter')
+  nothing()
+  // Cards are for the record beside them.
+  expect(screen.queryByTestId('layout-cards')).toBeNull()
+})
+
+test('of several lists on a page, one opens its search on /', async () => {
+  await draw(<>{['mine', 'theirs'].map((name) => <RecordList key={name} {...pieces({ name, record: false })} />)}</>)
+  await press('/')
+  expect(screen.getAllByTestId('search-box')).toHaveLength(1)
+})

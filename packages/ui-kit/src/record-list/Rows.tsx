@@ -27,7 +27,8 @@ export interface DrawnList<R extends RecordRow> {
   room: ListRoom
   groups: RecordGroup<R>[]
   open: string | null
-  onOpen: (e: MouseEvent, id: string) => void
+  /** Unsaid where a row opens nothing: it is then no more than its words and links. */
+  onOpen?: (e: MouseEvent, id: string) => void
 }
 
 /** Nothing to list, and why. */
@@ -57,9 +58,9 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen
           {g.rows.map((row) => {
             const id = row.row_id, here = open === id
             return (
-              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={(e) => onOpen(e, id)}
+              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
                 className={room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
-                  : 'flex min-h-14 cursor-pointer gap-3 border-b border-border px-3.5 py-2.5 text-[15px]'}>
+                  : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer')}>
                 {picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
                 {list.card(row, room)}
               </div>
@@ -133,7 +134,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
             {g.rows.map((row) => {
               const id = row.row_id, on = selection.selected.has(id), here = open === id
               return (
-                <tr key={id} className={cx('group cursor-pointer select-none', here || on ? 'bg-action-tint' : 'hover:bg-hover')} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={(e) => onOpen(e, id)}>
+                <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover')} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
                   {picks && <td className={cell('!pr-0 !pl-3.5')}><PickBox id={id} name={list.nameOf(row)} selection={selection} /></td>}
                   {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}</td>)}
                 </tr>
