@@ -248,7 +248,7 @@ describe('trusted-runtime-packages', () => {
         await expectStatus(home, 200)
         const html = await home.text()
         expect(html).toContain('<featherbase-bar data-app="repairs" data-title="Repairs"')
-        expect(html).toContain('<script type="module" src="/featherbase/bar.js" blocking="render"></script>')
+        expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
         const script = /src="(\/repairs\/[^"]+\.js)"/.exec(html)?.[1]
         expect(script, "the page loads Repairs' own built script").toBeDefined()
         const served = await admin.fetch(script!)

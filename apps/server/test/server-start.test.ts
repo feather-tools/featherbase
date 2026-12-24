@@ -10,6 +10,10 @@ import { test } from './pg-test'
 import { serveWebDist, startServer } from '../src/index'
 import { sql } from '../src/db'
 import { expectStatus } from './fixtures'
+import { barAddress, composeRuntimeShell } from '../src/runtime-shell'
+import { scenarioFor } from './scenario'
+
+const scenario = scenarioFor(test, 'running-an-instance')
 
 describe('booting the server', () => {
   test('it listens on the port it is given, answers the API, and syncs the recurring jobs into the queue', async () => {
@@ -235,6 +239,71 @@ describe('serving the built web app', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  // #1786: a browser kept an earlier version's bar, whose other files were gone, and drew no sidebar.
+  function release(dir: string, version: string) {
+    rmSync(join(dir, 'assets'), { recursive: true, force: true })
+    for (const folder of ['assets', 'featherbase']) mkdirSync(join(dir, folder), { recursive: true })
+    writeFileSync(join(dir, 'index.html'), `<!doctype html><script type="module" src="/assets/main-${version}.js"></script>`)
+    writeFileSync(join(dir, 'featherbase', 'bar.js'), `import "../assets/shared-${version}.js"`)
+    writeFileSync(join(dir, 'assets', `shared-${version}.js`), version)
+  }
+  const barOf = (dir: string) => /src="([^"]+)"/.exec(composeRuntimeShell('<body></body>', { name: 'notes', title: 'Notes', bar: barAddress(dir) }))![1]!
+
+  scenario("A browser kept the earlier version's files", async ({}, step) => {
+    const { dir, target } = builtApp()
+    try {
+      const kept: Record<string, string> = {}
+      let oldBar = ''
+      await step("a person's browser kept the platform's page and bar from before an update", async () => {
+        release(dir, 'before')
+        serveWebDist(target as never, dir)
+        oldBar = barOf(dir)
+        for (const address of ['/', oldBar]) {
+          const answer = await target.request(address)
+          await expectStatus(answer, 200)
+          expect(await answer.text()).toContain('before')
+          expect(answer.headers.get('cache-control'), `${address} is checked each time`).toBe('no-cache')
+          kept[address] = answer.headers.get('etag')!
+        }
+      })
+      await step('the platform is updated and they open an app and the Admin again', async () => release(dir, 'after'))
+      await step('both arrive in the new version', async () => {
+        const admin = await target.request('/', { headers: { 'If-None-Match': kept['/']! } })
+        await expectStatus(admin, 200)
+        expect(await admin.text()).toContain('after')
+        expect(barOf(dir), 'the app names the new bar, so a kept copy is not even looked at').not.toBe(oldBar)
+        expect(await (await target.request(barOf(dir))).text()).toContain('after')
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('an unchanged page and bar are not sent again, a versioned file is kept for good, and a missing one is not found', async () => {
+    const { dir, target } = builtApp()
+    try {
+      release(dir, 'now')
+      serveWebDist(target as never, dir)
+      for (const address of ['/', '/table/Person', barOf(dir)]) {
+        const first = await target.request(address)
+        const again = await target.request(address, { headers: { 'If-None-Match': first.headers.get('etag')! } })
+        await expectStatus(again, 304)
+        expect(await again.text()).toBe('')
+        expect(again.headers.get('cache-control')).toBe('no-cache')
+      }
+      expect((await target.request('/assets/shared-now.js')).headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+      const gone = await target.request('/assets/shared-before.js')
+      await expectStatus(gone, 404)
+      expect(gone.headers.get('cache-control'), 'and that answer is not kept').toBeNull()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('without a built web app the bar has its plain address', () => {
+    expect(barAddress(join(tmpdir(), 'fb-web-dist-absent'))).toBe('/featherbase/bar.js')
   })
 
   test('without a built app nothing is mounted', async () => {

@@ -627,7 +627,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       await expectStatus(page, 200)
       const html = await page.text()
       expect(html).toContain('<featherbase-bar data-app="grantproof" data-title="Grant proof"></featherbase-bar>')
-      expect(html).toContain('<script type="module" src="/featherbase/bar.js" blocking="render"></script>')
+      expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
       expect(html).not.toContain('Other tasks')
       const secondary = await admin.fetch('/grantproof/help/index.html', { headers: { accept: 'text/html' } })
       expect(await secondary.text()).toBe(help)
