@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { JOBS_PATH } from 'shared'
 import { Card, PageHeader, RecordLink, StatusPill, fmtCount } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
-import { useCapabilities } from '../lib/session'
+import { opensAdminPage, useCapabilities } from '../lib/session'
 import { usePageTitle } from '../lib/page-title'
 import { GLOSSARY_PATH } from '../lib/glossary'
 import { sourceWords } from '../lib/sidebar-rail'
@@ -64,17 +64,22 @@ export function SettingsPage() {
           badge: waiting > 0 && <StatusPill tone="caution"><span data-testid="waiting-for-access-count">{fmtCount(waiting)} waiting</span></StatusPill> },
         // #1271: who has left, or is not an employee, and can still sign in.
         { to: '/featherbase/admin/leavers-who-can-sign-in', label: 'Leavers Who Can Still Sign In', says: 'People who left and still have a way in', testid: 'leavers-link' },
-        // #1396: MotherDuck accounts still to link to a person.
+      ] : []),
+      // #1396: MotherDuck accounts still to link to a person. #1772: for whoever holds the job, too.
+      ...(opensAdminPage(caps, 'link-motherduck-accounts') ? [
         { to: '/featherbase/admin/link-motherduck-accounts', label: 'Link MotherDuck Accounts', says: 'Warehouse accounts still to match to a person', testid: 'link-motherduck-link' },
       ] : []),
     ] },
-    { title: 'This Instance', testid: 'settings-group-instance', tools: canManage ? [
-      { to: '/featherbase/admin/setup', label: 'Welcome', says: 'The first steps for a new instance', testid: 'welcome-link' },
-      ...(setupNeeded ? [{ to: SETUP_PERSON_PATH, label: SETUP_PERSON_LABEL, says: 'Who looks after this instance', testid: 'setup-administrators-link' }] : []),
-      { to: '/featherbase/admin/apps', label: 'Apps', says: 'What is installed, and its version', testid: 'apps-link' },
-      { to: JOBS_PATH, label: 'Jobs', says: 'What runs on a schedule, and how it went', testid: 'jobs-link' },
-      { to: INSTANCE_HEALTH_PATH, label: 'Instance Health', says: 'Checks that must pass for this instance to work', testid: 'instance-health-link' },
-    ] : [] },
+    { title: 'This Instance', testid: 'settings-group-instance', tools: [
+      ...(canManage ? [
+        { to: '/featherbase/admin/setup', label: 'Welcome', says: 'The first steps for a new instance', testid: 'welcome-link' },
+        ...(setupNeeded ? [{ to: SETUP_PERSON_PATH, label: SETUP_PERSON_LABEL, says: 'Who looks after this instance', testid: 'setup-administrators-link' }] : []),
+        { to: '/featherbase/admin/apps', label: 'Apps', says: 'What is installed, and its version', testid: 'apps-link' },
+      ] : []),
+      // #1772: a System Manager's, and whoever holds the job Watch Health And Jobs.
+      ...(opensAdminPage(caps, 'jobs') ? [{ to: JOBS_PATH, label: 'Jobs', says: 'What runs on a schedule, and how it went', testid: 'jobs-link' }] : []),
+      ...(opensAdminPage(caps, 'instance-health') ? [{ to: INSTANCE_HEALTH_PATH, label: 'Instance Health', says: 'Checks that must pass for this instance to work', testid: 'instance-health-link' }] : []),
+    ] },
   ].filter((g) => g.tools.length > 0)
 
   return (
@@ -82,7 +87,7 @@ export function SettingsPage() {
       <PageHeader
         className="mb-4"
         title="Settings"
-        status={canManage ? 'Everything that sets up this instance, its data and who can use it.' : 'Your own keys, and what the words here mean.'}
+        status={canManage ? 'Everything that sets up this instance, its data and who can use it.' : 'Your own keys, what the words here mean, and the pages your access opens.'}
       />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {groups.map((g) => (

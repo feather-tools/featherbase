@@ -18,7 +18,7 @@ import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
 import { OAuthCallbackPage } from './pages/OAuthCallback'
 import { AdminLayout } from './pages/AdminLayout'
-import { GoingToApp, ManageOnly } from './pages/RestrictedShell'
+import { AdminPageByDuty, GoingToApp, ManageOnly } from './pages/RestrictedShell'
 import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit'
 import { AdminHomeLink, CannotShow } from './components/CannotShow'
 import { TopBar } from './components/TopBar'
@@ -734,7 +734,7 @@ const jobsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'jobs',
   component: () => (
-    <ManageOnly><Jobs /></ManageOnly>
+    <AdminPageByDuty slug="jobs"><Jobs /></AdminPageByDuty>
   ),
 })
 
@@ -853,7 +853,7 @@ const linkMotherDuckRoute = createRoute({
 
 function LinkMotherDuckPage() {
   const { account } = linkMotherDuckRoute.useSearch()
-  return <ManageOnly><LinkMotherDuckAccounts account={account} /></ManageOnly>
+  return <AdminPageByDuty slug="link-motherduck-accounts"><LinkMotherDuckAccounts account={account} /></AdminPageByDuty>
 }
 
 function LeaversPage() {
@@ -889,7 +889,7 @@ const instanceHealthRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'instance-health',
   component: () => (
-    <ManageOnly><InstanceHealth /></ManageOnly>
+    <AdminPageByDuty slug="instance-health"><InstanceHealth /></AdminPageByDuty>
   ),
 })
 
