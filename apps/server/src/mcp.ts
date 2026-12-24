@@ -191,6 +191,10 @@ export function mcpHandler(app: ApiApp) {
     })
     const mark = { token_id: caller.token.id, token_label: caller.token.label }
     const api = async (method: string, path: string, body?: Json): Promise<Json> => {
+      // #1806: a tool reaches the route it was written for and no other. A Table, row or app named "." or ".."
+      // would otherwise be folded away when the address is read, and walk the request to a different route
+      // (a tag's removal to a Table's, say). Nothing is sent.
+      if (new URL(path, 'http://localhost').pathname !== path.split('?')[0]) throw new AppError('ValidationError', '"." and ".." name nothing here')
       const res = await runAsAgent(mark, () => app.request(path, {
         method,
         headers: { authorization: authorization!, 'content-type': 'application/json' },

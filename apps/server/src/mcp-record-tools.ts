@@ -18,7 +18,13 @@ export const MCP_CONTEXT_CAP = 100
 
 type Listed = { action: string; effect: 'read' | 'write'; description: string }
 type Actions = { row: Listed[]; collection: Listed[] }
-type Share = { id: string; person: string; may: string }
+type Share = { id: string; person: string; may: string; ends_on: string | null }
+
+/** Table actions that have tools of their own, which make checks the bare action does not (mcp-table-tools.ts). */
+const OWN_TOOL: Readonly<Record<string, string>> = {
+  import: 'Use check_import and run_import for this: they check the file first',
+  'import-revert': 'Use undo_import for this',
+}
 
 /** A read action takes its arguments in the address, where a list or an object travels as JSON. */
 function asQuery(args: Json): string {
@@ -41,7 +47,7 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
     { table: tableArg }, READS,
     async ({ table }) => {
       const { row, collection } = await actionsOf(table)
-      return { row_actions: row, table_actions: collection }
+      return { row_actions: row, table_actions: collection.filter((a) => !Object.hasOwn(OWN_TOOL, a.action)) }
     })
 
   tool('run_table_action',
@@ -55,6 +61,7 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
       args: z.record(z.string(), z.unknown()).optional().describe('What the action expects, as its description says'),
     }, ALTERS_AGAIN,
     async ({ table, action, id, args }) => {
+      if (id === undefined && Object.hasOwn(OWN_TOOL, action)) throw new AppError('ValidationError', OWN_TOOL[action]!)
       const listed = await actionsOf(table)
       const known = (id === undefined ? listed.collection : listed.row).find((a) => a.action === action)
       const path = `${id === undefined ? tablePath(table) : rowPath(table, id)}:${encodeURIComponent(action)}`
@@ -139,6 +146,7 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
       }
       if (held) await api('PATCH', `/api/shares/${encodeURIComponent(held.id)}`, { may, ...(ends_on !== undefined ? { ends_on } : {}) })
       else await api('POST', '/api/shares', { table, row_id: id, person, may, ...(ends_on ? { ends_on } : {}) })
-      return { shared: true, may, ends_on: ends_on ?? null }
+      // A share changed without naming its end keeps the end it had.
+      return { shared: true, may, ends_on: ends_on !== undefined ? ends_on : held?.ends_on ?? null }
     })
 }
