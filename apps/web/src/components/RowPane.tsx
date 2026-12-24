@@ -434,7 +434,7 @@ function PointsAt({ links, nav, onOpen, status, editHref }: {
           // control shows it here instead (#910's drill); Filter shows on hover or focus.
           <span key={link.column} data-testid="record-chip"
             className="group inline-flex min-w-0 items-center gap-1.5 rounded-md bg-canvas px-2 py-1 text-sm [&_button]:hidden group-hover:[&_button]:inline-flex group-focus-within:[&_button]:inline-flex">
-            <span className="text-ink-muted">{link.label}</span>
+            <span className="shrink-0 text-ink-muted">{link.label}</span>
             <ChipLink table={link.table} rowId={link.row_id} onOpen={onOpen}
               onFilter={filter || undefined}
               filterDisabledReason={overList && !column ? `This list has no ${link.label} column` : undefined} />
@@ -615,7 +615,7 @@ export function RowConnections({ table, row, values, onSection, onGroup, appGrou
       {links.length > 0 && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {links.map((link) => (
           <span key={link.column} className="inline-flex min-w-0 items-center gap-2 text-sm">
-            <span className="text-ink-muted">{link.label}</span>
+            <span className="shrink-0 text-ink-muted">{link.label}</span>
             <PaneLink table={link.table} rowId={link.row_id} onOpen={open} />
           </span>
         ))}

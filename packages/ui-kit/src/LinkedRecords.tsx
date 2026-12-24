@@ -128,7 +128,7 @@ function PointsTo({ links, onOpen }: { links: ForwardLink[]; onOpen?: OpenLinked
   const names = useRowNames(links)
   return links.map((link, i) => (
     <span key={link.column} className="flex min-w-0 items-center justify-between gap-2 text-sm">
-      <span className="text-ink-muted">{link.label}</span>
+      <span className="shrink-0 text-ink-muted">{link.label}</span>
       {namesAPerson(link.table, link.row_id) ? <LinkedPerson rowId={link.row_id} onNavigate={onOpen ? () => onOpen(link.table, link.row_id) : undefined} />
         : names[i]!.state === 'unreadable' ? <LinkChip label="" unreadable />
         : <Named table={link.table} row={link.row_id} name={names[i]!} onOpen={onOpen} />}

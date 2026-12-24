@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, within } from 'storybook/test'
 import { rowHref } from 'shared'
 import { PersonLabel } from './PersonLabel'
+import { LinkedPerson } from './people'
+import { PlatformProvider, type PlatformCalls } from './platform'
 
 /**
  * **Every person is named so they can be told apart (#1345).** One component for every surface that names a
@@ -93,3 +95,36 @@ export const Acting: Story = {
 }
 
 export const ActingInline: Story = { args: { ...Acting.args, layout: 'inline' } }
+
+const LONG = 'Padmavathi Venkataraghavan · Regional Operations Director at Lakeside Fashions and Home Furnishings · Group Company'
+const naming = (can_open: boolean) => ({
+  post: async () => ({ people: { psn_madeupmadeupmadeupaa: { id: 'psn_madeupmadeupmadeupaa', name: 'Padmavathi Venkataraghavan', can_open,
+    label: { standing: 'group-company', role: 'Regional Operations Director', place: 'Lakeside Fashions and Home Furnishings' } } } }),
+}) as unknown as PlatformCalls
+
+/** The line under a record's title: one line high beside the field's name, cut with an ellipsis where it is narrow, for
+ *  whoever may open the person (a link) and whoever may not (plain). */
+export const UnderARecordsTitle: Story = {
+  render: () => <>
+    {[true, false].map((may) => (
+      <PlatformProvider key={String(may)} calls={naming(may)}>
+        {[900, 330].map((width) => (
+          <div key={width} style={{ width }} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="inline-flex min-w-0 items-center gap-2 text-sm"><span className="shrink-0 text-ink-muted">Lead</span><LinkedPerson rowId="psn_madeupmadeupmadeupaa" /></span>
+          </div>
+        ))}
+      </PlatformProvider>
+    ))}
+  </>,
+  play: async ({ canvasElement }) => {
+    const lines = await within(canvasElement).findAllByTestId('linked-person')
+    await expect(lines).toHaveLength(4)
+    for (const line of lines) {
+      await expect(line).toHaveTextContent(LONG)
+      await expect(line).toHaveAttribute('title', LONG)
+      await expect(line.getBoundingClientRect().height).toBeLessThan(30)
+      await expect(line.getBoundingClientRect().width).toBeGreaterThan(200)
+    }
+    await expect(within(canvasElement).getAllByRole('link')).toHaveLength(2)
+  },
+}
