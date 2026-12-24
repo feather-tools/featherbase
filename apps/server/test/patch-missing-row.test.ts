@@ -36,14 +36,14 @@ describe('PATCH to a row that is not there', () => {
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-NEVER`)).status).toBe(404)
   })
 
-  // Review of #1702: someone who may reach every row learns nothing from "not found", whatever the Table's policy.
-  test('a PATCH to a missing row on a Table with an access policy is refused as not found for the Administrator', async ({ admin }) => {
+  // #1740: such a Table keeps rows from the Administrator too, so a row that is not there is refused as one of those is.
+  test('a PATCH to a missing row on a Table with an access policy is refused alike for the Administrator', async ({ admin }) => {
     await admin.post('/api/table_def', { name: 'Patch Secret', id_pattern: 'prompt',
       access_policy: { version: 1, roles: ['System Manager'], shared_column: 'shared' }, columns: [
         { column_name: 'title', column_type: 'Data' }, { column_name: 'shared', column_type: 'Check', default_value: '0' }] })
     const refused = await answer(await admin.fetch('/api/table/Patch%20Secret/S-GONE', { method: 'PATCH', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'x', updated_at: new Date().toISOString() }) }))
-    expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
+    expect(refused).toMatchObject({ status: 403, body: { error: { type: 'PermissionError', message: 'This work is not available to you' } } })
   })
 
   test('a PATCH still changes a row that is there', async ({ admin }) => {

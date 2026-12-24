@@ -105,6 +105,11 @@ describe('someone who may not reach a record is told the same whether or not it 
 test('a Data Scope refusal is one sentence that does not say what the record holds', async ({ admin, createUser }) => {
   await jobs(admin)
   const asha = await STRANGERS['a Data Scope']!(admin, createUser)
+  // Someone saving a record is told which value of theirs is refused.
+  await admin.post('/api/save_row', { table: TABLE, row: { row_id: 'JOB-3', title: 'Fix the gate', stage: 'Open', store: 'STORE-A' } })
+  const mine = await asha.get<{ updated_at: string }>(at('JOB-3'))
+  const moved = await asha.fetch(at('JOB-3'), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ store: 'STORE-B', updated_at: mine.updated_at }) })
+  expect(await moved.json()).toMatchObject({ error: { message: 'Night Store STORE-B is outside your permitted values' } })
   const refused = { error: { type: 'PermissionError', message: 'This Night Job is outside what you may work with.' } }
   expect(JSON.parse((await told(asha, WAYS['opening it']!, THERE)).body)).toEqual(refused)
   expect(JSON.parse((await told(asha, WAYS['changing it']!, THERE)).body)).toEqual(refused)
@@ -115,4 +120,27 @@ test('someone who may read every record is told that one is not there', async ({
   const lead = await createUser({ roles: ['Night Lead'] })
   for (const way of ['opening it', 'deleting it', 'submitting it', 'renaming it', 'its activity'])
     expect(await told(lead, WAYS[way]!, MISSING), way).toMatchObject({ status: 404, body: expect.stringContaining('Night Job <id> not found') })
+})
+
+test('a comment on a record, and a row of its lists, are refused alike whether or not they are there', async ({ admin, createUser }) => {
+  await jobs(admin)
+  await admin.post('/api/table_def', { name: 'Night Tool', kind: 'sub_table', columns: [{ column_name: 'tool', column_type: 'Data' }] })
+  await admin.post('/api/table_def', { name: 'Night Kit', id_pattern: 'prompt', columns: [
+    { column_name: 'store', column_type: 'Reference', reference_table: STORE },
+    { column_name: 'tools', column_type: 'Sub-table', row_table: 'Night Tool' }] })
+  await admin.post('/api/save_row', { table: 'Night Kit', row: { row_id: 'KIT-1', store: 'STORE-B', tools: [{ tool: 'Brush' }] } })
+  const tool = (await admin.get<{ tools: { row_id: string }[] }>('/api/table/Night%20Kit/KIT-1')).tools[0]!.row_id
+  const note = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'Comment', row: { ref_table: TABLE, ref_name: THERE, content: 'Wet paint' } })).row_id
+  await grantRole(admin, { role: 'Night Lead', table: ['Night Kit', 'Night Tool'], can_read: true })
+  await grantRole(admin, { role: 'Remarker', table: 'Comment', can_delete: true })
+  const asha = await STRANGERS['a Data Scope']!(admin, createUser)
+  const answer = async (table: string, id: string, method: string) => {
+    const response = await asha.fetch(`/api/table/${encodeURIComponent(table)}/${id}`, { method })
+    return { status: response.status, body: await response.text() }
+  }
+  for (const [table, id, method] of [['Night Tool', tool, 'GET'], ['Comment', note, 'GET'], ['Comment', note, 'DELETE']] as const) {
+    const there = await answer(table, id, method)
+    expect(there.status, `${method} ${table}`).toBe(403)
+    expect(await answer(table, 'nothing-here', method), `${method} ${table}`).toEqual(there)
+  }
 })
