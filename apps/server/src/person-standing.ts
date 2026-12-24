@@ -116,9 +116,12 @@ export async function describePeople(persons: string[]): Promise<Map<string, Sta
   return out
 }
 
+/** What a Person says of someone from outside. */
+const OUTSIDE_COLUMNS = ['external_label', 'external_position', 'external_company'] as const
+
 /** A person's standing as `viewer` may see it. Refuses a viewer who may not
  *  read the Person; drops each store the viewer may not open. */
-export async function standingFor(person: string, viewer: string): Promise<Standing & { external_label: string | null }> {
+export async function standingFor(person: string, viewer: string): Promise<Standing & Record<typeof OUTSIDE_COLUMNS[number], string | null>> {
   const row = await getDoc('Person', person, viewer)
   const standing = (await describePeople([person])).get(person)!
   // Each store and business role is kept only where the viewer may read it, named by its own title as the
@@ -135,10 +138,10 @@ export async function standingFor(person: string, viewer: string): Promise<Stand
   })
   // #1810: the code the viewer may see, as the Person Label chooses it, never the app's as it came.
   const code = (await shownCodes([person], viewer, await ownCodes([person], viewer), new Map(standing.code ? [[person, standing.code]] : []))).get(person)?.code ?? null
-  const label = typeof row.external_label === 'string' ? row.external_label : null
   // #1345 (Codex): the day someone left is told only where the viewer may read the field it comes from.
   const { left_on_from: from, left_on: leftOn, ...rest } = standing
   const day = leftOn && from && (await readableFields([{ table: from.table, row_id: from.id, column: from.column }], viewer)).size ? { left_on: leftOn } : {}
-  // The label describes an External person only.
-  return { ...rest, ...day, code, jobs, external_label: standing.status === 'none' ? label : null }
+  // These describe an External person only.
+  const [external_label, external_position, external_company] = OUTSIDE_COLUMNS.map((c) => (standing.status === 'none' && typeof row[c] === 'string' && row[c] ? row[c] : null)) as [string | null, string | null, string | null]
+  return { ...rest, ...day, code, jobs, external_label, external_position, external_company }
 }

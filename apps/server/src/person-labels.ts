@@ -19,18 +19,22 @@ export type { PersonLabel } from 'shared'
 /** How long a list waits for the app that describes people (item 2). */
 export const DESCRIBE_WAIT_MS = 300
 
+/** What a person's own record says of them, each where the viewer may read it. */
+interface Describable { email: string | null; external_label: string | null; external_position: string | null; external_company: string | null }
+
 /** THE VIEWER RULE (#1810, #1771): of these people, those whose full line this viewer may be told, which is those whose
- *  Person record they may read; with each one's email and External Label where they may read those. This is the only place
+ *  Person record they may read; with each one's email, External Label, Position and Company where they may read those. This is the only place
  *  that decides it: every label, and every search by code, asks here. Whether a person's name is a link is a separate
  *  question (people-directory.ts `openablePeople`), so widening this makes no link that does not open. */
-export async function describable(ids: string[], viewer: string): Promise<Map<string, { email: string | null; external_label: string | null }>> {
+export async function describable(ids: string[], viewer: string): Promise<Map<string, Describable>> {
   const scoped = ids.length ? await scopedWhere('Person', viewer, []).catch(() => null) : null
   if (!scoped) return new Map()
   const { table, where, cols, readExpression } = scoped
   const column = (name: string) => (cols.has(name) ? readExpression(name) : sql`null::text`)
-  const rows = await sql`select row_id, ${column('email')} as email, ${column('external_label')} as external_label from ${sql(table)}
-    where ${where} and row_id = any(${ids})`
-  return new Map(rows.map((r) => [String(r.row_id), { email: (r.email as string | null) || null, external_label: (r.external_label as string | null) || null }]))
+  const rows = await sql<(Describable & { row_id: string })[]>`select row_id, nullif(${column('email')}, '') as email, ${column('external_label')} as external_label,
+      nullif(trim(${column('external_position')}), '') as external_position, nullif(trim(${column('external_company')}), '') as external_company
+    from ${sql(table)} where ${where} and row_id = any(${ids})`
+  return new Map(rows.map((r) => [r.row_id, r]))
 }
 
 /** The labels of `persons` as `viewer` may see them. A person the viewer may not be told about gets none. */
@@ -50,8 +54,8 @@ export async function personLabels(persons: readonly string[], viewer: string, w
   // failing or late app as unknown, and the record checks treat a refusal as unreadable.
   const described = await within(wait, appLayer(ids, viewer, own))
   for (const [id, said] of described ?? []) {
-    const email = people.get(id)!.email
-    labels.set(id, { ...said, ...(said.standing === 'external' ? { standing: OUTSIDE[people.get(id)!.external_label ?? ''] ?? 'external' } : {}), ...(email ? { email } : {}) })
+    const person = people.get(id)!
+    labels.set(id, { ...(said.standing === 'external' ? fromOutside(person) : said), ...(person.email ? { email: person.email } : {}) })
   }
   return labels
 }
@@ -59,8 +63,12 @@ export async function personLabels(persons: readonly string[], viewer: string, w
 const codeParts = (code: string | undefined, more: string[]): Pick<PersonLabel, 'code' | 'more_codes'> =>
   ({ ...(code ? { code } : {}), ...(more.length ? { more_codes: more.map((c) => ({ code: c })) } : {}) })
 
-/** What someone from outside reads as, by the External Label on their Person; any other, or none, reads External. */
-const OUTSIDE: Record<string, OutsideStanding> = { Consultant: 'consultant', Vendor: 'vendor' }
+/** The External Label's choices. */
+const OUTSIDE: Record<string, OutsideStanding> = { Consultant: 'consultant', Vendor: 'vendor', 'Group Company': 'group-company' }
+
+/** What someone from outside reads as (#1812), all of it from their own Person; with nothing filled in, External. */
+const fromOutside = (p: Describable): PersonLabel => ({ standing: OUTSIDE[p.external_label ?? ''] ?? 'external',
+  ...(p.external_position ? { role: p.external_position } : {}), ...(p.external_company ? { place: p.external_company } : {}) })
 
 /** Resolves to the promise's value, or null after `ms`; the promise is left to finish on its own. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {

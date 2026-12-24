@@ -60,8 +60,10 @@ const on = (typeColumn: string): ColumnSpec => ({ class: 'conditional-id', typeC
 const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   person: {
     row_id: id, email: code, username: code, full_name: text, password_hash: code, language: code,
-    // #1267: a fixed choice (Consultant, Vendor), never free text.
+    // #1267: a fixed choice (Consultant, Vendor, Group Company), never free text.
     user_image: code, theme: code, external_label: code,
+    // #1812: what someone from outside does, and for which company.
+    external_position: text, external_company: text,
   },
   service_account: { row_id: id, label: text, display_name: text },
   person_id_map: { '*': code },

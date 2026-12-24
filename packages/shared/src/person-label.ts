@@ -10,25 +10,24 @@ export interface PersonLabel {
   code?: string
   /** Their other current codes, each with its record where the viewer may open it. */
   more_codes?: { code: string; table?: string; row_id?: string }[]
+  /** What they do and where: on the staff, their job and its store; from outside, their Position and Company. */
   role?: string
   place?: string
   /** On the staff, or left it; or from outside, by their External Label (`external` where they have none). */
   standing?: 'current' | 'left' | OutsideStanding
   /** YYYY-MM-DD, with standing `left`. */
   left_on?: string
-  /** The company of someone from outside, where it is known. */
-  company?: string
   email?: string
 }
 
 /** What someone from outside is, and the word for it. */
 export type OutsideStanding = keyof typeof OUTSIDE_WORDS
-export const OUTSIDE_WORDS = { consultant: 'Consultant', vendor: 'Vendor', external: 'External' } as const
+export const OUTSIDE_WORDS = { consultant: 'Consultant', vendor: 'Vendor', 'group-company': 'Group Company', external: 'External' } as const
 const isOutside = (standing: PersonLabel['standing']): standing is OutsideStanding => standing !== undefined && standing in OUTSIDE_WORDS
 
 /** One part of the words beside a name, with what it is, so a narrow space can drop the role first. */
 export interface PersonMetaPart {
-  kind: 'code' | 'role' | 'place' | 'standing' | 'left' | 'company' | 'email'
+  kind: 'code' | 'role' | 'place' | 'standing' | 'left' | 'email'
   text: string
   /** What joins it to the part before it, where that is not ` · `. */
   joined?: ' at '
@@ -37,25 +36,27 @@ export interface PersonMetaPart {
 /**
  * The words beside a person's name, in order:
  * - Former staff: `Former Staff · left 31-Aug-2026 · E1001`.
- * - Someone from outside: `Consultant`, `Vendor` or `External`, then their company.
+ * - Someone from outside: `Managing Director at Lakeside Fashions · Group Company`, each where known; with none of it, `External`.
  * - Otherwise `code · role at place`, each where known; with none of them, the email.
  * `withEmail` adds the email where two people would otherwise read the same.
  */
 export function personMeta(label: PersonLabel | undefined, { withEmail = false }: { withEmail?: boolean } = {}): PersonMetaPart[] {
   if (!label) return []
   const parts: PersonMetaPart[] = []
+  const work = [
+    ...(label.role ? [{ kind: 'role' as const, text: label.role }] : []),
+    ...(label.place ? [{ kind: 'place' as const, text: label.place, ...(label.role ? { joined: ' at ' as const } : {}) }] : []),
+  ]
   const code = label.code ? [{ kind: 'code' as const, text: label.code }] : []
   if (label.standing === 'left') {
     parts.push({ kind: 'standing', text: 'Former Staff' })
     if (label.left_on) parts.push({ kind: 'left', text: `left ${fmtDayIST(label.left_on)}` })
     parts.push(...code)
   } else if (isOutside(label.standing)) {
-    parts.push({ kind: 'standing', text: OUTSIDE_WORDS[label.standing] })
-    if (label.company) parts.push({ kind: 'company', text: label.company })
+    parts.push(...work)
+    if (label.standing !== 'external' || !work.length) parts.push({ kind: 'standing', text: OUTSIDE_WORDS[label.standing] })
   } else {
-    parts.push(...code)
-    if (label.role) parts.push({ kind: 'role', text: label.role })
-    if (label.place) parts.push({ kind: 'place', text: label.place, ...(label.role ? { joined: ' at ' as const } : {}) })
+    parts.push(...code, ...work)
   }
   if (label.email && (withEmail || !parts.length)) parts.push({ kind: 'email', text: label.email })
   return parts

@@ -12,7 +12,8 @@ import { PersonLabel } from './PersonLabel'
  * - `inline` puts them after the name (reference cells, activity); a narrow space drops the role first, then
  *   the place, never the code.
  * - Several current codes: the main one, then a `+1 code` chip listing the others.
- * - No code: `role at place`. Nothing at all: the email. From outside: `Consultant`, `Vendor` or `External`. Former staff: `Former Staff · left … · code`.
+ * - No code: `role at place`. Nothing at all: the email. From outside: `Managing Director at Lakeside Fashions · Group Company`,
+ *   each where known, or `External`. Former staff: `Former Staff · left … · code`.
  * - An app's page that holds only a person's id draws `PersonById`, which reads who they are, once for the whole page.
  * - The server works the values out, and leaves out any part the viewer may not read. Made-up people.
  * - **Acting (#1496)**: a tester acting as the person put them there: ` · by <tester> (acting)` after the name, the
@@ -62,6 +63,8 @@ export const OnlyAnEmail: Story = {
 export const FormerStaff: Story = { args: { label: { code: 'TN-10003', standing: 'left', left_on: '2026-08-31' } } }
 
 export const Consultant: Story = { args: { name: 'Kavya Iyer', label: { standing: 'consultant', email: 'kavya.iyer@example.test' } } }
+
+export const GroupCompany: Story = { args: { name: 'Farah Sheikh', label: { standing: 'group-company', role: 'Managing Director', place: 'Lakeside Fashions' } } }
 
 export const External: Story = { args: { name: 'Nila Das', label: { standing: 'external', email: 'nila.das@example.test' } } }
 
