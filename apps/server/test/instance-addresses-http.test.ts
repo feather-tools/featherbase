@@ -106,6 +106,18 @@ describe('a page on an address the list does not name', () => {
     expect((await api.fetch(`${OTHER}/mcp`, page)).status).toBe(405)
   })
 
+  test('so does a signed-in API call, whatever it accepts', async ({ api }) => {
+    const { token } = await issueSession('Administrator')
+    const res = await api.fetch(`${OTHER}/api/whoami`, { headers: { accept: 'text/html, image/gif, */*', authorization: `Bearer ${token}` } })
+    expect(res.status).toBe(200)
+  })
+
+  test('the preview link moves before it signs anyone in', async ({ api }) => {
+    const res = await api.fetch(`${OTHER}/preview?key=abc`, page)
+    expect(res.headers.get('location')).toBe(`${ADMIN}/preview?key=abc`)
+    expect(res.headers.get('set-cookie')).toBeNull()
+  })
+
   test('a listed address keeps its pages, and with no list nothing moves', async ({ api }) => {
     expect((await api.fetch(`${ADMIN}/featherbase/admin`, page)).headers.get('location')).toBeNull()
     config.instanceAddresses = null
