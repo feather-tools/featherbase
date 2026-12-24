@@ -277,7 +277,7 @@ test("someone who cannot use the Admin finds a page inside the app they are in, 
   const reader = await appOnlyReader(admin, createUser)
   setSidebarRows({ sections: [{ id: 'work', items: [
     { label: 'My Work', address: '#page=work', icon: 'person', count: 3 },
-    { label: 'Projects', address: '#page=projects', icon: 'folder', children: [{ label: 'Spring Window Display', address: '#page=projects&project=p1' }] },
+    { label: 'Projects', address: '#page=projects', icon: 'folder', children: [{ label: 'Spring Window Display', address: '#page=projects&project=p1' }, { label: 'Help', address: '#page=projects&project=p2' }] },
   ] }] })
   const page = openAppPage(reader, (href) => window.location.assign(href))
   const { bar, sidebar } = page
@@ -290,6 +290,9 @@ test("someone who cannot use the Admin finds a page inside the app they are in, 
     return found!
   }, WAIT)
   expect(hit).toHaveTextContent(/^Bar proof — My WorkApp page$/)
+  // #1830: a project people called Help is found as any other.
+  type(input, 'help')
+  await waitFor(() => expect(bar.getAllByTestId('awesomebar-page').map((e) => [e.textContent, e.getAttribute('href')])).toContainEqual(['Bar proof — HelpApp page', '/barproof/#page=projects&project=p2']), WAIT)
   type(input, 'window display')
   await waitFor(() => expect(bar.getAllByTestId('awesomebar-page').map((e) => e.getAttribute('href'))).toContain('/barproof/#page=projects&project=p1'), WAIT)
   // The app's own page moves to the row's address, as the row in its sidebar does.
