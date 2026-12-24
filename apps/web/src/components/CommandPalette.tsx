@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { isSidebarAddress, namesDefaultPiece, needsEmail, rowHref, tableHref, type CommandDestinations, type CommandPageDestination, type SidebarRows } from 'shared'
+import { isSidebarAddress, needsEmail, rowHref, tableHref, type CommandDestinations, type CommandPageDestination, type SidebarRows } from 'shared'
 import { useAppSidebarRows } from './AppSidebarSections'
 import { PersonLabel, Search, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RAIL_ROW, ROW_IDLE, TableTile } from './SidebarRail'
@@ -52,7 +52,7 @@ export function CommandField({ rail, onOpen }: { rail: boolean; onOpen: () => vo
 function appPagesHere(app: { title: string } | undefined, rows: SidebarRows | undefined): CommandPageDestination[] {
   if (!app || !rows) return []
   return rows.sections.flatMap((section) => section.items.flatMap((item) => [item, ...(item.children ?? [])]))
-    .filter((row) => isSidebarAddress(row.address) && !namesDefaultPiece(row.label))
+    .filter((row) => isSidebarAddress(row.address))
     .map((row) => {
       const url = new URL(row.address, window.location.href)
       return { label: `${app.title} — ${row.label}`, href: url.pathname + url.search + url.hash, kind: 'App page' }

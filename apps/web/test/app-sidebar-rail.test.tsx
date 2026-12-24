@@ -317,7 +317,7 @@ test("a running app's rows named like the platform's own pieces are drawn, and t
   // The platform's own Help and Theme are menus at the foot, and its bell sits at the top.
   const before = window.location.href
   fireEvent.click(inside.getByTestId('help-button'))
-  expect(await inside.findByRole('button', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+  expect(await inside.findByTestId('keyboard-shortcuts-item')).toBeInTheDocument()
   fireEvent.click(inside.getByTestId('theme-button'))
   expect(await inside.findByTestId('theme-choice')).toBeInTheDocument()
   expect(await inside.findByTestId('notif-bell')).toHaveTextContent('Notifications')
