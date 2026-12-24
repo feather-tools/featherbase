@@ -22,8 +22,7 @@ const keyOf = (parts: unknown) => JSON.stringify(parts, (_name, value: unknown) 
 function slotOf(args: ListArgs): Slot | null {
   if (args.limit_start || !Array.isArray(args.filters)) return null
   for (const [at, filter] of args.filters.entries()) {
-    if (!Array.isArray(filter) || filter.length !== 3) return null
-    const [column, operator, value] = filter as [string, string, unknown]
+    const [column, operator, value] = (Array.isArray(filter) ? filter : []) as unknown as [string, string, unknown]
     const values = operator === '=' ? [value] : operator === 'in' && Array.isArray(value) ? value : []
     if (values.length && values.every((v) => typeof v === 'string')) return { at, column, values: values as string[] }
   }

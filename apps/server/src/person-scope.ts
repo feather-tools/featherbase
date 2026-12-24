@@ -68,8 +68,15 @@ export async function resolvePersonScopes(users: readonly string[], binding: Sco
   const people = [...new Set(users)]
   for (let at = 0; at < people.length; at += TOGETHER) {
     const some = people.slice(at, at + TOGETHER)
-    const work = () => resolveTogether(some, binding)
-    for (const [person, answer] of await (inAppTransaction() ? work() : withTransaction(work))) answers.set(person, answer)
+    let told: [string, PersonScope | NoPersonScope][] | undefined
+    const work = async () => { told = await resolveTogether(some, binding) }
+    try {
+      await (inAppTransaction() ? work() : withTransaction(work))
+    } catch (error) {
+      // A read the database refused ends the transaction as a failure too; its answer is already the refusals.
+      if (!told?.some(([, answer]) => answer instanceof NoPersonScope && answer.reason === 'provider')) throw error
+    }
+    for (const [person, answer] of told!) answers.set(person, answer)
   }
   return answers
 }

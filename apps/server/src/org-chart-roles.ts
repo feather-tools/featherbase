@@ -70,9 +70,8 @@ export async function syncOrgChartRoles(): Promise<OrgChartRolesReport> {
     if (!provider) throw new AppError('ConflictError', 'No app provides people\'s scope now, so nobody can be found on the org chart; the last holders stand')
     people = (await sql`select row_id from person where enabled and replaced_by is null and coalesce(built_in, false) = false order by row_id`).map((r) => String(r.row_id))
     const answers = await resolvePersonScopes(people, provider).catch((error: unknown) => {
-      if ((error as { type?: string }).type === 'NotSetUpError')
-        throw new AppError('ConflictError', `${provider.title} is not set up yet, so nobody can be found on the org chart; the last holders stand`)
-      throw error
+      throw (error as { type?: string }).type !== 'NotSetUpError' ? error
+        : new AppError('ConflictError', `${provider.title} is not set up yet, so nobody can be found on the org chart; the last holders stand`)
     })
     let unanswered = 0
     for (const person of people) {
