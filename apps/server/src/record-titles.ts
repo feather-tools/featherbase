@@ -1,10 +1,23 @@
 import { sql } from './db'
+import type { TableMeta } from './meta'
 import { scopedWhere } from './query'
+import { isSensitiveColumn } from './sensitive-columns'
 
 // #1345 (Codex adversarial round 1): a record a viewer is told about by name is
 // named by its own title, read as that viewer: never by words someone else
 // supplied (an app's answer), and never where the viewer may not read the row or
 // its title. Shared by the Person Label and the Person page's standing.
+
+/** Keys a machine made, by the id_pattern that made them (an imported row's "c1aad020aa9b533c", a counter, an opaque
+ *  id) name nothing. A code people give (prompt, a field, a series like TASK-00012) is a name. */
+export const machineKeys = (idPattern: unknown) => {
+  const p = String(idPattern ?? '')
+  return p === 'hash' || p === 'integer' || p.startsWith('opaque:')
+}
+
+/** #1346: the columns a Table is searched by beside its title, of those (`cols`) the viewer may read. */
+export const searchedColumns = (meta: Pick<TableMeta, 'search_columns' | 'title_column'>, cols: ReadonlySet<string>) =>
+  (meta.search_columns ?? []).filter((c) => c !== meta.title_column && cols.has(c) && !isSensitiveColumn(c))
 
 export type RecordRef = { table: string; row_id: string }
 export const recordKey = (r: RecordRef) => `${r.table}\u0000${r.row_id}`

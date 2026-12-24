@@ -12,7 +12,7 @@ import { sql } from './db'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
-import { findPeople, offered, openablePeople, personLine } from './people-directory'
+import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -235,12 +235,12 @@ export async function followOf(record: Record_, user: string): Promise<FollowMod
 /** People to ask on this record: those the user may find who can open it and comment on it. */
 export async function peopleToAsk(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  const people: { row_id: string; label: string }[] = []
+  const people: FoundPerson[] = []
   for (const person of await findPeople(q, user, 50)) {
     if (people.length === 10) break
-    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push({ row_id: person.row_id, label: personLine(person) })
+    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push(person)
   }
-  return people
+  return personLines(people, user)
 }
 
 /** People to name with an @. `mention` is what to write after the @: their name, with their email address where others
@@ -248,9 +248,11 @@ export async function peopleToAsk(record: Record_, q: string, user: string) {
  *  (controllers/comment.ts). Nobody is offered by an address alone. */
 export async function peopleToMention(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  return (await findPeople(q, user, 50)).filter((person) => person.name).slice(0, 6).map((person) => {
+  const people = (await findPeople(q, user, 50)).filter((person) => person.name).slice(0, 6)
+  const lines = await personLines(people, user)
+  return people.map((person, i) => {
     const apart = person.sharing > 1 && person.email
-    return { row_id: person.row_id, label: personLine(person), mention: `[${person.name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
+    return { ...lines[i]!, mention: `[${person.name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
   })
 }
 

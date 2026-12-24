@@ -25,6 +25,10 @@ const closeSockets = async (session: string) => (await import('./realtime')).clo
 import { activeApps } from './app-lifecycle'
 import type { SessionUser } from './auth'
 import { NOT_WHILE_ACTING, type ViewingAs } from './view-as-context'
+import type { PersonLabel } from 'shared'
+import { knownBy } from './people-directory'
+import { personLabels } from './person-labels'
+
 export { NOT_WHILE_ACTING }
 
 /** The answer to the one request that finds its View as has just ended. */
@@ -41,12 +45,11 @@ const SEARCH_LIMIT = 20
 
 const STARTED = ['view_as_start', 'view_as_switch', 'act_as_start', 'act_as_switch']
 
-/** What a person is in the picker: their name and, when the app knows, who they are. */
+/** What a person is in the picker and on the bar: their name and who they are, as everywhere (#1810). */
 export interface ViewAsPerson {
   person: string
   name: string
-  code?: string | null
-  jobs?: string[]
+  label?: PersonLabel
 }
 
 /** Who grants this tester View as or Act as, and which app's read finds people (`null`: the platform's own, #1611). */
@@ -274,34 +277,36 @@ export async function sweepExpiredViewAs(now = false): Promise<void> {
   if (due) await sql.begin(endExpired)
 }
 
-/** The people the app describes, in the order asked; a name only where it can't. #1611: with no app, name and email. */
-async function describe(tester: string, persons: string[]): Promise<ViewAsPerson[]> {
+/** These people as the picker shows them, in the order asked: who each is as this tester may be told (person-labels.ts).
+ *  A tester who may not read someone is told what their app says of them (`told`, or asked here as the tester). */
+async function describe(tester: string, persons: string[], told: Map<string, ViewAsPerson> = new Map()): Promise<ViewAsPerson[]> {
   if (!persons.length) return []
-  const app = await testerApp(tester)
-  const described = new Map<string, ViewAsPerson>()
-  if (app && !app.app) {
-    for (const row of await sql`select row_id, email from person where row_id in ${sql(persons)}`)
-      described.set(String(row.row_id), { person: String(row.row_id), name: '', code: (row.email as string | null) ?? null, jobs: [] })
-  } else if (app?.app && app.people) {
-    const answer = await (await packages()).runGrant(app.app, 'read', app.people, { payload: { persons } }, tester).catch(() => null)
-    for (const entry of peopleOf(answer)) described.set(entry.person, entry)
+  const labels = await personLabels(persons, tester)
+  const said = new Map(told)
+  const unsaid = persons.filter((id) => !labels.has(id) && !said.has(id))
+  const app = unsaid.length ? await testerApp(tester) : null
+  if (app?.app && app.people) {
+    const answer = await (await packages()).runGrant(app.app, 'read', app.people, { payload: { persons: unsaid } }, tester).catch(() => null)
+    for (const entry of peopleOf(answer)) said.set(entry.person, entry)
   }
-  const out: ViewAsPerson[] = []
-  for (const person of persons) {
-    const entry = described.get(person) ?? { person, name: '' }
-    out.push(entry.name ? entry : { ...entry, name: await nameOf(person) })
-  }
-  return out
+  const names = new Map((await sql`select row_id, coalesce(nullif(trim(full_name), ''), '@' || nullif(username, '')) as name from person where row_id = any(${persons})`)
+    .map((r) => [String(r.row_id), r.name as string | null]))
+  return persons.map((person) => {
+    const label = labels.get(person) ?? said.get(person)?.label
+    return { person, name: names.get(person) ?? (said.get(person)?.name || 'Unnamed person'), ...(label ? { label } : {}) }
+  })
 }
 
-/** The app's answer, kept to the shape the picker shows: never an email or anything else. */
+/** The app's answer, kept to who a person is: their code and top job, never an email or anything else. */
 function peopleOf(answer: unknown): ViewAsPerson[] {
   if (!Array.isArray(answer)) return []
   return answer.flatMap((entry) => {
     const e = entry as Record<string, unknown>
     if (typeof e?.person !== 'string' || typeof e.name !== 'string') return []
-    return [{ person: e.person, name: e.name.trim(), code: typeof e.code === 'string' ? e.code : null,
-      jobs: Array.isArray(e.jobs) ? e.jobs.filter((job): job is string => typeof job === 'string') : [] }]
+    // An app's job reads "Team Leader · Lakeside".
+    const [role, ...place] = Array.isArray(e.jobs) && typeof e.jobs[0] === 'string' ? e.jobs[0].split(' · ') : []
+    const label = { ...(typeof e.code === 'string' && e.code ? { code: e.code } : {}), ...(role ? { role } : {}), ...(place.length ? { place: place.join(' · ') } : {}) }
+    return [{ person: e.person, name: e.name.trim(), ...(Object.keys(label).length ? { label } : {}) }]
   })
 }
 
@@ -323,10 +328,12 @@ export async function searchViewAs(user: SessionUser, q: unknown): Promise<ViewA
   // #1611: with no app, by name or email.
   const listed = new Set(answer.map((entry) => entry.person))
   const like = `%${typed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  // #1810: and by a code or @username, where the tester may read it.
+  const known = [...(await knownBy(like, user.row_id)).keys()]
   const named = (await sql`select row_id from person
-    where enabled and not built_in and (full_name ilike ${like} ${app.app ? sql`` : sql`or email ilike ${like}`})
+    where enabled and not built_in and (full_name ilike ${like} or row_id = any(${known}) ${app.app ? sql`` : sql`or email ilike ${like}`})
     order by full_name, row_id limit ${SEARCH_LIMIT}`).map((r) => String(r.row_id)).filter((id) => !listed.has(id))
-  const people = [...answer, ...(await describe(user.row_id, named))]
+  const people = await describe(user.row_id, [...listed, ...named], new Map(answer.map((entry) => [entry.person, entry])))
   return (await viewableOnly(user.row_id, people, app.acts)).slice(0, SEARCH_LIMIT)
 }
 
@@ -368,7 +375,7 @@ export async function viewAsState(user: SessionUser) {
 }
 
 /** Featherbase's reads that are sent as POST (a body too large for an address), and the record of an export, which is a read's own audit row. */
-const READ_POSTS = new Set(['/api/access_request', '/api/access_log', '/api/acting_marks', '/api/row_people', '/api/dashboard/count', '/api/dashboard/chart', '/api/run_script_report', '/api/row_titles', '/api/people/names', '/api/people/actor_names'])
+const READ_POSTS = new Set(['/api/access_request', '/api/access_log', '/api/acting_marks', '/api/row_people', '/api/dashboard/count', '/api/dashboard/chart', '/api/run_script_report', '/api/row_titles', '/api/people/names', '/api/people/labels', '/api/people/actor_names'])
 
 /** #1469: the tester's own preferences: theirs in either mode, never the person's. */
 const OWN_PREFERENCE = /^\/api\/(?:set_theme|set_language|user_settings\/[^/]+(?:\/reset)?)$/

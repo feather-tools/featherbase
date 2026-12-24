@@ -73,9 +73,9 @@ describe('finding-people', () => {
       asha = await ashaReads(admin, createUser)
       answer = await find(asha, 'priya')
     })
-    await step('she sees Cashier and Lakeside beside one, and Team Leader and Hilltop beside the other', () => expect(answer).toEqual([
-      { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader · Hilltop' },
-      { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier · Lakeside' },
+    await step('she sees "Cashier at Lakeside" beside one, and "Team Leader at Hilltop" beside the other', () => expect(answer).toEqual([
+      { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader at Hilltop' },
+      { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier at Lakeside' },
     ]))
     await step('she looks for "dev"', async () => { answer = await find(asha, 'dev') })
     await step('she sees no job and no store', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
@@ -118,7 +118,7 @@ describe('finding-people', () => {
 
   scenario('Someone who may read people finds them by code or username', async ({ admin, createUser }, step) => {
     let priya!: string, dev!: string, meena!: TestClient, answer!: unknown
-    const line = (more = '') => [{ row_id: priya, label: `Priya Raman · priya@example.test${more}` }]
+    const line = (more = '') => [{ row_id: priya, label: `Priya Raman · FP-7788${more}` }]
     await step('Priya Raman, whose email is priya@example.test, username is praman and employee code is FP-7788', async () => {
       priya = await priyaRaman({ username: 'praman' })
       await employeeCode(priya, 'FP-7788')
@@ -133,11 +133,11 @@ describe('finding-people', () => {
       await admin.post('/api/save_row', { table: 'Data Scope', row: { person: meena.user, allow_table: 'Person', for_value: priya } })
     })
     await step('Meena looks for "fp-7788"', async () => { answer = await find(meena, 'fp-7788') })
-    await step('she finds Priya Raman, with FP-7788 shown', () => expect(answer).toEqual(line(' · FP-7788')))
+    await step('she finds Priya Raman, with FP-7788 shown', () => expect(answer).toEqual(line()))
     await step('she looks for "@praman"', async () => { answer = await find(meena, '@praman') })
-    await step('she finds Priya Raman, with @praman shown', () => expect(answer).toEqual(line(' · @praman')))
+    await step('she finds Priya Raman, with FP-7788 and @praman shown', () => expect(answer).toEqual(line(' · @praman')))
     await step('she looks for "priya"', async () => { answer = await find(meena, 'priya') })
-    await step('she finds Priya Raman with neither shown', () => expect(answer).toEqual(line()))
+    await step('she finds Priya Raman with FP-7788 and not @praman', () => expect(answer).toEqual(line()))
     await step('she looks for "fp-9900"', async () => { answer = await find(meena, 'fp-9900') })
     await step('she finds nobody', () => expect(answer).toEqual([]))
     await step('she looks for "dev"', async () => { answer = await find(meena, 'dev') })

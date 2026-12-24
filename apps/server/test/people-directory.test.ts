@@ -72,20 +72,21 @@ describe('the people directory', () => {
     const all = (label: string) => searches.map(() => [label])
     const nobody = searches.map(() => [])
 
-    expect(await labels(reader, 'pd-55')).toEqual(all('Kala Coded · pd-kala@example.test · PD-5501'))
-    expect(await labels(reader, 'zzhand')).toEqual(all('Kala Coded · pd-kala@example.test · @zzhandle'))
+    expect(await labels(reader, 'pd-55')).toEqual(all('Kala Coded · PD-5501'))
+    expect(await labels(reader, 'zzhand')).toEqual(all('Kala Coded · PD-5501 · @zzhandle'))
     // The username is a column; the code goes with the row.
     expect(await labels(names, 'zzhand')).toEqual(nobody)
-    expect(await labels(names, 'pd-55')).toEqual(all('Kala Coded · pd-kala@example.test · PD-5501'))
+    expect(await labels(names, 'pd-55')).toEqual(all('Kala Coded · PD-5501'))
     for (const q of ['pd-55', 'zzhand']) expect(await labels(none, q), q).toEqual(nobody)
-    // What the rest are told by name is the same for all three, to the byte.
-    const plain = await Promise.all([reader, names, none].map(async (who) => (await who.fetch(`${searches[1]}q=kala`)).text()))
-    expect(new Set(plain).size).toBe(1)
+    // By name, whoever may read them is told their code; someone who may not, the email, and nothing that differs for it (#1810).
+    const told = async (who: typeof reader) => (await who.get<{ people: { label: string }[] }>(`${searches[1]}q=kala`)).people.map((p) => p.label)
+    for (const who of [reader, names]) expect(await told(who)).toEqual(['Kala Coded · pd-kala-2@example.test', 'Kala Coded · PD-5501'])
+    expect(await told(none)).toEqual(['Kala Coded · pd-kala-2@example.test', 'Kala Coded · pd-kala@example.test'])
 
     // A code kept to those who may read restricted values stays with them.
     await sql`update identifier_system set sensitivity = 'Restricted' where row_id = 'pd-code'`
     expect(await labels(reader, 'pd-55')).toEqual(nobody)
-    expect((await labels(admin, 'pd-55'))[0]).toEqual(['Kala Coded · pd-kala@example.test · PD-5501'])
+    expect((await labels(admin, 'pd-55'))[0]).toEqual(['Kala Coded · PD-5501'])
     // One that is hidden finds nobody, for an administrator too.
     await sql`update identifier_system set sensitivity = 'Restricted, hidden' where row_id = 'pd-code'`
     expect(await labels(admin, 'pd-55')).toEqual(nobody)

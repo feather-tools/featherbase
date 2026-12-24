@@ -1,7 +1,7 @@
 // #1345: the words beside a person's name, the one place they are put together,
 // so every surface reads alike. Made-up people.
 import { describe, expect, test } from 'vitest'
-import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personMetaText } from '../src/person-label'
+import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personMetaText, sameCode } from '../src/person-label'
 
 describe('personMeta', () => {
   test('code · role at place, each where known; with none of them, the email', () => {
@@ -70,5 +70,15 @@ describe('the Act as mark', () => {
   })
   test('names the person stamps every Table has', () => {
     expect(PERSON_STAMPS).toEqual(['created_by', 'updated_by', 'retired_by'])
+  })
+})
+
+describe('sameCode', () => {
+  test('one code with and without its prefix is one code; two that only end alike are not', () => {
+    expect(sameCode('KL-RR-0001', 'rr-0001')).toBe(true)
+    expect(sameCode('RR-0001', 'RR-0001')).toBe(true)
+    expect(sameCode('RR-0001', '1')).toBe(false)
+    expect(sameCode('AB12', '12')).toBe(false)
+    expect(sameCode('RR-0001', '')).toBe(false)
   })
 })

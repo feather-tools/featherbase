@@ -8,6 +8,7 @@ import { actingByColumn, stampsOf } from './act-as'
 import { namesFor } from './actor-names'
 import { getList } from './query'
 import { getMeta, ROW_KEY } from './meta'
+import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 
 export async function rowPeople(table: unknown, rows: unknown, columns: unknown, viewer: string): Promise<RowPeople> {
@@ -30,8 +31,9 @@ export async function rowPeople(table: unknown, rows: unknown, columns: unknown,
   const [actors, chosen] = [new Set<string>(), new Set<string>()]
   for (const r of readable) for (const c of people) if (typeof r[c] === 'string' && r[c]) (stamps.includes(c) ? actors : chosen).add(r[c] as string)
   for (const m of marks.values()) for (const x of Object.values(m)) actors.add(x.tester)
-  const [names, labels] = await Promise.all([namesFor(viewer, actors, chosen), personLabels([...actors, ...chosen], viewer)])
-  const named = (id: string): NamedPerson => ({ id, name: names.get(id) ?? 'Unknown person', ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: labels.has(id) })
+  const shown = [...actors, ...chosen]
+  const [names, labels, openable] = await Promise.all([namesFor(viewer, actors, chosen), personLabels(shown, viewer), openablePeople(shown, viewer)])
+  const named = (id: string): NamedPerson => ({ id, name: names.get(id) ?? 'Unknown person', ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: openable.has(id) })
   const out: RowPeople = {}
   for (const [rowId, r] of byRow) {
     for (const c of people) {
