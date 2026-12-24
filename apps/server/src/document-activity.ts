@@ -7,6 +7,7 @@ import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
 import { actorNames, namesFor } from './actor-names'
+import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
@@ -196,12 +197,12 @@ export async function documentActivity(table: string, name: string, user: string
   // everyone (#1771), and a link to whoever may open them.
   const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
-  const labels = await personLabels([...shown, ...changedPeople], user)
+  const [labels, openable] = await Promise.all([personLabels([...shown, ...changedPeople], user), openablePeople([...shown, ...changedPeople], user)])
   const changedNames = await namesFor(user, [], changedPeople)
   const people = Object.fromEntries([
     ...shown.map((id) => [id, { can_open: false }] as const),
     ...changedPeople.map((id) => [id, { can_open: false, name: changedNames.get(id) ?? 'Unknown person' }] as const),
-    ...[...labels].map(([id, label]) => [id, { can_open: true, label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
+    ...[...labels].map(([id, label]) => [id, { can_open: openable.has(id), label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
   ])
   return {
     created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,

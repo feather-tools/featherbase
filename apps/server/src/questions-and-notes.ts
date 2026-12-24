@@ -5,6 +5,7 @@ import { COMMENT_COLUMNS, peopleIn, repliesTo, shapeComments } from './conversat
 import { sql } from './db'
 import { AppError } from './errors'
 import { ROW_KEY, getMeta } from './meta'
+import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { hiddenNotesLeftOut } from './private-notes'
 import { attachedRowScopeCond, scopedWhere } from './query'
@@ -115,11 +116,11 @@ export async function questionsAndNotes(input: Record<string, string>, user: str
   const records = rows.map((row) => ({ table: String(row.ref_table), row_id: String(row.ref_name) }))
   const titles = await readableTitles(records, user)
   const tables = new Map(await Promise.all([...new Set(records.map((r) => r.table))].map(async (table) => [table, tableLabel(table, (await getMeta(table)).label)] as const)))
-  const labels = await personLabels(peopleIn(shaped), user)
+  const [labels, openable] = await Promise.all([personLabels(peopleIn(shaped), user), openablePeople(peopleIn(shaped), user)])
   return {
     total: Number(count!.n),
     counts: tabs,
-    people: Object.fromEntries(peopleIn(shaped).map((id) => [id, labels.has(id) ? { can_open: true, label: labels.get(id) } : { can_open: false }])),
+    people: Object.fromEntries(peopleIn(shaped).map((id) => [id, { can_open: openable.has(id), ...(labels.has(id) ? { label: labels.get(id) } : {}) }])),
     items: rows.map((row, i) => ({
       ...shaped[i]!, record: { ...records[i]!, title: titles.get(recordKey(records[i]!)) ?? records[i]!.row_id, table_label: tables.get(records[i]!.table)! },
       replies: shaped.filter((reply) => reply.reply_to === row.row_id),

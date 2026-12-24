@@ -9,6 +9,7 @@ import { canRetire } from 'shared'
 import type { ActionListArgs, ActionRow, ApprovalMode, ApproverRequest, BaseTablesHelper, ChangeProposal, ChangeProposalsHelper, ChangeProposalsReader, ChangeProposalState, DecisionApproval, DecisionNote, ProposalFilter, ProposalRequest, ReviewConfirmation, ReviewUndo } from 'shared'
 import { anyTableLinkCount } from './any-table-link'
 import { sql } from './db'
+import { nameOfPerson } from './person-name'
 import { getDoc, retireDoc, saveDoc, saveSystemRow } from './document'
 import { AppError } from './errors'
 import { recordActingRow } from './act-as'
@@ -501,8 +502,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
     const [row] = await sql`select updated_at, updated_at::text as at, updated_by, retired_at from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${side.row}`
     if (!row || row.retired_at) return 'What it changed is no longer in use, so it can\'t be undone. Put it right by hand instead.'
     if (row.at === side.updated_at) return null
-    const [who] = await sql`select full_name from person where row_id = ${String(row.updated_by)}`
-    return `${who?.full_name || row.updated_by} changed it on ${readableDay(row.updated_at as Date)}, after this applied, so it can't be undone. Put it right by hand instead.`
+    return `${await nameOfPerson(String(row.updated_by)) ?? row.updated_by} changed it on ${readableDay(row.updated_at as Date)}, after this applied, so it can't be undone. Put it right by hand instead.`
   }
 
   const helper: ChangeProposalsHelper = Object.freeze({

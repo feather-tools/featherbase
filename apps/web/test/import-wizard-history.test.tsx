@@ -1,6 +1,6 @@
 // The import wizard's history strip deleting a run's added rows for good
 // (#859), and its matching-column check when the network drops.
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Sql } from 'postgres'
 import { afterEach, vi } from 'vitest'
@@ -109,4 +109,29 @@ test('matching columns that could not be checked say so, and Try again checks th
   down = false
   await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(screen.queryByText(/Could not check matching columns/)).not.toBeInTheDocument(), T)
+})
+
+test('older imports are shown when asked for', async ({ admin }) => {
+  clearSession()
+  await admin.post('/api/table_def', { name: 'Iwh Crate', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+  for (let n = 1; n <= 6; n++)
+    await admin.post('/api/table/Iwh%20Crate:import', { rows: [{ row_id: `crate-${n}`, title: 'crate' }], context: { run_id: `iwh-crate-${n}`, file_name: `crates-${n}.csv` } })
+  await renderApp('/featherbase/admin/import?table=Iwh%20Crate', admin)
+  const history = await screen.findByTestId('iw-run-history', {}, T)
+  expect(within(history).getAllByTestId(/^iw-run-\d+$/)).toHaveLength(5)
+  await userEvent.click(within(history).getByTestId('iw-run-more'))
+  await waitFor(() => expect(within(history).getAllByTestId(/^iw-run-\d+$/)).toHaveLength(6), T)
+  expect(within(history).queryByTestId('iw-run-more')).not.toBeInTheDocument()
+})
+
+test("someone else's import names them", async ({ admin, createUser }) => {
+  const other = await createUser({ email: 'iwh-other@example.test', roles: ['System Manager'] })
+  await admin.post('/api/save_row', { table: 'Person', row: { ...await admin.get<object>(`/api/table/Person/${other.user}`), full_name: 'Asha Importer' } })
+  await importedShelves(other)
+  cleanup()
+  await renderApp('/featherbase/admin/import?table=Iwh%20Shelf', admin)
+  await userEvent.click(await screen.findByTestId('iw-run-open-0', {}, T))
+  const who = await screen.findByText('Asha Importer', {}, T)
+  expect(who.closest('[data-record-link]')).toHaveAttribute('data-table', 'Person')
+  expect(screen.getByTestId('import-run-opened')).toHaveTextContent(/^Imported .* by Asha Importer/)
 })

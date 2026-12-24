@@ -216,7 +216,7 @@ test('Ctrl/Cmd+B still toggles from the page, and the choice is kept for this pe
   await framed(sidebar)
   expect(fireEvent.keyDown(document.body, { key: 'b', metaKey: true })).toBe(false)
   expect(collapsed(sidebar)).toBe(true)
-  expect(localStorage.getItem(`fc-sidebar-collapsed:${admin.user}`)).toBe('1')
+  await waitFor(async () => expect((await admin.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'sidebar.collapsed': true }))
 })
 
 test('at phone width the sidebar is the drawer as before, and the bar keeps its menu button', async ({ admin }) => {
@@ -408,8 +408,15 @@ test('a runtime section whose id no declared section has is reported once to the
   vi.spyOn(api, 'get').mockImplementation((path: string) => (path === '/api/app_catalog'
     ? Promise.resolve([{ name: 'tickets', title: 'Tickets', href: '/tickets/', sidebar: [{ id: 'views', items: [{ label: 'All Tickets', address: '/tickets/#all', icon: 'inbox' }] }] }])
     : get(path)) as never)
-  const { sidebar } = openAppPage(admin, { sections: [{ id: 'veiws', items: [{ label: 'Mine', address: '#mine', icon: 'person' }] }] })
+  const veiws = (label: string) => ({ sections: [
+    { id: 'views', items: [{ label: 'Every Ticket', address: '#every', icon: 'inbox' as const }] },
+    { id: 'veiws', items: [{ label, address: '#mine', icon: 'person' as const }] },
+  ] })
+  const { sidebar } = openAppPage(admin, veiws('Mine'))
   await shadow(sidebar).findByRole('link', { name: 'Mine' })
   await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"veiws".*no section.*declares/)))
-  expect(warn.mock.calls.filter(([message]) => String(message).includes('"veiws"'))).toHaveLength(1)
+  // Its rows given again are not reported again, nor is the section the app does declare.
+  act(() => setSidebarRows(veiws('Mine Now')))
+  await shadow(sidebar).findByRole('link', { name: 'Mine Now' })
+  expect(warn.mock.calls.filter(([message]) => String(message).startsWith('Featherbase: tickets gave'))).toHaveLength(1)
 })

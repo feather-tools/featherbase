@@ -14,9 +14,10 @@ import { useEffect } from 'react'
 export function useFitToWindow(box: HTMLElement | null, least = 240): void {
   useEffect(() => {
     if (!box) return
-    // The page's scrolling area: Admin's <main>, else the document itself.
+    // The page's scrolling area: Admin's <main>, else the document itself, also where an app's <main> does not scroll.
     const root = (document.scrollingElement ?? document.documentElement) as HTMLElement
-    const page = (box.closest('main') as HTMLElement | null) ?? root
+    const main = box.closest('main') as HTMLElement | null
+    const page = main && /auto|scroll/.test(getComputedStyle(main).overflowY) ? main : root
     const fit = () => {
       const pageTop = page === root ? 0 : page.getBoundingClientRect().top
       const restTop = box.getBoundingClientRect().top - pageTop + page.scrollTop

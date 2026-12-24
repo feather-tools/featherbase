@@ -15,6 +15,7 @@ import { getDoc } from './document'
 import { activeApps } from './app-lifecycle'
 import { runAsSystemActor } from './system-actor'
 import { readableFields, readableTitles, recordKey } from './record-titles'
+import { ownCodes, shownCodes } from './person-codes'
 // Loaded when first needed, as view-as.ts does: a static import closes a start-up cycle.
 const packages = () => import('./runtime-packages')
 
@@ -22,7 +23,7 @@ export type StandingStatus = 'current' | 'left' | 'none' | 'unknown'
 
 export interface Standing {
   status: StandingStatus
-  /** The person's employee code, when the app knows one. */
+  /** The person's employee code, when the app knows one; `standingFor` gives the one the viewer may see (#1810). */
   code: string | null
   /** Each job held today, with its store where the viewer may open it, and (#1345) the business role it
    *  gives where the viewer may open that. */
@@ -35,6 +36,8 @@ export interface Standing {
 
 /** How long the app has to answer before the person reads as 'unknown'. */
 export const DESCRIBE_MS = 3000
+/** The most people the app is asked about in one read: Dash answers for no more. */
+const PER_READ = 200
 
 const UNKNOWN: Standing = { status: 'unknown', code: null, jobs: [] }
 const NONE: Standing = { status: 'none', code: null, jobs: [] }
@@ -93,8 +96,13 @@ export async function describePeople(persons: string[]): Promise<Map<string, Sta
   }
   const actor = describeActor(app.app)
   let timer: ReturnType<typeof setTimeout> | undefined
+  const reads = Array.from({ length: Math.ceil(wanted.length / PER_READ) }, (_, i) => wanted.slice(i * PER_READ, (i + 1) * PER_READ))
   const answer = await Promise.race([
-    runAsSystemActor(actor, async () => (await packages()).runGrant(app.app, 'read', app.describe, { payload: { persons: wanted } }, actor)),
+    runAsSystemActor(actor, async () => {
+      const runtime = await packages()
+      const answers = await Promise.all(reads.map((some) => runtime.runGrant(app.app, 'read', app.describe, { payload: { persons: some } }, actor)))
+      return answers.every(Array.isArray) ? answers.flat() : null
+    }),
     new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), DESCRIBE_MS) }),
   ]).catch(() => 'failed' as const).finally(() => clearTimeout(timer))
   const parsed = answer === 'late' || answer === 'failed' ? null : answerSchema.safeParse(answer)
@@ -108,11 +116,15 @@ export async function describePeople(persons: string[]): Promise<Map<string, Sta
   return out
 }
 
+/** What a Person says of someone from outside. */
+const OUTSIDE_COLUMNS = ['external_label', 'external_position', 'external_company'] as const
+
 /** A person's standing as `viewer` may see it. Refuses a viewer who may not
  *  read the Person; drops each store the viewer may not open. */
-export async function standingFor(person: string, viewer: string): Promise<Standing & { external_label: string | null }> {
+export async function standingFor(person: string, viewer: string): Promise<Standing & Record<typeof OUTSIDE_COLUMNS[number], string | null>> {
   const row = await getDoc('Person', person, viewer)
-  const standing = (await describePeople([person])).get(person)!
+  // A built-in account is nobody's employee and nobody from outside: it has no standing.
+  const standing = row.built_in === true ? UNKNOWN : (await describePeople([person])).get(person)!
   // Each store and business role is kept only where the viewer may read it, named by its own title as the
   // viewer reads it, never by the app's words (#1345, Codex adversarial round 1).
   const titles = await readableTitles(standing.jobs.flatMap(({ site, business_role }) =>
@@ -125,10 +137,12 @@ export async function standingFor(person: string, viewer: string): Promise<Stand
     const s = named(site), role = named(business_role)
     return { ...job, ...(s ? { site: s } : {}), ...(role ? { business_role: role } : {}) }
   })
-  const label = typeof row.external_label === 'string' ? row.external_label : null
+  // #1810: the code the viewer may see, as the Person Label chooses it, never the app's as it came.
+  const code = (await shownCodes([person], viewer, await ownCodes([person], viewer), new Map(standing.code ? [[person, standing.code]] : []))).get(person)?.code ?? null
   // #1345 (Codex): the day someone left is told only where the viewer may read the field it comes from.
   const { left_on_from: from, left_on: leftOn, ...rest } = standing
   const day = leftOn && from && (await readableFields([{ table: from.table, row_id: from.id, column: from.column }], viewer)).size ? { left_on: leftOn } : {}
-  // The label describes an External person only.
-  return { ...rest, ...day, jobs, external_label: standing.status === 'none' ? label : null }
+  // These describe an External person only.
+  const [external_label, external_position, external_company] = OUTSIDE_COLUMNS.map((c) => (standing.status === 'none' && typeof row[c] === 'string' && row[c] ? row[c] : null)) as [string | null, string | null, string | null]
+  return { ...rest, ...day, code, jobs, external_label, external_position, external_company }
 }

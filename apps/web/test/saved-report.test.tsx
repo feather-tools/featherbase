@@ -3,7 +3,8 @@
 // e2e/saved-report.spec.ts (#1080): the real report view in jsdom, saving
 // through the in-process server.
 import { tableSlug } from 'shared'
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { PlatformProvider, PlatformRefusal, SavedReport, ScriptReport, type PlatformCalls } from '@featherbase/ui-kit'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 
@@ -69,4 +70,40 @@ test('RPT-002: saved report restores columns, filters, and grouping', async ({ a
   await user.selectOptions(screen.getByTestId('saved-report-picker'), REPORT)
   await waitFor(() => expect(rows()).toHaveLength(2))
   expect(screen.getByTestId('report-groupby')).toHaveValue('stage')
+})
+
+test("a saved report, or the Table it reads, that could not be read is asked for again", async () => {
+  let failing = /Report/
+  const calls = { get: async (path: string) => {
+    if (failing.test(path)) throw new PlatformRefusal('Internal server error', 500, 'ServerError')
+    if (path.startsWith('/api/table/Report/')) return { ref_table: 'pantry.item', config: { columns: ['item'], filters: [] } }
+    if (path.endsWith(':meta')) return { name: 'pantry.item', label: 'Item', columns: [{ column_name: 'item', label: 'Item', column_type: 'Data' }] }
+    if (path.endsWith(':backlinks')) return { backlinks: [] }
+    return { data: [], total: 0 }
+  }, post: async () => ({}) } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><SavedReport name="Low stock" /></PlatformProvider>)
+  const again = async () => userEvent.click(await screen.findByRole('button', { name: /try again/i }))
+  failing = /:meta/
+  await again()
+  await waitFor(() => expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument())
+  failing = /nothing at all/
+  await again()
+  expect(await screen.findByRole('heading', { name: 'Low stock' })).toBeInTheDocument()
+})
+
+test("a script report run twice shows the last run's answer, whichever comes back last", async () => {
+  const answers: Array<(answer: unknown) => void> = []
+  const calls = {
+    get: async () => ({ name: 'Stock', filters: [{ column_name: 'size', label: 'Size', column_type: 'Choice', choices: 'small\nlarge', default: 'small' }] }),
+    post: () => new Promise((answer) => { answers.push(answer) }),
+  } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><ScriptReport name="Stock" /></PlatformProvider>)
+  await userEvent.selectOptions(await screen.findByTestId('sr-filter-size'), 'large')
+  await userEvent.click(screen.getByTestId('script-report-run'))
+  await waitFor(() => expect(answers).toHaveLength(2))
+  answers[1]({ columns: ['item'], rows: [{ item: 'the second run' }] })
+  expect(await screen.findByText('the second run')).toBeInTheDocument()
+  answers[0]({ columns: ['item'], rows: [{ item: 'the first run' }] })
+  await new Promise((done) => setTimeout(done, 20))
+  expect(screen.getByText('the second run')).toBeInTheDocument()
 })

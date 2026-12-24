@@ -1,7 +1,8 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer; the card shows them as a list, a table or tiles.
 import { useEffect, useState, type ReactNode } from 'react'
-import { choice, read, saveChoice, type RecordData } from './api'
+import { Dropdown, useSavedChoice } from '@featherbase/ui-kit'
+import { read, type RecordData } from './api'
 import { person } from './ticket-words'
 import { Label } from './ticket-fields'
 
@@ -19,8 +20,6 @@ export type Rule = {
 }
 type Mutate = (name: string, payload: RecordData) => Promise<boolean>
 export const LAYOUTS = ['List', 'Table', 'Tiles'] as const
-export type Layout = (typeof LAYOUTS)[number]
-const LAYOUT_CHOICE = 'rules.layout'
 const SEVERITY_TONE: Record<string, string> = { High: 'tone-negative', Medium: 'tone-caution', Low: 'tone-neutral' }
 const OPERATORS: [string, string][] = [['=', 'is'], ['!=', 'is not'], ['is blank', 'is blank'], ['is not blank', 'is not blank']]
 const valueless = (op: string) => op.includes('blank')
@@ -34,34 +33,6 @@ export function rowsHref(rule: Pick<Rule, 'table' | 'filters'>) {
 }
 export function describeFilters(filters: Filter[]) {
   return filters.map(([column, op, value]) => `${column} ${OPERATORS.find(([key]) => key === op)?.[1] ?? op}${valueless(op) ? '' : ` "${String(value)}"`}`).join(' and ')
-}
-/** The person's own layout, the same on every device: read as the page opens, so the first card is drawn in it, and
- *  again each time a card opens, from the one last shown. */
-let lastLayout: Layout = 'List'
-let picks = 0
-let saving: Promise<unknown> = Promise.resolve()
-/** Read after any save still on its way, so an answer from before it is never shown; a layout picked meanwhile stays. */
-function readLayout(): Promise<Layout> {
-  const before = picks
-  return saving.then(() => choice<Layout>(LAYOUT_CHOICE)).then((kept) => {
-    if (picks === before) lastLayout = LAYOUTS.find((each) => each === kept) ?? 'List'
-    return lastLayout
-  }).catch(() => lastLayout) // Not read: the one last shown stays.
-}
-let asThePageOpened: Promise<Layout> | undefined = readLayout()
-function useOwnLayout(): [Layout, (next: Layout) => void] {
-  const [layout, setLayout] = useState(lastLayout)
-  useEffect(() => {
-    let shown = true
-    void (asThePageOpened ?? readLayout()).then((own) => { if (shown) setLayout(own) })
-    asThePageOpened = undefined
-    return () => { shown = false }
-  }, [])
-  return [layout, (next) => {
-    picks++
-    setLayout(lastLayout = next)
-    saving = saving.then(() => saveChoice(LAYOUT_CHOICE, next)).catch(() => { /* Not kept: the card still shows it. */ })
-  }]
 }
 
 function Severity({ value }: { value: string }) {
@@ -167,7 +138,7 @@ export function RulesCard({ rules, tables, owners, mutate, busy }: {
   mutate: Mutate
   busy: boolean
 }) {
-  const [layout, choose] = useOwnLayout()
+  const [layout, choose] = useSavedChoice('rules.layout', 'List', { valid: LAYOUTS })
   const [adding, setAdding] = useState(false)
   const editable = Array.isArray(tables)
   if (!rules.length && !editable) return null
@@ -252,23 +223,23 @@ export function AddRule({ tables, owners, mutate, busy, close }: {
       <fieldset disabled={busy}>
         <h4>Add a rule</h4>
         <Label title="Table">
-          <select required value={table} onChange={(e) => setTable(e.target.value)}>
+          <Dropdown required value={table} onChange={(e) => setTable(e.target.value)}>
             <option value="">Choose a linked Table</option>
             {tables.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Dropdown>
         </Label>
         {table && columns === null && <p className="rule-preview">You may not read {table}, so its columns can't be offered and no rule can be counted on it.</p>}
         {table && columns !== null && (
           <div className="conditions" role="group" aria-label="Conditions">
             {conditions.map(([column, op, value], i) => (
               <div className="condition" key={i}>
-                <select aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
+                <Dropdown aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
                   <option value="">Column</option>
                   {columns.map((c) => <option key={c.column_name} value={c.column_name}>{c.label || c.column_name}</option>)}
-                </select>
-                <select aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
+                </Dropdown>
+                <Dropdown aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
                   {OPERATORS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
+                </Dropdown>
                 {valueless(op) ? <span /> : <input aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
                 {conditions.length > 1 && <button type="button" className="link-button" aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</button>}
               </div>
@@ -286,13 +257,13 @@ export function AddRule({ tables, owners, mutate, busy, close }: {
         <Label title="Title"><input name="title" required placeholder="For example: Buyer is blank" /></Label>
         <div className="rule-row">
           <Label title="Severity">
-            <select name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</select>
+            <Dropdown name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</Dropdown>
           </Label>
           <Label title="Owner">
-            <select name="owner" defaultValue="">
+            <Dropdown name="owner" defaultValue="">
               <option value="">The ticket's assignee</option>
               {owners.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
-            </select>
+            </Dropdown>
           </Label>
         </div>
         <Label title="How to fix (optional)"><textarea name="how_to_fix" rows={2} /></Label>

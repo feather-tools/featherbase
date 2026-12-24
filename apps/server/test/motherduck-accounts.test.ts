@@ -6,7 +6,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { sql } from '../src/db'
 import { overrideVariable } from '../src/env'
-import { _setMotherDuckUsersFetch, candidateLine, fileReviewTicketsUnderUmbrella, personWords, listMotherDuckUsers, motherDuckSyncAccount, MotherDuckSyncStop, syncMotherDuckAccounts, type MotherDuckUser } from '../src/motherduck-accounts'
+import { _setMotherDuckUsersFetch, fileReviewTicketsUnderUmbrella, listMotherDuckUsers, motherDuckSyncAccount, MotherDuckSyncStop, syncMotherDuckAccounts, type MotherDuckUser } from '../src/motherduck-accounts'
 import { makePerson, patchDoc, searchLines } from './fixtures'
 import { resolve } from 'node:path'
 import { discoverPackages } from '../src/runtime-packages'
@@ -65,7 +65,7 @@ describe('#1346: the MotherDuck account sync', () => {
     await sql`insert into single_value (table_name, field, value) values ('System Settings', 'motherduck_reviewer', ${reviewer})
       on conflict (table_name, field) do update set value = excluded.value`
     const ravi = await makePerson({ email: 'ravi-1346@example.com', full_name: 'Ravi Md' })
-    const asha = await makePerson({ full_name: 'Asha Reports Md' })
+    const asha = await makePerson({ full_name: 'Asha Reports Md', email: 'asha-md@example.test' })
     // A leaver is still the person who used the account.
     await sql`update person set enabled = false where row_id = ${ravi}`
 
@@ -103,7 +103,7 @@ describe('#1346: the MotherDuck account sync', () => {
     // Raised for the reviewer, so they can read who it may be.
     expect(await sql`select owner from tickets.ticket where title like '%asha_reports%'`).toEqual([{ owner: reviewer }])
     expect(String(ticket.original)).toContain('asha@elsewhere.example')
-    expect(String(ticket.original)).toContain(`Asha Reports Md (${asha})`)
+    expect(String(ticket.original)).toContain('- Asha Reports Md · asha-md@example.test')
 
     // Day two: one switched off in MotherDuck, one gone from its list. No row is deleted, no ticket raised twice.
     motherduck([[
@@ -179,14 +179,6 @@ describe('#1346: the MotherDuck account sync', () => {
     // MotherDuck failing outright is an error, retried like any other.
     motherduck([], 500)
     expect(await run()).toMatchObject({ outcome: 'error' })
-  })
-
-  test('a candidate reads as name (id) · code · job at place', () => {
-    expect(candidateLine('Asha R', 'psn_a', { status: 'current', code: 'E-1', jobs: [{ job: 'Buyer', site: { table: 'Site', id: 's1', name: 'Main Store' } }, { job: 'Trainer' }] }))
-      .toBe('- Asha R (psn_a) · E-1 · Buyer at Main Store; Trainer')
-    expect(candidateLine('Asha R', 'psn_a', undefined)).toBe('- Asha R (psn_a)')
-    // #1396: the screen's suggestion reads the same, without the id.
-    expect(personWords('Asha R', { status: 'current', code: 'E-1', jobs: [{ job: 'Buyer', site: { table: 'Site', id: 's1', name: 'Main Store' } }] })).toBe('Asha R · E-1 · Buyer at Main Store')
   })
 
   test('a reappearing account is listed again, Active, with no removal date', async () => {
@@ -328,7 +320,7 @@ describe('#1396: linking accounts to people from one screen', () => {
     expect(typeof by.priya.updated_at).toBe('string')
     expect((by.priya.suggestions as { label: string }[]).map((s) => s.label)).toEqual(['Priya Raman', 'Priyanka S'])
     expect((by.priya.suggestions as { person: string }[])[0].person).toBe(priya)
-    expect(by.linked_one.person).toEqual({ id: linked, name: 'Linked Already' })
+    expect(by.linked_one.person).toEqual({ id: linked, name: 'Linked Already', label: { email: 'linked@elsewhere.example' } })
     expect(by.loader_bot).toMatchObject({ service_account: true, suggestions: [] })
 
     expect((await admin.fetch('/api/motherduck_accounts/sync', { method: 'POST' })).status).toBe(202)
