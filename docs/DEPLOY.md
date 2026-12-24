@@ -665,10 +665,13 @@ service account ends all its tokens.
 
 ## Email
 
-With `SMTP_HOST` unset, every outbound message lands in the Email Sink. Set
-`SMTP_HOST` and the same messages leave through that SMTP server. Production
-uses `smtp-relay.gmail.com` on port 587; TLS and certificate checks are always
-required. The variables are in the [Configuration](#configuration) table.
+With `SMTP_HOST` unset, no email leaves the site: every message is only stored
+in the Email Sink. An administrator then sees "Stored, not sent" on each one in
+the Email Queue and, on a production site, "This site sends no email" in
+[Instance health](#instance-health), with the steps below. Set `SMTP_HOST` and
+new messages leave through that SMTP server; those only stored are never sent
+later. Production uses `smtp-relay.gmail.com` on port 587; TLS and certificate
+checks are always required. The variables are in the [Configuration](#configuration) table.
 
 **Google Workspace SMTP relay.** Admin console: **Apps → Google Workspace →
 Gmail → Routing → SMTP relay service → Configure** — allowed senders: only
@@ -787,8 +790,8 @@ command, paste it into the System Settings form instead.
 (`/featherbase/admin/instance-health`) lists every check, and a banner shows
 on every Admin page while one fails. The release prints the same checks, and
 the `check_instance_health` job runs them every 15 minutes. Checks: a System
-Manager with an email address; recommended variables set; settings file
-applied; settings match the file; each enabled scheduled job ran recently;
+Manager with an email address; on a production site, email leaves the site;
+recommended variables set; settings file applied; settings match the file; each enabled scheduled job ran recently;
 each enabled app has its required settings and secrets; Administrator not on
 the default password.
 
