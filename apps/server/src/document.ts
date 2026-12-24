@@ -1759,7 +1759,7 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 }
 
 // DOC-006: a row referenced by Reference columns anywhere cannot be deleted.
-/** `trusted`: the platform's own removal (an app's uninstall takes its fixtures away), whoever a row is kept to. */
+/** `trusted`: the platform's own removal (an app's uninstall takes its fixtures away), told plainly that a row has gone. */
 type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean }
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: DeleteOptions = {}) {
   return appOperation(() => deleteDocImpl(table, name, user, opts))
@@ -1792,7 +1792,7 @@ async function deleteDocImpl(
     const [existing] = await tx`
       select * from ${tx(await tableRelation(table))} where ${tx(meta.row_key)} = ${name} for update`
     if (!existing) return refuseMissingRow(meta, name, user, 'delete', opts.trusted)
-    if (!opts.trusted) await assertRowReach(user, meta, existing as RowValues, 'delete')
+    await assertRowReach(user, meta, existing as RowValues, 'delete')
     // #610: a comment or file on a row is removed only by someone who may
     // open that row, as only they may read it (#342, #609).
     if (ROW_ATTACHED_TABLES.has(meta.name)) await assertAttachedRowReadable(meta.name, existing as RowValues, user)
