@@ -176,3 +176,24 @@ test('Timeline: a bar resized after someone else deleted its row says why it did
   pointer(screen.getByTestId('gantt-view'), 'pointerup')
   expect(await screen.findByTestId('gantt-error')).toHaveTextContent(/not found/i)
 })
+
+test('Timeline: a bar resized with the pointer let go outside the view is saved, and a pointer taken away ends it unsaved', async ({ admin }) => {
+  await seedSchedule(admin, { row_id: 't1', title: 'Design', start_date: '2026-03-02', end_date: '2026-03-05' })
+  await renderApp(`/featherbase/admin/table/${tableSlug(SCHED)}/view/gantt`, admin)
+  const handle = await screen.findByTestId('gantt-resize-t1')
+  const end = () => screen.getByTestId('gantt-bar-t1').dataset.end
+  pointer(handle, 'pointerdown', 100)
+  pointer(document.body, 'pointermove', 100 + 2 * 40)
+  await waitFor(() => expect(end()).toBe('2026-03-07'))
+  pointer(document.body, 'pointercancel')
+  await waitFor(() => expect(end()).toBe('2026-03-05'))
+  pointer(handle, 'pointerdown', 100)
+  pointer(document.body, 'pointermove', 100 + 3 * 40)
+  pointer(document.body, 'pointerup', 100 + 3 * 40)
+  await waitFor(async () => expect(String(((await admin.get(`/api/table/${enc(SCHED)}/t1`)) as { end_date: string }).end_date).slice(0, 10)).toBe('2026-03-08'))
+  await waitFor(() => expect(end()).toBe('2026-03-08'))
+  // Let go is let go: the bar follows the pointer no more.
+  pointer(screen.getByTestId('gantt-view'), 'pointermove', 100 + 6 * 40)
+  await new Promise((r) => setTimeout(r, 200))
+  expect(end()).toBe('2026-03-08')
+})
