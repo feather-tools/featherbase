@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
+import { commentBox } from './comment-box'
 
 const DT = 'Rsr Ticket'
 const ENC = encodeURIComponent(DT)
@@ -104,7 +105,7 @@ test('a comment on a row deleted meanwhile is refused and the draft is kept', as
   const panel = await screen.findByTestId('activity-timeline')
   await waitFor(() => expect(panel).toHaveTextContent('Administrator created this'))
   await admin.delete(`/api/table/${ENC}/${rowId}`)
-  await user.type(within(panel).getByTestId('comment-input'), 'still there?')
+  await user.type(await commentBox(within(panel)), 'still there?')
   await user.click(within(panel).getByTestId('comment-submit'))
   expect(await within(panel).findByText(/not found/i)).toBeInTheDocument()
   expect(within(panel).getByTestId('comment-input')).toHaveValue('still there?')

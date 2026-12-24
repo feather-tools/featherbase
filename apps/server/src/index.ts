@@ -14,7 +14,6 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { hiddenNotesLeftOut } from './private-notes'
 import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
@@ -42,6 +41,7 @@ import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirec
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
 import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { isSensitiveColumn } from './sensitive-columns'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -118,7 +118,7 @@ import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
 import { loadScriptReports, runScriptReport, scriptReportMeta } from './script-report'
 import { readGlossary, takeAppWording } from './glossary'
-import { who, type Env } from './route-context'
+import { viewerOf, who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
@@ -1202,7 +1202,7 @@ app.get('/api/activity_feed', async (c) => {
     with stream as (
       -- #1496: a change made while acting carries its tester, so the feed says both.
       select created_by as who, 'change'::text as kind, ref_table as sub, ref_name as label, created_at as at, row_id::text as id, data->'acting'->>'tester' as tester
-      from version where ${privateChanges.frag} and ${hiddenNotesLeftOut('Version', 'version', user)}
+      from version where ${privateChanges.frag}
       union all
       select "user", 'login', null, null, created_at, row_id::text, null
       from activity_log where operation = 'login'
@@ -1826,7 +1826,7 @@ app.post('/api/table_view_default/:table/undo', async (c) =>
 app.get('/api/activity/:table/:name', async (c) => {
   const table = c.req.param('table')
   const name = c.req.param('name')
-  return c.json(await documentActivity(table, name, who(c)))
+  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c) })
 })
 
 // EML-006 / UI-017: assign a document to a user. Creates a ToDo in their
@@ -2129,7 +2129,10 @@ app.get('/api/table/:table', async (c) => {
     const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
-    const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)
+    // #1342: no read or write takes a credential column, so neither list offers one.
+    const names = (selection: ReadonlySet<string>) => meta.columns
+      .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
+      .map((column) => column.column_name)
     return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {

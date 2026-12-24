@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { Conversation, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
 import { LookOnly } from '@featherbase/ui-kit'
+import { commentBox } from './comment-box'
 
 const KAVITHA = { row_id: 'psn_kavitha', name: 'Kavitha Ram' }
 const PRIYA = { row_id: 'psn_priya', name: 'Priya Raman' }
@@ -15,7 +16,7 @@ const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
 function said(row_id: string, by: typeof KAVITHA, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
   return {
     row_id, content, created_by: by.row_id, author_name: by.name, created_at: '2026-12-21T09:40:00', updated_at: '2026-12-21T09:40:00', kind: 'Comment',
-    reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more,
+    reply_to: null, reply_as: null, question: null, may: ['reply'], ...more,
   }
 }
 const open = { state: 'Open' as const, with: KAVITHA, needed_by: '2026-12-24', overdue: false, passes: [] }
@@ -38,29 +39,27 @@ const refuse = (words: string) => vi.fn(() => Promise.reject(new Error(words)))
 
 describe('the writing box', () => {
   test.each([
-    ['Comment', 'Write a comment. Use @ to name someone.', 'Comment'],
-    ['Note', 'A link, a number, an idea worth finding again', 'Keep Note'],
+    ['Comment', 'Write a comment. Use @ to name someone.', 'Post Comment'],
+    ['Note', 'A link, a number, an idea worth finding again', 'Save Note'],
     ['Decision', 'What was decided?', 'Record Decision'],
-  ] as const)('writes a %s, then is empty and plain again', async (kind, box, button) => {
+  ] as const)('writes a %s, then is one line again, with the keyboard on it', async (kind, box, button) => {
     const { onComment } = draw()
-    const kinds = () => within(screen.getByRole('group', { name: 'Kind' }))
-    await userEvent.click(kinds().getByRole('button', { name: kind }))
+    await press(kind === 'Comment' ? 'Write a comment' : kind, screen.getByRole('region', { name: 'Write' }))
+    expect(screen.getByRole('textbox', { name: box })).toHaveFocus()
     await userEvent.type(screen.getByRole('textbox', { name: box }), ' We agreed ')
-    await userEvent.click(writing().getAllByRole('button', { name: button }).at(-1)!)
+    await press(button)
     expect(onComment).toHaveBeenCalledExactlyOnceWith({ kind, content: 'We agreed' })
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Write a comment. Use @ to name someone.' })).toHaveValue(''))
-    expect(kinds().getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Write a comment' })).toHaveFocus())
+    expect(writing().queryByRole('textbox')).toBeNull()
   })
 
-  test('only a note can be kept to oneself, and changing the kind keeps the words', async () => {
+  test('changing the kind keeps the words, and none asks who sees them', async () => {
     const { onComment } = draw()
-    const seen = () => screen.getByRole('combobox', { name: 'Seen by' })
-    expect(within(seen()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Seen by: Everyone who can open this'])
-    await userEvent.type(writing().getByRole('textbox'), 'Yearly price')
+    await userEvent.type(await commentBox(), 'Yearly price')
     await press('Note', screen.getByRole('group', { name: 'Kind' }))
-    await userEvent.selectOptions(seen(), 'Seen by: Only me')
-    await press('Keep Note')
-    expect(onComment).toHaveBeenCalledWith({ kind: 'Note', content: 'Yearly price', only_me: true })
+    expect(screen.queryByText(/Seen by/)).toBeNull()
+    await press('Save Note')
+    expect(onComment).toHaveBeenCalledWith({ kind: 'Note', content: 'Yearly price' })
   })
 
   test('a question goes to one person, found by name, with a date where given', async () => {
@@ -71,23 +70,27 @@ describe('the writing box', () => {
     await userEvent.type(who, 'aru')
     await userEvent.click(await screen.findByRole('option', { name: 'Arun Das · Head Office' }))
     expect(findPeople).toHaveBeenLastCalledWith('aru')
-    expect(who).toHaveValue('Arun Das · Head Office')
     expect(screen.queryByRole('listbox')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Needed By (Optional)'), { target: { value: '2026-12-23' } })
-    await press('Ask')
-    expect(onComment).toHaveBeenCalledWith({ kind: 'Question', content: 'When can they come?', asked_of: 'psn_arun', needed_by: '2026-12-23' })
+    // The person is named as anywhere else, and the sentence goes on to the day.
+    expect(writing().getByRole('link', { name: 'Arun Das' })).toHaveAttribute('href', expect.stringContaining('psn_arun'))
+    expect(screen.getByLabelText('Needed By (Optional)')).toHaveFocus()
+    expect(writing().getByText('Arun is told now.')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Needed By (Optional)'), { target: { value: '2030-12-23' } })
+    await press('Ask Question')
+    expect(onComment).toHaveBeenCalledWith({ kind: 'Question', content: 'When can they come?', asked_of: 'psn_arun', needed_by: '2030-12-23' })
   })
 
   test('nothing is sent with no words, or for nobody chosen from the list', async () => {
     const { onComment } = draw()
-    await press('Comment', screen.getByRole('region', { name: 'Write' }).lastElementChild as HTMLElement)
+    await commentBox()
+    await press('Post Comment')
     await press('Question')
     await userEvent.type(writing().getByRole('textbox'), 'When?')
-    await press('Ask')
+    await press('Ask Question')
     const who = screen.getByRole<HTMLInputElement>('combobox', { name: 'Who Is It For?' })
     await userEvent.type(who, 'Arun')
     expect(who.validationMessage).toBe('Choose someone from the list.')
-    await press('Ask')
+    await press('Ask Question')
     expect(onComment).not.toHaveBeenCalled()
   })
 
@@ -100,8 +103,9 @@ describe('the writing box', () => {
     await userEvent.keyboard('{ArrowUp}')
     expect(who).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: /Meena/ }).id)
     await userEvent.keyboard('{ArrowUp}{Enter}')
-    expect(who).toHaveValue('Arun Das · Head Office')
-    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    await press('Choose Someone Else')
+    expect(screen.getByRole('combobox', { name: 'Who Is It For?' })).toHaveFocus()
     expect(await within(await screen.findByRole('listbox')).findAllByRole('option')).toHaveLength(2)
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('listbox')).toBeNull()
@@ -135,12 +139,31 @@ describe('the writing box', () => {
     expect(await screen.findByText('You are signed out.')).toBeInTheDocument()
   })
 
+  test('someone the reader may not open is named, and is no link', async () => {
+    draw({ findPeople: async () => [{ row_id: 'psn_arun', label: 'Arun Das · Head Office', can_open: false }] })
+    await press('Question')
+    expect(writing().getByText('Whoever you choose is told now.')).toBeVisible()
+    await userEvent.click(screen.getByRole('combobox', { name: 'Who Is It For?' }))
+    await userEvent.click(await screen.findByRole('option'))
+    expect(writing().getByText('Arun Das')).toBeVisible()
+    expect(writing().queryByRole('link')).toBeNull()
+  })
+
+  test('Cancel puts the box away with its words', async () => {
+    draw()
+    await press('Note')
+    await userEvent.type(await commentBox(), 'Yearly price')
+    await press('Cancel')
+    expect(screen.getByRole('button', { name: 'Write a comment' })).toHaveFocus()
+    expect(await commentBox()).toHaveValue('')
+  })
+
   test("a refusal is shown in the server's words, what was typed stays, and the button waits while the call is out", async () => {
     let answer!: (reason: unknown) => void
     const onComment = vi.fn(() => new Promise((_, reject) => { answer = reject }))
     draw({ onComment })
-    await userEvent.type(writing().getByRole('textbox'), 'They arrived')
-    const button = writing().getAllByRole('button', { name: 'Comment' }).at(-1)!
+    await userEvent.type(await commentBox(), 'They arrived')
+    const button = writing().getByRole('button', { name: 'Post Comment' })
     await userEvent.click(button)
     expect(button).toBeDisabled()
     answer(new Error('You may not comment on this record.'))
@@ -155,17 +178,17 @@ describe('the writing box', () => {
 })
 
 describe('a conversation', () => {
-  const change = { key: 'v1', by: ARUN, at: '2026-12-21T09:58:00', content: 'changed Status from New to In progress' }
+  const change = { key: 'v1', by: ARUN, at: '2026-12-21T09:58:00', details: 'Status New → In progress' }
 
-  test('puts comments and changes in the order they happened, each person a link to them', () => {
+  test('puts comments and changes in the order they happened, the newest first, each person a link to them', () => {
     draw({
       comments: [said('D', KAVITHA, 'Replace it.', { kind: 'Decision', created_at: '2026-12-22T09:15:00' }), said('C', PRIYA, 'It jams.')],
       changes: [change],
     })
     const words = screen.getByRole('region', { name: 'Comments And History' }).textContent!
-    expect(words.indexOf('It jams.')).toBeLessThan(words.indexOf('changed Status'))
-    expect(words.indexOf('changed Status')).toBeLessThan(words.indexOf('Replace it.'))
-    expect(words).toContain('Arun Das changed Status from New to In progress · 21-Dec-2026 09:58')
+    expect(words.indexOf('Replace it.')).toBeLessThan(words.indexOf('Status New'))
+    expect(words.indexOf('Status New')).toBeLessThan(words.indexOf('It jams.'))
+    expect(words).toContain('Arun DasStatus New → In progress9:58 am')
     for (const p of [KAVITHA, PRIYA, ARUN]) expect(screen.getByRole('link', { name: p.name })).toHaveAttribute('href', rowHref('Person', p.row_id))
   })
 
@@ -181,6 +204,7 @@ describe('a conversation', () => {
 
   test('shows one kind at a time, and says when there is none', async () => {
     draw({ comments: [said('C', PRIYA, 'It jams.'), said('Q', PRIYA, 'May we?', { kind: 'Question', question: open }), said('N', ARUN, 'A link', { kind: 'Note' })], changes: [change] })
+    await press('View')
     const show = screen.getByRole('group', { name: 'Show' })
     await press('Questions', show)
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Question by Priya Raman'])
@@ -188,7 +212,7 @@ describe('a conversation', () => {
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Note by Arun Das'])
     await press('Changes', show)
     expect(screen.queryByRole('article')).toBeNull()
-    expect(screen.getByText(/changed Status/)).toBeVisible()
+    expect(screen.getByText(/Status New/)).toBeVisible()
     await press('Decisions', show)
     expect(screen.getByText('Nothing of this kind here yet.')).toBeInTheDocument()
     await press('Everything', show)
@@ -199,16 +223,16 @@ describe('a conversation', () => {
     draw({ comments: [said('C', PRIYA, 'It jams.')] })
     await press('Reply')
     await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when')
+    await press('View')
     await press('Notes', screen.getByRole('group', { name: 'Show' }))
-    await press('Everything')
+    await press('Show everything')
     expect(screen.getByRole('textbox', { name: 'Your Reply' })).toHaveValue('Since when')
   })
 
   test('a web address in the words is a link, without the full stop after it', () => {
-    draw({ comments: [said('N', ARUN, 'See https://example.com/jam. Then call.', { kind: 'Note', only_me: true })] })
+    draw({ comments: [said('N', ARUN, 'See https://example.com/jam. Then call.', { kind: 'Note' })] })
     expect(screen.getByRole('link', { name: 'https://example.com/jam' })).toHaveAttribute('href', 'https://example.com/jam')
     expect(entry('Note by Arun Das')).toHaveTextContent('See https://example.com/jam. Then call.')
-    expect(screen.getByText('Only you')).toBeInTheDocument()
   })
 
   test('replies are folded behind their count; the answer is always in view, above them', async () => {
@@ -235,19 +259,18 @@ describe('a conversation', () => {
 describe('a question', () => {
   const asked = (may: ConversationComment['may'], question: Partial<NonNullable<ConversationComment['question']>> = {}) =>
     said('Q', PRIYA, 'May we use floor 1?', { kind: 'Question', may, question: { ...open, ...question } })
-  const buttons = () => within(entry('Question by Priya Raman')).getAllByRole('button').map((b) => b.textContent)
+  const buttons = () => within(entry('Question by Priya Raman')).getAllByRole('button', { name: /^(?!Show more)/ }).map((b) => b.getAttribute('aria-label') ?? b.textContent)
 
   test('says its state, who it is with, when it is needed and who passed it on', () => {
     draw({ comments: [asked([], { with: MEENA, passes: [{ from: ARUN, to: MEENA, words: 'Accounts keeps the bills.', at: '2026-12-21T10:30:00' }, { from: PRIYA, to: ARUN, words: null, at: '2026-12-21T10:20:00' }] })] })
     const q = entry('Question by Priya Raman')
-    expect(q).toHaveTextContent('Waiting for an answer')
-    expect(q).toHaveTextContent(/For\s*Meena Joseph\s*· needed by 24-Dec-2026/)
-    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec-2026 10:30 [^:]+: “Accounts keeps the bills\.”/)
-    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec-2026 10:20 /)
+    expect(q).toHaveTextContent(/for\s*Meena Joseph\s*· Waiting for Meena, by 24-Dec/)
+    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec, 10:30 am: “Accounts keeps the bills\.”/)
+    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec, 10:20 am/)
   })
 
   test.each([
-    [{ overdue: true }, 'Overdue'], [{ state: 'Answered' as const, overdue: true }, 'Answered'], [{ state: 'Closed' as const, needed_by: null }, 'Closed'],
+    [{ overdue: true }, 'Waiting for Kavitha, overdue since 24-Dec'], [{ state: 'Answered' as const, overdue: true }, 'Answered'], [{ state: 'Closed' as const, needed_by: null }, 'Closed'],
   ])('in state %o reads %s', (question, words) => {
     draw({ comments: [asked([], question)] })
     expect(entry('Question by Priya Raman')).toHaveTextContent(words)
@@ -255,27 +278,48 @@ describe('a question', () => {
 
   test('offers only what the person may do', () => {
     const { again } = draw({ comments: [asked(['reply', 'answer', 'pass_on'])] })
-    expect(buttons()).toEqual(['Answer', 'Pass On', 'Reply', 'More'])
+    expect(buttons()).toEqual(['Reply', 'More'])
+    expect(entry('Question by Priya Raman')).toHaveTextContent('Waiting for you, by 24-Dec')
     again({ comments: [asked(['reply', 'close', 'ask_again'], { state: 'Answered' })] })
     expect(buttons()).toEqual(['Close Question', 'Ask Again', 'Reply', 'More'])
     again({ comments: [asked(['reply'], { state: 'Answered' })] })
     expect(buttons()).toEqual(['Reply', 'More'])
-    expect(screen.getByText('Waiting for Priya to close it')).toBeInTheDocument()
+    expect(screen.getByText(/Answered$/)).toHaveAttribute('title', 'Waiting for Priya to close it. It was needed by 24-Dec-2026.')
     again({ comments: [asked([])] })
     expect(buttons()).toEqual(['More'])
   })
 
   test('is answered, and says who closes it', async () => {
-    const { onReply } = draw({ comments: [asked(['answer'])] })
-    await press('Answer')
+    const { onReply } = draw({ comments: [asked(['reply', 'answer'])], onReply: vi.fn(async () => ({ reply_as: 'Answer' })) })
+    await press('Reply')
     expect(screen.getByText('Priya is told, and closes the question once satisfied.')).toBeInTheDocument()
-    await press('Answer')
+    await press('Reply')
     expect(onReply).not.toHaveBeenCalled()
-    await userEvent.type(screen.getByRole('textbox', { name: 'Your Answer' }), 'Yes.')
-    await press('Answer')
-    expect(onReply).toHaveBeenCalledExactlyOnceWith('Q', { content: 'Yes.', reply_as: 'Answer' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Yes.')
+    await press('Reply')
+    expect(onReply).toHaveBeenCalledExactlyOnceWith('Q', { content: 'Yes.' })
     expect(await screen.findByRole('status')).toHaveTextContent('Answered. Priya can now close it or ask again.')
-    expect(screen.queryByRole('textbox', { name: 'Your Answer' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
+  })
+
+  test('a reply sent after somebody else answered is not called an answer, and shows in the thread', async () => {
+    const waiting = asked(['reply', 'answer'])
+    const { again } = draw({ comments: [waiting], onReply: vi.fn(async () => { again({ comments: [waiting, said('R', ARUN, 'Yes.', { reply_to: 'Q' })] }); return { reply_as: null } }) })
+    await press('Reply')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Yes.')
+    await press('Reply')
+    expect(await screen.findByText('Yes.')).toBeInTheDocument()
+    expect(screen.queryByText(/^Answered\. /)).toBeNull()
+  })
+
+  test('a reply from its asker is not called an answer', async () => {
+    draw({ comments: [asked(['reply', 'close_unanswered'])] })
+    await press('Reply')
+    expect(screen.queryByText(/closes the question once satisfied/)).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'The black one.')
+    await press('Reply')
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull())
+    expect(screen.queryByText(/^Answered\. /)).toBeNull()
   })
 
   test('is asked again with what is still missing, and its thread opens', async () => {
@@ -290,13 +334,35 @@ describe('a question', () => {
 
   test('is passed on to someone, with or without a word', async () => {
     const { onPassOn } = draw({ comments: [asked(['pass_on'])] })
-    await press('Pass On')
+    await press('More')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Pass On' }))
     await userEvent.click(screen.getByRole('combobox', { name: 'Who Knows The Answer?' }))
     await userEvent.click(await screen.findByRole('option', { name: /Meena/ }))
     await userEvent.type(screen.getByRole('textbox', { name: 'A Word For Them (Optional)' }), 'You signed it')
     await press('Pass On')
     expect(onPassOn).toHaveBeenCalledWith('Q', { to: 'psn_meena', words: 'You signed it' })
     expect(await screen.findByRole('status')).toHaveTextContent('Passed on to Meena.')
+  })
+
+  test('still waiting, is closed by its asker with or without a reason', async () => {
+    const { onClose } = draw({ comments: [asked(['reply', 'close_unanswered', 'edit'])] })
+    expect(buttons()).toEqual(['Close Question', 'Reply', 'More'])
+    await press('Close Question')
+    expect(screen.getByText('Kavitha is told that no answer is needed.')).toBeInTheDocument()
+    expect(screen.getByText('Ctrl+Enter to close')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Why It Is No Longer Needed (Optional)' }), 'Found it')
+    await press('Close Question')
+    expect(onClose).toHaveBeenLastCalledWith('Q', 'Found it')
+    expect(await screen.findByRole('status')).toHaveTextContent('Question closed.')
+    await press('Close Question')
+    await press('Close Question')
+    expect(onClose).toHaveBeenLastCalledWith('Q', '')
+  })
+
+  test.each([['Found it', 'Closed without an answer'], [null, 'Closed without an answer']])('closed unanswered with the reason %s says so', (words, state) => {
+    draw({ comments: [asked([], { state: 'Closed', no_longer_needed: { words } })] })
+    expect(entry('Question by Priya Raman')).toHaveTextContent(state)
+    expect(screen.queryByText(/No longer needed/)?.textContent ?? null).toBe(words && `No longer needed: “${words}”`)
   })
 
   test('is closed by whoever may; a refusal is shown under it', async () => {
@@ -311,6 +377,23 @@ describe('a question', () => {
 })
 
 describe('under any comment', () => {
+  test.each([['Edit', 'Your Comment'], ['Reply', 'Your Reply']])('Cancel in %s gives the keyboard back to the comment', async (does, box) => {
+    draw({ comments: [said('C', KAVITHA, 'It jams.', { may: ['reply', 'edit'] }), said('D', KAVITHA, 'Another.', { created_at: '2026-12-21T09:00:00' })] })
+    const comment = screen.getAllByRole('article')[0]!
+    if (does === 'Edit') { await press('More', comment); await userEvent.click(screen.getByRole('menuitem', { name: does })) } else await press(does, comment)
+    await userEvent.type(screen.getByRole('textbox', { name: box }), ' Often')
+    await press('Cancel')
+    expect(within(comment).getByRole('button', { name: 'More' })).toHaveFocus()
+  })
+
+  test('editing starts at the end of the words', async () => {
+    draw({ comments: [said('C', KAVITHA, 'It jams.', { may: ['edit'] })] })
+    await press('More')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your Comment' })
+    expect([box, box.selectionStart, box.selectionEnd]).toEqual([document.activeElement, 8, 8])
+  })
+
   test('a refused reply keeps its words, and Cancel puts the buttons back', async () => {
     draw({ comments: [said('C', PRIYA, 'It jams.')], onReply: refuse('This record is archived.') })
     await press('Reply')
@@ -354,11 +437,19 @@ describe('under any comment', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Its Kind' })).toBeNull())
   })
 
+  test('says its kind in a word; a plain comment says none', () => {
+    draw({ comments: [said('C', PRIYA, 'It jams.'), said('N', PRIYA, 'Serial 4471', { kind: 'Note' }), said('D', PRIYA, 'We repair it', { kind: 'Decision' })] })
+    expect(screen.getAllByRole('article').map((one) => one.getAttribute('aria-label'))).toHaveLength(3)
+    expect(entry('Comment by Priya Raman')).not.toHaveTextContent('Comment')
+    expect(within(entry('Note by Priya Raman')).getByText('Note')).toBeVisible()
+    expect(within(entry('Decision by Priya Raman')).getByText('Decision')).toBeVisible()
+  })
+
   test.each([
     ['someone else', { may: ['reply'] }, ['Copy Link']],
+    ['a question that waits for you', { kind: 'Question', may: ['reply', 'answer', 'pass_on', 'make_ticket'], question: open }, ['Pass On', 'Turn Into A Ticket', 'Copy Link']],
     ['a question', { kind: 'Question', may: ['edit'], question: open }, ['Copy Link', 'Edit']],
-    ['a note only its writer sees', { kind: 'Note', may: ['edit'], only_me: true }, ['Copy Link', 'Edit']],
-    ['any other note', { kind: 'Note', may: ['edit'] }, ['Copy Link', 'Edit', 'Change Its Kind']],
+    ['a note', { kind: 'Note', may: ['edit'] }, ['Copy Link', 'Edit', 'Change Its Kind']],
   ] satisfies [string, Partial<ConversationComment>, string[]][])('More, for %s', async (_, more, items) => {
     draw({ comments: [said('C', PRIYA, 'Call before noon', more)] })
     await press('More')
@@ -413,7 +504,7 @@ describe('following', () => {
     draw({ follow: 'Following', onFollow })
     await press('Following')
     expect(screen.getByRole('menuitemradio', { name: /^✓ Following/ })).toHaveAttribute('aria-checked', 'true')
-    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Muted/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^MutedTold only about a question to you, or an answer to yours$/ }))
     expect(onFollow).toHaveBeenCalledWith('Muted')
     expect(screen.queryByRole('menu')).toBeNull()
     await press('Following')
@@ -460,11 +551,11 @@ test('while only viewing as someone, whatever changes something explains itself,
     await waitFor(() => expect(screen.queryByTestId('look-only-window')).toBeNull())
   }
   const question = entry('Question by Priya Raman')
-  for (const name of ['Answer', 'Pass On', 'Reply']) await explained(name, question)
+  await explained('Reply', question)
   await explained('Follow')
-  await explained('Comment', screen.getByRole('region', { name: 'Write' }).querySelector<HTMLElement>(':scope > :last-child')!)
+  for (const way of ['Write a comment', 'Note']) await explained(way, screen.getByRole('region', { name: 'Write' }))
   await press('More', question)
-  for (const item of ['Turn Into A Ticket', 'Edit']) {
+  for (const item of ['Pass On', 'Turn Into A Ticket', 'Edit']) {
     fireEvent.click(screen.getByRole('menuitem', { name: item }))
     fireEvent.click(within(await screen.findByTestId('look-only-window')).getAllByRole('button').at(-1)!)
   }

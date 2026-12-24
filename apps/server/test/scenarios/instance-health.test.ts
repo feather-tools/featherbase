@@ -52,3 +52,55 @@ scenario('An instance lacks a Table the scope provider lists as optional', async
   })
 })
 
+
+// #1814: every job waited half an hour for a long one, and each was reported as a stopped worker.
+const NOW = new Date()
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000)
+/** A job every minute, late by `last` minutes with its next run waiting, and another job that is its reason. */
+async function heldUp(last: number) {
+  await sql`delete from background_job`
+  await sql`update scheduled_job set last_run_at = ${NOW}, last_duration_ms = 5, last_outcome = 'success'`
+  await sql`insert into scheduled_job ${sql([
+    { row_id: 'held_up', method: 'held_up', title: 'Held up', cadence: 'every minute', enabled: true, last_run_at: ago(last), last_outcome: 'success', last_duration_ms: 5 },
+    { row_id: 'long_one', method: 'long_one', title: 'Sync the org chart', cadence: 'daily', enabled: true, last_run_at: ago(24 * 60), last_outcome: 'success', last_duration_ms: 5 },
+  ])}`
+  await sql`insert into background_job ${sql({ row_id: 'held_up', method: 'held_up', job_status: 'queued', run_at: ago(last - 1), trigger: 'schedule' })}`
+}
+const longOneRuns = (since: number) =>
+  sql`insert into background_job ${sql({ row_id: 'long_one', method: 'long_one', job_status: 'running', run_at: ago(since), updated_at: ago(since), trigger: 'schedule' })}`
+const heldUpCheck = async () => (await runHealthChecks({ now: NOW })).find((c) => c.key === 'scheduled-job:held_up')!
+
+scenario('A long job holds up a short one', async ({}, step) => {
+  await step('a job that runs every minute last ran 35 minutes ago and its next run is waiting', () => heldUp(35))
+  await step('another job, "Sync the org chart", has been running for 34 minutes', () => longOneRuns(34))
+  let seen!: HealthCheck
+  await step('a System Manager looks at Instance Health', async () => { seen = await heldUpCheck() })
+  await step("the late job's check passes and says it is waiting for \"Sync the org chart\"", () => {
+    expect(seen).toMatchObject({ ok: true, fix: null })
+    expect(seen.message).toMatch(/^Waiting for "Sync the org chart", running since .*\. Jobs run one at a time\.$/)
+  })
+})
+
+scenario('The long job has just ended', async ({}, step) => {
+  await step('a job that runs every minute last ran 35 minutes ago and its next run is waiting', () => heldUp(35))
+  await step('another job, "Sync the org chart", ran for 34 minutes and ended a minute ago', () =>
+    sql`insert into job_execution ${sql({ row_id: 'long_one_ran', job: 'long_one', method: 'long_one', attempt: 1, outcome: 'success', started_at: ago(35), duration_ms: 34 * 60_000 })}`)
+  let seen!: HealthCheck
+  await step('a System Manager looks at Instance Health', async () => { seen = await heldUpCheck() })
+  await step("the late job's check passes and says it waited for \"Sync the org chart\"", () => {
+    expect(seen).toMatchObject({ ok: true, fix: null })
+    expect(seen.message).toMatch(/^Runs next: it waited for "Sync the org chart", which ended .*\. Jobs run one at a time\.$/)
+  })
+})
+
+scenario('The long job never ends', async ({}, step) => {
+  await step('a job that runs every minute last ran three hours ago and its next run is waiting', () => heldUp(180))
+  await step('another job, "Sync the org chart", has been running for almost three hours', () => longOneRuns(179))
+  let seen!: HealthCheck
+  await step('a System Manager looks at Instance Health', async () => { seen = await heldUpCheck() })
+  await step("the late job's check fails, saying that \"Sync the org chart\" may be stuck", () => {
+    expect(seen).toMatchObject({ ok: false, severity: 'error' })
+    expect(seen.message).toContain('has not run since')
+    expect(seen.fix).toContain('"Sync the org chart" may be stuck')
+  })
+})
