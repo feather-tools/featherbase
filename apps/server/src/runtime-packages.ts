@@ -915,7 +915,7 @@ export function runPublicPackageRead(app: string, read: string, input: unknown, 
 
 /** One of an app's operations as its app describes it; `description: null` where the app says nothing. */
 export interface OfferedOperation { name: string; description: string | null; input?: Record<string, string>; destructive?: true }
-export interface OfferedApp { app: string; title: string; summary?: string; actions: OfferedOperation[]; reads: OfferedOperation[] }
+export interface OfferedApp { app: string; title: string; summary?: string; /** Its own Tables that its actions work on and the caller may read. */ tables: string[]; actions: OfferedOperation[]; reads: OfferedOperation[] }
 
 /**
  * #1806: GET /api/app_operations. The apps `user` may use, and in each the actions and reads their roles allow,
@@ -943,8 +943,11 @@ export async function appOperationsFor(user: string): Promise<OfferedApp[]> {
       })
     const actions = describe('action', pkg.actions?.operations, pkg.actions?.handlers)
     const reads = describe('read', pkg.reads?.operations, pkg.reads?.handlers)
-    if (actions.length + reads.length)
-      offered.push({ app: pkg.name, title: pkg.title, ...(pkg.manifest.summary && { summary: pkg.manifest.summary }), actions, reads })
+    if (!(actions.length + reads.length)) continue
+    const tables: string[] = []
+    if (actions.length) for (const { name } of pkg.manifest.tables)
+      if (pkg.actions?.tables.includes(name) && await hasPermission(user, name, 'read')) tables.push(name)
+    offered.push({ app: pkg.name, title: pkg.title, ...(pkg.manifest.summary && { summary: pkg.manifest.summary }), tables, actions, reads })
   }
   return offered
 }

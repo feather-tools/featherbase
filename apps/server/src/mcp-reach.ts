@@ -66,7 +66,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'POST /api/pages/:name/problem': out('browser'),
 
   // An app's own actions and reads.
-  'GET /api/app_operations': by('list_app_actions'),
+  'GET /api/app_operations': by('list_app_actions', 'describe_table'),
   'POST /api/app_actions/:app/:action': by('run_app_action'),
   'POST /api/app_reads/:app/:read': by('run_app_read'),
   'GET /api/app_reads/:app/:read/access': out('screen'),

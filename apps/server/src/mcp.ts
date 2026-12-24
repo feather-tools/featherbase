@@ -74,8 +74,14 @@ const rowPath = (table: string, id: string) => `${tablePath(table)}/${encodeURIC
 const readableColumns = (meta: TableMetaReply) =>
   meta.columns.filter((column) => meta.readable_columns.includes(column.column_name) && !LAYOUT_TYPES.has(column.column_type))
 
+/** What an agent's app tells it when it connects, before any tool is read. */
+const INSTRUCTIONS = 'Featherbase holds Tables of rows, and apps that people work in. When you are asked for something an app does '
+  + '(raise a ticket, assign it, close it), call list_app_actions first and use the app\'s own action: the app\'s rules and its screen follow it, '
+  + 'and a plain change to the same row is often refused. Use the row tools for Tables no app has actions for. '
+  + 'You act as your person, with their rights and no more: a refusal is the answer they would get on the screen.'
+
 function buildServer(api: Api, tokenId: string): McpServer {
-  const server = new McpServer({ name: 'featherbase', version: '1.0.0' })
+  const server = new McpServer({ name: 'featherbase', version: '1.0.0' }, { instructions: INSTRUCTIONS })
   const tool: RegisterTool = (name, description, inputSchema, annotations, run) => {
     server.registerTool(name, { description, inputSchema, annotations }, (async (args: Parameters<typeof run>[0]) => {
       try {
@@ -110,7 +116,12 @@ function buildServer(api: Api, tokenId: string): McpServer {
         const nested = column.column_type === NESTED && column.row_table ? readableColumns(await meta(column.row_table)).map(describeColumn) : undefined
         columns.push({ ...describeColumn(column), ...(nested ? { columns: nested } : {}) })
       }
-      return { table: described.name, label: described.label || described.name, description: described.description, columns }
+      // #1806: an agent that starts from the Table finds the app whose actions change its rows, before a plain change is refused.
+      const { apps } = (await api('GET', '/api/app_operations')) as { apps: { app: string; title: string; tables: string[] }[] }
+      const through = apps.find((offered) => offered.tables.includes(described.name))
+      return { table: described.name, label: described.label || described.name, description: described.description,
+        ...(through ? { changed_through: { app: through.app, how: `${through.title} changes these rows through its own actions, such as adding one or giving it to someone: see list_app_actions with app "${through.app}"` } } : {}),
+        columns }
     })
 
   tool('query_rows',
@@ -148,14 +159,16 @@ function buildServer(api: Api, tokenId: string): McpServer {
     ({ table, id }) => api('GET', rowPath(table, id)))
 
   tool('create_row',
-    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. Returns the saved row.',
+    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. '
+    + 'Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). Returns the saved row.',
     { table: tableArg, values: valuesArg }, ADDS,
     ({ table, values }) => api('POST', tablePath(table), values))
 
   tool('update_row',
     'Change a row: only the columns named in values change. A nested-row list sent replaces the whole list. '
     + 'Pass the row\'s updated_at as you last read it: the change is refused if someone changed the row since, '
-    + 'so read it again and decide. Returns the saved row, with its new updated_at.',
+    + 'so read it again and decide. Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). '
+    + 'Returns the saved row, with its new updated_at.',
     { table: tableArg, id: idArg, values: valuesArg, updated_at: versionArg }, ALTERS,
     ({ table, id, values, updated_at }) => api('PATCH', rowPath(table, id), { ...values, updated_at }))
 

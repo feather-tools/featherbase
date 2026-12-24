@@ -112,7 +112,8 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
     ({ table, id, text }) => api('POST', tablePath('Comment'), { ref_table: table, ref_name: id, content: text }))
 
   tool('assign_row',
-    'Assign a row to a person: it goes on their list of things to do and they are told. assign_to is the person\'s id (find_people) or their email address.',
+    'Assign a row to a person: it goes on their list of things to do and they are told. assign_to is the person\'s id (find_people) or their email address. '
+    + 'An app may keep who has a row in its own way, which its screen shows (a ticket\'s Assigned To): where list_app_actions has an action that assigns, use that instead.',
     { table: tableArg, id: idArg, assign_to: z.string().min(1).describe('The person\'s id or email address'), description: z.string().optional().describe('What you ask of them') }, ADDS,
     ({ table, id, assign_to, description }) => api('POST', '/api/assign', { table, row_id: id, assign_to, ...(description ? { description } : {}) }))
 
