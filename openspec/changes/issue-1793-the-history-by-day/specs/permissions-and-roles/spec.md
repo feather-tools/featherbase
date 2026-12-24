@@ -12,7 +12,7 @@ Creating a person with roles SHALL record one history entry naming who created t
 Given the user is an administrator
 When the user creates a person with the role "Rh Clerk"
 Then the person's Activity shows the user created them
-And it shows "Roles: — → Rh Clerk"
+And it shows "Roles" as "— → Rh Clerk"
 ```
 
 #### Scenario: A person with only their creation entry can still be deleted

@@ -6,7 +6,7 @@ import type { ConversationComment, ConversationPeople, ConversationPerson, Conve
 import { MenuButton, MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
 import { Field, TextInput } from './Field'
-import { fmtDate, fmtInstant } from './format'
+import { fmtDate, fmtInstant, fmtShortDay, fmtTimeOfDay } from './format'
 import { WRITE_ATTRIBUTE, Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
@@ -16,6 +16,24 @@ import { StatusPill } from './StatusPill'
 import type { UnsentWords } from './unsent-words'
 
 // One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
+
+/** Which side of an entry its time is on. */
+export type TimeSide = 'Left' | 'Right'
+
+/** An entry of a day with its time beside it: a grid of the two, on either side (#1793). The time comes last in the
+ *  page, so whoever listens to it hears what happened first. */
+export const besideTimeClasses = (side: TimeSide, className?: string) => cx('grid items-baseline gap-x-2',
+  side === 'Left' ? 'grid-cols-[3.75rem_minmax(0,1fr)] *:col-start-2 [&>time]:col-start-1 [&>time]:text-right' : 'grid-cols-[minmax(0,1fr)_3.75rem] *:col-start-1 [&>time]:col-start-2 [&>time]:text-right', className)
+
+/** When something happened: the time of day, with its day where the entry isn't under one. Pointing at it says it all. */
+export function When({ at, withDay = false }: { at: string; withDay?: boolean }) {
+  const when = new Date(at)
+  return (
+    <time dateTime={when.toISOString()} title={fmtInstant(when)} data-testid="activity-time" className="row-start-1 text-xs whitespace-nowrap text-ink-subtle tabular-nums">
+      {withDay && `${fmtShortDay(when)}, `}{fmtTimeOfDay(when)}
+    </time>
+  )
+}
 
 const KIND_HUE: Partial<Record<ConversationComment['kind'], ChipHue>> = { Question: 'violet', Note: 'teal', Decision: 'blue' }
 
@@ -66,7 +84,7 @@ export function Words({ comment: { content: text, mentions = [] }, strong = fals
   )
 }
 
-function Head({ comment, people }: { comment: ConversationComment; people: ConversationPeople }) {
+function Head({ comment, people, timed = false }: { comment: ConversationComment; people: ConversationPeople; timed?: boolean }) {
   const hue = KIND_HUE[comment.kind]
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -74,7 +92,7 @@ function Head({ comment, people }: { comment: ConversationComment; people: Conve
       {comment.reply_as === 'Answer' && <Chip hue="green">Answer</Chip>}
       {comment.reply_as === 'Ask Again' && <Chip hue="violet">Asked Again</Chip>}
       <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
-      <span className="text-xs whitespace-nowrap text-ink-muted" data-testid="activity-time">{fmtInstant(comment.created_at)}</span>
+      {!timed && <When at={comment.created_at} withDay />}
     </div>
   )
 }
@@ -107,7 +125,7 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
       </div>
       {question.passes.map((pass) => (
         <p key={pass.at} className="text-xs text-ink-muted">
-          <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, {fmtInstant(pass.at)}
+          <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, <When at={pass.at} withDay />
           {pass.words && <>: “{pass.words}”</>}
         </p>
       ))}
@@ -224,13 +242,15 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, page, draft, onDraft, unsent, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid }: {
   comment: ConversationComment
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
   /** Filtered out: kept on the page unseen, so a reply being written is not lost. */
   hidden?: boolean
+  /** Under its day, with its time on this side; without it the comment says its day and time itself. */
+  time?: TimeSide
   /** Where its record is, for a copied link, when this is not the record's own page. */
   page?: string
   /** Kept by the page; without them a form lives as long as the comment is drawn. */
@@ -279,8 +299,9 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }
   return (
     <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
-      className={cx('flex flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
-      <Head comment={comment} people={people} />
+      className={time && besideTimeClasses(time)}>
+      <div className={cx('flex min-w-0 flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
+      <Head comment={comment} people={people} timed={!!time} />
       <Words comment={comment} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />
       {question && <QuestionLine question={question} people={people} />}
       {answers.length > 0 && <Replies replies={answers} people={people} />}
@@ -314,6 +335,8 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
           </div>
         )}
       {!form && closing.refusal && <Notice tone="negative">{closing.refusal}</Notice>}
+      </div>
+      {time && <When at={comment.created_at} />}
     </article>
   )
 }

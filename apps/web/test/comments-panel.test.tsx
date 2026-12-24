@@ -25,7 +25,7 @@ test('a change made elsewhere on the page shows at once, naming only the people 
   expect(screen.queryByTestId('activity-version')).toBeNull()
   edit()
   rerender(at('A', '2'))
-  expect(await screen.findByTestId('activity-diff')).toHaveTextContent('changed With from Someone to Ravi Nair')
+  expect(await screen.findByTestId('activity-diff')).toHaveTextContent('WithSomeone → Ravi Nair')
   expect(within(screen.getByTestId('activity-diff')).getAllByRole('link')).toHaveLength(1)
 })
 
@@ -311,8 +311,8 @@ test('of two names that begin alike, each @ links to the person it names', async
 
 test('a change reads by its column: a tick, a day, a time, and words as they are', async () => {
   record({ versions: [{ created_by: DEV, author_name: 'Dev', created_at: '2026-12-22T10:00:00Z', data: { changed: [['done', false, 'true'], ['due', '2026-12-01', '2026-12-24'], ['seen', null, '2026-12-22T09:30:00Z'], ['size', 'S', 'L']] } }] })
-  const lines = within(await screen.findByTestId('activity-diff')).getAllByRole('listitem').map((line) => line.textContent)
-  expect(lines).toEqual(['done: ✗ → ✓', 'due: 01-Dec-2026 → 24-Dec-2026', expect.stringMatching(/^seen: ∅ → 22-Dec-2026 \d\d:\d\d/), 'size: S → L'])
+  const lines = within(await screen.findByTestId('activity-diff')).getAllByRole('definition').map((value) => value.textContent)
+  expect(lines).toEqual(['✗ → ✓', '01-Dec-2026 → 24-Dec-2026', expect.stringMatching(/^— → 22-Dec-2026 \d\d:\d\d/), 'S → L'])
 })
 
 test('the people offered after an @ are chosen with the arrows, or put away with Escape', async () => {

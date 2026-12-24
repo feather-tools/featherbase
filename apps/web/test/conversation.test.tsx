@@ -153,17 +153,17 @@ describe('the writing box', () => {
 })
 
 describe('a conversation', () => {
-  const change = { key: 'v1', by: ARUN, at: '2026-12-21T09:58:00', content: 'changed Status from New to In progress' }
+  const change = { key: 'v1', by: ARUN, at: '2026-12-21T09:58:00', details: 'Status New → In progress' }
 
-  test('puts comments and changes in the order they happened, each person a link to them', () => {
+  test('puts comments and changes in the order they happened, the newest first, each person a link to them', () => {
     draw({
       comments: [said('D', KAVITHA, 'Replace it.', { kind: 'Decision', created_at: '2026-12-22T09:15:00' }), said('C', PRIYA, 'It jams.')],
       changes: [change],
     })
     const words = screen.getByRole('region', { name: 'Comments And History' }).textContent!
-    expect(words.indexOf('It jams.')).toBeLessThan(words.indexOf('changed Status'))
-    expect(words.indexOf('changed Status')).toBeLessThan(words.indexOf('Replace it.'))
-    expect(words).toContain('Arun Das changed Status from New to In progress · 21-Dec-2026 09:58')
+    expect(words.indexOf('Replace it.')).toBeLessThan(words.indexOf('Status New'))
+    expect(words.indexOf('Status New')).toBeLessThan(words.indexOf('It jams.'))
+    expect(words).toContain('Arun DasStatus New → In progress9:58 am')
     for (const p of [KAVITHA, PRIYA, ARUN]) expect(screen.getByRole('link', { name: p.name })).toHaveAttribute('href', rowHref('Person', p.row_id))
   })
 
@@ -179,6 +179,7 @@ describe('a conversation', () => {
 
   test('shows one kind at a time, and says when there is none', async () => {
     draw({ comments: [said('C', PRIYA, 'It jams.'), said('Q', PRIYA, 'May we?', { kind: 'Question', question: open }), said('N', ARUN, 'A link', { kind: 'Note' })], changes: [change] })
+    await press('View')
     const show = screen.getByRole('group', { name: 'Show' })
     await press('Questions', show)
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Question by Priya Raman'])
@@ -186,7 +187,7 @@ describe('a conversation', () => {
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Note by Arun Das'])
     await press('Changes', show)
     expect(screen.queryByRole('article')).toBeNull()
-    expect(screen.getByText(/changed Status/)).toBeVisible()
+    expect(screen.getByText(/Status New/)).toBeVisible()
     await press('Decisions', show)
     expect(screen.getByText('Nothing of this kind here yet.')).toBeInTheDocument()
     await press('Everything', show)
@@ -197,8 +198,9 @@ describe('a conversation', () => {
     draw({ comments: [said('C', PRIYA, 'It jams.')] })
     await press('Reply')
     await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when')
+    await press('View')
     await press('Notes', screen.getByRole('group', { name: 'Show' }))
-    await press('Everything')
+    await press('Show everything')
     expect(screen.getByRole('textbox', { name: 'Your Reply' })).toHaveValue('Since when')
   })
 
@@ -239,8 +241,8 @@ describe('a question', () => {
     const q = entry('Question by Priya Raman')
     expect(q).toHaveTextContent('Waiting for an answer')
     expect(q).toHaveTextContent(/For\s*Meena Joseph\s*· needed by 24-Dec-2026/)
-    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec-2026 10:30 [^:]+: “Accounts keeps the bills\.”/)
-    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec-2026 10:20 /)
+    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec, 10:30 am: “Accounts keeps the bills\.”/)
+    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec, 10:20 am/)
   })
 
   test.each([

@@ -1,0 +1,151 @@
+// #1793: a record's history by day, as any page draws it: plain props, no server.
+process.env.TZ = 'Asia/Kolkata'
+
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { fmtDayHeading, fmtTimeOfDay, signPageCallsAs } from '@featherbase/ui-kit'
+import { Conversation, type ConversationChange, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
+
+const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
+const RAVI = { row_id: 'psn_ravi', name: 'Ravi Nair' }
+const said = (row_id: string, at: string, content: string, more: Partial<ConversationComment> = {}): ConversationComment => ({
+  row_id, content, created_by: RAVI.row_id, author_name: RAVI.name, created_at: at, updated_at: at, kind: 'Comment', reply_to: null, reply_as: null, question: null, may: ['reply'], ...more,
+})
+const question = (row_id: string, at: string, content: string, state: 'Open' | 'Answered' = 'Open') =>
+  said(row_id, at, content, { kind: 'Question', question: { state, with: MEENA, needed_by: null, overdue: false, passes: [] } })
+const changed = (key: string, at: string, more: Partial<ConversationChange> = {}): ConversationChange => ({ key, by: MEENA, at, details: <p>row {key}</p>, ...more })
+
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T10:00:00') }))
+afterEach(() => { vi.useRealTimers(); signPageCallsAs({}); history.replaceState(null, '', location.pathname) })
+
+const nothing = async () => {}
+const props = (more: Partial<ConversationProps>): ConversationProps => ({
+  comments: [], changes: [], follow: 'Following', mayComment: true, onComment: nothing, onReply: nothing, onPassOn: nothing, onClose: nothing, onEdit: nothing, onFollow: nothing, onMakeTicket: nothing,
+  findPeople: async () => [], ...more,
+})
+const draw = (more: Partial<ConversationProps>) => render(<Conversation {...props(more)} />)
+const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+async function view(group: string, choice: string) {
+  await press('View')
+  await userEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name: choice }))
+  await press('View')
+}
+const days = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+const boxFirst = () => Boolean(screen.getByRole('region', { name: 'Write' }).compareDocumentPosition(screen.getAllByRole('heading', { level: 3 })[0]!) & Node.DOCUMENT_POSITION_FOLLOWING)
+const inOrder = (...words: string[]) => {
+  const all = screen.getByTestId('activity-timeline').textContent!
+  expect([...words].sort((a, b) => all.indexOf(a) - all.indexOf(b))).toEqual(words)
+  for (const word of words) expect(all).toContain(word)
+}
+
+test('a day is said in words, with its year only when it is another, and a time by the twelve-hour clock', () => {
+  const now = new Date(2026, 11, 24, 0, 5)
+  expect([[2026, 11, 24], [2026, 11, 23], [2026, 11, 21], [2025, 11, 30]].map(([y, m, d]) => fmtDayHeading(new Date(y!, m!, d!, 23, 59), now)))
+    .toEqual(['Today, 24-Dec', 'Yesterday, 23-Dec', 'Monday, 21-Dec', 'Tuesday, 30-Dec-2025'])
+  expect([[0, 5], [8, 28], [12, 0], [23, 59]].map(([h, m]) => fmtTimeOfDay(new Date(2026, 0, 1, h, m)))).toEqual(['12:05 am', '8:28 am', '12:00 pm', '11:59 pm'])
+})
+
+test('changes one person makes one after another name them once; a comment, another person, an agent or a new day names them again', () => {
+  draw({
+    comments: [said('C', '2026-12-24T08:47:00', 'Still sticks.')],
+    changes: [
+      changed('birth', '2026-12-23T09:00:00', { did: 'created this', details: undefined }), changed('a', '2026-12-24T08:28:00'), changed('b', '2026-12-24T08:43:00'), changed('c', '2026-12-24T09:05:00'),
+      changed('d', '2026-12-24T09:06:00', { did: 'edited', agent: 'Claude' }), changed('e', '2026-12-24T09:07:00', { by: RAVI }), changed('f', '2026-12-24T09:08:00', { by: RAVI, acting: { tester: 'psn_t', tester_name: 'Tara', person: RAVI.row_id } }),
+    ],
+  })
+  expect(screen.getAllByTestId('activity-version').map((line) => [line.querySelector('a')?.textContent ?? '', line.querySelector('[data-testid=activity-time]')!.textContent])).toEqual([
+    ['Ravi Nair', '9:08 am'], ['Ravi Nair', '9:07 am'], ['Meena Joseph', '9:06 am'], ['Meena Joseph', '9:05 am'], ['Meena Joseph', '8:43 am'], ['', '8:28 am'], ['Meena Joseph', '9:00 am'],
+  ])
+  expect(screen.getAllByTestId('activity-version')[2]).toHaveTextContent('Meena Joseph edited via Claude')
+  expect(days()).toEqual(['Today, 24-Dec', 'Yesterday, 23-Dec'])
+})
+
+test('pointing at a time, of a change or a comment, shows its whole date and zone', () => {
+  draw({ comments: [said('C', '2026-12-24T08:47:00', 'Still sticks.')], changes: [changed('a', '2025-12-30T16:20:00')] })
+  expect(screen.getAllByTestId('activity-time').map((time) => [time.textContent, time.title])).toEqual([['8:47 am', '24-Dec-2026 08:47 IST'], ['4:20 pm', '30-Dec-2025 16:20 IST']])
+})
+
+test('an answer and a reply say their own day, for they may come later than what they are under', async () => {
+  draw({ comments: [question('Q', '2026-12-21T15:02:00', 'Under warranty?', 'Answered'), said('A', '2026-12-22T16:40:00', 'Until March.', { reply_to: 'Q', reply_as: 'Answer' })] })
+  expect(screen.getAllByTestId('activity-time').map((time) => time.textContent)).toEqual(['22-Dec, 4:40 pm', '3:02 pm'])
+  expect(days()).toEqual(['Monday, 21-Dec'])
+})
+
+test('the box is at the same end as the newest, and what is being written stays through every switch', async () => {
+  draw({ comments: [said('C', '2026-12-21T09:00:00', 'It jams.'), said('D', '2026-12-24T09:00:00', 'Again.')] })
+  inOrder('Today, 24-Dec', 'Again.', 'Monday, 21-Dec', 'It jams.')
+  expect(boxFirst()).toBe(true)
+  await userEvent.type(within(screen.getByRole('region', { name: 'Write' })).getByRole('textbox'), 'Half a comment')
+  await userEvent.click(within(screen.getAllByRole('article')[1]!).getByRole('button', { name: 'Reply' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when')
+  await view('Order', 'Oldest first')
+  inOrder('Monday, 21-Dec', 'It jams.', 'Today, 24-Dec', 'Again.')
+  expect(boxFirst()).toBe(false)
+  await view('Days', 'Folded')
+  expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
+  await view('Time', 'Right')
+  await view('Show', 'Notes')
+  await press('Show everything')
+  await view('Days', 'Open')
+  expect(screen.getByRole('textbox', { name: 'Your Reply' })).toHaveValue('Since when')
+  expect(within(screen.getByRole('region', { name: 'Write' })).getByRole('textbox')).toHaveValue('Half a comment')
+})
+
+test('a folded day says what happened in it, the latest stays open, and any day folds or opens on its own', async () => {
+  draw({
+    comments: [said('C', '2026-12-23T17:02:00', 'The roller came.'), said('C1', '2026-12-24T17:02:00', 'Good.', { reply_to: 'C' }), said('D', '2026-12-23T17:20:00', 'Replace it.', { kind: 'Decision' }),
+      question('Q', '2026-12-21T15:02:00', 'Who has the key?'), question('Q2', '2026-12-21T15:04:00', 'Under warranty?', 'Answered'), said('N', '2026-12-21T15:05:00', 'Ring at nine.', { kind: 'Note' })],
+    changes: [changed('a', '2025-12-30T16:20:00'), changed('b', '2025-12-30T16:24:00'), changed('c', '2026-12-23T16:30:00')],
+  })
+  await view('Days', 'Folded')
+  expect(days()).toEqual(['Yesterday, 23-Dec', 'Monday, 21-Dec1 question, 1 note, 1 question waiting', 'Tuesday, 30-Dec-20252 changes'])
+  expect(screen.queryByRole('article', { name: /Question/ })).toBeNull()
+  await press(/^Monday/)
+  await press(/^Yesterday/)
+  expect(days()).toEqual(['Yesterday, 23-Dec1 change, 1 comment, 1 decision', 'Monday, 21-Dec', 'Tuesday, 30-Dec-20252 changes'])
+  expect(screen.getAllByRole('article')).toHaveLength(3)
+  await view('Days', 'Open')
+  expect(screen.getAllByRole('button', { expanded: true }).map((day) => day.textContent)).toEqual(days())
+})
+
+test('while one kind is shown the history says so, and a day with nothing of it is not there', async () => {
+  draw({ comments: [question('Q', '2026-12-21T15:02:00', 'Who has the key?'), said('C', '2026-12-23T17:02:00', 'The roller came.')], changes: [changed('a', '2026-12-24T08:28:00')] })
+  await view('Show', 'Questions')
+  expect(screen.getByText('Showing only questions')).toBeInTheDocument()
+  expect(days()).toEqual(['Monday, 21-Dec'])
+  await view('Show', 'Decisions')
+  expect(screen.getByText('Showing only decisions')).toBeInTheDocument()
+  expect(screen.getByText('Nothing of this kind here yet.')).toBeInTheDocument()
+  await press('Show everything')
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+  expect(days()).toHaveLength(3)
+})
+
+test('a link to a comment opens the day it is folded in, or shows it where its kind was hidden', async () => {
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  draw({ comments: [said('OLD', '2025-12-30T16:20:00', 'It jams.'), question('Q', '2026-12-24T09:00:00', 'Since when?')] })
+  await view('Days', 'Folded')
+  await view('Show', 'Questions')
+  expect(scroll).not.toHaveBeenCalled()
+  history.replaceState(null, '', '#comment-OLD')
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+  expect(await screen.findByRole('article', { name: 'Comment by Ravi Nair' })).toBeVisible()
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+  expect(scroll).toHaveBeenCalledOnce()
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
+
+test('the order, the days and the side are kept for the next record; what is shown is not', async () => {
+  const { unmount } = draw({ comments: [said('C', '2026-12-21T09:00:00', 'It jams.'), said('D', '2026-12-24T09:00:00', 'Again.')] })
+  await view('Order', 'Oldest first')
+  await view('Days', 'Folded')
+  await view('Time', 'Right')
+  await view('Show', 'Notes')
+  unmount()
+  draw({ comments: [said('C', '2026-12-21T09:00:00', 'It jams.'), said('D', '2026-12-24T09:00:00', 'Again.')] })
+  expect(days()).toEqual(['Monday, 21-Dec1 comment', 'Today, 24-Dec'])
+  await press('View')
+  expect(screen.getAllByRole('button', { pressed: true }).filter((b) => b.closest('[role=group][aria-label=View]')).map((b) => b.textContent)).toEqual(['Everything', 'Oldest first', 'Folded', 'Right'])
+})

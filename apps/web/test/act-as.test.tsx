@@ -43,10 +43,10 @@ test('a row\'s Activity names both people on a change made while acting, and on 
   await session.click('Activity')
   const timeline = await screen.findByTestId('activity-timeline', {}, WAIT)
   await waitFor(() => expect(within(timeline).getAllByTestId('activity-version')).toHaveLength(2), WAIT)
-  const [first, second] = within(timeline).getAllByTestId('activity-version')
-  expect(first).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\) changed Title from Count the shelf to Count the shelf twice · /)
+  const [second, first] = within(timeline).getAllByTestId('activity-version')
+  expect(first).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\)Title\s*Count the shelf → Count the shelf twice/)
   expect(within(first!).getByTestId('acting-by')).toBeInTheDocument()
-  expect(second).toHaveTextContent(/^Meena Leader changed Title from Count the shelf twice to Hers again · /)
+  expect(second).toHaveTextContent(/^Meena Leader\s*Title\s*Count the shelf twice → Hers again/)
   expect(within(second!).queryByTestId('acting-by')).toBeNull()
   // A comment written while acting says so too.
   expect(within(timeline).getByTestId('activity-comment')).toHaveTextContent(/^Meena Leader · meena\.leader@example\.test · by Priya Tester \(acting\)/)
@@ -61,7 +61,7 @@ test('a row made while acting says so on its creation line, and the form says wh
   await userEvent.hover(await screen.findByTestId('save-state', {}, WAIT))
   await waitFor(() => expect(screen.getByTestId('save-state-detail')).toHaveTextContent(/by Meena Leader · by Priya Tester \(acting\)$/), WAIT)
   await session.click('Activity')
-  expect(await screen.findByTestId('activity-created', {}, WAIT)).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\) created this · /)
+  expect(await screen.findByTestId('activity-created', {}, WAIT)).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\) created this/)
 })
 
 test('a Version record of a change made while acting names both people', async ({ admin, createUser }) => {
@@ -81,8 +81,8 @@ test('an Undo leaves its own entry in the row\'s Activity and on its Version rec
   await session.click('Activity')
   const timeline = await screen.findByTestId('activity-timeline', {}, WAIT)
   await waitFor(() => expect(within(timeline).getAllByTestId('activity-version')).toHaveLength(2), WAIT)
-  const last = within(timeline).getAllByTestId('activity-version')[1]!
-  expect(last).toHaveTextContent(/^Priya Tester undid what was changed while acting · /)
+  const last = within(timeline).getAllByTestId('activity-version')[0]!
+  expect(last).toHaveTextContent(/^Priya Tester undid what was changed while acting/)
   await waitFor(() => expect(last).toHaveTextContent('Count the shelf twice → Count the shelf'), WAIT)
   const [version] = await sql`select row_id from version where ref_name = 'meena-1' and data ? 'undo'`
   await renderApp(`/featherbase/admin/table/${tableSlug('Version')}/row/${version!.row_id}`, admin)

@@ -6,10 +6,11 @@ import { Conversation, type ConversationComment, type ConversationPeople, type C
 
 /**
  * **The comments and history of one record (#1654)**, the same panel in the Admin and on an app's page: comments,
- * questions, notes and decisions with the record's own changes between them, in the order they happened, and the box
- * to write the next.
+ * questions, notes and decisions with the record's own changes between them, day by day (#1793), and the box to write
+ * the next at the same end as the newest.
  *
- * - It fetches nothing: the page gives the comments, the changes in words, and what to call. A refused call shows its
+ * - It fetches nothing but how the person likes to read a history (View): the page gives the comments, the changes, and
+ *   what to call. A refused call shows its
  *   words where the person pressed, and keeps what they typed.
  * - `may` on each comment is the server's word on what the viewer may do, and the only thing that decides the buttons.
  * - `mayComment` is its word on whether there is a box to write in. What changes something is in `<Writes>`: while
@@ -64,6 +65,9 @@ const calls = {
   onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled, onMakeTicket: settled,
   findPeople: async (query: string) => FOUND.filter((p) => p.label.toLowerCase().includes(query.toLowerCase())),
 }
+const change = (column: string, from: string, to: string) => (
+  <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3"><dt className="text-ink-subtle">{column}</dt><dd>{from} → <span className="font-medium text-ink">{to}</span></dd></dl>
+)
 const empty: ConversationProps = { comments: [], changes: [], follow: 'Following', mayComment: true, people, ...calls }
 
 export const Everything: Story = {
@@ -80,8 +84,8 @@ export const Everything: Story = {
       waiting,
     ],
     changes: [
-      { key: 'v1', by: PRIYA, at: '2026-12-21T09:12:00', content: 'raised this ticket' },
-      { key: 'v2', by: ARUN, at: '2026-12-21T09:58:00', content: 'changed Status from New to In progress' },
+      { key: 'v1', by: PRIYA, at: '2026-12-21T09:12:00', did: 'raised this ticket' },
+      { key: 'v2', by: ARUN, at: '2026-12-21T09:58:00', details: change('Status', 'New', 'In progress') },
     ],
   },
   render: function Page(args) {

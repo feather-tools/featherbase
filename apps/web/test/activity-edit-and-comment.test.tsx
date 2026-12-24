@@ -42,5 +42,5 @@ test('UI-019: an edit (with its diff) and then a comment show in the timeline in
   await waitFor(() => expect(within(timeline).getAllByTestId('activity-comment')).toHaveLength(1))
   const kinds = [...timeline.querySelectorAll('[data-testid^="activity-version"], [data-testid^="activity-comment"]')]
     .map((el) => el.getAttribute('data-testid'))
-  expect(kinds).toEqual(['activity-version', 'activity-comment'])
+  expect(kinds).toEqual(['activity-comment', 'activity-version'])
 })
