@@ -67,10 +67,12 @@ function onMove(moved: () => void): () => void {
   return () => { for (const move of MOVES) window.removeEventListener(move, moved) }
 }
 const addressNow = () => (inTheAdmin ? '' : window.location.pathname + window.location.search + window.location.hash)
+/** Drawn to HTML with no browser there is no address: the link is said from the page it lands on. */
+const noAddress = () => ''
 
 /** Where a record opens when no page of the app's own is named for it. */
 function useUsualWay(table: string, rowId: string): string {
-  const here = useSyncExternalStore(onMove, addressNow)
+  const here = useSyncExternalStore(onMove, addressNow, noAddress)
   return inTheAdmin ? rowHref(table, rowId) : withOpenRecord(here, { table, row: rowId })
 }
 
