@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach } from 'vitest'
 import { Comments, PlatformProvider, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
-import { ORDER, conversationWorld, one } from 'server/test/conversation-world'
+import { ORDER, conversationWorld, one, yesterday } from 'server/test/conversation-world'
 import { scenarioFor } from 'server/test/scenario'
 import { clearSession, setSession } from '../../src/lib/api'
 import { commentBox, nothingWritten } from '../comment-box'
@@ -51,4 +51,36 @@ scenario('Asha chooses Ravi and a day', async ({ admin, createUser }, step) => {
   })
   await step('she reads "Ravi is told now. If nobody has answered by 31-Dec-2030, both of you get a reminder."', () =>
     expect(box().getByText('Ravi is told now. If nobody has answered by 31-Dec-2030, both of you get a reminder.')).toBeVisible())
+}, 60_000)
+
+scenario('A day that has passed', async ({ admin, createUser }, step) => {
+  let w!: Awaited<ReturnType<typeof conversationWorld>>
+  await step('Asha is writing the question "Which supplier?" to Ravi on the order "Racks"', async () => {
+    w = await writing(admin, createUser)
+    await press('Question')
+    await userEvent.type(await commentBox(), 'Which supplier?')
+    await userEvent.type(box().getByRole('combobox', { name: 'Who Is It For?' }), 'Ravi')
+    await userEvent.click(await screen.findByRole('option', { name: /Ravi Nair/ }, LONG))
+  })
+  await step('she needs it by yesterday, and asks it', async () => {
+    fireEvent.change(box().getByLabelText('Needed By (Optional)'), { target: { value: yesterday() } })
+    await press('Ask Question')
+  })
+  await step('she reads "That day has passed. Choose today or a later day."', () => expect(box().getByText('That day has passed. Choose today or a later day.')).toBeVisible())
+  await step('the question is not on "Racks"', async () => expect(await one(w.asha, w.racks, 'Which supplier?')).toBeUndefined())
+}, 60_000)
+
+scenario('What Asha posts is seen', async ({ admin, createUser }, step) => {
+  await step('Asha looks at the notes of the order "Racks" alone', async () => {
+    await writing(admin, createUser)
+    await userEvent.click(screen.getByRole('button', { name: 'View' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    await userEvent.click(screen.getByRole('button', { name: 'View' }))
+    expect(screen.getByText('Showing only notes')).toBeVisible()
+  })
+  await step('she posts the comment "They arrived"', async () => { await userEvent.type(await commentBox(), 'They arrived'); await press('Post Comment') })
+  await step('"They arrived" is in the history, which shows everything again', async () => {
+    await waitFor(() => expect(screen.getByRole('article', { name: /^Comment by Asha/ })).toBeVisible(), LONG)
+    expect(screen.queryByText(/^Showing only/)).toBeNull()
+  })
 }, 60_000)

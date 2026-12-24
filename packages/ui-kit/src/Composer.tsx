@@ -5,7 +5,7 @@ import type { CommentKind, ConversationProps } from './Conversation'
 import { MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson } from './ConversationParts'
 import { cx } from './cx'
 import { TextInput } from './Field'
-import { fmtShortDay } from './format'
+import { fmtShortDay, timelineDayKey } from './format'
 import { KindTabs } from './KindTabs'
 import { Notice } from './Notice'
 
@@ -72,6 +72,8 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
   const [neededBy, setNeededBy] = useState(start.neededBy)
   useEffect(() => { unsent?.keep(NEW, text.trim() ? { kind, text, person, neededBy } satisfies NewComment : null) }, [unsent, kind, text, person, neededBy])
   const { placeholder, button } = KINDS[kind]
+  const today = timelineDayKey(new Date())
+  const passed = neededBy !== '' && neededBy < today
 
   function shut() {
     // said here too: the person may have left the page while it was on its way
@@ -90,7 +92,7 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
   }
   return (
     <div ref={box} onKeyDown={keys.onKeyDown}
-      className={cx('rounded-control bg-surface -outline-offset-1 outline-focus has-[textarea:focus-visible]:outline-2', KIND_LOOK[kind].box)}>
+      className={cx('rounded-control bg-surface outline-offset-1 outline-focus has-[textarea:focus-visible]:outline-2', KIND_LOOK[kind].box)}>
       <KindTabs value={kind} onChange={setKind} disabled={busy} />
       <div className="flex flex-col gap-2 px-3.5 pt-1 pb-2.5">
         <MentionArea bare autoFocus={focus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={placeholder} placeholder={placeholder} required readOnly={busy}
@@ -102,11 +104,11 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
               <PersonField inSentence label="Who Is It For?" chosen={person} findPeople={findPeople} disabled={busy}
                 onChoose={(next) => { setPerson(next); if (next) box.current!.querySelector<HTMLInputElement>('[type=date]')!.focus() }} />
               <span>needed by</span>
-              <span className="w-40"><TextInput type="date" aria-label="Needed By (Optional)" disabled={busy} value={neededBy} onChange={(event) => setNeededBy(event.target.value)} /></span>
+              <span className="w-40"><TextInput type="date" min={today} aria-label="Needed By (Optional)" aria-invalid={passed || undefined} disabled={busy} value={neededBy} onChange={(event) => setNeededBy(event.target.value)} /></span>
               <span className="text-xs text-ink-subtle">optional</span>
             </div>
-            <p aria-live="polite" className="text-xs text-ink-muted">
-              {person ? firstName(person.label) : 'Whoever you choose'} is told now.{neededBy && ` If nobody has answered by ${fmtShortDay(new Date(`${neededBy}T00:00:00`))}, both of you get a reminder.`}
+            <p aria-live="polite" className={cx('text-xs', passed ? 'text-negative' : 'text-ink-muted')}>
+              {passed ? 'That day has passed. Choose today or a later day.' : <>{person ? firstName(person.label) : 'Whoever you choose'} is told now.{neededBy && ` If nobody has answered by ${fmtShortDay(new Date(`${neededBy}T00:00:00`))}, both of you get a reminder.`}</>}
             </p>
           </>
         )}

@@ -176,10 +176,16 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   const latest = entries.filter(inView).at(-1)
   const days = daysOf(newestFirst ? entries.reverse() : entries)
   const isOpen = (day: Day) => own[day.key] ?? (folding === 'Open' || day.entries.includes(latest!))
+  /** Shows an entry of this kind, on this day, whatever hides it: another kind being shown, or its day being folded. */
+  const reveal = (kind: Entry['kind'], on: Date) => {
+    setShow((was) => (SHOWN[was] && SHOWN[was] !== kind ? 'Everything' : was))
+    setOwn((was) => ({ ...was, [timelineDayKey(on)]: true }))
+  }
+  // A comment just posted is seen where it lands: hidden, it would look lost.
+  const post: typeof onComment = async (comment) => { await onComment(comment); reveal(comment.kind, new Date()) }
   const replies = (id: string) => comments.filter((c) => c.reply_to === id).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
 
-  // A copied link opens at its comment, which arrives after the page does, whatever hides it: another kind being shown,
-  // or its day being folded. Once for each link followed, so a later refresh doesn't move the page.
+  // A copied link opens at its comment, which arrives after the page does. Once for each link followed, so a later refresh doesn't move the page.
   const followed = useRef('')
   const [target, setTarget] = useState<string | null>(null)
   const [presses, setPresses] = useState(0)
@@ -194,8 +200,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
     const comment = named?.reply_to ? comments.find((c) => c.row_id === named.reply_to) : named
     if (!comment) return
     followed.current = hash
-    setShow((was) => (SHOWN[was] && SHOWN[was] !== comment.kind ? 'Everything' : was))
-    setOwn((was) => ({ ...was, [timelineDayKey(new Date(comment.created_at))]: true }))
+    reveal(comment.kind, new Date(comment.created_at))
     setTarget(comment.row_id)
   }, [comments, presses])
   useEffect(() => {
@@ -241,12 +246,13 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   )
   const write = (
     <div key="write" className="flex flex-col gap-3">
-      {mayComment && <Writes><Composer onComment={onComment} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} /></Writes>}
+      {mayComment && <Writes><Composer onComment={post} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} /></Writes>}
       {said && <Notice tone="positive">{said}</Notice>}
     </div>
   )
+  // The room at its edges is for the blue line round the writing box, which a page that scrolls would cut off.
   return (
-    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3">
+    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3 px-1 pb-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
         <div className="flex items-center gap-2">

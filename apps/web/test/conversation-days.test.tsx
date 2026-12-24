@@ -124,6 +124,30 @@ test('while one kind is shown the history says so, and a day with nothing of it 
   expect(days()).toHaveLength(3)
 })
 
+test('what is posted is seen: its kind shows again, and so does today; a kind that shows changes nothing', async () => {
+  const comments = [said('OLD', '2026-12-24T09:00:00', 'It jams.'), said('N', '2026-12-24T09:01:00', 'Ring at nine.', { kind: 'Note' })]
+  draw({ comments })
+  await view('Show', 'Notes')
+  await press(/^Today/)
+  await userEvent.click(screen.getByRole('button', { name: 'Note' }))
+  await userEvent.type(await commentBox(), 'Ask for Tara.')
+  await press('Save Note')
+  expect(screen.getByText('Showing only notes')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Today/ })).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.type(await commentBox(), 'It came.')
+  await press('Post Comment')
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+})
+
+test('a comment that is refused leaves what is shown as it was', async () => {
+  draw({ comments: [said('N', '2026-12-24T09:01:00', 'Ring at nine.', { kind: 'Note' })], onComment: async () => { throw new Error('No.') } })
+  await view('Show', 'Notes')
+  await userEvent.type(await commentBox(), 'It came.')
+  await press('Post Comment')
+  expect(await screen.findByRole('alert')).toHaveTextContent('No.')
+  expect(screen.getByText('Showing only notes')).toBeInTheDocument()
+})
+
 test('a link to a comment opens the day it is folded in, or shows it where its kind was hidden', async () => {
   const scroll = vi.fn()
   Element.prototype.scrollIntoView = scroll

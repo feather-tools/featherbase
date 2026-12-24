@@ -7,7 +7,7 @@ import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
 import { onEvent } from '../src/realtime'
 import { invalidateSources } from '../src/sources/registry'
-import { answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
+import { answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting, yesterday } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: what holds a question together when a comment is written or edited directly, not through a screen.
@@ -183,6 +183,15 @@ describe('being told', () => {
     await say(w.asha, w.racks, 'See this @ravi-1654')
     expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', 'Asha Rao mentioned you in a comment'])
     expect(await toldOf(w.asha)).toEqual([])
+  })
+
+  test('a question needs a day that has not passed: today will do', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const needed = (needed_by: string) => say(w.asha, w.racks, 'Which?', { kind: 'Question', asked_of: w.ravi.user, needed_by })
+    await expectRefused(needed(yesterday()), 417, 'That day has passed. Choose today or a later day.')
+    expect(await seen(w.asha, w.racks)).toEqual([])
+    await needed(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))
+    expect(await seen(w.asha, w.racks)).toMatchObject([{ question: { overdue: false } }])
   })
 
   test('a reminder skips whoever can no longer open the record', async ({ admin, createUser }) => {

@@ -948,7 +948,7 @@ a.fb-record-link:hover { text-decoration: underline; }
 .fb-write-line { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--spacing-control); border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); padding-inline: 0.875rem 0.375rem; color: var(--color-ink-subtle); }
 .fb-write-line > :first-child { flex: 1 1 10rem; }
 .fb-write-box { border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); }
-.fb-write-box:has(textarea:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -1px; }
+.fb-write-box:has(textarea:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .fb-write-box--question { border-left: 3px solid var(--color-chip-violet-ink); }
 .fb-write-box--note { border: 1.5px dotted var(--color-chip-teal-ink); }
 .fb-write-box--decision { border-color: var(--color-chip-blue-ink); border-left-width: 4px; }

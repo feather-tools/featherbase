@@ -131,7 +131,7 @@ export const Asking: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'What do you want to know?' }), 'When can the service desk come?')
     await userEvent.type(c.getByRole('combobox', { name: 'Who Is It For?' }), 'arun')
     await userEvent.click(await c.findByRole('option', { name: /Arun Das/ }))
-    await userEvent.type(c.getByLabelText('Needed By (Optional)'), '2026-12-23')
+    await userEvent.type(c.getByLabelText('Needed By (Optional)'), '2030-12-23')
   },
 }
 
@@ -249,6 +249,25 @@ export const InANarrowPanel: Story = {
       line.selectNodeContents(within(comment).getByTestId('comment-author').parentElement!)
       const covered = [...line.getClientRects()].filter((r) => r.width > 0 && r.right > tools.left && r.left < tools.right && r.bottom > tools.top && r.top < tools.bottom)
       await expect(covered).toEqual([])
+    }
+  },
+}
+
+/** While typing, the blue line goes round the box; the look of its kind stays inside it, on a page that scrolls too. */
+export const TypingInEachKind: Story = {
+  args: empty,
+  decorators: [(Story) => <div data-testid="page" style={{ overflow: 'auto' }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Write a comment' }))
+    for (const kind of ['Question', 'Note', 'Decision', 'Comment']) {
+      await userEvent.click(within(c.getByRole('group', { name: 'Kind' })).getByRole('button', { name: kind }))
+      await userEvent.type(within(c.getByRole('region', { name: 'Write' })).getAllByRole('textbox')[0]!, 'a')
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(c.getByRole('region', { name: 'Write' }).firstElementChild!)
+      const reach = parseFloat(outlineOffset) + parseFloat(outlineWidth)
+      const [page, box] = [c.getByTestId('page'), c.getByRole('region', { name: 'Write' }).firstElementChild!].map((el) => el!.getBoundingClientRect())
+      await expect({ kind, outlineStyle, outlineWidth, outside: parseFloat(outlineOffset) >= 0, whole: box!.left - reach >= page!.left && box!.right + reach <= page!.right })
+        .toEqual({ kind, outlineStyle: 'solid', outlineWidth: '2px', outside: true, whole: true })
     }
   },
 }

@@ -75,9 +75,9 @@ describe('the writing box', () => {
     expect(writing().getByRole('link', { name: 'Arun Das' })).toHaveAttribute('href', expect.stringContaining('psn_arun'))
     expect(screen.getByLabelText('Needed By (Optional)')).toHaveFocus()
     expect(writing().getByText('Arun is told now.')).toBeVisible()
-    fireEvent.change(screen.getByLabelText('Needed By (Optional)'), { target: { value: '2026-12-23' } })
+    fireEvent.change(screen.getByLabelText('Needed By (Optional)'), { target: { value: '2030-12-23' } })
     await press('Ask Question')
-    expect(onComment).toHaveBeenCalledWith({ kind: 'Question', content: 'When can they come?', asked_of: 'psn_arun', needed_by: '2026-12-23' })
+    expect(onComment).toHaveBeenCalledWith({ kind: 'Question', content: 'When can they come?', asked_of: 'psn_arun', needed_by: '2030-12-23' })
   })
 
   test('nothing is sent with no words, or for nobody chosen from the list', async () => {

@@ -37,7 +37,14 @@ const at = (record: Place) => `${encodeURIComponent(record.table)}/${encodeURICo
 
 export const say = async (who: TestClient, record: Place, content: string, more: Record<string, unknown> = {}) =>
   (await who.post<{ row_id: string }>('/api/save_row', { table: 'Comment', row: { ref_table: record.table, ref_name: record.row_id, content, ...more } })).row_id
-export const ask = (who: TestClient, record: Place, of: TestClient, content: string, more: Record<string, unknown> = {}) => say(who, record, content, { kind: 'Question', asked_of: of.user, ...more })
+export const yesterday = () => new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10)
+/** Asks a question. `needed_by` a day that has passed: it was asked before that day, as nobody can ask it now. */
+export async function ask(who: TestClient, record: Place, of: TestClient, content: string, { needed_by, ...more }: Record<string, unknown> = {}) {
+  const passed = typeof needed_by === 'string' && needed_by <= yesterday()
+  const question = await say(who, record, content, { kind: 'Question', asked_of: of.user, ...more, ...(needed_by !== undefined && !passed && { needed_by }) })
+  if (passed) await sql`update comment set needed_by = ${needed_by} where row_id = ${question}`
+  return question
+}
 export const answer = (who: TestClient, record: Place, question: string, content: string) => say(who, record, content, { reply_to: question })
 export const passOn = (who: TestClient, question: string, to: TestClient, words?: string) => who.post(`/api/questions/${question}/pass_on`, { to: to.user, words })
 export const close = (who: TestClient, question: string) => who.post(`/api/questions/${question}/close`, {})

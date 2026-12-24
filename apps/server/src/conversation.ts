@@ -30,7 +30,9 @@ const wrong = (message: string, column?: string) => new AppError('ValidationErro
 const given = (value: unknown) => value != null && value !== ''
 const recordOf = (comment: Row): Record_ => ({ table: String(comment.ref_table), row_id: String(comment.ref_name) })
 const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING) }
-const overdue = () => sql`(question_state = 'Open' and needed_by < (now() at time zone 'Asia/Kolkata')::date)`
+/** Today, as the reminders count days. */
+const today = () => sql`(now() at time zone 'Asia/Kolkata')::date`
+const overdue = () => sql`(question_state = 'Open' and needed_by < ${today()})`
 
 export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
 
@@ -58,6 +60,10 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
   if (!given(row.asked_of)) throw wrong('Say who the question is for', 'asked_of')
   if (String(row.asked_of) === user) throw wrong('A question is for someone else', 'asked_of')
   await assertCanBeAsked(String(row.asked_of), recordOf(row), 'asked_of')
+  if (given(row.needed_by)) {
+    const [day] = await tx`select ${String(row.needed_by)}::date < ${today()} as passed`
+    if (day!.passed) throw wrong('That day has passed. Choose today or a later day.', 'needed_by')
+  }
   row.question_state = 'Open'
 }
 

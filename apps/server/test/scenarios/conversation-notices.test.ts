@@ -4,12 +4,11 @@ import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
 import { drainJobs, enqueue } from '../../src/jobs'
-import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
+import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf, yesterday } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
 type World = Awaited<ReturnType<typeof conversationWorld>>
 
-const yesterday = () => new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10)
 const dailyWorkTwice = async () => { for (const _ of [1, 2]) { await enqueue('remind_questions', {}, { runAt: new Date(0) }); await drainJobs() } }
 const reminders = async (who: Parameters<typeof toldOf>[0]) => (await toldOf(who)).filter((s) => /not answered|still waits/.test(s))
 
