@@ -157,7 +157,9 @@ row, last opened list, and last search.
 Once the user has kept returning to the same couple of destinations across
 several separate days, the home page SHALL offer to pin them together, and
 pinning replaces that offer with shortcuts to those destinations that stay,
-on every device, until the user unpins them.
+on every device, until the user unpins them. While a tester views as someone
+else, the home page SHALL show neither shortcuts nor an offer, so nobody's
+pins change.
 
 #### Scenario: A routine gets offered as a pin
 

@@ -3,6 +3,7 @@ import { useGoTo } from './go-to'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, recentActions, type RecentEntry } from '../lib/recents'
 import { EntryLabel } from '../lib/row-titles'
+import { viewedPerson } from '../lib/viewing-as'
 import { buttonClasses, cardClasses, useSavedChoice } from '@featherbase/ui-kit'
 
 // #101 Phase 5: the Home Page's first job becomes resuming. ResumeStrip
@@ -99,7 +100,8 @@ export function ResumeStrip() {
 
 export function RoutineCard() {
   const go = useGoTo()
-  const user = getSessionUser()
+  // While someone is viewed (#1222) the pins would be the tester's, on a page about somebody else: nothing is shown.
+  const user = viewedPerson() ? null : getSessionUser()
   const [workspace, pin, known] = useSavedChoice<WorkspaceTarget[]>('home.pinned', [], { valid: isWorkspace })
   const [declined, decline] = useSavedChoice('home.routine-dismissed', '')
   const suggestion = useQuery({
