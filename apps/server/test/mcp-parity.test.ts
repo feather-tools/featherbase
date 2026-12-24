@@ -218,3 +218,50 @@ describe('#1806 what surrounds a row', () => {
     expect(await sql`select row_id from share`).toEqual([])
   })
 })
+
+describe('#1806 a tool reaches only its own routes', () => {
+  test('a name of ".." never walks to another route: nothing is sent, whatever the tool', async ({ admin, createUser }) => {
+    await tasks(admin)
+    const agent = await agentOf(admin)
+    const [{ id: token }] = await sql`select id from access_token order by created_at desc limit 1`
+    const attempts: [string, Record<string, unknown>][] = [
+      ['tag_row', { table: '..', id: 'table_def', tag: 'Parity Task', remove: true }],
+      ['tag_row', { table: '..', id: 'access_tokens', tag: token, remove: true }],
+      ['run_app_action', { app: '..', action: 'logout', payload: {}, idempotency_key: 'walk' }],
+      ['get_row_context', { table: '..', id: 'access_tokens' }],
+      ['get_row', { table: '..', id: '../access_tokens' }],
+      ['get_row', { table: 'Parity Task', id: '.' }],
+    ]
+    for (const [name, args] of attempts) {
+      const result = await agent.call(name, args)
+      expect(result.isError, name).toBe(true)
+      expect(words(result), name).toBe('ValidationError: "." and ".." name nothing here')
+    }
+    expect(await sql`select name from table_def where name = 'Parity Task'`).toHaveLength(1)
+    expect(await sql`select id from access_token where id = ${token as string} and revoked_at is null`).toHaveLength(1)
+    await agent.ok('list_tables')
+    void createUser
+  })
+
+  test('importing and undoing an import keep to their own tools, with their checks', async ({ admin, createUser }) => {
+    await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    const listed = await agent.ok<{ table_actions: { action: string }[] }>('list_table_actions', { table: 'Parity Task' })
+    expect(listed.table_actions.map((a) => a.action)).not.toEqual(expect.arrayContaining(['import']))
+    expect(listed.table_actions.map((a) => a.action)).not.toEqual(expect.arrayContaining(['import-revert']))
+    expect(words(await agent.call('run_table_action', { table: 'Parity Task', action: 'import', args: { rows: [{ title: 'three' }] } })))
+      .toBe('ValidationError: Use check_import and run_import for this: they check the file first')
+    expect(words(await agent.call('run_table_action', { table: 'Parity Task', action: 'import-revert', args: {} })))
+      .toBe('ValidationError: Use undo_import for this')
+    expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
+  })
+
+  test('changing a share without naming its end keeps the end it had, and says so', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    const priya = await createUser({ fullName: 'Priya Parity' })
+    const share = (args: Record<string, unknown>) => agent.ok('share_row', { table: 'Parity Task', id: one, person: priya.user, ...args })
+    expect(await share({ may: 'view', ends_on: '2999-01-31' })).toEqual({ shared: true, may: 'view', ends_on: '2999-01-31' })
+    expect(await share({ may: 'edit' })).toEqual({ shared: true, may: 'edit', ends_on: '2999-01-31' })
+  })
+})
