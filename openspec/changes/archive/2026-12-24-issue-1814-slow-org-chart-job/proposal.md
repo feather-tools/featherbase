@@ -24,5 +24,5 @@ None.
 
 ## Impact
 
-- **Apps:** none has to change. A scope provider is asked for many people at the same time, as it already is when many people use the instance at once.
+- **Apps:** none has to change. A scope provider is now asked for up to 250 people at the same time in one run. Requests from many people at once already overlapped, but each had its own transaction and its own reads; here they share both. A provider that keeps something between calls (a promise, a lock, a limit) still gets an answer for everyone, only with fewer reads shared.
 - **Data:** none changes.

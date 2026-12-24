@@ -24,6 +24,8 @@ const keyOf = (parts: unknown) => JSON.stringify(parts, (_name, value: unknown) 
 
 function slotOf(args: ListArgs): Slot | null {
   if (args.limit_start || !Array.isArray(args.filters)) return null
+  // A limit no list accepts (2.5, NaN) is left to the list to refuse.
+  if (!Number.isInteger(Math.min(args.limit_page_length ?? 20, MOST_ROWS))) return null
   for (const [at, filter] of args.filters.entries()) {
     const [column, operator, value] = (Array.isArray(filter) ? filter : []) as unknown as [string, string, unknown]
     const values = operator === '=' ? [value] : operator === 'in' && Array.isArray(value) ? value : []
