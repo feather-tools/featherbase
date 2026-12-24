@@ -202,13 +202,18 @@ For everything the platform lets a person do, it SHALL be recorded either how an
 
 ### Requirement: Some things stay with the person
 
-An agent SHALL NOT be offered what would let it widen or outlast the token the user gave it, or what belongs to the user's own screen: signing in, access tokens and service accounts, acting as another person, installing or removing apps, giving roles, purging rows with their history, the user's own preferences, and uploading a file.
+An agent SHALL NOT be offered what would let it widen or outlast the token the user gave it, or what belongs to the user's own screen: signing in, access tokens and service accounts, acting as another person, installing or removing apps, purging rows with their history, the user's own preferences, and uploading a file.
 
 #### Scenario: The agent cannot delete rows together with their history
 
 - **WHEN** a System Manager's agent asks to purge a row
 - **THEN** it is refused and told this is for its person to do on the screen
 - **AND** the row is still there
+
+#### Scenario: An action named inside a Table's name is refused
+
+- **WHEN** a System Manager's agent adds a row to a Table and writes the purge action into the Table's name
+- **THEN** it is refused, and no row is removed
 
 #### Scenario: The agent has no way to make a token
 

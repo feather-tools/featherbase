@@ -2,6 +2,7 @@
 // way a tool is registered, the three annotations a tool can carry, and how a
 // column reads to an agent.
 import type * as z from 'zod'
+import { AppError } from './errors'
 
 export type Json = Record<string, unknown>
 
@@ -40,7 +41,12 @@ export interface ColumnMeta {
   description?: string | null
 }
 
-export const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
+/** The address of a Table. The server reads `Table:action` as running that action, so a name with a colon would let a
+ *  row tool run an action its own tool withholds (purge, an import nobody checked). */
+export const tablePath = (table: string) => {
+  if (table.includes(':')) throw new AppError('ValidationError', 'A Table\'s name has no colon. Actions have their own tools: list_table_actions names them')
+  return `/api/table/${encodeURIComponent(table)}`
+}
 
 export function describeColumn(column: ColumnMeta) {
   return {

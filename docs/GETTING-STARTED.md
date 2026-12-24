@@ -614,7 +614,7 @@ action that says nothing is still listed, by name.
 What an agent is not offered, and why, is one list:
 `apps/server/src/mcp-reach.ts`. It names every route of the API with the tool
 that reaches it or the reason it stays with you at the screen (signing in,
-access tokens, acting as someone else, installing apps, giving roles, your own
+access tokens, acting as someone else, installing apps, your own
 preferences, uploading a file). Adding a route without a line there fails
 `apps/server/test/mcp-reach.test.ts`.
 

@@ -120,7 +120,7 @@ function buildServer(api: Api, tokenId: string): McpServer {
       const { apps } = (await api('GET', '/api/app_operations')) as { apps: { app: string; title: string; tables: string[] }[] }
       const through = apps.find((offered) => offered.tables.includes(described.name))
       return { table: described.name, label: described.label || described.name, description: described.description,
-        ...(through ? { changed_through: { app: through.app, how: `${through.title} changes these rows through its own actions, such as adding one or giving it to someone: see list_app_actions with app "${through.app}"` } } : {}),
+        ...(through ? { changed_through: { app: through.app, how: `${through.title} has actions of its own for what people do here, such as adding a row or giving it to someone: look there first, with list_app_actions and app "${through.app}"` } } : {}),
         columns }
     })
 
