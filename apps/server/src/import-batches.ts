@@ -10,6 +10,7 @@
 import { AppError } from './errors'
 import { permissionRefusal } from './refusals'
 import { sql } from './db'
+import { importLogWhere } from './mandatory-access'
 import { deleteTable, tableName } from './table-engine'
 import { assertSystemManager, permissionScope } from './permissions'
 import { platformRelation } from './platform-schema'
@@ -77,7 +78,7 @@ export async function listBatches(
   only?: string,
 ): Promise<ImportBatch[]> {
   const capped = Math.min(Math.max(1, Math.trunc(limit) || DEFAULT_LIMIT), MAX_LIMIT)
-  const log = platformRelation(tableName('Import Log'))
+  const log = sql(platformRelation(tableName('Import Log')))
 
   // The history is a reading of the Import Log, so it answers to the Import
   // Log's own read permission rather than to merely holding a session. The
@@ -91,37 +92,22 @@ export async function listBatches(
   // filter goes on the LOG ROWS, not the batches, so a batch is visible only
   // through the parts its reader actually ran — a shared batch does not carry
   // someone else's parts along with it.
-  const mine = scope === 'own_rows'
+  // #1863: nor through the parts that brought rows an access policy keeps from its reader.
+  const seen = sql`${scope === 'own_rows' ? sql`created_by = ${user}` : sql`true`} and ${(await importLogWhere(user)).frag}`
 
   // `only` addresses one batch however old it is — a batch named in a URL
   // must not depend on still being on the first page of recent ones.
-  const picked = only
-    ? await sql.unsafe<{ batch_id: string; started_at: Date }[]>(
-        `select batch_id, min(created_at) as started_at
-           from ${log} where batch_id = $1 ${mine ? 'and created_by = $2' : ''}
-          group by batch_id`,
-        mine ? [only, user] : [only],
-      )
-    : await sql.unsafe<{ batch_id: string; started_at: Date }[]>(
-        `select batch_id, min(created_at) as started_at
-           from ${log}
-          where batch_id is not null ${mine ? 'and created_by = $2' : ''}
-          group by batch_id
-          order by min(created_at) desc
-          limit $1`,
-        mine ? [capped, user] : [capped],
-      )
+  const picked = await sql<{ batch_id: string; started_at: Date }[]>`
+    select batch_id, min(created_at) as started_at from ${log}
+    where ${only ? sql`batch_id = ${only}` : sql`batch_id is not null`} and ${seen}
+    group by batch_id order by min(created_at) desc limit ${only ? 1 : capped}`
   if (!picked.length) return []
 
   const ids = picked.map((b) => b.batch_id)
-  const rows = await sql.unsafe<LogRow[]>(
-    `select batch_id, ref_table, file_name, sheet_name, table_created, inserted, updated,
-            failed, run_id, reverted_at, created_at, created_by
-       from ${log}
-      where batch_id = any($1) ${mine ? 'and created_by = $2' : ''}
-      order by created_at asc`,
-    mine ? [ids, user] : [ids],
-  )
+  const rows = await sql<LogRow[]>`
+    select batch_id, ref_table, file_name, sheet_name, table_created, inserted, updated,
+           failed, run_id, reverted_at, created_at, created_by
+    from ${log} where batch_id = any(${ids}) and ${seen} order by created_at asc`
 
   // Which of the named Tables still exist — asked once for the whole page
   // rather than per target.

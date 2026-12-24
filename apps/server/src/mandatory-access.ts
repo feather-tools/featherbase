@@ -13,8 +13,11 @@ const recordedReferences: Record<string, readonly [string, string]> = {
   'Access Log': ['ref_table', 'reference_name'],
 }
 
+/** #1863: an entry of it names every row its import wrote, in its column `touched`. */
+const IMPORT_LOG = 'Import Log'
+
 export async function needsMandatoryRowRead(table: string): Promise<boolean> {
-  if (ROW_ATTACHED_TABLES.has(table) || Object.hasOwn(recordedReferences, table)) return true
+  if (ROW_ATTACHED_TABLES.has(table) || Object.hasOwn(recordedReferences, table) || table === IMPORT_LOG) return true
   const [row] = await sql`select kind, to_jsonb(d)->'access_policy' as policy from table_def d where name = ${await policyHolder(table)}`
   return !!row?.policy || row?.kind === 'sub_table'
 }
@@ -77,6 +80,10 @@ export async function assertMandatoryAccess(user: string, meta: TableMeta, row: 
       await assertMandatoryAccess(user, target, value, depth + 1)
     }
   }
+  if (meta.name === IMPORT_LOG && row.ref_table && row.created_by !== user && await tableAccessPolicy(String(row.ref_table))) {
+    const [told] = await sql`select 1 from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${String(row[meta.row_key])} and ${(await importLogWhere(user)).frag}`
+    if (!told) throw new AppError('PermissionError', 'This work is not available to you')
+  }
   const policy = meta.access_policy
   if (!policy) return
   if (depth > 8 || !(await admittedToTable(user, meta.name)))
@@ -97,6 +104,7 @@ export async function assertMandatoryAccess(user: string, meta: TableMeta, row: 
 export async function mandatoryWhere(meta: TableMeta, user: string, alias?: string, depth = 0): Promise<{ frag: ReturnType<typeof sql> }> {
   const policy = meta.access_policy
   if (!policy) {
+    if (meta.name === IMPORT_LOG) return importLogWhere(user, alias)
     const reference = Object.hasOwn(recordedReferences, meta.name) ? recordedReferences[meta.name] : undefined
     return reference ? mandatoryReferencesWhere(user, ...reference) : { frag: sql`true` }
   }
@@ -116,16 +124,34 @@ export async function mandatoryWhere(meta: TableMeta, user: string, alias?: stri
     select ${sql(parentAlias)}.${sql(parent.row_key)} from ${sql(await tableRelation(parent.name))} as ${sql(parentAlias)} where ${inherited.frag}))` }
 }
 
+/** The Tables with an access policy, each with its rows this person may see by it; none where the Table can't be read. */
+async function protectedRows(user: string): Promise<{ table: string; rows: ReturnType<typeof sql> | null }[]> {
+  const tables = await sql`select name from table_def d where to_jsonb(d)->'access_policy' is not null and to_jsonb(d)->'access_policy' <> 'null'::jsonb`
+  const found: { table: string; rows: ReturnType<typeof sql> | null }[] = []
+  for (const { name } of tables) {
+    const meta = await getMeta(String(name)).catch(() => null)
+    found.push({ table: String(name), rows: meta && sql`select ${sql(meta.row_key)} from ${sql(await tableRelation(meta.name))} where ${(await mandatoryWhere(meta, user)).frag}` })
+  }
+  return found
+}
+
 /** Audit streams also carry row references outside the document list path. */
 export async function mandatoryReferencesWhere(user: string, tableColumn: string, rowColumn: string): Promise<{ frag: ReturnType<typeof sql> }> {
-  const protectedTables = await sql`select name from table_def d where to_jsonb(d)->'access_policy' is not null and to_jsonb(d)->'access_policy' <> 'null'::jsonb`
   let result: ReturnType<typeof sql> = sql`true`
-  for (const target of protectedTables) {
-    const meta = await getMeta(String(target.name)).catch(() => null)
-    const allowed: ReturnType<typeof sql> = meta
-      ? sql`${sql(rowColumn)} in (select ${sql(meta.row_key)} from ${sql(await tableRelation(meta.name))} where ${(await mandatoryWhere(meta, user)).frag})`
-      : sql`false`
-    result = sql`${result} and (${sql(tableColumn)} is distinct from ${String(target.name)} or ${sql(rowColumn)} is null or ${allowed})`
-  }
+  for (const { table, rows } of await protectedRows(user))
+    result = sql`${result} and (${sql(tableColumn)} is distinct from ${table} or ${sql(rowColumn)} is null or ${rows ? sql`${sql(rowColumn)} in (${rows})` : sql`false`})`
+  return { frag: result }
+}
+
+/** #1863: the same rule for the Import Log: an entry about a Table with an access policy is there for whoever did the
+ *  import, and for someone who may see every row it wrote. One that recorded none says nothing of whose they are. */
+export async function importLogWhere(user: string, alias?: string): Promise<{ frag: ReturnType<typeof sql> }> {
+  const relation = alias ?? await tableRelation(IMPORT_LOG)
+  const field = (name: string) => sql`${sql(relation)}.${sql(name)}`
+  const touched = sql`jsonb_array_elements(case when jsonb_typeof(${field('touched')}) = 'array' then ${field('touched')} else '[]' end) wrote`
+  let result: ReturnType<typeof sql> = sql`true`
+  for (const { table, rows } of await protectedRows(user))
+    result = sql`${result} and (${field('ref_table')} is distinct from ${table} or ${field('created_by')} = ${user}
+      or ${rows ? sql`(exists (select 1 from ${touched}) and not exists (select 1 from ${touched} where (wrote->>'row_id' in (${rows})) is not true))` : sql`false`})`
   return { frag: result }
 }

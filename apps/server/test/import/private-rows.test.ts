@@ -3,6 +3,8 @@
 import { expect } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { sql } from '../../src/db'
+import { eventVisibleTo } from '../../src/realtime'
+import { connectAgent, issueToken } from '../agent-driver'
 import { test } from '../pg-test'
 import { expectApiError, grantRole, makeTable, patchDoc } from '../fixtures'
 
@@ -64,4 +66,84 @@ test("a file is not compared with rows of one's own import that are private to s
   await patchDoc(owner, `/api/table/${encodeURIComponent(DIARY)}/${ours!.row_id}`, { shared: false, updated_at: ours!.updated_at })
   expect((await compared()).brought).toBeNull()
   await expectApiError(outside.post(at(PAGE, 'import-before'), { run_ids: ['pages'], columns: ['body'], rows: [{ body: 'First' }], within_ms: 2000 }), { status: 403 })
+})
+
+// #1863: the log itself, by every way it is read.
+const LOG = 'Import Log'
+const COLUMNS = ['row_id', 'ref_table', 'inserted', 'touched']
+/** The runs into the diaries that the log names to them: its list, its count, each entry opened, an agent, and the file-imports. */
+async function logged(as: TestClient) {
+  const about = [['ref_table', '=', DIARY]]
+  const runs = (rows: { run_id: string }[]) => rows.map((r) => r.run_id).sort()
+  const list = await as.get<{ total: number; data: { row_id: string; run_id: string }[] }>(
+    `/api/table/${encodeURIComponent(LOG)}?${new URLSearchParams({ fields: JSON.stringify([...COLUMNS, 'run_id']), filters: JSON.stringify(about) })}`)
+  const every = await sql`select row_id, run_id from featherbase.import_log where ref_table = ${DIARY}` as unknown as { row_id: string; run_id: string }[]
+  const opens = []
+  for (const entry of every) {
+    const res = await as.fetch(`/api/table/${encodeURIComponent(LOG)}/${entry.row_id}`)
+    expect([200, 403]).toContain(res.status)
+    if (res.ok) opens.push(entry)
+    expect([entry.run_id, await eventVisibleTo(as.user!, { channel: `list:${LOG}`, event: 'updated', payload: { table: LOG, row_id: entry.row_id } })]).toEqual([entry.run_id, res.ok])
+  }
+  const agent = await connectAgent(await issueToken(as))
+  const told = await agent.ok<{ total: number; rows: { run_id: string }[] }>('query_rows', { table: LOG, filters: about, columns: ['run_id', 'touched'] })
+  const { batches } = await as.get<{ batches: { inserted: number; targets: { table: string; run_id: string }[] }[] }>('/api/import/batches')
+  const listed = runs(list.data)
+  expect(list.total).toBe(listed.length)
+  expect({ opened: runs(opens), agent: runs(told.rows), agentTotal: told.total, batches: runs(batches.flatMap((b) => b.targets.filter((t) => t.table === DIARY))) })
+    .toEqual({ opened: listed, agent: listed, agentTotal: listed.length, batches: listed })
+  return listed
+}
+const batch = (run_id: string) => ({ context: { run_id, batch_id: `file-${run_id}`, file_name: 'diary.csv', sheet_name: 'S' } })
+
+test('the Import Log names an import of private rows only to whoever did it and who may see all it wrote', async ({ admin, createUser }) => {
+  const { owner, manager, outside } = await diaries(admin, createUser)
+  await grantRole(admin, { table: LOG, role: 'Diary Member', can_read: true })
+  await sql`delete from featherbase.import_log`
+  await bring(owner, DIARY, '', [{ title: 'Hers' }], batch('private'))
+  await bring(owner, DIARY, '', [{ title: 'Everyone\'s', shared: true }], batch('open'))
+  await bring(owner, DIARY, '', [{ title: 'Hers too' }, { title: 'For all', shared: true }], batch('mixed'))
+  await bring(owner, DIARY, '', [{ title: 'Refused', shared: 'much' }], batch('refused'))
+  await bring(manager, DIARY, '', [{ title: 'The manager\'s' }], batch('managers'))
+  expect(await logged(owner)).toEqual(['mixed', 'open', 'private', 'refused'])
+  expect(await logged(manager)).toEqual(['managers', 'open'])
+  expect(await logged(outside)).toEqual([])
+  expect(await logged(admin)).toEqual([])
+  // Nor can one they aren't told of be removed.
+  const [entry] = await sql`select row_id from featherbase.import_log where run_id = 'private'`
+  await expectApiError(manager.delete(`/api/table/${encodeURIComponent(LOG)}/${entry!.row_id}`), { status: 403 })
+  // It goes by the rows as they are now.
+  const [hers] = await sql`select row_id, updated_at from featherbase.import_diary where title = 'Hers'`
+  await patchDoc(owner, `/api/table/${encodeURIComponent(DIARY)}/${hers!.row_id}`, { shared: true, updated_at: hers!.updated_at })
+  expect(await logged(manager)).toEqual(['managers', 'open', 'private'])
+  await sql`delete from featherbase.import_diary where row_id = ${hers!.row_id}`
+  expect(await logged(manager)).toEqual(['managers', 'open'])
+  expect(await logged(owner)).toEqual(['mixed', 'open', 'private', 'refused'])
+})
+
+test('an import into a Table without an access policy stays in every System Manager\'s log', async ({ admin, createUser }) => {
+  const { manager } = await diaries(admin, createUser)
+  await makeTable(admin, { name: 'Import Shelf', columns: ['title'] })
+  await bring(manager, 'Import Shelf', 'shelf', [{ title: 'Rice' }])
+  const list = (as: TestClient) => as.get<{ data: { inserted: number }[] }>(`/api/table/${encodeURIComponent(LOG)}?${new URLSearchParams({ fields: JSON.stringify(COLUMNS), filters: JSON.stringify([['ref_table', '=', 'Import Shelf']]) })}`)
+  expect((await list(admin)).data).toMatchObject([{ inserted: 1 }])
+  // Past imports still say that someone brought rows in, and nothing of them.
+  expect((await manager.get<{ runs: unknown[] }>(at(DIARY, 'import-runs'))).runs).toContainEqual(expect.objectContaining({ run_id: 'private', inserted: 0, others: true }))
+})
+
+test('deleting an import permanently answers the same of private rows as of a run that never was', async ({ admin, createUser }) => {
+  const { owner, manager, outside } = await diaries(admin, createUser)
+  await bring(owner, DIARY, 'mixed', [{ title: 'Hers too' }, { title: 'For all', shared: true }])
+  const answer = async (who: TestClient, run: string, action: string) => {
+    const res = action === 'purge'
+      ? await who.fetch(at(DIARY, action), { method: 'POST', body: JSON.stringify({ run_id: run, links: 'clear', reason: 'Wrong file', confirm: true }) })
+      : await who.fetch(`${at(DIARY, action)}?run_id=${run}`)
+    return { status: res.status, said: (await res.text()).replaceAll(run, 'RUN') }
+  }
+  for (const who of [manager, outside]) for (const action of ['purge_run_remaining', 'purge_preview', 'purge']) {
+    const never = await answer(who, 'never', action)
+    expect(never.status).toBe(404)
+    for (const run of ['private', 'mixed', 'open']) expect([action, run, await answer(who, run, action)]).toEqual([action, run, never])
+  }
+  expect(await sql`select 1 from featherbase.import_diary`).toHaveLength(4)
 })
