@@ -78,6 +78,10 @@ test('#1772 a level is a set of jobs this site may change, and a job opens as a 
   expect(within(claim).getByTestId('access-duty-cell-delete')).toHaveTextContent('No')
   expect(claim).toHaveTextContent('only an action sets: status, decided_by')
   expect(opened).toHaveTextContent('Actions: Submit')
+  // A job names its pages and the reads behind them; what no job names is said to be open to everyone with the app.
+  expect(opened).toHaveTextContent('Pages: My Claims')
+  expect(within(opened).getByTestId('access-duty-reads')).toHaveTextContent('Reads: my_claims')
+  expect(screen.getByTestId('access-open-to-all')).toHaveTextContent('Open to everyone who has Claims, because no job names them. Pages: Categories. Reads: categories.')
 
   await userEvent.click(within(pay).getByTestId('access-level-duty-approver'))
   await waitFor(() => expect(within(screen.getByTestId('access-level-approver')).getByTestId('access-level-reset')).toHaveTextContent('Put Back (1)'), WAIT)

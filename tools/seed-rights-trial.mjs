@@ -19,8 +19,8 @@ const PEOPLE = [
   { key: 'dev', full_name: 'Dev Kapoor', claims: 'manager', lending: true },
   // One job in the Admin, and nothing else.
   { key: 'esha', full_name: 'Esha Nair', admin: 'link_motherduck_accounts' },
-  // Farid holds the role Data Desk, and the role has the other Admin job.
-  { key: 'farid', full_name: 'Farid Khan', role: 'Data Desk' },
+  // Farid holds the role Data Team, and the role has the other Admin job.
+  { key: 'farid', full_name: 'Farid Khan', role: 'Data Team' },
   { key: 'gita', full_name: 'Gita Bose' },
 ]
 
@@ -44,7 +44,7 @@ assert(ping.environment === 'development' && ping.database_server_local === true
 await signIn('Administrator', 'admin')
 const admin = token
 
-for (const role of ['Store Team', 'Data Desk'])
+for (const role of ['Store Team', 'Data Team'])
   if (!(await first('Role', [['row_id', '=', role]]))) await api('/api/save_row', { table: 'Role', row: { row_id: role } })
 for (const person of PEOPLE) {
   person.email = `${person.key}@rights-trial.example.test`
@@ -58,7 +58,7 @@ for (const person of PEOPLE) {
 const who = Object.fromEntries(PEOPLE.map((person) => [person.key, person]))
 // Access given to a role: everyone who holds it has it.
 await api('/api/app_rights/give', { role: 'Store Team', app: 'claims', level: 'claimant' })
-await api('/api/app_rights/allow', { role: 'Data Desk', app: 'admin', duty: 'watch_health_and_jobs' })
+await api('/api/app_rights/allow', { role: 'Data Team', app: 'admin', duty: 'watch_health_and_jobs' })
 // A level plus one more job, so "why can she do this?" has something to show: Chitra pays while the manager is away.
 await api('/api/app_rights/allow', { person: who.chitra.row_id, app: 'claims', duty: 'pay_claims', reason: 'Covers payments while Dev is on leave', ends_on: '2027-01-31' })
 
@@ -108,7 +108,7 @@ Made-up people, each signing in with their email and the password in tools/seed-
   chitra@rights-trial.example.test  Claims: Approver, and one more job, Pay Claims, until 31-Jan-2027
   dev@rights-trial.example.test     Claims: Manager, and Lending Shelf
   esha@rights-trial.example.test    Admin: the job Link MotherDuck Accounts, and nothing else
-  farid@rights-trial.example.test   Admin: the job Watch Health And Jobs, through the role Data Desk
+  farid@rights-trial.example.test   Admin: the job Watch Health And Jobs, through the role Data Team
   gita@rights-trial.example.test    nothing
 Administrator gives and changes access at /featherbase/admin/access
 `)

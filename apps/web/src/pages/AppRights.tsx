@@ -25,7 +25,7 @@ interface LevelName { key: string; name: string; summary: string | null }
 interface DutyName { key: string; name: string; summary: string | null; auto: 'view' | 'change' | 'everything' | null }
 interface AppLine { app: string; title: string; summary: string | null; by_level: boolean; declared: boolean; levels: LevelName[]; duties: DutyName[]; people: number }
 interface Duty extends DutyName {
-  pages: { slug: string; title: string }[]; records: Record<string, Record<Verb, Reach>>; columns: Record<string, string[]>; readable?: Record<string, string[]>; actions: string[]
+  pages: { slug: string; title: string }[]; records: Record<string, Record<Verb, Reach>>; columns: Record<string, string[]>; readable?: Record<string, string[]>; actions: string[]; reads: string[]
 }
 interface Level extends LevelName { duties: string[]; changed: { duty: string; held: boolean }[] }
 interface Given { duty: string; name: string | null; reason: string | null; ends_on: string | null; in_force: boolean; given_by: string }
@@ -38,6 +38,8 @@ interface AppAccess {
   tables: { name: string; label: string; only_by_actions: string[] }[]
   actions: { name: string; label: string; on: string | null; changes: string[] }[]
   duties: Duty[]; levels: Level[]; holders: Holder[]
+  /** What no job names: open to everyone who has the app. */
+  open_pages: { slug: string; title: string }[]; open_reads: string[]
 }
 interface Held { level: string; level_name: string | null; reason: string | null; ends_on: string | null; in_force: boolean; given_by: string; given_at: string }
 interface Also { through_role: string | null; kind: 'level' | 'duty'; name: string; ends_on: string | null; in_force: boolean }
@@ -268,6 +270,7 @@ function DutyOpened({ duty, data }: { duty: Duty; data: AppAccess }) {
         </table>
       )}
       {actions.length > 0 && <p className="text-sm text-ink"><span className="font-semibold">Actions:</span> {actions.map((action) => action.label).join(' · ')}</p>}
+      {duty.reads.length > 0 && <p className="text-sm text-ink" data-testid="access-duty-reads"><span className="font-semibold">Reads:</span> {duty.reads.join(' · ')}</p>}
       {actions.length > 0 && <p className="text-[13px] text-ink-muted">An action does its own work on the records it is for, even for someone who can't edit them by hand.</p>}
     </div>
   )
@@ -312,6 +315,13 @@ function LevelsAndDuties({ data }: { data: AppAccess }) {
           : `A ${DUTY_WORD.lower} is one piece of work: its pages, its records and its actions together. Open one to see what it holds.`}
       </p>
       {failed && <Notice tone="negative">{errorText(failed)}</Notice>}
+      {(data.open_pages.length > 0 || data.open_reads.length > 0) && (
+        <div data-testid="access-open-to-all"><Notice>
+          Open to everyone who has {data.title}, because no {DUTY_WORD.lower} names them.
+          {data.open_pages.length > 0 && <> Pages: {data.open_pages.map((page) => page.title).join(' · ')}.</>}
+          {data.open_reads.length > 0 && <> Reads: {data.open_reads.join(' · ')}.</>}
+        </Notice></div>
+      )}
       <Card className="p-4" data-testid="access-levels">
         <table className="w-full text-sm">
           <thead>
