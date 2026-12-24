@@ -193,6 +193,25 @@ When the user lets go of them and sorts the cards by "Title"
 Then the cards are in the order of their titles, also the next time
 ```
 
+### Requirement: No action on picked rows is lost for want of room
+
+While rows are picked, how many they are and the way to let go of them SHALL always be whole. Actions that do not fit
+SHALL be in one menu, "More", in their own order, and SHALL do there what they do in the line.
+
+#### Scenario: Act on picked Jobs where there is little room
+
+```gherkin
+Given a list of Jobs on a page that can "Finish", "Move To" and "Delete" picked Jobs, with room for "Finish"
+When the user picks a Job
+Then the line shows "1 selected", "Finish" and "More"
+When the user opens "More" with the keyboard
+Then it offers "Move To" and "Delete"
+When the user chooses "Move To"
+Then the page's own list of places opens
+When there is room for all three
+Then the line shows them, without "More"
+```
+
 ### Requirement: A list may have no record beside it
 
 A page SHALL be able to show rows whose records do not open there: a click on a row SHALL open nothing, while the links
