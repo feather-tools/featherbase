@@ -270,6 +270,26 @@ describe('access given to a role', () => {
     expect(await run(asha, 'submit', hers.row_id)).toBe(403)
   })
 
+  test('what a role was given follows its new name; nothing stays under the old one, and a role is never purged', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    await role(admin, 'Store Team')
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Store Team'] })
+    await give(admin, { role: 'Store Team' }, 'claims', 'claimant')
+    await allow(admin, { role: 'Store Team' }, 'claims', 'pay_claims', { reason: 'Pays small claims' })
+    const holders = () => sql`select holder, kind from featherbase.app_grant where holder_kind = 'role' order by holder, kind`.then((found) => found.map((r) => `${r.holder}: ${r.kind}`))
+
+    await admin.post('/api/table/Role/Store Team:rename', { new_name: 'Shop Team' })
+
+    expect(await holders()).toEqual(['Shop Team: duty', 'Shop Team: level'])
+    expect(await status(asha, '/api/table/claims.claim')).toBe(200)
+    // A new role of the old name starts with nothing.
+    await role(admin, 'Store Team')
+    const bram = await createUser({ email: 'bram@example.test', roles: ['Store Team'] })
+    expect(await status(bram, '/api/table/claims.claim')).toBe(403)
+    expect(await post(admin, '/api/table/Role:purge', { ids: ['Shop Team'], reason: 'No longer used', confirm: true })).toBe(417)
+    expect(await holders()).toEqual(['Shop Team: duty', 'Shop Team: level'])
+  })
+
   test("a role's job adds to a person's own level, and both are named in the explanation", async ({ admin, createUser }) => {
     await installBoth(admin)
     await role(admin, 'Finance Desk')
