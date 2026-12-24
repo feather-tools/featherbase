@@ -12,17 +12,15 @@ const TEAM: FoundRecord[] = [
 ]
 const inTeam = async (typed: string) => (typed.trim().length < 2 ? null : TEAM.filter((each) => each.name.toLowerCase().includes(typed.trim().toLowerCase())))
 
-function TeamPicker() {
+/** A Field names its control by the id it gives it: the picker's own box takes that in `inputProps`. */
+function TeamSearch({ id }: { id?: string }) {
   const [person, setPerson] = useState<{ id: string; name?: string } | null>(null)
   return (
-    <div className="min-h-64 max-w-sm">
-      <Field label="Someone in your team">
-        <PersonPicker find={inTeam} pickOnly value={person?.id} valueLabel={person?.name ?? null} onChange={(id, name) => setPerson(id ? { id, name } : null)}
-          words={{ start: 'Type at least two letters', none: 'No one in your team matches that' }} />
-      </Field>
-    </div>
+    <PersonPicker find={inTeam} pickOnly value={person?.id} valueLabel={person?.name ?? null} onChange={(picked, name) => setPerson(picked ? { id: picked, name } : null)}
+      inputProps={{ id }} words={{ start: 'Type at least two letters', none: 'No one in your team matches that' }} />
   )
 }
+const TeamPicker = () => <div className="min-h-64 max-w-sm"><Field label="Someone in your team"><TeamSearch /></Field></div>
 
 /**
  * Finds a person by name or email address, among everyone the platform's search answers. `RecordPicker` does the same
@@ -37,7 +35,7 @@ type Story = StoryObj<typeof meta>
 
 export const AnAppsOwnSearch: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement), box = canvas.getByRole('combobox')
+    const canvas = within(canvasElement), box = canvas.getByRole('combobox', { name: 'Someone in your team' })
     await userEvent.type(box, 'a')
     await canvas.findByText('Type at least two letters')
     await userEvent.type(box, 'sha')
