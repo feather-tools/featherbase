@@ -31,7 +31,7 @@ A file put in a column of a record, or of one of its sub-tables, SHALL be seen a
 
 #### Normative details for the whole requirement
 
-This SHALL hold for the record's list of files, the list of all files, the file's address and a link made for it. Someone with whom the record is shared reads every column, and so every file. A file chosen for a column of a record not saved yet SHALL be seen by its uploader and by those who may read that column. The file SHALL count as put in another column only by a change that takes it there, made by someone who may read the first one, once the first one no longer holds it. A renamed column SHALL keep its files. When a column is taken off the Table, the files of an open one SHALL stay as open as the record, and those of a restricted one SHALL be left to System Managers.
+This SHALL hold for the record's list of files, the list of all files, the file's address and a link made for it. Someone with whom the record is shared reads every column, and so every file. A file chosen for a column of a record not saved yet SHALL be seen by its uploader and by those who may read that column. The file SHALL count as put in another column only by a change that takes it there, made by someone who may read the first one, once the first one no longer holds it. While a restricted column holds a file, the file SHALL be closed to whoever may not read that column, whatever other column it was put in. A renamed column SHALL keep its files. When a column is taken off the Table, the files of an open one SHALL stay as open as the record, and those of a restricted one SHALL be left to System Managers.
 
 #### Scenario: A payslip is replaced
 
