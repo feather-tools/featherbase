@@ -1,5 +1,5 @@
 // #1654: the kit's Comments on a page, with the page's calls answered here.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Comments, PlatformProvider, type PlatformCalls } from '@featherbase/ui-kit'
@@ -49,7 +49,7 @@ async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(as
   const get = vi.fn(async (path: string) => {
     if (path.startsWith('/api/activity/')) return { viewer, comments, versions: [], follow: 'Muted', people: {} }
     if (path.endsWith(':capabilities')) return { comment: true }
-    if (path.includes('/people?')) return { people: [{ row_id: 'psn_b', label: 'Ravi Nair' }] }
+    if (path.includes('/people?')) return { people: [{ row_id: 'psn_b', label: 'Ravi Nair' }, { row_id: 'psn_c', label: 'Meena Joseph' }] }
     return { enable_discussion: true, columns: [] }
   })
   const { unmount } = render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}><Comments table="Order" row="A" /></PlatformProvider>)
@@ -204,6 +204,29 @@ describe('sending from the keyboard', () => {
     await under('Turn Into A Ticket', '')
     await userEvent.type(screen.getByRole('textbox', { name: 'Ticket Title' }), '{Enter}')
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  })
+
+  test('Enter still held from opening the ticket title sends nothing', async () => {
+    const { post } = await shown([comment('C', ['make_ticket'])])
+    await under('Turn Into A Ticket', '')
+    const went = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Ticket Title' }), { key: 'Enter', repeat: true })
+    expect(went).toBe(false) // nor does it reach a form the page has around it
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  test('with someone chosen, walking the list to another chooses them before anything is sent', async () => {
+    const { post } = await shown([asked(['pass_on'])])
+    await press('Pass On')
+    const who = screen.getByRole('combobox', { name: 'Who Knows The Answer?' })
+    await userEvent.click(who)
+    await userEvent.click(await screen.findByRole('option', { name: 'Ravi Nair' }))
+    await userEvent.click(who)
+    await screen.findByRole('option', { name: 'Meena Joseph' })
+    await userEvent.type(who, `{ArrowDown}${SEND}`, { skipClick: true })
+    expect(post).not.toHaveBeenCalled()
+    expect(who).toHaveValue('Meena Joseph')
+    await userEvent.type(who, SEND, { skipClick: true })
+    await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/api/questions/Q/pass_on', { to: 'psn_c', words: '' }))
   })
 
   test('while people are suggested, the keys choose one; then they send, and keep who was chosen', async () => {
