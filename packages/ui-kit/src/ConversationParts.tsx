@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
-import { Button } from './Button'
+import { Button, textButtonClasses } from './Button'
 import { cx } from './cx'
 import { pickList } from './Dropdown'
 import { Field, TextArea, inputClasses } from './Field'
@@ -164,12 +164,13 @@ export interface MenuItem {
 }
 
 /** A button that opens a menu under it. It closes on a pick, Escape, or a press elsewhere. */
-export function MenuButton({ label, icon, items, align = 'left', variant = 'secondary', busy = false, className }: {
+export function MenuButton({ label, icon, items, align = 'left', small = false, busy = false, className }: {
   label: string
   icon?: ReactNode
   items: MenuItem[]
   align?: 'left' | 'right'
-  variant?: 'secondary' | 'quiet'
+  /** Only its icon, in grey, on a line of text. */
+  small?: boolean
   busy?: boolean
   className?: string
 }) {
@@ -197,9 +198,9 @@ export function MenuButton({ label, icon, items, align = 'left', variant = 'seco
   }
   return (
     <span ref={box} className={cx('relative inline-flex', className)}>
-      <Button variant={variant} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
-        {label}{icon}
-      </Button>
+      {small
+        ? <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)} className={textButtonClasses({ quiet: true })}>{icon}</button>
+        : <Button aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{label}{icon}</Button>}
       {open && (
         <div ref={menu} role="menu" aria-label={label} onKeyDown={onKeyDown}
           className={menuClasses(cx('absolute top-full z-20 mt-1', align === 'right' ? 'right-0' : 'left-0'))}>

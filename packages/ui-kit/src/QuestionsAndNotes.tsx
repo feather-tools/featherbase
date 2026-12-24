@@ -6,7 +6,7 @@ import { Button } from './Button'
 import { COMMENTS_TOPIC, useCommentActions } from './Comments'
 import { ContentTabs } from './ContentTabs'
 import type { ConversationComment, ConversationPeople, ConversationPerson } from './Conversation'
-import { ConversationEntry, QuestionState, Words, type Draft } from './ConversationEntry'
+import { ConversationEntry, Words, type Draft } from './ConversationEntry'
 import { EmptyState } from './EmptyState'
 import { SearchInput } from './Field'
 import { ChevronDown, ChevronRight } from './icons'
@@ -15,6 +15,7 @@ import { PersonLabel } from './PersonLabel'
 import { usePlatformRead } from './platform'
 import { RecordLink, useRecordHref } from './RecordLink'
 import { Segmented } from './Segmented'
+import { StatusPill } from './StatusPill'
 import { TABLE_CLASSES, cellClasses, headCellClasses } from './TableLook'
 import { unsentWords } from './unsent-words'
 
@@ -134,6 +135,12 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
       </table>
     </div>
   )
+}
+
+function QuestionState({ question }: { question: NonNullable<Item['question']> }) {
+  if (question.state === 'Closed') return <StatusPill tone="missing">{question.no_longer_needed ? 'Closed without an answer' : 'Closed'}</StatusPill>
+  if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
+  return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
 }
 
 function About({ record }: { record: Item['record'] }) {

@@ -57,6 +57,7 @@ async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(as
   return { leave: unmount, post }
 }
 const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
+const pickMore = async (name: string) => { await press('More'); await userEvent.click(screen.getByRole('menuitem', { name })) }
 const kinds = () => within(screen.getByRole('group', { name: 'Kind' }))
 
 // #1777: words not sent yet, kept in the tab for the record and for whose sign-in reads it.
@@ -115,7 +116,7 @@ describe('words not sent yet', () => {
 
   test('whom a question is passed on to comes back with it', async () => {
     const { leave } = await shown([asked(['pass_on'])])
-    await press('Pass On')
+    await pickMore('Pass On')
     await userEvent.type(screen.getByRole('combobox', { name: 'Who Knows The Answer?' }), 'Ravi')
     await userEvent.click(await screen.findByRole('option', { name: 'Ravi Nair' }))
     leave()
@@ -215,7 +216,7 @@ describe('sending from the keyboard', () => {
 
   test('with someone chosen, walking the list to another chooses them before anything is sent', async () => {
     const { post } = await shown([asked(['pass_on'])])
-    await press('Pass On')
+    await pickMore('Pass On')
     const who = screen.getByRole('combobox', { name: 'Who Knows The Answer?' })
     await userEvent.click(who)
     await userEvent.click(await screen.findByRole('option', { name: 'Ravi Nair' }))
@@ -230,7 +231,7 @@ describe('sending from the keyboard', () => {
 
   test('while people are suggested, the keys choose one; then they send, and keep who was chosen', async () => {
     const { post } = await shown([asked(['pass_on'])])
-    await press('Pass On')
+    await pickMore('Pass On')
     const who = screen.getByRole('combobox', { name: 'Who Knows The Answer?' })
     await userEvent.type(who, 'Ravi')
     await screen.findByRole('option', { name: 'Ravi Nair' })
@@ -283,7 +284,7 @@ test('a question is edited, passed on, closed and made a ticket through the plat
   await press('Close Question')
   await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/questions/Q%201/close', { no_longer_needed: undefined }))
 
-  await press('Pass On')
+  await pickMore('Pass On')
   await userEvent.click(screen.getByRole('combobox', { name: 'Who Knows The Answer?' }))
   await userEvent.click(await screen.findByRole('option', { name: /Ravi/ }))
   await press('Pass On')

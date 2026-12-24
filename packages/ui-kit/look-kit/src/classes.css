@@ -590,6 +590,35 @@ a.fb-record-link:hover { text-decoration: underline; }
 .fb-history-change > dd { margin: 0; }
 .fb-history-change > dd > strong { color: var(--color-ink); font-weight: 500; }
 
+/* One comment (#1826): its kind is a word with its icon, and a line round it.
+   A plain comment has neither. */
+.fb-comment { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; padding-inline: 1rem; }
+.fb-comment--question { --fb-kind: var(--color-chip-violet-ink); border-left: 3px solid var(--fb-kind); padding: 0.125rem 1rem 0.125rem 13px; }
+.fb-comment--note { --fb-kind: var(--color-chip-teal-ink); border: 1.5px dotted var(--fb-kind); border-radius: var(--radius-control); padding-block: 0.5rem; }
+.fb-comment--decision { --fb-kind: var(--color-chip-blue-ink); border: 1px solid var(--fb-kind); border-left-width: 4px; border-radius: var(--radius-control); padding: 0.5rem 1rem 0.5rem 0.75rem; }
+.fb-comment-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.375rem; color: var(--color-ink-muted); font-size: 0.8125rem; }
+.fb-comment-head .fb-record-detail { font-size: 0.75rem; }
+.fb-comment-kind { display: inline-flex; align-items: baseline; gap: 0.25rem; color: var(--fb-kind); font-weight: 600; }
+.fb-comment-kind > .fb-icon { width: 15px; height: 15px; align-self: center; }
+.fb-comment-words { margin: 0; color: var(--color-ink); font-size: 0.875rem; }
+.fb-comment--decision .fb-comment-words { font-size: 0.9375rem; font-weight: 500; }
+.fb-comment-answer { display: flex; flex-direction: column; gap: 0.125rem; margin-top: 0.25rem; border-left: 2px solid var(--color-border); padding-left: 0.75rem; }
+.fb-text-button {
+  align-self: flex-start;
+  min-height: 1.5rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  padding: 0;
+  color: var(--color-action);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fb-text-button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.fb-text-button:focus-visible { outline: 2px solid var(--color-focus); }
+
 /* ==== Patterns that are NOT YET A SHARED COMPONENT ====
    The Forecasting screens need these three. They are drawn from the same tokens so a
    prototype has one way to show them; the look is the kit's proposal until each

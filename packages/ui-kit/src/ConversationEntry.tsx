@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from './Button'
-import { cardClasses } from './Card'
-import { Chip, statusHue, type ChipHue } from './Chip'
+import { Button, textButtonClasses } from './Button'
+import { Chip, statusHue } from './Chip'
+import { KIND_LOOK, KindWord } from './CommentKind'
 import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
 import { MenuButton, MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
 import { Field, TextInput } from './Field'
 import { fmtDate, fmtInstant, fmtShortDay, fmtTimeOfDay } from './format'
+import { Ellipsis } from './icons'
+import { LongValue } from './LongValue'
 import { WRITE_ATTRIBUTE, Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
 import { RecordLink } from './RecordLink'
 import { Segmented } from './Segmented'
-import { StatusPill } from './StatusPill'
 import type { UnsentWords } from './unsent-words'
 
 // One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
@@ -35,8 +36,6 @@ export function When({ at, withDay = false }: { at: string; withDay?: boolean })
   )
 }
 
-const KIND_HUE: Partial<Record<ConversationComment['kind'], ChipHue>> = { Question: 'violet', Note: 'teal', Decision: 'blue' }
-
 /** The id a copied link opens at. */
 export const commentAnchor = (id: string) => `comment-${id}`
 
@@ -56,7 +55,7 @@ export function ActingMark({ acting, beside, people }: { acting: NonNullable<Con
 function Who({ person, people, acting }: { person: ConversationPerson; people: ConversationPeople; acting?: ConversationComment['acting'] }) {
   const known = people[person.row_id]
   return (
-    <span className="text-sm">
+    <span className="[&_[data-testid=person-meta]]:text-xs">
       <PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={known?.can_open ?? true} layout="inline" className="[container-type:normal]" />
       {acting && <ActingMark acting={acting} beside={person.row_id} people={people} />}
     </span>
@@ -76,7 +75,7 @@ function Named({ text, mentions }: { text: string; mentions: NonNullable<Convers
 /** The words as written, with web addresses as links; punctuation that ends a sentence is not part of the address. */
 export function Words({ comment: { content: text, mentions = [] }, strong = false }: { comment: ConversationComment; strong?: boolean }) {
   return (
-    <p data-testid="comment-content" className={cx('text-sm whitespace-pre-wrap wrap-anywhere text-ink', strong && 'font-semibold')}>
+    <p data-testid="comment-content" className={cx('whitespace-pre-wrap wrap-anywhere text-ink', strong ? 'text-[15px] font-medium' : 'text-sm')}>
       {text.split(/(https?:\/\/[^\s]*[^\s.,;:!?)\]'"])/).map((part, i) => i % 2
         ? <a key={i} href={part} target="_blank" rel="noreferrer" className="rounded-control text-action underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">{part}</a>
         : <Named key={i} text={part} mentions={mentions} />)}
@@ -84,52 +83,57 @@ export function Words({ comment: { content: text, mentions = [] }, strong = fals
   )
 }
 
+type Question = NonNullable<ConversationComment['question']>
+
+/** Where a question stands, in small words. `mine`: it waits for the person reading. `asker`: who is to close it, when that is someone else. */
+function Standing({ question, mine, asker }: { question: Question; mine: boolean; asker?: string }) {
+  const { state, needed_by, overdue } = question
+  const day = needed_by && fmtShortDay(new Date(`${needed_by}T00:00:00`))
+  if (state === 'Open') return (
+    <span className={cx('text-xs', overdue ? 'text-negative' : mine ? 'text-caution' : 'text-ink-subtle')}>
+      · Waiting for {mine ? 'you' : firstName(question.with.name)}{day && (overdue ? `, overdue since ${day}` : `, by ${day}`)}
+    </span>
+  )
+  // What no longer hurries anyone is there for whoever points at it.
+  const more = [...(state === 'Answered' && asker ? [`Waiting for ${asker} to close it.`] : []), ...(needed_by ? [`It was needed by ${fmtDate(needed_by)}.`] : [])].join(' ')
+  return <span title={more || undefined} className="text-xs text-ink-subtle">· {state === 'Closed' && question.no_longer_needed ? 'Closed without an answer' : state}</span>
+}
+
 function Head({ comment, people, timed = false }: { comment: ConversationComment; people: ConversationPeople; timed?: boolean }) {
-  const hue = KIND_HUE[comment.kind]
+  const { question } = comment
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-      {hue && <Chip hue={hue}>{comment.kind}</Chip>}
-      {comment.reply_as === 'Answer' && <Chip hue="green">Answer</Chip>}
-      {comment.reply_as === 'Ask Again' && <Chip hue="violet">Asked Again</Chip>}
+    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted">
+      {comment.kind !== 'Comment' && !comment.reply_to && <KindWord kind={comment.kind} />}
+      {comment.reply_as === 'Ask Again' && <span className={cx('font-semibold', KIND_LOOK.Question.ink)}>Asked Again</span>}
       <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
-      {!timed && <When at={comment.created_at} withDay />}
+      {question && <span>for <PersonLink person={question.with} people={people} /></span>}
+      {/* Only the person it is with may pass it on, so for them it waits. */}
+      {question && <Standing question={question} mine={comment.may.includes('pass_on')} asker={comment.may.includes('close') ? undefined : firstName(comment.author_name)} />}
+      {!timed && <span className="text-xs">· <When at={comment.created_at} withDay /></span>}
     </div>
   )
 }
 
 function Replies({ replies, people }: { replies: ConversationComment[]; people: ConversationPeople }) {
   return (
-    <div className="flex flex-col gap-3 pt-2 pl-6">
+    <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border pl-3">
       {replies.map((reply) => (
-        <div key={reply.row_id} className="flex flex-col gap-2"><Head comment={reply} people={people} /><Words comment={reply} /></div>
+        <div key={reply.row_id} role="group" aria-label={`${reply.reply_as === 'Answer' ? 'Answer' : 'Reply'} by ${reply.author_name}`} className="flex flex-col gap-0.5"><Head comment={reply} people={people} /><Words comment={reply} /></div>
       ))}
     </div>
   )
 }
 
-type Question = NonNullable<ConversationComment['question']>
-
-export function QuestionState({ question }: { question: Question }) {
-  if (question.state === 'Closed') return <StatusPill tone="missing">{question.no_longer_needed ? 'Closed without an answer' : 'Closed'}</StatusPill>
-  if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
-  return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
-}
-
-function QuestionLine({ question, people }: { question: Question; people: ConversationPeople }) {
+function QuestionLines({ question, people }: { question: Question; people: ConversationPeople }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-muted">
-        <QuestionState question={question} />
-        For <Who person={question.with} people={people} />
-        {question.needed_by && <span>· needed by {fmtDate(question.needed_by)}</span>}
-      </div>
       {question.passes.map((pass) => (
         <p key={pass.at} className="text-xs text-ink-muted">
           <PersonLink person={pass.from} people={people} /> passed it on to <PersonLink person={pass.to} people={people} />, <When at={pass.at} withDay />
           {pass.words && <>: “{pass.words}”</>}
         </p>
       ))}
-      {question.no_longer_needed?.words && <p className="text-sm whitespace-pre-wrap wrap-anywhere text-ink-muted">No longer needed: “{question.no_longer_needed.words}”</p>}
+      {question.no_longer_needed?.words && <p className="text-xs whitespace-pre-wrap wrap-anywhere text-ink-muted">No longer needed: “{question.no_longer_needed.words}”</p>}
     </>
   )
 }
@@ -288,6 +292,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     if (await closing.run(() => navigator.clipboard.writeText(`${(page ? new URL(page, location.href).href : location.href).split('#')[0]}#${commentAnchor(comment.row_id)}`))) onSaid('Link copied.')
   }
   const more: MenuItem[] = [
+    ...(may.includes('pass_on') ? [{ label: 'Pass On', writes: true, onPick: () => start('pass_on') }] : []),
     ...(may.includes('make_ticket') ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
     ...(may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
@@ -295,46 +300,46 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   ]
   // What only looks (Show Replies, Copy Link) works while viewing as someone; the rest explains instead.
   const writes = { [WRITE_ATTRIBUTE]: '' }
-  // A quiet button's words, not its unseen edge, line up with the text above.
-  const quiet = { variant: 'quiet' as const, className: 'first:-ml-3', disabled: closing.busy }
+  const link = { type: 'button' as const, disabled: closing.busy, className: textButtonClasses() }
+  // Under a question that waits for the reader; anywhere else Reply is there when wanted.
+  const replyWaits = may.includes('reply') && may.includes('pass_on')
+  const links = [
+    rest.length > 0 && <button key="replies" {...link} aria-expanded={threadOpen} onClick={() => setThreadOpen(!threadOpen)}>{threadOpen ? 'Hide' : 'Show'} {rest.length} {rest.length === 1 ? 'Reply' : 'Replies'}</button>,
+    may.includes('close_unanswered') && <button key="close_unanswered" {...link} {...writes} onClick={() => start('close_unanswered')}>Close Question</button>,
+    may.includes('close') && <button key="close" {...link} {...writes} aria-busy={closing.busy || undefined} onClick={close}>Close Question</button>,
+    may.includes('ask_again') && <button key="ask_again" {...link} {...writes} onClick={() => start('ask_again')}>Ask Again</button>,
+    replyWaits && <button key="reply" {...link} {...writes} onClick={() => start('reply')}>Reply</button>,
+  ].filter(Boolean)
   return (
     <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
       className={time && besideTimeClasses(time)}>
-      <div className={cx('flex min-w-0 flex-col gap-2', comment.kind === 'Comment' ? 'px-4 py-1' : cardClasses('px-4 py-3.5'))}>
-      <Head comment={comment} people={people} timed={!!time} />
-      <Words comment={comment} strong={comment.kind === 'Question' || comment.kind === 'Decision'} />
-      {question && <QuestionLine question={question} people={people} />}
-      {answers.length > 0 && <Replies replies={answers} people={people} />}
-      {comment.became?.map((record) => (
-        <p key={record.row_id} className="text-sm text-ink-muted">
-          Became <RecordLink table={record.table} rowId={record.row_id} name={record.name} detail={record.row_id} />
-          {record.status && <>{' '}<Chip hue={statusHue(record.status) ?? 'grey'}>{record.status}</Chip></>}
-        </p>
-      ))}
-      {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
-      {form
-        ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
-          onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={leave} /></Writes>
-        : (
-          <div className="flex flex-wrap items-center gap-1">
-            {rest.length > 0 && (
-              <Button {...quiet} onClick={() => setThreadOpen(!threadOpen)}>
-                {threadOpen ? 'Hide' : 'Show'} {rest.length} {rest.length === 1 ? 'Reply' : 'Replies'}
-              </Button>
-            )}
-            {may.includes('close_unanswered') && <Button {...writes} disabled={closing.busy} onClick={() => start('close_unanswered')}>Close Question</Button>}
-            {may.includes('close') && <Button {...writes} variant="primary" loading={closing.busy} onClick={close}>Close Question</Button>}
-            {may.includes('ask_again') && <Button {...writes} disabled={closing.busy} onClick={() => start('ask_again')}>Ask Again</Button>}
-            {question?.state === 'Answered' && !may.includes('close') && !may.includes('ask_again') && (
-              <span className="text-xs text-ink-muted">Waiting for {firstName(comment.author_name)} to close it</span>
-            )}
-            {/* Only the person it is with may pass it on, so for them replying, which answers it, is the main thing to do. */}
-            {may.includes('reply') && <Button {...writes} {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('reply')}>Reply</Button>}
-            {may.includes('pass_on') && <Button {...writes} disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
-            <MenuButton label="More" variant="quiet" className="first:-ml-3" items={more} busy={closing.busy} />
-          </div>
-        )}
-      {!form && closing.refusal && <Notice tone="negative">{closing.refusal}</Notice>}
+      <div className={cx('group/entry relative flex min-w-0 flex-col gap-0.5', KIND_LOOK[comment.kind].frame)}>
+        <Head comment={comment} people={people} timed={!!time} />
+        {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
+        {question && <QuestionLines question={question} people={people} />}
+        {answers.length > 0 && <Replies replies={answers} people={people} />}
+        {comment.became?.map((record) => (
+          <p key={record.row_id} className="text-sm text-ink-muted">
+            Became <RecordLink table={record.table} rowId={record.row_id} name={record.name} detail={record.row_id} />
+            {record.status && <>{' '}<Chip hue={statusHue(record.status) ?? 'grey'}>{record.status}</Chip></>}
+          </p>
+        ))}
+        {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
+        {form
+          ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
+            onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={leave} /></Writes>
+          : (
+            <div className={cx('flex flex-wrap items-center gap-x-3.5', !links.length && 'pointer-fine:contents')}>
+              {links}
+              {/* Under a mouse these sit at the top right, and show when the comment is pointed at or holds the keyboard. */}
+              <div className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
+                'pointer-fine:absolute pointer-fine:top-0.5 pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
+                {may.includes('reply') && !replyWaits && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
+                <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={more} busy={closing.busy} />
+              </div>
+            </div>
+          )}
+        {!form && closing.refusal && <Notice tone="negative">{closing.refusal}</Notice>}
       </div>
       {time && <When at={comment.created_at} />}
     </article>

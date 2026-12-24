@@ -1,7 +1,7 @@
 // #1654: a record's comments and history are one conversation on an app's page and in the Admin. As in
 // ui-kit-data.test.tsx (#1653): the app's page is the kit's Comments alone, the Admin is its real form.
 import { join, resolve } from 'node:path'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach } from 'vitest'
 import { tableSlug } from 'shared'
@@ -67,7 +67,7 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
   })
   await step("the Admin's form for the Task shows the question, waiting for Ravi", async () => {
     const asked = await question(await inTheAdmin(ravi, row))
-    expect(asked).toHaveTextContent(/for Ravi Nair.*Waiting for you.*Is it cold enough\?/)
+    await waitFor(() => expect(asked).toHaveTextContent(/for Ravi Nair.*Waiting for you.*Is it cold enough\?/), LONG)
   })
   await step('Ravi answers "Yes, since noon" in the Admin', async () => {
     const asked = within(await question(screen.getByTestId('activity-timeline')))
