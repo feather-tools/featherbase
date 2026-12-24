@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
 import { Card } from './Card'
+import { cx } from './cx'
 import { Indicator } from './Indicator'
 import { Inbox } from './icons'
 import { RecordLink } from './RecordLink'
@@ -23,7 +24,7 @@ const JOBS: Job[] = [
 ]
 const title = (job: Job) => <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table="planner.job" rowId={job.row_id} name={job.title} onNavigate={() => undefined} /></span>
 
-function JobsPage({ acts = false }: { /** Whether the page has something to do with picked rows. */ acts?: boolean }) {
+function JobsPage({ acts = false, whenGone }: { /** Whether the page has something to do with picked rows. */ acts?: boolean; /** What happens once the open job leaves the list. */ whenGone?: 'close' }) {
   const [jobs, setJobs] = useState(JOBS), [menu, setMenu] = useState<{ job: Job; at: Anchor } | null>(null)
   const { said, run, undo } = useChanges()
   const setStage = (job: Job, stage: string) => {
@@ -41,9 +42,9 @@ function JobsPage({ acts = false }: { /** Whether the page has something to do w
         groupings={[{ name: 'stage', label: 'Stage', drop: (job, group) => setStage(job, String(group.value)),
           groups: (rows, { board }) => STAGES.map((stage) => ({ key: stage, title: stage, value: stage, rows: rows.filter((job) => job.stage === stage) })).filter((group) => board || group.rows.length) },
         { name: 'none', label: 'None', groups: (rows) => [{ key: 'all', title: '', rows }] }]}
-        search={(job) => [job.row_id, job.title, job.yard]} picked={acts ? ({ rows }) => <button type="button" className={smallButtonClasses()} onClick={() => setJobs((all) => all.filter((job) => !rows.includes(job)))}>Archive</button> : undefined} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
+        search={(job) => [job.row_id, job.title, job.yard]} picked={acts ? ({ rows }) => <button type="button" className={smallButtonClasses()} onClick={() => setJobs((all) => all.filter((job) => !rows.includes(job)))}>Archive</button> : undefined} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }} whenGone={whenGone}
         card={(job) => <span className="grid min-w-0 flex-1 gap-1">{title(job)}<span className="text-xs text-ink-muted">{job.yard}</span></span>}
-        record={(job, at) => <div className="grid gap-3 p-5"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{job.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div><p>{job.yard}</p></div>} />
+        record={(job, at) => <div className="grid gap-3 p-5"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{job.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div><p>{job.yard}</p><button type="button" className={cx(smallButtonClasses(), 'justify-self-start')} onClick={() => setJobs((all) => all.filter((j) => j !== job))}>Archive This Job</button></div>} />
       <ChangeSaid said={said} onUndo={() => void undo()} />
       {menu && <ChoiceMenu anchor={menu.at} label="Stage" options={STAGES.map((label) => ({ label, on: label === menu.job.stage }))} onPick={(stage) => { setMenu(null); setStage(menu.job, stage) }} onClose={() => setMenu(null)} />}
     </div>
@@ -65,7 +66,8 @@ function JobsPage({ acts = false }: { /** Whether the page has something to do w
  * `record` are told how much room there is. A grouping says its own groups and what a drop on one does.
  *
  * - One click opens a record beside the list, two give it the whole page. The arrows step, Escape goes back a step, `/`
- *   searches. When the open record leaves the list, the next one opens.
+ *   searches. When the open record leaves the list, the next one opens. With `whenGone="close"` it closes instead, for a
+ *   page where it is easy to act on the wrong record, such as one that gives access.
  * - `name` is which list this is. How a person leaves it is kept for them under that name: the layout, the group, the
  *   sort, whether a record opens beside it, and how wide. What they have not chosen follows the site's default for the
  *   page, then `start`. `header` is given `toDefault`, which lets go of their choices.
@@ -103,6 +105,32 @@ export const PickAndSortCards: Story = {
     await user.click(canvas.getByRole('checkbox', { name: 'Select Oil the hinges' }))
     await user.keyboard('{/Shift}')
     await expect(canvas.getByTestId('selection-bar')).toHaveTextContent('4 selected')
+  },
+}
+/** The open job is archived: the next one opens, ready to be worked through. */
+export const NextOpensWhenGone: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), user = userEvent.setup()
+    await user.click(canvas.getByTestId('layout-table'))
+    await user.click(canvas.getAllByTestId('row')[0]!)
+    await user.click(canvas.getByRole('button', { name: 'Archive This Job' }))
+    await expect(within(canvas.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Sweep the yard')
+  },
+}
+/** The same with `whenGone="close"`: the panel closes, and the keyboard goes on from the list. */
+export const ClosesWhenGone: Story = {
+  args: { whenGone: 'close' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), user = userEvent.setup()
+    await user.click(canvas.getByTestId('layout-table'))
+    await user.click(canvas.getAllByTestId('row')[0]!)
+    await user.click(canvas.getByRole('button', { name: 'Archive This Job' }))
+    await expect(canvas.queryByTestId('beside')).toBeNull()
+    await expect(canvas.getAllByTestId('row')).toHaveLength(3)
+    const list = canvas.getByTestId('record-list')
+    await expect(list).toHaveFocus()
+    await user.tab()
+    await expect(list.contains(document.activeElement) && document.activeElement !== list).toBe(true)
   },
 }
 /** One card among others on a page: search, sort and groups, and no record beside it. */

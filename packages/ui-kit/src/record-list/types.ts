@@ -177,6 +177,9 @@ export interface RecordListPieces<R extends RecordRow> {
   instead?: ReactNode | ((show: (id: string) => void) => ReactNode)
   /** Whether something in the open record is written and not saved: the list then does not open the next one by itself. */
   writing?: () => boolean
+  /** What happens once the open record leaves the list. Unsaid, the next one opens. `close`: nothing opens by itself, for a
+   *  page where it is easy to act on the wrong record, such as one that gives access. */
+  whenGone?: 'close'
   header?: ListHeader | ((at: ListAt) => ListHeader)
   empty: EmptyDescriptor
   /** What is said where a link names a record that is not here. */
