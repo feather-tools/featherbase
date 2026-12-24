@@ -36,7 +36,8 @@ And the list says which Jobs are in each
 ### Requirement: A record opens beside its list
 
 Opening a record SHALL keep the list in view beside it, and opening it twice in a row SHALL give it the whole page. The
-arrow keys SHALL step to the next record and Escape SHALL go back one step.
+arrow keys SHALL step to the next record and Escape SHALL go back one step. Once the open record leaves the list the next
+one SHALL open, unless the page says that it closes.
 
 #### Scenario: Look through the Jobs from the keyboard
 
@@ -58,6 +59,16 @@ Then it is first beside the list again, and then closed
 Given a list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it
 When "Paint the fence" is done and leaves the list
 Then "Fix the gate" is open beside the list
+```
+
+#### Scenario: A page has the record close when it leaves the list
+
+```gherkin
+Given a page that has a record close once it leaves the list
+And its list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it
+When "Paint the fence" is done and leaves the list
+Then nothing is open beside the list
+And the keyboard is back on the list
 ```
 
 #### Scenario: A half-written comment is not lost when its Job leaves the list
