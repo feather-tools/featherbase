@@ -43,7 +43,7 @@ async function giftApp(change: (manifest: Record<string, any>) => void, server =
   }
   return directory
 }
-const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'inbox',
+const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'ticket',
   accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' } }
 
 describe('Rejected runtime artifacts never become applications', () => {
@@ -989,13 +989,13 @@ describe('An app declares its phone tabs', () => {
   // ADR 0030: a tab may open a page of this site outside the app: another package's, or the Admin.
   test('a tab starting with / opens that page of this site as it is', async ({ admin }) => {
     const directory = await otherWith({ tabs: { version: 1, items: [
-      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'inbox', path: '/tickets/' },
+      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'ticket', path: '/tickets/' },
     ] } })
     try {
       expect(await discoverPackages([directory])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
       expect((await admin.get<{ tabs: unknown[] }[]>('/api/app_catalog'))[0].tabs).toEqual([
-        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'inbox', href: '/tickets/' },
+        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'ticket', href: '/tickets/' },
       ])
     } finally { await rm(directory, { recursive: true, force: true }) }
   })

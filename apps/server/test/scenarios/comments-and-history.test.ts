@@ -1,9 +1,9 @@
-// comments-and-history's fenced scenarios (#1654): kinds, private notes, threads and questions.
+// comments-and-history's fenced scenarios (#1654): kinds, notes, threads and questions.
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { expectRefused } from '../fixtures'
-import { answer, ask, close, conversationWorld, one, passOn, say, seen, toldOf } from '../conversation-world'
+import { answer, ask, close, closeUnanswered, collected, conversationWorld, one, passOn, say, seen, toldOf, waiting } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 type World = Awaited<ReturnType<typeof conversationWorld>>
@@ -17,35 +17,16 @@ describe('comments-and-history', () => {
       expect(await one(w.ravi, w.racks, 'We buy the cheaper racks')).toMatchObject({ kind: 'Decision', author_name: 'Asha Rao', question: null }))
   })
 
-  scenario("Asha's own note", async ({ admin, createUser }, step) => {
+  scenario("Asha's note", async ({ admin, createUser }, step) => {
     let w!: World
     const words = 'Ask for the yearly price, @ravi-1654'
     await step('Asha and Ravi can both open the order "Racks"', async () => { w = await conversationWorld(admin, createUser) })
-    await step(`Asha keeps the note "${words}" on "Racks" only for herself`, () => say(w.asha, w.racks, words, { kind: 'Note', only_me: true }))
-    await step('Asha sees the note on "Racks"', async () => expect(await one(w.asha, w.racks, words)).toMatchObject({ kind: 'Note', only_me: true }))
-    await step('Ravi does not see it, and is told nothing', async () => {
-      expect(await seen(w.ravi, w.racks)).toEqual([])
-      expect(await toldOf(w.ravi)).toEqual([])
+    await step(`Asha keeps the note "${words}" on "Racks"`, () => say(w.asha, w.racks, words, { kind: 'Note' }))
+    await step('Ravi sees the note on "Racks", and is told that Asha mentioned him', async () => {
+      expect(await one(w.ravi, w.racks, words)).toMatchObject({ kind: 'Note' })
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao mentioned you in a comment'])
     })
-    await step('a System Manager does not see it', async () => expect(await seen(admin, w.racks)).toEqual([]))
-  })
-
-  scenario('Only the writer hides a comment', async ({ admin, createUser }, step) => {
-    let w!: World, note!: string
-    await step(`Asha kept the note "Supplier's number" on the order "Racks" for everyone`, async () => {
-      w = await conversationWorld(admin, createUser)
-      note = await say(w.asha, w.racks, "Supplier's number", { kind: 'Note' })
-    })
-    let call!: Promise<unknown>
-    await step('a System Manager tries to make that note visible only to its writer', async () => {
-      const row = await admin.get<{ updated_at: string }>(`/api/table/Comment/${note}`)
-      call = admin.post('/api/save_row', { table: 'Comment', row: { row_id: note, updated_at: row.updated_at, only_me: true } })
-      await call.catch(() => {})
-    })
-    await step('it is refused, and Ravi still sees the note', async () => {
-      await expectRefused(call, 417)
-      expect(await one(w.ravi, w.racks, "Supplier's number")).toBeDefined()
-    })
+    await step('someone who can\'t open "Racks" does not see it', () => expectRefused(seen(w.meena, w.racks), 403))
   })
 
   scenario('A reply to a reply', async ({ admin, createUser }, step) => {
@@ -81,10 +62,24 @@ describe('comments-and-history', () => {
       question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
       expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
     })
-    await step('Ravi answers "The second one"', () => answer(w.ravi, w.racks, question, 'The second one'))
+    await step('Ravi replies "The second one"', () => answer(w.ravi, w.racks, question, 'The second one'))
     await step('the question is answered, with "The second one" as its answer', async () => {
       expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Answered' })
       expect(await one(w.dev, w.racks, 'The second one')).toMatchObject({ reply_to: question, reply_as: 'Answer', author_name: 'Ravi Nair' })
+    })
+  })
+
+  scenario('Asha adds a word to her own question', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks"', async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+    })
+    await step('Asha replies "For the tall racks" to her question', () => say(w.asha, w.racks, 'For the tall racks', { reply_to: question }))
+    await step('the question still waits for Ravi, with "For the tall racks" in its thread', async () => {
+      expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
+      expect(await one(w.ravi, w.racks, 'For the tall racks')).toMatchObject({ reply_to: question, reply_as: null })
+      expect(await waiting(w.ravi)).toBe(1)
     })
   })
 
@@ -156,6 +151,29 @@ describe('comments-and-history', () => {
     await step('it is refused, and the question stays answered', async () => {
       await expectRefused(call, 403)
       expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question!.state).toBe('Answered')
+    })
+  })
+
+  scenario('Asha found it out herself', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof conversationWorld>>, question!: string
+    await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?'); expect(await waiting(w.ravi)).toBe(1) })
+    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, ' Found it on the bill '))
+    await step(/^the question is closed without an answer/, async () =>
+      expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Closed', no_longer_needed: { words: 'Found it on the bill' } }))
+    await step('no question waits for Ravi', async () => {
+      expect(await waiting(w.ravi)).toBe(0)
+      expect((await collected(w.ravi, 'to_me')).total).toBe(0)
+    })
+  })
+
+  scenario("Ravi can't close a question he was asked", async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof conversationWorld>>, call!: Promise<unknown>
+    let question!: string
+    await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?') })
+    await step(/^Ravi tries to close the question/, async () => { call = closeUnanswered(w.ravi, question, 'Not mine'); await call.catch(() => {}) })
+    await step('it is refused, and the question still waits for Ravi', async () => {
+      await expectRefused(call, 403)
+      expect(await waiting(w.ravi)).toBe(1)
     })
   })
 })

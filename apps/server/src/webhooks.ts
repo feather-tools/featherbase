@@ -5,7 +5,6 @@ import { readOnce } from './permission-reads'
 import { registerJob, enqueue } from './jobs'
 import { getMeta } from './meta'
 import { OUTSIDE_READER, restrictRow } from './row-readers'
-import { isPrivateNote } from './private-notes'
 
 // PLAT-005: outbound webhooks. On a matching lifecycle event we enqueue a
 // delivery job per enabled Webhook; the job POSTs the row JSON to the
@@ -25,7 +24,6 @@ export async function evaluateWebhooks(
   table: string,
   row: Record<string, unknown>,
 ): Promise<void> {
-  if (isPrivateNote(table, row)) return
   if (!(await platformTableExists('webhook'))) return
   const hooks = await readOnce(JSON.stringify(['webhooks', table, event]), () => sql`
     select row_id from webhook

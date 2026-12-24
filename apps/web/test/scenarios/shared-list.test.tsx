@@ -10,6 +10,7 @@ import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
 import { gate, installApps, leaveApps, openPage } from '../saved-choice-page'
+import { commentBox } from '../comment-box'
 
 const scenario = scenarioFor(test, 'shared-list')
 const JOBS = 'planner.job', LONG = { timeout: 15_000 }
@@ -126,7 +127,7 @@ scenario('A half-written comment is not lost when its Job leaves the list', asyn
     await open(await planner(createUser), { where: [['stage', '=', 'Open']] })
     await opened('beside', FENCE)
   })
-  const box = () => within(screen.getByTestId('beside')).findByTestId('comment-input', {}, LONG)
+  const box = () => commentBox(within(screen.getByTestId('beside')), LONG)
   await step('the user has begun a comment on it', async () => { const input = await box(); await act(async () => { fireEvent.change(input, { target: { value: 'Use the green pa' } }) }) })
   await step('"Paint the fence" is done and leaves the list', async () => {
     await click(within(row(FENCE)).getByTestId('cell-stage'))
@@ -164,7 +165,7 @@ scenario('Read a Job beside the list', async ({ admin, createUser }, step) => {
     expect(right().getByRole('link', { name: 'JOB-1' })).toBeInTheDocument()
     expect(right().getByText('Stage').nextElementSibling).toHaveTextContent('Open')
   })
-  await step('below them the user can write a comment', async () => expect(await right().findByTestId('comment-input', {}, LONG)).toBeInTheDocument())
+  await step('below them the user can write a comment', async () => expect(await commentBox(right(), LONG)).toBeInTheDocument())
 })
 
 scenario('Read the Jobs as cards', async ({ admin, createUser }, step) => {

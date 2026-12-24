@@ -10,7 +10,6 @@ import { actorNames, namesFor } from './actor-names'
 import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
-import { hiddenNotesLeftOut } from './private-notes'
 import { countingShares } from './permissions'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
@@ -145,7 +144,7 @@ export async function documentActivity(table: string, name: string, user: string
   const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, everyVersion] = await Promise.all([
     sql`select ${COMMENT_COLUMNS()} from comment
-        where comment.ref_table = ${table} and comment.ref_name = ${name} and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by comment.created_at asc`,
+        where comment.ref_table = ${table} and comment.ref_name = ${name} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
   ])

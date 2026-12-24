@@ -33,6 +33,7 @@ export const ICONS = [
   'arrow-down', 'arrow-up', 'calendar-days', 'chart-column', 'check', 'chevron-down', 'chevron-left', 'chevron-right',
   'circle-check', 'circle-x', 'clock', 'external-link', 'house', 'inbox', 'info', 'list-checks', 'pencil', 'plus',
   'search', 'target', 'triangle-alert', 'user-round', 'x',
+  'circle-help', 'message-circle', 'sticky-note', 'gavel', 'ellipsis',
 ]
 
 /** The font subsets embedded: Latin, and Latin Extended, which holds the rupee sign. */
@@ -188,7 +189,11 @@ const pascal = (kebab) => kebab.replace(/(^|-)([a-z0-9])/g, (_, __, ch) => ch.to
 export function iconSvg(name) {
   const file = join(SHOP_FLOOR, 'node_modules/lucide-react/dist/esm/icons', `${name}.mjs`)
   if (!existsSync(file)) throw new Error(`No lucide icon named ${name} (looked for ${relative(ROOT, file)}; run pnpm install)`)
-  const node = /node:\s*(\[[\s\S]*?\])\s*\n\};/.exec(readFileSync(file, 'utf8'))
+  const source = readFileSync(file, 'utf8')
+  // An icon lucide renamed keeps its old name as a file that only points at the new one.
+  const renamed = /export \{ default \} from '\.\/([\w-]+)\.mjs'/.exec(source)
+  if (renamed) return iconSvg(renamed[1])
+  const node = /node:\s*(\[[\s\S]*?\])\s*\n\};/.exec(source)
   if (!node) throw new Error(`Cannot read the shapes of the lucide icon ${name}`)
   // A shape is ["path", { d: "...", key: "..." }], on one line or spread over several.
   const shapes = [...node[1].matchAll(/\[\s*"(\w+)",\s*\{([^}]*)\}\s*\]/g)].map(([, tag, attrs]) => {

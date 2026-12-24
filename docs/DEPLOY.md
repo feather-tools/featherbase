@@ -150,8 +150,9 @@ when it is unset outside development and test. A request's `Host` only
 `redirect_uri`, cookie `Secure`, emailed links) comes from the list. Each
 address keeps its own sign-in (the `sid` cookie is host-only). An address is
 presentation, never a security boundary. With https addresses listed, every
-sign-in cookie is `Secure`, so signing in over plain http (an unlisted host
-such as the container's own IP) silently fails: use a listed address.
+sign-in cookie is `Secure`, so signing in over plain http silently fails. A
+page opened on a host the list does not name moves to the first `admin`
+address, same page, before sign-in; the API and `/mcp` still answer there.
 
 **Register every address with Google.** Google sign-in on each address uses
 `<address>/api/oauth/google/callback` as its `redirect_uri`. In the Google
@@ -664,10 +665,13 @@ service account ends all its tokens.
 
 ## Email
 
-With `SMTP_HOST` unset, every outbound message lands in the Email Sink. Set
-`SMTP_HOST` and the same messages leave through that SMTP server. Production
-uses `smtp-relay.gmail.com` on port 587; TLS and certificate checks are always
-required. The variables are in the [Configuration](#configuration) table.
+With `SMTP_HOST` unset, no email leaves the site: every message is only stored
+in the Email Sink. An administrator then sees "Stored, not sent" on each one in
+the Email Queue and, on a production site, "This site sends no email" in
+[Instance health](#instance-health), with the steps below. Set `SMTP_HOST` and
+new messages leave through that SMTP server; those only stored are never sent
+later. Production uses `smtp-relay.gmail.com` on port 587; TLS and certificate
+checks are always required. The variables are in the [Configuration](#configuration) table.
 
 **Google Workspace SMTP relay.** Admin console: **Apps → Google Workspace →
 Gmail → Routing → SMTP relay service → Configure** — allowed senders: only
@@ -702,6 +706,10 @@ socket peer is the source and forwarded headers are ignored. Behind a proxy,
 list the proxy's exact socket IPs in `TRUSTED_PROXY_IPS` and make sure it
 appends `X-Forwarded-For` correctly. Tune the `PREAUTH_*` budgets for staff who
 share one public IP.
+
+The proxy must pass the original `Host` through (nginx: `proxy_set_header Host
+$host`). With its own name there instead, every address looks unlisted, and a
+page redirects to itself without end.
 
 The same address is recorded on each sign-in's Activity Log entry. An edge
 with no fixed addresses to list, such as Railway's, can instead name one header
@@ -782,8 +790,8 @@ command, paste it into the System Settings form instead.
 (`/featherbase/admin/instance-health`) lists every check, and a banner shows
 on every Admin page while one fails. The release prints the same checks, and
 the `check_instance_health` job runs them every 15 minutes. Checks: a System
-Manager with an email address; recommended variables set; settings file
-applied; settings match the file; each enabled scheduled job ran recently;
+Manager with an email address; on a production site, email leaves the site;
+recommended variables set; settings file applied; settings match the file; each enabled scheduled job ran recently;
 each enabled app has its required settings and secrets; Administrator not on
 the default password.
 

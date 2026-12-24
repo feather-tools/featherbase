@@ -1237,7 +1237,7 @@ And removing the Stores app is refused
 
 ### Requirement: A removal takes only what the app created
 
-A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row.
+A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row. Such a Table SHALL stay in the section of the sidebar that the app moved it into, and the preview says which.
 
 #### Scenario: A Table it took over is an ordinary Table again
 
@@ -1322,6 +1322,37 @@ Then reopening a request is listed by name, as not described by its app
 
 - **WHEN** an app's declaration marks one of its reads as destroying something
 - **THEN** the app is refused, and the reason says only an action can be marked so
+
+### Requirement: An app can ask whether email leaves the site
+
+Featherbase SHALL tell an app's reads, actions and jobs whether an email sent now leaves the site for a real inbox, so
+that no page of the app says a person was told by email when nobody was (#1829).
+
+#### Scenario: A site without a mail server
+
+- **WHEN** an app asks whether email leaves a site that has no mail server
+- **THEN** the answer is no
+
+#### Scenario: A site with a mail server
+
+- **WHEN** an app asks the same on a site with a mail server connected
+- **THEN** the answer is yes
+
+### Requirement: An app can ask whether one person is reached by email
+
+Featherbase SHALL tell an app's reads and actions whether an email sent now would reach one person: the site sends
+email, and the person is enabled and has an address. The answer SHALL be only yes or no, never the address or the
+reason (#1829).
+
+#### Scenario: A person who can be reached
+
+- **WHEN** an app asks about an enabled person with an address, on a site with a mail server
+- **THEN** the answer is yes
+
+#### Scenario: A person who cannot be reached
+
+- **WHEN** the person has no address, is disabled or is unknown, or the site has no mail server
+- **THEN** the answer is no, and the app is not told which
 
 ## Deferred
 
