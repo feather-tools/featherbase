@@ -1,11 +1,11 @@
 // Repairs (test-apps/repairs) as tests meet it: installed, with the people they name, driven through its own actions and
-// reads over HTTP. Anjali reports what is broken, the desk (role Repairs Desk) gives it to someone, and Bala is given it.
+// reads over HTTP. Anjali reports what is broken, the repairs team (role Repairs Team) gives it to someone, and Bala is given it.
 import { randomUUID } from 'node:crypto'
 import { expect } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { REPAIRS } from './made-up-app'
 
-export const DESK = 'Repairs Desk'
+export const TEAM = 'Repairs Team'
 export const ADMINISTRATOR = 'Administrator'
 export type Repair = { row_id: string; updated_at: string; title: string; reported_by: string; repair_state: string; assigned_to?: string | null }
 export type Reply = { status: number; body: any }
@@ -40,7 +40,7 @@ export class Repairs {
     if (this.ready) return this
     await REPAIRS.install(this.admin)
     for (const name of ['Anjali', 'Colleague', 'Bala']) await this.person(name)
-    await this.person('Desk', [DESK])
+    await this.person('Farida', [TEAM])
     this.ready = true
     return this
   }
@@ -74,5 +74,5 @@ export class Repairs {
     await this.action('report', { title, details }, actor)
     return this.repair
   }
-  assign(to: string | null, actor = 'Desk') { return this.action('assign', { assigned_to: to && this.ids[to] }, actor) }
+  assign(to: string | null, actor = 'Farida') { return this.action('assign', { assigned_to: to && this.ids[to] }, actor) }
 }

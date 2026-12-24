@@ -11,7 +11,7 @@ The refusal SHALL come before anything changes, and SHALL give nobody a permissi
 
 ```gherkin
 Given Anjali has reported a repair that everyone sees in the list
-And the user is another person without the desk's role
+And the user is another person without the team's role
 When the user attempts to rename Anjali's repair
 Then the rename is refused and the original number still opens her private report for Anjali
 ```
@@ -35,7 +35,7 @@ the caller SHALL need no permission to read Person for it.
 ```gherkin
 Given the user is signed in as Anjali
 When the user reports the repair "Freezer alarm"
-Then the desk sees who reported it by the name Anjali's own session shows, not by her person id
+Then the repairs team sees who reported it by the name Anjali's own session shows, not by her person id
 ```
 
 ### Requirement: An install or enable takes effect without a restart
@@ -137,7 +137,7 @@ only that person's own roles, never another person's.
 
 ```gherkin
 Given a repair that Bala has been given and has started
-And a person who holds the "Repairs Desk" role and is not involved in the repair
+And a person who holds the "Repairs Team" role and is not involved in the repair
 When that person opens the repair in Repairs
 Then Repairs offers that person to finish it
 ```

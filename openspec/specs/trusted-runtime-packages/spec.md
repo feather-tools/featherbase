@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An app such as Tickets is built and delivered on its own, separately from
+An app is built and delivered on its own, separately from
 Featherbase itself. Installing it, opening it, upgrading it, and turning it
 off keeps its data safe, keeps it out of every other app's way, and never
 requires rebuilding Featherbase. Featherbase only installs apps that have
@@ -594,7 +594,7 @@ step. An app that provides people's scope SHALL be told, each time it works out 
 person holds. Both SHALL be the roles Featherbase itself enforces for the person, read fresh, and an app SHALL learn
 only that person's own roles, never another person's.
 
-#### Scenario: Tickets offers a step to the holder of a role
+#### Scenario: Repairs offers a step to the holder of a role
 
 ```gherkin
 Given a Data Quality Issue that Bala has marked fixed

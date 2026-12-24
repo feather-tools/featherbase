@@ -16,7 +16,7 @@ const app = appClient('repairs', version, { storedSignIn: true })
 type Repair = { row_id: string; title: string; reported_by: string; repair_state: string; assigned_to?: string | null; place?: string | null; updated_at: string }
 type Event = { row_id: string; happened: string; note?: string | null; person?: string | null; by: string; at: string }
 type Names = Record<string, string | null>
-type Session = { user: string; name: string; desk: boolean; places: string[] }
+type Session = { user: string; name: string; team: boolean; places: string[] }
 type Detail = { repair: Repair; history: Event[]; may_move: boolean; details?: string; names: Names }
 
 const VIEWS = [
@@ -122,7 +122,7 @@ function App() {
             ))}
             {!shown.length && <EmptyState title="No Repairs Here" body="Report something broken, and it shows here until it is fixed." />}
           </ul>
-          {detail && session && <OpenRepair key={detail.repair.row_id} {...detail} desk={session.desk} busy={busy} act={act} refresh={() => void loadDetail(detail.repair.row_id)} />}
+          {detail && session && <OpenRepair key={detail.repair.row_id} {...detail} team={session.team} busy={busy} act={act} refresh={() => void loadDetail(detail.repair.row_id)} />}
         </div>
       </main>
     </div>
@@ -146,8 +146,8 @@ function Report({ places, busy, send }: { places: string[]; busy: boolean; send:
   )
 }
 
-function OpenRepair({ repair, history, may_move, details, names, desk, busy, act, refresh }: Detail & {
-  desk: boolean; busy: boolean; act: (name: string, payload: Record<string, unknown>) => Promise<boolean>; refresh: () => void
+function OpenRepair({ repair, history, may_move, details, names, team, busy, act, refresh }: Detail & {
+  team: boolean; busy: boolean; act: (name: string, payload: Record<string, unknown>) => Promise<boolean>; refresh: () => void
 }) {
   const revision = { row_id: repair.row_id, updated_at: repair.updated_at }
   const next = repair.repair_state === 'New' ? { state: 'Started', label: 'Start' } : repair.repair_state === 'Started' ? { state: 'Done', label: 'Finish' } : null
@@ -169,7 +169,7 @@ function OpenRepair({ repair, history, may_move, details, names, desk, busy, act
       {may_move && next && (
         <div><Button variant="primary" loading={busy} onClick={() => void act('move', { ...revision, state: next.state })}>{next.label}</Button></div>
       )}
-      {desk && (
+      {team && (
         <Field label="Give It To">
           <PersonPicker value={null} onChange={(person) => { if (person) void act('assign', { ...revision, assigned_to: person }) }} pickOnly />
         </Field>

@@ -18,7 +18,7 @@ import { expectRefused, expectStatus, grantRole, makeTable } from '../fixtures'
 import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { REPAIRS } from '../made-up-app'
 import { test as pgTest } from '../pg-test'
-import { ADMINISTRATOR, DESK, Repairs, setting, type Reply } from '../repairs-world'
+import { ADMINISTRATOR, TEAM, Repairs, setting, type Reply } from '../repairs-world'
 import { scenarioFor } from '../scenario'
 
 const REPO = resolve(__dirname, '../../../..')
@@ -272,8 +272,8 @@ describe('trusted-runtime-packages', () => {
       await w.assign('Bala')
       await w.action('move', { state: 'Started' }, 'Bala')
     })
-    await step('a person who holds the "Repairs Desk" role and is not involved in the repair', async () => {
-      const holder = await w.person('Leela', [DESK])
+    await step('a person who holds the "Repairs Team" role and is not involved in the repair', async () => {
+      const holder = await w.person('Leela', [TEAM])
       expect([w.repair.reported_by, w.repair.assigned_to]).not.toContain(holder.user)
       // Someone else who is not involved either is offered nothing.
       expect((await w.open('Colleague')).may_move).toBe(false)
@@ -320,9 +320,9 @@ describe('trusted-runtime-packages', () => {
       await w.report('Freezer alarm', details)
       expect((await w.read('list', {}, 'Colleague')).repairs.map((r: { row_id: string }) => r.row_id)).toContain(w.repair.row_id)
     })
-    await step('the user is another person without the desk\'s role', async () => {
+    await step('the user is another person without the team\'s role', async () => {
       const roles = await sql`select role from has_role where parent = ${w.ids.Colleague!}`
-      expect(roles.map((r) => r.role)).not.toContain(DESK)
+      expect(roles.map((r) => r.role)).not.toContain(TEAM)
     })
     await step("the user attempts to rename Anjali's repair", async () => {
       answer = await w.call('Colleague', `/api/table/repairs.repair/${w.repair.row_id}:rename`, { new_name: 'changed-by-another-person' })
@@ -339,17 +339,17 @@ describe('trusted-runtime-packages', () => {
     let answer!: Reply
     await step("Anjali's repair has a note of what was found", async () => {
       await w.report()
-      await w.action('move', { state: 'Started', note: 'The door seal is torn' }, 'Desk')
+      await w.action('move', { state: 'Started', note: 'The door seal is torn' }, 'Farida')
     })
     await step('Administrator attempts to delete that note using the current revision', async () => {
-      const [event] = (await w.open('Desk')).history
+      const [event] = (await w.open('Farida')).history
       before = await repairs.get(`/api/table/repairs.event/${event.row_id}`)
       answer = await w.call(ADMINISTRATOR, `/api/table/repairs.event/${event.row_id}?updated_at=${encodeURIComponent(String(before.updated_at))}`, undefined, 'DELETE')
     })
     await step("deletion is refused and the note remains, attributed, in the repair's history", async () => {
       refused(answer.status)
       expect(await repairs.get(`/api/table/repairs.event/${before.row_id}`)).toEqual(before)
-      expect((await w.open('Desk')).history).toEqual([expect.objectContaining({ note: 'The door seal is torn', by: w.ids.Desk })])
+      expect((await w.open('Farida')).history).toEqual([expect.objectContaining({ note: 'The door seal is torn', by: w.ids.Farida })])
     })
   })
 
@@ -359,10 +359,10 @@ describe('trusted-runtime-packages', () => {
     const w = new Repairs(repairs, people)
     await step('the user is signed in as Anjali', async () => { await w.setup() })
     await step('the user reports the repair "Freezer alarm"', async () => { await w.report() })
-    await step("the desk sees who reported it by the name Anjali's own session shows, not by her person id", async () => {
+    await step("the repairs team sees who reported it by the name Anjali's own session shows, not by her person id", async () => {
       const { name } = await w.read('session', {}, 'Anjali')
       expect(name).toBe('Anjali')
-      expect((await w.open('Desk')).names[w.repair.reported_by]).toBe(name)
+      expect((await w.open('Farida')).names[w.repair.reported_by]).toBe(name)
     })
   })
 

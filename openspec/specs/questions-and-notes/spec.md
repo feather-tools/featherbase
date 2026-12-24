@@ -92,7 +92,7 @@ And it leaves the list once Ravi cancels
 
 The record a question, note or decision is about SHALL open in the Admin for a System Manager, and on its app's own page for everyone else. Where the app has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
 
-#### Scenario: Someone without the Admin finds a note they made on a ticket
+#### Scenario: Someone without the Admin finds a note they made on a repair
 
 ```gherkin
 Given the user can't use the Admin

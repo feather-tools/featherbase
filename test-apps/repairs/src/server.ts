@@ -7,7 +7,7 @@ const REPAIR = 'repairs.repair'
 const REQUEST = 'repairs.request'
 const EVENT = 'repairs.event'
 const STATES = ['New', 'Started', 'Done']
-const DESK = 'Repairs Desk'
+const TEAM = 'Repairs Team'
 
 interface Validation { row: ActionRow; old?: ActionRow; user: string; isNew: boolean; reject(message: string): never }
 export const platformVersion = '2026-10'
@@ -23,8 +23,8 @@ export const validators = {
 export const destructiveGuards = Object.fromEntries([REPAIR, REQUEST, EVENT].map(table =>
   [table, (ctx: Validation) => ctx.reject('A repair and its history cannot be renamed or deleted')]))
 
-const isDesk = (ctx: { roles: readonly string[] }) => ctx.roles.includes(DESK)
-const mayMove = (ctx: { user: string; roles: readonly string[] }, repair: ActionRow) => isDesk(ctx) || repair.assigned_to === ctx.user
+const onTeam = (ctx: { roles: readonly string[] }) => ctx.roles.includes(TEAM)
+const mayMove = (ctx: { user: string; roles: readonly string[] }, repair: ActionRow) => onTeam(ctx) || repair.assigned_to === ctx.user
 function payload(ctx: RuntimeReadContext | RuntimeActionContext, keys: string[]): ActionRow {
   const given = (ctx.payload ?? {}) as ActionRow
   if (Object.keys(given).some(key => !keys.includes(key))) ctx.reject('Unknown field')
@@ -49,13 +49,13 @@ const handlers: Record<string, (ctx: RuntimeActionContext) => Promise<unknown>> 
     const given = payload(ctx, ['title', 'details', 'place'])
     const repair = await ctx.documents.create(REPAIR, { title: words(ctx, given.title, 'What is broken'), reported_by: ctx.user,
       repair_state: 'New', ...(given.place ? { place: String(given.place) } : {}) })
-    // What the reporter wrote is theirs and the desk's; whoever is given the repair reads it too.
+    // What the reporter wrote is theirs and the team's; whoever is given the repair reads it too.
     await ctx.documents.create(REQUEST, { row_id: repair.row_id, details: words(ctx, given.details, 'What happened') })
     return { repair }
   },
   async assign(ctx) {
     const given = payload(ctx, ['row_id', 'updated_at', 'assigned_to'])
-    if (!isDesk(ctx)) ctx.reject('Only the repairs desk gives a repair to someone')
+    if (!onTeam(ctx)) ctx.reject('Only the repairs team gives a repair to someone')
     const repair = await current(ctx, given)
     const person = given.assigned_to ? String(given.assigned_to) : null
     const id = String(repair.row_id)
@@ -70,7 +70,7 @@ const handlers: Record<string, (ctx: RuntimeActionContext) => Promise<unknown>> 
   async move(ctx) {
     const given = payload(ctx, ['row_id', 'updated_at', 'state', 'note'])
     const repair = await current(ctx, given)
-    if (!mayMove(ctx, repair)) ctx.reject('Only the repairs desk and the person given it move a repair')
+    if (!mayMove(ctx, repair)) ctx.reject('Only the repairs team and the person given it move a repair')
     if (!STATES.includes(String(given.state))) ctx.reject('Unknown state')
     const saved = await save(ctx, repair, { repair_state: given.state })
     await record(ctx, String(repair.row_id), String(given.state), given.note ? { note: String(given.note) } : {})
@@ -92,7 +92,7 @@ const answered = async (ctx: RuntimeReadContext, answer: ActionRow, people: unkn
 
 export const reads = {
   async session(ctx: RuntimeReadContext) {
-    return { answer: { user: ctx.user, name: ctx.userName, desk: isDesk(ctx), places: await places(ctx) } }
+    return { answer: { user: ctx.user, name: ctx.userName, team: onTeam(ctx), places: await places(ctx) } }
   },
   /** How many rows of a linked Table match, as this person may read them; null when they may not. */
   async count(ctx: RuntimeReadContext) {

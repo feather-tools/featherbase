@@ -15,7 +15,7 @@
   "client": "dist/client",
   "entryTable": "repairs.repair",
   "roles": [
-    "Repairs Desk"
+    "Repairs Team"
   ],
   "settings": [
     {
@@ -213,7 +213,7 @@
     },
     {
       "table": "repairs.request",
-      "role": "Repairs Desk",
+      "role": "Repairs Team",
       "can_read": true,
       "can_write": true,
       "can_create": true

@@ -5,7 +5,7 @@ import { callerDocuments } from '../../src/runtime-actions'
 import { grantRole, makeTable } from '../fixtures'
 import { REPAIRS } from '../made-up-app'
 import { test as pgTest } from '../pg-test'
-import { DESK, Repairs, setting } from '../repairs-world'
+import { TEAM, Repairs, setting } from '../repairs-world'
 import { scenarioFor } from '../scenario'
 
 const test = pgTest.extend(REPAIRS.pinning)
@@ -13,11 +13,11 @@ const scenario = scenarioFor(test, 'transactional-runtime-actions')
 const BUYERS = 'Buyer Assignment'
 const BLANK = { table: BUYERS, filters: [['role', '=', 'Buyer'], ['person', 'is blank', null]] }
 
-/** Three rows with no buyer, and two that do not match, in a linked Table only the repairs desk reads. */
+/** Three rows with no buyer, and two that do not match, in a linked Table only the repairs team reads. */
 async function world(admin: Repairs['admin'], createUser: Repairs['createUser']) {
   const w = await new Repairs(admin, createUser).setup()
   await makeTable(admin, { name: BUYERS, columns: ['role', 'person', 'store'] })
-  await grantRole(admin, { role: DESK, table: BUYERS, can_read: true })
+  await grantRole(admin, { role: TEAM, table: BUYERS, can_read: true })
   await setting(admin, 'repairs.linked_tables', [BUYERS])
   for (const row of [{ role: 'Buyer', store: 'North' }, { role: 'Buyer', store: 'South' }, { role: 'Buyer', store: 'East' },
     { role: 'Buyer', store: 'West', person: 'Asha' }, { role: 'Category head', store: 'West' }]) await admin.post('/api/save_row', { table: BUYERS, row })
@@ -31,7 +31,7 @@ describe('transactional-runtime-actions', () => {
     let answer: { count: number | null } = { count: -1 }
     await step('the app counts the rows of "Buyer Assignment" for that person', async () => { answer = await w.read('count', BLANK, 'Colleague') })
     await step('there is no count', () => expect(answer.count).toBeNull())
-    await step('for a person who reads it, the count is 3', async () => expect((await w.read('count', BLANK, 'Desk')).count).toBe(3))
+    await step('for a person who reads it, the count is 3', async () => expect((await w.read('count', BLANK, 'Farida')).count).toBe(3))
   })
 })
 

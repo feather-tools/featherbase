@@ -43,7 +43,7 @@ test('the catalog offers example and client apps, keeps the list alongside selec
   expect(details).toHaveTextContent(/Version .+Requires platform 2026-10/)
   expect(within(details).getByRole('region', { name: 'What it adds' })).toHaveTextContent('Private report')
   expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('read, edit, create')
-  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Repairs Desk')
+  expect(within(details).getByRole('region', { name: 'Permissions' })).toHaveTextContent('Repairs Team')
   expect(within(details).getByRole('button', { name: 'Prepare and install' })).toBeEnabled()
   expect(within(details).queryByRole('textbox')).not.toBeInTheDocument()
   expect(within(details).queryByRole('link', { name: 'Configure settings' })).not.toBeInTheDocument()
@@ -178,7 +178,7 @@ test("an app's declarations read in words: a grant on every column, its role map
 })
 
 test('an app list the network could not load says so, and Try again loads it', async ({ admin }) => {
-  await discoverAppLibrary([])
+  await discoverAppLibrary([CLIENT_APP])
   let down = true
   const real = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

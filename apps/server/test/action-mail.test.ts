@@ -32,7 +32,7 @@ describe('an action emails a person', () => {
     expect(mail).toHaveLength(1)
     expect(mail[0]).toMatchObject({ recipient: BALA, send_status: 'queued', subject: 'Repair assigned to you: Freezer alarm' })
     // A development server has no address list, so it links to the dev web origin.
-    expect(mail[0].body).toBe(`Desk gave you a repair: Freezer alarm\n\nOpen it here: http://localhost:5173/repairs/?repair=${w.repair.row_id}`)
+    expect(mail[0].body).toBe(`Farida gave you a repair: Freezer alarm\n\nOpen it here: http://localhost:5173/repairs/?repair=${w.repair.row_id}`)
   })
 
   test('the queued email reaches the mailbox once', async ({ admin, createUser }) => {
@@ -105,10 +105,10 @@ describe('mail on real commits', () => {
   realCommits('it is queued only after the action has committed, and a retry with the same key sends no second one', async ({ admin, createUser }) => {
     const w = await reported(new Repairs(admin, createUser))
     const asked = { assigned_to: w.ids.Bala, updated_at: w.repair.updated_at }, key = randomUUID()
-    const first = await w.action('assign', asked, 'Desk', { key })
+    const first = await w.action('assign', asked, 'Farida', { key })
     expect(await stored(w)).toBe(w.ids.Bala)
     expect(await recipients(w)).toEqual([BALA])
-    expect(await w.action('assign', asked, 'Desk', { key })).toEqual(first)
+    expect(await w.action('assign', asked, 'Farida', { key })).toEqual(first)
     expect(await recipients(w)).toEqual([BALA])
   })
 
@@ -119,14 +119,14 @@ describe('mail on real commits', () => {
     await sql.unsafe(`create constraint trigger refuse_commit_1001 after insert on featherbase.runtime_action_result deferrable initially deferred for each row execute function refuse_commit_1001()`)
     const key = randomUUID()
     try {
-      expect((await w.action('assign', { assigned_to: w.ids.Bala }, 'Desk', { key, attempt: true })).status).not.toBe(200)
+      expect((await w.action('assign', { assigned_to: w.ids.Bala }, 'Farida', { key, attempt: true })).status).not.toBe(200)
     } finally {
       await sql.unsafe(`drop trigger refuse_commit_1001 on featherbase.runtime_action_result`)
       await sql.unsafe(`drop function refuse_commit_1001()`)
     }
     expect(await stored(w)).toBeNull()
     expect(await mailFor(w)).toEqual([])
-    await w.action('assign', { assigned_to: w.ids.Bala }, 'Desk', { key })
+    await w.action('assign', { assigned_to: w.ids.Bala }, 'Farida', { key })
     expect(await stored(w)).toBe(w.ids.Bala)
     expect(await recipients(w)).toEqual([BALA])
   })

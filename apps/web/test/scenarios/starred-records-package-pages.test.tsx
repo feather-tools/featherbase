@@ -127,7 +127,7 @@ test("a repair changed in Repairs has the page's sidebar read its stars again", 
   const r = new Repairs(admin, createUser)
   await r.report(ALARM)
   asAPackagePage()
-  await openRepairs(r.people.Desk!, `?repair=${r.repair.row_id}`)
+  await openRepairs(r.people.Farida!, `?repair=${r.repair.row_id}`)
   await repairOpens(r.repair.row_id)
   const heard: string[] = []
   const stop = onPlatformChange((topics) => heard.push(...topics))

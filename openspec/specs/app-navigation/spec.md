@@ -340,7 +340,7 @@ Recently Opened, Frequent and the command bar's recents SHALL offer an Admin add
 
 A record shown on an app's page SHALL open on the app's own page for it, where the app has one. Otherwise it SHALL open inside the app the person is in, whoever made its Table, with what they were looking at still there; from a dialog that covers the page, in a new tab of that app. An app declares nothing for this.
 
-#### Scenario: Open a person from a ticket
+#### Scenario: Open a person from a repair
 
 ```gherkin
 Given Anjali has raised a ticket, and a System Manager is reading it in Tickets
@@ -362,7 +362,7 @@ And the keyboard is back on Anjali's name
 
 A record's name on an app's page SHALL be a link for everyone who may read the record, whether or not they can use the Admin. For anyone else it SHALL be plain text. An opened record shows only what the person may read.
 
-#### Scenario: Someone who can't use the Admin opens a person from a ticket
+#### Scenario: Someone who can't use the Admin opens a person from a repair
 
 ```gherkin
 Given Anjali has raised a ticket, everyone may read people, and Anjali can't use the Admin

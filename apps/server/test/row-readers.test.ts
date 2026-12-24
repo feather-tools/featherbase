@@ -1,6 +1,6 @@
 // What an app's action may do with who reads and who made a row of its Tables: ctx.documents.setReaders, isReader (#925)
 // and handOver (#963), and which people it may name at all (ctx.people.enabled). Proved with Repairs, whose private
-// report is read by the person who made it, by the desk, and by whoever is given the repair.
+// report is read by the person who made it, by the repairs team, and by whoever is given the repair.
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
@@ -9,7 +9,7 @@ import { callerDocuments } from '../src/runtime-actions'
 import { expectRefused, makeTable, searchHits } from './fixtures'
 import { REPAIRS } from './made-up-app'
 import { test as pgTest } from './pg-test'
-import { DESK, Repairs } from './repairs-world'
+import { TEAM, Repairs } from './repairs-world'
 
 const test = pgTest.extend(REPAIRS.pinning)
 const REQUEST = 'repairs.request'
@@ -54,21 +54,21 @@ describe('a private row and its readers', () => {
     await expect(docs('Colleague').setReaders(REQUEST, id, [w.ids.Colleague!])).rejects.toMatchObject({ type: 'PermissionError' })
     // #1523: a declared Table the app does not own is judged by the caller's own access, not refused for its owner.
     const other = await elsewhere(admin)
-    await expect(docs('Desk', ['Example Elsewhere']).setReaders('Example Elsewhere', other, [w.ids.Next!])).rejects.toMatchObject({ type: 'PermissionError' })
-    await expect(docs('Desk').setReaders(REQUEST, id, [''])).rejects.toThrow(/Person IDs/)
+    await expect(docs('Farida', ['Example Elsewhere']).setReaders('Example Elsewhere', other, [w.ids.Next!])).rejects.toMatchObject({ type: 'PermissionError' })
+    await expect(docs('Farida').setReaders(REQUEST, id, [''])).rejects.toThrow(/Person IDs/)
     // A share a person gave is not the app's to take away, and makes its holder a reader too (#1661).
     await sql`insert into share (row_id, share_table, share_name, person, read, write) values ('shr-925', ${REQUEST}, ${id}, ${w.ids.Colleague!}, true, true)`
-    await docs('Desk').setReaders(REQUEST, id, [w.ids.Next!, w.ids.Next!, w.ids.Left!, 'psn_nope'])
+    await docs('Farida').setReaders(REQUEST, id, [w.ids.Next!, w.ids.Next!, w.ids.Left!, 'psn_nope'])
     expect(await shares(w)).toEqual([w.ids.Colleague!, w.ids.Next!].sort())
     const logged = () => sql`select operation from activity_log where operation like ${`row_readers_set ${REQUEST} ${id}%`}`
     expect((await logged())[0].operation).toMatch(/\+1 -0$/)
     expect(await docs('Next').isReader(REQUEST, id)).toBe(true)
     expect(await docs('Colleague').isReader(REQUEST, id)).toBe(true)
     expect(await docs('Anjali').isReader(REQUEST, id)).toBe(false)
-    await docs('Desk').setReaders(REQUEST, id, [])
+    await docs('Farida').setReaders(REQUEST, id, [])
     expect(await shares(w)).toEqual([w.ids.Colleague!])
     // Setting the same readers again changes and records nothing.
-    await docs('Desk').setReaders(REQUEST, id, [])
+    await docs('Farida').setReaders(REQUEST, id, [])
     expect(await logged()).toHaveLength(2)
   })
 
@@ -83,10 +83,10 @@ describe('a private row and its readers', () => {
 
 test('handOver is refused unless the caller is a System Manager', async ({ admin, createUser }) => {
   const { w, docs } = await world(admin, createUser)
-  await w.person('Manager', ['System Manager', DESK])
+  await w.person('Manager', ['System Manager', TEAM])
   const id = w.repair.row_id
   const creator = async () => (await sql`select created_by from repairs.request where row_id = ${id}`)[0].created_by
-  await expect(docs('Desk').handOver(REQUEST, id, w.ids.Next!)).rejects.toMatchObject({ type: 'PermissionError' })
+  await expect(docs('Farida').handOver(REQUEST, id, w.ids.Next!)).rejects.toMatchObject({ type: 'PermissionError' })
   expect(await creator()).toBe(w.ids.Anjali)
   const manager = () => docs('Manager', [REQUEST, 'Example Elsewhere'])
   await expect(manager().handOver(REQUEST, id, 'psn_nope')).rejects.toThrow(/enabled person/)
@@ -115,7 +115,7 @@ test("an app's own rules hold for everyone, the Administrator too: no save, rena
   await w.assign('Bala')
   const id = w.repair.row_id
   const [event] = await sql`select row_id, updated_at from repairs.event where repair = ${id}`
-  for (const client of [w.people.Anjali!, w.people.Desk!, admin]) {
+  for (const client of [w.people.Anjali!, w.people.Farida!, admin]) {
     await expectRefused(client.post('/api/save_row', { table: 'repairs.repair', row: { ...w.repair, repair_state: 'Done' } }), 417)
     await expectRefused(client.post('/api/save_row', { table: 'repairs.event', row: { repair: id, happened: 'Done', by: w.ids.Bala, at: '2026-11-03T09:00:00Z' } }), 417)
   }

@@ -7,7 +7,7 @@ import { openRecordIn, rowHref, withOpenRecord } from 'shared'
 import { sql } from 'server/src/db'
 import { scenarioFor } from 'server/test/scenario'
 import { REPAIRS } from 'server/test/made-up-app'
-import { ADMINISTRATOR, DESK, Repairs } from 'server/test/repairs-world'
+import { ADMINISTRATOR, TEAM, Repairs } from 'server/test/repairs-world'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { test as base } from '../pg-test'
 import { forgetOpens } from '@featherbase/ui-kit'
@@ -179,8 +179,8 @@ scenario("Correct a store's phone number", async ({ admin, createUser }, step) =
   const r = new Repairs(admin, createUser)
   let record!: Awaited<ReturnType<typeof recordOpen>>
   await step('the store "Lakeside" is open in an app, and the user may change stores', async () => {
-    await stores(r, admin, DESK, true)
-    record = await openLakeside(r, 'Desk')
+    await stores(r, admin, TEAM, true)
+    record = await openLakeside(r, 'Farida')
   })
   await step('they correct its phone number and save', async () => {
     await userEvent.click(await record.findByRole('button', { name: 'Edit' }))
