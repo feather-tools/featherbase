@@ -5,11 +5,11 @@ import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, person
 import { nameColumns, rowDisplayTitle } from '../src/row-title'
 
 describe('personMeta', () => {
-  test('code · role at place, each where known; with none of them, the email', () => {
+  test('code · role at place, each where known; with none of them, nothing: the name stands alone', () => {
     expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier at Hill Road')
     expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager at North')
     expect(personMetaText({ code: 'TN-1' })).toBe('TN-1')
-    expect(personMetaText({ email: 'a@example.test' })).toBe('a@example.test')
+    expect(personMetaText({ email: 'a@example.test' })).toBe('')
     expect(personMeta(undefined)).toEqual([])
     expect(personMetaText(undefined)).toBe('')
   })
@@ -17,6 +17,13 @@ describe('personMeta', () => {
   test('the email is added where asked for, after the other words', () => {
     expect(personMetaText({ code: 'TN-1', email: 'a@example.test' }, { withEmail: true })).toBe('TN-1 · a@example.test')
     expect(personMetaText({ code: 'TN-1', email: 'a@example.test' })).toBe('TN-1')
+    // The server says it of someone who reads as another person on the page does.
+    expect(personMetaText({ code: 'TN-1', email: 'a@example.test', alike: true })).toBe('TN-1 · a@example.test')
+  })
+
+  test('while choosing, someone nothing else is known of reads by their email', () => {
+    expect(personMetaText({ email: 'a@example.test' }, { choosing: true })).toBe('a@example.test')
+    expect(personMetaText({ code: 'TN-1', email: 'a@example.test' }, { choosing: true })).toBe('TN-1')
   })
 
   test('Former Staff with the day they left and their code', () => {
@@ -61,6 +68,8 @@ describe('needsEmail', () => {
     const c = { title: 'Ravi', person: { code: 'TN-3' } }
     const d = { title: 'Ravi' }
     expect([...needsEmail([a, b, c, d])]).toEqual([a, b])
+    const [e, f] = [{ title: 'Anu', person: { email: 'e@example.test' } }, { title: 'anu', person: { email: 'f@example.test' } }]
+    expect([...needsEmail([e, a, f])]).toEqual([e, f])
   })
 })
 

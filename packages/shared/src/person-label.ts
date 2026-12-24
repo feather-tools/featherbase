@@ -18,6 +18,8 @@ export interface PersonLabel {
   /** YYYY-MM-DD, with standing `left`. */
   left_on?: string
   email?: string
+  /** Someone else named with them reads the same, so their email is shown too. */
+  alike?: true
 }
 
 /** What someone from outside is, and the word for it. */
@@ -37,10 +39,11 @@ export interface PersonMetaPart {
  * The words beside a person's name, in order:
  * - Former staff: `Former Staff · left 31-Aug-2026 · E1001`.
  * - Someone from outside: `Managing Director at Lakeside Fashions · Group Company`, each where known; with none of it, `External`.
- * - Otherwise `code · role at place`, each where known; with none of them, the email.
- * `withEmail` adds the email where two people would otherwise read the same.
+ * - Otherwise `code · role at place`, each where known; with none of them, nothing.
+ * The email is added only where two people would otherwise read the same: `alike` on the label, or `withEmail`.
+ * `choosing`: in a list to choose from, someone nothing else is known of reads by their email.
  */
-export function personMeta(label: PersonLabel | undefined, { withEmail = false }: { withEmail?: boolean } = {}): PersonMetaPart[] {
+export function personMeta(label: PersonLabel | undefined, { withEmail = false, choosing = false }: { withEmail?: boolean; choosing?: boolean } = {}): PersonMetaPart[] {
   if (!label) return []
   const parts: PersonMetaPart[] = []
   const work = [
@@ -58,12 +61,12 @@ export function personMeta(label: PersonLabel | undefined, { withEmail = false }
   } else {
     parts.push(...code, ...work)
   }
-  if (label.email && (withEmail || !parts.length)) parts.push({ kind: 'email', text: label.email })
+  if (label.email && (withEmail || label.alike || (choosing && !parts.length))) parts.push({ kind: 'email', text: label.email })
   return parts
 }
 
 /** The same words as text: `E1001 · Store Manager at Lakeside`. */
-export function personMetaText(label: PersonLabel | undefined, options?: { withEmail?: boolean }): string {
+export function personMetaText(label: PersonLabel | undefined, options?: { withEmail?: boolean; choosing?: boolean }): string {
   return personMeta(label, options).map((p, i) => (i ? (p.joined ?? ' · ') : '') + p.text).join('')
 }
 
@@ -84,9 +87,9 @@ export function personName(full: unknown, display: unknown): string {
 
 /** A person in one line of text: their name, then who they are. `also`: what found them, said where the line does not
  *  already say it. The Person Label component draws the same line with the name as a link. */
-export function personLine(name: string, label: PersonLabel | undefined, { withEmail, also }: { withEmail?: boolean; also?: string } = {}): string {
+export function personLine(name: string, label: PersonLabel | undefined, { withEmail, choosing, also }: { withEmail?: boolean; choosing?: boolean; also?: string } = {}): string {
   const more = also && !(label?.code && sameCode(label.code, also)) ? also : ''
-  return [name, personMetaText(label, { withEmail }), more].filter(Boolean).join(' · ') || '(no name)'
+  return [name, personMetaText(label, { withEmail, choosing: choosing || !name }), more].filter(Boolean).join(' · ') || '(no name)'
 }
 
 /** For a list of people: which of them need their email added so that no two read the same (item 11). */
@@ -100,9 +103,7 @@ export function needsEmail<T extends { title: string; person?: PersonLabel }>(pe
 }
 
 /** #1496: a person named on a row, as POST /api/row_people answers: name, label, whether the viewer may open them. */
-export interface NamedPerson { id: string; name: string; label?: PersonLabel; can_open: boolean
-  /** Someone else would read the same, so their email is shown too (`withEmail`). */
-  alike?: true }
+export interface NamedPerson { id: string; name: string; label?: PersonLabel; can_open: boolean }
 /** #1496: …and, when a tester acting as them put them there (#1469), that tester. */
 export type RowPerson = NamedPerson & { acting?: { tester: NamedPerson } }
 /** #1496: POST /api/row_people's answer: row id → person column → who. */

@@ -373,8 +373,12 @@ describe('#1345: the app that says who people are adds role and place; everyone 
     expect(await people(admin, [...ids, 'psn_nobodynobodynobodyno'])).toMatchObject(Object.fromEntries(ids.map((id) => [id, { id, name: 'Meena Ravikumar', label, can_open: true }])))
     expect(asked).toBe(1)
     const outsider = await createUser({ email: 'pl-outsider@example.test' })
-    // The app gives all three one code, so each is told apart by the email a search for the name shows anyone.
-    for (const who of [outsider, viewer]) expect((await people(who, [ids[0]]))[ids[0]!]).toMatchObject({ name: 'Meena Ravikumar', label: { ...label, email: 'meena.1@example.test' }, alike: true })
+    // All three read the same. The email of each goes to a viewer who may read it, where the others are in the answer.
+    const said1 = async (who: TestClient, wanted: string[]) => ((await people(who, wanted))[ids[0]!] as { label: unknown }).label
+    expect(await said1(outsider, [ids[0]!])).toEqual(label)
+    expect(await said1(outsider, ids)).toEqual(label)
+    expect(await said1(viewer, [ids[0]!])).not.toHaveProperty('alike')
+    expect(await said1(viewer, ids)).toMatchObject({ ...label, email: 'meena.1@example.test', alike: true })
     expect((await people(outsider, [ids[0]]))[ids[0]!]).toMatchObject({ can_open: false })
     expect((await admin.fetch('/api/people/labels', { method: 'POST', body: '{}' })).status).toBe(417)
   })
