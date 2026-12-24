@@ -11,6 +11,6 @@ Given Ashalatha Menon, whose Display Name is "Tuli"
 And Meena, who may not read people's records
 When Meena looks for "tuli" to choose a person, and "menon"
 Then both find "Tuli (Ashalatha Menon)"
-When a System Manager looks for "tuli" in search, in View as, to mention someone and among MotherDuck suggestions for "tuli"
+When a System Manager looks for "tuli" in search, in the list of people, in View as, to mention someone and among MotherDuck suggestions for "tuli"
 Then each finds "Tuli (Ashalatha Menon)"
 ```

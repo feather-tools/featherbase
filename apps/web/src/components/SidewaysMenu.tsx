@@ -218,19 +218,15 @@ function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblin
   const found = useQuery({
     queryKey: ['sideways', siblings.table, JSON.stringify(siblings.filters), q],
     enabled: Boolean(meta.data && q.trim()),
-    // One read for each column the rows are named by: a person is found by either of their names (#1813).
-    queryFn: async () => {
-      const found = await Promise.all((names.length ? names : ['row_id']).map((column) => listResource(siblings.table, {
-        filters: [...siblings.filters, [column, 'like', `%${q.trim()}%`]], fields: ['row_id', ...names], order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
-      })))
-      return [...new Map(found.flatMap((f) => f.data as Row[]).map((r) => [String(r.row_id), r])).values()].slice(0, SIDEWAYS_ROWS)
-    },
+    queryFn: () => listResource(siblings.table, {
+      filters: [...siblings.filters, [names[0] ?? 'row_id', 'like', `%${q.trim()}%`]], fields: ['row_id', ...names], order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
+    }),
   })
   const rows = (all.data?.data ?? []) as Row[]
   const at = rows.findIndex((r) => String(r.row_id) === siblings.rowId)
   // Past 20, the window starts around the current row, not at the top.
   const start = Math.max(0, Math.min(at - Math.floor(SIDEWAYS_ROWS / 2), rows.length - SIDEWAYS_ROWS))
-  const shown = q.trim() ? (found.data ?? []) : rows.slice(start, start + SIDEWAYS_ROWS)
+  const shown = q.trim() ? ((found.data?.data ?? []) as Row[]) : rows.slice(start, start + SIDEWAYS_ROWS)
   const total = all.data?.total ?? rows.length
   const pick = (row: string) => { close(); nav.replace(siblings.stepFor(row)) }
   return (

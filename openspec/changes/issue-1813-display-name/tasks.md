@@ -7,4 +7,4 @@
 
 ## 2. Checked
 
-- [ ] 2.1 On screen, headless, as a System Manager and as someone who may not read people
+- [x] 2.1 On screen, headless, as a System Manager and as someone who may not read people
