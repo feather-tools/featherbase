@@ -307,6 +307,36 @@ describe('the remembered column', () => {
     await closedToTheClerk(saved.row_id, url, people)
   })
 
+  test('undoing an acting-as session leaves a file as open or closed as it was, whoever undoes it', async ({ admin, createUser }) => {
+    onTestFinished(removeActAsApps)
+    const people = await world(admin, createUser)
+    const { priya } = await actAsWorld(admin, createUser)
+    /** Priya, who may not read the payslip herself, moves the photo to the payslip as the manager; then it is undone. */
+    const movedAndUndone = async (saved: Saved, url: string, by: TestClient) => {
+      await expectStatus(await start(priya, people.manager.user), 200)
+      const { viewing } = await priya.get<{ viewing: { session: string } }>('/api/view_as')
+      await change(priya, saved, { photo: null, payslip: url })
+      await exit(priya)
+      await closedToTheClerk(saved.row_id, url, people)
+      expect(await by.post(`/api/view_as/sessions/${viewing.session}/undo`, {})).toMatchObject({ restored: 1 })
+    }
+    for (const [name, by] of [['priya', priya], ['admin', admin]] as const) {
+      const photo = await uploaded(people.manager, `photo-${name}.txt`, { ref_table: STAFF })
+      const saved = await save(people.manager, { photo })
+      await movedAndUndone(saved, photo, by)
+      await expectStatus(await people.clerk.fetch(photo), 200)
+      expect(await listed(people.clerk, saved.row_id)).toEqual([photo])
+
+      // One the clerk named in the open column without being allowed to read it was closed, and is again.
+      const slip = await uploaded(people.manager, `slip-${name}.txt`, { ref_table: STAFF })
+      let planted = await save(people.manager, { payslip: slip })
+      planted = await change(people.manager, planted, { payslip: null })
+      planted = await change(people.clerk, planted, { photo: slip })
+      await movedAndUndone(planted, slip, by)
+      await closedToTheClerk(planted.row_id, slip, people)
+    }
+  })
+
   test('an upload names a file column of its Table, or none', async ({ admin, createUser }) => {
     const { manager } = await world(admin, createUser)
     for (const fields of [{ ref_table: STAFF, ref_column: 'title' }, { ref_table: STAFF, ref_column: 'nothing' }, { ref_column: 'payslip' }])
