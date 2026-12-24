@@ -9,6 +9,7 @@ import { COLUMN_TYPE_VALUES, ROW_KEY, type TableMeta, getMeta, invalidateMeta } 
 import { accessPolicySchema, policyColumns } from './access-policy'
 import { logAccess } from './audit'
 import { deleteStored } from './storage'
+import { leaveFileColumn } from './file-column-names'
 import { COLUMN_NAME_RE, quoteIdent } from './sql-identifier'
 import { PLATFORM_SCHEMA, platformRelation, resolvedRelation, tableName } from './platform-schema'
 import { canRetire, readingPresentationSchema } from 'shared'
@@ -795,6 +796,7 @@ export async function updateTable(
 
     for (const [column_name, old] of before) {
       if (after.has(column_name)) continue
+      await leaveFileColumn(tx as unknown as typeof sql, name, column_name)
       await tx`delete from column_def where parent = ${name} and column_name = ${column_name}`
       const type = pgType(old.column_type)
       if (type && existing.kind !== 'settings' && !isBound && opts.drop_columns)

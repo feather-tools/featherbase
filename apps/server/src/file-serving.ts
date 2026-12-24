@@ -18,7 +18,7 @@ export async function serveFile(c: Context<Env>, fileUrl: string, isPrivate: boo
   let viewedBy: Awaited<ReturnType<typeof activeViewAs>> = null
   let signedInFor: Awaited<ReturnType<typeof resolveToken>> | undefined
   const [row] = await sql`
-    select row_id, file_name, mime_type, ref_table, ref_name, created_by
+    select row_id, file_name, file_url, mime_type, ref_table, ref_name, ref_column, created_by
     from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
 
@@ -86,6 +86,9 @@ const SHOWN_IN_PLACE = new Set([
   'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm', 'audio/mp4',
   'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime',
 ])
+
+/** Whether a file of this declared type opens in the browser; any other is saved. */
+export const shownInPlace = (declared: unknown) => SHOWN_IN_PLACE.has(mimeEssence(declared as string | null))
 
 // A declared type reduced to its bare `type/subtype`, lowercased, with nothing
 // after the first `;` or `,`. Anything that isn't a well-formed type becomes

@@ -1,12 +1,13 @@
 // FILE-002: the files on a record, the same in the Admin and on any app's page (#1657). Everyone who can open the
 // record sees them; the server says who may add and which ones this person may remove. It reads and writes through the
 // page's PlatformCalls (platform.ts).
-import { useRef, useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { iconButtonClasses, touchLinkClasses, touchRowClasses } from './Button'
 import { cardClasses } from './Card'
 import { Writes } from './LookOnly'
 import { rowCapabilitiesPath } from './Tags'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
+import { saveFile } from './save-file'
 
 /** Where one record's files are read. */
 export const filesPath = (table: string, row: string) => `/api/files/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
@@ -19,6 +20,8 @@ interface RecordFile {
   /** FILE-004: a small inline picture for an uploaded image, else null. */
   thumbnail_url: string | null
   may_remove: boolean
+  /** Whether a browser shows it; any other kind is saved. */
+  shown_in_place: boolean
 }
 
 /** One record's files: open one, attach one (private: it opens only for someone who can open the record), remove one
@@ -54,6 +57,26 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
     setRemoving(file.row_id)
     await change(() => calls.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`), 'Delete failed')
     setRemoving(null)
+  }
+
+  // #1704: read through the page's calls, so as the account the page is using: the address alone goes with the
+  // browser's cookie, which may be another account's.
+  async function open(event: MouseEvent, file: RecordFile) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    setError(null)
+    // Opened with the press itself: a browser blocks a tab opened later.
+    const tab = file.shown_in_place ? window.open('', '_blank') : null
+    if (tab) tab.opener = null
+    try {
+      const { blob, name, inPlace } = await calls.download(file.file_url)
+      // The address is kept as long as the page: the tab may be reloaded, or its file saved from it.
+      if (tab && inPlace) { tab.location.href = URL.createObjectURL(blob); return }
+      saveFile(blob, name ?? file.file_name)
+    } catch (err) {
+      setError((err as { status?: number }).status ? (err as Error).message : 'The file could not be opened')
+    }
+    tab?.close()
   }
 
   async function attach(file: File) {
@@ -111,10 +134,11 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
             className="flex items-center justify-between gap-2 text-sm"
             data-testid="attachment-row"
           >
-            {/* #173: no credential in the address. It is on the page's own address, so the browser sends the
-                sign-in cookie with it, and the server asks again whether this person can open the record. */}
+            {/* #173: no credential in the address: copied, or opened the browser's own way, it goes with the sign-in
+                cookie. The server asks each time whether this person can open the record. */}
             <a
               href={file.file_url}
+              onClick={(event) => void open(event, file)}
               target="_blank"
               rel="noreferrer"
               className={touchRowClasses('flex min-w-0 items-center gap-2 text-action hover:underline')}
