@@ -256,6 +256,17 @@ describe('#1806 a tool reaches only its own routes', () => {
     expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
   })
 
+  test('deleting rows for good with their history stays with the person, even for a System Manager\'s agent', async ({ admin }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(admin)
+    const listed = await agent.ok<{ table_actions: { action: string }[] }>('list_table_actions', { table: 'Parity Task' })
+    expect(listed.table_actions.map((a) => a.action)).toEqual(expect.arrayContaining(['purge_preview']))
+    expect(listed.table_actions.map((a) => a.action)).not.toEqual(expect.arrayContaining(['purge']))
+    expect(words(await agent.call('run_table_action', { table: 'Parity Task', action: 'purge', args: { ids: [one], links: 'clear', reason: 'tidy', confirm: true } })))
+      .toBe('ValidationError: Deleting rows for good with their history is for your person to do on the screen. Retire the row, or use delete_row')
+    expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
+  })
+
   test('changing a share without naming its end keeps the end it had, and says so', async ({ admin, createUser }) => {
     const [one] = await tasks(admin)
     const agent = await agentOf(await createUser({ roles: [KEEPER] }))
