@@ -106,14 +106,6 @@ export async function savedAndShownInTheAdmin(as: TestClient, column: string, na
   await waitFor(() => expect(document.querySelector<HTMLInputElement>(`[data-field=${column}]`)).toHaveValue(name), LONG)
 }
 
-/** A role that may read people's names and nothing else of them, as a directory reader would hold. */
-export async function mayReadNames(admin: TestClient) {
-  const person = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
-  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Name Reader' } })
-  await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Name Reader', operation: 'read', column_rule: 'listed',
-    columns: [{ target_column: person.columns.find((c) => c.column_name === 'full_name')!.row_id }] } })
-}
-
 export async function theApp(admin: TestClient) {
   expect(await discoverPackages([VISITS])).toEqual([])
   await admin.post('/api/install_app', { name: 'visits' })

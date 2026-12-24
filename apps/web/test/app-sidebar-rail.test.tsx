@@ -19,6 +19,8 @@ if (!customElements.get('featherbase-sidebar')) customElements.define('featherba
 let mounted: { unmount: () => void } | undefined
 beforeEach(() => {
   localStorage.clear()
+  // Each test is a tab of its own: what a tab remembers of the frame (#1768) would put earlier tests' visits in it.
+  sessionStorage.clear()
   delete (window as unknown as Record<string, unknown>)[SIDEBAR_ROWS_GLOBAL]
 })
 afterEach(() => {

@@ -54,19 +54,6 @@ and its data SHALL stay intact and untouched until it's restored.
 - **THEN** the app stays unavailable in between
 - **AND** once restored, its work is exactly as it was, with nothing run twice
 
-### Requirement: Removing an app isn't offered yet
-
-Featherbase SHALL only let an admin disable or re-enable an app that has its
-own separately delivered code — never remove it or delete its data. Only an
-older, simpler kind of add-on (plain data with no separate code) can be
-removed this way, and it SHALL refuse to remove one of these more capable
-apps.
-
-#### Scenario: Removal is refused
-
-- **WHEN** an admin tries to remove an installed app that has its own code
-- **THEN** Featherbase refuses and says to disable it instead
-
 ### Requirement: Preview an upgrade before applying it
 
 Before upgrading an app to a new version, an admin SHALL be able to see what
@@ -1187,8 +1174,138 @@ When the Task is tagged "fragile" in the Admin
 Then the app's page shows "cold" and "fragile"
 ```
 
+### Requirement: Remove an app that is switched off
+
+A System Manager SHALL be able to remove an app that is switched off, even when its code is no longer there. Everything the app created goes with it, for good.
+
+#### Scenario: An app whose code is gone is removed
+
+```gherkin
+Given the user is a System Manager with an app that is switched off
+And its Table holds two rows, one with a comment and a file
+And the app's code is no longer delivered
+When the user removes the app, typing its name
+Then the app, its Table, its rows, the comment and the file are gone
+And the access log says who removed it and how many rows its Table held
+```
+
+#### Scenario: An app that is on is not removed
+
+```gherkin
+Given the user is a System Manager with an app that is switched on
+When the user asks to remove the app
+Then the user is told to switch it off first
+```
+
+#### Scenario: Installing it again starts clean
+
+```gherkin
+Given the user has removed an app whose rows were numbered 1 and 2
+When the user installs the app again and adds a row
+Then the row is numbered 1
+And nothing from before the removal is there
+```
+
+### Requirement: See what a removal does first
+
+Before removing an app, a System Manager SHALL see what goes, what stays and what stands in the way, with nothing changed. A removal SHALL only follow the exact preview it was confirmed against.
+
+#### Scenario: A row added after the preview asks for a new one
+
+```gherkin
+Given the user has previewed the removal of an app that is switched off
+And one of its rows has changed since
+When the user confirms that preview
+Then the removal is refused and asks for a new preview
+And every row is still there
+```
+
+### Requirement: A removal is refused while something depends on the app
+
+Featherbase SHALL refuse to remove an app while another app's Table, or one made by hand, links to one of its Tables, or a view stands on one. The refusal names each of them.
+
+#### Scenario: Another app links to it
+
+```gherkin
+Given the Visits app links to the Stores app's Table
+And the Stores app is switched off
+When the user previews the removal of the Stores app
+Then the preview names the Visits app's link as what stands in the way
+And removing the Stores app is refused
+```
+
+### Requirement: A removal takes only what the app created
+
+A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row.
+
+#### Scenario: A Table it took over is an ordinary Table again
+
+```gherkin
+Given the Places app took over the Table "Site", with three rows made before it
+And the Places app is switched off
+When the user removes the Places app
+Then "Site" still has its three rows
+And the user can add a fourth
+```
+
+#### Scenario: A renamed app leaves the old one behind
+
+```gherkin
+Given an app was renamed, so the old one and the new one are both installed
+And both use the role "Asset Reader"
+When the user removes the old app
+Then the new app's Table and its rows are untouched
+And people who hold "Asset Reader" can still read them
+```
+
+### Requirement: An app that is off stops only itself
+
+While an app is switched off, or can't run on this server, other apps' records that link to its
+records SHALL still open and save with those links as they are, and their nested rows SHALL still
+be listed. Its own records SHALL stay closed, and nothing they may point at SHALL be deleted. A
+link to records the app keeps private is outside this promise.
+
+#### Scenario: Another app's order still opens and saves
+
+```gherkin
+Given an order of the app "Shop" that links to a place of the app "Depot"
+And the app "Depot" is switched off
+When the user opens the order and changes its title
+Then the order has the new title
+And it still links to the same place
+```
+
+#### Scenario: A new link to a place waits for the app
+
+```gherkin
+Given an order of the app "Shop" that links to no place
+And the app "Depot" is switched off
+When the user links the order to a place of "Depot"
+Then the save is refused
+```
+
+#### Scenario: Nested rows of the other app are still listed
+
+```gherkin
+Given the orders of "Shop" and the trips of "Depot" both hold packing lines
+And the app "Depot" is switched off
+When the user lists the packing lines
+Then the lines of the orders are listed
+And the lines of the trips are not
+```
+
+#### Scenario: An order a trip points at is kept
+
+```gherkin
+Given a trip of the app "Depot" that links to an order of the app "Shop"
+And the app "Depot" is switched off
+When the user deletes the order, for good or not
+Then the delete is refused
+And the order is still there
+```
+
 ## Deferred
 
 Marketplace discovery, code signing, isolating untrusted code, running more
-than one server at once, removing an app or deleting its data outright, and
-letting an app remember its own settings are not built yet.
+than one server at once, and letting an app remember its own settings are not
+built yet.

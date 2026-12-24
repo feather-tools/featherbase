@@ -7,6 +7,7 @@ import { RAIL_ROW, ROW_IDLE, TableTile } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSignOut } from './TopBar'
 import { useGoTo } from './go-to'
+import { useBarAddress } from '../lib/bar-address'
 import { useRecentHref, useRecordWayHere } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, frequentActions, recentActions, recentSearches, recordAction, uniqueByDisplay, type RecentEntry } from '../lib/recents'
@@ -99,6 +100,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
   const tables = canUseAdmin ? inventory?.tables : undefined
   // #1385: by address, with the hand-off on an app's own address (go-to.ts).
   const go = useGoTo()
+  const onAppPage = useBarAddress() !== null
   const wayHere = useRecordWayHere()
   const recentHref = useRecentHref()
 
@@ -253,8 +255,8 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
   function openPage(page: CommandPageDestination) {
     recordSearch(search.trim())
     dismissSearch()
-    // Runtime apps need a full load.
-    if (page.kind === 'App' || page.kind === 'App tab' || page.kind === 'App page') window.location.assign(page.href)
+    // Runtime apps need a full load. On an app's page the bar decides: its own pages may open in it (#1768).
+    if (!onAppPage && (page.kind === 'App' || page.kind === 'App tab' || page.kind === 'App page')) window.location.assign(page.href)
     else go(page.href)
   }
 

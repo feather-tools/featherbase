@@ -9,7 +9,7 @@ import type { ViewAsPerson, ViewAsState } from '../src/components/ViewAs'
 class FakeApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }
-let state: ViewAsState | Error = { may: false }
+let state: ViewAsState | Error | Promise<ViewAsState> = { may: false }
 let found: ViewAsPerson[] = []
 let signedIn = true
 const post = vi.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
@@ -27,6 +27,7 @@ vi.mock('../src/lib/api', () => ({
 
 const { ViewAsBanner, ViewAsButton, ViewAsPicker, identityLine, VIEWING_AS_ATTRIBUTE } = await import('../src/components/ViewAs')
 const { setViewedPerson, viewedPerson } = await import('../src/lib/viewing-as')
+const { warmFrame } = await import('../src/lib/frame-memory')
 const viewingMarker = (row_id = 'P-1', full_name = 'Asha Leader') => setViewedPerson({ row_id, full_name })
 
 const asha: ViewAsPerson = { person: 'P-1', name: 'Asha Leader', code: '2001', jobs: ['Team Leader · Lakeside'] }
@@ -263,6 +264,25 @@ describe('the banner', () => {
 })
 
 describe('reloads that keep one page to one person', () => {
+  // #1768: the frame draws at once from what the tab remembers. Whom the page shows is never taken from there: a page
+  // that reloads because of an old answer finds the same old answer again, and reloads without end.
+  test.each<[string, ViewAsState]>([
+    ['whose time was up', viewingAsha({ viewing: { ...asha, expires_at: '2026-01-01T00:00:00Z' } })],
+    ['that nobody was viewed', viewingAsha({ viewing: null })],
+  ])('an answer the tab remembers, %s, reloads nothing while the server is asked again', async (_what, remembered) => {
+    viewingMarker()
+    const [last, next] = [new QueryClient(), new QueryClient()]
+    const stop = warmFrame(last, 'tester')
+    last.setQueryData(['view-as'], remembered)
+    stop()
+    state = new Promise<ViewAsState>(() => {})
+    warmFrame(next, 'tester')()
+    render(<QueryClientProvider client={next}><ViewAsBanner /></QueryClientProvider>)
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(reload).not.toHaveBeenCalled()
+    expect(viewedPerson()?.row_id).toBe('P-1')
+  })
+
   test('“View as has ended” from the server reloads', async () => {
     state = new FakeApiError('View as has ended.', 409)
     show(<ViewAsBanner />)

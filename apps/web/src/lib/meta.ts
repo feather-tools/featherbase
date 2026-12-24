@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { api } from './api'
+import { useRemembered } from './frame-memory'
 import type { ReadingPresentation } from 'shared'
 import { tableLabel } from '@featherbase/ui-kit'
 
@@ -164,7 +165,13 @@ export function useMeta(table: string, enabled = true) {
 }
 
 export function useTableLabel(table: string): string {
-  return tableLabel(table, useMeta(table).data)
+  return useShownTableLabel(table)
+}
+
+/** The label the sidebar's rows show; #1768: on the tab's next page the last one known, until the Table answers. */
+export function useShownTableLabel(table: string, enabled = true): string {
+  const meta = useMeta(table, enabled).data
+  return useRemembered(`table-label:${table}`, meta && tableLabel(table, meta)) ?? tableLabel(table, undefined)
 }
 
 /** #1241: the labels of several Tables at once, each its name while it loads. */

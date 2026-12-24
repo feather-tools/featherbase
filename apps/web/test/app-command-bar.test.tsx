@@ -279,7 +279,7 @@ test("someone who cannot use the Admin finds a page inside the app they are in, 
     { label: 'My Work', address: '#page=work', icon: 'person', count: 3 },
     { label: 'Projects', address: '#page=projects', icon: 'folder', children: [{ label: 'Spring Window Display', address: '#page=projects&project=p1' }] },
   ] }] })
-  const page = openAppPage(reader)
+  const page = openAppPage(reader, (href) => window.location.assign(href))
   const { bar, sidebar } = page
   await sidebar.findByTestId('command-field', {}, WAIT)
   const input = await openWithKeys(page)

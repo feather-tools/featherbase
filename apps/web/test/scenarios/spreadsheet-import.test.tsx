@@ -175,7 +175,11 @@ class Wizard {
 
   async unchangedUndoText() {
     await this.user.click(screen.getByTestId('iw-revert-open-h0'))
-    return this.text(await screen.findByTestId('iw-revert-preview-h0', {}, WAIT))
+    const preview = await screen.findByTestId('iw-revert-preview-h0', {}, WAIT)
+    // Ten rows are named at first; the rest are a press away.
+    const more = within(preview).queryByRole('button', { name: / more$/ })
+    if (more) await this.user.click(more)
+    return this.text(preview)
   }
 
   // ---- A new table's columns ----
@@ -507,9 +511,13 @@ describe('spreadsheet-import', () => {
       await r.wizard.attemptImport()
     })
     await step('import history records 61 processed matches rather than 61 value changes', async () => {
-      const text = await r.wizard.latestHistoryText(admin, zones.table)
-      expect(text.includes('61 matched') || text.includes('61 processed'), `Historical counts must be labelled matched/processed: ${text}`).toBe(true)
-      expect(text).not.toContain('61 changed')
+      await r.wizard.latestHistoryText(admin, zones.table)
+      // The list shown before the import may stand for a moment while it is read again.
+      await waitFor(() => {
+        const text = screen.getByTestId('iw-run-0').textContent!
+        expect(text.includes('61 matched') || text.includes('61 processed'), `Historical counts must be labelled matched/processed: ${text}`).toBe(true)
+        expect(text).not.toContain('61 changed')
+      }, WAIT)
     })
     await step('undoing that import reports that the 61 matched rows had no values changed', async () => {
       const text = await r.wizard.unchangedUndoText()

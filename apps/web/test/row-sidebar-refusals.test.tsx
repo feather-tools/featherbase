@@ -9,6 +9,7 @@ import { tableSlug } from 'shared'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
+import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
 
 const DT = 'Rsr Ticket'
@@ -35,14 +36,14 @@ async function openRow(admin: Admin, rowId: string, tab = 'Activity') {
   await userEvent.click(await screen.findByRole('tab', { name: tab }))
 }
 
-test('assigning to someone who is not a person says the server could not find them', async ({ admin }) => {
+test('someone who is not a person is not found, so the row is not assigned', async ({ admin }) => {
   const user = userEvent.setup()
   const rowId = await seedRow(admin, 'enable_assignments')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
   await user.type(within(panel).getByTestId('assign-to'), 'nobody-rsr@example.com')
-  await user.click(within(panel).getByTestId('assign-submit'))
-  expect(await within(panel).findByText('Person nobody-rsr@example.com not found')).toBeInTheDocument()
+  expect(await within(panel).findByText('No matches')).toBeInTheDocument()
+  expect(within(panel).getByTestId('assign-submit')).toBeDisabled()
   const todos = (await admin.get(
     `/api/table/ToDo?filters=${encodeURIComponent(JSON.stringify([['reference_name', '=', rowId]]))}`,
   )) as { data: unknown[] }
@@ -149,13 +150,12 @@ function dropNetwork(prefix: string) {
 }
 
 test('an assignment the network drops says the assignment failed', async ({ admin }) => {
-  const user = userEvent.setup()
+  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Meena Rsr' } })
   const rowId = await seedRow(admin, 'enable_assignments')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
-  await user.type(within(panel).getByTestId('assign-to'), 'Administrator')
   dropNetwork('/api/assign')
-  await user.click(within(panel).getByTestId('assign-submit'))
+  await assignTo(panel, 'Meena Rsr')
   expect(await within(panel).findByTestId('assign-error')).toHaveTextContent('Assign failed')
 })
 

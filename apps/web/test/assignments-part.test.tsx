@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Assignments, PlatformProvider, PlatformRefusal, assignmentsPath, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
+import { assignTo } from './pick-person'
 
 afterEach(cleanup)
 
@@ -11,7 +12,8 @@ const MEENA = { id: 'psn_meena', name: 'Meena Raman', can_open: false }
 
 function renderPart({ may = async () => ({ assign: true }), read = async () => ({ assignees: [MEENA] }), assigning = async () => ({}), readOnly = false }:
   { may?: () => Promise<unknown>; read?: () => Promise<unknown>; assigning?: () => Promise<unknown>; readOnly?: boolean } = {}) {
-  const get = vi.fn((path: string) => (path === rowCapabilitiesPath('Customer', 'C/1') ? may() : read()))
+  const get = vi.fn((path: string) => path.startsWith('/api/people/pick') ? Promise.resolve({ people: [{ row_id: 'psn_meena', label: 'Meena Raman · meena@example.test' }] })
+    : path === rowCapabilitiesPath('Customer', 'C/1') ? may() : read())
   const post = vi.fn(assigning)
   const none = async <T,>() => ({}) as T
   const calls = { get, post, patch: none, put: none, delete: none, upload: none, download: none } as unknown as PlatformCalls
@@ -41,13 +43,13 @@ test('a Table that does not offer assigning shows the names and asks nothing abo
   expect(get.mock.calls.map(([path]) => path)).toEqual([assignmentsPath('Customer', 'C/1')])
 })
 
-test("a refusal says why in the platform's words, and keeps what was typed", async () => {
-  const { post } = renderPart({ assigning: async () => { throw new PlatformRefusal('Person nobody@example.com not found', 404) } })
-  await userEvent.type(await screen.findByTestId('assign-to'), ' nobody@example.com ')
-  await userEvent.click(screen.getByTestId('assign-submit'))
-  expect(await screen.findByTestId('assign-error')).toHaveTextContent('Person nobody@example.com not found')
-  expect(post).toHaveBeenCalledWith('/api/assign', { table: 'Customer', row_id: 'C/1', assign_to: 'nobody@example.com' })
-  expect(screen.getByTestId('assign-to')).toHaveValue(' nobody@example.com ')
+test("a refusal says why in the platform's words, and keeps whom was chosen", async () => {
+  const { post } = renderPart({ assigning: async () => { throw new PlatformRefusal('Person psn_meena not found', 404) } })
+  await screen.findByTestId('assign-to')
+  await assignTo(screen.getByTestId('assignments-panel'), 'mee')
+  expect(await screen.findByTestId('assign-error')).toHaveTextContent('Person psn_meena not found')
+  expect(post).toHaveBeenCalledWith('/api/assign', { table: 'Customer', row_id: 'C/1', assign_to: 'psn_meena' })
+  expect(screen.getByTestId('assign-to')).toHaveValue('Meena Raman · meena@example.test')
 })
 
 test('names that could not be read say so', async () => {

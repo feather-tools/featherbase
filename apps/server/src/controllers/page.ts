@@ -1,5 +1,6 @@
 import { PAGE_NAME, checkPageHtml } from 'shared'
 import type { TableController } from '../controllers'
+import { orWhenAppUnavailable } from '../app-lifecycle'
 import { AppError } from '../errors'
 import { getMeta } from '../meta'
 import { RESERVED_MODULE_MESSAGE, STANDARD_COLUMNS, isReservedModule } from '../table-engine'
@@ -13,11 +14,14 @@ type Tx = Parameters<NonNullable<TableController['hooks']['before_validate']>>[0
 async function mistakesIn(tx: Tx, html: string): Promise<Record<string, string>> {
   const { mistakes, tables, columns } = checkPageHtml(html)
   const add = (at: string, what: string) => { mistakes[at] = mistakes[at] ? `${mistakes[at]}. ${what}` : what }
-  const known = new Map<string, Set<string>>()
+  const known = new Map<string, Set<string> | null>()
   for (const { table, at } of tables) {
     if (known.has(table)) continue
     const [exists] = await tx`select 1 from table_def where name = ${table}`
-    if (exists) known.set(table, new Set([...STANDARD_COLUMNS, ...(await getMeta(table)).columns.map((column) => column.column_name)]))
+    // #1764: the columns of an app that is off or can't run here can't be asked for, so they go unchecked: the page, and
+    // the other apps' Tables on it, must still be saved.
+    if (exists) known.set(table, await orWhenAppUnavailable(
+      async () => new Set([...STANDARD_COLUMNS, ...(await getMeta(table)).columns.map((column) => column.column_name)]), () => null))
     else add(at, `There is no Table "${table}"`)
   }
   for (const { table, column, at } of columns) if (known.get(table)?.has(column) === false) add(at, `"${table}" has no column "${column}"`)

@@ -13,9 +13,9 @@ import { ago, displayEntry, frequentActions, recentActions, sharedNames, uniqueB
 import { SIDEBAR_VIEWS_KEY, useNavigationSettings } from '../lib/nav-settings'
 import { pathHref } from '../lib/navigation'
 import { encodePath, type NavPath } from '../lib/nav-path'
-import { useNavigationHistory } from '../lib/navigation-history'
+import { useOfferedHistory } from '../lib/navigation-history'
 import { EntryLabel, useLiveDestinations, useRowTitle } from '../lib/row-titles'
-import { tableLabel, useMeta } from '../lib/meta'
+import { useShownTableLabel } from '../lib/meta'
 import { useSavedPageTitle } from '../lib/home-pages'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
 import { useRealtime } from '../lib/realtime'
@@ -76,11 +76,12 @@ export function SidebarRecall() {
   const user = getSessionUser()
   const go = useGoTo()
   const rail = useSidebarRail()
-  const historyReady = useNavigationHistory(user?.row_id)
+  const mayOffer = useOfferedHistory(user?.row_id)
+  const historyReady = mayOffer !== null
   // #898: the command bar and the sidebar offer only rows that still exist.
   const remembered = historyReady && user ? [...recentActions(user.row_id, 20), ...frequentActions(user.row_id, 12)] : []
   const live = useLiveDestinations(remembered)
-  const offered = (entries: RecentEntry[]) => entries.filter((e) => live?.has(e.key))
+  const offered = (entries: RecentEntry[]) => entries.filter((e) => mayOffer?.(e.key) && live?.has(e.key))
 
   const sidebarCandidates = historyReady && user
     ? uniqueByDisplay(offered(recentActions(user.row_id, 20)).filter((e) => e.kind !== 'search')).slice(0, SIDEBAR_RECENT_CAP)
@@ -111,11 +112,11 @@ export function SidebarRecall() {
   if (rail) return (
     <RailFold label="Recently Opened" icon={Clock} testid="sidebar-recents" tone="slate">
       {(close) => railRecents.map((item) => item.kind === 'walk' ? (
-        <RailMenuItem key={`walk:${encodePath(item.path)}`} close={close} onSelect={() => openWalk(item.path)}>
+        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={pathHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
           <span className="truncate" data-testid="sidebar-walk" title={item.label}>{walkShortLabel(item.label)}</span>
         </RailMenuItem>
       ) : (
-        <RailMenuItem key={item.entry.key} close={close} onSelect={() => openRecent(item.entry)}>
+        <RailMenuItem key={item.entry.key} href={recentHref(item.entry)} close={close} onSelect={() => openRecent(item.entry)}>
           <span className="truncate"><EntryLabel entry={item.entry} /><RecentDiffers entry={item.entry} shared={sharedRecentNames} /></span>
         </RailMenuItem>
       ))}
@@ -201,7 +202,7 @@ export function SidebarSavedViews() {
   if (rail) return (
     <RailFold label="Saved Views" icon={Bookmark} testid="sidebar-saved-views" tone="amber">
       {(close) => list.map((view) => (
-        <RailMenuItem key={view.row_id} close={close} onSelect={() => onOpen(hrefOf(view))}>
+        <RailMenuItem key={view.row_id} href={hrefOf(view)} close={close} onSelect={() => onOpen(hrefOf(view))}>
           <span className="truncate">{view.label}</span>
           <span className="truncate text-xs text-ink-subtle">{view.table}{view.mine ? '' : ' · shared'}</span>
         </RailMenuItem>
@@ -283,8 +284,8 @@ function SidebarRecentRow({
   const ofTable = Boolean(shown.row) || entry.key.startsWith('row:') || shown.kind === 'list'
   // #1410: a runtime page is its title, in the tile and the tooltip as in the row.
   const pageTitle = useSavedPageTitle(shown.page)
-  const tableMeta = useMeta(tableName, ofTable).data
-  const table = pageTitle ?? tableLabel(tableName, tableMeta)
+  const label = useShownTableLabel(tableName, ofTable)
+  const table = pageTitle ?? label
   // A filtered list says its filter in the tooltip (the second line it had before).
   const what = !shown.row && shown.sub ? `${table} · ${shown.sub}` : table
   const last = entry.visits[entry.visits.length - 1] ?? 0

@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
+import { RouterContextProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { TopBar } from '../components/TopBar'
 import { ApiError, getSessionUser } from '../lib/api'
 import { warmFrame } from '../lib/frame-memory'
+import { moveInApp } from '../lib/app-moves'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
 import { followOpenRecord, type OpenRecords } from './open-record'
 import { RecordPane } from './RecordPane'
@@ -25,10 +27,11 @@ import { shadowCss } from './style'
 //   theme as `data-featherbase-theme` on its root and the
 //   `featherbase:theme-change` event (@featherbase/ui-kit/theme, #668);
 // - the bar's router is a private one in memory: it never reads or rewrites
-//   the app's address or history state. Its only route is the bar, so every
+//   the app's address or history state. It has no routes, so every
 //   navigation from the bar (Sign-in methods, Log out, Open Admin) leaves the
 //   app's page for a full platform page, but for a record: it opens beside the
-//   app's page (#1744, RecordPane.tsx);
+//   app's page (#1744, RecordPane.tsx), and a page of an app that follows its
+//   address opens in it (#1768, lib/app-moves.ts);
 // - a bar control keeps its value in the document's own address and announces
 //   each choice (lib/bar-address.ts);
 // - the bar's height is published on the app's root as
@@ -70,8 +73,8 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
 
   const history = createMemoryHistory({ initialEntries: ['/'] })
   const records = followOpenRecord()
-  history.push = (href) => { if (!records.follow(href)) leave(href) }
-  const router = createRouter({ routeTree: createRootRoute({ component: () => <Bar app={app} records={records} accent={host.dataset.accent} /> }), history })
+  history.push = (href) => { if (!records.follow(href) && !moveInApp(app.name, href, records.leaving)) leave(href) }
+  const router = createRouter({ routeTree: createRootRoute(), history })
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 2 },
@@ -80,13 +83,17 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
   // #1385 (slice 5): the frame draws what this tab last showed, at once, and the server's answers replace it.
   const forgetWarmth = warmFrame(queryClient, getSessionUser()?.row_id)
   const reactRoot = createRoot(root)
-  reactRoot.render(
+  // #1768: drawn at once, so the page's first paint has it: the page waits for this script (runtime-shell.ts), and a
+  // router that draws its own routes would load them first.
+  flushSync(() => reactRoot.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <RouterContextProvider router={router}>
+          <Bar app={app} records={records} accent={host.dataset.accent} />
+        </RouterContextProvider>
       </QueryClientProvider>
     </StrictMode>,
-  )
+  ))
 
   const observer = typeof ResizeObserver === 'function'
     ? new ResizeObserver(([entry]) => {

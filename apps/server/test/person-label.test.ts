@@ -3,15 +3,14 @@
 // platform's own; an app that describes people adds the rest, and each part shows only where
 // the viewer may read the record it names. Made-up people throughout.
 import { afterEach, describe, expect } from 'vitest'
-import { resolve } from 'node:path'
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { grantRole, makePerson, makeTable, searchLines } from './fixtures'
 import { getMeta } from '../src/meta'
 import { updateTable } from '../src/table-engine'
 import { renameColumn } from '../src/table-rename'
-import { discoverPackages } from '../src/runtime-packages'
+import { describingApp, said } from './describing-app'
 import { personLabels, within } from '../src/person-labels'
 import { sql } from '../src/db'
 
@@ -183,35 +182,13 @@ describe('#1345: search lists each human once, told apart', () => {
 
 // ------------------------------------------------------------ the app layer
 
-const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 const directories: string[] = []
-const said = () => ((globalThis as unknown as { __people1345?: { answer?: (persons: string[]) => unknown; delay?: number } }).__people1345 ??= {})
 afterEach(async () => {
   said().answer = undefined
   said().delay = undefined
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
-
-/** bar-proof that says who people are (`people.describe`, #1267): its read answers what the test sets, after its delay. */
-async function describing(admin: TestClient) {
-  const directory = await mkdtemp(resolve('test/.person-label-1345-'))
-  directories.push(directory)
-  await cp(BAR_PROOF, directory, { recursive: true })
-  const file = resolve(directory, 'featherbase.json')
-  const manifest = JSON.parse(await readFile(file, 'utf8'))
-  manifest.reads.operations = { ...manifest.reads.operations, describe: { policy: { kind: 'table' }, authorization: { kind: 'generic' } } }
-  manifest.people = { describe: 'describe' }
-  await writeFile(file, JSON.stringify(manifest))
-  await appendFile(resolve(directory, 'server.mjs'), `
-const told = (globalThis.__people1345 ??= {})
-reads.describe = async ({ payload }) => {
-  if (told.delay) await new Promise((done) => setTimeout(done, told.delay))
-  return told.answer ? told.answer(payload.persons) : payload.persons.map((person) => ({ person, status: 'none' }))
-}
-`)
-  expect(await discoverPackages([directory])).toEqual([])
-  await admin.post('/api/install_app', { name: 'barproof' })
-}
+const describing = async (admin: TestClient) => { directories.push(await describingApp(admin)) }
 
 /** A made-up business role and store the app names, and a viewer who may read the role but not the store. */
 async function roleAndStore(admin: TestClient, createUser: CreateUserFn) {

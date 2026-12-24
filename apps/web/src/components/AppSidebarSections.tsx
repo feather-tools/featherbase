@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
+import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, withoutOpenRecord, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
 import { List } from '@featherbase/ui-kit'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
+import { onHistoryWrite } from '../lib/bar-address'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'
 import { SIDEBAR_ICON } from '../lib/app-icons'
 import { useAppVisits } from '../lib/app-visits'
@@ -26,14 +27,19 @@ export function useAppSidebarRows(): SidebarRows | undefined {
   )
 }
 
+/** The page's own address, without the record open beside it (#1744). */
+const pageAddress = () => withoutOpenRecord(window.location.href)
+
 /** The page's whole address, followed as the app moves it by hash or history. */
 function usePageHref(): string {
-  const [href, setHref] = useState(window.location.href)
+  const [href, setHref] = useState(pageAddress)
   useEffect(() => {
-    const follow = () => setHref(window.location.href)
+    const follow = () => setHref(pageAddress())
     window.addEventListener('hashchange', follow)
     window.addEventListener('popstate', follow)
+    const unhear = onHistoryWrite(follow)
     return () => {
+      unhear()
       window.removeEventListener('hashchange', follow)
       window.removeEventListener('popstate', follow)
     }
@@ -41,7 +47,7 @@ function usePageHref(): string {
   return href
 }
 
-const resolved = (address: string) => new URL(address, window.location.href).href
+const resolved = (address: string) => new URL(address, pageAddress()).href
 
 /** Only what the platform may draw: a row goes somewhere on this site, under words that are not a default piece's. */
 function drawable(section: SidebarSection): SidebarSection {
@@ -112,5 +118,5 @@ export function AppSidebarSections({ app, title = app }: { app: string; title?: 
   // #1549: the page open now is a recent place. Read from the rows the app gave on this page (never the ones
   // remembered from the last), once its declared rows are known.
   useAppVisits({ name: app, title }, catalog.data ? openRows(shownAppSections(declared, given, here)) : [])
-  return <SidebarSections sections={shownAppSections(declared, rows, here)} links="page" />
+  return <SidebarSections sections={shownAppSections(declared, rows, here)} links={rows?.followsAddress ? 'app' : 'page'} />
 }

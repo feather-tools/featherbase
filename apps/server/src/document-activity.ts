@@ -6,7 +6,7 @@ import { tableRelation } from './table-engine'
 import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
-import { actorNames } from './actor-names'
+import { actorNames, namesFor } from './actor-names'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { hiddenNotesLeftOut } from './private-notes'
@@ -168,7 +168,7 @@ export async function documentActivity(table: string, name: string, user: string
   const marks = new Map(acted.map((mark) => [mark.tester + mark.person, { tester: mark.tester, person: mark.person,
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
   // #1661: whom the row was shared with, by name.
-  const sharedNames = await actorNames(versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
+  const sharedNames = await namesFor(user, [], versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
   const visibleVersions = versions.map((version) => {
     const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
@@ -193,14 +193,14 @@ export async function documentActivity(table: string, name: string, user: string
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
   const shaped = await shapeComments(comments, user)
   // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
-  // whoever may open them; to anyone else the change says only that it was someone.
+  // everyone (#1771), and a link to whoever may open them.
   const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const labels = await personLabels([...shown, ...changedPeople], user)
-  const changedNames = await actorNames(changedPeople.filter((id) => labels.has(id)))
+  const changedNames = await namesFor(user, [], changedPeople)
   const people = Object.fromEntries([
     ...shown.map((id) => [id, { can_open: false }] as const),
-    ...changedPeople.map((id) => [id, { can_open: false, name: 'Someone' }] as const),
+    ...changedPeople.map((id) => [id, { can_open: false, name: changedNames.get(id) ?? 'Unknown person' }] as const),
     ...[...labels].map(([id, label]) => [id, { can_open: true, label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
   ])
   return {

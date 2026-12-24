@@ -95,8 +95,6 @@ export async function annotateHistory(meta: TableMeta, row: Row, user: string, p
   }
   if (!extra.resolution) return
   const event = await saveSystemRow('Version', { ref_table: meta.name, ref_name: row.row_id, data: { changed: [], ...extra } }, user)
-  // System rows use now(), which is transaction-start rather than wall time.
-  await sql`update version set created_at = clock_timestamp(), updated_at = clock_timestamp() where row_id = ${String(event.row_id)}`
   return String(event.row_id)
 }
 

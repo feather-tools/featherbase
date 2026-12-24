@@ -103,6 +103,16 @@ test('unsaved changes are asked about before a move, and staying keeps the recor
   expect([shown(), records.get().asking]).toEqual(['B', false])
 })
 
+test('a move of the app asks about unsaved changes first, then closes the record (#1768)', () => {
+  const move = vi.fn(() => window.history.pushState(null, '', '/planner/?job=2'))
+  records.follow(at('A'))
+  records.holdsChanges(true)
+  records.leaving(move)
+  expect([move.mock.calls.length, shown(), records.get().asking]).toEqual([0, 'A', true])
+  records.leave()
+  expect([move.mock.calls.length, shown(), here()]).toEqual([1, null, '/planner/?job=2'])
+})
+
 test("the browser's Back asks too: staying keeps the changes, leaving goes back", async () => {
   records.follow(at('A'))
   records.holdsChanges(true)

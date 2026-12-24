@@ -44,13 +44,13 @@ function Who({ person, people, acting }: { person: ConversationPerson; people: C
   )
 }
 
-/** The words, with each @ that names someone as a link to them. */
+/** The words, with each @ that names someone as a link to them, for a reader who may open them. */
 function Named({ text, mentions }: { text: string; mentions: NonNullable<ConversationComment['mentions']> }) {
   if (!mentions.length) return text
   const escaped = mentions.map((mention) => mention.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length)
   return text.split(new RegExp(`(?<![\\w.@-])(${escaped.join('|')})(?![\\w@-]|\\.\\w)`)).map((part, i) => {
     const person = i % 2 ? mentions.find((mention) => mention.text === part) : undefined
-    return person ? <RecordLink key={i} table="Person" rowId={person.row_id} name={`@${person.name}`} /> : part
+    return person ? <RecordLink key={i} table="Person" rowId={person.row_id} name={`@${person.name}`} canOpen={person.can_open ?? true} /> : part
   })
 }
 

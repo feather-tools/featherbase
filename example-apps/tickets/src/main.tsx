@@ -216,18 +216,24 @@ function App() {
     )
   }, [visibleIds, loading])
   // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
+  // An address that names none (a recent view, #1768) keeps the open ticket, and names it from then on.
   useEffect(() => {
-    if (selected === ticketInAddress()) return
-    const address = new URL(window.location.href)
-    if (selected) address.searchParams.set('ticket', selected)
-    else address.searchParams.delete('ticket')
-    window.history.replaceState(window.history.state, '', address)
-  }, [selected])
-  useEffect(() => {
-    const back = () => setSelected((id) => ticketInAddress() || id)
+    const name = () => {
+      if (selected === ticketInAddress()) return
+      const address = new URL(window.location.href)
+      if (selected) address.searchParams.set('ticket', selected)
+      else address.searchParams.delete('ticket')
+      window.history.replaceState(window.history.state, '', address)
+    }
+    name()
+    const back = () => {
+      const named = ticketInAddress()
+      if (named) setSelected(named)
+      else name()
+    }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
-  }, [])
+  }, [selected])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
     name === 'mine'
@@ -299,6 +305,8 @@ function App() {
     count: typeCounts.get(key) ?? 0,
   }))
   useSidebarRows({
+    // #1768: the page follows Back and Forward (above), so the platform opens a view or a ticket in it, never loading it again.
+    followsAddress: true,
     current: [listAddress(view, kind), ...(kind ? [listAddress(view, '')] : [])],
     sections: [
       { id: 'views', items: viewRows },

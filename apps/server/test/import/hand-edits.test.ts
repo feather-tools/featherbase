@@ -267,7 +267,7 @@ test('equal typed JSON and Date values are unchanged and an empty clear remains 
 test('an unchanged-only import cannot close conflicts through undo without row edit permission', async ({ admin, createUser }) => {
   await correction(admin)
   await load(admin, 'East', 'second')
-  const reader = await createUserWithRole(admin, createUser, { role: 'Undo Correction Reader', table, can_read: true })
+  const reader = await createUserWithRole(admin, createUser, { role: 'Undo Correction Reader', table: [table, 'Import Log'], can_read: true })
   await expectRefused(reader.post(`${path}:import-revert`, { run_id: 'second' }), 403)
   expect((await conflicts(admin)).conflicts).toHaveLength(1)
 })

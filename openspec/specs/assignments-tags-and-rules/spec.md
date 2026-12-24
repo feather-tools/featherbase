@@ -146,19 +146,6 @@ with no enabled script SHALL be refused as not found.
 - **WHEN** something calls a script name nobody defined
 - **THEN** it is told there is no such script
 
-### Requirement: Assign someone by their email address
-
-When assigning a row, the user SHALL be able to name the person by their
-email address, in any letter case, as long as the user may see people's
-addresses. The row is then assigned to that person, and the list of who it's
-assigned to shows their name. An address the user may not see, or one left on
-a record merged into another, finds no one.
-
-#### Scenario: Assign by email
-
-- **WHEN** the user types Priya's email address in the assign box and assigns
-- **THEN** the row appears on Priya's own list of assignments, and the row shows it is assigned to Priya by name
-
 ### Requirement: See who a row is assigned to
 
 Everyone who can open a row SHALL see the names of the people it is assigned to, even if they may not look people up. Someone who can't open the row SHALL NOT learn who it is assigned to.
@@ -204,4 +191,17 @@ Given a Task of the app "other" assigned to Priya
 And a user who can open the Task but whose role does not let them assign
 When the user opens the Task on the app's page
 Then the user sees Priya's name and no way to assign the Task
+```
+
+### Requirement: Assign someone found by name
+
+When assigning a row, the user SHALL choose the person by name or email address, whether or not they may read people's records. The row is then assigned to that person, and the list of who it's assigned to shows their name. A record merged into another, or someone switched off, is not found.
+
+#### Scenario: Assign by name
+
+```gherkin
+Given a user who may assign Tasks but may not read people's records
+When the user looks for "priya" in the assign box, chooses Priya and assigns
+Then the Task is on Priya's own list of assignments
+And the Task shows the user it is assigned to Priya by name
 ```
