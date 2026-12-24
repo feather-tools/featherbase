@@ -67,7 +67,7 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
   })
   await step("the Admin's form for the Task shows the question, waiting for Ravi", async () => {
     const asked = await question(await inTheAdmin(ravi, row))
-    expect(asked).toHaveTextContent(/Is it cold enough\?.*Waiting for an answer.*For Ravi Nair/)
+    expect(asked).toHaveTextContent(/for Ravi Nair.*Waiting for you.*Is it cold enough\?/)
   })
   await step('Ravi answers "Yes, since noon" in the Admin', async () => {
     const asked = within(await question(screen.getByTestId('activity-timeline')))
