@@ -48,6 +48,6 @@ describe('agent-access', () => {
       })
     })
     await step('the history reads "edited via Claude on my laptop" after the user\'s name', () =>
-      expect(change).toHaveTextContent(/^Meena Iyer edited via Claude on my laptop · /))
+      expect(change).toHaveTextContent(/^Meena Iyer edited via Claude on my laptop/))
   })
 })

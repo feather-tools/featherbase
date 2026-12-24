@@ -4,7 +4,6 @@ import { readOnce } from './permission-reads'
 import { queueEmail, renderTemplate } from './email'
 import { getMeta } from './meta'
 import { OUTSIDE_READER, restrictRow } from './row-readers'
-import { isPrivateNote } from './private-notes'
 
 // EML-004: evaluate Email Rules for a lifecycle event and queue an email for
 // each matching rule. Called post-commit so a rolled-back transaction never
@@ -26,7 +25,6 @@ export async function evaluateEmailRules(
   // rule on every subsequent save.
   old?: Record<string, unknown>,
 ): Promise<void> {
-  if (isPrivateNote(table, row)) return
   // The Email Rule Table may not exist yet during early migrations.
   if (!(await platformTableExists('email_rule'))) return
 

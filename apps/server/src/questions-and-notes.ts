@@ -7,7 +7,6 @@ import { AppError } from './errors'
 import { ROW_KEY, getMeta } from './meta'
 import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
-import { hiddenNotesLeftOut } from './private-notes'
 import { attachedRowScopeCond, scopedWhere } from './query'
 import { readableTitles, recordKey, type RecordRef } from './record-titles'
 import { readsRow } from './runtime-mail'
@@ -58,19 +57,18 @@ async function opened(records: RecordRef[], user: string): Promise<RecordRef[]> 
 const recordsOf = async (where: ReturnType<typeof sql>) => (await sql`select ref_table, ref_name from comment where ${where} group by 1, 2 order by max(created_at) desc`)
   .map((row) => ({ table: String(row.ref_table), row_id: String(row.ref_name) }))
 
-const standing = (which: ReturnType<typeof sql>, user: string): ReturnType<typeof sql> =>
-  sql`${which} and reply_to is null and retired_at is null and ${hiddenNotesLeftOut('Comment', 'comment', user)}`
+const standing = (which: ReturnType<typeof sql>): ReturnType<typeof sql> => sql`${which} and reply_to is null and retired_at is null`
 
 /** What concerns the reader is on few records, so those are looked up and nothing else is. */
 async function concerning(which: ReturnType<typeof sql>, user: string): Promise<Fragment> {
-  const mine = standing(which, user)
+  const mine = standing(which)
   return { frag: sql`${mine} and ${on(await opened(await recordsOf(mine), user))}` }
 }
 
 /** Every record the reader can open: the scoping a list of comments has. It leaves out a connected database's Table
  *  where the reader's rows are narrowed, so the latest of those are looked up. */
 async function anywhere(which: ReturnType<typeof sql>, user: string): Promise<Fragment> {
-  const all = standing(which, user)
+  const all = standing(which)
   // Someone who may read every Table is given those of an app that is off too, and none of its records opens.
   const tables = (await sql`select distinct ref_table from comment where ${all}`).map((row) => String(row.ref_table))
   const open = await Promise.all(tables.map((table) => getMeta(table).then(() => [table], () => [])))
@@ -111,7 +109,7 @@ export async function questionsAndNotes(input: Record<string, string>, user: str
     sql`select count(*)::int as n from comment where ${where}`,
     counts(reach, user),
   ])
-  const replies = await repliesTo(rows.map((row) => String(row.row_id)), user)
+  const replies = await repliesTo(rows.map((row) => String(row.row_id)))
   const shaped = await shapeComments([...rows, ...replies], user)
   const records = rows.map((row) => ({ table: String(row.ref_table), row_id: String(row.ref_name) }))
   const titles = await readableTitles(records, user)
