@@ -61,7 +61,7 @@ export function useSendKeys({ oneLine = false } = {}) {
 
 /** The keys that send, beside the button they press. */
 export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' }) {
-  return <span className="text-xs whitespace-nowrap text-ink-subtle">{oneLine ? 'Enter' : MAC ? '⌘Enter' : 'Ctrl+Enter'} to {verb}</span>
+  return <span className="text-xs whitespace-nowrap text-ink-subtle">{oneLine ? 'Enter' : MAC ? '⌘ Enter' : 'Ctrl+Enter'} to {verb}</span>
 }
 
 /** A person to name with an @: `mention` goes after the @. `sharing`: how many have
