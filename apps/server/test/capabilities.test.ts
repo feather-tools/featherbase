@@ -7,7 +7,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { grantRole } from './fixtures'
 
-type Caps = { manage: boolean; admin: boolean; own_grant: boolean; tables: string[]; creatable: string[]; deletable: string[]; archived: string[] }
+type Caps = { manage: boolean; admin: boolean; own_grant: boolean; tables: string[]; creatable: string[]; deletable: string[]; archived: string[]; duties: Record<string, string[]> }
 type Admin = TestClient
 // Everyone signed in reads the glossary (#629), so its Table is always listed.
 const GLOSSARY = 'Glossary Term'
@@ -27,20 +27,20 @@ async function seedRoleAndTable(admin: Admin) {
 describe('#410 capabilities in whoami', () => {
   test('a System Manager can manage; the Table list is not repeated in whoami', async ({ admin }) => {
     await seedRoleAndTable(admin)
-    expect(await capsOf(admin)).toEqual({ manage: true, admin: true, own_grant: true, tables: [], creatable: [], deletable: [], archived: [] })
+    expect(await capsOf(admin)).toEqual({ manage: true, admin: true, own_grant: true, tables: [], creatable: [], deletable: [], archived: [], duties: {} })
   })
 
   test('a person with a read grant sees exactly the tables they can read', async ({ admin, createUser }) => {
     await seedRoleAndTable(admin)
     await grantRole(admin, { table: 'Shelf Note', role: 'Shelf Clerk', can_read: true })
     const clerk = await createUser({ email: 'clerk@example.com', roles: ['Shelf Clerk'] })
-    expect(await capsOf(clerk)).toEqual({ manage: false, admin: true, own_grant: true, tables: [GLOSSARY, 'Shelf Note'], creatable: [], deletable: [], archived: [] })
+    expect(await capsOf(clerk)).toEqual({ manage: false, admin: true, own_grant: true, tables: [GLOSSARY, 'Shelf Note'], creatable: [], deletable: [], archived: [], duties: {} })
   })
 
   test('a person with no role beyond the implicit one has no capability at all', async ({ admin, createUser }) => {
     await seedRoleAndTable(admin)
     const nobody = await createUser({ email: 'nobody@example.com' })
-    expect(await capsOf(nobody)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY], creatable: [], deletable: [], archived: [] })
+    expect(await capsOf(nobody)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY], creatable: [], deletable: [], archived: [], duties: {} })
   })
 
   test('a grant removed mid-session is reflected on the next call', async ({ admin, createUser }) => {
@@ -78,7 +78,7 @@ describe('#410 capabilities in whoami', () => {
     // A grant left behind for a Table that no longer exists.
     await sql`insert into permission (row_id, ref_table, role, operation, scope_mode) values ('ghost-grant', 'Gone Table', 'Shelf Clerk', 'read', 'all')`
     const clerk = await createUser({ email: 'clerk4@example.com', roles: ['Shelf Clerk'] })
-    expect(await capsOf(clerk)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY], creatable: [], deletable: [], archived: [] })
+    expect(await capsOf(clerk)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY], creatable: [], deletable: [], archived: [], duties: {} })
   })
 
   test('a grant to the built-in All role lists the Table but does not earn the Admin shell', async ({ admin, createUser }) => {
@@ -86,7 +86,7 @@ describe('#410 capabilities in whoami', () => {
     // Runtime apps write these straight to the table; `All` is implicit, not a Role row.
     await sql`insert into permission (row_id, ref_table, role, operation, scope_mode) values ('all-grant', 'Shelf Note', 'All', 'read', 'all')`
     const viewer = await createUser({ email: 'viewer-all@example.com' })
-    expect(await capsOf(viewer)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY, 'Shelf Note'], creatable: [], deletable: [], archived: [] })
+    expect(await capsOf(viewer)).toEqual({ manage: false, admin: false, own_grant: false, tables: [GLOSSARY, 'Shelf Note'], creatable: [], deletable: [], archived: [], duties: {} })
     // With a grant of their own, the same person earns the shell and still sees the All-granted Table.
     await admin.post('/api/table_def', { name: 'Back Office', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }] })
     await grantRole(admin, { table: 'Back Office', role: 'Shelf Clerk', can_read: true })
