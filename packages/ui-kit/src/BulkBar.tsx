@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { RowCapabilities } from 'shared'
 import { buttonClasses } from './Button'
 import { raisedClasses } from './Card'
-import { inputClasses } from './Field'
+import { inputClasses, Select } from './Field'
 import { fmtCount } from './format'
 import { NO_COLUMN_TYPES, type ListColumnDef } from './list-columns'
 import { usePlatform, usePlatformChange } from './platform'
@@ -234,10 +234,10 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
         <button type="button" onClick={() => onSelect(new Set())} disabled={busy} className={buttonClasses()}>Clear selection</button>
         {canEdit && (
           <span className="flex flex-wrap items-center gap-2">
-            <select value={field} onChange={(e) => setField(e.target.value)} className={inputClasses('w-40')} aria-label="Field to edit" data-testid="bulk-edit-field">
+            <Select value={field} onChange={(e) => setField(e.target.value)} className="w-40" aria-label="Field to edit" data-testid="bulk-edit-field">
               <option value="">Edit field…</option>
               {columns.map((c) => <option key={c.column_name} value={c.column_name}>{c.label ?? c.column_name}</option>)}
-            </select>
+            </Select>
             {field && (
               <>
                 <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="New value" className={inputClasses('w-40')} aria-label="New value" data-testid="bulk-edit-value" />
