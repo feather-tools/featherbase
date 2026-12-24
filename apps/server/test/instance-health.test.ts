@@ -260,6 +260,22 @@ describe('the checks (5.1)', () => {
     expect(stale.message).toContain('has not run since')
   })
 
+  // #1814: a long import or load has no schedule, and holds up the others all the same.
+  test('scheduled jobs: one held up by a long job without a schedule that has just ended names it; one long over does not count', async () => {
+    const now = new Date()
+    const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000)
+    await sql`delete from background_job`
+    await sql`delete from job_execution`
+    await sql`insert into scheduled_job ${sql({ row_id: 'held_up', method: 'held_up', cadence: 'every minute', enabled: true, last_run_at: ago(35), last_outcome: 'success' })}`
+    await sql`insert into background_job ${sql({ row_id: 'held_up', method: 'held_up', job_status: 'queued', run_at: ago(34), trigger: 'schedule' })}`
+    await sql`insert into job_execution ${sql({ row_id: 'big_load', job: 'big_load', method: 'load_the_big_file', attempt: 1, outcome: 'success', started_at: ago(35), duration_ms: 34 * 60_000 })}`
+    const held = byKey(await runHealthChecks({ now }), 'scheduled-job:held_up')
+    expect(held).toMatchObject({ ok: true, fix: null })
+    expect(held.message).toContain('it waited for "load_the_big_file", which ended')
+    await sql`update job_execution set duration_ms = ${20 * 60_000}`
+    expect(byKey(await runHealthChecks({ now }), 'scheduled-job:held_up')).toMatchObject({ ok: false, fix: expect.stringContaining('may have stopped') })
+  })
+
   test('scheduled jobs: a cadence the worker does not know fails, and a job switched on long ago that never ran says so', async () => {
     const now = new Date()
     await sql`update scheduled_job set enabled = true, cadence = 'every fortnight' where method = 'disable_leavers'`
