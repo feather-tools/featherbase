@@ -1,10 +1,14 @@
 // #1667: a Table's past imports, one import's rows, and an undo, to people whose rights stop short. What an undo does
 // to each row is revert.test.ts's; here it is who may see and undo what. Two people ask the same thing over the API.
-import { describe, expect } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../../src/db'
+import { invalidateSources } from '../../src/sources/registry'
 import { test } from '../pg-test'
-import { createUserWithRole, expectApiError, grantRole, makeTable } from '../fixtures'
+import { createUserWithRole, expectApiError, grantRole, makeTable, patchDoc } from '../fixtures'
 import { scenarioFor } from '../scenario'
 
 const scenario = scenarioFor(test, 'import-history-and-undo')
@@ -265,5 +269,122 @@ describe('#1667 who may undo what', () => {
     await change(admin, 'third', [{ item: 'Salt', price: 26 }])
     expect(await undo(ben, 'second')).toMatchObject({ restored: 1, skipped_unseen: true })
     expect((await runs(admin)).find((r) => r.run_id === 'second')!.reverted_at).toBeNull()
+  })
+})
+
+describe('#1667 where a person\'s rights stop short of an undo', () => {
+  const NOT_YOURS = '403 PermissionError: This import wrote rows you may not change back, so you cannot undo it.'
+
+  test('someone who may only look is told so beforehand, and is refused', async ({ admin, createUser }) => {
+    await prices(admin)
+    const looker = await createUserWithRole(admin, createUser, { role: 'Past Looker', table: LIST, can_read: true })
+    await readsRecords(admin, 'Past Looker')
+    await bring(admin, 'first', [{ item: 'Rice', price: 60 }])
+    await change(admin, 'second', [{ item: 'Rice', price: 65 }])
+    expect((await runs(looker)).find((r) => r.run_id === 'second')!.undo_refusal).toBe('Undoing this changes rows back, and you may not change rows here.')
+    await expectApiError(undo(looker, 'second'), { status: 403 })
+    expect(await stored()).toEqual({ Rice: 65 })
+  })
+
+  test('someone who may delete only their own rows undoes no import that added another person\'s', async ({ admin, createUser }) => {
+    await prices(admin)
+    const ben = await createUserWithRole(admin, createUser, ownRows)
+    await grantRole(admin, { role: ownRows.role, table: LIST, can_read: true })
+    await readsRecords(admin, ownRows.role)
+    await bring(admin, 'admin-run', [{ item: 'Salt', price: 20 }])
+    await expectApiError(undo(ben, 'admin-run'), { status: 403, message: NOT_YOURS })
+    expect(await stored()).toEqual({ Salt: 20 })
+  })
+
+  test('a row outside the person\'s Data Scope, though shared with them to view, is not theirs to put back', async ({ admin, createUser }) => {
+    await prices(admin)
+    const ben = await createUserWithRole(admin, createUser, keeper)
+    await readsRecords(admin, keeper.role)
+    await bring(admin, 'first', [{ item: 'Rice', price: 60 }, { item: 'Salt', price: 20 }])
+    await change(admin, 'second', [{ item: 'Rice', price: 65 }])
+    const { Rice, Salt } = await ids()
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: ben.user, allow_table: LIST, for_value: Salt } })
+    await admin.post('/api/save_row', { table: 'Share', row: { share_table: LIST, share_name: Rice, person: ben.user, read: true } })
+    expect((await open(ben, 'second')).rows).toMatchObject([{ row_id: Rice, wrote: 'changed' }])
+    await expectApiError(undo(ben, 'second'), { status: 403, message: NOT_YOURS })
+    expect(await stored()).toEqual({ Rice: 65, Salt: 20 })
+  })
+
+  /** Salt was corrected by hand, so the second import held its own price back; that import also changed Rice. */
+  async function heldPrice(admin: TestClient, ben: TestClient) {
+    await bring(ben, 'ben-run', [{ item: 'Rice', price: 60 }])
+    await bring(admin, 'first', [{ item: 'Salt', price: 20 }])
+    const { Salt } = await ids()
+    const salt = await admin.get<{ updated_at: string }>(`${PATH}/${Salt}`)
+    await patchDoc(admin, `${PATH}/${Salt}`, { price: 22, updated_at: salt.updated_at })
+    await change(admin, 'second', [{ item: 'Rice', price: 65 }, { item: 'Salt', price: 25 }])
+    expect(await sql`select ref_name, field from featherbase.import_conflict where run_id = 'second' and closed is not true`).toEqual([{ ref_name: Salt, field: 'price' }])
+    return Salt!
+  }
+
+  test('an import that held a value back on a row the person can\'t read is not theirs to undo', async ({ admin, createUser }) => {
+    await prices(admin)
+    const ben = await createUserWithRole(admin, createUser, ownRows)
+    await readsRecords(admin, ownRows.role)
+    await heldPrice(admin, ben)
+    await expectApiError(undo(ben, 'second'), { status: 403, message: NOT_YOURS })
+    expect(await stored()).toEqual({ Rice: 65, Salt: 22 })
+  })
+
+  test('a value held back on a row deleted since stops no undo', async ({ admin, createUser }) => {
+    await prices(admin)
+    const ben = await createUserWithRole(admin, createUser, ownRows)
+    const salt = await heldPrice(admin, ben)
+    await sql`delete from featherbase.past_price_list where row_id = ${salt}`
+    expect(await undo(admin, 'second')).toMatchObject({ restored: 1, failed: [] })
+    expect(await stored()).toEqual({ Rice: 60 })
+  })
+})
+
+describe('#1667 which Tables list imports, and for whom', () => {
+  test('someone a single row is shared with may open the history, and sees none of it', async ({ admin, createUser }) => {
+    await prices(admin)
+    await bring(admin, 'admin-run', [{ item: 'Rice', price: 60 }])
+    const guest = await createUser({ roles: [] })
+    await admin.post('/api/save_row', { table: 'Share', row: { share_table: LIST, share_name: (await ids()).Rice, person: guest.user, read: true } })
+    expect(await runs(guest)).toEqual([])
+  })
+
+  test('a limit that is no whole number of 1 or more is refused', async ({ admin }) => {
+    await prices(admin)
+    for (const limit of ['0', '2.5', 'many']) await expectApiError(admin.get(`${PATH}:import-runs?limit=${limit}`), { status: 417 })
+  })
+
+  test('a settings Table keeps no imports and takes none', async ({ admin }) => {
+    await makeTable(admin, { name: 'Past Settings', kind: 'settings', columns: ['title'] })
+    expect(await admin.get('/api/table/Past%20Settings:import-runs')).toEqual({ runs: [], more: false })
+    expect(await admin.get('/api/table/Past%20Settings:import-options')).toMatchObject({ may_add: false, may_change: false, reason: 'Rows are not imported here. Import them into the Table that holds them.' })
+  })
+
+  test('a row its Table keeps private is not told of, though a share names it', async ({ admin, createUser }) => {
+    const brief = await makeTable(admin, { name: 'Past Private Brief', access_policy: { version: 1, roles: ['Past Member'], shared_column: 'shared' }, columns: ['title', 'shared:Check'] })
+    await grantRole(admin, { table: brief.name, role: 'Past Member', can_read: true, can_create: true, can_write: true })
+    await readsRecords(admin, 'Past Member')
+    const [owner, peer] = [await createUser({ roles: ['Past Member'] }), await createUser({ roles: ['Past Member'] })]
+    await owner.post(`${brief.url}:import`, { rows: [{ title: 'Plan' }], context: { run_id: 'private-run', file_name: 'p.csv' } })
+    const [row] = await sql`select row_id from featherbase.past_private_brief`
+    await sql`insert into share (row_id, share_table, share_name, person, read) values ('past-peer', ${brief.name}, ${row!.row_id}, ${peer.user!}, true)`
+    expect(await peer.get(`${brief.url}:import-run?run_id=private-run`)).toMatchObject({ run: { inserted: 0, others: true }, rows: [] })
+    expect(await owner.get(`${brief.url}:import-run?run_id=private-run`)).toMatchObject({ run: { inserted: 1, others: false } })
+  })
+})
+
+describe('#1667 a Table over a connected database', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'fb-past-'))
+  afterAll(() => { invalidateSources(); rmSync(dir, { recursive: true, force: true }) })
+
+  test('lists no imports and says why it takes none', async ({ admin }) => {
+    writeFileSync(path.join(dir, 'past_branch.csv'), 'code,city\nB1,Lakeside\n')
+    invalidateSources()
+    await admin.post('/api/table/Data%20Source', { row_id: 'past-fixture', engine: 'csv-folder', root_path: dir, access: 'read_only' })
+    const { created } = await admin.post<{ created: { name: string }[] }>('/api/table/Data%20Source/past-fixture:reflect', { tables: ['past_branch.csv'] })
+    const url = `/api/table/${encodeURIComponent(created[0]!.name)}`
+    expect(await admin.get(`${url}:import-runs`)).toEqual({ runs: [], more: false })
+    expect(await admin.get(`${url}:import-options`)).toMatchObject({ may_add: false, reason: 'These rows come from another data source, so nothing can be imported into them yet.' })
   })
 })
