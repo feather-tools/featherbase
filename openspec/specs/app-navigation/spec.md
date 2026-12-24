@@ -71,7 +71,7 @@ And Dash shows the report state for Lakeside
 
 ### Requirement: Every page shares one sidebar chrome
 
-Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered per person in that browser across applications. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
+Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered for the person across applications and devices. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
 
 #### Scenario: The sidebar collapses the same way in every application
 
@@ -177,9 +177,9 @@ The Admin's sidebar, the account pages' and every app's SHALL carry the platform
 ### Requirement: An app gives its sidebar rows as data
 
 An app SHALL give its own sidebar rows as data, never markup: fixed sections in its manifest's `sidebar`, and
-changing rows through one runtime call. The platform SHALL draw both above its defaults, as it draws the Admin's own
-groups, marking the open row. A row named after a platform piece, or going to another site, SHALL never be drawn, and
-nothing an app puts inside the sidebar element SHALL be drawn (#1385).
+changing rows through one runtime call. The platform SHALL draw both above its defaults, marking the open row, and
+nothing an app puts inside the sidebar element (#1385). A manifest SHALL NOT name a row after a platform piece; a row
+given at run time SHALL be drawn whatever its name (#1830). A row going to another site SHALL never be drawn.
 
 #### Scenario: Declared rows open under the app
 
@@ -200,6 +200,12 @@ nothing an app puts inside the sidebar element SHALL be drawn (#1385).
 
 - **WHEN** an app's manifest names a row Recently Opened
 - **THEN** Featherbase refuses the app when it is found, saying the row is one of the platform's own pieces
+
+#### Scenario: A project people called Help
+
+- **WHEN** an app's page gives a row for a project named Help
+- **THEN** its sidebar shows that row, the command bar finds it, and choosing it opens the project
+- **AND** the platform's own Help still opens the platform's help
 
 ### Requirement: Every sidebar reads in Title Case
 

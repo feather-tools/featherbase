@@ -214,7 +214,7 @@ typing in a field.
 
 ### Requirement: The Admin sidebar can be collapsed
 
-At desktop width the Admin SHALL let the person collapse the sidebar, from a control that stays in the top bar and with `Cmd+B` or `Ctrl+B`. The choice SHALL be remembered for that person in that browser. The shortcut SHALL do nothing while the cursor is in a text field or rich-text editor, where the key belongs to the field. At phone width the sidebar SHALL stay the drawer it is, whatever was chosen.
+At desktop width the Admin SHALL let the person collapse the sidebar, from a control that stays in the top bar and with `Cmd+B` or `Ctrl+B`. The choice SHALL be remembered for that person on every device. The shortcut SHALL do nothing while the cursor is in a text field or rich-text editor, where the key belongs to the field. At phone width the sidebar SHALL stay the drawer it is, whatever was chosen.
 
 #### Scenario: Collapse and bring back
 

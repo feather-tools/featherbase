@@ -53,7 +53,10 @@ export function LinkControl({
   // left the view.
   const rowsTable = field.reference_base ?? target
   const people = Boolean(pickerFor(target).peopleSearch)
-  const principalName = usePrincipalName(people && value ? String(value) : null)
+  // #1810: a field reads who the person is, as the list did (the kit asks). A list filter and a grid's narrow cell keep the
+  // name alone, from the names the Admin batches.
+  const nameOnly = people && (forFilter || floating)
+  const principalName = usePrincipalName(nameOnly && value ? String(value) : null)
   // #910 D3: a row the viewer cannot read is named neutrally, never by its id.
   const linked = useLinkTitle(!people && value && target ? rowsTable : undefined, value ? String(value) : undefined)
   const nav = useNavigation()
@@ -74,7 +77,7 @@ export function LinkControl({
       floating={floating}
       filters={extraFilters}
       anyTable={anyTable}
-      valueLabel={people ? (value ? principalLabel(String(value), principalName, principalName === null) : null) : undefined}
+      valueLabel={nameOnly ? (value ? principalLabel(String(value), principalName, principalName === null) : null) : undefined}
       unseen={people ? undefined : linked.state === 'unreadable'}
       ends={<>
         {nav && (

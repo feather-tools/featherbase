@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { nameIn } from './person-name'
 import { appCopyTables } from './read-only-copy'
 import { enabledPeople, ownDisplayName, principalNames, tableMembers } from './people-directory'
 import { appActorNames } from './actor-names'
@@ -21,7 +22,7 @@ import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
-import { callerMail, readsRow } from './runtime-mail'
+import { callerMail, mailAnswers, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
 
@@ -89,9 +90,9 @@ function callerPeople(user: string, app: string): RuntimeActionContext['people']
       if (!roles.includes('System Manager') && !accessApprovers(app).roles.some((role) => roles.includes(role))) return Object.freeze([])
       await settleAccessRequests()
       // Their name, so an approver who can't read people still sees who is waiting; a name that is still an address isn't shown.
-      const rows = await sql`select r.person, r.created_at, p.full_name from access_request r left join person p on p.row_id = r.person
+      const rows = await sql`select r.person, r.created_at, p.full_name, p.display_name from access_request r left join person p on p.row_id = r.person
         where r.app_name = ${app} and r.declined_at is null order by r.created_at, r.person`
-      return Object.freeze(rows.map((r) => ({ person: String(r.person), name: r.full_name && !String(r.full_name).includes('@') ? String(r.full_name) : null,
+      return Object.freeze(rows.map((r) => ({ person: String(r.person), name: nameIn(r) && !nameIn(r).includes('@') ? nameIn(r) : null,
         asked_at: new Date(r.created_at as string).toISOString() })))
     },
   })
@@ -411,7 +412,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: mailAnswers(), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

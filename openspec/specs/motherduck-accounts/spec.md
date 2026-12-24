@@ -34,7 +34,8 @@ it, with the day it went. An account is never deleted.
 
 When exactly one person has an account's email, the sync SHALL link the account
 to that person. Every other account a person uses SHALL get one ticket asking
-the MotherDuck reviewer to link it, naming the people whose names it reads as;
+the MotherDuck reviewer to link it, naming the people whose names it reads as, each by
+their line (`person-line`) as the reviewer may read it;
 the ticket SHALL close itself once the account is linked. An account a program
 uses gets no ticket.
 
@@ -74,8 +75,9 @@ by its username.
 
 The Admin SHALL have a screen, for System Managers only, that lists the
 MotherDuck Accounts used by people and not yet linked, with the people each
-username reads as offered as choices. Choosing one SHALL link the account to
-that person at once, and the choice can be undone. The screen SHALL also queue
+username reads as offered as choices. Choices and linked people SHALL read their
+line (`person-line`). Choosing one SHALL link the account to that person at once,
+and the choice can be undone. The screen SHALL also queue
 the sync on request, so the tickets of linked accounts close without waiting for
 the daily run.
 

@@ -4,8 +4,10 @@
 // run every 15 minutes by the `check_instance_health` scheduled job.
 // health_check_event keeps only changes of state, so a check that stays the
 // same writes nothing and the timeline costs almost nothing to keep.
+import { nameIn } from './person-name'
 import { fmtInstantIST } from 'shared'
 import { sql, withTransaction } from './db'
+import { emailLeavesSite } from './email'
 import { serviceAccountName } from './service-account-name'
 import { config } from './config'
 import { verifyPassword } from './auth'
@@ -84,6 +86,25 @@ async function systemManagerEmail(environment: string): Promise<HealthCheck> {
   }
 }
 
+/** #1829: a site with no mail server only stores its emails, and nobody is told. Said on a production site alone:
+ *  any other is expected to send none. */
+function emailLeaves(environment: string): HealthCheck[] {
+  if (environment !== 'production') return []
+  const base = {
+    key: 'email-leaves-site',
+    title: 'Email leaves this site',
+    severity: 'error' as const,
+    why: 'Invitations, password resets, assignments and notices are sent by email. On a site that sends none, the people they are for never hear of them.',
+  }
+  if (emailLeavesSite()) return [{ ...base, ok: true, message: 'This site sends its email through a mail server.', fix: null }]
+  return [{
+    ...base,
+    ok: false,
+    message: 'This site sends no email. It has no mail server, so every email is only stored in the Email Sink and nobody receives it.',
+    fix: 'Connect a mail server: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM on the host (on Railway, the service\'s Variables) and redeploy. Then check it with `cli mail:test <your-address>`. docs/DEPLOY.md, "Email", has the steps.',
+  }]
+}
+
 async function recommendedVariables(environment: string): Promise<HealthCheck> {
   const { settingsRequirements } = await import('./release-preflight')
   const report = checkVariables({ environment, ...(await settingsRequirements()) })
@@ -111,12 +132,11 @@ async function recommendedVariables(environment: string): Promise<HealthCheck> {
 }
 
 async function principalName(id: string): Promise<string> {
-  const [row] = await sql`
-    select (select nullif(trim(full_name), '') from person where row_id = ${id}) as name`
+  const [person] = await sql`select full_name, display_name from person where row_id = ${id}`
   // #1224: a service account reads one way everywhere (serviceAccountName).
-  const [account] = row.name ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
+  const [account] = nameIn(person) ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
   if (account) return serviceAccountName(account)
-  return (row?.name as string | null) ?? 'an unnamed principal'
+  return nameIn(person) || 'an unnamed principal'
 }
 
 const APPLY_FIX =
@@ -428,6 +448,7 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
   const environment = opts.environment ?? config.environment
   const checks: HealthCheck[] = [
     await systemManagerEmail(environment),
+    ...emailLeaves(environment),
     await recommendedVariables(environment),
     await settingsApplied(),
     await settingsMatchFile(),
@@ -441,7 +462,7 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
   ]
   return checks.map((check) => ({ ...check, state: check.state ?? (
     check.ok ? (check.missing?.length ? 'optional' : 'ready')
-      : check.key === 'system-manager-email' || check.key === 'settings-applied' ? 'setup-needed'
+      : check.key === 'system-manager-email' || check.key === 'email-leaves-site' || check.key === 'settings-applied' ? 'setup-needed'
       : check.key === 'recommended-variables' ? (check.severity === 'error' ? 'setup-needed' : 'optional')
       : check.key.startsWith('app-setup:') ? (check.missing?.length ? 'setup-needed' : 'optional')
       : check.key.startsWith('app-tables-match:') || check.key.startsWith('linked-tables-readable:') ? 'optional'

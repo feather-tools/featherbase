@@ -42,6 +42,7 @@ import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirec
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
 import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { isSensitiveColumn } from './sensitive-columns'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -1815,7 +1816,7 @@ app.post('/api/user_settings/:table/reset', async (c) => {
 })
 
 // #1282 A4: a Table's default view, set by a System Manager; each save kept, the latest undoable.
-app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), who(c)) }))
+app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), c.req.query('page'), who(c)) }))
 app.put('/api/table_view_default/:table', async (c) =>
   c.json(await setTableViewDefault(c.req.param('table'), await c.req.json().catch(() => null), who(c))))
 app.post('/api/table_view_default/:table/undo', async (c) =>
@@ -2129,7 +2130,10 @@ app.get('/api/table/:table', async (c) => {
     const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
-    const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)
+    // #1342: no read or write takes a credential column, so neither list offers one.
+    const names = (selection: ReadonlySet<string>) => meta.columns
+      .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
+      .map((column) => column.column_name)
     return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {

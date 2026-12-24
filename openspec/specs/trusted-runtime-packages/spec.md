@@ -694,15 +694,16 @@ An app's save rule (validator) SHALL be told the roles the writer holds, read fr
 ### Requirement: The app that says who people are names their business role
 
 The app that says who people are (`people.describe`, #1267) MAY name, for each
-job, the business role it gives (#1218) as a record. Featherbase SHALL show a
-job's store and business role only where the viewer may read that record, by
-the record's own title, and SHALL wait about 300 ms for the app in search,
+job, the business role it gives (#1218) as a record. A person's line SHALL
+name the job's business role and store by the records' own titles, to everyone
+signed in; the Person page SHALL link each only where the viewer may read it.
+Featherbase SHALL wait about 300 ms for the app in search,
 showing its own layer alone when the app is off, failing or late (#1345).
 
 #### Scenario: A business role the viewer may read
 
 - **WHEN** Dash says a person's job gives the business role Store Manager, at a store the viewer may not read
-- **THEN** the person reads "Store Manager" and no store
+- **THEN** the person's line reads "Store Manager" at that store, and the Person page names no store
 
 #### Scenario: A slow app
 
@@ -1303,6 +1304,37 @@ When the user deletes the order, for good or not
 Then the delete is refused
 And the order is still there
 ```
+
+### Requirement: An app can ask whether email leaves the site
+
+Featherbase SHALL tell an app's reads, actions and jobs whether an email sent now leaves the site for a real inbox, so
+that no page of the app says a person was told by email when nobody was (#1829).
+
+#### Scenario: A site without a mail server
+
+- **WHEN** an app asks whether email leaves a site that has no mail server
+- **THEN** the answer is no
+
+#### Scenario: A site with a mail server
+
+- **WHEN** an app asks the same on a site with a mail server connected
+- **THEN** the answer is yes
+
+### Requirement: An app can ask whether one person is reached by email
+
+Featherbase SHALL tell an app's reads and actions whether an email sent now would reach one person: the site sends
+email, and the person is enabled and has an address. The answer SHALL be only yes or no, never the address or the
+reason (#1829).
+
+#### Scenario: A person who can be reached
+
+- **WHEN** an app asks about an enabled person with an address, on a site with a mail server
+- **THEN** the answer is yes
+
+#### Scenario: A person who cannot be reached
+
+- **WHEN** the person has no address, is disabled or is unknown, or the site has no mail server
+- **THEN** the answer is no, and the app is not told which
 
 ## Deferred
 
