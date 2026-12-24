@@ -18,7 +18,7 @@ const saved = async (email: string) => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   let row: Record<string, unknown> | undefined
   await waitFor(async () => {
-    ;[row] = await sql`select expects_google_sign_in as google, expects_microsoft_sign_in as microsoft from person where email = ${email}`
+    ;[row] = await sql`select expects_google_sign_in as google, expects_microsoft_sign_in as microsoft from person where email = ${email} and enabled`
     expect(row).toBeDefined()
   })
   return row

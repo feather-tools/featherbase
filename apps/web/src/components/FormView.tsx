@@ -576,10 +576,11 @@ export function FormView({
 
   // Group columns into sections split by Section Break.
   const sections: ColumnDef[][] = [[]]
-  for (const f of m.columns) {
+  // #1828: on a new Person the First Sign-In offer below the fields stands for the "expects … sign-in" switches.
+  for (const f of addingPerson ? m.columns.filter((c) => !managedBySignIn(table, c.column_name)) : m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
-    // #1267: a Person's Sign-In lines own its "expects … sign-in" switches; #1828: on a new one, the offer below the fields.
-    else if (!f.hidden && !managedBySignIn(table, f.column_name) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
+    // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
+    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
       sections[sections.length - 1].push(f)
   }
   if (asksRowId) sections[0].unshift(ROW_ID_FIELD)
