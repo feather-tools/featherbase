@@ -165,7 +165,8 @@ Then three Jobs are picked
 
 A list SHALL open the way this user last left it. What they have not chosen SHALL follow the site's default for that
 page, then the app's own start, then the plain start. A changed default SHALL reach everyone who has not chosen, and
-the user SHALL be able to go back to it.
+the user SHALL be able to go back to it. The list SHALL be there without waiting for these answers, and an answer that
+comes after the user has begun on the page SHALL wait for the next time.
 
 #### Scenario: The site's default reaches whoever has not chosen
 
@@ -177,6 +178,17 @@ Then the page opens as a board for Asha
 And it opens as cards for Bala, still grouped by "Stage"
 When Asha goes back to the default
 Then the page opens as cards for her too
+```
+
+#### Scenario: An answer that comes late does not change the list under the user
+
+```gherkin
+Given cards are the site's default for a page of Jobs
+When the user opens the page in a browser that has not seen it, and the server is slow
+Then the list is there at once, as a table
+When the user clicks the second Job
+Then it is still a table with that Job open once the answers have come
+And the page opens as cards the next time, before the server has answered
 ```
 
 #### Scenario: A link shows its own layout and changes nobody's choice

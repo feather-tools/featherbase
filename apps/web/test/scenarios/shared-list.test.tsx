@@ -9,7 +9,7 @@ import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbas
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
-import { installApps, leaveApps, openPage } from '../saved-choice-page'
+import { gate, installApps, leaveApps, openPage } from '../saved-choice-page'
 
 const scenario = scenarioFor(test, 'shared-list')
 const JOBS = 'planner.job', LONG = { timeout: 15_000 }
@@ -250,6 +250,42 @@ scenario('The site\'s default reaches whoever has not chosen', async ({ admin, c
     await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).not.toHaveProperty('list\\.layout'), LONG)
     await open(asha, list, true)
     expect(layoutNow()).toBe('cards')
+  })
+})
+
+/** Holds back what the server says of how pages open, until the gate is opened; `given` counts the answers. */
+function slowOpening(slow: ReturnType<typeof gate>) {
+  const real = globalThis.fetch, held = { given: 0, end: () => { globalThis.fetch = real } }
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!/^\/api\/(app_choices|table_view_default)\//.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return real(input, init)
+    await slow.opened
+    try { return await real(input, init) } finally { held.given++ }
+  }) as typeof fetch
+  return held
+}
+
+scenario('An answer that comes late does not change the list under the user', async ({ admin, createUser }, step) => {
+  const slow = gate()
+  let asha: TestClient, held: ReturnType<typeof slowOpening>
+  await step('cards are the site\'s default for a page of Jobs', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    await admin.put(`/api/table_view_default/${JOBS}`, { page: 'planner:planner.job', settings: { layout: 'cards' } })
+    asha = await planner(createUser)
+  })
+  await step('the user opens the page in a browser that has not seen it, and the server is slow', async () => { held = slowOpening(slow); await open(asha, {}, true) })
+  await step('the list is there at once, as a table', () => { expect(rows()).toEqual([FENCE, GATE]); expect(layoutNow()).toBe('table') })
+  await step('the user clicks the second Job', () => click(row(GATE)))
+  await step('it is still a table with that Job open once the answers have come', async () => {
+    slow.open()
+    await waitFor(() => expect(held.given).toBeGreaterThan(1), LONG)
+    await act(() => new Promise((done) => { setTimeout(done, 50) }))
+    expect(layoutNow()).toBe('table')
+    await opened('beside', GATE)
+  })
+  await step('the page opens as cards the next time, before the server has answered', async () => {
+    held.end()
+    const again = slowOpening(gate())
+    try { await open(asha); expect(layoutNow()).toBe('cards') } finally { again.end() }
   })
 })
 
