@@ -275,7 +275,7 @@ test('a chosen person has a way to their record, named by their name', async () 
   mayOpen('Person')
   const { calls } = client()
   render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
-  expect(await screen.findByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz')
+  await waitFor(() => expect(screen.getByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz'))
 })
 
 test('a chosen row whose Table the person may not open has no way to it', async () => {
@@ -325,4 +325,28 @@ test("a person's name the page can't get is a neutral one, and the platform's ow
   cleanup()
   render(<PlatformProvider calls={calls}><Held person start="Administrator" /></PlatformProvider>)
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Administrator'))
+})
+
+test("an app's own search decides who is offered, with what tells two of a name apart", async () => {
+  const { calls, reads } = client(), picked = vi.fn()
+  const find = vi.fn(async (typed: string) => typed.length < 2 ? null
+    : [{ id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', detail: 'E1 · Cashier' }, { id: 'psn_cccccccccccccccccccc', name: 'Asha Rao' }].filter((each) => each.name.toLowerCase().includes(typed)))
+  render(<PlatformProvider calls={calls}><Held person find={find} picked={picked} words={{ start: 'Type a name', none: 'Nobody in your team' }} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  await screen.findByText('Type a name')
+  fireEvent.change(box, { target: { value: 'zz' } })
+  await screen.findByText('Nobody in your team')
+  fireEvent.change(box, { target: { value: 'asha' } })
+  await waitFor(() => expect(options()).toEqual(['Asha Rao · E1 · Cashier', 'Asha Rao']))
+  expect(reads.filter((path) => path.startsWith('/api/people/pick'))).toEqual([])
+  fireEvent.mouseDown(screen.getAllByTestId('link-option')[0]!)
+  expect(picked).toHaveBeenCalledWith('psn_aaaaaaaaaaaaaaaaaaaa', 'Asha Rao')
+})
+
+test("an app's own search that is refused says so", async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person find={async () => { throw new PlatformRefusal('No', 403, 'PermissionError') }} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('People could not be read.')
 })
