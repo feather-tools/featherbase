@@ -41,28 +41,28 @@ test('a draft stays with its record when the page moves to another', async () =>
   await waitFor(() => expect(screen.getByTestId('comment-input')).toHaveValue(''))
 })
 
+const comment = (row_id: string, may: string[], more: object = {}) => ({ row_id, content: 'It jams.', created_by: DEV, author_name: 'Dev Pillai', created_at: '2026-12-22T09:00:00Z', updated_at: '2026-12-22T09:00:00Z',
+  kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may, ...more })
+const asked = (may: string[]) => comment('Q', may, { kind: 'Question', question: { state: 'Open', with: { row_id: 'psn_a', name: 'Asha Rao' }, needed_by: null, overdue: false, passes: [] } })
+/** A page showing one record, and `leave` to go to another page. */
+async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(async () => ({})) }: { viewer?: string; post?: ReturnType<typeof vi.fn> } = {}) {
+  const get = vi.fn(async (path: string) => {
+    if (path.startsWith('/api/activity/')) return { viewer, comments, versions: [], follow: 'Muted', people: {} }
+    if (path.endsWith(':capabilities')) return { comment: true }
+    if (path.includes('/people?')) return { people: [{ row_id: 'psn_b', label: 'Ravi Nair' }] }
+    return { enable_discussion: true, columns: [] }
+  })
+  const { unmount } = render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}><Comments table="Order" row="A" /></PlatformProvider>)
+  await screen.findByTestId('comment-input')
+  return { leave: unmount, post }
+}
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+const kinds = () => within(screen.getByRole('group', { name: 'Kind' }))
+
 // #1777: words not sent yet, kept in the tab for the record and for whose sign-in reads it.
 describe('words not sent yet', () => {
   beforeEach(() => sessionStorage.clear())
   afterEach(() => sessionStorage.clear())
-
-  const comment = (row_id: string, may: string[], more: object = {}) => ({ row_id, content: 'It jams.', created_by: DEV, author_name: 'Dev Pillai', created_at: '2026-12-22T09:00:00Z', updated_at: '2026-12-22T09:00:00Z',
-    kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may, ...more })
-  const asked = (may: string[]) => comment('Q', may, { kind: 'Question', question: { state: 'Open', with: { row_id: 'psn_a', name: 'Asha Rao' }, needed_by: null, overdue: false, passes: [] } })
-  /** A page showing one record, and `leave` to go to another page. */
-  async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(async () => ({})) }: { viewer?: string; post?: ReturnType<typeof vi.fn> } = {}) {
-    const get = vi.fn(async (path: string) => {
-      if (path.startsWith('/api/activity/')) return { viewer, comments, versions: [], follow: 'Muted', people: {} }
-      if (path.endsWith(':capabilities')) return { comment: true }
-      if (path.includes('/people?')) return { people: [{ row_id: 'psn_b', label: 'Ravi Nair' }] }
-      return { enable_discussion: true, columns: [] }
-    })
-    const { unmount } = render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}><Comments table="Order" row="A" /></PlatformProvider>)
-    await screen.findByTestId('comment-input')
-    return { leave: unmount, post }
-  }
-  const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
-  const kinds = () => within(screen.getByRole('group', { name: 'Kind' }))
 
   test('a note comes back as the note it was, still seen only by its writer', async () => {
     const { leave } = await shown()
@@ -165,5 +165,67 @@ describe('words not sent yet', () => {
       await userEvent.type(screen.getByTestId('comment-input'), 'Still works')
       expect(screen.getByTestId('comment-input')).toHaveValue('Still works')
     } finally { vi.restoreAllMocks() }
+  })
+})
+
+// #1783: Cmd+Enter or Ctrl+Enter presses the box's own button, so it is stopped by whatever stops the button.
+describe('sending from the keyboard', () => {
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => sessionStorage.clear())
+  const SEND = '{Control>}{Enter}{/Control}'
+  const under = async (item: string | null, button: string) => { if (item) { await press('More'); await userEvent.click(screen.getByRole('menuitem', { name: item })) } else await press(button) }
+
+  test('a new comment goes with Cmd+Enter too, and Enter alone only makes a line', async () => {
+    const { post } = await shown()
+    await userEvent.type(screen.getByTestId('comment-input'), 'One{Enter}two')
+    expect(post).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByTestId('comment-input'), '{Meta>}{Enter}{/Meta}')
+    expect(post).toHaveBeenCalledExactlyOnceWith('/api/save_row', { table: 'Comment', row: expect.objectContaining({ content: 'One\ntwo' }) })
+  })
+
+  test('an empty box sends nothing', async () => {
+    const { post } = await shown()
+    await userEvent.type(screen.getByTestId('comment-input'), SEND)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['Reply', null, 'Your Reply'], ['Answer', null, 'Your Answer'], ['Ask Again', null, 'What Is Still Missing?'], ['Save', 'Edit', 'Your Question'],
+  ])('%s', async (button, item, label) => {
+    const { post } = await shown([asked(['reply', 'answer', 'ask_again', 'edit'])])
+    await under(item, button)
+    await userEvent.type(screen.getByRole('textbox', { name: label }), ` Since May${SEND}`)
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: label })).toBeNull())
+  })
+
+  test('a ticket title goes with Enter alone', async () => {
+    const { post } = await shown([comment('C', ['make_ticket'])])
+    await under('Turn Into A Ticket', '')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ticket Title' }), '{Enter}')
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  })
+
+  test('while people are suggested, the keys choose one; then they send, and keep who was chosen', async () => {
+    const { post } = await shown([asked(['pass_on'])])
+    await press('Pass On')
+    const who = screen.getByRole('combobox', { name: 'Who Knows The Answer?' })
+    await userEvent.type(who, 'Ravi')
+    await screen.findByRole('option', { name: 'Ravi Nair' })
+    await userEvent.type(who, SEND)
+    expect(post).not.toHaveBeenCalled()
+    expect(who).toHaveValue('Ravi Nair')
+    // the list opens again on somebody chosen
+    await userEvent.click(who)
+    await screen.findByRole('option', { name: 'Ravi Nair' })
+    await userEvent.type(who, SEND)
+    await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/api/questions/Q/pass_on', { to: 'psn_b', words: '' }))
+  })
+
+  test('the keys are named beside the button', async () => {
+    await shown([comment('C', ['reply'])])
+    expect(within(screen.getByRole('region', { name: 'Write' })).getByText('Ctrl+Enter to send')).toBeVisible()
+    await press('Reply')
+    expect(screen.getAllByText('Ctrl+Enter to send')).toHaveLength(2)
   })
 })
