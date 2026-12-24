@@ -156,6 +156,7 @@ describe("a record's files", () => {
       const opened = await admin.fetch(file!.file_url)
       expect(opened.headers.get('content-disposition')).toBe(`attachment; filename="${name}"`)
       expect(opened.headers.get('content-type')).toBe(served)
+      expect(file).toMatchObject({ shown_in_place: false })
     }
   })
 

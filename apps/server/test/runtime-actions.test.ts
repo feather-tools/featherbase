@@ -10,6 +10,7 @@ import { discoverPackages, availableRuntimeVersions, runPackageAction } from '..
 import { loadInstalledApps } from '../src/apps'
 import { sql } from '../src/db'
 import { app } from '../src/index'
+import { onEvent, type RealtimeEvent } from '../src/realtime'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
 import { expectRefused, expectStatus, makeTable } from './fixtures'
 
@@ -65,6 +66,30 @@ describe('declared transactional runtime actions', () => {
     await expectRefused(admin.post(action + 'transform', { ...request, payload: { ...request.payload, fail: true } }), 409)
     await admin.post('/api/set_app_enabled', { name: 'actionproof', enabled: false })
     await expectRefused(admin.post(action + 'transform', request), 403)
+  })
+
+  test('what an action changes is told to the pages watching each Table, once it is saved, without naming a record', async ({ admin }) => {
+    expect(await discoverPackages([directory])).toEqual([])
+    await admin.post('/api/install_app', { name: 'actionproof' })
+    const source = await admin.post<any>('/api/save_row', { table: 'actionproof.work', row: { row_id: 'source', title: '37 units' } })
+    const heard: RealtimeEvent[] = []
+    const stop = onEvent((event) => { if (event.channel.startsWith('list:') || event.channel.startsWith('row:')) heard.push(event) })
+    try {
+      const payload = { source: 'source', updatedAt: source.updated_at }
+      await expectRefused(admin.post(action + 'transform', { idempotencyKey: 'refused', payload: { ...payload, fail: true } }), 500)
+      expect(heard).toEqual([])
+      const request = { idempotencyKey: 'told', payload }
+      await admin.post(action + 'transform', request)
+      const told = ['actionproof.destination', 'actionproof.work', 'Comment'].map((table) => ({ channel: `list:${table}`, event: 'changed', payload: { table } }))
+      expect(heard).toEqual(told)
+      // Asked again, it answers from what it did and changes nothing.
+      await admin.post(action + 'transform', request)
+      expect(heard).toEqual(told)
+      const [work] = await sql`select updated_at from actionproof.work where row_id = 'source'`
+      heard.length = 0
+      await admin.post(action + 'discard', { idempotencyKey: 'gone', payload: { source: 'source', updatedAt: work!.updated_at, explain: true } })
+      expect(heard).toEqual([])
+    } finally { stop() }
   })
 
   test('handler failure and stale revisions leave no destination, discussion, version or result', async ({ admin, createUser }) => {

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { sql } from './db'
 import { AppError } from './errors'
-import { rowTitles } from './row-titles'
+import { rowTitles, rowTitlesWithin } from './row-titles'
 import { storedTable } from './views'
 
 // #1650: a person's stars. Every function takes the caller and touches only
@@ -40,16 +40,22 @@ const ownStars = (db: typeof sql, person: string) => db<RowRef[]>`
 const lockOrder = (tx: typeof sql, person: string) =>
   tx`select pg_advisory_xact_lock(hashtextextended(${`starred_record:${person}`}, 1650))`
 
-/** The person's stars on records they may read now, in their own order. */
-export async function listStars(person: string): Promise<Star[]> {
+/** How long the stars wait for an outside data source before the rest are shown without its own (#1682). */
+const SOURCE_WAIT = 2_000
+
+/** The person's stars on records they may read now, in their own order. `waiting_for` names the Tables whose outside
+ *  source has not answered yet, so the page can ask again and wait (`everySource`), and the others show meanwhile. */
+export async function listStars(person: string, everySource = true): Promise<{ stars: Star[]; waiting_for?: string[] }> {
   const refs = await ownStars(sql, person)
   const key = (r: RowRef) => JSON.stringify([r.table, r.row_id])
-  const readable = new Map((await rowTitles(person, refs, { withStatus: true })).map((r) => [key(r), r]))
-  return refs.flatMap((ref) => {
+  const { titles, late } = await rowTitlesWithin(person, refs, { withStatus: true }, everySource ? undefined : SOURCE_WAIT)
+  const readable = new Map(titles.map((r) => [key(r), r]))
+  const stars = refs.flatMap((ref) => {
     const row = readable.get(key(ref))
     if (!row) return []
     return [{ table: ref.table, row_id: ref.row_id, title: row.title, status: row.status ?? null, finished: !!row.retired || !!row.finished }]
   })
+  return late.length ? { stars, waiting_for: late } : { stars }
 }
 
 /** Star a record, on top of the person's list. Starring it again changes nothing. */
@@ -102,7 +108,7 @@ export async function moveStar(person: string, body: unknown): Promise<void> {
 
 /** Take the person's star off every finished record they may read now. */
 export async function clearFinishedStars(person: string): Promise<void> {
-  const finished = (await listStars(person)).filter((s) => s.finished)
+  const finished = (await listStars(person)).stars.filter((s) => s.finished)
   await sql`
     delete from starred_record s
     using unnest(${finished.map((r) => r.table)}::text[], ${finished.map((r) => r.row_id)}::text[]) as f(ref_table, ref_name)
