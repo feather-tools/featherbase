@@ -4,7 +4,7 @@ import { followDevice } from '@featherbase/ui-kit/theme'
 import { forgetPlatformReads, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import { listen } from './realtime'
 import { clearVisitJournal } from './recents'
-import { forgetFrames } from './frame-memory'
+import { forgetTab } from '@featherbase/ui-kit/tab-memory'
 import { pageLoad } from './page-load'
 // Thin authenticated client for the Featherbase server API.
 
@@ -59,7 +59,7 @@ export function getSessionUser(): SessionUser | null {
 export function clearSession() {
   runtimeSnapshot = undefined
   clearVisitJournal()
-  forgetFrames()
+  forgetTab()
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
   // #1653: after the token is gone, so nothing held is read again as the departing person.

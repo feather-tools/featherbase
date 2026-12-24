@@ -1,15 +1,16 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { NAVIGATION_SETTINGS, type SidebarRows } from 'shared'
+import { recall, remember } from '@featherbase/ui-kit/tab-memory'
 import { getSessionUser } from './api'
 import { viewedPerson } from './viewing-as'
 
 // #1385 (slice 5, the owner's choice A, 29-Nov-2026): switching apps loads a new page, and the frame must not
 // look rebuilt. The tab remembers what the frame last showed (the person's whoami, the app catalog, the rows each app
 // gave its sidebar and, #1768, what the platform's own groups are drawn from), so the next page's frame draws them at once, and the server's answers replace them
-// as they come. It lives in the tab only (sessionStorage), per signed-in person, and goes when they sign out.
+// as they come. It is kept in the tab's memory (packages/ui-kit/src/tab-memory.ts), per signed-in person, and goes when
+// they sign out.
 
-const PREFIX = 'featherbase:frame:'
 /** The queries the frame draws from; each is asked again on the new page, the remembered answer shown meanwhile. */
 const REMEMBERED = new Set([
   ['whoami'], ['app-catalog'], ['brand'], ['view-as'], ['unread-count'], ['stars'], ['user-settings', NAVIGATION_SETTINGS],
@@ -27,34 +28,21 @@ interface Memory {
   shown: Record<string, unknown>
 }
 
-/** Every piece of the frame reads the memory as it draws: the same text is not parsed twice. */
-let parsed: { text: string; memory: Memory } | undefined
-
 /** While someone is viewed as another person (#1222) the frame is that person's, and is remembered apart. */
-const placeOf = (user: string) => {
+const part = () => {
   const viewed = viewedPerson()
-  return PREFIX + user + (viewed ? `:as:${viewed.row_id}` : '')
+  return viewed ? `frame:as:${viewed.row_id}` : 'frame'
 }
 
 function read(user: string): Memory {
-  try {
-    const text = sessionStorage.getItem(placeOf(user)) ?? 'null'
-    if (parsed?.text === text) return parsed.memory
-    const saved = JSON.parse(text) as Memory | null
-    if (saved && typeof saved === 'object' && saved.queries && saved.rows) {
-      const memory = { ...saved, shown: saved.shown ?? {} }
-      parsed = { text, memory }
-      return memory
-    }
-  } catch { /* an unreadable or blocked store is an empty one */ }
-  return { queries: {}, rows: {}, shown: {} }
+  const saved = recall<Memory | null>(user, part())
+  return saved && typeof saved === 'object' && saved.queries && saved.rows ? { ...saved, shown: saved.shown ?? {} } : { queries: {}, rows: {}, shown: {} }
 }
 
 function write(user: string, change: (memory: Memory) => void) {
   const memory = read(user)
   change(memory)
-  parsed = undefined
-  try { sessionStorage.setItem(placeOf(user), JSON.stringify(memory)) } catch { /* full or blocked: nothing kept */ }
+  remember(user, part(), memory)
 }
 
 /** Gives the client what the frame last showed this person, marked stale so it is asked again, and keeps what
@@ -113,11 +101,4 @@ const sidebarKey = (path: string) => `sidebar:${path}`
 export const hadSidebar = (user: string | undefined, path: string): boolean => Boolean(user && read(user).shown[sidebarKey(path)])
 export function rememberSidebar(user: string | undefined, path: string, has: boolean): void {
   if (user && hadSidebar(user, path) !== has) write(user, ({ shown }) => { if (has) shown[sidebarKey(path)] = true; else delete shown[sidebarKey(path)] })
-}
-
-/** Signing out forgets every person's frame in this tab. */
-export function forgetFrames() {
-  try {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key)
-  } catch { /* blocked: nothing was kept */ }
 }
