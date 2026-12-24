@@ -223,6 +223,25 @@ describe('someone who holds only Watch Health And Jobs', () => {
     expect(await said(linking)).toContain('This needs the job Link MotherDuck Accounts in the Admin')
     expect(await status(bram, ACCOUNT)).toBe(403)
   })
+
+  test("does not read what a job was handed: a job's payload can carry a copy of any record", async ({ admin, createUser }) => {
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await allow(admin, { person: bram.user }, WATCH)
+    const job = await failedJob()
+    await sql`update background_job set payload = ${sql.json({ row: { salary: 'made-up-secret-figure' } })} where row_id = ${job}`
+    const read = async (path: string) => { const answer = await bram.fetch(path); return `${answer.status} ${await answer.text()}` }
+    const table = '/api/table/Background%20Job'
+    for (const path of [table, `${table}/${job}`, `${table}?fields=${encodeURIComponent('["row_id","payload"]')}`,
+      `${table}?filters=${encodeURIComponent('[["payload","like","%made-up-secret%"]]')}`, `${table}?order_by=${encodeURIComponent('payload asc')}`]) {
+      const answer = await read(path)
+      expect(answer, path).not.toContain('made-up-secret-figure')
+      // A filter on what she cannot read must not say which rows match it.
+      if (path.includes('filters')) expect(answer, path).not.toContain(job)
+    }
+    expect(await read(`${table}/${job}`)).toContain('made-up failure')
+    expect(JSON.stringify(await (await connectAgent(await issueToken(bram))).call('get_row', { table: 'Background Job', row_id: job }))).not.toContain('made-up-secret-figure')
+    expect(await (await admin.fetch(`${table}/${job}`)).text()).toContain('made-up-secret-figure')
+  })
 })
 
 describe('what is never a job', () => {
