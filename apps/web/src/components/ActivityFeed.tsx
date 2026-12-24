@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { ACTING_WORD, actingTitle } from 'shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
@@ -10,7 +9,7 @@ import { useIsSystemManager } from '../lib/session'
 import { pageNameOf } from '../lib/recents'
 import { PageName } from '../lib/row-titles'
 import { undoTableDefault } from './TableDefaultDialog'
-import { cardClasses, touchLinkClasses, touchRowClasses } from '@featherbase/ui-kit'
+import { cardClasses, touchLinkClasses, touchRowClasses, useSavedChoice } from '@featherbase/ui-kit'
 
 interface FeedItem {
   /** Display name (#440). The feed carries no person id, by design. */
@@ -80,7 +79,8 @@ export function groupByDay<T extends { at: string }>(items: T[], now = new Date(
 
 export function ActivityFeed() {
   const isSystemManager = useIsSystemManager()
-  const [scope, setScope] = useState<'mine' | 'team'>('mine')
+  // The team's is for a System Manager: someone who no longer is one sees their own.
+  const [scope, setScope] = useSavedChoice<'mine' | 'team'>('home.activity', 'mine', { valid: isSystemManager ? ['mine', 'team'] : ['mine'] })
   const router = useRouter()
   const queryClient = useQueryClient()
 

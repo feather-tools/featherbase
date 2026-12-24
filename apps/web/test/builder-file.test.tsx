@@ -4,7 +4,7 @@
 // Sub-table column, rows the import refuses or skips, and a create the
 // network drops; and the cards view a person last chose. The Table and its
 // rows land on the real server.
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'

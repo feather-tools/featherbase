@@ -128,7 +128,7 @@ scenario('A choice made in the Admin follows the person too', async ({ createUse
     cleanup()
     localStorage.clear()
     sessionStorage.clear()
-    await renderApp('/featherbase/admin/builder', as)
+    await renderApp('/featherbase/admin/new-table', as)
     await screen.findByTestId('dt-view-cards', {}, { timeout: 8000 })
   }
   const looks = () => ({
