@@ -24,10 +24,9 @@ uses gets no ticket.
 
 The Admin SHALL have a screen, for System Managers only, that lists the
 MotherDuck Accounts used by people and not yet linked, with the people each
-username reads as offered as choices. Each choice, and the person of an account
-already linked, SHALL read their line (`person-line`), and a linked person's name
-SHALL open their record. Choosing one SHALL link the account to
-that person at once, and the choice can be undone. The screen SHALL also queue
+username reads as offered as choices. Choices and linked people SHALL read their
+line (`person-line`). Choosing one SHALL link the account to that person at once,
+and the choice can be undone. The screen SHALL also queue
 the sync on request, so the tickets of linked accounts close without waiting for
 the daily run.
 
