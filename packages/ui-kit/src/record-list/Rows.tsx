@@ -84,16 +84,17 @@ function CardsLine<R extends RecordRow>({ list, room, groups, sort, onSort, sele
     ...sorts.map((c) => ({ label: c.label, icon: c.icon, on: c === by, to: c === by ? sort : nextListSort(null, c.name, c.newestFirst) })),
     ...(sort && by ? [{ label: 'Reverse The Order', to: { ...sort, dir: sort.dir === 'asc' ? 'desc' as const : 'asc' as const } }, { label: 'The List\u2019s Own Order', to: null }] : []),
   ]
-  return (
+  // The menu is beside the line, not in it: what sticks is under the divider, and the menu has to be over that.
+  return (<>
     <div className="sticky top-0 z-10 flex h-9 items-center gap-2.5 bg-surface px-4 text-[13px] text-ink-muted" data-testid="cards-line">
       {picks && <PickAll selection={selection} />}
       {picked ? <PickedBar list={list} groups={groups} selection={selection} />
         : sorts.length > 0 && <button type="button" className={smallButtonClasses('ml-auto max-w-full min-w-0 gap-1.5 !min-h-7 !px-2 !text-[13px]', 'quiet')} aria-haspopup="menu" data-testid="sort-by"
           aria-label={sort && by ? `Sorted by ${by.label}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : 'Sort'} onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {sort && by ? <><span className="truncate">{by.label}</span><span aria-hidden>{sort.dir === 'asc' ? '\u2191' : '\u2193'}</span></> : 'Sort'}<ChevronDown size={14} aria-hidden /></button>}
-      {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={ways} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); onSort(ways[i]!.to) }} />}
     </div>
-  )
+    {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={ways} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); onSort(ways[i]!.to) }} />}
+  </>)
 }
 
 const cell = (className?: string, kind?: RecordColumn<never>['kind']) =>
