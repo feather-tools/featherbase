@@ -34,11 +34,11 @@ async function arunAtLakeside(admin: TestClient) {
 const LINE = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
 
 scenario('A person already chosen on a record', async ({ admin, createUser }, step) => {
-  let task!: string
+  let task!: string, arun!: string
   const lead = () => screen.findByRole('combobox', { name: /lead/i }, LONG)
   const open = async (who: TestClient) => { document.body.innerHTML = ''; await renderApp(`/featherbase/admin/table/${tableSlug('Lw Task')}/row/${task}`, who) }
   await step('a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakeside', async () => {
-    const arun = await arunAtLakeside(admin)
+    arun = await arunAtLakeside(admin)
     await makeTable(admin, { name: 'Lw Task', title_column: 'title', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
     task = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'Lw Task', row: { title: 'Count shelf 4', lead: arun } })).row_id
   })
@@ -51,10 +51,11 @@ scenario('A person already chosen on a record', async ({ admin, createUser }, st
     await grantRole(admin, { role: 'Lw Reader', table: 'Lw Task', can_read: true, can_write: true })
     await open(await createUser({ email: 'asha-lw@example.test', roles: ['Lw Reader'] }))
   })
-  await step('its lead reads "Arun Prakash"', async () => {
+  await step('its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', async () => {
     const box = await lead()
-    await waitFor(() => expect(box).toHaveValue('Arun Prakash'), LONG)
+    await waitFor(() => expect(box).toHaveValue(LINE), LONG)
   })
+  await step('nothing there opens his record', () => expect(document.body.querySelector(`a[href="${rowHref('Person', arun)}"]`)).toBeNull())
 }, 60_000)
 
 scenario('Add someone from outside in one go', async ({ admin }, step) => {

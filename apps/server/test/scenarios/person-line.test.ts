@@ -9,6 +9,7 @@ import { scenarioFor } from '../scenario'
 import { describingApp, said } from '../describing-app'
 import { grantRole, makePerson, makeTable, searchLines } from '../fixtures'
 import { sql } from '../../src/db'
+import { personLabels } from '../../src/person-labels'
 
 const scenario = scenarioFor(test, 'person-line')
 const directories: string[] = []
@@ -78,6 +79,44 @@ describe('person-line', () => {
     await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(answer).toEqual([line]))
   })
 
+  scenario('Everyone signed in reads the same line', async ({ admin, api, createUser }, step) => {
+    const line = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
+    let arun!: string, both!: TestClient[], answer!: unknown[], asked = 0
+    const named = async (who: TestClient) => (await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [arun] })).people[arun]!
+    await step('Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside', async () => {
+      arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
+      const answered = said().answer!
+      said().answer = (persons) => { asked++; return answered(persons) }
+    })
+    await step("Asha, a cashier, and Kavya, a Consultant, who may read neither people's records nor the staff list nor the stores", async () => {
+      both = [await createUser({ email: 'asha-ln6@example.test' }), await createUser({ email: 'kavya-ln6@example.test' })]
+      await sql`update person set external_label = 'Consultant' where row_id = ${both[1]!.user!}`
+      for (const who of both) for (const table of ['Person', 'Ln Staff', 'Ln Store']) expect((await who.fetch(`/api/table/${encodeURIComponent(table)}`)).status).toBe(403)
+    })
+    await step('each of them looks for "arun", and opens a record that names him', async () => {
+      answer = await Promise.all(both.map(async (who) => { const him = await named(who); return [await labels(who, 'arun'), personLine(him.name, him.label), him] }))
+    })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside" both times, to both', () =>
+      expect(answer.map((one) => (one as unknown[]).slice(0, 2))).toEqual([[[line], line], [[line], line]]))
+    await step('his name is not a link, and nothing else about him is told', async () => {
+      for (const one of answer as unknown[][])
+        expect(one[2]).toEqual({ id: arun, name: 'Arun Prakash', can_open: false, label: { standing: 'current', code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside' } })
+      for (const who of both) expect([403, 404]).toContain((await who.fetch(`/api/table/Person/${arun}`)).status)
+    })
+    await step('they look for "KL-RR-0001"', async () => { answer = await Promise.all(both.map((who) => labels(who, 'KL-RR-0001'))) })
+    await step('they find nobody', () => expect(answer).toEqual([[], []]))
+    await step("someone who isn't signed in asks who he is", async () => {
+      answer = [(await api.fetch('/api/people/labels', { method: 'POST', body: JSON.stringify({ ids: [arun] }) })).status, (await personLabels([arun], 'Guest')).size]
+    })
+    await step('they are refused', () => expect(answer).toEqual([401, 0]))
+    // A page of many asks the app that describes people once.
+    const many = await Promise.all(Array.from({ length: 40 }, (_, i) => makePerson({ full_name: `Many Person ${i}` })))
+    asked = 0
+    const { people } = await both[0]!.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [arun, ...many] })
+    expect([Object.keys(people).length, asked]).toEqual([41, 1])
+  })
+
   scenario('Someone who has left, and two who read the same', async ({ admin, createUser }, step) => {
     let manager!: TestClient, answer: unknown, anu!: string
     const staff: Record<string, OnStaff> = {}
@@ -105,8 +144,8 @@ describe('person-line', () => {
       }
       answer = [await chosen(manager), await chosen(asha)]
     })
-    await step(`the record says "Anu Das · Staff at Lakeside · anu.1@example.test", and to someone who may not read people's records "Anu Das · anu.1@example.test"`, () =>
-      expect(answer).toEqual([['Anu Das · Staff at Lakeside · anu.1@example.test', 'Hari Nair · Former Staff · KL-RR-0009'], ['Anu Das · anu.1@example.test', 'Hari Nair']]))
+    await step(`the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records`, () =>
+      expect(answer).toEqual([1, 2].map(() => ['Anu Das · Staff at Lakeside · anu.1@example.test', 'Hari Nair · Former Staff · KL-RR-0009'])))
   })
 
   scenario('Two codes for one person', async ({ admin, createUser }, step) => {
@@ -127,7 +166,7 @@ describe('person-line', () => {
     await step('Meena looks for "RR-0001"', async () => { answer = [await labels(meena, 'RR-0001'), await labels(meena, 'KL-RR')] })
     await step('he reads "Arun Prakash · KL-RR-0001 · Staff"', () => expect(answer).toEqual([['Arun Prakash · KL-RR-0001 · Staff'], ['Arun Prakash · KL-RR-0001 · Staff']]))
     await step('Dev looks for "arun"', async () => { answer = await labels(dev, 'arun') })
-    await step('he reads "Arun Prakash · RR-0001 · Staff"', () => expect(answer).toEqual(['Arun Prakash · RR-0001 · Staff']))
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff"', () => expect(answer).toEqual(['Arun Prakash · KL-RR-0001 · Staff']))
     await step('Dev looks for "KL-RR"', async () => { answer = await labels(dev, 'KL-RR') })
     await step('he finds nobody', () => expect(answer).toEqual([]))
     await step("the HR system's codes are hidden", async () => { await sql`update identifier_system set sensitivity = 'Restricted, hidden' where row_id = 'ln-code'` })
@@ -181,7 +220,7 @@ describe('person-line', () => {
     await step("someone who may not read people's records looks for \"farah\"", async () => {
       answer = await labels(await createUser({ email: 'asha-ln2@example.test' }), 'farah')
     })
-    await step('she reads "Farah Sheikh · farah@example.test"', () => expect(answer).toEqual(['Farah Sheikh · farah@example.test']))
+    await step('she reads "Farah Sheikh · Managing Director at Lakeside Fashions" to them too', () => expect(answer).toEqual(['Farah Sheikh · Managing Director at Lakeside Fashions']))
     await step('Farah joins the staff as a Buyer at Lakeside, code KL-RR-0012', () => {
       said().answer = (persons) => persons.map((person) => (person === farah.user
         ? { person, status: 'current', code: 'KL-RR-0012', jobs: [{ job: 'Buyer', site: { table: 'Ln Store', id: 'lk', name: 'Lakeside' } }] } : { person, status: 'none' }))

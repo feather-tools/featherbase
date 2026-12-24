@@ -1,7 +1,7 @@
 # finding-people Specification
 
 ## Purpose
-Working together starts with naming a colleague: to mention them, give them work, share a record with them or filter a list by them. Everyone who signs in can find anyone by name, in every app. What they learn is a name and an email address, and nothing else about the person.
+Working together starts with naming a colleague: to mention them, give them work, share a record with them or filter a list by them. Everyone who signs in can find anyone by name, in every app. What they learn is who the person is in one line (`person-line`) and, where that needs it, an email address, and nothing else.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Then they are refused
 
 ### Requirement: Whoever may read people also finds them by code or username
 
-Someone who may read a person's record SHALL find that person with their line (`person-line`). They SHALL also find them by any employee code of theirs that this viewer may see, and by their username where they may read it. What found the person SHALL be shown beside them where the line does not already say it. Someone who may not read it SHALL NOT find anyone by it, and nothing in their answer SHALL differ because of it.
+Everyone finds a person with their line (`person-line`). Someone who may read a person's record SHALL also find them by any employee code of theirs that this viewer may see, and by their username where they may read it. What found the person SHALL be shown beside them where the line does not already say it. Someone who may not read it SHALL NOT find anyone by either, though the line shows them the code.
 
 #### Scenario: Someone who may read people finds them by code or username
 
@@ -47,22 +47,20 @@ Then she finds Priya Raman with FP-7788 and not @praman
 When she looks for "fp-9900"
 Then she finds nobody
 When she looks for "dev"
-Then she finds Dev Pillai by name
+Then she finds Dev Pillai by name, with FP-9900 shown
 ```
 
 ### Requirement: Two people with the same name are told apart
 
-Where two people who can be found have the same name, each SHALL also be shown, to someone who may not read their record, with their job and store, where an app says what those are. To such a viewer nobody else's job and store are shown.
+Two people who have the same name SHALL each be shown with their line (`person-line`), to everyone who finds them, and with their email where the lines would read the same.
 
 #### Scenario: Two people called Priya Raman
 
 ```gherkin
 Given two people called "Priya Raman", a Cashier at Lakeside and a Team Leader at Hilltop
-And "Dev Pillai", a Cashier at Lakeside
+And codes EMP-1 and EMP-2 on the staff list
 When Asha, who may not read people's records, looks for "priya"
 Then she sees "Cashier at Lakeside" beside one, and "Team Leader at Hilltop" beside the other
-When she looks for "dev"
-Then she sees no job and no store
 ```
 
 ### Requirement: Whoever is found can be chosen
@@ -93,7 +91,7 @@ And the Task still shows her "Priya Raman"
 
 ### Requirement: Nothing else about a person opens
 
-Finding people SHALL give no other right. Someone who may not read people's records SHALL NOT reach them by any other way, such as a list, an export or the search bar, and SHALL NOT find, filter or order people by anything that isn't shown to them.
+Finding people SHALL give no other right. Someone who may not read people's records SHALL NOT reach them by any other way, such as a list, an export or the search bar, and SHALL NOT find, filter or order people by anything but a name or an email address.
 
 #### Scenario: A phone number stays private
 
