@@ -2,7 +2,7 @@
 // saves through the Admin's client (lib/api.ts names it for the kit) and asks the server which cards this person may
 // move. The heading, the group-by switch and the way back to the list stay the Admin's.
 import { Link as RouterLink, useNavigate } from '@tanstack/react-router'
-import { Board, buttonClasses, inputClasses } from '@featherbase/ui-kit'
+import { Board, buttonClasses, Select } from '@featherbase/ui-kit'
 import { useI18n } from '../lib/i18n'
 
 export function KanbanView({
@@ -28,10 +28,10 @@ export function KanbanView({
       actions={(choices, field) => <>
         <label className="flex items-center gap-2 text-sm text-ink-muted">
           Group by
-          <select
+          <Select
             value={field}
             onChange={(e) => onGroupByChange?.(e.target.value)}
-            className={inputClasses('w-44')}
+            className="w-44"
             data-testid="kanban-groupby"
           >
             {choices.map((f) => (
@@ -39,7 +39,7 @@ export function KanbanView({
                 {f.label ?? f.column_name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <RouterLink
           to="/featherbase/admin/table/$table"

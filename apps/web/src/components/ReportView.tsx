@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
-import {
-  Notice, SummaryReport, buttonClasses, inputClasses, labelClasses, raisedClasses, summaryChart, summaryShape, withReadableColumns, type SummaryChoice,
-} from '@featherbase/ui-kit'
+import { Notice, SummaryReport, buttonClasses, inputClasses, labelClasses, raisedClasses, summaryChart, summaryShape, withReadableColumns, type SummaryChoice, Select } from '@featherbase/ui-kit'
 import { ApiError, api, listResource } from '../lib/api'
 import { useMeta } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
@@ -168,10 +166,10 @@ export function ReportView({
 
       <label className="flex items-center gap-2 text-sm text-ink-muted">
         Group by
-        <select
+        <Select
           value={groupBy}
           onChange={(e) => setGroupBy(e.target.value)}
-          className={inputClasses('w-44')}
+          className="w-44"
           data-testid="report-groupby"
         >
           <option value="">None</option>
@@ -182,14 +180,14 @@ export function ReportView({
                 {f.label ?? f.column_name}
               </option>
             ))}
-        </select>
+        </Select>
       </label>
 
       {/* RPT-002: saved report picker + save */}
-      <select
+      <Select
         value={report ?? ''}
         onChange={(e) => onReportChange?.(e.target.value || undefined)}
-        className={inputClasses('w-48')}
+        className="w-48"
         data-testid="saved-report-picker"
       >
         <option value="">Saved reports…</option>
@@ -198,7 +196,7 @@ export function ReportView({
             {r.row_id}
           </option>
         ))}
-      </select>
+      </Select>
       <div className="relative">
         <button
           onClick={() => setSaveOpen((o) => !o)}
@@ -250,10 +248,10 @@ export function ReportView({
         {!groupBy && shape.numeric.length > 0 && (
           <label className="flex items-center gap-1 text-xs text-ink-muted">
             Value
-            <select
+            <Select
               value={chartOf.value}
               onChange={(e) => setChartValue(e.target.value)}
-              className={inputClasses('w-32')}
+              className="w-32"
               data-testid="chart-value"
             >
               {shape.numeric.map((c) => (
@@ -261,13 +259,13 @@ export function ReportView({
                   {label(c)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
-        <select
+        <Select
           value={pinDashboard}
           onChange={(e) => setPinDashboard(e.target.value)}
-          className={inputClasses('w-40')}
+          className="w-40"
           data-testid="pin-dashboard"
         >
           <option value="">Dashboard…</option>
@@ -276,7 +274,7 @@ export function ReportView({
               {d.row_id}
             </option>
           ))}
-        </select>
+        </Select>
         <button
           onClick={pinChart}
           disabled={!report || !pinDashboard}

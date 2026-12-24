@@ -97,9 +97,11 @@ const tabOf = (view: string | undefined) => VIEW_TAB[(view && view in VIEW_TAB ?
 // person's edit, so the form turns it away: the field shows its stored value
 // again and the form stays clean. Typing, a real paste and the browser's own
 // autofill are trusted events, and a script typing for the person (a text
-// expander) types into the field they are in.
+// expander) types into the field they are in. A choice is picked, not typed, and
+// its focus is in its open list (#1799), so a <select> is never turned away.
 function isScriptFill(e: FormEvent<HTMLDivElement>) {
   const input = e.nativeEvent as InputEvent
+  if (e.target instanceof HTMLSelectElement) return false
   return !input.isTrusted && Boolean(input.inputType) && e.target !== document.activeElement
 }
 
