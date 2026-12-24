@@ -53,6 +53,7 @@ export {
   PanelRight,
   Pencil,
   Plus,
+  RotateCcw,
   Rows3,
   Search,
   Settings,

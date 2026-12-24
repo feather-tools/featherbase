@@ -54,7 +54,9 @@ async function inTheAdmin(as: Admin, row: string) {
   return screen.findByTestId('assignments-panel', {}, LONG)
 }
 
-const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee').map((a) => a.textContent)
+/** Each assignee's name; who they are beside it (#1810) depends on the viewer. */
+const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee').map((a) =>
+  a.textContent.slice(0, a.textContent.length - (within(a).queryByTestId('person-meta')?.textContent.length ?? 0)))
 /** What the bell tells a person. */
 const told = async (person: Admin) => (await person.get<{ count: number }>('/api/unread_count')).count
 
@@ -78,7 +80,7 @@ scenario("A row assigned on an app's page is assigned in the Admin too", async (
   await step("the Admin's form for the Task shows it is assigned to Priya", async () => {
     const panel = await inTheAdmin(admin, row)
     await waitFor(() => expect(names(panel)).toEqual(['Priya Aap']), LONG)
-    expect(within(panel).getByRole('link', { name: 'Priya Aap' })).toHaveAttribute('href', expect.stringContaining(priya.user!))
+    expect(within(panel).getByRole('link', { name: /^Priya Aap/ })).toHaveAttribute('href', expect.stringContaining(priya.user!))
   })
   await step('Priya is told', async () => { expect(await told(priya)).toBe(1) })
   await step('the user assigns the Task to Alex in the Admin', async () => {

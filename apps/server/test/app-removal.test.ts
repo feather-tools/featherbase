@@ -212,10 +212,10 @@ describe('removing', () => {
     await createUser({ roles: ['Shelf Keeper'] })
     await switchOff(admin, 'storeroom')
     await remove(admin, 'storeroom')
-    const [entry] = await sql`select "user", reference_name, scope, snapshot from access_log where operation = 'remove_app'`
+    const [entry] = await sql`select "user", reference_name, scope, snapshot from access_log where operation = 'remove_app' and reference_name = 'storeroom'`
     expect(entry).toMatchObject({ user: 'Administrator', reference_name: 'storeroom', scope: 'storeroom@0.1.0', snapshot: { tables: [{ table: SHELF, rows: 2 }] } })
     expect((entry.snapshot as { role_holders: Record<string, string[]> }).role_holders['Shelf Keeper']).toHaveLength(1)
-    expect(await sql`select ref_table, scope from access_log where operation = 'delete_table'`).toEqual([{ ref_table: SHELF, scope: 'removed with the app storeroom: 2 rows' }])
+    expect(await sql`select ref_table, scope from access_log where operation = 'delete_table' and ref_table = ${SHELF}`).toEqual([{ ref_table: SHELF, scope: 'removed with the app storeroom: 2 rows' }])
   })
 
   test('is all or nothing: a failure at the last step leaves everything, its stored files too', async ({ admin }) => {

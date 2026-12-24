@@ -25,13 +25,13 @@ vi.mock('../src/lib/api', () => ({
   },
 }))
 
-const { ViewAsBanner, ViewAsButton, ViewAsPicker, identityLine, VIEWING_AS_ATTRIBUTE } = await import('../src/components/ViewAs')
+const { ViewAsBanner, ViewAsButton, ViewAsPicker, VIEWING_AS_ATTRIBUTE } = await import('../src/components/ViewAs')
 const { setViewedPerson, viewedPerson } = await import('../src/lib/viewing-as')
 const { warmFrame } = await import('../src/lib/frame-memory')
 const viewingMarker = (row_id = 'P-1', full_name = 'Asha Leader') => setViewedPerson({ row_id, full_name })
 
-const asha: ViewAsPerson = { person: 'P-1', name: 'Asha Leader', code: '2001', jobs: ['Team Leader · Lakeside'] }
-const mohan: ViewAsPerson = { person: 'P-2', name: 'Mohan Manager', code: '3013', jobs: ['Store Manager · Lakeside', 'Team Leader · Lakeside'] }
+const asha: ViewAsPerson = { person: 'P-1', name: 'Asha Leader', label: { code: '2001', role: 'Team Leader', place: 'Lakeside' } }
+const mohan: ViewAsPerson = { person: 'P-2', name: 'Mohan Manager', label: { code: '3013', role: 'Store Manager', place: 'Lakeside' } }
 const viewingAsha = (extra: Partial<ViewAsState> = {}): ViewAsState =>
   ({ may: true, viewing: { ...asha, expires_at: new Date(Date.now() + 3_600_000).toISOString() }, recent: [asha, mohan], frequent: [asha], ...extra })
 
@@ -53,13 +53,14 @@ function show(ui: React.ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
-describe('identityLine', () => {
-  test('code, first job and how many more', () => {
-    expect(identityLine(mohan)).toBe('3013 · Store Manager · Lakeside · +1 more')
-    expect(identityLine(asha)).toBe('2001 · Team Leader · Lakeside')
-  })
-  test('someone with no staff record', () => {
-    expect(identityLine({ person: 'P-9', name: 'Guest' })).toBe('Not on the staff list')
+describe('who each person is in the picker', () => {
+  test('reads as everywhere; two who would read the same show their email too', async () => {
+    const twin = (n: number): ViewAsPerson => ({ person: `P-${n}`, name: 'Anu Das', label: { role: 'Staff', place: 'Lakeside', email: `anu.${n}@example.test` } })
+    found = [mohan, twin(3), twin(4)]
+    show(<ViewAsPicker state={{ may: true }} />)
+    await userEvent.type(screen.getByTestId('view-as-search'), 'an')
+    await waitFor(() => expect(screen.getAllByTestId('person-meta').map((m) => m.textContent)).toEqual([
+      '3013 · Store Manager at Lakeside', 'Staff at Lakeside · anu.3@example.test', 'Staff at Lakeside · anu.4@example.test']))
   })
 })
 
@@ -224,7 +225,7 @@ describe('the banner', () => {
     state = viewingAsha()
     show(<ViewAsBanner />)
     const banner = await screen.findByTestId('view-as-banner')
-    expect(banner.textContent).toContain('Viewing as Asha Leader · 2001 · Team Leader · Lakeside')
+    expect(banner.textContent).toContain('Viewing as Asha Leader · 2001 · Team Leader at Lakeside')
     expect(banner.textContent).toContain('For viewing only')
     expect(document.documentElement.hasAttribute(VIEWING_AS_ATTRIBUTE)).toBe(true)
     await userEvent.click(screen.getByTestId('view-as-switch'))
@@ -234,11 +235,11 @@ describe('the banner', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  test('a person with no staff line shows the fallback words', async () => {
+  test('a person of whom nothing is known shows their name alone', async () => {
     viewingMarker('P-9', 'Guest')
     state = { may: true, viewing: { person: 'P-9', name: 'Guest', expires_at: new Date(Date.now() + 60_000).toISOString() } }
     show(<ViewAsBanner />)
-    expect((await screen.findByTestId('view-as-banner')).textContent).toContain('Not on the staff list')
+    expect((await screen.findByTestId('view-as-banner')).textContent).toContain('Viewing as GuestFor viewing only')
   })
 
   test('Exit ends View as, resumes history and reloads; a failure is shown', async () => {

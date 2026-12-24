@@ -72,7 +72,7 @@ describe('what an app declares', () => {
 
 test('with no app describing people, everyone reads as External', async ({ admin, createUser }) => {
   const asha = await createUser({ email: 'asha.1267@example.test' })
-  expect(await admin.get(`/api/people/${asha.user}/standing`)).toEqual({ status: 'none', code: null, jobs: [], external_label: null })
+  expect(await admin.get(`/api/people/${asha.user}/standing`)).toEqual({ status: 'none', code: null, jobs: [], external_label: null, external_position: null, external_company: null })
 })
 
 test("a person's standing is the app's answer, asked as the app's own actor, not the viewer", async ({ admin, createUser }) => {
@@ -83,7 +83,7 @@ test("a person's standing is the app's answer, asked as the app's own actor, not
   // #1345 (Codex adversarial round 1): the store is named by its own title as the viewer reads it, never the
   // app's words; barproof.note has no title column, so it reads by its key, as the platform names such rows.
   expect(await admin.get(`/api/people/${ravi.user}/standing`)).toEqual({
-    status: 'current', code: '2001', external_label: null,
+    status: 'current', code: '2001', external_label: null, external_position: null, external_company: null,
     jobs: [{ job: 'Team Leader', site: { table: 'barproof.note', id: note.row_id, name: note.row_id } }],
   })
   expect(globalThis.__describedAs).toBe(describeActor('barproof'))
@@ -114,21 +114,22 @@ test.for(['fail', 'slow', 'junk'] as const)('a describer that answers %s reads a
   const mia = await createUser({ email: `mia-${mode}.1267@example.test` })
   await sql`update person set external_label = 'Vendor' where row_id = ${mia.user!}`
   globalThis.__describe = mode
-  expect(await admin.get(`/api/people/${mia.user}/standing`)).toEqual({ status: 'unknown', code: null, jobs: [], external_label: null })
+  expect(await admin.get(`/api/people/${mia.user}/standing`)).toEqual({ status: 'unknown', code: null, jobs: [], external_label: null, external_position: null, external_company: null })
 })
 
-test('the External label shows only while the person is External', async ({ admin, createUser }) => {
+test('the External label, position and company show only while the person is External', async ({ admin, createUser }) => {
   await installDescriber(admin)
   const ext = await createUser({ email: 'ext.1267@example.test' })
   const emp = await createUser({ email: 'emp.1267@example.test' })
-  await sql`update person set external_label = 'Vendor' where row_id in (${ext.user!}, ${emp.user!})`
+  await sql`update person set external_label = 'Vendor', external_position = 'Tailor', external_company = 'Made-up Mills' where row_id in (${ext.user!}, ${emp.user!})`
   globalThis.__standing = { [emp.user!]: { person: emp.user, status: 'current', code: null, jobs: [] } }
-  expect((await admin.get<{ external_label: string | null }>(`/api/people/${ext.user}/standing`)).external_label).toBe('Vendor')
-  expect((await admin.get<{ external_label: string | null }>(`/api/people/${emp.user}/standing`)).external_label).toBeNull()
+  expect(await admin.get(`/api/people/${ext.user}/standing`)).toMatchObject({ external_label: 'Vendor', external_position: 'Tailor', external_company: 'Made-up Mills' })
+  expect(await admin.get(`/api/people/${emp.user}/standing`)).toMatchObject({ external_label: null, external_position: null, external_company: null })
 })
 
-test('the label takes Consultant or Vendor, nothing else', async ({ createUser }) => {
+test('the label takes Consultant, Vendor or Group Company, nothing else', async ({ createUser }) => {
   const p = await createUser({ email: 'label.1267@example.test' })
+  await sql`update person set external_label = 'Group Company' where row_id = ${p.user!}`
   await expect(sql`update person set external_label = 'Partner' where row_id = ${p.user!}`).rejects.toThrow(/person_external_label_known/)
 })
 

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { config } from './config'
+import { nameIn } from './person-name'
 import { sql, type TxSql } from './db'
 import { AppError } from './errors'
 import { revokeSession, setUserPassword, type IssuedSession } from './auth'
@@ -106,9 +107,8 @@ export async function passwordInviteState(person: string): Promise<{ offered: bo
 }
 
 async function inviterName(actor: string): Promise<string> {
-  const [row] = await sql`select full_name from person where row_id = ${actor}`
-  const name = typeof row?.full_name === 'string' ? row.full_name.trim() : ''
-  return name || 'An administrator'
+  const [row] = await sql`select full_name, display_name from person where row_id = ${actor}`
+  return nameIn(row) || 'An administrator'
 }
 
 function failureCode(err: unknown): string {

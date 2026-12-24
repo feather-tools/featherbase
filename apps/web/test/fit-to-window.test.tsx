@@ -8,14 +8,15 @@ import { useFitToWindow } from '@featherbase/ui-kit'
 
 afterEach(() => document.body.replaceChildren())
 
-/** A page (<main>) of a given height, scrolled by `scrollTop`, holding a box
+/** A page (<main>, which scrolls as the Admin's does unless `scrolls` is false) of a given height, scrolled by `scrollTop`, holding a box
  *  `boxTop` px below the window's top, with a pager of `tailHeight` after it. */
-function page({ height, top = 50, scrollTop = 0, padBottom = 16, boxTop, tailHeight = 36, tailMargin = 12, withMain = true }: {
-  height: number; top?: number; scrollTop?: number; padBottom?: number; boxTop: number; tailHeight?: number; tailMargin?: number; withMain?: boolean
+function page({ height, top = 50, scrollTop = 0, padBottom = 16, boxTop, tailHeight = 36, tailMargin = 12, withMain = true, scrolls = true }: {
+  height: number; top?: number; scrollTop?: number; padBottom?: number; boxTop: number; tailHeight?: number; tailMargin?: number; withMain?: boolean; scrolls?: boolean
 }) {
   const main = document.createElement(withMain ? 'main' : 'div')
   Object.defineProperty(main, 'clientHeight', { value: height })
   Object.defineProperty(main, 'scrollTop', { value: scrollTop })
+  if (withMain && scrolls) main.style.overflowY = 'auto'
   main.style.paddingBottom = `${padBottom}px`
   main.getBoundingClientRect = () => ({ top } as DOMRect)
   const wrapper = document.createElement('div')
@@ -62,6 +63,14 @@ test('outside a <main> the window is the page', () => {
   Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 700 })
   renderHook(() => useFitToWindow(box))
   // 700 - 100 - (36 + 12) - the document's own padding (none).
+  expect(box.style.maxHeight).toBe('552px')
+})
+
+test('in a <main> that does not scroll the window is the page, as on an app\'s own page', () => {
+  // The <main> is as tall as all that is in it, far below the window's bottom.
+  const box = page({ height: 4000, boxTop: 100, scrolls: false })
+  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 700 })
+  renderHook(() => useFitToWindow(box))
   expect(box.style.maxHeight).toBe('552px')
 })
 
