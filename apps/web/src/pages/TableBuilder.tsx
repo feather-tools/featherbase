@@ -23,7 +23,7 @@ import {
   parseWorkbook,
 } from '@featherbase/ui-kit/import'
 import { sendImportRun } from '../lib/import-run'
-import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses, useSavedChoice } from '@featherbase/ui-kit'
+import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses, useSavedChoice, Dropdown } from '@featherbase/ui-kit'
 import { fmtCount, fmtDate, fmtDay } from '@featherbase/ui-kit'
 
 // #738: a grid tick's label is its thumb-sized target at phone width, under a
@@ -580,18 +580,18 @@ export function TableBuilder() {
                       )}
                     </td>
                     <td className="px-2 py-2">
-                      <select
+                      <Dropdown
                         value={c.column_type}
                         onChange={(e) => setColumn(i, { column_type: e.target.value })}
                         data-rowfield="column_type"
-                        className={CELL_INPUT}
+                        className={`${CELL_INPUT} pr-9`}
                       >
                         {COLUMN_TYPES.map((t) => (
                           <option key={t} value={t}>
                             {t}
                           </option>
                         ))}
-                      </select>
+                      </Dropdown>
                     </td>
                     <td className="px-2 py-2">
                       <input

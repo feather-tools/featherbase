@@ -1,5 +1,6 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer; the card shows them as a list, a table or tiles.
+import { Dropdown } from '@featherbase/ui-kit'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSavedChoice } from '@featherbase/ui-kit'
 import { read, type RecordData } from './api'
@@ -223,23 +224,23 @@ export function AddRule({ tables, owners, mutate, busy, close }: {
       <fieldset disabled={busy}>
         <h4>Add a rule</h4>
         <Label title="Table">
-          <select required value={table} onChange={(e) => setTable(e.target.value)}>
+          <Dropdown required value={table} onChange={(e) => setTable(e.target.value)}>
             <option value="">Choose a linked Table</option>
             {tables.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Dropdown>
         </Label>
         {table && columns === null && <p className="rule-preview">You may not read {table}, so its columns can't be offered and no rule can be counted on it.</p>}
         {table && columns !== null && (
           <div className="conditions" role="group" aria-label="Conditions">
             {conditions.map(([column, op, value], i) => (
               <div className="condition" key={i}>
-                <select aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
+                <Dropdown aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
                   <option value="">Column</option>
                   {columns.map((c) => <option key={c.column_name} value={c.column_name}>{c.label || c.column_name}</option>)}
-                </select>
-                <select aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
+                </Dropdown>
+                <Dropdown aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
                   {OPERATORS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
+                </Dropdown>
                 {valueless(op) ? <span /> : <input aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
                 {conditions.length > 1 && <button type="button" className="link-button" aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</button>}
               </div>
@@ -257,13 +258,13 @@ export function AddRule({ tables, owners, mutate, busy, close }: {
         <Label title="Title"><input name="title" required placeholder="For example: Buyer is blank" /></Label>
         <div className="rule-row">
           <Label title="Severity">
-            <select name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</select>
+            <Dropdown name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</Dropdown>
           </Label>
           <Label title="Owner">
-            <select name="owner" defaultValue="">
+            <Dropdown name="owner" defaultValue="">
               <option value="">The ticket's assignee</option>
               {owners.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
-            </select>
+            </Dropdown>
           </Label>
         </div>
         <Label title="How to fix (optional)"><textarea name="how_to_fix" rows={2} /></Label>

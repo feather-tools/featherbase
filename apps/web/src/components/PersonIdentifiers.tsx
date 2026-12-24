@@ -179,7 +179,7 @@ export function PersonIdentifiers({ person, replacedBy }: { person: string; repl
       {!replacedBy && addable.length > 0 && adding && (
         <form className="mt-2 space-y-2" onSubmit={onAdd} data-testid="add-identifier-form" {...NO_AUTOFILL_FORM}>
           <div className="flex flex-wrap items-center gap-2" data-testid="add-identifier-row">
-            <Select name="system" aria-label="Identifier" value={system} onChange={(e) => setChosen(e.target.value)} wrapperClassName="w-48 shrink-0">
+            <Select name="system" aria-label="Identifier" value={system} onChange={(e) => setChosen(e.target.value)} className="w-48 shrink-0">
               {addable.map((s) => (
                 <option key={s.row_id} value={s.row_id}>{s.label}</option>
               ))}

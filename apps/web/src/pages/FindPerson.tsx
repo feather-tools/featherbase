@@ -54,7 +54,7 @@ export function FindPerson() {
         Type the exact value — an employee code, a phone number, an address. Old values find the person too.
       </p>
       <form className="flex flex-wrap gap-2" onSubmit={onFind}>
-        <Select aria-label="Identifier" value={chosen ?? ''} onChange={(e) => setSystem(e.target.value)}>
+        <Select className="w-48" aria-label="Identifier" value={chosen ?? ''} onChange={(e) => setSystem(e.target.value)}>
           {options.map((s) => (
             <option key={s.row_id} value={s.row_id}>{s.label || s.row_id}</option>
           ))}
