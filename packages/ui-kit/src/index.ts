@@ -142,8 +142,11 @@ export { ViewsMenu } from './ViewsMenu'
 export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from './SavedViews'
 // #1819: one list for every Table: as a table, a board or cards, with the open record beside it.
 export { RecordList } from './record-list/RecordList'
-export { RecordPanel } from './record-list/RecordPanel'
+export { groupedBy, noGroups } from './record-list/groupings'
+// The next three lines are the list's own insides, here only for the two apps it was taken from, whose pages are drawn
+// with them. They may change with the list: a new page uses the kit's own controls.
 export { ChangeSaid, changeRows, useChanges, type DoneChange } from './record-list/changes'
 export { ChoiceMenu, PersonMenu, PickMenu, anchorOf, type PickOption } from './record-list/PickMenu'
 export { ChangeButton, IconButton, Named, smallButtonClasses, useListKeys } from './record-list/parts'
+// What a page gives the list, and what it is told.
 export type { Anchor, ListAt, ListHeader, ListPlace, ListRoom, PickedRows, PlainRow, RecordAt, RecordColumn, RecordGroup, RecordGrouping, RecordListPieces, RecordRow, TablePieces } from './record-list/types'

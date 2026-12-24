@@ -49,7 +49,8 @@ export interface RecordGroup<R> {
   /** What its rows have in common, for a drop. */
   value?: unknown
   rows: R[]
-  /** What stands in its place while it has no rows. Unsaid, only its band. */
+  /** What stands in its place while it has no rows. Unsaid, only its band. With no row in any group, those with a title
+   *  and words of their own are drawn; otherwise the list says that it is empty. */
   empty?: ReactNode
   testid?: string
 }
@@ -161,6 +162,8 @@ export interface RecordListPieces<R extends RecordRow> {
 
   /** What a search looks through. Without it there is no search. */
   search?: (row: R) => readonly (string | null | undefined)[]
+  /** What the search box says, such as "Search name or code". */
+  searchLabel?: string
   /** What a card says: on the board, in the cards layout and on a phone. */
   card: (row: R, room: ListRoom) => ReactNode
   /** The open record: beside the list, or on the whole page. Unsaid, its number, title, fields and comments. False: a

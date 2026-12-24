@@ -6,7 +6,7 @@ import { EmptyState } from '../EmptyState'
 import { SelectAllRows } from '../BulkBar'
 import { ChevronDown, X } from '../icons'
 import type { ListSort } from '../list-columns'
-import { TABLE_CLASSES, cellClasses, headCellClasses } from '../TableLook'
+import { TABLE_CLASSES, cellClasses, headCellClasses, isNumberKind } from '../TableLook'
 import { IconButton, Named, smallButtonClasses, type RangeSelection } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
 import { nextListSort } from './rules'
@@ -36,6 +36,9 @@ function nothing<R extends RecordRow>(list: RecordListPieces<R>, searching: bool
   return searching ? <EmptyState title="Nothing matches" body="Try fewer words, or press Escape to see the whole list." /> : <EmptyState {...list.empty} />
 }
 
+/** Whether the list says that it is empty, in place of its groups. Groups that each have words for it say it themselves. */
+const saysNothing = <R,>(groups: RecordGroup<R>[], searching: boolean) => !groups.some((g) => g.rows.length || (!searching && g.title && g.empty))
+
 /** How the rows can be sorted and picked: the table's headings and the line above the cards offer the same. */
 export interface RowsInHand { sort: ListSort | null; onSort: (sort: ListSort | null) => void; selection: RangeSelection }
 
@@ -48,13 +51,14 @@ const PickAll = ({ selection }: { selection: RangeSelection }) =>
 
 /** Cards one under the other: narrow beside the open record, or a phone's lines, which are neither picked nor sorted. */
 export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
-  const narrow = room.layout === 'cards' && !room.phone, picks = narrow && Boolean(list.picked), { selection } = inHand
+  const narrow = room.layout === 'cards' && !room.phone, picks = narrow && Boolean(list.picked), { selection } = inHand, none = saysNothing(groups, searching)
   return (
     <div className={cx('min-h-0 flex-1 overflow-auto', !narrow && 'pb-6')} data-testid="cards">
-      {!groups.some((g) => g.rows.length) ? nothing(list, searching) : narrow && <CardsLine {...{ list, room, groups, ...inHand }} />}
+      {none ? nothing(list, searching) : narrow && <CardsLine {...{ list, room, groups, ...inHand }} />}
       {groups.map((g) => (
         <section key={g.key} data-testid={g.testid ?? 'group'} aria-label={g.title || list.label}>
           {g.title && <div className="flex h-9 items-center bg-subtle px-3.5"><GroupTitle group={g} /></div>}
+          {!g.rows.length && !searching && !none && g.empty}
           {g.rows.map((row) => {
             const id = row.row_id, here = open === id
             return (
@@ -105,7 +109,7 @@ const head = (className?: string, kind?: RecordColumn<never>['kind']) => headCel
 
 export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked)
-  const across = columns.length + (picks ? 1 : 0), empty = !groups.some((g) => g.rows.length)
+  const across = columns.length + (picks ? 1 : 0), empty = saysNothing(groups, searching)
   const picked = picks && selection.selected.size > 0
   // The first column keeps the list's own margin where there is no box to pick a row before it.
   const edge = (i: number) => !picks && i === 0 && '!pl-3.5'
@@ -150,14 +154,15 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
 function Heading<R>({ column, room, sort, onSort, className }: { column: RecordColumn<R>; room: ListRoom; sort: ListSort | null; onSort: () => void; className?: string }) {
   const { name, label, icon, kind, bare, small } = column
   if (bare) return <th className={head('!px-0')}><span className="sr-only">{label}</span></th>
+  const right = isNumberKind(kind) && 'ml-auto'
   const on = sort?.field === name, few = small?.(room) ?? false
   const words = <Named icon={icon} className="!flex">{few ? undefined : label}{on && !few && <span aria-hidden> {sort.dir === 'asc' ? '↑' : '↓'}</span>}</Named>
   return (
     <th scope="col" aria-sort={on ? sort.dir === 'asc' ? 'ascending' : 'descending' : undefined} className={head(className, kind)}>
       {/* In a group every row says the same in its column: there is nothing to sort. */}
-      {!column.sort || name === room.group ? <span title={label} className="flex">{words}{few && <span className="sr-only">{label}</span>}</span>
+      {!column.sort || name === room.group ? <span title={label} className={cx('flex', right && 'justify-end')}>{words}{few && <span className="sr-only">{label}</span>}</span>
         : <button type="button" title={`Sort by ${label}`} aria-label={label} data-testid={`sort-${name}`} onClick={onSort}
-          className={cx('flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus', on ? 'text-ink' : 'text-inherit')}>{words}</button>}
+          className={cx(right, 'flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus', on ? 'text-ink' : 'text-inherit')}>{words}</button>}
     </th>
   )
 }

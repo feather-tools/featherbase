@@ -125,7 +125,7 @@ scenario('A half-written comment is not lost when its Job leaves the list', asyn
 
 scenario('A link to a Job that the list leaves out', async ({ admin, createUser }, step) => {
   await step('a list of open Jobs, and "Fix the gate" is done', () => jobs(admin, [FENCE], [GATE, 'Done']))
-  const at = (open: string) => ({ where: [['stage', '=', 'Open']] as const, place: { open, full: false, layout: null, group: null }, onMove: () => {} })
+  const at = (open: string): Partial<TablePieces> => ({ where: [['stage', '=', 'Open']], place: { open, full: false, layout: null, group: null }, onMove: () => {} })
   const asha = await planner(createUser)
   await step('the user opens a link to "Fix the gate" on that list', () => open(asha, at('JOB-2')))
   await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))

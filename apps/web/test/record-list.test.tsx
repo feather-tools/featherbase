@@ -254,3 +254,11 @@ test('of several lists on a page, one opens its search on /', async () => {
   await press('/')
   expect(screen.getAllByTestId('search-box')).toHaveLength(1)
 })
+
+test('a page words its search box, and a number\'s heading is on the side of its values', async () => {
+  await draw(<RecordList {...pieces({ searchLabel: 'Search name or code', columns: [...pieces().columns, { name: 'hours', label: 'Hours', kind: 'count', sort: () => 1, cell: () => '1' }] })} />)
+  expect(screen.getByRole('button', { name: 'Hours' })).toHaveClass('ml-auto')
+  expect(screen.getByRole('button', { name: 'Job' })).not.toHaveClass('ml-auto')
+  await click(screen.getByRole('button', { name: 'Search name or code' }))
+  expect(screen.getByRole('textbox', { name: 'Search name or code' })).toHaveAttribute('placeholder', 'Search name or code')
+})
