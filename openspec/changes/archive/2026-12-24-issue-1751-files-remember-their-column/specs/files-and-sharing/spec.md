@@ -27,7 +27,11 @@ Then both are refused
 
 ### Requirement: A restricted column covers its files
 
-A file put in a column of a record, or of one of its sub-tables, SHALL be seen and opened only by someone who may read that column as well as the record, also after the file has left the column. This SHALL hold for the record's list of files, the list of all files, the file's address and a link made for it. Someone with whom the record is shared reads every column, and so every file. The file SHALL count as put in another column only when someone who may read the first one moves it there. A renamed column SHALL keep its files; once a column is gone from the Table, its files SHALL be left to whoever reads every column of the record.
+A file put in a column of a record, or of one of its sub-tables, SHALL be seen and opened only by someone who may read that column as well as the record, also after the file has left the column.
+
+#### Normative details for the whole requirement
+
+This SHALL hold for the record's list of files, the list of all files, the file's address and a link made for it. Someone with whom the record is shared reads every column, and so every file. The file SHALL count as put in another column only when someone who may read the first one moves it there. A renamed column SHALL keep its files; once a column is gone from the Table, its files SHALL be left to whoever reads every column of the record.
 
 #### Scenario: A payslip is replaced
 
