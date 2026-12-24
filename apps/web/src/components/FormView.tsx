@@ -28,6 +28,7 @@ import {
 import { Assignments } from './Assignments'
 import { Tags } from './Tags'
 import { Comments } from './Comments'
+import { FirstSignInOffer, useFirstSignInOffer } from './FirstSignInOffer'
 import { PersonSignInMethods, managedBySignIn } from './PersonSignInMethods'
 import { SaveState } from './SaveState'
 import { PersonStanding, standingQuery } from './PersonStanding'
@@ -187,6 +188,10 @@ export function FormView({
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: a Person's External label is asked only while they are External.
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
+  // #1828: a new Person is offered the first sign-in their address allows, on unless turned off.
+  const addingPerson = isNew && table === 'Person'
+  const firstSignIns = useFirstSignInOffer(addingPerson)
+  const [declinedSignIns, setDeclinedSignIns] = useState<ReadonlySet<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
@@ -519,6 +524,11 @@ export function FormView({
       } else {
         delete payload.row_id
       }
+      // #1828: only what the form showed as on.
+      if (addingPerson) {
+        for (const column of Object.keys(payload)) if (managedBySignIn(table, column)) delete payload[column]
+        for (const m of firstSignIns(payload.email)) payload[m.column] = !declinedSignIns.has(m.column)
+      }
       // A typed-in ID is a create, never an upsert: through save_row an ID
       // already in use would be read as an update of that row (#324).
       const saved = asksRowId
@@ -568,8 +578,8 @@ export function FormView({
   const sections: ColumnDef[][] = [[]]
   for (const f of m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
-    // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
-    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
+    // #1267: a Person's Sign-In lines own its "expects … sign-in" switches; #1828: on a new one, the offer below the fields.
+    else if (!f.hidden && !managedBySignIn(table, f.column_name) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
       sections[sections.length - 1].push(f)
   }
   if (asksRowId) sections[0].unshift(ROW_ID_FIELD)
@@ -639,6 +649,17 @@ export function FormView({
         </div>
       )}
       </div>
+      {addingPerson && (
+        <div className="max-w-3xl">
+          <FirstSignInOffer email={String(values.email ?? '').trim()} methods={firstSignIns(values.email)} declined={declinedSignIns}
+            onChange={(column, on) => setDeclinedSignIns((was) => {
+              const next = new Set(was)
+              if (on) next.delete(column)
+              else next.add(column)
+              return next
+            })} />
+        </div>
+      )}
       {/* #1267 layout A: under a Person's details, how they sign in, then their identifiers. */}
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">

@@ -26,7 +26,7 @@ test('a Google account nobody set up reads plainly and offers the connected serv
   expect(button).toHaveTextContent('Sign in with StyleHR')
   const sentence = screen.getByTestId('sign-in-refused')
   expect(sentence).toHaveTextContent("This Google account isn't set up for")
-  expect(sentence).toHaveTextContent(/Ask your manager or IT to invite you\.$/)
+  expect(sentence).toHaveTextContent(/Ask your manager or IT to invite you\. If you were already added/)
   expect(sentence).not.toHaveTextContent('sign in with StyleHR')
   expect(sentence).not.toHaveTextContent('Access not provisioned')
   // Where no panel button offers it, the notice still names the service.

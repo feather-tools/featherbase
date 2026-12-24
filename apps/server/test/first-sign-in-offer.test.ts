@@ -48,7 +48,7 @@ describe('adding a person', () => {
 
 describe("a person's record", () => {
   test('says it for someone never signed in on an allowed domain, until it is set up or used', async ({ admin, api }) => {
-    await configureMicrosoft({ client_id: CLIENT, allowed_email_domains: 'lakeside.example' })
+    await configureMicrosoft({ allowed_email_domains: 'lakeside.example' })
     const meera = await makePerson({ email: 'Meera@Lakeside.example', full_name: 'Meera Nair' })
     expect(await onRecord(admin, meera)).toEqual(['microsoft'])
     await sql`update person set expects_microsoft_sign_in = true where row_id = ${meera}`
@@ -69,7 +69,7 @@ describe("a person's record", () => {
     expect(await onRecord(admin, meera)).toEqual([])
   })
 
-  test('says nothing for someone who has signed in, or holds that method already', async ({ admin, api }) => {
+  test('says nothing for someone who has signed in, or holds that method already', async ({ admin }) => {
     await configureMicrosoft({ client_id: CLIENT, allowed_email_domains: 'lakeside.example' })
     const signedIn = await makePerson({ email: 'devi@lakeside.example' })
     await sql`insert into activity_log (row_id, "user", operation) values ('al-1828', ${signedIn}, 'login')`
@@ -77,11 +77,10 @@ describe("a person's record", () => {
     const linked = await makePerson({ email: 'kavi@lakeside.example' })
     await linkIdentity(linked, { method: 'microsoft', subject: 'tenant/kavi' }, 'Administrator')
     expect(await onRecord(admin, linked)).toEqual([])
-    void api
   })
 
   test('nobody is marked by reading it: an unmarked person is still refused', async ({ admin, api }) => {
-    await configureMicrosoft({ client_id: CLIENT, allowed_email_domains: 'lakeside.example', new_person: 'create_if_email_domain_allowed' })
+    await configureMicrosoft({ allowed_email_domains: 'lakeside.example', new_person: 'create_if_email_domain_allowed' })
     const meera = await makePerson({ email: 'meera@lakeside.example' })
     await offers(admin)
     await onRecord(admin, meera)

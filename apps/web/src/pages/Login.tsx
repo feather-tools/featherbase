@@ -34,11 +34,14 @@ export function safeLoginNext(
 // `?error=<code>`, with `&via=microsoft` when Microsoft's. Only these codes
 // are explained; anything else reads as the generic failure, and the query
 // text itself is never shown. `provider` is the refusing method's label.
+// #1828: what an administrator does for someone added but never set up: which page, which button.
+const setUp = (provider: string) => `open your Person page and press Set Up beside ${provider}, under Sign-In`
+
 const REFUSALS: Record<string, (p: { appName: string; provider: string; service: string | null }) => string> = {
   not_provisioned: ({ appName, provider, service }) =>
-    `This ${provider} account isn't set up for ${appName}. Ask your manager or IT to invite you${service ? `, or sign in with ${service}.` : '.'}`,
+    `This ${provider} account isn't set up for ${appName}. Ask your manager or IT to invite you${service ? `, or sign in with ${service}.` : '.'} If you were already added, ask them to ${setUp(provider)}.`,
   not_allowed: ({ provider }) => `This account can't sign in with ${provider}. Ask your manager or IT for help.`,
-  address_in_use: ({ provider }) => `Another account already uses this ${provider} account's email address. Ask your manager or IT to link it for you.`,
+  address_in_use: ({ provider }) => `Another account already uses this ${provider} account's email address. If that account is yours, ask your administrator to ${setUp(provider)}. Then try again.`,
   google_off: ({ provider }) => `${provider} sign-in isn't available right now. Use another way to sign in.`,
   microsoft_off: ({ provider }) => `${provider} sign-in isn't available right now. Use another way to sign in.`,
   expired: () => 'The sign-in took too long or was started in another window. Please try again.',

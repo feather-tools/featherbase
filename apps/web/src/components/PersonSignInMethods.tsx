@@ -3,7 +3,7 @@ import { Link as RouterLink } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
-import { fmtInstantIST, raisedClasses } from '@featherbase/ui-kit'
+import { Notice, fmtInstantIST, raisedClasses } from '@featherbase/ui-kit'
 import { Button, TextInput, cardClasses } from '@featherbase/ui-kit'
 import { PrincipalLink, principalLabel, usePrincipalNameState } from '../lib/people'
 import { NO_AUTOFILL_FIELD, NO_AUTOFILL_FORM } from '../lib/no-autofill'
@@ -18,8 +18,9 @@ import { usePersonStanding } from './PersonStanding'
 // The button opens a small dialog asking only for that method's fields, so
 // no field on the page sits beside a button it does not belong to.
 
-/** The Person columns the Sign-In lines set, so a saved Person's fields leave
- *  them out wherever they are drawn generically (the form, the record pane). */
+/** The Person columns the Sign-In lines set (and, on a new Person, the First
+ *  Sign-In offer, #1828), so a Person's fields leave them out wherever they
+ *  are drawn generically (the form, the record pane). */
 const SIGN_IN_OWNS = new Set(['expects_google_sign_in', 'expects_microsoft_sign_in'])
 
 export function managedBySignIn(table: string, column: string): boolean {
@@ -104,6 +105,8 @@ export function PersonSignInMethods({ user, rowUpdatedAt, onRowChanged }: {
         expects_google_sign_in: boolean
         expects_microsoft_sign_in: boolean
         mail_transport: 'smtp' | 'email_sink'
+        /** #1828: the kinds whose first sign-in their address allows and nobody set up; empty once they signed in. */
+        first_sign_in: string[]
         /** #1257: whether a password invite can be sent, why not, and the latest. */
         password_invite: { offered: boolean; refusal: string | null; latest: PasswordInvite | null }
       }>(
@@ -292,6 +295,9 @@ export function PersonSignInMethods({ user, rowUpdatedAt, onRowChanged }: {
   const orphans = live.filter((i) => !shownKeys.has(i.method))
   const outsider = standing.data?.status === 'left' || standing.data?.status === 'none'
   const closedTo = (m: MethodInfo) => outsider && data.methods.some((x) => x.key === m.key && x.employees_only)
+  // #1828: added, never signed in, and refused if they tried: one button sets it up.
+  const missing = [google, microsoft].filter((m): m is MethodInfo => !!m && data.first_sign_in.includes(m.kind))
+  const missingLabels = missing.map((m) => m.label).join(' or ')
   const noWayIn = data && !data.has_password && !expectsGoogle && !expectsMicrosoft && live.length === 0
 
   /** One linked account or invite: what it is, and its one button. */
@@ -493,7 +499,20 @@ export function PersonSignInMethods({ user, rowUpdatedAt, onRowChanged }: {
   return (
     <section aria-labelledby="sign-in-heading" className="flex flex-col gap-2" data-testid="user-sign-in-methods">
       <h2 id="sign-in-heading" ref={heading} tabIndex={-1} className="text-sm font-medium text-ink-muted focus-visible:outline-none">Sign-In</h2>
-      {noWayIn && <p className="text-sm text-ink-muted">No way to sign in yet.</p>}
+      {missing.length > 0 ? (
+        <div data-testid="first-sign-in-missing">
+          <Notice tone="caution">
+            <p>They have never signed in, and their first {missingLabels} sign-in is not set up. Until it is, {missingLabels} sign-in refuses {data.email}.</p>
+            <Button variant="primary" className="mt-2" disabled={expect.isPending}
+              onClick={(e) => {
+                refocus.current = e.currentTarget
+                expect.mutate(Object.fromEntries(missing.map((m) => [`expects_${m.kind}_sign_in`, true])))
+              }}>
+              Set Up First Sign-In
+            </Button>
+          </Notice>
+        </div>
+      ) : noWayIn && <p className="text-sm text-ink-muted">No way to sign in yet.</p>}
       {data && google && (liveOf(google).length ? liveOf(google).map((i) => identityLine(i, google.label)) : (
         <MethodLine name={google.label} testid={expectsGoogle ? 'user-method-expected-google' : 'sign-in-line-google'}
           status={expectsGoogle ? <>Expected as <b className="font-medium text-ink">{data.email}</b>, when its domain is allowed</> : 'Not set up'}

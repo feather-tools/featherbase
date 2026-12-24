@@ -27,7 +27,7 @@ const saved = async (email: string) => {
 test('an address Microsoft sign-in allows is offered it, already on, and saved so', async ({ admin }) => {
   await microsoftFor('lakeside.example')
   await renderApp(NEW, admin)
-  const email = await screen.findByLabelText('email')
+  const email = await screen.findByLabelText('Email')
   // Nothing is said before there is an address to say it of, nor of the switches behind it.
   expect(screen.queryByTestId('first-sign-in-offer')).not.toBeInTheDocument()
   expect(screen.getByTestId('form-fields')).not.toHaveTextContent(/Expects (Google|Microsoft) sign-in/)
@@ -43,7 +43,7 @@ test('an address Microsoft sign-in allows is offered it, already on, and saved s
 test('turned off, the person is added without it', async ({ admin }) => {
   await microsoftFor('lakeside.example')
   await renderApp(NEW, admin)
-  await userEvent.type(await screen.findByLabelText('email'), 'arun@lakeside.example')
+  await userEvent.type(await screen.findByLabelText('Email'), 'arun@lakeside.example')
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Let them sign in with Microsoft' }))
   expect(await saved('arun@lakeside.example')).toEqual({ google: false, microsoft: false })
 })
@@ -52,7 +52,7 @@ test('an address changed to another domain is offered what that domain allows, a
   await microsoftFor('lakeside.example')
   await configureGoogle({ client_id: 'client-1', enabled: true, allowed_email_domains: 'riverbend.example' })
   await renderApp(NEW, admin)
-  const email = await screen.findByLabelText('email')
+  const email = await screen.findByLabelText('Email')
   await userEvent.type(email, 'ravi@lakeside.example')
   await screen.findByRole('checkbox', { name: 'Let them sign in with Microsoft' })
   await userEvent.clear(email)
@@ -69,7 +69,7 @@ test('a method that is off is not offered', async ({ admin }) => {
   await microsoftFor('lakeside.example')
   await configureMicrosoft({ enabled: false })
   await renderApp(NEW, admin)
-  await userEvent.type(await screen.findByLabelText('email'), 'devi@lakeside.example')
+  await userEvent.type(await screen.findByLabelText('Email'), 'devi@lakeside.example')
   expect(screen.queryByTestId('first-sign-in-offer')).not.toBeInTheDocument()
   expect(await saved('devi@lakeside.example')).toEqual({ google: false, microsoft: false })
 })
