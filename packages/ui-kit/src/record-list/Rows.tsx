@@ -6,7 +6,7 @@ import { EmptyState } from '../EmptyState'
 import { SelectAllRows } from '../BulkBar'
 import { ChevronDown, X } from '../icons'
 import type { ListSort } from '../list-columns'
-import { TABLE_CLASSES, cellClasses, headCellClasses } from '../TableLook'
+import { TABLE_CLASSES, cellClasses, columnJustifyClasses, headCellClasses } from '../TableLook'
 import { IconButton, Named, smallButtonClasses, type RangeSelection } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
 import { nextListSort } from './rules'
@@ -155,9 +155,9 @@ function Heading<R>({ column, room, sort, onSort, className }: { column: RecordC
   return (
     <th scope="col" aria-sort={on ? sort.dir === 'asc' ? 'ascending' : 'descending' : undefined} className={head(className, kind)}>
       {/* In a group every row says the same in its column: there is nothing to sort. */}
-      {!column.sort || name === room.group ? <span title={label} className="flex">{words}{few && <span className="sr-only">{label}</span>}</span>
+      {!column.sort || name === room.group ? <span title={label} className={cx('flex', columnJustifyClasses(kind))}>{words}{few && <span className="sr-only">{label}</span>}</span>
         : <button type="button" title={`Sort by ${label}`} aria-label={label} data-testid={`sort-${name}`} onClick={onSort}
-          className={cx('flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus', on ? 'text-ink' : 'text-inherit')}>{words}</button>}
+          className={cx('flex w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus', columnJustifyClasses(kind), on ? 'text-ink' : 'text-inherit')}>{words}</button>}
     </th>
   )
 }
