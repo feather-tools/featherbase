@@ -6,7 +6,8 @@
 
 A page of an app, or of the Admin, SHALL be able to remember a person's own choice, such as how a list is laid out, as
 simply as any other state of the page and with nothing declared. The choice SHALL be the person's on every device. Two
-apps SHALL never overwrite each other's choices, even under one name.
+apps SHALL never overwrite each other's choices, even under one name. Only what the person picks SHALL become their
+choice; what a link or the page itself sets SHALL be shown and not kept.
 
 #### Scenario: A choice follows the person to another device
 

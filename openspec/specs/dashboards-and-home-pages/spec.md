@@ -156,8 +156,8 @@ row, last opened list, and last search.
 
 Once the user has kept returning to the same couple of destinations across
 several separate days, the home page SHALL offer to pin them together, and
-pinning replaces that offer with shortcuts to those destinations that stay
-until the user unpins them.
+pinning replaces that offer with shortcuts to those destinations that stay,
+on every device, until the user unpins them.
 
 #### Scenario: A routine gets offered as a pin
 
@@ -181,7 +181,8 @@ have opened and searched, visible to no one but them.
 
 A System Manager SHALL be able to switch the activity trail to a team view,
 which shows everyone's changes and sign-ins but never what a colleague
-merely looked at. Each row SHALL name the person and show their main role
+merely looked at. The view they pick SHALL be the one they next see, on every
+device. Each row SHALL name the person and show their main role
 (System Manager if they hold it, otherwise another role they hold; nothing
 for someone with no role), and SHALL NOT show an opaque id or an email address.
 
