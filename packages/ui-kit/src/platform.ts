@@ -240,6 +240,8 @@ const DESCRIPTION = /:(meta|backlinks)$/
 class Reads {
   private readonly reads = new Map<string, Read>()
   constructor(readonly calls: PlatformCalls) {
+    // An app's own tests make its client, and draw its pages, with no browser.
+    if (typeof window === 'undefined') return
     window.addEventListener(CHANGED, (e) => {
       const change = (e as CustomEvent<Change>).detail
       if (change.from !== this) void this.changed(change.topics)
