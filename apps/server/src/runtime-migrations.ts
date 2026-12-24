@@ -57,6 +57,8 @@ const alterable = z.object({
   reqd: z.boolean().nullable(),
   unique: z.boolean().nullable(),
   default_value: z.string().nullable(),
+  // needs-column: the column that must be filled first.
+  needs_column: z.string().nullable(),
   hidden: z.boolean().nullable(),
   description: z.string().nullable(),
   // #1340: whether the shared list shows the column; what people read only.
@@ -283,6 +285,8 @@ function renameColumnIn(table: DeclaredTable, from: string, to: string) {
   if (table.search_columns?.includes(from)) table.search_columns = table.search_columns.map((c) => c === from ? to : c)
   // #1345: and the column through which a row is a person's record.
   if (table.person_column === from) table.person_column = to
+  // needs-column: and what needs it.
+  for (const c of table.columns) if (c.needs_column === from) c.needs_column = to
   table.id_pattern = renameNamingColumn(table.id_pattern, from, to)
 }
 function setProperties(target: Column, values: Alterable) {
