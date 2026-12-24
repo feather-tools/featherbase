@@ -79,6 +79,11 @@ describe('a question', () => {
     await closeUnanswered(w.asha, other)
     expect((await one(w.asha, w.racks, 'When?'))!.question!.no_longer_needed).toEqual({ words: null })
     expect((await toldOf(w.ravi)).filter((told) => told.includes('No answer is needed'))).toEqual([])
+    // whoever was still writing an answer, or passing it on, is told what happened
+    const gone = await ask(w.asha, w.racks, w.dev, 'Where?')
+    await closeUnanswered(w.asha, gone)
+    await expectRefused(answer(w.dev, w.racks, gone, 'Here'), 409, 'was closed')
+    await expectRefused(passOn(w.dev, gone, w.meena), 409, 'was closed')
     const third = await ask(w.asha, w.racks, w.dev, 'Who?')
     await sql`delete from has_role where parent = ${w.asha.user!} and role = 'Conv Commenter'`
     expect((await one(w.asha, w.racks, 'Who?'))!.may).not.toContain('close_unanswered')
