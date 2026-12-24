@@ -176,6 +176,16 @@ test('chosen people read who they are, as the list did and never by their id, al
   expect(posts).toEqual([['/api/people/labels', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb', 'psn_aaaaaaaaaaaaaaaaaaaa'] }]])
 })
 
+test('a chosen person shows their email only where someone else would read the same', async () => {
+  const { calls } = client()
+  const post = calls.post
+  calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { role: 'Staff', email: 'asha.1@example.test' }, alike: true } } } as T : post<T>(path, body)
+  render(<PlatformProvider calls={calls}><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Asha Rao · Staff · asha.1@example.test'))
+  expect(screen.getByTestId('person-label')).toHaveTextContent('Asha Rao · Staff · asha.1@example.test')
+})
+
 test('picking a person hands the page their id and name', async () => {
   const picked = vi.fn()
   const { calls } = client()
