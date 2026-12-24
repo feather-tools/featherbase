@@ -11,15 +11,13 @@ import { ownRecordPage, runPackageAction } from './runtime-packages'
  *  one ticket. */
 export async function makeTicketFrom(comment: string, title: unknown, user: string): Promise<{ row_id: string }> {
   const doc = await getDoc('Comment', comment, user)
-  const refused = () => new AppError('PermissionError', 'You can\'t make a ticket here')
-  if (!(await mayMakeTickets(user))) throw refused()
   // An app's record opens on the app's page: not everyone who comments there can open the Admin.
   const [table, row] = [String(doc.ref_table), String(doc.ref_name)]
   const payload = { title, original: doc.content, details: { open: {
     label: 'The comment it came from', href: `${ownRecordPage(table, row) ?? rowHref(table, row)}#comment-${encodeURIComponent(comment)}` } } }
   const key = `comment-${comment}-${createHash('sha256').update(`${user} ${String(title)}`).digest('hex').slice(0, 16)}`
-  const made = await withTickets(() => runPackageAction(TICKETS_APP, 'create', { idempotencyKey: key, payload }, user), null)
-  if (!made) throw refused()
+  const made = await mayMakeTickets(user) ? await withTickets(() => runPackageAction(TICKETS_APP, 'create', { idempotencyKey: key, payload }, user), null) : null
+  if (!made) throw new AppError('PermissionError', 'You can\'t make a ticket here')
   const { ticket } = made.result as { ticket: { row_id: string } }
   await sql`insert into comment_ticket (comment, ticket) values (${comment}, ${ticket.row_id}) on conflict do nothing`
   return { row_id: ticket.row_id }

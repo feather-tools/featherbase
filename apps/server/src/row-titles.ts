@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { recordStatus, rowDisplayTitle, type RecordStatus } from 'shared'
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, orWhenRefused } from './errors'
 import { scopedWhere } from './query'
 import { getDoc } from './document'
 import { principalNames } from './people-directory'
@@ -97,7 +97,7 @@ async function sharedTitles(user: string, refs: readonly RowRef[], opts: { title
     where (person = ${user} or service_account = ${user}) and read = true and share_name in ${sql([...new Set(refs.map((r) => r.row_id))])}`
   const out: RowTitle[] = []
   for (const { table, row_id } of refs.filter((r) => shares.some((s) => s.share_table === r.table && s.share_name === r.row_id))) {
-    const row = await getDoc(table, row_id, user).catch((err: unknown) => (err instanceof AppError ? null : Promise.reject(err)))
+    const row = await orWhenRefused(() => getDoc(table, row_id, user), () => null)
     if (!row) continue
     const meta = await getMeta(table)
     const column = meta.columns.find((c) => c.column_name === meta.title_column)

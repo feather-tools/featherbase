@@ -21,7 +21,8 @@ const n = (x: number) => x.toLocaleString('en-US')
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 async function dropFile(page: Page, name: string, buffer: Buffer): Promise<void> {
-  // The owner's review (17-Nov): Import Data is a link in the sidebar's Data group.
+  // #1623: Import Data is one of the tools on the Settings page, not a sidebar line.
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await page.getByRole('link', { name: 'Import Data' }).click()
   await expect(page).toHaveURL(/\/admin\/import$/)
   await expect(page.getByTestId('iw-dropzone')).toBeVisible()
