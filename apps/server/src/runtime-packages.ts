@@ -32,6 +32,7 @@ import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
 import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
+import { neededColumnProblems } from './needs-column'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
 // Public v1 hook contract is structural: apps never import core classes.
@@ -535,6 +536,11 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   }
   const names = new Set(manifest.tables.map(t => t.name))
   const provider = manifest.scopeProvider
+  // needs-column: a column's needed column is one of its Table's own, never itself, and never on a required column.
+  for (const table of manifest.tables) {
+    const [problem] = Object.values(neededColumnProblems(table.columns))
+    if (problem) throw new Error(`${table.name}: ${problem}`)
+  }
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
   if (provider) {

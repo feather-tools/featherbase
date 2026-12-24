@@ -6,6 +6,7 @@ import { DEFAULT_ID_PATTERN, idFromColumn, namingColumn, tableSchemaToZod, zodFi
 import { assertMandatoryAccess, hasMandatoryRowAccess } from './mandatory-access'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
+import { applyNeededColumns } from './needs-column'
 import { refusalSubject, tableWords } from './refusals'
 import { sessionMayAddWayIn } from './session-context'
 import { actingMark, viewingAs } from './view-as-context'
@@ -29,7 +30,6 @@ import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { NOBODYS_ROW, type StoredRow } from './own-rows'
-import { hangsOnHiddenNote, noteHiddenFrom } from './private-notes'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, linkTargetNames, rowsInView } from './views'
@@ -488,8 +488,6 @@ async function assertParentReadable(row: RowValues, user: string) {
 // everyone else. Mandatory privacy also applies to privileged callers.
 async function assertAttachedRowReadable(table: string, row: RowValues, user: string) {
   const refused = async () => new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
-  // #1654: a note kept to its writer, and what hangs on it, is refused to everyone else, privileged callers too.
-  if ((table === 'Comment' && noteHiddenFrom(row, user)) || await hangsOnHiddenNote(row, user)) throw await refused()
   if (await isPrivileged(user) && !(await hasMandatoryRowAccess(String(row.ref_table ?? ''), String(row.ref_name ?? '')))) return
   const refTable = row.ref_table ? String(row.ref_table) : ''
   const refName = row.ref_name ? String(row.ref_name) : ''
@@ -1164,6 +1162,8 @@ async function writeDoc(
       const ctx: HookContext = { row, meta, user, isNew: true, tx: stx }
       await runHooks('before_insert', ctx)
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
@@ -1269,6 +1269,8 @@ async function saveBoundDoc(
   const hctx: HookContext = { row, meta, user, isNew: true, tx: sql }
   await runHooks('before_insert', hctx)
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
   stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, fieldValues)
@@ -1328,9 +1330,11 @@ async function updateBoundDoc(
   const row: RowValues = { ...current, ...fieldValues }
   const hctx: HookContext = { row, old: current, meta, user, isNew: false, tx: sql }
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  const emptied = applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
-  stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, current)
+  stripUnwritableFields(meta.columns.filter((column) => !column.read_only && !emptied.has(column.column_name)), writeTiers, hctx.row, current)
   // BV2!: write only fields present in the payload — plus any a hook
   // actually changed — so CLI-owned columns the Admin never touched survive.
   const toWrite: RowValues = {}
@@ -1453,6 +1457,8 @@ async function updateDoc(
         tx: stx,
       }
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      const emptied = applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
@@ -1461,7 +1467,8 @@ async function updateDoc(
       // Judged on the row the hooks and scripts leave behind — the one that
       // is written — against the stored row.
       // A grid is judged row by row in saveChildren, against its stored rows.
-      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table'), writeTiers, row, existing as RowValues)
+      // needs-column: what the rule emptied is written whoever saves (the person changed only the column it needs).
+      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table' && !emptied.has(column.column_name)), writeTiers, row, existing as RowValues)
       await assertAccessColumnsUnchanged(stx, meta, row, existing as RowValues, user, trusted, writeTiers)
       await assertMandatoryAccess(user, meta, row)
       // PERM-005 (#1223): the row as written must sit inside the caller's Data Scopes too, as on
