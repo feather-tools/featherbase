@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { type TableMeta } from '../lib/meta'
 import { RESERVED, SNAKE, TARGET_REQUIRED_TYPES } from '../lib/column-rules'
-import { buttonClasses, inputClasses, touchLinkClasses } from '@featherbase/ui-kit'
+import { buttonClasses, inputClasses, touchLinkClasses, Select } from '@featherbase/ui-kit'
 import { tableOptionLabel, usePickableTables } from '../lib/session'
 
 // #1024: what can be chosen as a title. A link's value is the other row's id, so
@@ -173,8 +173,8 @@ export function LinkRow({ def, column, onDone }: {
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
         {family.length > 1 && (
-          <select
-            className={inputClasses('w-48 py-0.5')}
+          <Select
+            className="w-48 py-0.5"
             aria-label={`Table ${name} links to`}
             data-testid={`ce-link-target-${name}`}
             value={column.reference_table}
@@ -182,7 +182,7 @@ export function LinkRow({ def, column, onDone }: {
             onChange={(e) => change.mutate({ column_type: 'Reference', reference_table: e.target.value })}
           >
             {family.map((t) => <option key={t.row_id} value={t.row_id}>{tableOptionLabel(t)}</option>)}
-          </select>
+          </Select>
         )}
         <button
           type="button"
@@ -213,8 +213,8 @@ export function LinkRow({ def, column, onDone }: {
     )
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <select
-        className={inputClasses('w-44 py-0.5')}
+      <Select
+        className="w-44 py-0.5"
         aria-label={`Table ${name} links to`}
         value={target}
         onChange={(e) => setTarget(e.target.value)}
@@ -225,7 +225,7 @@ export function LinkRow({ def, column, onDone }: {
             {tableOptionLabel(t)}
           </option>
         ))}
-      </select>
+      </Select>
       <button
         type="button"
         className={buttonClasses({ variant: 'primary', className: 'py-0.5' })}

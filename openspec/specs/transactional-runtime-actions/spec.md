@@ -36,7 +36,7 @@ for exact-identity upgrade planning but SHALL NOT acquire a default policy.
 #### Scenario: absent_policy_requires_explicit_upgrade
 - **WHEN** an exact installed historical action artifact has no policy declaration
 - **THEN** actions fail with an operator-visible upgrade requirement and stored
-  data/results remain intact for an explicit reviewed package upgrade
+  data/results remain intact for an explicit reviewed app upgrade
 
 ### Requirement: action_helpers_preserve_caller_authority
 
@@ -49,7 +49,7 @@ raw SQL transaction or caller override.
 Helpers SHALL restrict access to declared tables (the app's own or another
 app's), ordinary caller table, row, field and reference permissions, and
 current app availability. On Featherbase's own tables the caller's permissions
-SHALL decide, as on any other; the package declares no permissions for them.
+SHALL decide, as on any other; the app declares no permissions for them.
 Bound sources and privileged platform configuration SHALL be refused. Activity
 reads SHALL require document read access and redact inaccessible version fields.
 Comment helpers SHALL be append-only; discussion reads SHALL use the authorized
@@ -232,21 +232,31 @@ An action SHALL be able to name the people who, besides those its grants already
 
 ### Requirement: Only someone who reads the row names its readers
 
-The host SHALL refuse to name readers for a caller who cannot read the row, and SHALL leave alone a share that lets someone change the row.
+The host SHALL refuse to name readers for a caller who cannot read the row, and SHALL leave alone every share a person gave.
 
 #### Scenario: Someone who cannot read the row cannot name its readers
 
 - **WHEN** the action runs for someone who cannot read the row
 - **THEN** it is refused and nobody is named
 
+#### Scenario: A person's share outlives the app's named readers
+
+- **WHEN** a person has shared the row with a colleague, and an action then names other readers
+- **THEN** the colleague still opens the row
+
 ### Requirement: A read asks whether its caller was named a reader
 
-An app's action or read SHALL be able to ask whether its caller is one of the people named to read a row, and the answer SHALL be no once that row no longer opens for them.
+An app's action or read SHALL be able to ask whether its caller reads a row because an app named them or a person shared it with them, and the answer SHALL be no once that row no longer opens for them.
 
 #### Scenario: A colleague who was not named
 
 - **WHEN** a read asks for someone who reads the row only through their own role
 - **THEN** the answer is no
+
+#### Scenario: A colleague it was shared with
+
+- **WHEN** a read asks for someone a person shared the row with
+- **THEN** the answer is yes, and no once the share is taken back
 
 ### Requirement: An action or read counts rows as its caller
 An app's action or read SHALL count the rows of a Table it may read that match a filter, as its caller: rows

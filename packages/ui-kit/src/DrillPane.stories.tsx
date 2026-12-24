@@ -72,6 +72,15 @@ export const AtTheBottom: Story = { args: { place: 'bottom' } }
 
 export const NoActions: Story = { args: { actions: undefined } }
 
+export const WithAWayBack: Story = {
+  name: 'Opened from another record',
+  args: { back: { label: 'Lakeside', onBack: fn() } },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Lakeside' }))
+    await expect(args.back!.onBack).toHaveBeenCalled()
+  },
+}
+
 export const LongTitleWraps: Story = {
   name: 'A long title wraps beside Close',
   args: { kind: 'Asset', title: 'Kirloskar 62.5 kVA diesel generator set at the Thampanoor Junction store, opposite the central bus stand · DG-SET-0042' },

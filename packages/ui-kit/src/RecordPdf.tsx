@@ -1,9 +1,10 @@
-// #1662: a record's PDF, from the Admin's print page or any package's page. It downloads through the kit's calls, so
+// #1662: a record's PDF, from the Admin's print page or any app's page. It downloads through the kit's calls, so
 // it goes with the page's sign-in and app versions and holds only what the person may read; a plain link carries
 // neither and is refused once an app has had a migration. Not a write: downloading changes nothing.
 import { useState } from 'react'
 import { buttonClasses } from './Button'
 import { usePlatform } from './platform'
+import { saveFile } from './save-file'
 
 /** Where the platform makes a record's PDF: its Table's default print format unless `format` names another
  *  (`standard` for the plain layout), and its letterhead unless `letterHead` names another (`none` for none). */
@@ -15,17 +16,6 @@ export function recordPdfPath(table: string, row: string, { format, letterHead }
   return query.size ? `${path}?${query}` : path
 }
 
-/** Saves a file the way a link with `download` would. */
-function save(blob: Blob, name: string) {
-  const href = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = href
-  link.download = name
-  link.click()
-  // A browser may start the download after the click returns (Safari does): the address stays a minute.
-  setTimeout(() => URL.revokeObjectURL(href), 60_000)
-}
-
 export function RecordPdf({ table, row, format, letterHead }: { table: string; row: string; format?: string; letterHead?: string }) {
   const calls = usePlatform()
   const [making, setMaking] = useState(false)
@@ -35,7 +25,7 @@ export function RecordPdf({ table, row, format, letterHead }: { table: string; r
     setMaking(true)
     try {
       const file = await calls.download(recordPdfPath(table, row, { format, letterHead }))
-      save(file.blob, file.name ?? `${row}.pdf`)
+      saveFile(file.blob, file.name ?? `${row}.pdf`)
     } catch (e) {
       // A refusal carries the platform's words and status; a PDF that never arrived carries no status.
       const refused = typeof (e as { status?: unknown } | null)?.status === 'number'

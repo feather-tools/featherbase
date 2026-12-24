@@ -9,7 +9,7 @@ import { RecordLink, RecordPagesProvider } from './RecordLink'
  * link".)
  *
  * One record (a person, a store, a section, a department, a ticket) as a link to it: its readable name,
- * then who or what it is (`detail`, #1216's identity line, "E1001 · Team Leader · Lakeside"), after a
+ * then who or what it is (`detail`, #1216's identity line, "E1001 · Team Leader at Lakeside"), after a
  * middle dot or under the name with `layout="two-lines"`. It opens the app's own page for that Table
  * when the app maps one (`RecordPagesProvider`), else the Featherbase record. Only a record the viewer may
  * not open (`canOpen={false}`) is drawn as plain text, in the same words. Never pass an opaque id as the
@@ -20,7 +20,7 @@ const meta = {
   component: RecordLink,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-  args: { table: 'Employee', rowId: 'E1001', name: 'Kumar', detail: 'E1001 · Team Leader · Lakeside' },
+  args: { table: 'Employee', rowId: 'E1001', name: 'Kumar', detail: 'E1001 · Team Leader at Lakeside' },
 } satisfies Meta<typeof RecordLink>
 export default meta
 type Story = StoryObj<typeof meta>

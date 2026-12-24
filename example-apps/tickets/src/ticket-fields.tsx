@@ -1,3 +1,4 @@
+import { Dropdown } from '@featherbase/ui-kit'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { RecordData } from './api'
 import { REPORT_FEEDBACK } from './report-feedback'
@@ -19,7 +20,7 @@ export function TypeSelect({
   onChange: (value: string) => void
 }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <Dropdown value={value} onChange={(e) => onChange(e.target.value)}>
       {!kinds[value] && configuredTypes[value]?.enabled === false && <option value={value}>{configuredTypes[value].label}</option>}
       {!kinds[value] && !configuredTypes[value] && <option value={value}>{stateLabel(value)}</option>}
       {/* #1240: feedback on a report is raised from the report, so it is offered only to a ticket that already is one. */}
@@ -33,7 +34,7 @@ export function TypeSelect({
           {type.label}
         </option>
       ))}
-    </select>
+    </Dropdown>
   )
 }
 export function Structured({
@@ -62,7 +63,7 @@ export function Structured({
               ) : field.type === 'person' ? (
                 <PersonPicker value={value} required={field.required} onChange={set} />
               ) : field.type === 'choice' || field.type === 'link' ? (
-                <select value={value} required={field.required} onChange={(e) => set(e.target.value)}>
+                <Dropdown value={value} required={field.required} onChange={(e) => set(e.target.value)}>
                   <option value="">Choose…</option>
                   {(field.type === 'choice'
                     ? (field.choices ?? []).map((choice) => ({ value: choice, label: choice }))
@@ -72,7 +73,7 @@ export function Structured({
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </Dropdown>
               ) : (
                 <input type={field.type === 'date' ? 'date' : 'text'} value={value} required={field.required} onChange={(e) => set(e.target.value)} />
               )}
@@ -95,8 +96,8 @@ export function Structured({
     </div>
   )
 }
-// Any Person the signed-in person may see, found by name through the
-// platform's people picker (the Person permission applies).
+// Any person, found by name or email address through the platform's people
+// picker, which answers anyone signed in (#1771).
 function PersonPicker({ value, required, onChange }: { value: string; required: boolean; onChange: (value: string) => void }) {
   const [query, setQuery] = useState(''),
     [found, setFound] = useState<{ row_id: string; label: string }[]>([]),
@@ -109,7 +110,7 @@ function PersonPicker({ value, required, onChange }: { value: string; required: 
       }).catch(() => null)
       if (!response?.ok) {
         setFound([])
-        setNote('You cannot look people up here.')
+        setNote('People could not be read.')
         return
       }
       setNote('')
@@ -120,13 +121,13 @@ function PersonPicker({ value, required, onChange }: { value: string; required: 
   return (
     <>
       <input type="search" placeholder="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <select value={value} required={required} onChange={(e) => onChange(e.target.value)}>
+      <Dropdown value={value} required={required} onChange={(e) => onChange(e.target.value)}>
         <option value="">Choose…</option>
         {value && !found.some((p) => p.row_id === value) && <option value={value}>{person(value)}</option>}
         {found.map((p) => (
           <option key={p.row_id} value={p.row_id}>{p.label}</option>
         ))}
-      </select>
+      </Dropdown>
       {note && <small className="fine">{note}</small>}
     </>
   )

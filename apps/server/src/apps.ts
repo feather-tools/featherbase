@@ -31,7 +31,7 @@ import {
 // declare Tables and doc_events (lifecycle hooks on ANY Table, including
 // ones it doesn't own). Installing an app materializes its Tables and wires
 // its hooks. Legacy in-process samples still have a destructive test teardown.
-// Runtime packages expose disable only: remove-code and delete-data are
+// Runtime apps expose disable only: remove-code and delete-data are
 // distinct future operations, never aliases for that legacy teardown.
 //
 // App CODE (manifests + hook functions) lives in the process; the
@@ -126,7 +126,7 @@ export interface AppManifest {
   // "*" key hooks EVERY Table.
   doc_events?: Record<string, Partial<Record<HookEvent, Hook>>>
   // ADR 0030 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
-  // They run after the Table's own hooks, in package-name order, and stop while the app is off.
+  // They run after the Table's own hooks, in app-name order, and stop while the app is off.
   rule_tables?: string[]
   // Recurring jobs this app schedules. Wired as
   // job handlers + a Scheduled Job row while the app is installed.
@@ -138,7 +138,7 @@ const available = new Map<string, AppManifest>()
 // Controllers currently wired for each installed app, for clean removal.
 const wired = new Map<string, TableController[]>()
 
-// ADR 0030: on a Table some package known here adds rules to, each such package's rules run only while
+// ADR 0030: on a Table some app known here adds rules to, each such app's rules run only while
 // its installation says it is on, wherever it was switched (the CLI, another server).
 setRuleGate((table) => {
   const declarers = [...available.values()].filter((manifest) => manifest.rule_tables?.includes(table)).map((manifest) => manifest.name)
@@ -488,7 +488,7 @@ export async function listInstalledApps() {
     version: r.package_version as string | null,
     activationPending: r.activation_pending === true,
     recovery: r.runtime_package && !r.package_version
-      ? 'Unversioned legacy installation: recover its reviewed package version and complete declaration; do not guess or reset data'
+      ? 'Unversioned legacy installation: recover its reviewed version and complete declaration; do not guess or reset data'
       : r.activation_pending ? 'Activate the committed version after restoring its exact artifact'
         : r.runtime_package && !available.get(r.name as string)?.runtime_package
           ? 'Restore the exact installed artifact in configured application paths and restart; do not downgrade or reset data'
@@ -635,8 +635,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // Cast the JSON text to jsonb explicitly — passing a JS string to a jsonb
   // column would otherwise double-encode it as a JSON string.
   await sql`
-    insert into installed_app (name, tables, roles, perms, waiting_grants, fixtures, sources, manifest)
-    values (${manifest.name}, ${sql.json(created)}, ${sql.json(access.roles)},
+    insert into installed_app (name, tables, adopted_tables, roles, perms, waiting_grants, fixtures, sources, manifest)
+    values (${manifest.name}, ${sql.json(created)}, ${sql.json(adopted.map((a) => a.table))}, ${sql.json(access.roles)},
             ${sql.json(access.perms)}, ${sql.json(access.waiting as never)}, ${sql.json(fixtures as never)},
             ${sql.json(provisioned.sources)},
             ${stored == null ? null : sql.json(stored as never)})`
@@ -683,7 +683,7 @@ export async function installApp(name: string): Promise<InstallResult> {
     // install's wiring is never in reach of a rollback.
     if (await isInstalled(name)) throw new AppError('ConflictError', `App ${name} is already installed`)
     if (!manifest.runtime_package) return installAtomically(name, () => materialize(manifest, null))
-    // A selected runtime package's manifest comes from runtime-packages.ts,
+    // A selected runtime app's manifest comes from runtime-packages.ts,
     // which always gives it its jobs, identity and runtime manifest.
     await (await import('./runtime-packages')).verifySelectedRuntimePackage(name)
     return installAtomically(name, async () => {
@@ -823,7 +823,7 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     if (view) throw new AppError('ValidationError', `Cannot uninstall ${name}: the view ${view.name} is based on ${t}. Delete that view first.`)
   }
   // ADR 0030: the same link check deleting a Table makes. A link from a Table that stays (another
-  // package's, the platform's or a hand-made one) would break when the drop below cascades past it.
+  // app's, the platform's or a hand-made one) would break when the drop below cascades past it.
   for (const t of tables) {
     const blockers = await tableLinkBlockers(t, tables)
     if (blockers.length)
@@ -849,6 +849,8 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     await sql`delete from table_def where name = ${t}`
     // #1650: people's stars on its rows, which a later install's rows must not inherit.
     await sql`delete from starred_record where ref_table = ${t}`
+    // #1661: and shares of them, which would open those rows.
+    await sql`delete from share where share_table = ${t}`
     await sql.unsafe(`drop table if exists ${tbl} cascade`)
     invalidateMeta(t)
   }
@@ -897,7 +899,7 @@ export async function loadInstalledApps(): Promise<void> {
 /** #912: an app the database says is installed and enabled, but which this
  *  process has not wired, because another process (the CLI, another server)
  *  installed or enabled it while this one ran. Wire it now, exactly as boot
- *  would, when this server holds its exact package; answer whether it runs. */
+ *  would, when this server holds its exact version; answer whether it runs. */
 export async function activateInstalledApp(name: string): Promise<boolean> {
   if (activeApps.has(name)) return true
   const [r] = await sql`select * from installed_app where name = ${name}`
@@ -920,12 +922,12 @@ export function setAppEnabled(name: string, enabled: boolean) {
   return appOperation(async () => {
     const [row] = await sql`select runtime_package, activation_pending from installed_app where name = ${name}`
     if (!row?.runtime_package)
-      throw new AppError('ValidationError', 'Enable/disable requires an installed runtime package')
+      throw new AppError('ValidationError', 'Enable/disable requires an app installed from its own files')
     if (enabled && row.activation_pending)
       throw new AppError('ConflictError', 'Activate the committed upgrade before enabling the application')
     const manifest = available.get(name)
     if (enabled && !manifest?.runtime_package)
-      throw new AppError('ValidationError', `Compatible package code for ${name} is unavailable`)
+      throw new AppError('ValidationError', `Compatible code for ${name} is unavailable`)
     if (enabled) await (await import('./runtime-packages')).verifySelectedRuntimePackage(name)
     await sql`update installed_app set enabled = ${enabled} where name = ${name}`
     // #700: enabling re-creates any of its job rows that are missing and

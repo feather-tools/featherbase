@@ -16,7 +16,7 @@ export function RenameTable({ table, noun, className = buttonClasses() }: { tabl
   const [name, setName] = useState(table)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // ADR 0030: other packages' rules on this Table name it by its old name, so a rename stops them.
+  // ADR 0030: other apps' rules on this Table name it by its old name, so a rename stops them.
   const rules = useQuery({
     queryKey: ['table-rules', table],
     queryFn: () => api.get<{ rules: { app: string; title: string; validate?: string; guard?: string }[] }>(`/api/table_def/${encodeURIComponent(table)}/rules`),

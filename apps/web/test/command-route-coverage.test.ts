@@ -12,6 +12,7 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/connect': 'an agent\'s sign-in request: opened by the agent with its own query (#1207)',
   '/featherbase/reset-password': 'credential recovery entry flow',
   '/featherbase/set-password': 'password invite entry flow (#1257)',
+  '/featherbase/questions-and-notes': 'own page, from the sidebar and page catalogue (#1654)',
   '/featherbase/starred': 'own page, from the sidebar and page catalogue (#1650)',
   '/featherbase/unavailable': 'reached by a redirect for an address with nothing there (#1328)',
   '/featherbase/oauth-callback': 'one-time authentication callback',
@@ -55,6 +56,8 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/source/$name': 'manager readable Data Sources',
   '/featherbase/admin/source/$name/copy': 'requires a selected warehouse database, schema and table',
   '/featherbase/admin/dashboard/$name': 'scoped readable Dashboards',
+  // #1410: a runtime page, reached from its module's Home page (the Pages card).
+  '/featherbase/admin/page/$name': 'the pages a person may open, listed on their module\'s Home page',
   '/featherbase/admin/table/$table/naming': 'requires a selected Table',
   // #1340: an app's action previewed before it runs, reached from that Table's Record actions.
   '/featherbase/admin/table/$table/run/$action': 'requires a selected Table and an action its app offers',

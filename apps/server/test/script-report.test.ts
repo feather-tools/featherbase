@@ -1,6 +1,6 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
-import { expectApiError, expectStatus } from './fixtures'
+import { createUserWithRole, expectApiError, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { loadScriptReports, runScriptReport, scriptReportMeta, registerScriptReport } from '../src/script-report'
@@ -94,8 +94,8 @@ describe('RPT-005: script reports', () => {
       status: 417, type: 'ValidationError', message: `417 ValidationError: ${report} is not a Script Report`,
     })
     expect(await admin.get(`/api/table/Report/${encodeURIComponent(report)}`)).toEqual(before)
-    const chart = await admin.post<{ data: { label: string; value: number }[] }>('/api/report_chart', { report })
-    expect(chart.data).toContainEqual({ label: 'Administrator', value: 0 })
+    const chart = await admin.get<{ data: { label: string; value: number }[] }>(`/api/chart?of=${encodeURIComponent(JSON.stringify({ report }))}`)
+    expect(chart.data).toContainEqual({ label: 'Administrator', value: 0, row_id: 'Administrator' })
   })
 
   test('refuses a script report without a registered script name', async ({ admin }) => {
@@ -138,5 +138,26 @@ describe('RPT-005: script reports', () => {
     const nobody = await createUser({ email: 'sr.nobody@example.com', fullName: 'No Roles' })
     // Without read access to the Report itself, the script never runs.
     await expect(runScriptReport('SR Srv Scoped', {}, String(nobody.user))).rejects.toMatchObject({ type: 'PermissionError' })
+  })
+
+  test('someone who may open the Report but not read its rows gets none of them', async ({ admin, createUser }) => {
+    await setup(admin)
+    await admin.post('/api/save_row', {
+      table: 'Report',
+      row: { row_id: 'SR Srv People', ref_table: 'Person', report_type: 'Script Report', report_script: 'Person Report' },
+    })
+    const reader = await createUserWithRole(admin, createUser, { role: 'SR Report Opener', table: 'Report', can_read: true })
+    await expectApiError(reader.post('/api/run_script_report', { report: 'SR Srv People' }), { status: 403, type: 'PermissionError' })
+  })
+
+  test('the export log names the report exported, and only for someone who may open it', async ({ admin, createUser }) => {
+    await setup(admin)
+    const reader = await createUserWithRole(admin, createUser, { role: 'SR Report Opener', table: 'Report', can_read: true })
+    const stranger = await createUser({})
+    await reader.post('/api/access_log', { table: 'Report', row: REPORT, method: 'csv' })
+    await expectApiError(stranger.post('/api/access_log', { table: 'Report', row: REPORT, method: 'csv' }), { status: 403 })
+    await expectApiError(reader.post('/api/access_log', { table: 'Report', row: 'No such report', method: 'csv' }), { status: 404 })
+    expect(await sql`select "user", reference_name, method from access_log where operation = 'export' and ref_table = 'Report'`)
+      .toEqual([{ user: reader.user, reference_name: REPORT, method: 'csv' }])
   })
 })

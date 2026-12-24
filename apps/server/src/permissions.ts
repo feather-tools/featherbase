@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { isDeepStrictEqual } from 'node:util'
 import { sql } from './db'
 import { viewingAs } from './view-as-context'
@@ -202,18 +203,35 @@ export async function hasPermission(
   return (await permissionScope(user, table, action)) !== 'none'
 }
 
-// PERM-008: is this specific row shared with the user for this action?
+// #1661: which shares count while `fn` runs. 'none': only what roles and scopes give. 'app': those, and the
+// shares an app set itself (setReaders). Everything else of an ordinary check stays as it is.
+const countedShares = new AsyncLocalStorage<'none' | 'app'>()
+export const countingShares = <T>(which: 'none' | 'app', fn: () => Promise<T>): Promise<T> => countedShares.run(which, fn)
+
+// PERM-008: is this specific row shared with the user for this action? A share past its last day counts
+// for nothing: `share_in_force` leaves it out (migration 0201).
 export async function isSharedWith(
   user: string,
   table: string,
   name: string,
-  action: 'read' | 'write' | 'share',
+  action: 'read' | 'write',
 ): Promise<boolean> {
-  const col = action === 'read' ? 'read' : action === 'write' ? 'write' : 'share'
+  const counted = countedShares.getStore()
+  if (counted === 'none') return false
   const [row] = await sql`
-    select 1 from share
+    select 1 from share_in_force
     where share_table = ${table} and share_name = ${name}
-      and (person = ${user} or service_account = ${user}) and ${sql(col)} = true limit 1`
+      and (person = ${user} or service_account = ${user}) and ${sql(action)} = true
+      ${counted === 'app' ? sql`and set_by_app` : sql``} limit 1`
+  return Boolean(row)
+}
+
+/** #1661: does this person reach some row of the Table through a share still in force? They may then be told how
+ *  the Table is laid out, without which no page can draw the row. It says nothing about its other rows. */
+export async function hasSharedRow(user: string, table: string): Promise<boolean> {
+  const [row] = await sql`
+    select 1 from share_in_force where share_table = ${table} and read = true
+      and (person = ${user} or service_account = ${user}) limit 1`
   return Boolean(row)
 }
 
@@ -245,13 +263,13 @@ export async function assertPermission(
  * they can read or create in, and whether they can use the Admin screens.
  * Sub-tables and dropped Tables never count (same filter as
  * /api/navigable_tables). Grants to the implicit built-in `All` role (they come
- * from packages) make a Table listable but do not by themselves earn the
+ * from apps) make a Table listable but do not by themselves earn the
  * Admin shell.
  *
  * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
  * landing and "Open Admin" all read it. It needs a Table grant of the
  * principal's own or a shared row, on any Table. ADR 0030 took down #659's
- * exception for the Tables of packages with pages of their own: a package's
+ * exception for the Tables of apps with pages of their own: an app's
  * Tables are Tables like any other, and the person's roles decide.
  */
 export async function tableAccessFor(
@@ -276,7 +294,7 @@ export async function tableAccessFor(
   const names = (pick: (r: (typeof active)[number]) => boolean) =>
     [...new Set(active.filter(pick).map((r) => r.ref_table as string))].sort()
   const [shared] = await sql`
-    select exists (select 1 from share
+    select exists (select 1 from share_in_force
       where (person = ${principal} or service_account = ${principal}) and read = true) as any`
   const ownGrant = active.some((r) => r.role !== 'All')
   return {
@@ -424,15 +442,15 @@ export async function permittedColumns(
     .flatMap((grant) => grant.columns))
 }
 
-export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted' }): boolean {
+export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted'; rights_of?: string }): boolean {
   // @basic: every basic-level Column (a basic-level grant, or what leaves the
   // platform for nobody in particular).
-  return selection.has('*') || selection.has(column.row_id) || (selection.has('@basic') && column.tier === 'basic')
+  return selection.has('*') || selection.has(column.rights_of ?? column.row_id) || (selection.has('@basic') && column.tier === 'basic')
 }
 
 // Strip Columns the reader was not granted, keeping system Row metadata.
 export function filterReadFields(
-  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted' }[],
+  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted'; rights_of?: string }[],
   selection: ReadonlySet<string>,
   row: Record<string, unknown>,
 ): Record<string, unknown> {

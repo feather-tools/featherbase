@@ -4,7 +4,7 @@
 // view (full engine type list), the cards speak spreadsheet.
 import { tableOptionLabel, usePickableTables } from '../lib/session'
 import { BuilderColumn, ColumnVerdict, slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, pillClasses } from '@featherbase/ui-kit'
+import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, pillClasses, Select } from '@featherbase/ui-kit'
 
 // The engine's types behind words a spreadsheet user already has. Types the
 // cards don't offer (Sub-table, layout breaks, …) still render as a raw
@@ -124,14 +124,14 @@ export function ColumnCards({
             {c.column_type === 'Reference' && (
               <div className="mt-3">
                 <label className={labelClasses()}>Which table does it link to?</label>
-                <select value={c.target} onChange={(e) => onPatch(i, { target: e.target.value })} className={inputClasses()}>
+                <Select value={c.target} onChange={(e) => onPatch(i, { target: e.target.value })}>
                   <option value="">Choose a table…</option>
                   {(tables ?? []).map((t) => (
                     <option key={t.row_id} value={t.row_id}>
                       {tableOptionLabel(t)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 

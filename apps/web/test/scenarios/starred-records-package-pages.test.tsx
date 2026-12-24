@@ -1,4 +1,4 @@
-// starred-records (#1683): the star on a package's own page, proved in the real Tickets page, and where a starred
+// starred-records (#1683): the star on an app's own page, proved in the real Tickets page, and where a starred
 // record opens for someone who can't use the Admin. The Admin's own screens are in starred-records.test.tsx.
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
@@ -11,6 +11,7 @@ import { onPlatformChange, STARS_TOPIC, pageCalls, platformCallsForThisPage, pla
 import tickets from '../../../../example-apps/tickets/featherbase.json'
 import { test as base, renderApp } from '../pg-test'
 import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
+import { barOver, closeBar, left, recordOpen } from '../app-with-bar'
 
 configure({ asyncUtilTimeout: 10_000 })
 const test = base.extend(pinning)
@@ -21,7 +22,7 @@ const CALL = 'Call the electrician'
 beforeEach(() => { vi.stubGlobal('scrollTo', () => {}) })
 // This process also loads the Admin's client, which would be the default: Tickets gets its own page's, as in a browser.
 const asAPackagePage = () => platformCallsForThisPage(pageCalls)
-afterEach(() => { cleanup(); platformCallsForThisPage(platformCallsOf(api)); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { closeBar(); cleanup(); platformCallsForThisPage(platformCallsOf(api)); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const titles = async (t: Tickets) => (await t.people.Anjali!.get<{ stars: { title: string }[] }>('/api/stars')).stars.map((s) => s.title)
 
@@ -77,6 +78,32 @@ scenario('Someone without the Admin opens a starred ticket', async ({ admin, cre
     expect(page.queryByRole('link', { name: CALL })).toBeNull()
   })
 })
+
+scenario('Open a starred errand while in an app', async ({ admin, createUser }, step) => {
+  const t = new Tickets(admin, createUser)
+  await step("the user can't use the Admin", async () => {
+    await t.setup()
+    expect(await t.people.Anjali!.get('/api/whoami')).toMatchObject({ capabilities: { admin: false } })
+  })
+  await step(/has starred the errand/, async () => {
+    await makeTable(admin, { name: 'Star Errand', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+    await admin.post('/api/save_row', { table: 'Star Errand', row: { row_id: 'E-1', title: CALL } })
+    await grantRole(admin, { table: 'Star Errand', role: 'All', can_read: true })
+    await t.people.Anjali!.put('/api/stars', { table: 'Star Errand', row_id: 'E-1' })
+  })
+  await step('the user opens it from the sidebar of an app', async () => {
+    await openTickets(t.people.Anjali!)
+    const { sidebar } = barOver({ name: 'tickets', title: 'Tickets' }, t.people.Anjali!)
+    const unfold = await sidebar.findByRole('button', { name: /starred records$/ })
+    if (unfold.getAttribute('aria-expanded') !== 'true') fireEvent.click(unfold)
+    fireEvent.click(await sidebar.findByRole('link', { name: CALL }))
+  })
+  await step('the errand is shown, still in that app', async () => {
+    await recordOpen(new RegExp(`^${CALL}`))
+    expect(window.location.pathname).toBe('/tickets/')
+    expect(left).toEqual([])
+  })
+}, 60_000)
 
 test('a row shared with someone does not send their starred ticket to the Admin', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)

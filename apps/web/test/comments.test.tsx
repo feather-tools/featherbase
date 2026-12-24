@@ -39,7 +39,10 @@ async function openRow(admin: Admin, rowId: string) {
   await renderApp(`/featherbase/admin/table/${tableSlug(DT)}/row/${rowId}`, admin)
   await screen.findByTestId('form-view')
   fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
-  return screen.findByTestId('activity-timeline')
+  const panel = await screen.findByTestId('activity-timeline')
+  // the box is offered once the server has said this person may comment
+  await screen.findByTestId('comment-input')
+  return panel
 }
 
 const input = () => screen.getByTestId('comment-input') as HTMLTextAreaElement
@@ -88,27 +91,26 @@ test('a posted comment appears in the thread and is stored against the row', asy
   expect(stored.data).toEqual([{ content: 'First observation', created_by: 'Administrator' }])
 })
 
-// person-rename: ids are opaque, so a mention names the person — `@username`,
-// or `@[Full Name]` for someone without one. Built-in accounts are not offered.
+// person-rename: ids are opaque, so a mention names the person: `@[Full Name]`, with
+// their email address where others share the name (#1771). Built-in accounts are not offered.
 async function people(admin: Admin) {
   await admin.post('/api/save_row', { table: 'Person', row: { username: 'asha.k', full_name: 'Asha Kumar' } })
   const ravi = (await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Ravi Menon' } })) as { row_id: string }
   return { ravi: ravi.row_id }
 }
 
-test('an @ token offers matching people by name and completes the draft with their handle', async ({ admin }) => {
+test('an @ token offers matching people by name and completes the draft with their name', async ({ admin }) => {
   await people(admin)
   const rowId = await seedRow(admin)
   await openRow(admin, rowId)
 
   type('cc @ash')
   const option = await screen.findByTestId('mention-option')
-  expect(option).toHaveTextContent('Asha Kumar · @asha.k')
+  expect(option).toHaveTextContent('Asha Kumar')
   option.click()
   // The token is replaced whole, with a trailing space to carry on typing.
-  await waitFor(() => expect(input()).toHaveValue('cc @asha.k '))
+  await waitFor(() => expect(input()).toHaveValue('cc @[Asha Kumar] '))
 
-  // Someone without a username is mentioned by name.
   type('cc @rav')
   const byName = await screen.findByTestId('mention-option')
   expect(byName).toHaveTextContent('Ravi Menon')
@@ -120,20 +122,20 @@ test('an @ token offers matching people by name and completes the draft with the
   await waitFor(() => expect(screen.queryAllByTestId('mention-option')).toHaveLength(0))
 })
 
-test('a stored mention renders as its own highlighted node, and notifies', async ({ admin }) => {
+test('a stored mention links to the person it names, and notifies', async ({ admin }) => {
   const { ravi } = await people(admin)
   const rowId = await seedRow(admin)
   const panel = await openRow(admin, rowId)
   await waitFor(() => expect(panel).toHaveTextContent('Administrator created this'))
 
-  await submit('cc @[Ravi Menon] please review')
+  await submit('cc @[Ravi Menon] and @ghost please review')
   await waitFor(() => expect(screen.getAllByTestId('activity-comment')).toHaveLength(1))
 
-  // The mention is a separate element, brand-coloured — not swallowed into
-  // the surrounding sentence.
-  const mention = within(screen.getByTestId('comment-content')).getByText('@[Ravi Menon]')
-  expect(mention.tagName).toBe('SPAN')
-  expect(mention.className).toContain('text-action')
+  // The mention is a link to the person, by their name; one that names nobody stays words.
+  const mention = within(screen.getByTestId('comment-content')).getByRole('link', { name: '@Ravi Menon' })
+  expect(mention).toHaveAttribute('href', expect.stringContaining(ravi))
+  expect(within(screen.getByTestId('comment-content')).getAllByRole('link')).toHaveLength(1)
+  expect(screen.getByTestId('comment-content')).toHaveTextContent('cc @Ravi Menon and @ghost please review')
 
   const notifs = (await admin.get(
     `/api/table/Notification%20Log?filters=${encodeURIComponent(
@@ -148,7 +150,7 @@ test('a stored mention renders as its own highlighted node, and notifies', async
   expect(notifs.data[0].subject).toContain('mentioned you')
 })
 
-test('a person with neither a username nor a name is never offered, so a mention never carries an id (Codex review on #384)', async ({ admin }) => {
+test('a person with no name is never offered, so a mention never carries an id (Codex review on #384)', async ({ admin }) => {
   await admin.post('/api/save_row', { table: 'Person', row: { email: 'nameless@example.com' } })
   await admin.post('/api/save_row', { table: 'Person', row: { username: 'named.one', full_name: 'Named One' } })
   const rowId = await seedRow(admin)
@@ -156,49 +158,56 @@ test('a person with neither a username nor a name is never offered, so a mention
   type('cc @')
   await screen.findAllByTestId('mention-option')
   const shown = screen.getAllByTestId('mention-option').map((o) => o.textContent ?? '')
-  expect(shown).toContain('Named One · @named.one')
+  expect(shown).toContain('Named One')
   expect(shown.some((t) => /psn_|Unnamed/.test(t) || t.trim() === '')).toBe(false)
 })
 
-// #909: the box names the person writing by their name, never by an id.
-test('the comment box says who is commenting by name', async ({ admin, createUser }) => {
+// #909: a comment names its writer by their name, never by an id.
+test('a new comment says who wrote it by name', async ({ admin, createUser }) => {
   const rowId = await seedRow(admin)
   const priya = await createUser({ email: 'priya.cmt@example.com', fullName: 'Priya Commenter', roles: ['System Manager'] })
   expect(priya.user).toMatch(/^psn_/)
   await openRow(priya, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Comment as Priya Commenter… use @ to mention'))
-  expect(input().placeholder).not.toContain('psn_')
+  await submit('Shelf counted')
+  await waitFor(() => expect(screen.getByTestId('comment-author')).toHaveTextContent('Priya Commenter'))
+  expect(screen.getByTestId('activity-timeline').textContent).not.toContain('psn_')
 })
 
-test('for a person with no name the comment box asks for a comment without naming them, and their comment shows no initials made from an id', async ({ admin, createUser, db }) => {
+test('a comment by a person with no name never shows their id', async ({ admin, createUser, db }) => {
   const rowId = await seedRow(admin)
   const nameless = await createUser({ email: 'nameless.cmt@example.com', roles: ['System Manager'] })
   await (db as Sql)`update person set full_name = null, username = null, email = null where row_id = ${nameless.user}`
   await openRow(nameless, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Write a comment… use @ to mention'))
   await submit('From nobody in particular')
   const timeline = screen.getByTestId('activity-timeline')
   await waitFor(() => expect(timeline).toHaveTextContent('From nobody in particular'))
-  expect(within(timeline).getAllByTestId('comment-initials').at(-1)).toHaveTextContent('·')
+  expect(timeline.textContent).not.toContain('psn_')
 })
 
 test('Administrator, whose id is a name, comments under it', async ({ admin, db }) => {
   const rowId = await seedRow(admin)
   await (db as Sql)`update person set full_name = null where row_id = 'Administrator'`
   await openRow(admin, rowId)
-  await waitFor(() => expect(input().placeholder).toBe('Comment as Administrator… use @ to mention'))
+  await submit('Checked')
+  await waitFor(() => expect(screen.getByTestId('comment-author')).toHaveTextContent('Administrator'))
 })
 
-test('a mention by a name two people share warns that it will notify nobody', async ({ admin }) => {
+test('a mention by a name two people share warns that it will notify nobody, where one of them has no email address', async ({ admin }) => {
   await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Devi Nair' } })
-  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Devi  Nair' } })
+  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Devi  Nair', email: 'devi.2@example.com' } })
   const rowId = await seedRow(admin)
   await openRow(admin, rowId)
   type('cc @devi')
   await waitFor(() => expect(screen.getAllByTestId('mention-option')).toHaveLength(2))
-  screen.getAllByTestId('mention-option')[0].click()
+  screen.getByRole('option', { name: /^Devi +Nair$/ }).click()
   await waitFor(() => expect(input().value).toMatch(/^cc @\[Devi +Nair\] $/))
   expect(screen.getByTestId('mention-warning')).toHaveTextContent(/^2 people are named Devi +Nair, so this mention will notify nobody\./)
+
+  // The one with an address is named by it, and is reached.
+  type('cc @devi.2')
+  fireEvent.click(await screen.findByTestId('mention-option'))
+  await waitFor(() => expect(input()).toHaveValue('cc @[Devi  Nair (devi.2@example.com)] '))
+  expect(screen.queryByTestId('mention-warning')).toBeNull()
 })
 
 test('a comment the network drops says the comment failed and keeps the draft', async ({ admin }) => {
@@ -210,6 +219,6 @@ test('a comment the network drops says the comment failed and keeps the draft', 
       ? Promise.reject(new TypeError('Failed to fetch'))
       : bridge(input, init))
   await submit('lost words')
-  expect(await screen.findByText('Comment failed')).toBeInTheDocument()
+  expect(await screen.findByText('That did not go through. Try again.')).toBeInTheDocument()
   expect(input()).toHaveValue('lost words')
 })

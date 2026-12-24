@@ -6,6 +6,7 @@ import {
   PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsOf, signPageCallsAs, usePlatformChange,
   usePlatformRead, type PlatformCalls,
 } from '@featherbase/ui-kit'
+import { readRowTitles } from '../../../packages/ui-kit/src/platform-reads'
 import { appClient } from '@featherbase/sdk'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.removeItem('fc_token'); signPageCallsAs({}) })
@@ -327,4 +328,46 @@ test("a read still on its way when the person changes is never drawn: only the n
   await act(async () => { server.waiting[0](["Meena's note"]) })
   rerender(page())
   expect(screen.getByTestId('thread')).toHaveTextContent("Priya's note")
+})
+
+// #1672: a bulk edit or an undo publishes one event per row, so a page watching the list must not read once per event.
+test('a burst of changes heard by a live read gives two reads in all, and the last answer is drawn', async () => {
+  const server = slowServer()
+  const heard: Array<(event: { channel: string; event: string }) => void> = []
+  const calls: PlatformCalls = { ...server.calls, listen: (_channels, handler) => { heard.push(handler); return () => {} } }
+  function Bins() {
+    const read = usePlatformRead<string[]>('/api/bins', { live: { table: 'shelves.bin' } })
+    return <p data-testid="bins">{read.data?.join(', ')}</p>
+  }
+  render(<PlatformProvider calls={calls}><Bins /></PlatformProvider>)
+  await act(async () => { server.waiting[0](['BIN-1']) })
+  act(() => { heard[0]({ channel: 'list:shelves.bin', event: 'updated' }) })
+  expect(server.waiting).toHaveLength(2)
+  act(() => { for (let i = 0; i < 200; i++) heard[0]({ channel: 'list:shelves.bin', event: 'updated' }) })
+  expect(server.waiting).toHaveLength(2)
+  await act(async () => { server.waiting[1](['BIN-1', 'BIN-2']) })
+  await waitFor(() => expect(server.waiting).toHaveLength(3))
+  await act(async () => { server.waiting[2](['BIN-1', 'BIN-2', 'BIN-3']) })
+  expect(screen.getByTestId('bins')).toHaveTextContent('BIN-1, BIN-2, BIN-3')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(server.waiting).toHaveLength(3)
+})
+
+test('versions that are not a list stop the call, a refusal with no words says its number, and an empty answer is a failure', async () => {
+  const answers: Record<string, Response> = { [VERSIONS]: json({ apps: [] }) }
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => answers[path].clone()))
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toThrow('The platform did not say which app versions it runs')
+  answers[VERSIONS] = json([])
+  // A proxy's own page, and a call that is answered with nothing.
+  answers['/api/tags/shelves.bin/BIN-1'] = new Response('<h1>Bad gateway</h1>', { status: 502 })
+  answers['/api/tags/shelves.bin/BIN-2'] = new Response('', { status: 200 })
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toMatchObject({ status: 502, message: 'Request failed (502)' })
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-2')).rejects.toMatchObject({ status: 200, message: "The server's answer did not arrive whole. Check, then try again." })
+})
+
+test('titles asked for a file fail together when the platform refuses them', async () => {
+  const post = vi.fn(async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') })
+  const refs = [{ table: 'shelves.bin', row_id: 'BIN-1' }, { table: 'shelves.bin', row_id: 'BIN-2' }]
+  await expect(readRowTitles({ post } as unknown as PlatformCalls, refs)).rejects.toThrow('Internal server error')
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/row_titles', { rows: refs })
 })

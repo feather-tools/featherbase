@@ -4,7 +4,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, type PlatformCalls } from '@featherbase/ui-kit'
+import { rowHref, withOpenRecord } from 'shared'
+import { PersonById, PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); forgetOpens() })
 
@@ -25,13 +26,14 @@ const PEOPLE = [
   { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Ben Ortiz' },
 ]
 
-function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' | 'forbidden' | 'server', people = 'ok' as 'ok' | 'refused' | 'broken' | 'server' } = {}) {
+function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as 'ok' | 'refused', readRow = 'ok' as 'ok' | 'refused' | 'forbidden' | 'server', people = 'ok' as 'ok' | 'refused' | 'broken' | 'server', admin = false } = {}) {
   const reads: string[] = []
   const posts: [string, unknown][] = []
   const calls: PlatformCalls = {
     get: async <T,>(path: string) => {
       reads.push(path)
       if (path.endsWith(':meta')) return meta as T
+      if (path === '/api/whoami') return { capabilities: { admin } } as T
       if (path.startsWith('/api/people/pick')) {
         if (people === 'refused') throw new PlatformRefusal('You may not read Person', 403, 'PermissionError')
         if (people === 'broken') throw new Error('Failed to fetch')
@@ -53,7 +55,7 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
     },
     post: async <T,>(path: string, body: unknown) => {
       posts.push([path, body])
-      if (path === '/api/people/names') return { names: Object.fromEntries(PEOPLE.map((p) => [p.row_id, p.label])) } as T
+      if (path === '/api/people/labels') return { people: Object.fromEntries(PEOPLE.map((p) => [p.row_id, { id: p.row_id, name: p.label, can_open: true, ...(p.label === 'Ben Ortiz' ? { label: { code: 'KL-7', role: 'Staff', place: 'North Yard' } } : {}) }])) } as T
       return {} as T
     },
     put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
@@ -164,11 +166,49 @@ test('the person picker leaves out the people the page has already chosen', asyn
   await waitFor(() => expect(options()).toEqual(['Ben Ortiz']))
 })
 
-test('a chosen person is shown by name, never by their id', async () => {
+test('chosen people read who they are, as the list did and never by their id, all of them asked for at once; a list filter keeps the name', async () => {
   const { calls, posts } = client()
-  render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
-  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Ben Ortiz'))
-  expect(posts).toContainEqual(['/api/people/names', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb'] }])
+  render(<PlatformProvider calls={calls}>
+    <Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" forFilter /><Held person start="Administrator" />
+  </PlatformProvider>)
+  await waitFor(() => expect(screen.getAllByRole('combobox').map((box) => (box as HTMLInputElement).value)).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao', 'Ben Ortiz', 'Administrator']))
+  expect(screen.getAllByRole('combobox')[0]).toHaveAttribute('title', 'Ben Ortiz · KL-7 · Staff at North Yard')
+  expect(posts).toEqual([['/api/people/labels', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb', 'psn_aaaaaaaaaaaaaaaaaaaa'] }]])
+})
+
+test('a chosen person shows their email only where someone else would read the same', async () => {
+  const { calls } = client()
+  const post = calls.post
+  calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { role: 'Staff', email: 'asha.1@example.test', alike: true } } } } as T : post<T>(path, body)
+  render(<PlatformProvider calls={calls}><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Asha Rao · Staff · asha.1@example.test'))
+  expect(screen.getByTestId('person-label')).toHaveTextContent('Asha Rao · Staff · asha.1@example.test')
+})
+
+test('a floating picker shows who the chosen person is too, cut with an ellipsis where its box is narrow', async () => {
+  const { calls } = client()
+  const post = calls.post
+  calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { code: 'KL-RR-0005', role: 'Cashier', place: 'Lakeside' } } } } as T : post<T>(path, body)
+  render(<PlatformProvider calls={calls}><PersonPicker floating value="psn_aaaaaaaaaaaaaaaaaaaa" onChange={() => {}} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  await waitFor(() => expect(box).toHaveValue('Asha Rao · KL-RR-0005 · Cashier at Lakeside'))
+  expect(box).toHaveClass('text-ellipsis')
+})
+
+test('the box a person was just picked in keeps the words they were picked by', async () => {
+  const { calls } = client()
+  const get = calls.get
+  calls.get = async <T,>(path: string) => path.startsWith('/api/people/pick')
+    ? { people: [{ row_id: 'psn_aaaaaaaaaaaaaaaaaaaa', label: 'Asha Rao · Staff · asha.1@example.test' }, { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Asha Rao · Staff · asha.2@example.test' }] } as T : get<T>(path)
+  render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'Asha' } })
+  fireEvent.mouseDown(await screen.findByText('Asha Rao · Staff · asha.1@example.test'))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(box).toHaveValue('Asha Rao · Staff · asha.1@example.test')
 })
 
 test('picking a person hands the page their id and name', async () => {
@@ -186,7 +226,7 @@ test("a person search the server refuses says so, rather than offering an empty 
   const { calls } = client({ people: 'refused' })
   render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
   fireEvent.focus(screen.getByRole('combobox'))
-  expect(await screen.findByRole('alert')).toHaveTextContent("You can't look people up here.")
+  expect(await screen.findByRole('alert')).toHaveTextContent('People could not be read.')
   expect(options()).toEqual([])
 })
 
@@ -207,7 +247,7 @@ test("the page's own words say what a refusal, a failure and finding nobody mean
   expect(await screen.findByText('Nobody found, or they have it already.')).toBeInTheDocument()
 })
 
-test("a person search the server fails to answer says it failed, not that the person may not look people up", async () => {
+test('a person search the server fails to answer says it failed', async () => {
   const { calls } = client({ people: 'server' })
   render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
   fireEvent.focus(screen.getByRole('combobox'))
@@ -260,7 +300,7 @@ test('a chosen person has a way to their record, named by their name', async () 
   mayOpen('Person')
   const { calls } = client()
   render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
-  expect(await screen.findByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz')
+  await waitFor(() => expect(screen.getByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz'))
 })
 
 test('a chosen row whose Table the person may not open has no way to it', async () => {
@@ -272,6 +312,16 @@ test('a chosen row whose Table the person may not open has no way to it', async 
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
 })
 
+// #1744: the way to a chosen row follows a record link's rule: it opens inside the app, whoever may read it.
+test("on an app's page with no page for the row, a chosen row opens inside the app", async () => {
+  thisPageIsTheAdmin(false)
+  mayOpen('planner.site')
+  const { calls, reads } = client({ admin: false })
+  render(<PlatformProvider calls={calls}><Held start="S-2" /></PlatformProvider>)
+  expect(await screen.findByTestId('link-open-site')).toHaveAttribute('href', withOpenRecord(window.location.pathname, { table: 'planner.site', row: 'S-2' }))
+  expect(reads).not.toContain('/api/whoami')
+})
+
 test("the page's own ways to a chosen row take the place of the platform's", async () => {
   mayOpen('planner.site')
   const { calls } = client()
@@ -279,4 +329,49 @@ test("the page's own ways to a chosen row take the place of the platform's", asy
   expect(await screen.findByTestId('go-to-site')).toBeInTheDocument()
   await new Promise((settle) => setTimeout(settle, 50))
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
+})
+
+test('one person from their id: who they are, linked where they open; the words the page has until that is known', async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}>
+    <PersonById id="psn_bbbbbbbbbbbbbbbbbbbb" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" given="Asha Rao · asha@example.test" /><PersonById id="psn_cccccccccccccccccccc" />
+  </PlatformProvider>)
+  const shown = () => screen.getAllByTestId('person-label').map((p) => p.textContent)
+  expect(shown()).toEqual(['…', 'Asha Rao · asha@example.test', '…'])
+  await waitFor(() => expect(shown()).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao', 'Unnamed person']))
+  expect(screen.getByRole('link', { name: /Ben Ortiz/ })).toHaveAttribute('href', rowHref('Person', 'psn_bbbbbbbbbbbbbbbbbbbb'))
+})
+
+test("a person's name the page can't get is a neutral one, and the platform's own actor goes by its name", async () => {
+  const { calls } = client()
+  const refused = { ...calls, post: async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') } } as PlatformCalls
+  render(<PlatformProvider calls={refused}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Unnamed person'))
+  cleanup()
+  render(<PlatformProvider calls={calls}><Held person start="Administrator" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Administrator'))
+})
+
+test("an app's own search decides who is offered, with what tells two of a name apart", async () => {
+  const { calls, reads } = client(), picked = vi.fn()
+  const find = vi.fn(async (typed: string) => typed.length < 2 ? null
+    : [{ id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', detail: 'E1 · Cashier' }, { id: 'psn_cccccccccccccccccccc', name: 'Asha Rao' }].filter((each) => each.name.toLowerCase().includes(typed)))
+  render(<PlatformProvider calls={calls}><Held person find={find} picked={picked} words={{ start: 'Type a name', none: 'Nobody in your team' }} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  await screen.findByText('Type a name')
+  fireEvent.change(box, { target: { value: 'zz' } })
+  await screen.findByText('Nobody in your team')
+  fireEvent.change(box, { target: { value: 'asha' } })
+  await waitFor(() => expect(options()).toEqual(['Asha Rao · E1 · Cashier', 'Asha Rao']))
+  expect(reads.filter((path) => path.startsWith('/api/people/pick'))).toEqual([])
+  fireEvent.mouseDown(screen.getAllByTestId('link-option')[0]!)
+  expect(picked).toHaveBeenCalledWith('psn_aaaaaaaaaaaaaaaaaaaa', 'Asha Rao')
+})
+
+test("an app's own search that is refused says so", async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}><Held person find={async () => { throw new PlatformRefusal('No', 403, 'PermissionError') }} /></PlatformProvider>)
+  fireEvent.focus(screen.getByRole('combobox'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('People could not be read.')
 })

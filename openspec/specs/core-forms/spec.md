@@ -51,7 +51,8 @@ to fix.
 
 If someone else has changed a row since the user opened it, saving over that
 change SHALL be refused rather than silently overwriting it, and the user's
-own entered values SHALL remain in the form so nothing is lost.
+own entered values SHALL remain in the form so nothing is lost. The form SHALL
+then show the notice that the row changed elsewhere.
 
 #### Scenario: Someone else changed it first
 
@@ -59,11 +60,15 @@ own entered values SHALL remain in the form so nothing is lost.
   user opened it
 - **THEN** the save is refused
 - **AND** the values the user entered stay in the form
+- **AND** the form says the row was changed in another session
 
 ### Requirement: See a change made while the row is open
 
 While a row is open, the user SHALL be told when someone else has just
 changed it elsewhere, and be offered a way to bring in that latest version.
+A change made just after the user's own save SHALL be told too. Bringing in the
+latest version while the user has unsaved edits SHALL ask first, saying they
+will be lost.
 
 #### Scenario: Notified of a change elsewhere
 
@@ -71,6 +76,16 @@ changed it elsewhere, and be offered a way to bring in that latest version.
   open
 - **THEN** the user sees a notice that it changed elsewhere, with a way to
   load the latest version
+
+#### Scenario: A change made just after the user's own save
+
+- **WHEN** another person saves the row a moment after the user saved it
+- **THEN** the user sees the notice
+
+#### Scenario: Refreshing with unsaved edits
+
+- **WHEN** the user has unsaved edits and asks for the latest version
+- **THEN** they are asked first, told their changes will be lost, and may keep editing instead
 
 ### Requirement: Attach files to a row
 
@@ -564,9 +579,9 @@ When the user picks Asha as the assignee and empties the project
 Then the assignee is empty and greyed out
 ```
 
-### Requirement: A package's page picks linked rows as the Admin does
+### Requirement: An app's page picks linked rows as the Admin does
 
-A package's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person may open its Table, unless the page gives its own ways.
+An app's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person can open it, unless the page gives its own ways.
 
 #### Scenario: A visit's site is picked by a few letters on the app's page
 
@@ -588,15 +603,85 @@ When a visit planner opens the app's page for the visit "VIS-1"
 Then beside the site picker is a way to open "North Yard"
 ```
 
-### Requirement: One picker chooses a person, by what people know them by
+### Requirement: An app's page learns which field is wrong
 
-The platform SHALL have one person picker, used in the Admin and on any package's page. It SHALL find people by name, @username, address or employee code, show each by name and never by their id, and offer only the people the server's people search gives this person. A page MAY leave out people it has already chosen.
+When the platform refuses a call from an app's page and names the fields at fault, the refusal the SDK gives the page SHALL carry each field's words and the platform's error type, so the page can show them beside the box as the Admin's form does. A refusal that names no field SHALL carry its message and status as before.
+
+#### Scenario: A refused save names two fields
+
+- **WHEN** an app's page saves an order and the platform refuses it, saying the quantity must be at least 1 and the due day is required
+- **THEN** the page's refusal carries both, each under its field's name, with the type ValidationError
+
+#### Scenario: A refusal about no field
+
+- **WHEN** an app's page reads something the person may not read
+- **THEN** the refusal carries the platform's words and the type PermissionError, and no fields
+
+### Requirement: An app's form saves as safely as the Admin's
+
+An app's page SHALL be able to edit a record through the UI kit, with nothing declared, and get the Admin's form's own parts: whether the edits are saved, each field's error beside its box, the notice when someone else changed the record, a refusal instead of overwriting their change, and a question before leaving or reloading with unsaved edits.
+
+#### Scenario: A Task edited on an app's page while someone else changes it
+
+```gherkin
+Given a Task of the app "other" open for editing on the app's page
+When the quantity is emptied and saved
+Then the quantity's box says what is wrong and the form is not saved
+When a quantity is saved
+Then the form says it is saved
+When someone else changes the quantity while the form has nothing unsaved
+Then the form says the record was changed in another session and still shows its quantity
+When the form is refreshed
+Then it shows their quantity and is saved
+When the form has an unsaved quantity and someone else changes the Task
+Then the form keeps the unsaved quantity and says the record was changed in another session
+When the unsaved quantity is saved anyway
+Then the save is refused and their quantity is kept
+When the form is refreshed and the person agrees to lose their changes
+Then it shows their quantity, with nothing unsaved
+```
+
+#### Scenario: Leaving with unsaved edits
+
+- **WHEN** an app's form has unsaved edits and the page is reloaded or left
+- **THEN** the browser asks first; with nothing unsaved it does not
+
+### Requirement: An app's page places the field for any column, as the Admin's form draws it
+
+An app's page SHALL be able to place the platform's own field for any column of a Table, and naming the Table and the column is enough. The field SHALL show the column's label, a mark when it is required, its description, the control for the column's type and the error the server gave it. A read-only column SHALL be shown and not changeable.
+
+#### Scenario: A visit's date, kind and whether it's done are set on the app's page
+
+```gherkin
+Given the app "visits" with the visit "VIS-1"
+And a visit planner on the app's page for the visit "VIS-1"
+When the visit planner sets the date to "2026-12-24", the kind to "Inspection" and ticks done
+And saves the visit
+Then the visit's date is "2026-12-24", its kind is "Inspection" and it is done, in the Admin
+```
+
+### Requirement: Each kind of column gets the Admin's control for it
+
+A Choice SHALL offer the column's choices by their labels. A Reference SHALL use the platform's picker. An attachment SHALL be uploaded with the person's own rights, and shown as a link to the file.
+
+#### Scenario: A visit's photo is attached on the app's page
+
+```gherkin
+Given the app "visits" with the visit "VIS-1"
+And a visit planner on the app's page for the visit "VIS-1"
+When the visit planner attaches the photo "gate.png" and saves the visit
+Then the visit's photo is "gate.png" in the Admin
+```
+
+### Requirement: One picker chooses a person, by name or email address
+
+The platform SHALL have one person picker, used in the Admin and on any app's page. It SHALL find people by name or email address, and by @username or employee code for someone who may read those, show each by name and never by their id, and offer the people the server's people search gives this person (Finding People). A page MAY leave out people it has already chosen.
 
 #### Scenario: A visit's lead is picked by name on the app's page
 
 ```gherkin
 Given the people "Asha Rao" and "Ben Ortiz"
-And a visit planner who may read people's names
+And a visit planner who may not read people's records
 And the visit planner on the app's page for the visit "VIS-1"
 When the visit planner types "Asha" into the lead picker
 Then the visit planner is offered "Asha Rao" by name
@@ -604,27 +689,39 @@ When the visit planner picks "Asha Rao" and saves the visit
 Then the visit's lead is "Asha Rao" in the Admin
 ```
 
-#### Scenario: Someone who may not look people up is told so
+#### Scenario: A list is filtered by a person found by name
 
 ```gherkin
-Given the people "Asha Rao" and "Ben Ortiz"
-And a visit planner who may not read people
-And the visit planner on the app's page for the visit "VIS-1"
-When the visit planner types "Asha" into the lead picker
-Then the visit planner is told they can't look people up here
-And no one is offered
+Given the visit "VIS-1" led by "Asha Rao" and the visit "VIS-2" led by "Ben Ortiz"
+And a visit planner who may not read people's records
+When the visit planner filters the visits by the lead "Asha Rao", found by name
+Then the list shows only "VIS-1"
 ```
 
-### Requirement: A package's page learns which field is wrong
+### Requirement: Every choice opens the same list
 
-When the platform refuses a call from a package's page and names the fields at fault, the refusal the SDK gives the page SHALL carry each field's words and the platform's error type, so the page can show them beside the box as the Admin's form does. A refusal that names no field SHALL carry its message and status as before.
+Wherever a user picks one choice from a list, the platform SHALL open the same list, by mouse or keyboard, with the current choice marked. A list of more than seven choices SHALL offer a search that narrows it by the words shown. Leaving the list without picking SHALL change nothing. On a touch screen the device's own list SHALL open instead.
 
-#### Scenario: A refused save names two fields
+#### Scenario: Find a choice in a long list
 
-- **WHEN** a package's page saves an order and the platform refuses it, saying the quantity must be at least 1 and the due day is required
-- **THEN** the page's refusal carries both, each under its field's name, with the type ValidationError
+```gherkin
+Given a field with ten cities to choose from, holding "Kochi"
+When the user opens it, types "mun" and presses Enter
+Then the field holds "Munnar"
+```
 
-#### Scenario: A refusal about no field
+#### Scenario: A short list needs no search
 
-- **WHEN** a package's page reads something the person may not read
-- **THEN** the refusal carries the platform's words and the type PermissionError, and no fields
+```gherkin
+Given a field with the choices "Open" and "Done", holding "Open"
+When the user opens it
+Then "Open" is marked as the current choice, and there is no search
+```
+
+#### Scenario: Leave the list without picking
+
+```gherkin
+Given a field holding "Kochi" whose list is open
+When the user presses Escape
+Then the list closes and the field still holds "Kochi"
+```

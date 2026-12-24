@@ -58,21 +58,22 @@ describe('tickets-configurable-types', () => {
   scenario('An issue is raised for someone who never used Tickets', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
     const x = new TicketTypes(t)
-    await step('a person who never used Tickets, whom Pat may see and Anjali may not', async () => {
+    await step('a person who never used Tickets, whose record Anjali may not open', async () => {
       await x.configure()
-      await x.reader('Pat')
       await x.outsider()
     })
-    await step('Pat raises a Data Quality Issue for that person', () => x.submit({ urgency: 'Now', raised_for: x.outsiderId }, 'Pat'))
-    await step("the ticket shows that person's name, and Pat's form finds them by name", async () => {
-      expect((await t.read('detail', { row_id: t.ticket.row_id }, 'Pat')).names[x.outsiderId]).toBe(x.outsiderName)
-      const { session } = await openTickets(t.people.Pat)
+    await step('Anjali raises a Data Quality Issue for that person', () => x.submit({ urgency: 'Now', raised_for: x.outsiderId }, 'Anjali'))
+    await step("the ticket shows that person's name, and Anjali's form finds them by name", async () => {
+      expect((await t.read('detail', { row_id: t.ticket.row_id }, 'Anjali')).names[x.outsiderId]).toBe(x.outsiderName)
+      const { session } = await openTickets(t.people.Anjali)
       await openNewTicket(session, x.key)
         .within('dialog', (form) => form.fillIn('Search by name', x.outsiderName).assertText(x.outsiderName))
       // An option, by role: the name must be offered as a choice, not only written somewhere.
       expect(within(screen.getByRole('dialog')).getByRole('option', { name: new RegExp(x.outsiderName) })).toBeInTheDocument()
     })
-    await step('the same issue from Anjali is refused', async () => {
+    await step('the same issue is refused once that person is switched off', async () => {
+      const now = await admin.get<{ updated_at: string }>(`/api/table/Person/${x.outsiderId}`)
+      await admin.post('/api/save_row', { table: 'Person', row: { row_id: x.outsiderId, updated_at: now.updated_at, enabled: false } })
       await x.submit({ urgency: 'Now', raised_for: x.outsiderId }, 'Anjali', true)
       expect(t.last.status).toBe(417)
     })

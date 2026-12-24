@@ -71,7 +71,7 @@ And Dash shows the report state for Lakeside
 
 ### Requirement: Every page shares one sidebar chrome
 
-Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered per person in that browser across applications. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
+Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered for the person across applications and devices. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
 
 #### Scenario: The sidebar collapses the same way in every application
 
@@ -177,9 +177,9 @@ The Admin's sidebar, the account pages' and every app's SHALL carry the platform
 ### Requirement: An app gives its sidebar rows as data
 
 An app SHALL give its own sidebar rows as data, never markup: fixed sections in its manifest's `sidebar`, and
-changing rows through one runtime call. The platform SHALL draw both above its defaults, as it draws the Admin's own
-groups, marking the open row. A row named after a platform piece, or going to another site, SHALL never be drawn, and
-nothing an app puts inside the sidebar element SHALL be drawn (#1385).
+changing rows through one runtime call. The platform SHALL draw both above its defaults, marking the open row, and
+nothing an app puts inside the sidebar element (#1385). A manifest SHALL NOT name a row after a platform piece; a row
+given at run time SHALL be drawn whatever its name (#1830). A row going to another site SHALL never be drawn.
 
 #### Scenario: Declared rows open under the app
 
@@ -200,6 +200,12 @@ nothing an app puts inside the sidebar element SHALL be drawn (#1385).
 
 - **WHEN** an app's manifest names a row Recently Opened
 - **THEN** Featherbase refuses the app when it is found, saying the row is one of the platform's own pieces
+
+#### Scenario: A project people called Help
+
+- **WHEN** an app's page gives a row for a project named Help
+- **THEN** its sidebar shows that row, the command bar finds it, and choosing it opens the project
+- **AND** the platform's own Help still opens the platform's help
 
 ### Requirement: Every sidebar reads in Title Case
 
@@ -245,13 +251,34 @@ them SHALL see it, in the sidebar and in the command bar.
 ### Requirement: The sidebar holds still between apps
 
 Moving from one Featherbase page to another (an app, another app, the Admin) SHALL be a cross-page view transition
-in which the sidebar keeps its place. The next page's sidebar SHALL draw what the tab last showed before the server
-answers, and signing out SHALL forget it (#1385).
+in which the sidebar keeps its place and is not faded. The next page's first painted frame SHALL hold the sidebar as the
+tab last showed it, whether or not the app has drawn its page yet, and the app's page SHALL take over that same sidebar.
+The server's answers then change only what differs. Signing out SHALL forget what the tab remembers (#1385, #1768).
 
 #### Scenario: Switching apps on a slow connection
 
 - **WHEN** someone moves from Dash to Tickets and the server is slow to answer
 - **THEN** Tickets' sidebar shows their account and Tickets' rows from the tab's memory at once
+
+#### Scenario: The app's page is slow to draw
+
+- **WHEN** someone moves to an app they have opened in this tab, and its page has not drawn yet
+- **THEN** the sidebar is already in its place, and stays the same sidebar when the app's page arrives
+
+#### Scenario: The dark theme
+
+- **WHEN** someone whose theme is dark moves to an app, and its page has not drawn yet
+- **THEN** the window is already dark, sidebar and page alike
+
+#### Scenario: Recently Opened on the next page
+
+- **WHEN** someone moves from an app to the Admin and the server is slow to answer
+- **THEN** the Admin's sidebar shows its modules and Recently Opened from the tab's memory at once
+
+#### Scenario: A notice comes after the page
+
+- **WHEN** the Admin shows a health or setup notice once the server has answered
+- **THEN** the notice is over the page alone, and nothing in the sidebar moves
 
 ### Requirement: The open row and counts read quietly
 
@@ -289,7 +316,7 @@ On an app's page the platform SHALL record the page the app's open sidebar rows 
 
 ### Requirement: A record opened inside an app is a recent place
 
-A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry, which reopens where the record was last opened. A record link that opens the Admin or another site SHALL be left to where it goes. A record the server titles for no one SHALL be listed under the name its link showed (#1549).
+A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry. On an app's page it SHALL open inside that app; elsewhere, on the app's own page where it was last opened on one, else in the Admin for someone who can use it. A link to the Admin or another site SHALL be left to where it goes. A record the server gives no title SHALL be listed under the name its link showed (#1549).
 
 #### Scenario: A record opened inside an app
 
@@ -314,3 +341,185 @@ Recently Opened, Frequent and the command bar's recents SHALL offer an Admin add
 
 - **WHEN** someone who cannot use the Admin has an Admin address and a page of an app they can no longer open in their history
 - **THEN** Recently Opened and the command bar list neither, only the app pages and records they may open
+
+### Requirement: Opening a record keeps the person in the app
+
+A record shown on an app's page SHALL open on the app's own page for it, where the app has one. Otherwise it SHALL open inside the app the person is in, whoever made its Table, with what they were looking at still there; from a dialog that covers the page, in a new tab of that app. An app declares nothing for this.
+
+#### Scenario: Open a person from a ticket
+
+```gherkin
+Given Anjali has raised a ticket, and a System Manager is reading it in Tickets
+When the System Manager opens Anjali's name
+Then Anjali's record is shown
+And the System Manager is still in Tickets, with the ticket as it was
+```
+
+#### Scenario: Close the record
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they close the record
+Then only the ticket is shown
+And the keyboard is back on Anjali's name
+```
+
+### Requirement: Only a person's permissions decide whether a record opens
+
+A record's name on an app's page SHALL be a link for everyone who may read the record, whether or not they can use the Admin. For anyone else it SHALL be plain text. An opened record shows only what the person may read.
+
+#### Scenario: Someone who can't use the Admin opens a person from a ticket
+
+```gherkin
+Given Anjali has raised a ticket, everyone may read people, and Anjali can't use the Admin
+When Anjali opens her own name from the ticket in Tickets
+Then her record is shown, still in Tickets
+And nothing there leads to the Admin
+```
+
+#### Scenario: Someone who may not read people sees a name as plain text
+
+```gherkin
+Given Anjali has raised a ticket, and may not read people
+When Anjali opens the ticket in Tickets
+Then the requester's name is plain text
+```
+
+#### Scenario: A link from a colleague to a record the person may not read
+
+```gherkin
+Given Anjali may not read people
+When Anjali follows a colleague's link to a person's record in Tickets
+Then she is told she can't see the record, and not whose it is
+```
+
+### Requirement: Follow a record's links and come back
+
+A record opened from another record SHALL take its place, still inside the app, and the person SHALL be able to go back one record at a time, with the browser's own Back too.
+
+#### Scenario: From one person's record to another and back
+
+```gherkin
+Given Anjali's record says Bala's replaced it, and a System Manager has opened it from her ticket in Tickets
+When they open Bala's record from Anjali's
+Then Bala's record is shown, still in Tickets
+When they go back
+Then Anjali's record is shown
+When they go back with the browser
+Then only the ticket is shown
+```
+
+### Requirement: Give the record the whole page
+
+The user SHALL be able to give an open record the app's whole page, with the app's own navigation still there. Going back returns them to where they were.
+
+#### Scenario: Read a person on the whole page
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they give the record the whole page
+Then Anjali's record has the page, still in Tickets
+When they go back
+Then the ticket is shown as it was
+```
+
+### Requirement: An open record has an address
+
+An open record SHALL stay open when the page is loaded again, and its address SHALL open the same record in the same app for anyone who may read it. A new tab or window opens the same address.
+
+#### Scenario: Load the page again
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they load the page again
+Then Anjali's record is still open beside her ticket
+```
+
+### Requirement: Change an open record only with the right to
+
+The user SHALL be able to change an open record in place only if they may change it. Leaving with changes not saved SHALL ask first.
+
+#### Scenario: Correct a store's phone number
+
+```gherkin
+Given the store "Lakeside" is open in an app, and the user may change stores
+When they correct its phone number and save
+Then the store has the new number
+```
+
+#### Scenario: Someone who may only read the store
+
+```gherkin
+Given the store "Lakeside" is open in an app, and the user may only read stores
+When they look for a way to change it
+Then there is none
+```
+
+### Requirement: The platform's own links keep the person in the app
+
+On an app's page, a record chosen in the platform's search, Recently Opened or Starred SHALL open inside that app.
+
+#### Scenario: Open a record from the search
+
+```gherkin
+Given a System Manager is in Tickets
+When they search for "Lakeside" and choose the store
+Then the store's record is shown, still in Tickets
+```
+
+### Requirement: The sidebar moves an app without loading its page
+
+An app MAY say its page follows its address, as it does on Back and Forward. Every address under that app's root SHALL
+then open in the page that is open, as one new step of the browser's history, wherever the sidebar or the command bar
+offers it. The page SHALL NOT load again, and the sidebar SHALL keep its elements, scroll position and focus (#1768).
+
+#### Scenario: A row whose address uses a question mark
+
+- **WHEN** someone clicks the row "On Shelves" (`?page=Shelves`) in an app whose page follows its address
+- **THEN** the app shows On Shelves without a page load, the row is marked open and keeps the focus, and Back returns to where they were
+
+#### Scenario: A recent page of the same app
+
+- **WHEN** someone chooses a page of the app they are in from Recently Opened or the command bar
+- **THEN** the app shows it without a page load
+
+#### Scenario: A record with unsaved changes is open
+
+- **WHEN** someone clicks a row while a record open beside the page holds changes nobody saved
+- **THEN** they are asked first, and the app moves only if they leave the record
+
+### Requirement: A click that is not the platform's stays as it is
+
+A click with a modifier key or the middle button SHALL stay the browser's, a click the app has already handled SHALL be
+left alone, and a row of an app that has not said its page follows its address SHALL be an ordinary link (#1768).
+
+#### Scenario: An app that says nothing
+
+- **WHEN** someone clicks a row of an app that has not said its page follows its address
+- **THEN** the browser follows the link itself
+
+#### Scenario: A new tab
+
+- **WHEN** someone clicks a row with Cmd or Ctrl held
+- **THEN** the browser opens it in a new tab, and the page they are on stays where it is
+
+#### Scenario: A new tab from the collapsed sidebar
+
+- **WHEN** someone opens the menu of a folded section and clicks a row in it with Cmd or Ctrl held
+- **THEN** the browser opens it in a new tab, as for a row of the open sidebar
+
+### Requirement: An app can say its rows are not known yet
+
+An app SHALL be able to give nothing (`null`) in place of its rows until it knows them. The sidebar SHALL then keep what
+it shows: the rows given last, on this page or remembered in this tab. An app that gives an empty list has no rows, and
+the sidebar SHALL show none (#1768).
+
+#### Scenario: Rows that wait for data
+
+- **WHEN** an app's page opens again and its counts have not arrived
+- **THEN** its sidebar shows the rows it showed last, until the app gives them again
+
+#### Scenario: No rows
+
+- **WHEN** an app gives an empty list of sections
+- **THEN** its sidebar shows no rows of the app's

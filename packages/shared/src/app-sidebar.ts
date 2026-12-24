@@ -17,8 +17,9 @@ export type SidebarIcon = (typeof SIDEBAR_ICONS)[number]
 /** A row's or a section's words fit the sidebar's 240px. */
 export const SIDEBAR_LABEL_MAX = 48
 
-/** The platform's own sidebar pieces. An app never draws a copy of one, nor names a row of its own after one
- *  (the web suite's default-pieces guard, and the manifest check). Apps may not hide Recently Opened, Frequent
+/** The platform's own sidebar pieces. An app never draws a copy of one, nor declares a row named after
+ *  one (the web suite's default-pieces guard, and the manifest check); a row it gives while running may carry any
+ *  name, since people chose it (#1830). Apps may not hide Recently Opened, Frequent
  *  or Saved Views (Siraj's settled default on #1385): they are fixed everywhere, as are the rest. */
 export const SIDEBAR_DEFAULT_PIECES = [
   'App Switcher', 'Search or Command', 'View As', 'Account', 'Help', 'Theme', 'Collapse',
@@ -71,6 +72,9 @@ export interface SidebarDeclaration {
 export interface SidebarRows {
   current?: string | string[]
   sections: SidebarSection[]
+  /** #1768: the app's page shows what its address names whenever the browser goes back or forward (`popstate`). The
+   *  platform then opens the app's own addresses in the page, as one step forward, and never loads it again. */
+  followsAddress?: boolean
 }
 
 /** Where the runtime call leaves the rows for the frame, and the event that says they changed. */

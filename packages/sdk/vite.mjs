@@ -1,4 +1,4 @@
-// The Vite preset a package's build uses (ADR 0030 §4): `@featherbase/sdk/vite`.
+// The Vite preset an app's build uses (ADR 0030 §4): `@featherbase/sdk/vite`.
 //
 //   import { defineConfig } from 'vite'
 //   import react from '@vitejs/plugin-react'
@@ -6,19 +6,19 @@
 //   export default defineConfig({ plugins: [react(), featherbasePackage()] })
 //
 // The build leaves the platform's modules out. The page imports them by name, and the
-// platform answers each name at run time: the server writes an import map into the package's
+// platform answers each name at run time: the server writes an import map into the app's
 // index.html that points every name below at the copy it serves (apps/server/src/platform-modules.ts).
-// So a package's page shares one React and one UI kit with the platform, and a platform fix reaches
+// So an app's page shares one React and one UI kit with the platform, and a platform fix reaches
 // it at the next deploy with no rebuild.
 //
-// Plain JavaScript, with no static imports: it is the one file of the platform's a package's build
+// Plain JavaScript, with no static imports: it is the one file of the platform's an app's build
 // runs, and it ships in the types-only output (tools/pack-app-packages.mjs).
 //
-// Under Vitest a package's component tests need the kit's and the SDK's code, which the types-only
+// Under Vitest an app's component tests need the kit's and the SDK's code, which the types-only
 // packs don't hold: the preset points both names at the source the test kit carries (#1675), so the
 // same vite.config serves the page build and the tests.
 
-/** The names a package's page gets from the platform at run time, and nothing else. The platform's
+/** The names an app's page gets from the platform at run time, and nothing else. The platform's
  *  modules build (apps/web/vite.modules.config.ts) builds one module for each. */
 export const PLATFORM_MODULES = Object.freeze([
   'react',
@@ -29,7 +29,7 @@ export const PLATFORM_MODULES = Object.freeze([
   '@featherbase/sdk',
 ])
 
-/** A package's build: relative asset URLs (the platform serves the page under the package's own
+/** An app's build: relative asset URLs (the platform serves the page under the app's own
  *  address) and the platform's modules left out. */
 export function featherbasePackage() {
   return {

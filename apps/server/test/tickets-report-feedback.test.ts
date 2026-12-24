@@ -116,9 +116,9 @@ describe('Feedback on a report (#1240)', () => {
     expect(form.types.map((type: any) => type.key)).toContain('report_feedback')
     const manifest = JSON.parse(await readFile(resolve(TICKETS_DIRECTORY, 'featherbase.json'), 'utf8'))
     expect(manifest.reads.operations.about_report).toEqual({ policy: { kind: 'table' }, authorization: { kind: 'generic' } })
-    // #1236's (0.2.18, the switcher's line), #1248's (0.2.19, the sidebar rail) and #1252's (0.2.20, the ticket page's words) no-op steps, #1256's relabel (0.2.21), #1301's no-op step (0.2.22, no refused Person reads), #1397's parent column (0.2.23), #1463's no-op step (0.2.24, the open link), #1385's no-op step (0.2.25, declared sidebar rows), #1492's moves column (0.2.26, the raiser and the assignee move a ticket) and #1683's no-op step (0.2.27, stars) follow it.
-    expect(manifest.migrations.at(-11)).toEqual({ id: 'report_feedback', fromVersion: '0.2.15', toVersion: '0.2.17', operations: [] })
-    expect(TICKETS_VERSION).toBe('0.2.27')
-    expect((await sql`select package_version from installed_app where name = 'tickets'`)[0].package_version).toBe('0.2.27')
+    // #1236's (0.2.18, the switcher's line), #1248's (0.2.19, the sidebar rail) and #1252's (0.2.20, the ticket page's words) no-op steps, #1256's relabel (0.2.21), #1301's no-op step (0.2.22, no refused Person reads), #1397's parent column (0.2.23), #1463's no-op step (0.2.24, the open link), #1385's no-op step (0.2.25, declared sidebar rows), #1492's moves column (0.2.26, the raiser and the assignee move a ticket), #1683's no-op step (0.2.27, stars), #1661's no-op step (0.2.28, share a ticket), #1654's no-op step (0.2.29, the ticket's comments), #1673's no-op step (0.2.30, the person's own Rules layout), #1744's no-op step (0.2.31, a record beside the page), #1745's no-op step (0.2.32, links in a ticket's history), #1771's no-op step (0.2.33, no copies of names), #1768's no-op step (0.2.34, the page follows its address), #1797's no-op step (0.2.35, fields as the platform draws them), #1799's no-op step (0.2.36, one dropdown) and #1800's no-op step (0.2.37, the platform keeps the Rules layout) follow it.
+    expect(manifest.migrations.at(-21)).toEqual({ id: 'report_feedback', fromVersion: '0.2.15', toVersion: '0.2.17', operations: [] })
+    expect(TICKETS_VERSION).toBe('0.2.37')
+    expect((await sql`select package_version from installed_app where name = 'tickets'`)[0].package_version).toBe('0.2.37')
   })
 })

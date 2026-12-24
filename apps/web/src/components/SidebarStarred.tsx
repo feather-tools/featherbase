@@ -9,7 +9,7 @@ import { useNavigationSettings } from '../lib/nav-settings'
 import { useRealtime } from '../lib/realtime'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
 import { starKey, useRefreshStars, useStars } from '../lib/stars'
-import { tableLabel, useMeta } from '../lib/meta'
+import { useShownTableLabel } from '../lib/meta'
 
 /** Unfolded, the sidebar lists this many; the Starred page has them all. */
 const SHOWN = 8
@@ -32,7 +32,7 @@ export function SidebarStarred() {
     const rowId = (e.payload as { row_id?: string } | undefined)?.row_id
     if (stars.some((s) => e.channel === `list:${s.table}` && s.row_id === rowId)) refresh()
   })
-  // A star changed by the kit's RecordStar, on the package's page this sidebar stands beside (#1683).
+  // A star changed by the kit's RecordStar, on the app's page this sidebar stands beside (#1683).
   const latest = useRef(refresh)
   latest.current = refresh
   useEffect(() => onPlatformChange((topics) => { if (topics.includes(STARS_TOPIC)) latest.current() }), [])
@@ -94,6 +94,6 @@ export function SidebarStarred() {
 
 /** The record's Table as its coloured initials, by the name people read. */
 function StarTile({ table }: { table: string }) {
-  const label = tableLabel(table, useMeta(table).data)
+  const label = useShownTableLabel(table)
   return <span title={label} className="shrink-0"><TableTile name={label} /></span>
 }

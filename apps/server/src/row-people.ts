@@ -1,13 +1,14 @@
 // #1496: who is named on rows, as one answer for every screen, the Admin's and each app's. For rows
 // of a Table the caller may read and the person columns asked for: each person's name, their label
-// (code · role · place, #1345) and, when the person was put there by a tester acting as them, that
+// (code · role at place, #1345) and, when the person was put there by a tester acting as them, that
 // tester (act_as_change, #1469). Apps draw it with PersonLabel; none works it out itself.
 import type { NamedPerson, RowPeople, RowPerson } from 'shared'
 import { AppError } from './errors'
 import { actingByColumn, stampsOf } from './act-as'
-import { actorNames } from './actor-names'
+import { namesFor } from './actor-names'
 import { getList } from './query'
 import { getMeta, ROW_KEY } from './meta'
+import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 
 export async function rowPeople(table: unknown, rows: unknown, columns: unknown, viewer: string): Promise<RowPeople> {
@@ -27,11 +28,12 @@ export async function rowPeople(table: unknown, rows: unknown, columns: unknown,
   if (!readable.length) return {}
   const byRow = new Map(readable.map((r) => [String(r[ROW_KEY]), r]))
   const marks = await actingByColumn(meta.name, byRow, people)
-  const ids = new Set<string>()
-  for (const r of readable) for (const c of people) if (typeof r[c] === 'string' && r[c]) ids.add(r[c] as string)
-  for (const m of marks.values()) for (const x of Object.values(m)) ids.add(x.tester)
-  const [names, labels] = await Promise.all([actorNames(ids), personLabels([...ids], viewer)])
-  const named = (id: string): NamedPerson => ({ id, name: names.get(id) ?? 'Unknown person', ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: labels.has(id) })
+  const [actors, chosen] = [new Set<string>(), new Set<string>()]
+  for (const r of readable) for (const c of people) if (typeof r[c] === 'string' && r[c]) (stamps.includes(c) ? actors : chosen).add(r[c] as string)
+  for (const m of marks.values()) for (const x of Object.values(m)) actors.add(x.tester)
+  const shown = [...actors, ...chosen]
+  const [names, labels, openable] = await Promise.all([namesFor(viewer, actors, chosen), personLabels(shown, viewer), openablePeople(shown, viewer)])
+  const named = (id: string): NamedPerson => ({ id, name: names.get(id) ?? 'Unknown person', ...(labels.has(id) ? { label: labels.get(id) } : {}), can_open: openable.has(id) })
   const out: RowPeople = {}
   for (const [rowId, r] of byRow) {
     for (const c of people) {

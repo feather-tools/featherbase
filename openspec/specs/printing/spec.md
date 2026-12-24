@@ -116,11 +116,11 @@ used instead of the default, unless the user chooses another or leaves it off.
   is the default, and a row is printed with that format
 - **THEN** the branch letterhead appears and the default one does not
 
-### Requirement: A package's page offers a record's PDF as the Admin does
+### Requirement: An app's page offers a record's PDF as the Admin does
 
-A package's page SHALL be able to offer a record's PDF with the platform's own button, and declare nothing to do it. The PDF SHALL be laid out by the Table's print format and hold only what the person may read, as the Admin's does; a record the person may not read is refused, and the page says so.
+An app's page SHALL be able to offer a record's PDF with the platform's own button, and declare nothing to do it. The PDF SHALL be laid out by the Table's print format and hold only what the person may read, as the Admin's does; a record the person may not read is refused, and the page says so.
 
-#### Scenario: A record's PDF from a package's page
+#### Scenario: A record's PDF from an app's page
 
 ```gherkin
 Given a Task of the app "other" with a restricted cost, and a default print format for Tasks

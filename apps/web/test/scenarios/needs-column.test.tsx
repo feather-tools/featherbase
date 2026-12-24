@@ -57,7 +57,8 @@ describe('core-forms: a field waits for the field it needs', () => {
     })
     await step('the user picks Asha as the assignee and empties the project', async () => {
       await pick('assignee', 'Asha', 'Asha Wait')
-      await waitFor(() => expect(box('assignee')).toHaveValue('Asha Wait'))
+      // #1810: a picked person's box keeps the picker's words, name then email.
+      await waitFor(() => expect(box('assignee').value).toMatch(/^Asha Wait\b/))
       fireEvent.change(box('project'), { target: { value: '' } })
     })
     await step('the assignee is empty and greyed out', async () => {

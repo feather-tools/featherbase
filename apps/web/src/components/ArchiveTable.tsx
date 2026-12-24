@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Notice, buttonClasses, fmtInstant, inputClasses, raisedClasses } from '@featherbase/ui-kit'
+import { Notice, buttonClasses, TextArea, fmtInstant, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink } from '../lib/people'
 import { isArchived, type TableMeta } from '../lib/meta'
@@ -92,14 +92,14 @@ export function ArchiveTable({ table, className = buttonClasses() }: { table: st
             <label className="mb-1 block text-sm text-ink" htmlFor="archive-table-note">
               What replaced it, or why isn't it in use? (optional)
             </label>
-            <textarea
+            <TextArea
               id="archive-table-note"
               autoFocus
               rows={2}
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className={inputClasses('mb-3 w-full')}
+              className="mb-3"
               data-testid="archive-table-note"
             />
             {error && (

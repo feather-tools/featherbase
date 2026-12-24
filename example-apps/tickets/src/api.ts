@@ -1,8 +1,9 @@
-import { signPageCallsAs } from '@featherbase/ui-kit'
+import { appClient } from '@featherbase/sdk'
 import { version } from '../featherbase.json'
 
-// The kit's own calls (a ticket's star) go out as this page's do: the tab's sign-in, and the version of this code.
-signPageCallsAs({ storedSignIn: true, app: `tickets@${version}` })
+// The kit's own calls (a ticket's star, the person's choices) go out as this page's do: the tab's sign-in, and the
+// version of this code.
+appClient('tickets', version, { storedSignIn: true })
 
 export type Ticket = {
   row_id: string
@@ -84,7 +85,8 @@ export function action(name: string, payload: object) {
 }
 type Capabilities = { manage?: boolean; tables?: string[] }
 let capabilities: { token: string | null; answer: Promise<Capabilities> } | undefined
-/** The platform's whoami capabilities for this person, asked once per signed-in session; none when it can't answer. */
+/** The platform's whoami capabilities for this person, asked once per signed-in session; none when it
+ *  can't answer, and then the next question asks again (#1745). */
 function platformCapabilities(): Promise<Capabilities> {
   const token = localStorage.getItem('fc_token')
   if (capabilities?.token === token) return capabilities.answer
@@ -93,7 +95,10 @@ function platformCapabilities(): Promise<Capabilities> {
       credentials: 'same-origin',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }).catch(() => null)
-    if (!response?.ok) return {}
+    if (!response?.ok) {
+      if (capabilities?.token === token) capabilities = undefined
+      return {}
+    }
     return ((await response.json()) as { capabilities?: Capabilities }).capabilities ?? {}
   })()
   capabilities = { token, answer }

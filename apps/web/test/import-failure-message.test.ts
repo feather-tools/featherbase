@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const post = vi.fn()
 vi.mock('../src/lib/api', () => ({ api: { post: (...args: unknown[]) => post(...args) } }))
 
-import { failureMessage, sendImportRun } from '../src/lib/import-run'
+import { failureMessage } from '@featherbase/ui-kit'
+import { sendImportRun } from '../src/lib/import-run'
 
 // #416: a row the server refuses names the column and the reason, not just
 // "Invalid values for <Table>" — the dry run already returns them as `fields`.

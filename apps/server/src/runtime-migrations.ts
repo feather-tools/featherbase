@@ -38,9 +38,12 @@ const ownedTableName = z.string().regex(/^[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0
 // #1587: a link to another app's Table may be optional (optional-links.ts):
 // plain values until that Table exists.
 const optionalLink = z.boolean().optional()
-const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean }, ctx: z.RefinementCtx) => {
+const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean; public_files?: boolean }, ctx: z.RefinementCtx) => {
   if (c.optional_link && (c.column_type !== 'Reference' || !c.reference_table))
     ctx.addIssue({ code: 'custom', path: ['optional_link'], message: 'Only a link to a Table can be optional' })
+  // #1728: a file column may say its files are public; no other column has files.
+  if (c.public_files && c.column_type !== 'Attach' && c.column_type !== 'Attach Image')
+    ctx.addIssue({ code: 'custom', path: ['public_files'], message: "Only a file column's files can be public" })
 }
 const column = columnSchema.extend({ column_name: columnName, optional_link: optionalLink }).strict().superRefine(onlyOnALink)
 const declaredColumn = columnSchema.extend({ optional_link: optionalLink }).superRefine(onlyOnALink)
@@ -711,10 +714,14 @@ export function validateMigrations(name: string, version: string, tables: State,
     ids.add(migration.id)
     previous = migration.toVersion
   }
-  if (previous && previous !== version) refuse('Migration history does not reach the package version')
+  if (previous && previous !== version) refuse('Migration history does not reach the app\'s version')
   const operations = migrations.flatMap(m => m.operations)
   const baseline = structuredClone(tables)
-  for (const op of [...operations].reverse()) backward(baseline, op)
+  // A refusal names the step it is in, so whoever ships the app knows which one to look at.
+  for (const migration of [...migrations].reverse())
+    for (const op of [...migration.operations].reverse()) {
+      try { backward(baseline, op) } catch (error) { refuse(`step ${migration.id}: ${errorMessage(error)}`) }
+    }
   if (!sameDeclaration(replayForward(name, baseline, operations), tables))
     refuse('Migration history does not replay to the final declaration')
   return baseline
@@ -866,7 +873,10 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
       const { rows: _rows, seeded_columns: _seeded, ...def } = op.table
       // #1524: a plainly named Table the instance already has, and no app holds, is taken over.
       const [meta, adoption] = await declareAppTable(def, owner)
-      if (adoption) adopted.push(adoption)
+      if (adoption) {
+        adopted.push(adoption)
+        await sql`update installed_app set adopted_tables = adopted_tables || ${sql.json([meta.name])} where name = ${owner}`
+      }
       await sql`update installed_app set tables = tables || ${sql.json([meta.name])} where name = ${owner}`
       // As an install does: an app without its own client keeps the
       // generated Table home page as its usable UI.

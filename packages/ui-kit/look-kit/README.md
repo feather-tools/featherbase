@@ -57,13 +57,13 @@ The smallest page:
    "Featherbase shell" and put your screen in `fb-page`.
 2. **Fills and shadows, not lines.** The page is one white panel on a grey canvas. A group inside it is a quiet
    grey block (`fb-card`). Rows are told apart by space and the tint under the pointer. Do not add borders,
-   rules or boxes.
+   rules or boxes. The one exception: a line marks where a person types, and `fb-input` draws it.
 3. **Content fills the space after the sidebar.** No `max-width` on the page or on a table.
 4. **Headings are in Title Case**: page titles, card titles, column headers, button labels.
 5. **Every record shown is a link.** A person, a store, a section, a department, a ticket: each is an
    `fb-record-link` that opens it, named with `data-table` and `data-row`. Plain text
    (`fb-record-link--text`) only where the viewer may not open it.
-6. **A person always shows code, role and place**: "Arun Prakash · TN-10001 · Store Manager · Lakeside". Use
+6. **A person always shows code, role and place**: "Arun Prakash · TN-10001 · Store Manager at Lakeside". Use
    the Person Label markup, never a bare name.
 7. **Amounts have the rupee sign and Indian digit grouping**: ₹12,34,567. A summary figure may read ₹2.48 L or
    ₹1.74 Cr. Use `fbLook.inr()` for those, `fbLook.exact()` for an amount that is paid or must add up, and

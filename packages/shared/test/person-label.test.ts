@@ -1,14 +1,15 @@
 // #1345: the words beside a person's name, the one place they are put together,
 // so every surface reads alike. Made-up people.
 import { describe, expect, test } from 'vitest'
-import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personMetaShort, personMetaText } from '../src/person-label'
+import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personName, personMetaText, sameCode } from '../src/person-label'
+import { nameColumns, rowDisplayTitle } from '../src/row-title'
 
 describe('personMeta', () => {
-  test('code · role · place, each where known; with none of them, the email', () => {
-    expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier · Hill Road')
-    expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager · North')
+  test('code · role at place, each where known; with none of them, nothing: the name stands alone', () => {
+    expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier at Hill Road')
+    expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager at North')
     expect(personMetaText({ code: 'TN-1' })).toBe('TN-1')
-    expect(personMetaText({ email: 'a@example.test' })).toBe('a@example.test')
+    expect(personMetaText({ email: 'a@example.test' })).toBe('')
     expect(personMeta(undefined)).toEqual([])
     expect(personMetaText(undefined)).toBe('')
   })
@@ -16,6 +17,13 @@ describe('personMeta', () => {
   test('the email is added where asked for, after the other words', () => {
     expect(personMetaText({ code: 'TN-1', email: 'a@example.test' }, { withEmail: true })).toBe('TN-1 · a@example.test')
     expect(personMetaText({ code: 'TN-1', email: 'a@example.test' })).toBe('TN-1')
+    // The server says it of someone who reads as another person on the page does.
+    expect(personMetaText({ code: 'TN-1', email: 'a@example.test', alike: true })).toBe('TN-1 · a@example.test')
+  })
+
+  test('while choosing, someone nothing else is known of reads by their email', () => {
+    expect(personMetaText({ email: 'a@example.test' }, { choosing: true })).toBe('a@example.test')
+    expect(personMetaText({ code: 'TN-1', email: 'a@example.test' }, { choosing: true })).toBe('TN-1')
   })
 
   test('Former Staff with the day they left and their code', () => {
@@ -24,22 +32,32 @@ describe('personMeta', () => {
     expect(personMeta({ standing: 'left', left_on: '2026-03-12' }).map((p) => p.kind)).toEqual(['standing', 'left'])
   })
 
-  test('a Consultant or Supplier with their company', () => {
-    expect(personMetaText({ standing: 'consultant', company: 'Made-up Advisory' })).toBe('Consultant · Made-up Advisory')
-    expect(personMetaText({ standing: 'supplier' })).toBe('Supplier')
+  test('someone from outside reads their position at their company, then what they are, each where it is known', () => {
+    expect(personMetaText({ standing: 'consultant', email: 'kavya@example.test' })).toBe('Consultant')
+    expect(personMetaText({ standing: 'group-company', role: 'Managing Director', place: 'Lakeside Fashions' })).toBe('Managing Director at Lakeside Fashions · Group Company')
+    expect(personMetaText({ standing: 'vendor', code: 'X-1', place: 'Made-up Mills' })).toBe('Made-up Mills · Vendor')
+    expect(personMetaText({ standing: 'external', role: 'Tailor', email: 'nila@example.test' })).toBe('Tailor')
+    expect(personMetaText({ standing: 'external', email: 'nila@example.test' })).toBe('External')
+    expect(personMetaText({ standing: 'external', email: 'nila@example.test' }, { withEmail: true })).toBe('External · nila@example.test')
   })
 
-  test('someone on the staff reads as code · role · place', () => {
+  test('someone on the staff with no role known reads as code · place', () => {
     expect(personMetaText({ standing: 'current', code: 'TN-1', place: 'Hill Road' })).toBe('TN-1 · Hill Road')
   })
 })
 
-describe('personMetaShort', () => {
-  test('(code · place) for activity lines, or nothing', () => {
-    expect(personMetaShort({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('(TN-1 · Hill Road)')
-    expect(personMetaShort({ standing: 'left', code: '3990' })).toBe('(Former Staff · 3990)')
-    expect(personMetaShort({ email: 'a@example.test' })).toBe('')
-    expect(personMetaShort(undefined)).toBe('')
+describe('personLine', () => {
+  test('the name, then the words beside it, then what found them where the line does not say it', () => {
+    const arun = { code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside', email: 'arun@example.test' }
+    expect(personLine('Arun Prakash', arun)).toBe('Arun Prakash · KL-RR-0001 · Staff at Lakeside')
+    expect(personLine('Arun Prakash', undefined)).toBe('Arun Prakash')
+    expect(personLine('', { email: 'a@example.test' })).toBe('a@example.test')
+    expect(personLine('', undefined)).toBe('(no name)')
+    expect(personLine('Arun Prakash', arun, { withEmail: true, also: '@arun' })).toBe('Arun Prakash · KL-RR-0001 · Staff at Lakeside · arun@example.test · @arun')
+  })
+  test('a code that found them is not said twice, with or without its prefix', () => {
+    expect(personLine('Arun Prakash', { code: 'KL-RR-0001' }, { also: 'RR-0001' })).toBe('Arun Prakash · KL-RR-0001')
+    expect(personLine('Arun Prakash', { code: 'KL-RR-0001' }, { also: 'RR-0002' })).toBe('Arun Prakash · KL-RR-0001 · RR-0002')
   })
 })
 
@@ -50,6 +68,8 @@ describe('needsEmail', () => {
     const c = { title: 'Ravi', person: { code: 'TN-3' } }
     const d = { title: 'Ravi' }
     expect([...needsEmail([a, b, c, d])]).toEqual([a, b])
+    const [e, f] = [{ title: 'Anu', person: { email: 'e@example.test' } }, { title: 'anu', person: { email: 'f@example.test' } }]
+    expect([...needsEmail([e, a, f])]).toEqual([e, f])
   })
 })
 
@@ -61,5 +81,35 @@ describe('the Act as mark', () => {
   })
   test('names the person stamps every Table has', () => {
     expect(PERSON_STAMPS).toEqual(['created_by', 'updated_by', 'retired_by'])
+  })
+})
+
+describe('sameCode', () => {
+  test('one code with and without its prefix is one code; two that only end alike are not', () => {
+    expect(sameCode('KL-RR-0001', 'rr-0001')).toBe(true)
+    expect(sameCode('RR-0001', 'RR-0001')).toBe(true)
+    expect(sameCode('RR-0001', '1')).toBe(false)
+    expect(sameCode('AB12', '12')).toBe(false)
+    expect(sameCode('RR-0001', '')).toBe(false)
+  })
+})
+
+// #1813: the one place a Display Name and a Full Name become a name.
+describe('personName', () => {
+  test('the Display Name, then the Full Name in brackets; said once where they are the same or one is missing', () => {
+    expect(personName('Ashalatha Menon', 'Asha')).toBe('Asha (Ashalatha Menon)')
+    expect(personName(' Ashalatha Menon ', null)).toBe('Ashalatha Menon')
+    expect(personName('Ashalatha Menon', '  ')).toBe('Ashalatha Menon')
+    expect(personName('Dev Pillai', 'dev  pillai')).toBe('Dev Pillai')
+    expect(personName(null, 'Asha')).toBe('Asha')
+    expect(personName(undefined, undefined)).toBe('')
+  })
+  test('a Person row is titled by it', () => {
+    const meta = { name: 'Person', title_column: 'full_name', columns: [{ column_name: 'full_name', column_type: 'Data' }, { column_name: 'display_name', column_type: 'Data' }] }
+    expect(rowDisplayTitle(meta, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 'psn_1')).toBe('Asha (Ashalatha Menon)')
+    expect(rowDisplayTitle({ ...meta, name: 'Store' }, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 's1')).toBe('Ashalatha Menon')
+    expect(nameColumns(meta)).toEqual(['full_name', 'display_name'])
+    expect(nameColumns({ ...meta, name: 'Store' })).toEqual(['full_name'])
+    expect(nameColumns({ name: 'Store', title_column: 'row_id' })).toEqual([])
   })
 })

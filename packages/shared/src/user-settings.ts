@@ -31,6 +31,24 @@ export const tableViewSettingsSchema = z.object({
   links: z.object({ as: z.enum(['sections', 'tree']).optional(), fields: z.boolean().optional() }).strict().optional(),
 }).strict()
 export type TableViewSettings = z.infer<typeof tableViewSettingsSchema>
+/** #1819: the shared list's layouts. In `cards`, the rows are a narrow column of cards beside the open record. */
+export const RECORD_LAYOUTS = ['table', 'board', 'cards'] as const
+export type RecordLayout = (typeof RECORD_LAYOUTS)[number]
+
+/** #1819: how one page's list opens, as a person's choices, the site's default for the page and the app each say it,
+ *  as far as they say anything. `group` and the sort's field are the page's own names, not always columns; `none` is no
+ *  groups. The widths are the open record's share of the page, in percent: beside a table or a board, and beside cards. */
+const share = z.number().min(10).max(90)
+export const pageViewSettingsSchema = z.object({
+  layout: z.enum(RECORD_LAYOUTS).optional(),
+  group: columnName.optional(),
+  sort: z.object({ field: columnName, dir: z.enum(['asc', 'desc']) }).strict().nullable().optional(),
+  beside: z.boolean().optional(),
+  width: share.optional(),
+  cardsWidth: share.optional(),
+}).strict()
+export type PageViewSettings = z.infer<typeof pageViewSettingsSchema>
+
 /** #1623: which rows a list shows by whether they are retired: Active (the default), Retired or All. */
 export const LIST_STATUSES = ['active', 'retired', 'all'] as const
 export type ListStatus = (typeof LIST_STATUSES)[number]
@@ -40,5 +58,6 @@ export type ListStatus = (typeof LIST_STATUSES)[number]
  *  they opened it). Their form arrangement stays. */
 export const VIEW_SETTING_KEYS = ['layout', 'shownCols', 'hiddenCols', 'sort', 'compact', 'links', 'status', 'groupBy', 'narrowOpen'] as const
 
-/** GET /api/table_view_default/:table: the Table's default view, or none; who set it and when. */
-export interface TableViewDefault { id: string; settings: TableViewSettings; by: string; at: string; undoes?: string }
+/** GET /api/table_view_default/:table: the Table's default view, or none; who set it and when. With `?page=`, that of
+ *  one page of an app that shows the Table (#1819). */
+export interface TableViewDefault<S = TableViewSettings> { id: string; settings: S; by: string; at: string; undoes?: string }

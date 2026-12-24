@@ -10,7 +10,7 @@ import {
   saveSheets,
   shapeOf,
 } from '../src/lib/import-session'
-import type { ParsedSheet } from '../src/lib/parse-file'
+import type { ParsedSheet } from '@featherbase/ui-kit/import'
 
 // #204 (issue #197): the wizard's work outliving the page.
 //

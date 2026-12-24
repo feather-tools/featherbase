@@ -47,8 +47,8 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
   /** #1623: an entry kept at the sidebar's foot, above the account (the Admin's Settings). */
   foot?: ReactNode
 }) {
-  useRegisterSidebar(user)
-  const { collapsed: choice, drawerOpen, setDrawerOpen, toggleCollapsed } = useSidebar(user)
+  useRegisterSidebar()
+  const { collapsed: choice, drawerOpen, setDrawerOpen, toggleCollapsed } = useSidebar()
   const isDrawer = useMediaQuery(SIDEBAR_DRAWER_QUERY)
   const collapsed = choice && !isDrawer
   const shut = isDrawer && !drawerOpen
@@ -66,7 +66,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     // An app's rows are the platform's own, drawn in the element's shadow root: their tooltips are worked on the
     // element (events from the shadow reach it) and drawn in its shadow root.
     return attachRailTips({ root: app.host, layer: layer.current!, active: () => railRef.current, rowOf: rowOfTarget })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- an element keeps its frame for life
+  }, [app?.host]) // eslint-disable-line react-hooks/exhaustive-deps -- #1768: the app's element may take over the platform's
   useEffect(() => {
     if (app) return
     // The aside is always drawn by the time this runs.
@@ -89,7 +89,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     <div
       aria-hidden
       data-testid="sidebar-edge"
-      onClick={toggleCollapsed}
+      onClick={() => toggleCollapsed()}
       className={app ? 'sidebar-edge' : 'group relative z-30 -mx-1.5 w-3 shrink-0 cursor-col-resize max-md:hidden'}
     >
       {!app && <span className="absolute inset-y-0 left-[5px] w-0.5 bg-transparent transition-colors group-hover:bg-action" />}
@@ -123,7 +123,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         style={app ? undefined : { viewTransitionName: SIDEBAR_TRANSITION_NAME }}
       >
         <div ref={top} className="shrink-0" data-testid="sidebar-slot-top" />
-        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2 py-1' : ''}`} data-testid="sidebar-links">
+        <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2' : ''}`} data-testid="sidebar-links">
           {children}
           {/* #1385 (slice 4): in an app, the app's declared sections, drawn by the shared bar (TopBar); then
               (slice 2) the platform's defaults. */}
@@ -136,7 +136,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
           {/* #1248: the control is the sidebar's own: its footer row, and its edge. */}
           <button
             type="button"
-            onClick={toggleCollapsed}
+            onClick={() => toggleCollapsed()}
             data-testid="sidebar-collapse"
             // #1251's keyboard-shortcut list finds the control by these.
             data-shortcut-id="sidebar"

@@ -26,10 +26,10 @@ And Tickets is identified as not installed
 
 ```gherkin
 Given the user is a System Manager on an instance with no installed apps
-And the checkout includes unbuilt Tickets and client app Dash packages
+And the checkout includes Tickets and the client app Dash, both unbuilt
 When the user inspects the available apps
 Then both Tickets and Dash can be inspected
-And the user can tell that each package needs preparation before installation
+And the user can tell that each app needs preparation before installation
 And neither app is installed automatically
 And test fixtures are not offered as user apps
 ```
@@ -43,7 +43,7 @@ Then Tickets' declarations and installation state are shown alongside the list
 And the applicable preparation or installation action is clear
 ```
 
-#### Scenario: No additional app packages are available
+#### Scenario: No additional apps are available
 
 ```gherkin
 Given the user is a System Manager on an instance with no available apps
@@ -69,7 +69,7 @@ And the user can reach its instance configuration
 #### Scenario: A source-only app is prepared by explicit choice
 
 ```gherkin
-Given the user is a System Manager viewing an unbuilt Tickets package
+Given the user is a System Manager viewing an unbuilt Tickets app
 When the user explicitly chooses to prepare and install Tickets
 Then preparation progress is shown and Tickets is installed only after preparation succeeds
 ```
@@ -77,7 +77,7 @@ Then preparation progress is shown and Tickets is installed only after preparati
 #### Scenario: Failed preparation leaves an app uninstalled
 
 ```gherkin
-Given the user is a System Manager viewing a Tickets package that cannot be built
+Given the user is a System Manager viewing a Tickets app that cannot be built
 When the user explicitly chooses to prepare and install Tickets
 Then Tickets remains uninstalled and the failure explains what to do next
 ```

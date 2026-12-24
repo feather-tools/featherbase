@@ -180,8 +180,12 @@ async function renameInGlossary(tx: TxSql, table: string, from: { table: string;
 const TABLE_NAME_COLUMNS: readonly [string, string][] = [
   ['custom_field', 'reference_table'], ['custom_field', 'row_table'], ['access_log', 'ref_table'],
   ['saved_view', 'ref_table'], ['user_settings', 'table_name'], ['tag_link', 'ref_table'],
+  // #1654: who follows or mutes a row's conversation.
+  ['conversation_follow', 'ref_table'],
   // #1282 A4: a Table's default view.
   ['table_view_default', 'ref_table'],
+  // #1661: shares of its rows.
+  ['share', 'share_table'],
   // #1650: people's stars on its rows.
   ['starred_record', 'ref_table'],
   // #871: an import's memory of each row, so a re-import keeps people's edits.
@@ -316,6 +320,7 @@ async function moveTable(meta: TableMeta, to: string, relationName: string, user
         select jsonb_agg(case when value = to_jsonb(${from}::text) then to_jsonb(${to}::text) else value end order by ordinality)
         from jsonb_array_elements(tables) with ordinality)
       where jsonb_typeof(tables) = 'array' and tables ? ${from}`
+    await tx`update installed_app set adopted_tables = (adopted_tables - ${from}::text) || to_jsonb(${to}::text) where adopted_tables ? ${from}`
     // The old name's testimony, read back by getMeta: written last, so the
     // sweep above never moves it to the new name.
     await logAccess(user, 'rename_table', { table: from, row_id: to, required: true }, tx)

@@ -1,4 +1,4 @@
-// #1662: a record's PDF from a package's page. The package's page is the kit's button mounted alone, with nothing
+// #1662: a record's PDF from an app's page. The app's page is the kit's button mounted alone, with nothing
 // declared, signed in as the page's own client is (the tab's stored sign-in). In-process server.
 // The app is a copy of test-apps/other with a restricted cost and no read grant for everyone.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -36,7 +36,7 @@ afterEach(async () => {
   if (app) await rm(app, { recursive: true, force: true })
 })
 
-scenario("A record's PDF from a package's page", async ({ admin, createUser }, step) => {
+scenario("A record's PDF from an app's page", async ({ admin, createUser }, step) => {
   type Person = typeof admin
   let reader!: Person
   let stranger!: Person

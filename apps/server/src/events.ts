@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { parseFilters } from 'shared'
 import { sql } from './db'
+import { nameIn } from './person-name'
 import { serviceAccountName } from './service-account-name'
 import { AppError } from './errors'
 
@@ -103,23 +104,22 @@ export async function whoLabels(ids: string[]): Promise<Map<string, WhoLabel>> {
   const labels = new Map<string, WhoLabel>(unique.map((id) => [id, { name: OPAQUE_PRINCIPAL.test(id) ? 'Unnamed person' : id }]))
   if (unique.length === 0) return labels
   const rows = await sql`
-    select p.row_id,
-           coalesce(nullif(trim(p.full_name), ''), nullif(split_part(p.email, '@', 1), ''),
-                    '@' || nullif(p.username, '')) as name,
+    select p.row_id, p.full_name, p.display_name,
+           coalesce(nullif(split_part(p.email, '@', 1), ''), '@' || nullif(p.username, '')) as name,
            (select r.role from has_role r
              where r.parent = p.row_id and r.parenttype = 'Person'
                and r.role not in ('All', 'Guest')
              order by (r.role = 'System Manager') desc, r.role limit 1) as role
     from person p where p.row_id in ${sql(unique)}
     union all
-    select s.row_id, null as name, 'Service account' as role
+    select s.row_id, null, null, null as name, 'Service account' as role
     from service_account s where s.row_id in ${sql(unique)}`
   // #1224: a service account reads one way everywhere (serviceAccountName).
   const accounts = new Map((await sql`select row_id, label, display_name from service_account where row_id in ${sql(unique)}`)
     .map((a) => [String(a.row_id), serviceAccountName(a)]))
   for (const r of rows)
     labels.set(r.row_id as string, {
-      name: accounts.get(r.row_id as string) ?? (r.name as string | null) ?? (OPAQUE_PRINCIPAL.test(r.row_id as string) ? 'Unnamed person' : (r.row_id as string)),
+      name: accounts.get(r.row_id as string) ?? ((nameIn(r) || r.name) as string | null) ?? (OPAQUE_PRINCIPAL.test(r.row_id as string) ? 'Unnamed person' : (r.row_id as string)),
       ...(r.role ? { role: r.role as string } : {}),
     })
   return labels

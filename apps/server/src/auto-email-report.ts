@@ -13,6 +13,15 @@ interface ReportResult {
   rows: Record<string, unknown>[]
 }
 
+/** A saved report, opened as this reader: the Table it is of, and its settings. */
+export async function openReport(reportName: string, user: string) {
+  const report = await getDoc('Report', reportName, user)
+  const cfg = (report.config as { columns?: string[]; filters?: [string, string, unknown][]; group_by?: string } | null) ?? {}
+  const refTable = String(report.ref_table ?? '')
+  if (!refTable) throw new AppError('ValidationError', `${reportName} has no ref_table`)
+  return { refTable, cfg }
+}
+
 // Run a saved Report Builder report and return uniform columns+rows: a
 // permission-scoped list query using the saved columns/filters, so the
 // caller's permissions are enforced throughout. `allRows` pages through
@@ -25,10 +34,7 @@ export async function runReportRows(
   user: string,
   { allRows = false }: { allRows?: boolean } = {},
 ): Promise<ReportResult> {
-  const report = await getDoc('Report', reportName, user)
-  const cfg = (report.config as { columns?: string[]; filters?: [string, string, unknown][]; group_by?: string } | null) ?? {}
-  const refTable = String(report.ref_table ?? '')
-  if (!refTable) throw new AppError('ValidationError', `${reportName} has no ref_table`)
+  const { refTable, cfg } = await openReport(reportName, user)
   const columns = [...new Set([ROW_KEY, ...(cfg.columns ?? [])])]
   const args = { fields: columns, filters: cfg.filters ?? [], limit_page_length: PAGE }
   if (!allRows) {

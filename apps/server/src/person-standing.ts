@@ -15,6 +15,7 @@ import { getDoc } from './document'
 import { activeApps } from './app-lifecycle'
 import { runAsSystemActor } from './system-actor'
 import { readableFields, readableTitles, recordKey } from './record-titles'
+import { ownCodes, shownCodes } from './person-codes'
 // Loaded when first needed, as view-as.ts does: a static import closes a start-up cycle.
 const packages = () => import('./runtime-packages')
 
@@ -22,7 +23,7 @@ export type StandingStatus = 'current' | 'left' | 'none' | 'unknown'
 
 export interface Standing {
   status: StandingStatus
-  /** The person's employee code, when the app knows one. */
+  /** The person's employee code, when the app knows one; `standingFor` gives the one the viewer may see (#1810). */
   code: string | null
   /** Each job held today, with its store where the viewer may open it, and (#1345) the business role it
    *  gives where the viewer may open that. */
@@ -35,6 +36,8 @@ export interface Standing {
 
 /** How long the app has to answer before the person reads as 'unknown'. */
 export const DESCRIBE_MS = 3000
+/** The most people the app is asked about in one read: Dash answers for no more. */
+const PER_READ = 200
 
 const UNKNOWN: Standing = { status: 'unknown', code: null, jobs: [] }
 const NONE: Standing = { status: 'none', code: null, jobs: [] }
@@ -56,10 +59,12 @@ const answerSchema = z.array(z.object({
 /** The actor an app's describe read runs as: named, and System Manager only inside that read. */
 export const describeActor = (app: string) => `people-describe:${app}`
 
+type Describer = { app: string; describe: string }
+
 /** The app that says who people are. 'none' when no installed app describes
  *  people; 'unavailable' when one does but cannot answer now (turned off, not
  *  loaded, waiting for activation): its people are then unknown, never External. */
-async function describer(): Promise<{ app: string; describe: string } | 'none' | 'unavailable'> {
+async function describer(): Promise<Describer | 'none' | 'unavailable'> {
   // The installed manifests, not only the loaded ones: an app that failed to load still describes people.
   const installed = await sql`select name, enabled, activation_pending from installed_app
     where manifest -> 'people' ->> 'describe' is not null order by name`
@@ -81,20 +86,58 @@ export async function peopleDescriberState(): Promise<'none' | 'unavailable' | '
 }
 
 /** Each person's standing as the app says it, unfiltered. Internal: callers that
- *  show it to someone go through `standingFor`, which filters by the viewer. */
-export async function describePeople(persons: string[]): Promise<Map<string, Standing>> {
+ *  show it to someone go through `standingFor`, which filters by the viewer.
+ *  `recent`: an answer up to RECENT_MS old will do. For lines of text only, never for who may sign in. */
+export async function describePeople(persons: string[], { recent = false }: { recent?: boolean } = {}): Promise<Map<string, Standing>> {
   const wanted = [...new Set(persons.filter(Boolean))]
-  const out = new Map<string, Standing>()
-  if (!wanted.length) return out
+  if (!wanted.length) return new Map()
   const app = await describer()
-  if (app === 'none' || app === 'unavailable') {
-    for (const person of wanted) out.set(person, app === 'none' ? NONE : UNKNOWN)
-    return out
+  if (typeof app === 'string') return new Map(wanted.map((person) => [person, app === 'none' ? NONE : UNKNOWN]))
+  return recent ? await recentAnswers(app, wanted) : await askApp(app, wanted)
+}
+
+/** How long the app's answer is shared between requests: one page makes several at once. */
+const RECENT_MS = 10_000
+/** A read still under way is joined only this long after it began, so a slow one holds nobody else up. */
+const JOIN_MS = 300
+interface Said { asked: number; answer: Promise<Standing>; answered: boolean }
+/** By app and person, as the app said it. Who may see any of it is decided on each request, by the caller. */
+const recentlySaid = new Map<string, Said>()
+
+/** Forgets what the app said lately. For tests, which change its answers. */
+export const forgetRecentAnswers = () => recentlySaid.clear()
+
+async function recentAnswers(app: Describer, wanted: string[]): Promise<Map<string, Standing>> {
+  const now = performance.now()
+  for (const [key, said] of recentlySaid) if (now - said.asked > RECENT_MS) recentlySaid.delete(key)
+  const key = (person: string) => `${app.app}\u0000${app.describe}\u0000${person}`
+  const usable = (said: Said | undefined) => said && (said.answered || now - said.asked < JOIN_MS)
+  const missing = wanted.filter((person) => !usable(recentlySaid.get(key(person))))
+  if (missing.length) {
+    const asking = askApp(app, missing)
+    for (const person of missing) {
+      const said: Said = { asked: now, answered: false, answer: asking.then((all) => all.get(person)!) }
+      recentlySaid.set(key(person), said)
+      // No answer is not kept: the next request asks again.
+      const forget = () => { if (recentlySaid.get(key(person)) === said) recentlySaid.delete(key(person)) }
+      said.answer.then((standing) => { if (standing.status === 'unknown') forget(); else said.answered = true }, forget)
+    }
   }
+  const answers = wanted.map((person) => [person, recentlySaid.get(key(person))!.answer] as const)
+  return new Map(await Promise.all(answers.map(async ([person, answer]) => [person, await answer] as const)))
+}
+
+async function askApp(app: Describer, wanted: string[]): Promise<Map<string, Standing>> {
+  const out = new Map<string, Standing>()
   const actor = describeActor(app.app)
   let timer: ReturnType<typeof setTimeout> | undefined
+  const reads = Array.from({ length: Math.ceil(wanted.length / PER_READ) }, (_, i) => wanted.slice(i * PER_READ, (i + 1) * PER_READ))
   const answer = await Promise.race([
-    runAsSystemActor(actor, async () => (await packages()).runGrant(app.app, 'read', app.describe, { payload: { persons: wanted } }, actor)),
+    runAsSystemActor(actor, async () => {
+      const runtime = await packages()
+      const answers = await Promise.all(reads.map((some) => runtime.runGrant(app.app, 'read', app.describe, { payload: { persons: some } }, actor)))
+      return answers.every(Array.isArray) ? answers.flat() : null
+    }),
     new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), DESCRIBE_MS) }),
   ]).catch(() => 'failed' as const).finally(() => clearTimeout(timer))
   const parsed = answer === 'late' || answer === 'failed' ? null : answerSchema.safeParse(answer)
@@ -108,11 +151,15 @@ export async function describePeople(persons: string[]): Promise<Map<string, Sta
   return out
 }
 
+/** What a Person says of someone from outside. */
+const OUTSIDE_COLUMNS = ['external_label', 'external_position', 'external_company'] as const
+
 /** A person's standing as `viewer` may see it. Refuses a viewer who may not
  *  read the Person; drops each store the viewer may not open. */
-export async function standingFor(person: string, viewer: string): Promise<Standing & { external_label: string | null }> {
+export async function standingFor(person: string, viewer: string): Promise<Standing & Record<typeof OUTSIDE_COLUMNS[number], string | null>> {
   const row = await getDoc('Person', person, viewer)
-  const standing = (await describePeople([person])).get(person)!
+  // A built-in account is nobody's employee and nobody from outside: it has no standing.
+  const standing = row.built_in === true ? UNKNOWN : (await describePeople([person])).get(person)!
   // Each store and business role is kept only where the viewer may read it, named by its own title as the
   // viewer reads it, never by the app's words (#1345, Codex adversarial round 1).
   const titles = await readableTitles(standing.jobs.flatMap(({ site, business_role }) =>
@@ -125,10 +172,12 @@ export async function standingFor(person: string, viewer: string): Promise<Stand
     const s = named(site), role = named(business_role)
     return { ...job, ...(s ? { site: s } : {}), ...(role ? { business_role: role } : {}) }
   })
-  const label = typeof row.external_label === 'string' ? row.external_label : null
+  // #1810: the code the viewer may see, as the Person Label chooses it, never the app's as it came.
+  const code = (await shownCodes([person], viewer, await ownCodes([person], viewer), new Map(standing.code ? [[person, standing.code]] : []))).get(person)?.code ?? null
   // #1345 (Codex): the day someone left is told only where the viewer may read the field it comes from.
   const { left_on_from: from, left_on: leftOn, ...rest } = standing
   const day = leftOn && from && (await readableFields([{ table: from.table, row_id: from.id, column: from.column }], viewer)).size ? { left_on: leftOn } : {}
-  // The label describes an External person only.
-  return { ...rest, ...day, jobs, external_label: standing.status === 'none' ? label : null }
+  // These describe an External person only.
+  const [external_label, external_position, external_company] = OUTSIDE_COLUMNS.map((c) => (standing.status === 'none' && typeof row[c] === 'string' && row[c] ? row[c] : null)) as [string | null, string | null, string | null]
+  return { ...rest, ...day, code, jobs, external_label, external_position, external_company }
 }

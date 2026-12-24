@@ -50,6 +50,32 @@ describe('runtime upgrades', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
+  test('a version published under another package name is refused', async ({ admin }) => {
+    const source = resolve('../..', 'test-apps/other')
+    const { directory } = await targetPackage()
+    const declared = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...declared, name: '@someone-else/other' }))
+    try {
+      await discoverPackages([source])
+      await admin.post('/api/install_app', { name: 'other' })
+      await discoverPackages([source, directory])
+      await loadInstalledApps()
+      await expect(admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })).rejects.toMatchObject({
+        status: 417, message: '417 ValidationError: Package identity changes are unsupported',
+      })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  test('a folder whose featherbase.json does not parse is refused by its path, with no name or version to give', async () => {
+    const { directory } = await targetPackage()
+    await writeFile(resolve(directory, 'featherbase.json'), '{ "name":')
+    try {
+      const [failure, ...more] = await discoverPackages([directory])
+      expect(more).toEqual([])
+      expect(failure).toEqual({ path: directory, error: expect.any(String) })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   test('an upgrade adds mandatory privacy without rewriting existing rows', async ({ admin, createUser }) => {
     const source = resolve('../..', 'test-apps/other')
     const { directory, manifest } = await targetPackage()
@@ -492,7 +518,7 @@ describe('activating an upgrade', () => {
   test('of a version that was never committed is refused', async ({ admin }) => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
-    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed package version')
+    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed app version')
   })
 
   test('that adds mandatory access a drifted Table already has is refused', async ({ admin }) => {

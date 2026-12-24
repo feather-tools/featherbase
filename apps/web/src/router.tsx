@@ -9,8 +9,10 @@ import {
   useRouterState,
   useParams,
   useRouter,
+  defaultParseSearch,
+  useLocation,
 } from '@tanstack/react-router'
-import { STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
@@ -38,12 +40,14 @@ import { TableSettings } from './components/TableSettings'
 import { SettingsPage } from './pages/Settings'
 import { ActionPreview } from './components/ActionPreview'
 import { DashboardView } from './components/DashboardView'
+import { PageView } from './runtime/PageView'
 import { HomePageView } from './components/HomePageView'
 import { useHomePages } from './lib/home-pages'
 import { Jobs } from './pages/Jobs'
 import { AccessTokens } from './pages/AccessTokens'
 import { SignInMethods } from './pages/SignInMethods'
 import { Starred } from './pages/Starred'
+import { QuestionsAndNotes } from './pages/QuestionsAndNotes'
 import { AccessExplanation } from './pages/AccessExplanation'
 import { AccountLayout, PersonFrame } from './pages/AccountLayout'
 import { AgentConnectPage } from './pages/AgentConnect'
@@ -334,6 +338,16 @@ const starredRoute = createRoute({
     if (!getToken()) throw redirect({ href: loginHref(location.href) })
   },
   component: Starred,
+})
+
+// #1654: likewise their questions and notes.
+const questionsAndNotesRoute = createRoute({
+  getParentRoute: () => personFrameRoute,
+  path: QUESTIONS_AND_NOTES_PATH,
+  beforeLoad: ({ location }) => {
+    if (!getToken()) throw redirect({ href: loginHref(location.href) })
+  },
+  component: QuestionsAndNotes,
 })
 
 // PRN-001: print view lives OUTSIDE the Admin layout — no navbar/sidebar.
@@ -1004,6 +1018,26 @@ function DashboardPage() {
   )
 }
 
+// #1410: a runtime page, one HTML file drawn in a sealed frame (static segment).
+// The query string is the page's own: its lists keep their filters there, and its script its choices.
+const pageRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'page/$name',
+  validateSearch: (search: Record<string, unknown>) => search,
+  component: RuntimePage,
+})
+
+function RuntimePage() {
+  const { name } = pageRoute.useParams()
+  const search = useLocation({ select: (at) => at.searchStr })
+  const navigate = pageRoute.useNavigate()
+  return (
+    <div data-testid="table-page">
+      <PageView key={name} name={name} search={search} onSearch={(next) => void navigate({ search: defaultParseSearch(next), replace: true })} />
+    </div>
+  )
+}
+
 // #1623: the Admin's tools on one page, opened from Settings at the sidebar's foot.
 const settingsRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1183,7 +1217,7 @@ const exploreRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  personFrameRoute.addChildren([unavailableRoute, starredRoute]),
+  personFrameRoute.addChildren([unavailableRoute, starredRoute, questionsAndNotesRoute]),
   featherbaseIndexRoute,
   loginRoute,
   agentConnectRoute,
@@ -1192,5 +1226,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

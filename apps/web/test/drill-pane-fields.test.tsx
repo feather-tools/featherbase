@@ -99,7 +99,7 @@ test('JSON reads as its text in the pane', async ({ admin }) => {
   expect(JSON.parse(field(bin, 'Spec')!.querySelector('code')!.textContent!)).toEqual({ depth: 40 })
 })
 
-test("a file reads as its file's name in the pane", async ({ admin }) => {
+test("a file reads as the name it was given in the pane, and opens from there (#1728)", async ({ admin }) => {
   await seedBins(admin)
   await useNodeMultipart()
   const form = new FormData()
@@ -112,8 +112,7 @@ test("a file reads as its file's name in the pane", async ({ admin }) => {
     await select('North bay')
     const bin = await pane(/^North bay/)
     await within(bin).findByRole('heading', { name: 'Stock' }, T)
-    expect(field(bin, 'Photo')!.textContent).toBe(file_url.split('/').pop())
-    expect(field(bin, 'Photo')).toHaveTextContent(/north-bay\.txt$/)
+    expect(within(field(bin, 'Photo') as HTMLElement).getByRole('link', { name: 'north-bay.txt' })).toHaveAttribute('href', file_url)
   } finally {
     await deleteStored(file_url).catch(() => {})
   }

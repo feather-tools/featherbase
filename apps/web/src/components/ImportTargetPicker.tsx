@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { tableMatchQuality } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
 import { NO_COLUMN_TYPES, type TableMeta } from '../lib/meta'
-import type { ParsedSheet } from '../lib/parse-file'
-import type { ImportTarget, MappableColumn, SheetPlan } from '../lib/import-plan'
-import { inputClasses, raisedClasses } from '@featherbase/ui-kit'
+import type { MappableColumn, ParsedSheet } from '@featherbase/ui-kit/import'
+import type { ImportTarget, SheetPlan } from '../lib/import-plan'
+import { inputClasses, pickList } from '@featherbase/ui-kit'
 import { fmtCount } from '@featherbase/ui-kit'
 
 // Named UI-side import thresholds (packages/shared/src/import.ts) — suggestion bets. (IMPORT_CHUNK
@@ -93,9 +93,9 @@ export function TargetPicker({
   }
 
   const optionClass =
-    'block w-full rounded px-2 py-1 text-left text-sm text-ink hover:bg-action-tint'
+    pickList.choice(false, 'shrink-0 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none')
   const sectionClass =
-    'px-2 pt-2 pb-0.5 text-xs font-semibold uppercase tracking-wide text-ink-subtle'
+    pickList.heading
 
   return (
     <div ref={rootRef} className="relative">
@@ -108,7 +108,7 @@ export function TargetPicker({
       />
       {open && (
         <div
-          className={raisedClasses('absolute right-0 z-20 mt-1 max-h-80 w-72 overflow-y-auto p-1')}
+          className={pickList.panel('absolute right-0 z-20 mt-1 max-h-80 w-72 overflow-y-auto')}
           data-testid={`iw-target-menu-${i}`}
         >
           <input
@@ -124,7 +124,7 @@ export function TargetPicker({
             }}
             placeholder="Search Tables…"
             data-testid={`iw-target-search-${i}`}
-            className={inputClasses('mb-1 w-full py-1')}
+            className={pickList.search}
           />
           <button type="button" onClick={() => pick('__new__')} data-testid={`iw-target-new-${i}`} className={optionClass}>
             <span className="text-action">+</span> New Table…
@@ -165,7 +165,7 @@ export function TargetPicker({
             </>
           )}
           {bestMatches.length === 0 && rest.length === 0 && (
-            <p className="px-2 py-1 text-xs text-ink-subtle">No Table matches "{filter}"</p>
+            <p className={pickList.empty}>No Table matches "{filter}"</p>
           )}
         </div>
       )}

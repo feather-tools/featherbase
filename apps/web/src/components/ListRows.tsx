@@ -37,16 +37,13 @@ export function isPrincipalTable(table: string | null | undefined): boolean {
 
 const DATE_TYPES = new Set(['Date', 'Datetime'])
 
-export function cell(value: unknown, columnType: string, settings: Settings): string {
-  if (value == null || value === '') return '—'
-  // #1348 board 2: a yes/no reads Yes or No, in muted grey where it is drawn.
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  return formatValue(columnType, value, settings) || '—'
-}
+import { cellText as cell } from '@featherbase/ui-kit'
 
-// #1015: the row's name stays in view, so it may not take the whole window. Flex
-// keeps its Retired badge beside the link rather than clipped with it.
-export const NAME_CLIP = 'flex max-w-64 items-center [&>a]:min-w-0 [&>a]:truncate'
+export { cell }
+
+import { NAME_CLIP, SelectRow } from '@featherbase/ui-kit'
+
+export { NAME_CLIP }
 
 // One list row (+ its optional expanded child-rows row). Extracted so the
 // chevron and the inline subgrid don't clutter the main table loop.
@@ -141,15 +138,7 @@ export function ListRow({
         )}
         {selectable && (
           <td className={cellClasses({ density, first: !expandable })}>
-            <label className="cursor-pointer">
-              <input
-                type="checkbox"
-                aria-label={`Select ${shownTitle(title)}`}
-                data-testid="row-check"
-                checked={selected}
-                onChange={onToggleSelect}
-              />
-            </label>
+            <SelectRow title={shownTitle(title)} selected={selected} onToggle={onToggleSelect} />
           </td>
         )}
         <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
@@ -405,7 +394,7 @@ export function PhoneList({
   columns: ListColumn[]
   settings: Settings
   selectable: boolean
-  selected: Set<string>
+  selected: ReadonlySet<string>
   onToggleRow: (name: string) => void
   onSelectPage: (all: boolean) => void
   sort: { field: string; dir: 'asc' | 'desc' } | null
@@ -462,8 +451,7 @@ export function PhoneList({
             id="list-sort-by"
             data-testid="list-sort-by"
             // A long column label is cut, rather than pushing the page sideways.
-            wrapperClassName="min-w-0"
-            className="truncate"
+            className="min-w-0 truncate"
             value={sort?.field ?? ''}
             onChange={(e) => onSort(e.target.value ? { field: e.target.value, dir: sort?.dir ?? 'asc' } : null)}
           >

@@ -1,4 +1,4 @@
-// UI-021: a Table's rows on a month calendar, the same in the Admin and on any package's page (#1663). It reads and
+// UI-021: a Table's rows on a month calendar, the same in the Admin and on any app's page (#1663). It reads and
 // saves through the page's PlatformCalls (platform.ts), and asks the list read which rows this person may change on
 // their date column, with their own rights (table-views.ts).
 import { useState, type ReactNode } from 'react'
@@ -8,7 +8,7 @@ import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { changeable, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
+import { changeable, endColumnOf, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
 /** A day as the API writes a Date: YYYY-MM-DD, in the reader's own calendar. */
 function ymd(d: Date): string {
@@ -20,16 +20,19 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /**
  * A Table's rows on a month calendar, each on the day of `dateColumn` (else the Table's first Date column this person
  * can read). `filters` narrow the rows, in the list read's own form. Dragging an event to another day saves the row with
- * that date, through the ordinary save as of what the calendar showed; an event the person may not change can't be
+ * that date, through the ordinary save as of what the calendar showed, and its end (`endColumn`, else a Date column
+ * whose name says it is the end: endColumnOf) as many days later, in the same save (#1710); an event the person may not change can't be
  * picked up, and a refused move stays on its day with the server's words. An event opens its record where this page
  * opens records (RecordPagesProvider), or through `onOpen` on a single-page screen. `title` and `actions` sit above
  * the month (the Admin's heading and its way back to the list).
  */
 export function Calendar({
-  table, dateColumn, filters, title, actions, onOpen,
+  table, dateColumn, endColumn, filters, title, actions, onOpen,
 }: {
   table: string
   dateColumn?: string
+  /** Where an event ends, moved with its start so it keeps its length. */
+  endColumn?: string
   filters?: unknown[]
   title?: ReactNode
   actions?: ReactNode
@@ -46,10 +49,12 @@ export function Calendar({
   const dates = readableColumnsOf(meta.data, 'Date')
   // A column the page names is followed only where this person can read it: never quietly another one.
   const field = dateColumn ? (dates.some((column) => column.column_name === dateColumn) ? dateColumn : undefined) : dates[0]?.column_name
+  // The end moves with the start only where it plainly is the end: the calendar never shows it.
+  const endField = endColumnOf(meta.data, field, endColumn)
   const titleColumn = titleColumnOf(meta.data)
   // The Table's own path is the topic: a move here redraws every view and list of it in this window.
   const rows = usePlatformRead<ViewRows>(
-    field ? viewRowsPath(table, meta.data, { fields: [field, titleColumn], changing: [field], filters, orderBy: field, limit: 1000 }) : null,
+    field ? viewRowsPath(table, meta.data, { fields: [field, ...(endField ? [endField] : []), titleColumn], changing: [field], filters, orderBy: field, limit: 1000 }) : null,
     { topics: [tablePath(table)] },
   )
 
@@ -75,7 +80,11 @@ export function Calendar({
   async function move(row: ViewRow, from: string, to: string) {
     if (from === to) return
     setError(null)
-    const refused = await saveAsShown(calls, table, row, { [field!]: to }, 'Move failed')
+    // The end moves by as many days, so the event keeps its length; both in one save, so a refusal leaves both.
+    const days = daysBetween(from, to)
+    const end = endField ? row[endField] : null
+    const changes = { [field!]: shiftDays(String(row[field!]), days), ...(endField && end ? { [endField]: shiftDays(String(end), days) } : {}) }
+    const refused = await saveAsShown(calls, table, row, changes, 'Move failed')
     if (refused) setError(refused)
     // Read the rows again either way, the words staying on screen: after a refusal, a row changed elsewhere shows where
     // it really is, with the change time a second try needs, and a deleted one goes.
@@ -149,4 +158,16 @@ export function Calendar({
       </Writes>
     </div>
   )
+}
+
+/** Whole days from one YYYY-MM-DD to another, counted on the calendar, never across a clock change. */
+function daysBetween(from: string, to: string): number {
+  const at = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)))
+  return Math.round((at(to) - at(from)) / 86_400_000)
+}
+
+/** A date moved by whole days, keeping any time of day after it. */
+function shiftDays(value: string, days: number): string {
+  const moved = new Date(Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)) + days))
+  return moved.toISOString().slice(0, 10) + value.slice(10)
 }

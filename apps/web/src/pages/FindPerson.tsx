@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
-import { PrincipalName } from '../lib/people'
 import { adminPageTitle } from 'shared'
-import { Button, Notice, Select, TextInput } from '@featherbase/ui-kit'
+import { Button, Notice, PersonById, Select, TextInput } from '@featherbase/ui-kit'
 
 // person-resolution D3: find a person by an exact identifier — the employee
 // code HR mails for a joiner, a correction or a leaver (docs/DEPLOY.md). The
@@ -54,7 +53,7 @@ export function FindPerson() {
         Type the exact value — an employee code, a phone number, an address. Old values find the person too.
       </p>
       <form className="flex flex-wrap gap-2" onSubmit={onFind}>
-        <Select aria-label="Identifier" value={chosen ?? ''} onChange={(e) => setSystem(e.target.value)}>
+        <Select className="w-48" aria-label="Identifier" value={chosen ?? ''} onChange={(e) => setSystem(e.target.value)}>
           {options.map((s) => (
             <option key={s.row_id} value={s.row_id}>{s.label || s.row_id}</option>
           ))}
@@ -77,9 +76,7 @@ export function FindPerson() {
         <ul className="space-y-1" data-testid="find-person-results">
           {found.map((f) => (
             <li key={`${f.person_id}-${f.assigner}-${String(f.current)}-${String(f.pending_invite)}`} className="text-sm">
-              <Link to="/featherbase/admin/table/$table/row/$name" params={{ table: 'Person', name: f.resolved_to }} search={{ prefill: undefined }} className="font-medium text-action hover:underline">
-                <PrincipalName id={f.resolved_to} />
-              </Link>
+              <PersonById id={f.resolved_to} />
               <span className="text-sm text-ink-muted">
                 {f.pending_invite ? ' · invited, not signed in yet' : f.current ? ' · holds it now' : ' · held it before'}
                 {f.assigner ? ` · firm ${f.assigner}` : ''}

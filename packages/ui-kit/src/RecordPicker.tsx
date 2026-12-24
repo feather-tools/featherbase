@@ -1,14 +1,17 @@
-// UI-006: the picker for a field that links to another Table's rows, the same in the Admin and on any package's page
+// UI-006: the picker for a field that links to another Table's rows, the same in the Admin and on any app's page
 // (#1670). It searches through the page's PlatformCalls (platform.ts), so it offers only what the server's search gives
 // this person: the list read for most Tables, the people search for people. `pickers.ts` says how each Table is
 // searched and named.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { NOT_A_LOGIN, OPAQUE_ID, SYSTEM_ACTOR_LABELS, UNSEEN_ROW } from 'shared'
+import { NOT_A_LOGIN, UNSEEN_ROW, personLine } from 'shared'
+import { recipe } from './cx'
 import { inputClasses } from './Field'
-import { ChevronDown } from './icons'
+import { pickList } from './Dropdown'
+import { Check, ChevronDown } from './icons'
+import { useNamedPerson } from './people'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
-import { useCanOpen, useRecordHref } from './RecordLink'
+import { useWayToRecord } from './RecordLink'
 
 
 const status = (err: unknown) => (err as { status?: number } | undefined)?.status
@@ -43,24 +46,23 @@ function placeFor(rect: DOMRect): { top?: number; bottom?: number; left: number;
 
 const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 
-/** A chosen person's name, read through the page's calls: "…" while it comes, "Unnamed person" when there is none. */
-function usePersonName(id: string | null, given: string | null | undefined): string | null {
-  const calls = usePlatform()
-  const opaque = Boolean(id && OPAQUE_ID.test(id))
-  const [named, setNamed] = useState<{ id: string; name: string | null } | null>(null)
-  useEffect(() => {
-    if (given !== undefined || !opaque || !id) return
-    let live = true
-    calls.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [id] })
-      .then(({ names }) => { if (live) setNamed({ id, name: names[id] ?? null }) })
-      .catch(() => { if (live) setNamed({ id, name: null }) })
-    return () => { live = false }
-  }, [calls, id, opaque, given])
-  if (!id) return null
-  if (given !== undefined) return given
-  if (!opaque) return SYSTEM_ACTOR_LABELS[id] ?? id
-  if (named?.id !== id) return '…'
-  return named.name ?? 'Unnamed person'
+/** A chosen person as the box shows them: the one line everyone reads (#1810), and their name alone. "…" while it comes,
+ *  "Unnamed person" when there is none. `given`: the words the page has already. */
+function useChosenPerson(id: string | null, given: string | null | undefined): { line: string | null; name: string | null } {
+  const person = useNamedPerson(given === undefined ? id : null)
+  if (given !== undefined) return { line: id && given, name: id && given }
+  if (!id) return { line: null, name: null }
+  if (person === undefined) return { line: '…', name: '…' }
+  return person ? { line: personLine(person.name, person.label), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
+}
+
+/** A record an app's own search found, as the picker offers it. */
+export interface FoundRecord {
+  /** Its row id, which `onChange` is given. */
+  id: string
+  name: string
+  /** What tells it from another of the same name, after it: a person's code and job, say. */
+  detail?: string
 }
 
 export interface RecordPickerProps {
@@ -87,13 +89,18 @@ export interface RecordPickerProps {
   /** Inside a scrolling frame (a grid of nested rows): the list is placed over the page under the box, so the frame
    *  cannot cut it off. */
   floating?: boolean
+  /** The app's own search, in place of the platform's, for a page that offers fewer records than the person could find
+   *  elsewhere. The app's server decides who or what is found; nothing else is offered. Null: too little is typed to
+   *  search by, and the list says `words.start`. */
+  find?: (typed: string) => Promise<readonly FoundRecord[] | null>
   /** Filters every search carries besides the picker's own (#881). */
   filters?: unknown[]
   /** Rows the page has already chosen, left out of what is offered. */
   exclude?: readonly string[]
   /** A link to a row of any Table: a row of a Table the person can't read is shown as "<Table> (no access)" (#881). */
   anyTable?: boolean
-  /** The chosen value's name, when the page already has it (the Admin batches them). */
+  /** The chosen value's name, when the page already has it (the Admin batches them). For a person, leave it out: the
+   *  box then shows who they are, as the list did. */
   valueLabel?: string | null
   /** Whether the chosen row is one this person can't read, when the page already knows. */
   unseen?: boolean
@@ -104,12 +111,12 @@ export interface RecordPickerProps {
   createNew?: ReactNode
   /** What the list says when nothing was found, when the search was refused, and when it failed. A search refused or
    *  failed with no words given offers nothing, as the Admin does. */
-  words?: { none?: string; refused?: string; failed?: string }
+  words?: { none?: string; refused?: string; failed?: string; start?: string }
 }
 
 export function RecordPicker({
   table: target, rowsTable: base, value, onChange, name, label, placeholder, className = inputClasses(), inputProps = {},
-  forFilter = false, pickOnly = false, floating = false, filters: extraFilters = [], exclude = [], anyTable = false,
+  forFilter = false, pickOnly = false, floating = false, find, filters: extraFilters = [], exclude = [], anyTable = false,
   valueLabel: givenLabel, unseen: givenUnseen, ends, createNew, words = {},
 }: RecordPickerProps) {
   const calls = usePlatform()
@@ -144,7 +151,9 @@ export function RecordPicker({
     : own
   const [query, setQuery] = useState<string | null>(null) // null = not searching
   const [open, setOpen] = useState(false)
-  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
+  const [options, setOptions] = useState<{ value: string; label: string; detail?: string }[]>([])
+  // The app's own search has too little to go by.
+  const [tooLittle, setTooLittle] = useState(false)
   // Why the last search offered nothing, when it was refused or failed and the page has words for it.
   const [trouble, setTrouble] = useState<string | null>(null)
   // The chosen row, read as this person: its title names it, and a refusal means they can't read it. Not read when
@@ -218,7 +227,7 @@ export function RecordPicker({
   // A Table named by its title column is searched only once its details have settled: before then the options could
   // only be bare row ids ("TN", "KL"), which a slow connection left on screen (the #1259 flake). Until then the list
   // says Loading….
-  const waitsForTitle = own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch
+  const waitsForTitle = !find && own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch
   const titleSettled = !waitsForTitle || !metaPending
   const latestSettled = useRef(titleSettled)
   latestSettled.current = titleSettled
@@ -238,8 +247,17 @@ export function RecordPicker({
       const picker = latestPicker.current
       const left = new Set(exclude)
       try {
+        if (find) {
+          const found = await find(q)
+          if (version !== searchVersion.current) return
+          setOptions((found ?? []).filter((each) => !left.has(each.id)).map(({ id, name, detail }) => ({ value: id, label: name, detail })))
+          setTooLittle(!found)
+          setTrouble(null)
+          openList()
+          return
+        }
         if (picker.peopleSearch) {
-          // Name, @username, address or employee code — never the id. The search answers a few at most, so a page that
+          // Name or email address — never the id. The search answers a few at most, so a page that
           // has left out many may see fewer.
           const res = await calls.get<{ people: { row_id: string; label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)
           if (version !== searchVersion.current) return
@@ -280,9 +298,13 @@ export function RecordPicker({
     }, 150)
   }
 
-  const personName = usePersonName(picker.peopleSearch && value ? String(value) : null, givenLabel)
+  const person = useChosenPerson(picker.peopleSearch && value ? String(value) : null, givenLabel)
+  // The box keeps the words its person was just picked by: they told two of a name apart. A page read afresh asks again.
+  const [picked, setPicked] = useState<{ value: string; label: string; detail?: string } | null>(null)
+  const line = givenLabel === undefined && picked && picked.value === value ? [picked.label, picked.detail].filter(Boolean).join(' · ') : person.line
   const valueLabel = picker.peopleSearch
-    ? personName
+    // A list filter keeps the name alone.
+    ? (forFilter ? person.name : line)
     : givenLabel !== undefined ? givenLabel
     : picker.labelField && chosen.data ? String(chosen.data[picker.labelField] ?? '') || null : null
   // #881: the Table is the reader's only clue; the row's name stays private.
@@ -292,12 +314,11 @@ export function RecordPicker({
     && (givenUnseen ?? (refused(chosen.error) || status(chosen.error) === 404))
   const shown = query ?? (noAccess ? `${target} (no access)` : null) ?? (unseen ? UNSEEN_ROW : valueLabel ?? String(value ?? ''))
   // Every record shown is a way to it (#1227): where the page gives no ways of its own, the chosen row opens on the
-  // app's own page for it (RecordPagesProvider), else its Featherbase record, if the person may open its Table.
+  // app's own page for it, else its Featherbase record, where the person can open it: a record link's rule (#1703).
   const ownWay = ends === undefined && !forFilter && hasValue && Boolean(rowsTable)
-  const mayOpen = useCanOpen(rowsTable ?? '', ownWay)
-  const wayTo = useRecordHref(rowsTable ?? '', String(value ?? ''))
-  const theEnds = ends !== undefined ? ends : ownWay && mayOpen && !unseen && !noAccess ? (
-    <a href={wayTo} aria-label={`Open ${valueLabel ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
+  const wayTo = useWayToRecord(rowsTable ?? '', String(value ?? ''), ownWay ? 'ask' : false)
+  const theEnds = ends !== undefined ? ends : ownWay && wayTo !== null && !unseen && !noAccess ? (
+    <a href={wayTo} aria-label={`Open ${(picker.peopleSearch ? person.name : valueLabel) ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
       className="rounded px-1 text-sm text-ink-subtle hover:text-action">↗</a>
   ) : null
   const showEnds = hasValue && !unseen && theEnds != null
@@ -312,7 +333,8 @@ export function RecordPicker({
       </div>
     )
 
-  function pick(option: { value: string; label: string }) {
+  function pick(option: { value: string; label: string; detail?: string }) {
+    setPicked(option)
     onChange(option.value, option.label)
     setQuery(null)
     setOpen(false)
@@ -365,6 +387,8 @@ export function RecordPicker({
         aria-expanded={open}
         placeholder={forFilter ? `Filter ${fieldName}…` : placeholder ?? `Search ${fieldName}…`}
         value={shown}
+        // A person's line can be longer than its box.
+        title={picker.peopleSearch && query === null ? line ?? undefined : undefined}
         onMouseDown={() => { clicked.current = true }}
         // Focus doesn't fire again on a box that kept it, as after Escape.
         onClick={() => { if (!open) search(query ?? (picker.labelField ? '' : shown)) }}
@@ -379,7 +403,7 @@ export function RecordPicker({
           if (floating && e.target.value === '') onChange(null)
           search(e.target.value)
         }}
-        className={`${className} ${showEnds ? 'pr-14' : 'pr-8'}`}
+        className={recipe(className, showEnds ? 'pr-14 text-ellipsis' : 'pr-8 text-ellipsis')}
         {...NOT_A_LOGIN}
         {...inputProps}
       />
@@ -396,8 +420,8 @@ export function RecordPicker({
           // Off the Tab order, which a browser otherwise gives a list that scrolls.
           tabIndex={-1}
           className={place
-            ? 'fixed z-30 overflow-y-auto rounded-card bg-raised shadow-raised'
-            : 'absolute z-10 mt-1 max-h-80 w-full min-w-56 overflow-y-auto rounded-card bg-raised shadow-raised'}
+            ? pickList.panel('fixed z-30 overflow-y-auto')
+            : pickList.panel('absolute z-10 mt-1 max-h-80 w-full min-w-56 overflow-y-auto')}
           style={place ?? undefined}
           onFocus={() => clearTimeout(blurTimer.current)}
           onBlur={leave}
@@ -417,7 +441,7 @@ export function RecordPicker({
             }}
             onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
             data-testid="link-search"
-            className="sticky top-0 block w-full bg-subtle px-3 py-1.5 text-sm text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+            className={pickList.search}
             {...NOT_A_LOGIN}
           />}
           {titleSettled && options.map((o) => (
@@ -432,20 +456,21 @@ export function RecordPicker({
                 pick(o)
                 backToBox()
               }}
-              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none"
+              className={pickList.choice(false, 'shrink-0 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none')}
               data-testid="link-option"
             >
-              {o.label}
+              <span className="min-w-0 flex-1 break-words">{o.label}{o.detail && <span className="text-ink-muted"> · {o.detail}</span>}</span>
+              {o.value === value && <Check aria-hidden size={16} className="shrink-0 text-action" />}
             </button>
           ))}
           {!titleSettled && (
-            <p className="px-3 py-1.5 text-sm text-ink-subtle" data-testid="link-options-loading">Loading…</p>
+            <p className={pickList.empty} data-testid="link-options-loading">Loading…</p>
           )}
           {titleSettled && trouble && (
             <p role="alert" className="px-3 py-1.5 text-sm text-negative">{trouble}</p>
           )}
           {titleSettled && !trouble && !options.length && (
-            <p className="px-3 py-1.5 text-sm text-ink-subtle">{words.none ?? 'No matches'}</p>
+            <p className={pickList.empty}>{tooLittle ? words.start ?? 'Type to search' : words.none ?? 'No matches'}</p>
           )}
           {!forFilter && !pickOnly && createNew}
         </div>
@@ -454,11 +479,11 @@ export function RecordPicker({
   )
 }
 
-/** The one picker for a person (#1670): found by name, @username, address or employee code through the people search,
- *  shown by name, never by id. The same in the Admin, in assigning and sharing, and on any package's page. */
-export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or employee code', words, ...props }:
+/** The one picker for a person (#1670): found by name or email address through the people search, which answers anyone
+ *  signed in (#1771), also by @username or employee code for whoever may read those, and shown by the one line everyone reads (#1810), never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
+export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or email', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
-  // Someone who may not look people up is told so, rather than shown an empty list.
-  const said = { refused: "You can't look people up here.", failed: 'People could not be read.', ...words }
+  // A search that was not answered says so, rather than showing an empty list.
+  const said = { refused: 'People could not be read.', failed: 'People could not be read.', ...words }
   return <RecordPicker table="Person" name={name} label={label} placeholder={placeholder} words={said} {...props} />
 }

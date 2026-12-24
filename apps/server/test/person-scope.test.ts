@@ -726,7 +726,7 @@ describe('declaring a scope provider', () => {
 
   test.for([
     ['without the exported function', (m: Record<string, any>, s: string) => [m, s.replace('export const scopeProviders =', 'export const unused =')],
-      'Package handlers and authorization callbacks must match declared names'],
+      'App handlers and authorization callbacks must match declared names'],
     ['over an owned Table that is not marked as deciding scope', (m: Record<string, any>, s: string) =>
       [{ ...m, tables: m.tables.map((t: Record<string, unknown>) => ({ ...t, decides_scope: false })) }, s],
       'A scope provider reads only Tables marked decides_scope'],

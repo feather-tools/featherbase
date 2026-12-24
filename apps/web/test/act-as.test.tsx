@@ -44,12 +44,12 @@ test('a row\'s Activity names both people on a change made while acting, and on 
   const timeline = await screen.findByTestId('activity-timeline', {}, WAIT)
   await waitFor(() => expect(within(timeline).getAllByTestId('activity-version')).toHaveLength(2), WAIT)
   const [first, second] = within(timeline).getAllByTestId('activity-version')
-  expect(first).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\) edited · /)
+  expect(first).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\) changed Title from Count the shelf to Count the shelf twice · /)
   expect(within(first!).getByTestId('acting-by')).toBeInTheDocument()
-  expect(second).toHaveTextContent(/^Meena Leader edited · /)
+  expect(second).toHaveTextContent(/^Meena Leader changed Title from Count the shelf twice to Hers again · /)
   expect(within(second!).queryByTestId('acting-by')).toBeNull()
   // A comment written while acting says so too.
-  expect(within(timeline).getByTestId('activity-comment')).toHaveTextContent(/^.*Meena Leader · by Priya Tester \(acting\) commented · /)
+  expect(within(timeline).getByTestId('activity-comment')).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\)/)
   // Both names are links to the people (the Administrator may open them).
   expect(within(first!).getByTestId('acting-by').querySelector('a[data-table="Person"]')).toHaveTextContent('Priya Tester')
 })

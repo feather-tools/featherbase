@@ -134,10 +134,10 @@
     return `<a class="fb-record-link" href="#" data-table="${esc(table)}" data-row="${esc(row)}"><span class="fb-record-name">${esc(name)}</span></a>`
   }
 
-  /** A person: name as a link, then code · role · place (house rule 6). */
+  /** A person: name as a link, then code · role at place (house rule 6). */
   function personLabel(personId, stacked = false) {
     const p = people.get(personId)
-    const detail = `${esc(p.person_id)} · ${esc(p.role)} · ${esc(p.place)}`
+    const detail = `${esc(p.person_id)} · ${esc(p.role)} at ${esc(p.place)}`
     return stacked
       ? `<span class="fb-person"><a class="fb-record-link fb-record-link--two-lines" href="#" data-table="Person" data-row="${esc(p.person_id)}"><span class="fb-record-name">${esc(p.person)}</span><span class="fb-record-detail">${detail}</span></a></span>`
       : `<span class="fb-person"><a class="fb-record-link" href="#" data-table="Person" data-row="${esc(p.person_id)}"><span class="fb-record-name">${esc(p.person)}</span> <span class="fb-record-detail">· ${detail}</span></a></span>`

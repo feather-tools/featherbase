@@ -1,5 +1,6 @@
 import { fmtDayIST, tableSlug } from 'shared'
 import { sql, whenTransactionEnds } from './db'
+import { nameIn } from './person-name'
 import { serviceAccountName } from './service-account-name'
 import { AppError } from './errors'
 import { ENGINE_WRITABLE, type SourceEngine } from './sources/types'
@@ -59,6 +60,8 @@ export interface ColumnDef {
   tier: 'basic' | 'restricted'
   // #473: one plain line shown under the control on every form (0121).
   description?: string | null
+  // #1728: a file column whose files are public (0196); every other file column's are private.
+  public_files?: boolean
   // EDS-3: on a source-bound Table, the true column name on the source when
   // it differs from column_name (reserved/illegal names). Null = same name.
   source_column: string | null
@@ -195,6 +198,10 @@ let backlinksCache: Map<string, Backlink[]> | null = null
 // just superseded (or, under a rolled-back transaction, one that never
 // existed), so it returns its result without caching it (#426).
 let generation = 0
+
+/** The columns that hold a file's address. */
+export const fileColumns = (meta: TableMeta) => meta.columns
+  .filter((column) => column.column_type === 'Attach' || column.column_type === 'Attach Image').map((column) => column.column_name)
 
 export function invalidateMeta(name?: string) {
   clearMeta(name)
@@ -364,13 +371,12 @@ export async function resolveTableName(input: string): Promise<string> {
  *  means nothing to a reader; the id is only the last resort, for one that no
  *  longer names anybody. */
 async function principalLabel(id: string): Promise<string> {
-  const [row] = await sql`
-    select (select coalesce(nullif(trim(full_name), ''), '@' || nullif(username, ''), nullif(email, ''))
-      from person where row_id = ${id}) as name`
+  const [person] = await sql`select full_name, display_name, username, email from person where row_id = ${id}`
+  const name = person && (nameIn(person) || (person.username ? `@${person.username}` : person.email))
   // #1224: a service account reads one way everywhere (serviceAccountName).
-  const [account] = row.name ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
+  const [account] = name ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
   if (account) return serviceAccountName(account)
-  return (row.name as string | null) ?? id
+  return (name as string | null) || id
 }
 
 export async function getMeta(name: string): Promise<TableMeta> {
@@ -456,6 +462,9 @@ async function cachedMeta(name: string): Promise<TableMeta> {
   // rows are never mutated — the override lives only in the loaded object.
   // (Guarded: the table doesn't exist yet during early bootstrap migrations.)
   await applyMetadataOverrides(name, meta)
+  // #1813: whoever may read or change a person's Full Name may read or change their Display Name, and nobody else.
+  const [full, known] = name === 'Person' ? ['full_name', 'display_name'].map((c) => meta.columns.find((x) => x.column_name === c)) : []
+  if (full && known) Object.assign(known, { rights_of: full.row_id, tier: full.tier, read_only: known.read_only || full.read_only })
 
   metaCacheStats.loads++
   if (generation === loadedAt) cache.set(name, meta)

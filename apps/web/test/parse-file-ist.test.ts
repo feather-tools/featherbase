@@ -6,8 +6,7 @@ process.env.TZ = 'Asia/Kolkata'
 import * as XLSX from 'xlsx'
 import { describe, expect, test } from 'vitest'
 import { coerceRows, inferColumnType } from 'shared'
-import { parseWorkbook } from '../src/lib/parse-file'
-import { previewCell } from '../src/components/ImportSheetPreview'
+import { parseWorkbook, previewCell } from '@featherbase/ui-kit/import'
 
 /** A workbook whose cells are real Excel dates: serial numbers with a date number format. */
 function workbookFile(cells: [number, string][], date1904 = false): File {

@@ -157,18 +157,6 @@ describe('line items outside a grant', () => {
 })
 
 describe('listed grants on platform Tables', () => {
-  test('a person picker reader granted only names still finds people', async ({ admin, createUser }) => {
-    const person = await admin.get<{ columns: { row_id: string; column_name: string }[] }>('/api/table/Table/Person')
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Name Reader' } })
-    await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Name Reader', operation: 'read', column_rule: 'listed',
-      columns: [{ target_column: person.columns.find((c) => c.column_name === 'full_name')!.row_id }] } })
-    const target = await createUser({ roles: [], fullName: 'Listed Lakshmi' })
-    void target
-    const reader = await createUser({ roles: ['Name Reader'] })
-    const { people } = await reader.get<{ people: { label: string }[] }>('/api/people/pick?q=Lakshmi')
-    expect(people.map((p) => p.label)).toContain('Listed Lakshmi')
-  })
-
   test('an unchanged default Settings value does not block a permitted change', async ({ admin, createUser }) => {
     await admin.post('/api/table_def', { name: 'Cr Settings', kind: 'settings', columns: [
       { column_name: 'greeting', column_type: 'Data' }, { column_name: 'region', column_type: 'Data', default_value: 'South' },

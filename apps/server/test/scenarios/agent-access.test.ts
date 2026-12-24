@@ -2,13 +2,16 @@
 // token, driven by the MCP SDK's own client against the real app. Each test
 // is one fenced scenario of the agent-access spec, step by step. "A change
 // through an agent is marked" reads on screen: apps/web/test/scenarios/.
-import { describe, expect } from 'vitest'
+import { afterEach, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { patchDoc, test } from '../pg-test'
 import { expectStatus, grantRole, makeTable, tableRef } from '../fixtures'
 import { scenarioFor } from '../scenario'
 import { connectAgent, issueToken, postMcp, type Agent } from '../agent-driver'
+import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { saveDoc } from '../../src/document'
+import { hashPassword } from '../../src/auth'
+import { sql } from '../../src/db'
 
 const scenario = scenarioFor(test, 'agent-access')
 
@@ -184,6 +187,37 @@ describe('agent-access', () => {
     await step('"Payroll" is not', () => expect(tables.map((t) => t.name)).not.toContain('Payroll'))
   })
 
+  describe('beside an app that is not available', () => {
+    afterEach(removeDepotAndShop)
+    type World = Awaited<ReturnType<typeof yard>>
+    const yard = async (admin: TestClient, createUser: (opts?: { roles?: string[] }) => Promise<TestClient>) => {
+      const { stop } = await depotAndShop(admin)
+      await grantRole(admin, { role: 'Yard Clerk', table: ['Order', 'depot.place'], can_read: true })
+      return { stop, agent: await connectAgent(await issueToken(await createUser({ roles: ['Yard Clerk'] }))) }
+    }
+    const listed = async (agent: Agent) => (await agent.ok<{ tables: { name: string }[] }>('list_tables')).tables.map((t) => t.name)
+
+    scenario('An app that is switched off leaves the other Tables listed', async ({ admin, createUser }, step) => {
+      let world!: World
+      let tables!: string[]
+      await step('the user can read "Order" of the app "Shop" and "Place" of the app "Depot"', async () => { world = await yard(admin, createUser) })
+      await step('the app "Depot" is switched off', () => world.stop('switched off'))
+      await step('the agent asks which Tables it can work with', async () => { tables = await listed(world.agent) })
+      await step('"Order" is listed', () => expect(tables).toContain('Order'))
+      await step('"Place" is not', () => expect(tables).not.toContain('depot.place'))
+    })
+
+    scenario("An app that can't run leaves the other Tables listed", async ({ admin, createUser }, step) => {
+      let world!: World
+      let tables!: string[]
+      await step('the user can read "Order" of the app "Shop" and "Place" of the app "Depot"', async () => { world = await yard(admin, createUser) })
+      await step('the app "Depot" is on, but this server does not have its code', () => world.stop('on but its code gone'))
+      await step('the agent asks which Tables it can work with', async () => { tables = await listed(world.agent) })
+      await step('"Order" is listed', () => expect(tables).toContain('Order'))
+      await step('"Place" is not', () => expect(tables).not.toContain('depot.place'))
+    })
+  })
+
   type Described = { columns: { name: string; type: string; required: boolean; choices?: string[]; columns?: { name: string }[] }[] }
 
   scenario('The agent learns how to fill a Table', async ({ admin, createUser }, step) => {
@@ -219,6 +253,20 @@ describe('agent-access', () => {
     })
   })
 
+  scenario('An administrator\'s agent never hears of a password hash', async ({ admin }, step) => {
+    let agent!: Agent
+    await step('the user is an administrator', async () => {
+      agent = await connectAgent(await issueToken(admin))
+    })
+    let described!: Described
+    await step('the agent asks what "Person" holds', async () => {
+      described = await agent.ok<Described>('describe_table', { table: 'Person' })
+    })
+    await step('it learns of the full name and the email', () =>
+      expect(described.columns.map((c) => c.name)).toEqual(expect.arrayContaining(['full_name', 'email'])))
+    await step('no password hash is mentioned', () => expect(JSON.stringify(described)).not.toMatch(/password_hash|"password"/))
+  })
+
   type Page = { rows: Row[]; total: number; offset: number; limit: number }
 
   scenario('Customers in one city', async ({ admin, createUser }, step) => {
@@ -247,6 +295,28 @@ describe('agent-access', () => {
     await step('it gets 100 of them', () => expect(page.rows).toHaveLength(100))
     await step('it is told 250 match, so it can ask for the next page', () => expect(page).toMatchObject({ total: 250, offset: 0, limit: 100 }))
   }, 60_000)
+
+  scenario('People without naming columns', async ({ admin, createUser }, step) => {
+    let stored = ''
+    await step('a person "Asha Rao" who has a password', async () => {
+      const asha = await createUser()
+      await sql`update person set full_name = 'Asha Rao', email = 'asha.rao@example.com' where row_id = ${asha.user!}`
+      stored = hashPassword('asha-pw-123456')
+      await sql`insert into person_credential (person_id, password_hash) values (${asha.user!}, ${stored})
+        on conflict (person_id) do update set password_hash = excluded.password_hash`
+    })
+    let page!: Page
+    await step('an administrator\'s agent asks for the people named "Asha Rao" and names no columns', async () => {
+      const agent = await connectAgent(await issueToken(admin))
+      page = await agent.ok<Page>('query_rows', { table: 'Person', filters: [['full_name', '=', 'Asha Rao']] })
+    })
+    await step('it gets "Asha Rao" with her email', () =>
+      expect(page.rows).toEqual([expect.objectContaining({ full_name: 'Asha Rao', email: 'asha.rao@example.com' })]))
+    await step('no password hash comes with her', () => {
+      expect(page.rows[0]).not.toHaveProperty('password_hash')
+      expect(JSON.stringify(page)).not.toContain(stored)
+    })
+  })
 
   scenario('Opening a customer', async ({ admin, createUser }, step) => {
     const ids = await setUp(admin)

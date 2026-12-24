@@ -85,3 +85,21 @@ test('RPT-003: the CSV and XLSX exports match the on-screen rows and grouping or
   expect(grid[0]).toEqual(['Name', 'Title', 'Status', 'Qty'])
   expect(grid.slice(1).map((r) => r[1]).filter((t) => t != null && t !== '')).toEqual(screenTitles)
 })
+
+test('#1666: text a spreadsheet would run as a formula stays text in the CSV; a negative number stays a number', async ({ admin }) => {
+  const table = 'RPT Export Formula'
+  await admin.post('/api/table_def', {
+    name: table,
+    columns: [
+      { column_name: 'title', column_type: 'Data', label: 'Title', in_list_view: true },
+      { column_name: 'qty', column_type: 'Int', label: 'Qty', in_list_view: true },
+    ],
+  })
+  await admin.post(`/api/table/${encodeURIComponent(table)}`, { title: '=1+1', qty: -3 })
+  const blobs = captureDownloads()
+  await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(table))}/view/report`, admin)
+  await waitFor(() => expect(screen.getAllByTestId('report-row')).toHaveLength(1), { timeout: 8000 })
+  await userEvent.click(screen.getByTestId('export-csv'))
+  await waitFor(() => expect(blobs).toHaveLength(1))
+  expect((await read(blobs[0], 'text')).split('\n')[1]).toMatch(/,'=1\+1,-3$/)
+})

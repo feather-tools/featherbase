@@ -335,7 +335,7 @@ describe('act-as: System Managers without an app', () => {
       sam = pinned(await createUser({ email: 'sam.manager@example.test', fullName: 'Sam Manager', roles: ['All', 'System Manager'] }))
       row = await make(meena, 'meena-1', 'Count the shelf')
     })
-    let found!: { person: string; name: string; code?: string | null }[]
+    let found!: { person: string; name: string; label?: { email?: string } }[]
     await step('Sam looks for "meena.leader@" and acts as Meena, and changes one of her rows', async () => {
       found = await sam.get(`/api/view_as/people?q=${encodeURIComponent('meena.leader@')}`)
       expect(await answer(start(sam, found[0]?.person))).toEqual([200, ''])
@@ -343,7 +343,7 @@ describe('act-as: System Managers without an app', () => {
       await exit(sam)
     })
     await step('Meena is found with her email, and the row reads as changed by Meena, by Sam acting as her', async () => {
-      expect(found).toEqual([expect.objectContaining({ person: meena.user, name: 'Meena Leader', code: 'meena.leader@example.test' })])
+      expect(found).toEqual([expect.objectContaining({ person: meena.user, name: 'Meena Leader', label: expect.objectContaining({ email: 'meena.leader@example.test' }) })])
       const { versions } = await meena.get<Activity>(`/api/activity/${WORK}/meena-1`)
       expect(versions.map((v) => [v.created_by, v.data.acting ?? null])).toEqual([
         [meena.user, expect.objectContaining({ tester_name: 'Sam Manager', person_name: 'Meena Leader' })],
