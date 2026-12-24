@@ -220,3 +220,13 @@ test("the Admin's sidebar is the one the browser holds still between Featherbase
   await renderApp('/featherbase/admin/all-tables', admin)
   await waitFor(() => expect(aside().style.viewTransitionName).toBe('featherbase-sidebar'))
 })
+
+test('in the rail Starred is an icon with how many are to do, and it opens the Starred page', async ({ admin }) => {
+  await admin.put('/api/stars', { table: 'Role', row_id: 'System Manager' })
+  await renderApp('/featherbase/admin/all-tables', admin)
+  await userEvent.click(await screen.findByTestId('sidebar-collapse', {}, T))
+  const starred = within(await screen.findByTestId('sidebar-starred', {}, T)).getByRole('link', { name: /^Starred/ })
+  await waitFor(() => expect(starred).toHaveTextContent('1'))
+  fireEvent.click(starred)
+  expect(await screen.findByTestId('starred-page', {}, T)).toBeInTheDocument()
+})

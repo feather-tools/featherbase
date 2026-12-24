@@ -229,3 +229,11 @@ test('a record titled by a link to any Table never reads by the id it holds', as
   expect(await screen.findByRole('link', { name: 'Call first' })).toBeInTheDocument()
   expect(screen.getByTestId('linked-row')).not.toHaveTextContent('BAY')
 })
+
+test('two links through one sub-table are told apart by their own labels, which the sub-table holds', async () => {
+  const line = described('Order Line', [link('site', 'Site', 'Ship to'), link('backup', 'Site', 'Bill to')])
+  show({ meta: { Site: SITE, Order: described('Order', [column('title')], titled), 'Order Line': line, 'Order%20Line': line }, record: bayside,
+    connections: [from('Order', 1, 'site', 'Order Line'), from('Order', 1, 'backup', 'Order Line')], rows: { Order: [{ row_id: 'O-1', title: 'Posts' }] } })
+  expect(await screen.findByRole('region', { name: 'Order · Ship to' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Order · Bill to' })).toBeInTheDocument()
+})
