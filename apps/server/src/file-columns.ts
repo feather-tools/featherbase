@@ -97,17 +97,19 @@ export async function maySeeFile(file: RowValues, user: string): Promise<boolean
  * then). A file already in one moves only by a change that takes it to the new column, made by someone who may read the
  * old one, once the old one no longer holds it. So an address that someone who may not read the old column wrote in an
  * open one opens nothing, whoever saves the record next. In two columns at once, the restricted one counts, from
- * the moment it holds the file and also once the open one lets go.
+ * the moment it holds the file and also once the open one lets go. `user` null: nobody's change, so it moves no file
+ * out of a column. Answers the files it moved, each with the column it remembered until then.
  */
-export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, createdBy: string, user: string, before: HeldFiles = new Map()): Promise<void> {
-  const paths = await filePaths(meta, await isSharedWith(user, meta.name, row, 'read') ? FULL_READER : await readerFor(user, meta.name, 'read', createdBy))
-  if (!paths.length) return
+export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, createdBy: string, user: string | null, before: HeldFiles = new Map()): Promise<Record<string, string>> {
+  const left: Record<string, string> = {}
+  const paths = await filePaths(meta, user === null || await isSharedWith(user, meta.name, row, 'read') ? FULL_READER : await readerFor(user, meta.name, 'read', createdBy))
+  if (!paths.length) return left
   const now = await heldFiles(tx, meta, row)
-  const mayRead = new Set(paths.filter((path) => path.open).map((path) => path.path))
+  const mayRead = new Set(paths.filter((path) => user !== null && path.open).map((path) => path.path))
   const restricted = new Set(paths.filter((path) => path.restricted).map((path) => path.path))
   const restrictedFirst = [...paths].sort((a, b) => Number(b.restricted) - Number(a.restricted)).map((path) => path.path)
   const urls = [...new Set([...before.values(), ...now.values()].flatMap((in_) => [...in_]))]
-  if (!urls.length) return
+  if (!urls.length) return left
   for (const file of await tx`select row_id, file_url, ref_column from file where ref_table = ${meta.name} and ref_name = ${row} and file_url in ${tx(urls)}`) {
     const url = String(file.file_url)
     const first = (held: HeldFiles, except?: HeldFiles) => restrictedFirst.find((path) => held.get(path)?.has(url) && !except?.get(path)?.has(url))
@@ -116,6 +118,16 @@ export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: 
     const moved = was && (now.get(was)?.has(url) || !mayRead.has(was)) ? undefined : first(now, before)
     const holding = first(now)
     const column = holding && restricted.has(holding) && !(was && restricted.has(was)) ? holding : moved ?? was
-    if (column && column !== file.ref_column) await tx`update file set ref_column = ${column} where row_id = ${file.row_id}`
+    if (!column || column === file.ref_column) continue
+    await tx`update file set ref_column = ${column} where row_id = ${file.row_id}`
+    if (file.ref_column) left[String(file.row_id)] = String(file.ref_column)
   }
+  return left
+}
+
+/** #1855: a save's files back to the columns they remembered before it (`left`), where the Table still has the column. */
+export async function putFileColumnsBack(tx: typeof sql, meta: TableMeta, row: string, left: Record<string, string>): Promise<void> {
+  const paths = new Set((await filePaths(meta, FULL_READER)).map((path) => path.path))
+  for (const [file, column] of Object.entries(left))
+    if (paths.has(column)) await tx`update file set ref_column = ${column} where row_id = ${file} and ref_table = ${meta.name} and ref_name = ${row}`
 }

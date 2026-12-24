@@ -20,7 +20,8 @@ type Change = [string, unknown, unknown]
 interface History { row_id: string; created_by: string; created_at: Date; data: { changed?: Change[]; import_run?: string; import_revert?: string; resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown } } }
 interface Conflict { field: string; kept: unknown; incoming: unknown; editor: string; edited_at: Date }
 export interface ImportPlan { values: Row; conflicts: Conflict[]; fields_updated: number; fields_kept: number; source_values: Row; protected_values: Row }
-const normalized = (value: unknown, type: string): unknown => {
+/** A value as its column's type holds it, for comparing a file's with a stored one. */
+export const normalized = (value: unknown, type: string): unknown => {
   // A save stores an empty cell as no value in every type but JSON.
   if (value == null || (value === '' && type !== 'JSON')) return null
   if (type === 'Date') return value instanceof Date ? calendarDay(value) : String(value).slice(0, 10)
