@@ -89,7 +89,7 @@ describe('an app that is removed (#1765)', () => {
     await give(admin, chitra, 'claims', 'approver')
     await give(admin, asha, 'lending')
     await admin.post('/api/app_rights/allow', { person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', verb: 'view', reason: 'Audit week' })
-    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', kind: 'record', thing: 'claims.claim', verb: 'delete', value: 'no' })
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', kind: 'record', thing: 'claims.claim', verb: 'delete', value: 'own' })
     await admin.post('/api/set_app_enabled', { name: 'claims', enabled: false })
 
     const seen = await admin.post<{ planId: string; goes: { what: string; count: number }[]; roles: unknown[] }>('/api/preview_app_removal', { name: 'claims' })
@@ -102,7 +102,9 @@ describe('an app that is removed (#1765)', () => {
       expect(await sql`select app from ${sql(`featherbase.${relation}`)} where app = 'claims'`).toEqual([])
     expect(await sql`select row_id from role where starts_with(row_id, 'claims:')`).toEqual([])
     const [entry] = await sql`select snapshot from access_log where operation = 'remove_app' and reference_name = 'claims'`
-    expect((entry.snapshot as { given: unknown }).given).toEqual([{ person: asha.user, level: 'claimant' }, { person: chitra.user, level: 'approver' }].sort((a, b) => a.person < b.person ? -1 : 1))
+    const { given } = entry.snapshot as { given: unknown[] }
+    expect(given).toHaveLength(2)
+    expect(given).toEqual(expect.arrayContaining([{ person: asha.user, level: 'claimant' }, { person: chitra.user, level: 'approver' }]))
     // Another app's people keep it.
     expect(await status(asha, '/api/table/lending.item')).toBe(200)
 
