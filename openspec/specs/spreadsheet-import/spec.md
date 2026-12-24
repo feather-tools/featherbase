@@ -824,11 +824,8 @@ running.
 
 Before an import adds rows without a matching column, it SHALL ask if the person
 already imported that file into the table and rows it added are still there, and
-say which file, when and how many rows. The file is known by its contents under
-any name, or by its name and sheet when some of its rows are there. An undone
-import SHALL NOT count, nor a file whose rows each carry a value the table takes
-only once. Only the person's own imports SHALL be told of, and an import SHALL
-go on when this can't be answered.
+say which file, when and how many rows. Only the person's own imports SHALL be
+told of. An import SHALL go on when this can't be answered.
 
 #### Scenario: The session ended part-way
 
@@ -842,6 +839,12 @@ go on when this can't be answered.
 - **WHEN** a file of 30 rows went in but for 3 refused ones, and the person
   corrects those and imports the file again
 - **THEN** it says that the file added 27 rows, and asks before adding any
+
+### Requirement: The same file is known by its contents, or its name and a row
+
+A file counts as already imported by its contents, under any name, or by its
+name and sheet when some of its rows are in the table. An undone import SHALL
+NOT count, nor a file whose rows each carry a value the table takes only once.
 
 #### Scenario: Next week's file has the same name
 
