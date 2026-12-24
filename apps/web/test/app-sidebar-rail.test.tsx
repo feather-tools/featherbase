@@ -286,16 +286,42 @@ test("an app's rows sit in the shared frame's links, before the platform's group
   expect([...sections.querySelectorAll('[data-sidebar-section]')].map((section) => section.getAttribute('data-sidebar-section'))).toEqual(['views', 'types', 'reports'])
 })
 
-test("a row named after one of the platform's pieces, or going to another site, is not drawn", async ({ admin }) => {
+test('a row going to another site is not drawn', async ({ admin }) => {
   const { sidebar } = openAppPage(admin, { sections: [{ id: 'views', items: [
     { label: 'All Tickets', address: '#all', icon: 'inbox' },
-    { label: 'Recently Opened', address: '#recent', icon: 'list' },
     { label: 'Elsewhere', address: '//example.com/', icon: 'link' },
     { label: 'Run', address: 'javascript:void(0)', icon: 'link' },
   ] }] })
   await framed(sidebar)
   const sections = shadow(sidebar).getByTestId('sidebar-slot-sections')
   expect(within(sections).getAllByRole('link').map((link) => link.textContent)).toEqual(['All Tickets'])
+})
+
+// #1830: a running app's rows carry names people chose, a project called Help say. Only a declared row's words are the app's.
+test("a running app's rows named like the platform's own pieces are drawn, and those pieces stay their own", async ({ admin }) => {
+  const { sidebar } = openAppPage(admin, { current: '#project=help', sections: [{ id: 'tasks', items: [
+    { label: 'All Tickets', address: '#all', icon: 'inbox' },
+    { label: 'Theme', address: '#project=theme', icon: 'folder' },
+    { label: 'Projects', address: '#projects', icon: 'folder', children: [
+      { label: 'Help', address: '#project=help', count: 2 },
+      { label: 'Notifications', address: '#project=bell' },
+    ] },
+  ] }] })
+  await framed(sidebar)
+  const inside = shadow(sidebar)
+  const sections = within(inside.getByTestId('sidebar-slot-sections'))
+  expect(sections.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['All Tickets', '#all'], ['Theme', '#project=theme'], ['Projects', '#projects'], ['Help2', '#project=help'], ['Notifications', '#project=bell'],
+  ])
+  expect(sections.getByRole('link', { name: 'Help2' })).toHaveAttribute('aria-current', 'page')
+  // The platform's own Help and Theme are menus at the foot, and its bell sits at the top.
+  const before = window.location.href
+  fireEvent.click(inside.getByTestId('help-button'))
+  expect(await inside.findByRole('button', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+  fireEvent.click(inside.getByTestId('theme-button'))
+  expect(await inside.findByTestId('theme-choice')).toBeInTheDocument()
+  expect(await inside.findByTestId('notif-bell')).toHaveTextContent('Notifications')
+  expect(window.location.href).toBe(before)
 })
 
 test("a row's own rows are drawn under it, and the open one is marked", async ({ admin }) => {
