@@ -9,6 +9,7 @@ import { inAppTransaction, sql } from './db'
 import { withStablePermissionReads } from './permission-reads'
 import { appOperation, assertAppAvailable, assertStillServing, servingIdentity } from './app-lifecycle'
 import { canonicalJson, recordAppAccessRefusal, withAppAuthorization, type DeclaredAppOperation } from './app-access'
+import { afterDocumentCommit } from './action-transaction'
 import { AppError } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
@@ -20,6 +21,7 @@ import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
+import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { installedRights } from './app-rights'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
@@ -104,11 +106,22 @@ export async function callerRoles(user: string): Promise<readonly string[]> {
   return Object.freeze([...new Set(await getRoles(user))].sort())
 }
 
+/** #1689: the pages watching a Table hear, once the action's changes are saved, that it changed: once for each Table. */
+function tellingOnce(): TellChanged {
+  const told = new Set<string>()
+  return async (table) => {
+    if (told.has(table)) return
+    told.add(table)
+    await afterDocumentCommit(async () => publishTableEvent(table))
+  }
+}
+
 /** `changes` (#1772): the Tables the running action declares it changes. The person was let through to the action
  *  by their level, so the action's own write to one of these Tables is not refused for want of an edit or add
  *  right of theirs, nor for a column only an action sets. They must still be able to read the row. A delete is not
- *  covered: it needs the person's own delete right. */
-export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changes: readonly string[] = []) {
+ *  covered: it needs the person's own delete right.
+ *  `changed` hears of each Table a row was changed in. */
+export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changed: TellChanged = tellingOnce(), changes: readonly string[] = []) {
   const trusted = (table: string) => changes.includes(table) ? { skipPermissions: true } : {}
   let open = true
   const readOnly = (table: string) => !allowed.includes(table) && linked.includes(table)
@@ -162,6 +175,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(values.ref_table, values.ref_name)
     }
     const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert', trusted(table))
+    await changed(table)
     // Recheck the finalized row, including defaults and trusted validation
     // hooks, rather than trusting only the incoming payload's references.
     await assertUserPermissions(user, meta, saved, 'given')
@@ -215,6 +229,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
+      await changed(table)
     }),
     // #925, #1661: whether the caller reads this row because setReaders names
     // them or a person shared it with them. Never fails the handler.
@@ -251,6 +266,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(table, id)
       if (typeof updatedAt !== 'string') reject('Delete requires updatedAt')
       await deleteDoc(table, id, user, { expectUpdatedAt: updatedAt })
+      await changed(table)
     }),
   })
   return { documents, async close() {
@@ -292,12 +308,13 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
         return { result: previous.result }
       }
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
+      const changed = tellingOnce()
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
       // #1772: what this action may change for a person who could not edit it by hand, as its app declares.
       const changes = (await installedRights(app))?.model.actions.find(declared => declared.name === name)?.changes ?? []
-      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changes)
+      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changed, changes)
       const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
-      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable)
+      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable, changed)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {

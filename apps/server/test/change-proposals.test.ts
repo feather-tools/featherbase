@@ -12,6 +12,7 @@ import { getRoles, getRolesMany } from '../src/permissions'
 import { canSignInNow, canSignInNowAmong } from '../src/identities'
 import { runViewingAs } from '../src/view-as-context'
 import { undoActSession } from '../src/act-as'
+import { onEvent } from '../src/realtime'
 
 // #975: the first slice of #627's Change Proposal, through a proof app that hands each helper
 // call straight through. Every person, place and row here is made up.
@@ -107,6 +108,30 @@ describe('a proposal changes nothing until it is approved', () => {
       const events = await sql`select data from version where ref_table = 'Placement' and ref_name = ${row}`
       expect(events.map(e => e.data)).toContainEqual(expect.objectContaining({ change_proposal: proposal.row_id, made_by: maker.user, approved_by: manager.user }))
     }
+  })
+
+  test('#1689: a change applied, or undone, is told to the pages watching its Table and the proposals, once each', async ({ admin, createUser }) => {
+    const { maker, manager } = await setUp(admin, createUser)
+    let heard: unknown[] = []
+    const stop = onEvent((event) => { if (event.channel.startsWith('list:')) heard.push(event) })
+    const told = () => { const was = heard; heard = []; return was }
+    const changed = (table: string) => ({ channel: `list:${table}`, event: 'changed', payload: { table } })
+    try {
+      const proposal = await probe(maker, ask(manager.user))
+      expect(told()).toEqual([changed('Change Proposal')])
+      await expectRefused(probe(maker, { op: 'approve', id: proposal.row_id, decision: approval(manager.user) }), 417)
+      expect(told()).toEqual([])
+      await probe(manager, { op: 'approve', id: proposal.row_id, decision: approval(manager.user) })
+      expect(told()).toEqual([changed('Placement'), changed('Change Proposal')])
+
+      await admin.post('/api/save_row', { table: 'Approval Type', row: { row_id: 'proposalproof.label_change', mode: 'Apply now, review after' } })
+      told()
+      const now = ask(manager.user, { label: 'Linen' }, 'P-2')
+      const atOnce = await probe(maker, { ...now, request: { ...now.request, type: 'label_change', apply: { effectiveOn: '2026-11-09', newRow: { placement_id: 'P-3' } } } })
+      expect(told()).toEqual(expect.arrayContaining([changed('Placement'), changed('Change Proposal')]))
+      await probe(manager, { op: 'undo', id: atOnce.row_id, decision: decision(manager.user, { reason: 'Wrong' }) })
+      expect(told()).toEqual([changed('Placement'), changed('Change Proposal')])
+    } finally { stop() }
   })
 
   test('a new row: nothing to end, and the row appears only on approval', async ({ admin, createUser }) => {
