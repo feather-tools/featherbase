@@ -150,13 +150,23 @@ function ListPane<R extends RecordRow>({ list, opens, opening, place, row, move,
 
   // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
   useEffect(() => { if (opens && opening.settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [opening.settled])
-  // Once the open record has left the list (archived, moved, given away) the one after it opens.
-  const key = whole.join()
+  // Once the open record has left the list (archived, moved, given away) the one after it opens, or none, where the page
+  // says so. Neither is a step for Back, which would bring up a record that is gone.
+  const key = whole.join(), closes = list.whenGone === 'close', gone = useRef<string | null>(null)
   useLayoutEffect(() => {
     const was = memory.current
-    if (open && !(row && list.writing?.()) && !whole.includes(open) && (was.ids.includes(open) || (!row && was.seen === open))) move({ open: phone ? null : nextToOpen(was.ids, whole, open), full: false }, true)
+    if (open && !(row && list.writing?.()) && !whole.includes(open) && (was.ids.includes(open) || (!row && was.seen === open))) {
+      if (closes) gone.current = open
+      move({ open: phone || closes ? null : nextToOpen(was.ids, whole, open), full: false }, true)
+    }
     was.ids = whole
   }, [key, open])
+  // The button that was pressed went with the record: the keyboard goes on from the list, unless it is somewhere already.
+  useEffect(() => {
+    if (!gone.current || gone.current === open) return
+    gone.current = null
+    if (!open && document.activeElement === document.body) area.current?.focus({ preventScroll: true })
+  }, [open])
 
   useListKeys((pressed) => {
     if (pressed === '/' && list.search) {
@@ -166,7 +176,7 @@ function ListPane<R extends RecordRow>({ list, opens, opening, place, row, move,
     }
     if (!open || instead) return false
     if (pressed === 'Escape') { onClose(); return true }
-    if (pressed === 'Enter' && document.activeElement === document.body) { move({ full: true }); return true }
+    if (pressed === 'Enter' && [document.body, area.current].includes(document.activeElement as HTMLElement)) { move({ full: true }); return true }
     const to = pressed === 'ArrowDown' || pressed === 'ArrowUp' ? stepFrom(ids, open, pressed === 'ArrowDown' ? 1 : -1) : null
     if (!to) return false
     move({ open: to }, true)
@@ -199,8 +209,8 @@ function ListPane<R extends RecordRow>({ list, opens, opening, place, row, move,
   }
   const drawn = { list, room, groups, open: instead ? null : open, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (
-    <section ref={area} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
-      className={cx('flex min-h-0 flex-col bg-surface', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
+    <section ref={area} tabIndex={closes ? -1 : undefined} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
+      className={cx('flex min-h-0 flex-col bg-surface', closes && 'outline-none', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
       <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords}
         onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} />
       {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />

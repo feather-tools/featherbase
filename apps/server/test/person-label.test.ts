@@ -13,6 +13,7 @@ import { renameColumn } from '../src/table-rename'
 import { describingApp, said } from './describing-app'
 import { personLabels, within } from '../src/person-labels'
 import { sql } from '../src/db'
+import { withAppClientVersion } from '../src/app-lifecycle'
 
 type Hit = { table: string; row_id: string; title: string; person?: Record<string, unknown> }
 const group = async (client: TestClient, query: string, table: string) =>
@@ -240,6 +241,49 @@ describe('#1345: the app that says who people are adds role and place; everyone 
     // And in search, as the viewer: each of the three reads the role and the store.
     const people = await group(viewer, 'Meena Ravikumar', 'Person')
     expect(people.map((h) => [h.person?.role, 'place' in (h.person ?? {})])).toEqual([['Store Manager', true], ['Store Manager', true], ['Store Manager', true]])
+  })
+
+  // An app's page names only its own app's version. The role's and the store's Tables belong to the app that describes
+  // people, so a picker in any other app would lose both and say the job's words: one person, two lines.
+  describe("once the app that keeps the role, the store and the leaving day has been upgraded, whichever app's page asks", () => {
+    const PAGES = ['barproof@1.0.0', 'other@1.0.0', '']
+    async function kept(admin: TestClient) {
+      const { ids } = await threeMeenas(admin)
+      await describing(admin)
+      for (const row_id of ['Store Head', 'Lakeside']) await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id, body: '2026-03-12' } })
+      await sql`update installed_app set migration_ledger = '[{"id":"a_step"}]'::jsonb where name = 'barproof'`
+      const note = (id: string) => ({ table: 'barproof.note', id, name: 'App words' })
+      const jobs = [{ job: 'Store Manager (job words)', site: note('Lakeside'), business_role: note('Store Head') }]
+      said().answer = (persons) => persons.map((person) => (person === ids[1] ? { person, status: 'left', left_on: '2026-03-12', left_on_from: { table: 'barproof.note', id: 'Lakeside', column: 'body' }, jobs }
+        : { person, status: 'current', jobs }))
+      const told = (person: string, viewer: string) => Promise.all(PAGES.map((page) => withAppClientVersion(page, async () => {
+        const { role, place, left_on } = (await personLabels([person], viewer)).get(person) ?? {}
+        return { role, place, left_on }
+      })))
+      return { working: ids[0]!, left: ids[1]!, told }
+    }
+    const thrice = (label: object) => PAGES.map(() => label)
+
+    test('everyone signed in is told the same role and store, and the leaving day only where they may read it', async ({ admin, createUser }) => {
+      const { working, left, told } = await kept(admin)
+      const outsider = (await createUser({ email: 'pl-outsider@example.test' })).user!
+      expect(await told(working, outsider)).toEqual(thrice({ role: 'Store Head', place: 'Lakeside' }))
+      expect(await told(left, outsider)).toEqual(thrice({ role: 'Store Head', place: 'Lakeside' }))
+      expect(await told(left, 'Administrator')).toEqual(thrice({ role: 'Store Head', place: 'Lakeside', left_on: '2026-03-12' }))
+    })
+
+    test('an automation is told them where its roles read them, and nothing of them where they do not', async ({ admin }) => {
+      const { left, told } = await kept(admin)
+      const account = async (name: string, ...tables: string[]) => {
+        await admin.post('/api/save_row', { table: 'Role', row: { row_id: name } })
+        for (const table of tables) await grantRole(admin, { role: name, table, can_read: true })
+        const { row_id } = await admin.post<{ row_id: string }>('/api/service_accounts', { label: `svc-${name.toLowerCase().replaceAll(' ', '-')}` })
+        await admin.post(`/api/service_accounts/${row_id}/roles`, { roles: [name] })
+        return row_id
+      }
+      expect(await told(left, await account('Pl Note Reader', 'Person', 'barproof.note'))).toEqual(thrice({ role: 'Store Head', place: 'Lakeside', left_on: '2026-03-12' }))
+      expect(await told(left, await account('Pl People Only', 'Person'))).toEqual(thrice({ role: 'Store Manager (job words)' }))
+    })
   })
 
   test("a job with no business role reads by its words, and the Person page gives everyone the code the label does (#1810)", async ({ admin, createUser }) => {
