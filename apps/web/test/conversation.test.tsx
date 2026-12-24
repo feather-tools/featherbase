@@ -266,7 +266,7 @@ describe('a question', () => {
   })
 
   test('is answered, and says who closes it', async () => {
-    const { onReply } = draw({ comments: [asked(['reply', 'answer'])] })
+    const { onReply } = draw({ comments: [asked(['reply', 'answer'])], onReply: vi.fn(async () => ({ reply_as: 'Answer' })) })
     await press('Reply')
     expect(screen.getByText('Priya is told, and closes the question once satisfied.')).toBeInTheDocument()
     await press('Reply')
@@ -276,6 +276,16 @@ describe('a question', () => {
     expect(onReply).toHaveBeenCalledExactlyOnceWith('Q', { content: 'Yes.' })
     expect(await screen.findByRole('status')).toHaveTextContent('Answered. Priya can now close it or ask again.')
     expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
+  })
+
+  test('a reply sent after somebody else answered is not called an answer, and shows in the thread', async () => {
+    const waiting = asked(['reply', 'answer'])
+    const { again } = draw({ comments: [waiting], onReply: vi.fn(async () => { again({ comments: [waiting, said('R', ARUN, 'Yes.', { reply_to: 'Q' })] }); return { reply_as: null } }) })
+    await press('Reply')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Yes.')
+    await press('Reply')
+    expect(await screen.findByText('Yes.')).toBeInTheDocument()
+    expect(screen.queryByText(/^Answered\. /)).toBeNull()
   })
 
   test('a reply from its asker is not called an answer', async () => {
