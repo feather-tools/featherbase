@@ -82,6 +82,7 @@ async function checkReply(row: Row, user: string, tx: Db) {
   notWhileActing()
   if (first.kind !== 'Question') throw wrong('Only a question can be answered', 'reply_as')
   if (row.reply_as === 'Answer') {
+    if (first.question_state === 'Closed') throw new AppError('ConflictError', 'This question was closed. Reply to it instead.')
     if (first.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered. Reply to it instead.')
     return
   }
@@ -200,6 +201,7 @@ export function passQuestionOn(id: string, input: { to?: unknown; words?: unknow
   if (!to) throw wrong('Say who to pass the question to', 'to')
   return onQuestion(id, user, async (question) => {
     if (String(question.asked_of) !== user) throw new AppError('PermissionError', 'Only the person the question is with can pass it on')
+    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question was closed')
     if (question.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered')
     if (to === user) throw wrong('The question is already with you', 'to')
     if (to === String(question.created_by)) throw wrong('That person asked the question. Reply to them instead.', 'to')
