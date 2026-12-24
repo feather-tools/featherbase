@@ -255,7 +255,7 @@ describe('a question', () => {
 
   test('offers only what the person may do', () => {
     const { again } = draw({ comments: [asked(['reply', 'answer', 'pass_on'])] })
-    expect(buttons()).toEqual(['Answer', 'Pass On', 'Reply', 'More'])
+    expect(buttons()).toEqual(['Reply', 'Pass On', 'More'])
     again({ comments: [asked(['reply', 'close', 'ask_again'], { state: 'Answered' })] })
     expect(buttons()).toEqual(['Close Question', 'Ask Again', 'Reply', 'More'])
     again({ comments: [asked(['reply'], { state: 'Answered' })] })
@@ -266,16 +266,26 @@ describe('a question', () => {
   })
 
   test('is answered, and says who closes it', async () => {
-    const { onReply } = draw({ comments: [asked(['answer'])] })
-    await press('Answer')
+    const { onReply } = draw({ comments: [asked(['reply', 'answer'])] })
+    await press('Reply')
     expect(screen.getByText('Priya is told, and closes the question once satisfied.')).toBeInTheDocument()
-    await press('Answer')
+    await press('Reply')
     expect(onReply).not.toHaveBeenCalled()
-    await userEvent.type(screen.getByRole('textbox', { name: 'Your Answer' }), 'Yes.')
-    await press('Answer')
-    expect(onReply).toHaveBeenCalledExactlyOnceWith('Q', { content: 'Yes.', reply_as: 'Answer' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Yes.')
+    await press('Reply')
+    expect(onReply).toHaveBeenCalledExactlyOnceWith('Q', { content: 'Yes.' })
     expect(await screen.findByRole('status')).toHaveTextContent('Answered. Priya can now close it or ask again.')
-    expect(screen.queryByRole('textbox', { name: 'Your Answer' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
+  })
+
+  test('a reply from its asker is not called an answer', async () => {
+    draw({ comments: [asked(['reply', 'close_unanswered'])] })
+    await press('Reply')
+    expect(screen.queryByText(/closes the question once satisfied/)).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'The black one.')
+    await press('Reply')
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull())
+    expect(screen.queryByText(/^Answered\. /)).toBeNull()
   })
 
   test('is asked again with what is still missing, and its thread opens', async () => {
@@ -300,8 +310,8 @@ describe('a question', () => {
   })
 
   test('still waiting, is closed by its asker with or without a reason', async () => {
-    const { onClose } = draw({ comments: [asked(['reply', 'answer', 'close_unanswered', 'edit'])] })
-    expect(buttons()).toEqual(['Close Question', 'Answer', 'Reply', 'More'])
+    const { onClose } = draw({ comments: [asked(['reply', 'close_unanswered', 'edit'])] })
+    expect(buttons()).toEqual(['Close Question', 'Reply', 'More'])
     await press('Close Question')
     expect(screen.getByText('Kavitha is told that no answer is needed.')).toBeInTheDocument()
     expect(screen.getByText('Ctrl+Enter to close')).toBeInTheDocument()
@@ -481,7 +491,7 @@ test('while only viewing as someone, whatever changes something explains itself,
     await waitFor(() => expect(screen.queryByTestId('look-only-window')).toBeNull())
   }
   const question = entry('Question by Priya Raman')
-  for (const name of ['Answer', 'Pass On', 'Reply']) await explained(name, question)
+  for (const name of ['Reply', 'Pass On']) await explained(name, question)
   await explained('Follow')
   await explained('Comment', screen.getByRole('region', { name: 'Write' }).querySelector<HTMLElement>(':scope > :last-child')!)
   await press('More', question)

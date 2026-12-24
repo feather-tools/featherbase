@@ -29,8 +29,8 @@ scenario('Ravi answers without leaving the keyboard', async ({ admin, createUser
     setSession(w.ravi.token!, { row_id: w.ravi.user!, email: null, full_name: null })
     signPageCallsAs({ storedSignIn: true })
     render(<PlatformProvider calls={pageCalls}><Comments table={w.racks.table} row={w.racks.row_id} /></PlatformProvider>)
-    await userEvent.click(await screen.findByRole('button', { name: 'Answer' }, LONG))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Your Answer' }), 'The second one{Enter}They deliver on Friday{Control>}{Enter}{/Control}')
+    await userEvent.click(await screen.findByRole('button', { name: 'Reply' }, LONG))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'The second one{Enter}They deliver on Friday{Control>}{Enter}{/Control}')
   })
   await step(/^the question is answered/, async () => {
     await waitFor(async () => expect((await one(w.asha, w.racks, 'Which supplier?'))?.question?.state).toBe('Answered'), LONG)

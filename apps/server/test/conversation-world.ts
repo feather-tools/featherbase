@@ -38,7 +38,7 @@ const at = (record: Place) => `${encodeURIComponent(record.table)}/${encodeURICo
 export const say = async (who: TestClient, record: Place, content: string, more: Record<string, unknown> = {}) =>
   (await who.post<{ row_id: string }>('/api/save_row', { table: 'Comment', row: { ref_table: record.table, ref_name: record.row_id, content, ...more } })).row_id
 export const ask = (who: TestClient, record: Place, of: TestClient, content: string, more: Record<string, unknown> = {}) => say(who, record, content, { kind: 'Question', asked_of: of.user, ...more })
-export const answer = (who: TestClient, record: Place, question: string, content: string) => say(who, record, content, { reply_to: question, reply_as: 'Answer' })
+export const answer = (who: TestClient, record: Place, question: string, content: string) => say(who, record, content, { reply_to: question })
 export const passOn = (who: TestClient, question: string, to: TestClient, words?: string) => who.post(`/api/questions/${question}/pass_on`, { to: to.user, words })
 export const close = (who: TestClient, question: string) => who.post(`/api/questions/${question}/close`, {})
 /** Closes a question nobody answered; `words` say why, and may be empty. */

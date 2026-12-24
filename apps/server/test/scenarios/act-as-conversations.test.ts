@@ -22,16 +22,19 @@ describe('act-as', () => {
       await say(w.meena, record, 'Ask for a raise', { kind: 'Note', only_me: true })
       question = await ask(w.arun, record, w.meena, 'Is it counted?')
     })
-    let shown!: string[]
+    let shown!: string[], may!: string[]
     await step('Priya, acting as Meena, looks at the row and tries to answer the question', async () => {
       await start(w.priya, w.meena.user)
-      shown = (await seen(w.priya, record)).map((c) => c.content)
+      const comments = await seen(w.priya, record)
+      shown = comments.map((c) => c.content)
+      may = comments[0]!.may
       call = answer(w.priya, record, question, 'Yes')
       await call.catch(() => {})
     })
     await step('Priya sees the question and not the note', async () => expect(shown).toEqual(['Is it counted?']))
     await step('the answer is refused, and the question stays open', async () => {
       await expectRefused(call, 403, 'acting as someone')
+      expect(may).not.toContain('reply')
       expect((await sql`select question_state from comment where row_id = ${question}`)[0]!.question_state).toBe('Open')
     })
   })

@@ -71,9 +71,9 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
   })
   await step('Ravi answers "Yes, since noon" in the Admin', async () => {
     const asked = within(await question(screen.getByTestId('activity-timeline')))
-    await userEvent.click(await asked.findByRole('button', { name: 'Answer' }, LONG))
+    await userEvent.click(await asked.findByRole('button', { name: 'Reply' }, LONG))
     await userEvent.type(asked.getByRole('textbox'), 'Yes, since noon')
-    await userEvent.click(asked.getAllByRole('button', { name: 'Answer' }).at(-1)!)
+    await userEvent.click(asked.getAllByRole('button', { name: 'Reply' }).at(-1)!)
     await asked.findByText('Yes, since noon', {}, LONG)
   })
   await step('the app\'s page shows the question as answered with "Yes, since noon"', async () =>

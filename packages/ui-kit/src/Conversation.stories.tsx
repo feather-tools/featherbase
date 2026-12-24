@@ -148,7 +148,7 @@ const opens = (button: string): Story['play'] => async ({ canvasElement }) => {
 }
 
 export const WaitingForYou: Story = { args: { ...empty, comments: [waiting] } }
-export const Answering: Story = { args: WaitingForYou.args, play: opens('Answer') }
+export const Answering: Story = { args: WaitingForYou.args, play: opens('Reply') }
 export const PassingOn: Story = { args: WaitingForYou.args, play: opens('Pass On') }
 
 export const Overdue: Story = {

@@ -81,10 +81,24 @@ describe('comments-and-history', () => {
       question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
       expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
     })
-    await step('Ravi answers "The second one"', () => answer(w.ravi, w.racks, question, 'The second one'))
+    await step('Ravi replies "The second one"', () => answer(w.ravi, w.racks, question, 'The second one'))
     await step('the question is answered, with "The second one" as its answer', async () => {
       expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Answered' })
       expect(await one(w.dev, w.racks, 'The second one')).toMatchObject({ reply_to: question, reply_as: 'Answer', author_name: 'Ravi Nair' })
+    })
+  })
+
+  scenario('Asha adds a word to her own question', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks"', async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+    })
+    await step('Asha replies "For the tall racks" to her question', () => say(w.asha, w.racks, 'For the tall racks', { reply_to: question }))
+    await step('the question still waits for Ravi, with "For the tall racks" in its thread', async () => {
+      expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Open', with: { name: 'Ravi Nair' } })
+      expect(await one(w.ravi, w.racks, 'For the tall racks')).toMatchObject({ reply_to: question, reply_as: null })
+      expect(await waiting(w.ravi)).toBe(1)
     })
   })
 

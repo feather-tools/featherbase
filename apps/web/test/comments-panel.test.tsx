@@ -127,12 +127,12 @@ describe('words not sent yet', () => {
   })
 
   test('a form the person may no longer use is not opened again', async () => {
-    const { leave } = await shown([asked(['answer'])])
-    await press('Answer')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Your Answer' }), 'Yes')
+    const { leave } = await shown([asked(['reply', 'answer'])])
+    await press('Reply')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Yes')
     leave()
     await shown([asked([])])
-    expect(screen.queryByRole('textbox', { name: 'Your Answer' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Your Reply' })).toBeNull()
   })
 
   test('words refused after the person left are kept, and words that went through are not', async () => {
@@ -190,7 +190,7 @@ describe('sending from the keyboard', () => {
   })
 
   test.each([
-    ['Reply', null, 'Your Reply'], ['Answer', null, 'Your Answer'], ['Ask Again', null, 'What Is Still Missing?'], ['Save', 'Edit', 'Your Question'],
+    ['Reply', null, 'Your Reply'], ['Ask Again', null, 'What Is Still Missing?'], ['Save', 'Edit', 'Your Question'],
   ])('%s', async (button, item, label) => {
     const { post } = await shown([asked(['reply', 'answer', 'ask_again', 'edit'])])
     await under(item, button)

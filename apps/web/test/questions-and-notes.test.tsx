@@ -33,9 +33,9 @@ scenario('Ravi answers from the page', async ({ admin, createUser }, step) => {
     expect(within(await row()).getByText('2')).toBeInTheDocument()
 
     await userEvent.click(within(late!).getByRole('button', { name: 'Open this question' }))
-    await userEvent.click(within(late!).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
     await userEvent.type(within(late!).getByRole('textbox'), 'The second one')
-    await userEvent.click(within(late!).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
     expect(await screen.findByText('Answered. Asha can now close it or ask again.')).toBeInTheDocument()
   })
   await step("the sidebar's number goes from 2 to 1", async () => {
@@ -93,7 +93,7 @@ test('the sidebar row unfolds to the waiting questions, stays unfolded, and each
   await userEvent.click(await screen.findByRole('button', { name: 'Show the questions waiting for you' }))
   await userEvent.click(await screen.findByRole('link', { name: 'Who has the key?' }))
   const item = (await items()).find((i) => i.textContent!.includes('Who has the key?'))!
-  expect(await within(item).findByRole('button', { name: 'Answer' })).toBeInTheDocument()
+  expect(await within(item).findByRole('button', { name: 'Reply' })).toBeInTheDocument()
   expect(within(await row()).queryByRole('link', { name: 'Which supplier?' })).toBeNull()
 
   await waitFor(async () => expect(JSON.stringify(await w.ravi.get('/api/user_settings/__navigation'))).toContain('"questionsOpen":true'))
@@ -153,10 +153,10 @@ test('an answer begun here is on its record, and one begun there is here (#1777)
   const w = await conversationWorld(admin, createUser)
   await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: ORDER, property: 'enable_discussion', value: 'true' } })
   await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
-  const words = () => screen.findByRole('textbox', { name: 'Your Answer' })
+  const words = () => screen.findByRole('textbox', { name: 'Your Reply' })
   renderApp(QUESTIONS_AND_NOTES_PATH, w.ravi)
   await userEvent.click(await screen.findByRole('button', { name: 'Open this question' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Answer' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Reply' }))
   await userEvent.type(await words(), 'The second')
   cleanup()
   renderApp(rowHref(w.racks.table, w.racks.row_id), w.ravi)
