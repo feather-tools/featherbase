@@ -46,7 +46,7 @@ import {
   type ImportDecisions,
 } from '../lib/import-session'
 import type { SheetPlan } from '../lib/import-plan'
-import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses } from '@featherbase/ui-kit'
+import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses, Select } from '@featherbase/ui-kit'
 import { fmtCount } from '@featherbase/ui-kit'
 
 // #993: rows a Table made by an earlier attempt already holds. Importing again
@@ -1746,7 +1746,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="label"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
@@ -1764,11 +1764,11 @@ export function ImportWizard() {
                             }
                             data-rowfield="column_name"
                             placeholder="(skip)"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
-                          <select
+                          <Select
                             value={c.column_type}
                             onChange={(e) =>
                               setPlan(i, {
@@ -1781,7 +1781,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="column_type"
-                            className="rounded border border-border px-1 py-0.5"
+                            className="w-auto min-h-0 px-2 py-1 text-sm"
                           >
                             {COLUMN_TYPES.map((t) => {
                               // #993: a Choice needs options, and a column with no values has none to offer.
@@ -1793,7 +1793,7 @@ export function ImportWizard() {
                                 </option>
                               )
                             })}
-                          </select>
+                          </Select>
                         </td>
                         <td
                           className="px-2 py-1 text-xs text-ink-muted"
@@ -1801,7 +1801,7 @@ export function ImportWizard() {
                           title={c.column_type === 'Choice' ? c.choices?.split('\n').join(', ') : undefined}
                         >
                           {c.column_type === 'Reference' ? (
-                            <select
+                            <Select
                               value={c.reference_table ?? ''}
                               onChange={(e) =>
                                 setPlan(i, {
@@ -1815,7 +1815,7 @@ export function ImportWizard() {
                               }
                               aria-label={`Table ${c.label || c.column_name} links to`}
                               data-rowfield="reference_table"
-                              className="w-40 rounded border border-border px-1 py-0.5 text-sm text-ink"
+                              className="w-40 min-h-0 px-2 py-1 text-sm"
                             >
                               <option value="">Choose a Table…</option>
                               {(targets.data ?? []).map((t) => (
@@ -1823,7 +1823,7 @@ export function ImportWizard() {
                                   {t.name}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           ) : c.column_type === 'Choice' ? optionsPreview(c.choices) : ''}
                         </td>
                       </tr>

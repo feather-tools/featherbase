@@ -39,9 +39,15 @@ body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font
   button:hover:not(:disabled) { background: var(--color-subtle); }
   button.primary { border-color: var(--color-action); background: var(--color-action); color: var(--color-action-ink); }
   button.primary:hover:not(:disabled) { border-color: var(--color-action-hover); background: var(--color-action-hover); }
-  input, select, textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); }
+  input, select, textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background-color: var(--color-surface); color: var(--color-ink); }
   input::placeholder, textarea::placeholder { color: var(--color-ink-subtle); }
-  textarea { resize: vertical; }
+  /* As the platform's own fields (#1797): focus turns the line blue; a long text grows with its words, then scrolls. */
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):hover:not(:disabled, :focus-visible) { border-color: var(--color-ink-muted); }
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible { border-color: var(--color-focus); outline: 1px solid var(--color-focus); outline-offset: 0; }
+  :is(input, select, textarea):disabled { border-color: transparent; background-color: var(--color-fill); color: var(--color-ink-muted); }
+  select { padding-right: 32px; }
+  textarea { field-sizing: content; min-height: 64px; max-height: 320px; resize: vertical; }
+  @supports (field-sizing: content) { textarea { resize: none; } }
   label { display: block; margin-bottom: 12px; font-size: 12px; color: var(--color-ink-muted); }
   label > span { display: block; margin-bottom: 5px; font-weight: 600; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -70,7 +76,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .toolbar h1 { margin: 0 8px 0 0; font-size: 18px; font-weight: 700; white-space: nowrap; }
 .toolbar h1 .count { margin-left: 8px; color: var(--color-ink-subtle); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .toolbar-type { color: var(--color-ink-muted); font-weight: 600; }
-.toolbar input[type='search'] { flex: 1; max-width: 340px; }
+.toolbar > input[type='search'] { flex: 1; max-width: 340px; }
 .toolbar select { width: auto; }
 .toolbar-end { display: flex; align-items: center; margin-left: auto; }
 
@@ -89,7 +95,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .ticket-list { overflow: visible; border-right: 0; border-bottom: 1px solid var(--color-border); }
   .detail { overflow: visible; padding: 16px; }
   .toolbar { flex-wrap: wrap; padding: 10px 12px; }
-  .toolbar input[type='search'] { flex-basis: 100%; max-width: none; order: 1; }
+  .toolbar > input[type='search'] { flex-basis: 100%; max-width: none; order: 1; }
 }
 .ticket { display: grid; gap: 2px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; background: transparent; color: var(--color-ink); font-weight: 400; text-align: left; white-space: normal; }
 .ticket:hover:not(:disabled) { background: var(--color-subtle); }
@@ -160,7 +166,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 /* #1069: the confirm row under the header's facts, before an assignee is saved. */
 .assign-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-action-tint); font-size: 13px; }
 .assign-confirm span { margin-right: auto; }
-.ticket-facts select { width: auto; min-width: 180px; padding: 3px 8px; }
+.ticket-facts select { width: auto; min-width: 180px; padding: 3px 30px 3px 8px; }
 /* #1196: a ticket's data quality rules, as a list, a table or tiles. */
 .rules-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
 .rules-heading h3 { margin: 0; }
@@ -327,11 +333,11 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
   .toolbar h1 { display: flex; grid-row: 1; min-width: 0; margin: 0; font-size: 16px; }
   .toolbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .toolbar h1 .count { flex: none; }
-  .toolbar select { grid-row: 1; width: 112px; min-width: 0; padding-inline: 6px; font-size: 13px; }
+  .toolbar select { grid-row: 1; width: 112px; min-width: 0; padding-inline: 6px 26px; font-size: 13px; }
   .toolbar-end { grid-row: 1; margin-left: 0; }
   .toolbar-end .connection-status { display: none; }
   .toolbar-end button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
-  .toolbar input[type='search'] { grid-row: 2; grid-column: 1 / -1; max-width: none; }
+  .toolbar > input[type='search'] { grid-row: 2; grid-column: 1 / -1; max-width: none; }
   .detail { padding: 12px 16px 24px; }
   .back-to-list { display: inline-block; margin-bottom: 10px; }
   .ticket-header { padding: 14px 16px; }
@@ -349,7 +355,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .tickets-main { container: tickets-page / inline-size; }
 @container tickets-page (width < 760px) {
   .toolbar { flex-wrap: wrap; }
-  .toolbar input[type='search'] { order: 1; flex: 1 1 50%; max-width: none; }
+  .toolbar > input[type='search'] { order: 1; flex: 1 1 50%; max-width: none; }
   .toolbar select { order: 1; }
   .ticket-top { flex-direction: column; gap: 4px; }
   .ticket-title-row { flex-wrap: wrap; }
