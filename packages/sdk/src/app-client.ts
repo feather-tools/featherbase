@@ -37,11 +37,6 @@ export interface AppClient {
   /** Who is signed in, as the platform says (row_id, roles, theme and so on): an app's first read (#1561). A lapsed
    *  sign-in is thrown with its status, which AppStart turns into signing in again. */
   signedIn<T = { row_id: string; roles: string[] }>(): Promise<T>
-  /** One of the person's own choices in this app, such as how a list is laid out (#1673): the same on every device, and
-   *  null when they made none. Only ever the signed-in person's, also while they view as someone. */
-  choice<T>(name: string): Promise<T | null>
-  /** Keeps it: anything JSON holds, up to 8 KB; null clears it. Another app's choice of the same name is untouched. */
-  saveChoice(name: string, value: unknown): Promise<void>
   /** One Table's rows, for a screen that reads and writes them itself (#1554). */
   table(name: string): AppTable
 }
@@ -115,8 +110,8 @@ export function appClient(app: string, version: string, { storedSignIn = false }
     return answer.result as T
   }
   /** A platform route called for one of the app's Tables: the same header, refusals and View as reload. */
-  async function platform<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-    const response = await fetch(path, { method, credentials: 'same-origin',
+  async function platform<T>(path: string, body?: unknown): Promise<T> {
+    const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...sent() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     const answer = await response.json().catch(() => ({})) as Refusal
     reloadIfViewAsEnded(response.status, answer)
@@ -164,12 +159,9 @@ export function appClient(app: string, version: string, { storedSignIn = false }
       countBy: async (field, filters = []) => (await platform<{ data: { label: string; value: number }[] }>('/api/dashboard/chart', { table: name, group_by: field, filters })).data,
     }
   }
-  const choiceAt = (name: string) => `/api/app_choices/${app}/${encodeURIComponent(name)}`
   return {
     headers,
     table,
-    choice: async <T>(name: string) => (await platform<{ value: T | null }>(choiceAt(name))).value,
-    saveChoice: async (name, value) => { await platform(choiceAt(name), { value }, 'PUT') },
     signedIn: () => platform('/api/whoami'),
     read: (name, payload = {}) => post('app_reads', name, { payload }, 'Request failed'),
     async act(name, payload, { key = crypto.randomUUID() } = {}) {
