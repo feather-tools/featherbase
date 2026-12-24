@@ -9,11 +9,17 @@ export function LongValue({ children, lines = 3, className = 'whitespace-pre-lin
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
-    if (el && !open && el.clientHeight > 0) setOverflows(el.scrollHeight > el.clientHeight + 1)
+    if (!el || open) return
+    const measure = () => { if (el.clientHeight > 0) setOverflows(el.scrollHeight > el.clientHeight + 1) }
+    measure()
+    // A narrower pane needs more lines: what fitted may not any more.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    observer?.observe(el)
+    return () => observer?.disconnect()
   }, [open, children])
   return (
     <div className="flex flex-col items-start gap-1">
-      <div ref={ref} className={cx(className, !open && (lines === 2 ? 'line-clamp-2' : 'line-clamp-3'))}>{children}</div>
+      <div ref={ref} className={cx('w-full', className, !open && (lines === 2 ? 'line-clamp-2' : 'line-clamp-3'))}>{children}</div>
       {overflows && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-focus">
         {open ? 'Show less' : 'Show more'}
