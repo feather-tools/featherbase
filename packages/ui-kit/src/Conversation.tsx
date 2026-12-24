@@ -168,7 +168,7 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
 const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
   { mode: 'Following', button: 'Following', hint: 'Told about every comment here' },
   { mode: 'Only When Named', button: 'Follow', hint: 'Told about a question to you, or an @ with your name' },
-  { mode: 'Muted', button: 'Muted', hint: 'Told only about a question to you' },
+  { mode: 'Muted', button: 'Muted', hint: 'Told only about a question to you, or an answer to yours' },
 ]
 
 type Shown = 'Everything' | 'Questions' | 'Notes' | 'Decisions' | 'Changes'
