@@ -4,6 +4,9 @@ import { configure, createEvent, fireEvent, screen, waitFor, within } from '@tes
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest'
 import { STARRED_PATH, rowHref, tableHref } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
+import { sql } from 'server/src/db'
+import { publishTableEvent } from 'server/src/realtime'
+import { tableRelation } from 'server/src/table-engine'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { moved, type Star } from '../src/lib/stars'
 import { test, renderApp } from './pg-test'
@@ -164,6 +167,17 @@ describe('the Starred page', () => {
     await screen.findByRole('button', { name: 'Finished 2' })
     fireEvent.drop(await list())
     await waitFor(async () => expect(await order()).toEqual(['Book the van', 'Call the electrician']))
+  })
+
+  test('a record finished by an app\'s action leaves the list too, though the message names only the Table', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    await renderApp(STARRED_PATH, user)
+    expect(await order()).toHaveLength(3)
+    await waitFor(() => expect(live()).toContain(`list:${TASK}`))
+    await sql`update ${sql(await tableRelation(TASK))} set status = 'Done' where row_id = 'E-2'`
+    publishTableEvent(TASK)
+    await screen.findByRole('button', { name: 'Finished 2' })
+    expect(await order()).toEqual(['Call the electrician', 'Book the van'])
   })
 
   test('only a change to a starred record asks for the stars again', async ({ admin, createUser }) => {

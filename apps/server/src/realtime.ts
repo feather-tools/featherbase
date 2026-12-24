@@ -107,12 +107,14 @@ async function scopeRequired(table: string): Promise<boolean> {
  *  Reference changed after subscribing is honoured at once. */
 export async function eventVisibleTo(principal: string, msg: RealtimeEvent): Promise<boolean> {
   const payload = msg.payload as { table?: unknown; row_id?: unknown } | undefined
-  if (payload?.row_id == null || typeof payload.table !== 'string') return true
+  if (typeof payload?.table !== 'string') return true
   // Roles can change after subscribing (a service account's roles endpoint,
   // a person's form): read permission is rechecked too.
   if (!(await hasPermission(principal, payload.table, 'read')))
     // #1672: a row shared with them, on its own row channel, while they may still read it.
     return msg.channel === `row:${payload.table}:${String(payload.row_id)}` && msg.event !== 'deleted' && readsRow(principal, payload.table, String(payload.row_id))
+  // #1689: that something in the Table changed names no row, so whoever may read the Table may hear it.
+  if (payload.row_id == null) return true
   const protectedRow = await needsMandatoryRowRead(payload.table)
   if (protectedRow) return msg.event !== 'deleted' && rowInScope(principal, payload.table, String(payload.row_id))
   if (await isPrivileged(principal)) return true
@@ -227,6 +229,15 @@ export function publishDocEvent(
   // permission on this particular Table, and the feed data itself always
   // flows through the role-gated /api/activity_feed.
   publish('feed', 'changed')
+}
+
+/** Hears that something in a Table changed, and tells its pages once that is saved. */
+export type TellChanged = (table: string) => Promise<void>
+
+/** #1689: something in a Table changed, by an app's action. It names no row: a person with a right to some of them only
+ *  would learn the ids of the others. */
+export function publishTableEvent(table: string): void {
+  publish(`list:${table}`, 'changed', { table })
 }
 
 /** #1672: a change to one row that only pages watching that row need to hear (a tag), not its list. */
