@@ -282,4 +282,11 @@ describe('person-line', () => {
     expect([await line(kavya), await line('Administrator')]).toEqual(['Kavya Iyer · Consultant', 'Administrator'])
     expect(await admin.get('/api/people/Administrator/standing')).toMatchObject({ status: 'unknown' })
   })
+
+  test('two who share a Full Name need no email once a Display Name tells them apart', async ({ admin }) => {
+    const [one, two] = [await makePerson({ full_name: 'Anu Das', email: 'anu.1@example.test' }), await makePerson({ full_name: 'Anu Das', email: 'anu.2@example.test', display_name: 'Annie' })]
+    await staffApp(admin, { [one]: { code: null }, [two]: { code: null } })
+    const { people } = await admin.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [one, two] })
+    expect([one, two].map((id) => personLine(people[id]!.name, people[id]!.label, { withEmail: people[id]!.alike }))).toEqual(['Anu Das · Staff at Lakeside', 'Annie (Anu Das) · Staff at Lakeside'])
+  })
 })
