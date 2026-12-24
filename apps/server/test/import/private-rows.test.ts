@@ -130,3 +130,20 @@ test('an import into a Table without an access policy stays in every System Mana
   // Past imports still say that someone brought rows in, and nothing of them.
   expect((await manager.get<{ runs: unknown[] }>(at(DIARY, 'import-runs'))).runs).toContainEqual(expect.objectContaining({ run_id: 'private', inserted: 0, others: true }))
 })
+
+test('deleting an import permanently answers the same of private rows as of a run that never was', async ({ admin, createUser }) => {
+  const { owner, manager, outside } = await diaries(admin, createUser)
+  await bring(owner, DIARY, 'mixed', [{ title: 'Hers too' }, { title: 'For all', shared: true }])
+  const answer = async (who: TestClient, run: string, action: string) => {
+    const res = action === 'purge'
+      ? await who.fetch(at(DIARY, action), { method: 'POST', body: JSON.stringify({ run_id: run, links: 'clear', reason: 'Wrong file', confirm: true }) })
+      : await who.fetch(`${at(DIARY, action)}?run_id=${run}`)
+    return { status: res.status, said: (await res.text()).replaceAll(run, 'RUN') }
+  }
+  for (const who of [manager, outside]) for (const action of ['purge_run_remaining', 'purge_preview', 'purge']) {
+    const never = await answer(who, 'never', action)
+    expect(never.status).toBe(404)
+    for (const run of ['private', 'mixed', 'open']) expect([action, run, await answer(who, run, action)]).toEqual([action, run, never])
+  }
+  expect(await sql`select 1 from featherbase.import_diary`).toHaveLength(4)
+})
