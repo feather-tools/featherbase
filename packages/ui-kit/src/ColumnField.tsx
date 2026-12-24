@@ -8,6 +8,7 @@ import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
 import { statusHue } from './Chip'
 import { Dropdown } from './Dropdown'
+import { recipe } from './cx'
 import { growingClasses, inputClasses, labelClasses } from './Field'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
@@ -65,7 +66,7 @@ export function ColumnControl({
       )
     case 'Choice':
       return (
-        <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={`${className} pr-9`} {...common}>
+        <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={recipe(className, 'pr-9')} {...common}>
           <option value="" />
           {(column.choices ?? '').split('\n').filter(Boolean).map((o) => (
             <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>{choiceLabel(o, column.choice_labels, translate)}</option>

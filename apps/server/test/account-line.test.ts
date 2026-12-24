@@ -55,11 +55,12 @@ test("the top job and its store, as the person reads them; the business role's t
   const ravi = await createUser({ email: 'ravi.1473@example.test', roles: ['Note Reader'] })
   const store = await admin.post<{ row_id: string }>('/api/save_row', { table: 'barproof.note', row: { row_id: 'XYZ', body: 'Lakeside' } })
   const role = await admin.post<{ row_id: string }>('/api/save_row', { table: 'barproof.note', row: { row_id: 'Store Manager', body: 'role' } })
-  globalThis.__accountStanding = { [ravi.user!]: { person: ravi.user, status: 'current', jobs: [
+  globalThis.__accountStanding = { [ravi.user!]: { person: ravi.user, status: 'current', code: 'KL-RR-0007', jobs: [
     { job: 'SM', site: { table: 'barproof.note', id: store.row_id, name: 'the app says' }, business_role: { table: 'barproof.note', id: role.row_id, name: 'the app says' } },
     { job: 'Cashier', site: { table: 'barproof.note', id: store.row_id, name: 'XYZ' } },
   ] } }
   expect(await ravi.get<Facts>('/api/whoami/account')).toEqual({ job: {
+    code: 'KL-RR-0007',
     role: 'Store Manager',
     role_record: { table: 'barproof.note', id: role.row_id, name: 'Store Manager' },
     site: { table: 'barproof.note', id: store.row_id, name: 'XYZ' },

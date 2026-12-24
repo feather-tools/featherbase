@@ -5,6 +5,7 @@
 // and a failure never undoes the invite.
 import { config } from './config'
 import { emailOrigin } from './instance-addresses'
+import { nameIn } from './person-name'
 import { sql } from './db'
 import { AppError } from './errors'
 import { deliverEmail, type MailMessage } from './email'
@@ -52,9 +53,8 @@ export function signInLink(origin: string): string {
 
 // The inviter is named as people know them; an opaque id never reaches mail.
 async function inviterName(actor: string): Promise<string> {
-  const [row] = await sql`select full_name from person where row_id = ${actor}`
-  const name = typeof row?.full_name === 'string' ? row.full_name.trim() : ''
-  return name || 'An administrator'
+  const [row] = await sql`select full_name, display_name from person where row_id = ${actor}`
+  return nameIn(row) || 'An administrator'
 }
 
 export function composeInvitation(o: {

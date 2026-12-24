@@ -1,4 +1,5 @@
-// #1771: anyone signed in finds a person by name, and learns their name and email address: nothing else, by no route.
+// #1771: anyone signed in finds a person by name, and learns who they are in one line (their code, job and
+// store, #1810) and their email address: nothing else, by no route, and the line only where a person is named.
 // Every route the server has is asked about a person, by someone whose one role reads Tasks and nothing of Person. The
 // list comes from the server itself, so a new route is asked too; one that doesn't understand the
 // questions fails the test until it is asked properly. Made-up people throughout.
@@ -22,7 +23,11 @@ const HIDDEN = {
 }
 /** Someone with a username and no name, found by their email address: a record that names them must not say it. */
 const NAMELESS = 'prnameless9'
-const SECRETS = [NAMELESS, ...Object.values(HIDDEN), 'PRC-7788', '9000011122', 'Pr Cashier', 'Pr Lakeside', 'Pr Secret Role']
+const SECRETS = [NAMELESS, ...Object.values(HIDDEN), '9000011122', 'Pr Secret Role']
+/** Her line: told to everyone signed in, by the routes that say who a person is and no others. */
+const LINE = ['PRC-7788', 'Pr Cashier', 'Pr Lakeside']
+const SAYS_LINE = ['GET /api/activity/:table/:name', 'GET /api/assignments/:table/:name', 'GET /api/conversation/:table/:name/people', 'GET /api/people/pick',
+  'POST /api/people/labels', 'POST /api/row_people']
 
 /** Where a person's email address, or their name with nothing asked about a record that names them, is meant to show. */
 const SAYS_EMAIL = ['GET /api/people/pick', 'GET /api/conversation/:table/:name/people']
@@ -71,10 +76,12 @@ async function world(admin: TestClient, createUser: CreateUserFn): Promise<World
   for (const [id, system, value] of [['pid_prcodeaaaaaaaaaaaaaa', 'pr-code', 'PRC-7788'], ['pid_prphoneaaaaaaaaaaaaa', 'phone', '9000011122']])
     await sql`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by, valid)
       values (${id!}, ${priya}, ${system!}, ${value!}, true, 'test', 'test', daterange('2026-01-01', null))`
-  // An app that says what she does; her name is hers alone, so nobody is told.
+  // An app that says what she does, and where.
+  await makeTable(admin, { name: 'Pr Store', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+  await admin.post('/api/save_row', { table: 'Pr Store', row: { row_id: 'pr-lk', title: 'Pr Lakeside' } })
   directories.push(await describingApp(admin))
   said().answer = (persons) => persons.map((person) => person !== priya ? { person, status: 'none' } : { person, status: 'current', code: 'PRC-7788',
-    jobs: [{ job: 'Pr Cashier', site: { table: 'Pr Store', id: 'Pr Lakeside', name: 'Pr Lakeside' } }] })
+    jobs: [{ job: 'Pr Cashier', site: { table: 'Pr Store', id: 'pr-lk', name: 'the app says' } }] })
   const task = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count shelf 4', lead: priya } })).row_id
   await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: TASK, ref_name: task, content: `For @[${NAME}]` } })
   await admin.post('/api/assign', { table: TASK, row_id: task, assign_to: priya })
@@ -116,7 +123,7 @@ const bodies = (w: World) => [
   { table: TASK, row_id: w.own, person: w.priya, assign_to: w.priya, may: 'view', row: { title: 'Count shelf 6', lead: w.priya } },
 ]
 
-test('no route tells someone who may not read people more than a name and an email address', async ({ admin, createUser }) => {
+test('no route tells someone who may not read people more than who they are in one line and an email address', async ({ admin, createUser }) => {
   const w = await world(admin, createUser)
   const routes = [...new Set(app.routes.filter((r) => ['GET', 'POST'].includes(r.method) && !OWN_SIGN_IN.test(r.path) && !SAME_FOR_ALL.includes(r.path)).map((r) => `${r.method} ${r.path}`))].sort()
   // A Table's and a row's own reads hang on a colon: `:meta`, `:count`, `:export`, and whatever is registered next.
@@ -125,9 +132,10 @@ test('no route tells someone who may not read people more than a name and an ema
   expect(routes.length).toBeGreaterThan(120)
   expect(reads.length).toBeGreaterThan(5)
 
-  const told = new Map<string, Set<string>>()
+  const told = new Map<string, Set<string>>(), lines = new Map<string, Set<string>>()
   const learn = async (route: string, res: Response) => {
     const words = await res.text()
+    for (const word of LINE) if (words.includes(word)) lines.set(route, (lines.get(route) ?? new Set()).add(word))
     for (const secret of SECRETS) if (words.includes(secret)) told.set(route, (told.get(route) ?? new Set()).add(secret))
     if (words.includes(EMAIL) && !SAYS_EMAIL.includes(route)) told.set(route, (told.get(route) ?? new Set()).add(EMAIL))
   }
@@ -158,8 +166,10 @@ test('no route tells someone who may not read people more than a name and an ema
   // The walk really did ask: this many answers came back.
   expect(answered).toBeGreaterThan(100)
   expect(Object.fromEntries([...told].map(([route, what]) => [route, [...what]]))).toEqual({})
+  expect([...lines.keys()].sort()).toEqual(SAYS_LINE)
+  for (const [route, words] of lines) expect([...words].sort(), route).toEqual([...LINE].sort())
   // And she can still ask at the end of it.
-  expect(await w.asha.get('/api/people/pick?q=priya')).toEqual({ people: [{ row_id: w.priya, label: `${NAME} · ${EMAIL}` }] })
+  expect(await w.asha.get('/api/people/pick?q=priya')).toEqual({ people: [{ row_id: w.priya, label: `${NAME} · PRC-7788 · Pr Cashier at Pr Lakeside` }] })
 }, 300_000)
 
 /** The reads a colon adds to a Table's and a row's address. */
@@ -212,6 +222,6 @@ describe('nothing about a person can be worked out from what a route filters or 
           ...(name === 'query_rows' && table === 'Person' ? { filters: [['username', '=', HIDDEN.username]] } : {}) } }).catch(String)))
     }
     expect(words.length).toBeGreaterThan(6)
-    for (const secret of [...SECRETS, EMAIL]) expect(words.join('\n').replaceAll(`"${HIDDEN.username}"`, ''), secret).not.toContain(secret)
+    for (const secret of [...SECRETS, ...LINE, EMAIL]) expect(words.join('\n').replaceAll(`"${HIDDEN.username}"`, ''), secret).not.toContain(secret)
   })
 })

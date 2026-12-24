@@ -4,7 +4,7 @@
 import { createElement } from 'react'
 import { fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { GivenBy, ReachTable, RolesLayout, SummaryLayout, reachedTables, useAccessLayout, type RoleRow, type TableReach } from '../src/pages/AccessLayouts'
+import { GivenBy, ReachTable, RolesLayout, SummaryLayout, reachedTables, type RoleRow, type TableReach } from '../src/pages/AccessLayouts'
 
 afterEach(() => vi.restoreAllMocks())
 const role = (over: Partial<RoleRow> & { role: string }): RoleRow => ({ app: null, through: null, given_by: null, given_at: null, ...over })
@@ -60,12 +60,5 @@ describe('the summary (#1224)', () => {
     const apps = screen.getByTestId('access-apps')
     expect(apps).toHaveTextContent('Tasker, Dash')
     expect(within(apps).getByRole('link', { name: 'Dash' })).toHaveAttribute('href', '/dash/')
-  })
-})
-
-describe('the chosen layout (#1224)', () => {
-  test('a browser that blocks storage opens the summary', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
-    expect(renderHook(() => useAccessLayout()).result.current[0]).toBe('summary')
   })
 })

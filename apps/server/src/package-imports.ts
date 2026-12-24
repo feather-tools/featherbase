@@ -29,7 +29,7 @@ function replacement(specifier: string): string | null {
 }
 /** An app's tests may use the platform's test kit (ADR 0029), packed for them; its screens may not. */
 const TEST_KIT = /^@featherbase\/app-test-kit(\/|$)/
-const TEST_FILE = /(^|\/)[^/]+-test\/|\.test\.[cm]?[jt]sx?$|(^|\/)vitest[^/]*\.config\.[cm]?[jt]s$/
+export const TEST_FILE = /(^|\/)[^/]+-test\/|\.test\.[cm]?[jt]sx?$|(^|\/)vitest[^/]*\.config\.[cm]?[jt]s$/
 
 /** The names an entry file exports: each `export { a, type B, c as d } from '…'`, `export type { … }` and
  *  `export function a` (or const, class, type…), and every name of a file it passes on whole with
@@ -118,7 +118,8 @@ export function importProblem(use: PlatformImport, surface = platformSurface()):
   return `${where} imports ${unknown.join(', ')} from ${use.specifier}, which does not export ${unknown.length === 1 ? 'it' : 'them'}: renamed or removed at this platform commit? ${PLATFORM_PACKAGES[use.specifier]} lists what it exports`
 }
 
-function sourceFiles(folder: string, prefix = ''): string[] {
+/** An app's source files, by their path in its folder; what it builds and installs left out. */
+export function sourceFiles(folder: string, prefix = ''): string[] {
   return readdirSync(join(folder, prefix), { withFileTypes: true }).flatMap((entry) => {
     const file = prefix ? `${prefix}/${entry.name}` : entry.name
     if (entry.isDirectory()) return SKIPPED.has(entry.name) || entry.name.startsWith('.') ? [] : sourceFiles(folder, file)
