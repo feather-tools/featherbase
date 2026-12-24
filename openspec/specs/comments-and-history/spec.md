@@ -11,15 +11,24 @@ depend on remembering or asking around.
 ### Requirement: Comment on a row
 
 People allowed to comment on that table SHALL be able to add a comment to a
-row they can open, and every comment SHALL be visible to anyone who can read
-the row, and to no one else, whatever their access to comments in general.
-The one exception is a note its writer keeps to themselves.
+row they can open, and every comment, a note included, SHALL be visible to
+anyone who can read the row, and to no one else, whatever their access to
+comments in general.
 
 #### Scenario: Add a comment
 
 - **WHEN** a user with permission to comment on the table comments
   "Following up with the supplier" on a row
 - **THEN** the comment appears there for anyone who can read the row
+
+#### Scenario: Asha's note
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks"
+Then Ravi sees the note on "Racks", and is told that Asha mentioned him
+And someone who can't open "Racks" does not see it
+```
 
 #### Scenario: Not allowed to comment
 
@@ -78,14 +87,15 @@ And the comment reads "@Dev Pillai"
 ### Requirement: See a row's whole history in order
 
 For a Table set up to keep change history, the user SHALL be able to see
-its comments and its edits together, in the order they happened, with each
-edit showing what changed from and to.
+its comments and its edits together, in the order they happened, newest first
+or oldest first as the user chooses, with each edit showing what changed from
+and to.
 
 #### Scenario: A comment and an edit side by side
 
 - **WHEN** a row's due date is changed and someone then comments on it
-- **THEN** the timeline shows the date change, then the comment, in that
-  order
+- **THEN** the timeline shows the comment, then the date change under it
+- **AND** with the oldest first, the date change, then the comment
 
 #### Scenario: A Table that keeps no history
 
@@ -138,28 +148,6 @@ When Asha comments "We buy the cheaper racks" on "Racks" as a decision
 Then Ravi sees it on "Racks" as a decision by Asha
 ```
 
-### Requirement: Keep a note only for yourself
-
-A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, not a System Manager nor someone acting as the writer, and nobody is told about it. It still counts among what keeps the record from being deleted, without its words.
-
-#### Scenario: Asha's own note
-
-```gherkin
-Given Asha and Ravi can both open the order "Racks"
-When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks" only for herself
-Then Asha sees the note on "Racks"
-And Ravi does not see it, and is told nothing
-And a System Manager does not see it
-```
-
-#### Scenario: Only the writer hides a comment
-
-```gherkin
-Given Asha kept the note "Supplier's number" on the order "Racks" for everyone
-When a System Manager tries to make that note visible only to its writer
-Then it is refused, and Ravi still sees the note
-```
-
 ### Requirement: Answer a comment in a thread
 
 A reply SHALL sit in one thread under the comment it answers. A reply to a reply joins the same thread. A comment with replies is not deleted on its own, so a thread never loses its start.
@@ -182,14 +170,22 @@ Then it is refused because the comment has replies, and both stay
 
 ### Requirement: Ask someone a question
 
-A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of, or passed on to, someone who can open the record and comment on it. Anyone who may comment there can answer.
+A question SHALL name the one person it is for, and stay open until it is answered. It can only be asked of, or passed on to, someone who can open the record and comment on it. The first reply from anyone who may comment there, other than the person who asked, is its answer; what is said after that only adds to the talk.
 
 #### Scenario: Ravi answers
 
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks"
-When Ravi answers "The second one"
+When Ravi replies "The second one"
 Then the question is answered, with "The second one" as its answer
+```
+
+#### Scenario: Asha adds a word to her own question
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Asha replies "For the tall racks" to her question
+Then the question still waits for Ravi, with "For the tall racks" in its thread
 ```
 
 #### Scenario: Someone who can't open the record
@@ -273,7 +269,7 @@ And it offers no way to write or reply
 
 ### Requirement: Read a change in words
 
-A change to a record SHALL read in words between its comments, with who made it and when. A person it names SHALL be named to everyone who reads it, and lead to their record only for someone who may open it. A long value SHALL show its first two lines, and the rest when asked for; an old and a new value fold apart.
+A change to a record SHALL be read between its comments, with who made it and when: each changed column with its old and its new value, and a dash for an empty one. A person it names SHALL be named to everyone who reads it, and lead to their record only for someone who may open it. A long value SHALL show its first two lines, and the rest when asked for; an old and a new value fold apart.
 
 #### Scenario: A change that names a person
 
@@ -291,7 +287,7 @@ Given a store's short description changed to one of six lines, and then its city
 When the user reads its history
 Then the long description is folded to two lines and offers to show more
 And showing more opens all of it, and it can be folded again
-And the change of city reads in one sentence, with nothing to open
+And the change of city reads "Kochi → Kollam", with nothing to open
 ```
 
 ### Requirement: Turn a comment into a ticket
@@ -313,4 +309,235 @@ And the comment shows the ticket "The light is out", as New, to Asha
 Given Tickets is not installed, and Asha commented "The light is out" on the store "Lakeside"
 When Ravi reads the comment
 Then Ravi is not offered to make a ticket, and asking for one anyway is refused
+```
+
+### Requirement: Keep words that were not sent
+
+What the user is writing on a record SHALL still be there when they come back to that record in the same browser tab, on whichever page shows its comments. That holds for a new comment and for a reply, answer or edit under one, with its kind and the person it is for. It is gone once sent, cancelled or cleared, and never appears on another record.
+
+#### Scenario: A question waits on its record
+
+```gherkin
+Given Asha is writing the question "Which supplier?" for Ravi on the order "Racks", and has not sent it
+When she opens the store "Lakeside"
+Then she has nothing written there
+When she goes back to "Racks"
+Then the question "Which supplier?" for Ravi is there to send
+```
+
+#### Scenario: Started in an app, finished in the Admin
+
+```gherkin
+Given Asha is writing the reply "By two days" to Ravi's comment on the order "Racks" on an app's page
+When she opens "Racks" in the Admin
+Then the reply "By two days" is there to send
+```
+
+#### Scenario: Sent words are gone
+
+```gherkin
+Given Asha wrote "Which supplier?" on the order "Racks", left, and came back to it
+When she sends it, leaves again and comes back
+Then she has nothing written on "Racks"
+```
+
+### Requirement: Words that were not sent are only their writer's
+
+Words not sent yet SHALL be shown only to the person who wrote them, until they sign out. While the user views or acts as someone else, their own words are not shown, and what they write as that person is kept apart.
+
+#### Scenario: Ravi signs in after Asha
+
+```gherkin
+Given Asha is writing "Ask for a discount" on the order "Racks", and has not sent it
+When she signs out and Ravi signs in, in the same tab
+Then Ravi has nothing written on "Racks"
+When Ravi signs out and Asha signs in again
+Then Asha has nothing written on "Racks"
+```
+
+#### Scenario: Priya acts as Meena
+
+```gherkin
+Given Priya, who may act as Meena, is writing "Count it again" on a row both can open
+When she acts as Meena
+Then nothing is written on the row
+When she stops acting as Meena
+Then "Count it again" is there to send
+```
+
+### Requirement: An edit never replaces newer words unnoticed
+
+If a comment's words were changed after the user began editing it, the user SHALL be told so, with the newer words in view, before they save theirs.
+
+#### Scenario: Someone changed the comment meanwhile
+
+```gherkin
+Given Asha is changing her comment "Ten racks" on the order "Racks" to "Twelve racks", and has not saved it
+And a System Manager changed the comment to "Eleven racks" while she was on another record
+When she goes back to "Racks"
+Then she sees "Eleven racks", her own "Twelve racks" still to save, and that the comment was changed
+```
+
+### Requirement: Send from the keyboard
+
+The user SHALL be able to send what they are writing in a conversation with Cmd+Enter or Ctrl+Enter, from every box that has a button to send or save it, with the same result as pressing that button. Enter alone SHALL make a new line, except in a ticket's one-line title, where it sends. While people are being suggested, Enter chooses one of them and sends nothing. The keys are named beside the button.
+
+#### Scenario: Ravi answers without leaving the keyboard
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Ravi writes an answer of two lines, "The second one" and "They deliver on Friday", and presses Ctrl+Enter
+Then the question is answered, with both lines as its answer
+```
+
+### Requirement: Close a question that no longer matters
+
+The person who asked SHALL be able to close their question while it still waits for an answer, and say why if they like. Nobody else can. The question then shows as closed without an answer, with the reason under it for everyone who can open the record, and it no longer waits for anybody. If it was answered in the meantime it is not closed, so that no answer goes unread.
+
+#### Scenario: Asha found it out herself
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Asha closes the question, saying "Found it on the bill"
+Then the question is closed without an answer, and "Found it on the bill" is under it
+And no question waits for Ravi
+```
+
+#### Scenario: Ravi can't close a question he was asked
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When Ravi tries to close the question, saying "Not mine"
+Then it is refused, and the question still waits for Ravi
+```
+
+#### Scenario: Ravi answered first
+
+```gherkin
+Given Asha is saying why her question "Which supplier?" to Ravi on the order "Racks" is no longer needed
+And Ravi answers "The second one"
+When Asha closes the question
+Then it is refused because the question has an answer now, and her words are still there
+```
+
+### Requirement: Read the history by day
+
+A record's history SHALL be grouped by day, on the reader's own clock, each day under its date and each entry beside its time. The year is said only when it isn't the current one. Changes one person makes one after another in a day SHALL name them once.
+
+#### Scenario: What happened on a certain day
+
+```gherkin
+Given Meena raised the store "Lakeside" on 30-Dec-2025, and changed its status and then its city on the day before today
+When the user reads its history
+Then the day before today is headed "Yesterday" and comes before "Tuesday, 30-Dec-2025"
+And under "Yesterday" Meena is named once, above both changes, the city first
+And each change has its time beside it, and no date
+```
+
+### Requirement: Choose how the history reads
+
+The user SHALL be able to choose the order, whether the days are folded, and which side the times are on; it starts with the newest first and every day open, and the choice is remembered for the person. A folded day SHALL say what happened in it, and whether a question there still waits for an answer. Nothing being written is lost by any of these, and a link to a comment SHALL open the day it is in.
+
+#### Scenario: Fold the days that are over
+
+```gherkin
+Given the store "Lakeside" has a question to Ravi from 30-Dec-2025, still open, and a change made today
+When the user folds the days
+Then today stays open
+And "Tuesday, 30-Dec-2025" shows "1 question waiting" and not the question
+And opening that day shows the question, and Ravi can still answer it
+```
+
+#### Scenario: The choice is remembered
+
+```gherkin
+Given the user chose to read the oldest first
+When the user opens the history of another record
+Then the oldest day comes first, and the box to write in is at the end
+```
+
+#### Scenario: A link into a folded day
+
+```gherkin
+Given the user keeps the days folded, and the store "Lakeside" has a comment "It jams" from 30-Dec-2025 and a change made today
+When the user follows a link to "It jams"
+Then "Tuesday, 30-Dec-2025" is open and shows "It jams"
+```
+
+### Requirement: Look at one kind of entry alone
+
+The user SHALL be able to look at a history's questions, notes, decisions or changes alone. While anything is hidden the history SHALL say so, and it starts with everything again the next time it is opened. Posting a comment of a hidden kind SHALL show everything again.
+
+#### Scenario: Only the questions
+
+```gherkin
+Given the store "Lakeside" has a comment "It jams" and a question "Since when?"
+When the user looks at its questions alone
+Then the history says it shows only questions, and "It jams" is not in it
+When the user opens the history again
+Then it shows everything
+```
+
+#### Scenario: What Asha posts is seen
+
+```gherkin
+Given Asha looks at the notes of the order "Racks" alone
+When she posts the comment "They arrived"
+Then "They arrived" is in the history, which shows everything again
+```
+
+### Requirement: See where a question stands
+
+A question SHALL say, beside whom it is for, where it stands: that it waits for the user, or for someone else, with the day it is needed by; that it was answered; or that it is closed. A waiting question that is past its day says it is overdue.
+
+#### Scenario: A question waits for Ravi
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", needed by 31-Dec-2030
+When Ravi and Meena read "Racks"
+Then Ravi sees "Waiting for you, by 31-Dec-2030" with Reply under the question
+And Meena sees "Waiting for Ravi, by 31-Dec-2030"
+```
+
+#### Scenario: Ravi has answered
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", Ravi replied "The second one" and Meena added "I agree"
+When Meena reads "Racks"
+Then the question says "Answered", with Ravi's "The second one" under it
+And "I agree" shows once she opens the other replies
+```
+
+### Requirement: Write in a box that shows what it will be
+
+The box to write in SHALL be one line until the user writes or chooses a kind. Open, it looks like the comment, question, note or decision being written, and its button says what it will do. Words already written stay when the kind is changed. Once sent or cancelled, the box is one line again.
+
+#### Scenario: Asha's words become a decision
+
+```gherkin
+Given Asha is writing the comment "We buy the tall racks" on the order "Racks"
+When she chooses Decision and presses Record Decision
+Then "We buy the tall racks" is a decision on "Racks"
+And the box to write in is one line again
+```
+
+### Requirement: Know what a question will do before asking it
+
+While the user writes a question, the box SHALL say who is told when it is asked and, where it has a day it is needed by, that both people are reminded if nobody has answered by then. A question SHALL NOT be asked with a day that has passed.
+
+#### Scenario: Asha chooses Ravi and a day
+
+```gherkin
+Given Asha is writing the question "Which supplier?" on the order "Racks"
+When she chooses Ravi, and needs it by 31-Dec-2030
+Then she reads "Ravi is told now. If nobody has answered by 31-Dec-2030, both of you get a reminder."
+```
+
+#### Scenario: A day that has passed
+
+```gherkin
+Given Asha is writing the question "Which supplier?" to Ravi on the order "Racks"
+When she needs it by yesterday, and asks it
+Then she reads "That day has passed. Choose today or a later day."
+And the question is not on "Racks"
 ```

@@ -194,7 +194,7 @@ describe('record-workspace', () => {
       for (const id of ['assign-to', 'attach-file', 'attachment-delete']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await screen.findByTestId('activity-timeline')
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
     await step('the reader can still label Tenkasi with a tag', () => tagPlant(reader))
     await step('selecting Tenkasi offers no unavailable bulk mutations', async () => {
@@ -219,7 +219,7 @@ describe('record-workspace', () => {
         expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await onScreen().within(byTestId('activity-timeline'), (el) => el.assertText('Supplier called'))
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
     await step('the user can still consult its audit history', async () => {
       await onScreen().clickButton('Activity')
@@ -238,7 +238,7 @@ describe('record-workspace', () => {
       for (const id of ['assignments-panel', 'attachments-panel']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await screen.findByTestId('activity-timeline')
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
   })
 

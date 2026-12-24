@@ -8,6 +8,7 @@ import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { rowCapabilitiesPath } from './Tags'
+import { unsentWords } from './unsent-words'
 
 /** What every read of comments shows, for usePlatformChange. */
 export const COMMENTS_TOPIC = 'comments'
@@ -21,6 +22,8 @@ export interface RecordActivity {
   versions: RecordVersion[]
   follow: FollowMode
   people: ConversationPeople
+  /** Whose answer this is: the sign-in, and the person it looks as (#1777). */
+  viewer?: string
 }
 interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
 
@@ -42,12 +45,13 @@ export function useCommentActions() {
   const calls = usePlatform()
   const changed = usePlatformChange()
   return ({ table, row_id }: { table: string; row_id: string }) => {
-    const sent = async (call: Promise<unknown>) => {
+    const sent = async <T,>(call: Promise<T>): Promise<T> => {
       // A refusal says why in the platform's words; anything else was not answered, and says no more than that.
-      await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
+      const done = await call.catch((err: { status?: number }) => { throw err.status ? err : new Error('That did not go through. Try again.') })
       await changed(COMMENTS_TOPIC)
+      return done
     }
-    const save = (values: Record<string, unknown>) => sent(calls.post('/api/save_row', { table: 'Comment', row: values }))
+    const save = (values: Record<string, unknown>) => sent(calls.post<{ reply_as?: string | null }>('/api/save_row', { table: 'Comment', row: values }))
     const on = `/api/conversation/${encodeURIComponent(table)}/${encodeURIComponent(row_id)}`
     const question = (id: string) => `/api/questions/${encodeURIComponent(id)}`
     const find = async <T,>(query: string, more = '') => (await calls.get<{ people: T[] }>(`${on}/people?q=${encodeURIComponent(query)}${more}`)).people
@@ -56,7 +60,7 @@ export function useCommentActions() {
       onReply: (id: string, reply: object) => save({ ref_table: table, ref_name: row_id, reply_to: id, ...reply }),
       onEdit: (comment: ConversationComment, edit: object) => save({ row_id: comment.row_id, updated_at: comment.updated_at, ...edit }),
       onPassOn: (id: string, pass: object) => sent(calls.post(`${question(id)}/pass_on`, pass)),
-      onClose: (id: string) => sent(calls.post(`${question(id)}/close`)),
+      onClose: (id: string, no_longer_needed?: string) => sent(calls.post(`${question(id)}/close`, { no_longer_needed })),
       onMakeTicket: (id: string, title: string) => sent(calls.post(`/api/comments/${encodeURIComponent(id)}/ticket`, { title })),
       onFollow: (mode: FollowMode) => sent(calls.post(`${on}/follow`, { mode })),
       findPeople: (query: string) => find<FoundPerson>(query),
@@ -81,6 +85,9 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     return own ? { ...plain, label: (column: string) => own.label?.(column) ?? plain.label(column), value: (column: string, value: unknown) => own.value?.(column, value) ?? plain.value(column, value) } : plain
   }, [format, own, described.data])
 
+  const viewer = activity.data?.viewer
+  const unsent = useMemo(() => unsentWords(viewer, table, row), [viewer, table, row])
+
   if (!activity.data) return activity.error
     ? <Notice tone="negative">Comments and history could not be read.</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
@@ -88,8 +95,8 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
   const { comments, versions, created, follow, people } = activity.data
   const { onComment, ...actions } = commentActions({ table, row_id: row })
   return (
-    // a draft belongs to its record: another record starts afresh
-    <Conversation key={`${table}/${row}`}
+    // what is being written belongs to its record and its writer: another of either starts with their own
+    <Conversation key={`${viewer}/${table}/${row}`} unsent={unsent}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
       mayComment={open && may.data?.comment === true}
