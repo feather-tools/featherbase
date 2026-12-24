@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -18,7 +18,9 @@ const click = (at: Element, detail = 1) => act(async () => { fireEvent.click(at,
 const press = (key: string) => act(async () => { fireEvent.keyDown(document.body, { key }) })
 const row = (title: string) => screen.getAllByTestId('row').find((row) => row.textContent!.includes(title))!
 const titles = () => screen.getAllByTestId('row').map((row) => row.textContent)
-afterEach(() => { cleanup(); vi.useRealTimers() })
+const wide = window.matchMedia
+const phone = (on: boolean) => { window.matchMedia = ((query: string) => ({ matches: on, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia }
+afterEach(() => { cleanup(); vi.useRealTimers(); window.matchMedia = wide })
 
 test('the second of two clicks gives the record the page, also where the first one put the record under the pointer', async () => {
   await draw(<RecordList {...pieces({ start: { beside: false } })} />)
@@ -134,4 +136,129 @@ test('a form in place of the open record: no row is marked, a click on one opens
   await click(screen.getByRole('button', { name: 'Save it' }))
   expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Sweep the yard')
   expect(titles()).toHaveLength(3)
+})
+
+const chosen = () => screen.getAllByTestId('pick').map((box) => (box as HTMLInputElement).checked)
+test('cards offer the columns to sort by, their direction, and the list\'s own order, as the headings do', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', sort: (job) => job.title, cell: (job) => job.title }, { name: 'stage', label: 'Stage', cell: (job) => job.stage },
+    { name: 'number', label: 'Number', sort: (job) => job.row_id, newestFirst: true, shows: (room) => room.width > 900, cell: (job) => job.row_id }, { name: 'never', label: 'Never Here', sort: () => 0, shows: () => false, cell: () => null }] })} />)
+  const by = async (name: string) => { await click(screen.getByRole('button', { name: /^Sort/ })); await click(screen.getByRole('menuitem', { name })) }
+  await click(screen.getByRole('button', { name: 'Sort' }))
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Number'])
+  await click(screen.getByRole('menuitem', { name: 'Job' }))
+  expect(titles()).toEqual(['Fix the gate', 'Paint the fence', 'Sweep the yard'])
+  expect(screen.getByRole('button', { name: 'Sorted by Job, ascending' })).toBeInTheDocument()
+  await by('Reverse The Order')
+  expect(titles()).toEqual(['Sweep the yard', 'Paint the fence', 'Fix the gate'])
+  // Closed, the same choice stands over the table's headings.
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(screen.getByRole('columnheader', { name: 'Job' })).toHaveAttribute('aria-sort', 'descending')
+  await click(row('Paint the fence'))
+  await by('The List’s Own Order')
+  expect(titles()).toEqual(['Paint the fence', 'Fix the gate', 'Sweep the yard'])
+  await by('Number')
+  expect(titles()).toEqual(['Sweep the yard', 'Fix the gate', 'Paint the fence'])
+})
+
+test('cards with nothing to sort or pick have no line for it', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', cell: (job) => job.title }] })} />)
+  expect(screen.queryByTestId('cards-line')).toBeNull()
+  expect(screen.queryByTestId('pick')).toBeNull()
+})
+
+test('picked rows stay picked while a record opens beside the cards and closes again', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards', beside: false }, picked: ({ rows }) => <button>Archive {rows.length}</button> })} />)
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  await click(row('Paint the fence'))
+  expect(screen.getByTestId('cards')).toBeInTheDocument()
+  expect(chosen()).toEqual([false, true, false])
+  expect(screen.getByTestId('selection-bar')).toHaveTextContent('1 selected')
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(chosen()).toEqual([false, true, false])
+  await click(row('Sweep the yard'))
+  await click(screen.getByRole('button', { name: 'Clear the selection' }))
+  await click(screen.getByRole('checkbox', { name: 'Select all rows' }))
+  expect(screen.getByRole('button', { name: 'Archive 3' })).toBeInTheDocument()
+})
+
+for (const layout of ['cards', 'table'] as const) test(`picked rows are still picked after a record had the whole page (${layout})`, async () => {
+  await draw(<RecordList {...pieces({ start: { layout }, picked: () => null })} />)
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  await press('Enter')
+  expect(screen.getByTestId('full-page')).toBeInTheDocument()
+  await press('Escape')
+  expect(chosen()).toEqual([false, true, false])
+})
+
+test('closing a record on a phone does not stop a wide list from opening its first one', async () => {
+  function Page() { const [narrow, setNarrow] = useState(true); phone(narrow); return <><button onClick={() => setNarrow(false)}>Turn wide</button><RecordList key={String(narrow)} {...pieces()} /></> }
+  await draw(<Page />)
+  await click(row('Fix the gate'))
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(screen.queryByTestId('beside')).toBeNull()
+  await click(screen.getByRole('button', { name: 'Turn wide' }))
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Paint the fence')
+})
+
+test('a list given its rows shows them all, however many', async () => {
+  const many = Array.from({ length: 620 }, (_, i) => ({ row_id: `J-${i}`, title: `Job number ${i}`, stage: 'Open' }))
+  await draw(<RecordList {...pieces({ rows: many, start: { beside: false } })} />)
+  expect(screen.getAllByTestId('row')).toHaveLength(620)
+  expect(screen.queryByText(/Only the first/)).toBeNull()
+})
+
+test('a group with words of its own for having no rows says them, on a phone and with no row at all too', async () => {
+  const groupings = [{ name: 'yard', label: 'Yard', groups: (rows: Job[]) => ['North', 'South'].map((title) => ({ key: title, title, rows: rows.filter((job) => job.stage === title), empty: <p>{title} has no jobs</p> })) }]
+  await draw(<RecordList {...pieces({ groupings, rows: [] })} />)
+  expect(screen.getByText('North has no jobs')).toBeInTheDocument()
+  expect(screen.getByText('South has no jobs')).toBeInTheDocument()
+  expect(screen.queryByText('No jobs')).toBeNull()
+  cleanup()
+  phone(true)
+  await draw(<RecordList {...pieces({ groupings, rows: [{ ...JOBS[0]!, stage: 'North' }] })} />)
+  expect(screen.queryByText('North has no jobs')).toBeNull()
+  expect(screen.getByText('South has no jobs')).toBeInTheDocument()
+})
+
+test('the second of two clicks is for the row the first one was on, also where that row has moved away under the pointer', async () => {
+  await draw(<RecordList {...pieces({ start: { beside: false } })} />)
+  await click(row('Fix the gate'))
+  await click(row('Sweep the yard'), 2)
+  expect(screen.getByTestId('full-page')).toHaveTextContent('Fix the gate')
+})
+
+test('an app groups its rows by a word of theirs in a line', async () => {
+  await draw(<RecordList {...pieces({ groupings: [noGroups(), groupedBy<Job>({ name: 'stage', label: 'Stage', by: (job) => (job.row_id === 'J-3' ? null : job.stage), order: ['Open', 'Done'], none: 'No stage' })], start: { group: 'stage' } })} />)
+  expect(screen.getAllByRole('rowgroup').map((group) => group.getAttribute('aria-label')).filter(Boolean)).toEqual(['Open', 'Done', 'No stage'])
+  await click(screen.getByTestId('group-by'))
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['None', 'Stage'])
+})
+
+test('a list with no record beside it opens nothing: not by itself, on a click, by the keys or by a link', async () => {
+  await draw(<RecordList {...pieces({ record: false, table: undefined, place: { open: 'J-2', full: true, layout: null, group: null }, onMove: () => { throw new Error('nothing moves') } })} />)
+  const nothing = () => { expect(screen.queryByTestId('beside')).toBeNull(); expect(screen.queryByTestId('full-page')).toBeNull(); expect(titles()).toEqual(JOBS.map((job) => job.title)) }
+  nothing()
+  expect(row('Fix the gate')).not.toHaveAttribute('aria-current')
+  expect(row('Fix the gate')).not.toHaveClass('cursor-pointer')
+  await click(row('Fix the gate'))
+  await click(row('Fix the gate'), 2)
+  await press('ArrowDown')
+  await press('Enter')
+  nothing()
+  // Cards are for the record beside them.
+  expect(screen.queryByTestId('layout-cards')).toBeNull()
+})
+
+test('of several lists on a page, one opens its search on /', async () => {
+  await draw(<>{['mine', 'theirs'].map((name) => <RecordList key={name} {...pieces({ name, record: false })} />)}</>)
+  await press('/')
+  expect(screen.getAllByTestId('search-box')).toHaveLength(1)
+})
+
+test('a page words its search box, and a number\'s heading is on the side of its values', async () => {
+  await draw(<RecordList {...pieces({ searchLabel: 'Search name or code', columns: [...pieces().columns, { name: 'hours', label: 'Hours', kind: 'count', sort: () => 1, cell: () => '1' }] })} />)
+  expect(screen.getByRole('button', { name: 'Hours' })).toHaveClass('ml-auto')
+  expect(screen.getByRole('button', { name: 'Job' })).not.toHaveClass('ml-auto')
+  await click(screen.getByRole('button', { name: 'Search name or code' }))
+  expect(screen.getByRole('textbox', { name: 'Search name or code' })).toHaveAttribute('placeholder', 'Search name or code')
 })

@@ -52,7 +52,8 @@ export async function tableViewDefault(table: string, page: string | undefined, 
 
 /** PUT /api/table_view_default/:table: a System Manager's view becomes the Table's default, or that of the `page`
  *  named. The Table's names only the view's own settings and the Table's real columns; a page's groups and sort are the
- *  page's own words, which only the page knows. */
+ *  page's own words, which only the page knows. A list that goes by its Table's name ("planner:planner.job") has none of
+ *  its own: it groups and sorts by the Table's columns, so those are checked. */
 export async function setTableViewDefault(table: string, body: unknown, user: string): Promise<TableViewDefault<Settings>> {
   await assertSystemManager(user)
   const meta = await getMeta(table)
@@ -60,6 +61,13 @@ export async function setTableViewDefault(table: string, body: unknown, user: st
   if (page) {
     const parsed = pageViewSettingsSchema.safeParse((body as { settings?: unknown }).settings)
     if (!parsed.success) throw new AppError('ValidationError', "A page's default names only how its list opens")
+    const { group, sort } = parsed.data
+    if (page.endsWith(`:${table}`)) {
+      // As the plain list offers them (PlainList.tsx).
+      const may = meta.columns.filter((c) => ['Choice', 'Check'].includes(c.column_type) || (c.column_type === 'Reference' && c.reference_table)).map((c) => c.column_name)
+      if (group && group !== 'none' && !may.includes(group)) throw new AppError('ValidationError', `${table} can't be grouped by "${group}". It can be by: ${may.join(', ') || 'nothing'}`)
+      if (sort && !BUILT_IN_COLUMNS.has(sort.field) && !meta.columns.some((c) => c.column_name === sort.field)) throw new AppError('ValidationError', `${sort.field} is not a column of ${table}`)
+    }
     return save(table, page, parsed.data, user)
   }
   const parsed = tableViewSettingsSchema.safeParse((body as { settings?: unknown } | null)?.settings)

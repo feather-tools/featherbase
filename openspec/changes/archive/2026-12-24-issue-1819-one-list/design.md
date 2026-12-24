@@ -47,7 +47,7 @@ The Admin already keeps a default view for each Table, with who set it and Undo.
 
 Rejected: a store of its own. There would be two places to look for how a list opens.
 
-Group and sort names on an app's page are the app's words, not always columns, so they are not checked against the Table. A name the page no longer has is passed over.
+Group and sort names on an app's page are the app's words, not always columns, so they are not checked against the Table. A name the page no longer has is passed over. A plain list that goes by its Table's name has no words of its own, so a default for it that names a column it does not have is refused.
 
 ### 6. What the second app needed is in the list, not in options of its own
 
@@ -60,7 +60,7 @@ Moving the second app over asked for three things: a form in the open record's p
 | The server counts groups and sends their first rows | `RecordGroup` gets `count` and `more`. The list already draws a group's own count, and asks the grouping for its rows. |
 | Filters and saved views | They narrow `rows` before the list sees them, as search in a list does now. Their controls go in the header's `controls`, and a saved view is another source in decision 4, above the person's last choice. |
 | Choosing columns | The plain list picks the columns. The person's choice of them is one more setting in decision 4. |
-| Paging | The plain list reads more rows. Only the search and the count of a group rely on having them all, and those the server then answers. |
+| Past 500 rows | The server counts, searches and pages a plain list. This comes before the Admin uses the list. Only the search and the count of a group rely on having all rows today. A list that is given its rows by its page draws them all, however many. |
 | Changing many rows at once | `picked` draws the bar over the heading. The plain list gives it the Admin's own bar. |
 | The setting screen for a page's default | It reads and saves what decision 5 describes. The list already opens by it. |
 | An address for a plain list | `place` and `onMove`, given by the platform in place of a page. |

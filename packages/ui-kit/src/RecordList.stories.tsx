@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
+import { Card } from './Card'
 import { Indicator } from './Indicator'
 import { Inbox } from './icons'
 import { RecordLink } from './RecordLink'
 import { RecordList } from './record-list/RecordList'
 import { ChangeSaid, useChanges } from './record-list/changes'
-import { ChangeButton, IconButton } from './record-list/parts'
+import { ChangeButton, IconButton, smallButtonClasses } from './record-list/parts'
 import { ChoiceMenu, anchorOf } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { X } from './icons'
@@ -22,7 +23,7 @@ const JOBS: Job[] = [
 ]
 const title = (job: Job) => <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table="planner.job" rowId={job.row_id} name={job.title} onNavigate={() => undefined} /></span>
 
-function JobsPage() {
+function JobsPage({ acts = false }: { /** Whether the page has something to do with picked rows. */ acts?: boolean }) {
   const [jobs, setJobs] = useState(JOBS), [menu, setMenu] = useState<{ job: Job; at: Anchor } | null>(null)
   const { said, run, undo } = useChanges()
   const setStage = (job: Job, stage: string) => {
@@ -40,7 +41,7 @@ function JobsPage() {
         groupings={[{ name: 'stage', label: 'Stage', drop: (job, group) => setStage(job, String(group.value)),
           groups: (rows, { board }) => STAGES.map((stage) => ({ key: stage, title: stage, value: stage, rows: rows.filter((job) => job.stage === stage) })).filter((group) => board || group.rows.length) },
         { name: 'none', label: 'None', groups: (rows) => [{ key: 'all', title: '', rows }] }]}
-        search={(job) => [job.row_id, job.title, job.yard]} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
+        search={(job) => [job.row_id, job.title, job.yard]} picked={acts ? ({ rows }) => <button type="button" className={smallButtonClasses()} onClick={() => setJobs((all) => all.filter((job) => !rows.includes(job)))}>Archive</button> : undefined} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
         card={(job) => <span className="grid min-w-0 flex-1 gap-1">{title(job)}<span className="text-xs text-ink-muted">{job.yard}</span></span>}
         record={(job, at) => <div className="grid gap-3 p-5"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{job.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div><p>{job.yard}</p></div>} />
       <ChangeSaid said={said} onUndo={() => void undo()} />
@@ -69,6 +70,8 @@ function JobsPage() {
  *   sort, whether a record opens beside it, and how wide. What they have not chosen follows the site's default for the
  *   page, then `start`. `header` is given `toDefault`, which lets go of their choices.
  * - `place` and `onMove` are for a page that keeps what is open in its own address.
+ * - `record={false}`: rows that open nothing, for a list that is one thing among others on a page. It is as tall as its
+ *   rows. Left without `table` too, it asks the server nothing about a Table the person may not read.
  * - `aside`: something is open inside the open record, as in a list within a list; this one steps aside.
  */
 const meta = { title: 'Platform/RecordList', component: JobsPage, tags: ['autodocs'], decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof JobsPage>
@@ -87,3 +90,40 @@ export const Table: Story = {
 }
 export const Board: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-board')); await expect(within(canvasElement).getAllByTestId('lane')).toHaveLength(3) } }
 export const Cards: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-cards')); await expect(within(canvasElement).getByTestId('beside-cards')).toHaveTextContent('Paint the fence') } }
+/** Cards on a page that acts on picked rows: a box on each, Shift for a range, and the sort the headings have. */
+export const PickAndSortCards: Story = {
+  args: { acts: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), user = userEvent.setup()
+    await user.click(canvas.getByTestId('layout-cards'))
+    await user.click(canvas.getByRole('button', { name: /^Sort/ }))
+    await user.click(canvas.getByRole('menuitem', { name: 'Job' }))
+    await user.click(canvas.getByRole('checkbox', { name: 'Select Paint the fence' }))
+    await user.keyboard('{Shift>}')
+    await user.click(canvas.getByRole('checkbox', { name: 'Select Oil the hinges' }))
+    await user.keyboard('{/Shift}')
+    await expect(canvas.getByTestId('selection-bar')).toHaveTextContent('4 selected')
+  },
+}
+/** One card among others on a page: search, sort and groups, and no record beside it. */
+export const NoRecordBesideIt: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4 bg-canvas p-4">
+      <Card title="Another card"><p className="m-0 p-4 text-sm">Something else on the page.</p></Card>
+      <Card className="overflow-hidden">
+        <RecordList<Job> name="jobs-given" record={false} inner label="Jobs given" rows={JOBS} nameOf={(job) => job.title} search={(job) => [job.title, job.yard]}
+          columns={[{ name: 'title', label: 'Job', sort: (job) => job.title, cell: title }, { name: 'yard', label: 'Yard', sort: (job) => job.yard, cell: (job) => job.yard }]}
+          card={(job) => title(job)} empty={{ title: 'No jobs', body: 'Nothing is given yet.' }} />
+      </Card>
+      <Card title="One more"><p className="m-0 p-4 text-sm">It follows the last row.</p></Card>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), rows = canvas.getAllByTestId('row')
+    await userEvent.click(rows[1]!)
+    await expect(canvas.queryByTestId('beside')).toBeNull()
+    // Every row is in view, and the list ends with the last of them.
+    const list = canvas.getByTestId('record-list').getBoundingClientRect(), last = rows.at(-1)!.getBoundingClientRect()
+    await expect(Math.abs(list.bottom - last.bottom)).toBeLessThan(2)
+  },
+}

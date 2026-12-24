@@ -1,11 +1,10 @@
-# Shared List
+# shared-list Specification
 
 ## Purpose
-
 One list for every Table and every app: rows in a table, on a board or as cards, in groups, with a record open beside
 them. The user learns it once, and an improvement to it reaches every screen that shows a list.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Any Table gets a list with nothing declared
 
@@ -59,6 +58,24 @@ Then it is first beside the list again, and then closed
 Given a list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it
 When "Paint the fence" is done and leaves the list
 Then "Fix the gate" is open beside the list
+```
+
+#### Scenario: A half-written comment is not lost when its Job leaves the list
+
+```gherkin
+Given a list of open Jobs with "Paint the fence" open beside it
+And the user has begun a comment on it
+When "Paint the fence" is done and leaves the list
+Then it is still open, with what the user wrote
+```
+
+#### Scenario: A link to a Job that the list leaves out
+
+```gherkin
+Given a list of open Jobs, and "Fix the gate" is done
+When the user opens a link to "Fix the gate" on that list
+Then "Fix the gate" is open beside the list
+And a link to a Job that does not exist says it is not here
 ```
 
 ### Requirement: The right side says what a record is
@@ -161,6 +178,38 @@ When the user picks the first Job, and the third while holding Shift
 Then three Jobs are picked
 ```
 
+### Requirement: Cards can be picked and sorted like the table
+
+Cards SHALL offer what the table's headings do: on a page that acts on several rows a box on each card, with the same
+range and the same bar, and a menu with the same columns to sort by. The sort SHALL be the same choice in both.
+
+#### Scenario: Pick and sort the Jobs as cards
+
+```gherkin
+Given four Jobs as cards, one of them open, on a page that acts on picked Jobs
+When the user picks the first card, and the third while holding Shift
+Then three Jobs are picked, and "One" is still open
+When the user lets go of them and sorts the cards by "Title"
+Then the cards are in the order of their titles, also the next time
+```
+
+### Requirement: A list may have no record beside it
+
+A page SHALL be able to show rows whose records do not open there: a click on a row SHALL open nothing, while the links
+in it, the search, the sorting and the groups work as in any list. For rows whose Table the user may not read, the list
+SHALL ask the server nothing about that Table.
+
+#### Scenario: Rows that open nothing
+
+```gherkin
+Given a page that lists the Jobs "Paint the fence" and "Fix the gate" to a user who may not read Jobs
+When the user clicks "Fix the gate"
+Then nothing opens beside the list or in its place
+When the user sorts the list by "Title"
+Then "Fix the gate" is first
+And the server was asked nothing about Jobs
+```
+
 ### Requirement: How a list opens is settled in one order
 
 A list SHALL open the way this user last left it. What they have not chosen SHALL follow the site's default for that
@@ -189,6 +238,15 @@ Then the list is there at once, as a table
 When the user clicks the second Job
 Then it is still a table with that Job open once the answers have come
 And the page opens as cards the next time, before the server has answered
+```
+
+#### Scenario: A slow Table default does not hold the list back
+
+```gherkin
+Given the default view of Jobs also shows "Starts on"
+When the user opens the list for the first time, and that default is slow
+Then the list is there with its Job
+And it shows "Starts on" once the default has come, and never went away meanwhile
 ```
 
 #### Scenario: A link shows its own layout and changes nobody's choice

@@ -26,8 +26,8 @@ export function Lanes<R extends RecordRow>({ list, room, groups, open, onOpen, g
           {g.rows.map((row) => {
             const id = row.row_id, here = open === id
             return (
-              <div key={id} draggable={Boolean(grouping.drop) && (grouping.mayDrop?.(row) ?? true)} data-testid="tile" data-row={id} aria-current={here || undefined} onClick={(e) => onOpen(e, id)}
-                className={cx('grid shrink-0 cursor-pointer gap-1.5 rounded-lg px-3 py-2 text-sm shadow-[0_0_0_1px_var(--color-border)]', here ? 'bg-action-tint' : 'bg-surface', held?.row_id === id && 'opacity-50')}
+              <div key={id} draggable={Boolean(grouping.drop) && (grouping.mayDrop?.(row) ?? true)} data-testid="tile" data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
+                className={cx('grid shrink-0 gap-1.5 rounded-lg px-3 py-2 text-sm shadow-[0_0_0_1px_var(--color-border)]', here ? 'bg-action-tint' : 'bg-surface', onOpen && 'cursor-pointer', held?.row_id === id && 'opacity-50')}
                 onDragStart={(e) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; setHeld(row) }} onDragEnd={() => { setHeld(null); setOver(null) }}>
                 {list.card(row, room)}
               </div>

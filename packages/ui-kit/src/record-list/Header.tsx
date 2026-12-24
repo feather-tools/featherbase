@@ -38,7 +38,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {parts.note}
         {thin && <span className="order-1 h-0 basis-full" />}
         <div className={cx('flex min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')}>{parts.entry}</div>
-        {list.search && <SearchBox words={words} short={short} phone={phone} onChange={onWords} />}
+        {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
         {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
@@ -53,11 +53,11 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
 }
 
 /** The magnifier, and the box it turns into. Escape clears it and puts it away. */
-function SearchBox({ words, short, phone, onChange }: { words: string | null; short: boolean; phone: boolean; onChange: (words: string | null) => void }) {
-  if (words === null) return <IconButton label="Search this list" testid="search" onClick={() => onChange('')}><Search size={16} aria-hidden /></IconButton>
+function SearchBox({ label, words, short, phone, onChange }: { label: string; words: string | null; short: boolean; phone: boolean; onChange: (words: string | null) => void }) {
+  if (words === null) return <IconButton label={label} testid="search" onClick={() => onChange('')}><Search size={16} aria-hidden /></IconButton>
   return (
     <span className={cx('relative flex shrink-0', phone ? 'order-last w-full' : short ? 'w-36' : 'w-52')} data-testid="searching">
-      <input autoFocus value={words} placeholder="Search this list" aria-label="Search this list" autoComplete="off" data-testid="search-box" className={inputClasses('min-h-8 w-full !pr-8')}
+      <input autoFocus value={words} placeholder={label} aria-label={label} autoComplete="off" data-testid="search-box" className={inputClasses('min-h-8 w-full !pr-8')}
         onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onChange(null) } }} onBlur={() => { if (!words.trim()) onChange(null) }} />
       <button type="button" aria-label="Clear the search" title="Clear the search" data-testid="search-clear" onClick={() => onChange(null)} className="absolute inset-y-0 right-1 my-auto flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus"><X size={14} aria-hidden /></button>
     </span>

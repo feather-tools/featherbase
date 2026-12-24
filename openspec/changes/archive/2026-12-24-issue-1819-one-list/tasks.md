@@ -11,6 +11,7 @@
 - [x] 2.3 `RecordList`: Table, Board, Cards, groups, search, picking, the width that is dragged
 - [x] 2.4 Scenarios: the four sources, and a link
 - [x] 2.5 Undo and the small menus, for the list and for apps
+- [x] 2.6 Scenario: a list whose rows open nothing
 
 ## 3. The plain list
 
@@ -23,3 +24,9 @@
 
 - [x] 4.1 The two apps that had the list run on it, their own tests unchanged, their pictures before and after compared
 - [x] 4.2 Headless, on a real server: a plain list on an app's page, light and dark
+
+## 5. After the review
+
+- [x] 5.1 Closing on a phone leaves how wide lists open alone; a half-written comment and a link to a record the list leaves out, on a plain list
+- [x] 5.2 The Table's default is not waited for; a default naming a column that is not there is refused
+- [x] 5.3 From the first screens moved over: empty groups, the second of two clicks, groupings in a line, the search box's words
