@@ -8,7 +8,7 @@ import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import { expect } from 'vitest'
-import { forgetPlatformReads, pageCalls, platformCallsForThisPage, thisPageIsTheAdmin } from '@featherbase/ui-kit'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import type { TestClient } from 'feather-testing-postgres'
 import { createSession, type Session } from 'feather-testing-postgres/session'
 import { settleSandboxRequests } from 'server/test/pg-test-shared'
@@ -31,15 +31,12 @@ if (!HTMLDialogElement.prototype.showModal) {
  *  session, and hands back a Session that drives the page. */
 export async function openTickets(as: TestClient, query = ''): Promise<{ session: Session }> {
   await settleSandboxRequests()
-  // #1703, #1800: a package's page, not the Admin, with a client of its own.
+  // #1703: a package's page, not the Admin.
   thisPageIsTheAdmin(false)
-  platformCallsForThisPage(pageCalls)
   localStorage.setItem('fc_token', as.token!)
   localStorage.setItem('fc_user', JSON.stringify({ row_id: as.user }))
   window.history.replaceState(null, '', `/tickets/${query}`)
   act(() => unmountPages())
-  // A page load starts with nothing but what the browser and the tab remember.
-  forgetPlatformReads()
   document.body.innerHTML = '<div id="root"></div><div data-testid="app-sidebar-rows"></div>'
   await import(/* @vite-ignore */ `${MAIN}?page=${++copy}`)
   // #1385 (slice 4): the rows Tickets gives the shared sidebar, drawn beside the page as links.

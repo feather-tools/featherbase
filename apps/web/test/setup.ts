@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
-import { forgetPlatformReads, platformCallsForThisPage, signPageCallsAs } from '@featherbase/ui-kit'
-import { adminCalls } from '../src/lib/api'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { act, cleanup, configure } from '@testing-library/react'
 import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
@@ -78,8 +77,6 @@ afterEach(() => {
   sessionStorage.clear()
   // The UI kit holds its answers apart from react-query, one store per client for the whole run: like each test's
   // fresh QueryClient, one test's answers must not be drawn first by the next, whose Table may share a name (#1663).
-  platformCallsForThisPage(adminCalls)
-  signPageCallsAs({})
   forgetPlatformReads()
   thisPageIsTheAdmin()
   // A spy one test leaves on would be the next test's "real" function, and
