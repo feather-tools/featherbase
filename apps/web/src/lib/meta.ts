@@ -43,7 +43,7 @@ export interface ColumnDef {
 
 export interface TableMeta {
   name: string
-  /** The Table as people read it ("Ticket"); `name` is internal ("tickets.ticket"). Use tableLabel. */
+  /** The Table as people read it ("Repair"); `name` is internal ("repairs.repair"). Use tableLabel. */
   label?: string | null
   module: string
   kind: 'table' | 'sub_table' | 'settings' | 'view'

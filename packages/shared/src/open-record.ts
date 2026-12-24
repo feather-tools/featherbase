@@ -1,6 +1,6 @@
 // #1744: a record open inside an app is the app's own page address with the record in its query:
 //
-//   /tickets/?ticket=FT-00214&open_table=Person&open_row=psn_1#view=mine
+//   /repairs/?repair=REP-00214&open_table=Person&open_row=psn_1#view=mine
 //
 // So a new tab, a reload and a copied link need nothing of their own. The kit's record links write these addresses;
 // the platform's bar, on every app's page, opens them (apps/web/src/bar). The rest of the address stays the app's,

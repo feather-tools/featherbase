@@ -40,7 +40,7 @@ function scriptApi(say: (message: FromFrame) => void, facts: PageFacts, toast: (
       void changed(table)
       return saved
     },
-    /** One of an installed app's own actions, or reads: "tickets/close". */
+    /** One of an installed app's own actions, or reads: "repairs/assign". */
     run: (action: string, payload: Row = {}) => pageCalls.post<Row>(`/api/app_actions/${action}`, { idempotencyKey: crypto.randomUUID(), payload }),
     read: (read: string, payload: Row = {}) => pageCalls.post<Row>(`/api/app_reads/${read}`, payload),
     /** Any address of the server's: fb.api.get('/api/…'), and post, patch, put, delete. */

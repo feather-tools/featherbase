@@ -99,8 +99,8 @@ export function appClient(app: string, version: string, { storedSignIn = false }
   signPageCallsAs({ storedSignIn, app: `${app}@${version}` })
   const headers = { 'X-Featherbase-App-Version': `${app}@${version}` } as const
   /** What every call carries. `storedSignIn` (#1561): the sign-in this browser tab stored (the Admin's own, `fc_token`)
-   *  goes ahead of the cookie, as Tasker, Tickets and Equipment have always sent it, so the page stays one account's
-   *  when the browser holds several. Dash and Forecasting go by the cookie alone. */
+   *  goes ahead of the cookie, so the page stays one account's when the browser
+   *  holds several. Dash and Forecasting go by the cookie alone. */
   const sent = (): Record<string, string> => {
     const token = storedSignIn && typeof localStorage !== 'undefined' ? localStorage.getItem('fc_token') : null
     return token ? { ...headers, Authorization: `Bearer ${token}` } : headers

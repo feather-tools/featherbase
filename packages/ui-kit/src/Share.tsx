@@ -23,12 +23,12 @@ export const sharesPath = (table: string, row: string) => `/api/shares/${encodeU
 
 /** What a page says in its own words about its records, where "record" and "made it" are not them. */
 export interface ShareWords {
-  /** What the record is called: "Record", "Ticket". */
+  /** What the record is called: "Record", "Repair". */
   noun?: string
-  /** Its maker, and each person its app named: "raised it", "assigned to it". */
+  /** Its maker, and each person its app named: "reported it", "assigned to it". */
   made?: string
   named?: (person: string) => string
-  /** Everyone else who opens it: "everyone in Tickets Support". */
+  /** Everyone else who opens it: "everyone on the Repairs Team". */
   others?: string
   /** Shown before sharing, for a record that is private. */
   caution?: (person: string) => string

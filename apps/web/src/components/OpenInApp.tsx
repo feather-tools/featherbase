@@ -80,7 +80,7 @@ export function useRecentHref(): (entry: Pick<RecentEntry, 'kind' | 'key' | 'pat
   }
 }
 
-/** "Open in Tickets" at the top right of a record page whose app has its own
+/** "Open in Repairs" at the top right of a record page whose app has its own
  *  readable view of the row (ticket-page item 17). It loads the app's page. */
 export function OpenInApp({ table, row }: { table: string; row: string }) {
   const page = useAppRecordPage(table, row)
