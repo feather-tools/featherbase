@@ -11,7 +11,7 @@ import { connectAgent, issueToken, type Agent, type ToolResult } from './agent-d
 import { discoverPackages } from '../src/runtime-packages'
 import { sql } from '../src/db'
 
-const DESK = resolve('../..', 'test-apps/desk')
+const RECEPTION = resolve('../..', 'test-apps/reception')
 const TASK = tableRef('Parity Task')
 const KEEPER = 'Parity Keeper'
 
@@ -23,20 +23,20 @@ type Row = Record<string, unknown> & { row_id: string; updated_at: string }
 const words = (result: ToolResult) => result.content.map((c) => c.text).join('\n')
 const agentOf = async (user: TestClient) => connectAgent(await issueToken(user))
 
-/** Desk as it is, or with its declaration changed, from a folder of its own. */
-async function desk(admin: TestClient, change?: (manifest: any) => void) {
+/** Reception as it is, or with its declaration changed, from a folder of its own. */
+async function reception(admin: TestClient, change?: (manifest: any) => void) {
   if (!change) {
-    expect(await discoverPackages([DESK])).toEqual([])
-    await admin.post('/api/install_app', { name: 'desk' })
+    expect(await discoverPackages([RECEPTION])).toEqual([])
+    await admin.post('/api/install_app', { name: 'reception' })
     return async () => {}
   }
-  const directory = await mkdtemp(resolve('test/.desk-'))
-  await cp(DESK, directory, { recursive: true })
+  const directory = await mkdtemp(resolve('test/.reception-'))
+  await cp(RECEPTION, directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
   change(manifest)
   await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
   const failures = await discoverPackages([directory])
-  if (!failures.length) await admin.post('/api/install_app', { name: 'desk' })
+  if (!failures.length) await admin.post('/api/install_app', { name: 'reception' })
   return Object.assign(async () => rm(directory, { recursive: true, force: true }), { failures })
 }
 
@@ -50,17 +50,17 @@ async function tasks(admin: TestClient, grant: Record<string, boolean> = {}) {
 
 describe('#1806 what an app offers, and to whom', () => {
   test('the API answers the same list to a signed-in person: the tool adds nothing of its own', async ({ admin, createUser }) => {
-    await desk(admin)
+    await reception(admin)
     const user = await createUser()
     const { apps } = await user.get<Offered>('/api/app_operations')
-    expect(apps.map((a) => a.app)).toEqual(['desk'])
+    expect(apps.map((a) => a.app)).toEqual(['reception'])
     expect((await (await agentOf(user)).ok<Offered>('list_app_actions')).apps).toEqual(apps)
   })
 
   test('an operation kept to certain roles is listed only for someone who holds one', async ({ admin, createUser }) => {
-    const done = await desk(admin, (manifest) => {
-      manifest.actions.operations.assign.policy = { kind: 'person_scope', readRoles: [], actionRoles: ['Desk Handler'] }
-      manifest.reads.operations.open_requests.policy = { kind: 'person_scope', readRoles: ['Desk Handler'], actionRoles: [] }
+    const done = await reception(admin, (manifest) => {
+      manifest.actions.operations.assign.policy = { kind: 'person_scope', readRoles: [], actionRoles: ['Reception Handler'] }
+      manifest.reads.operations.open_requests.policy = { kind: 'person_scope', readRoles: ['Reception Handler'], actionRoles: [] }
     })
     try {
       const names = async (roles: string[]) => {
@@ -68,26 +68,26 @@ describe('#1806 what an app offers, and to whom', () => {
         return { actions: app!.actions.map((a) => a.name), reads: app!.reads.map((r) => r.name) }
       }
       expect(await names([])).toEqual({ actions: ['raise', 'edit', 'reopen', 'remove'], reads: [] })
-      expect(await names(['Desk Handler'])).toEqual({ actions: ['raise', 'edit', 'assign', 'reopen', 'remove'], reads: ['open_requests'] })
+      expect(await names(['Reception Handler'])).toEqual({ actions: ['raise', 'edit', 'assign', 'reopen', 'remove'], reads: ['open_requests'] })
     } finally { await done() }
   })
 
   test('an app that is switched off is not listed, and its action is refused', async ({ admin, createUser }) => {
-    await desk(admin)
+    await reception(admin)
     const agent = await agentOf(await createUser())
-    await admin.post('/api/set_app_enabled', { name: 'desk', enabled: false })
+    await admin.post('/api/set_app_enabled', { name: 'reception', enabled: false })
     expect((await agent.ok<Offered>('list_app_actions')).apps).toEqual([])
-    const refused = await agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x' }, idempotency_key: 'off' })
+    const refused = await agent.call('run_app_action', { app: 'reception', action: 'raise', payload: { title: 'x' }, idempotency_key: 'off' })
     expect(refused.isError).toBe(true)
   })
 
   test('someone not signed in is refused the list', async ({ admin }) => {
-    await desk(admin)
+    await reception(admin)
     await expectStatus(await sandboxRequest('http://localhost/api/app_operations', { method: 'GET' }), 401)
   })
 
   test('a read marked destructive is refused when the app is loaded, and says why', async ({ admin }) => {
-    const done = await desk(admin, (manifest) => { manifest.reads.operations.open_requests.destructive = true })
+    const done = await reception(admin, (manifest) => { manifest.reads.operations.open_requests.destructive = true })
     try {
       expect((done as unknown as { failures: { error: string }[] }).failures.map((f) => f.error).join('\n')).toMatch(/Only an action can be marked destructive/)
     } finally { await done() }
@@ -95,7 +95,7 @@ describe('#1806 what an app offers, and to whom', () => {
 
   test('a description that is not text, or a payload field that is not a name, is refused', async ({ admin }) => {
     for (const change of [(m: any) => { m.actions.operations.raise.description = 7 }, (m: any) => { m.actions.operations.raise.input = { 'not a name': 'x' } }]) {
-      const done = await desk(admin, change)
+      const done = await reception(admin, change)
       try { expect((done as unknown as { failures: unknown[] }).failures).toHaveLength(1) } finally { await done() }
     }
   })
@@ -103,29 +103,29 @@ describe('#1806 what an app offers, and to whom', () => {
 
 describe('#1806 running an app\'s action', () => {
   test('a call without its key is refused before the app is reached', async ({ admin, createUser }) => {
-    await desk(admin)
+    await reception(admin)
     const agent = await agentOf(await createUser())
-    await expect(agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x' } })).resolves.toMatchObject({ isError: true })
-    expect(await sql`select row_id from desk.request`).toEqual([])
+    await expect(agent.call('run_app_action', { app: 'reception', action: 'raise', payload: { title: 'x' } })).resolves.toMatchObject({ isError: true })
+    expect(await sql`select row_id from reception.request`).toEqual([])
   })
 
   test('an action the app does not have is refused in the API\'s words, and so is a payload the app does not take', async ({ admin, createUser }) => {
-    await desk(admin)
+    await reception(admin)
     const agent = await agentOf(await createUser())
-    expect(words(await agent.call('run_app_action', { app: 'desk', action: 'escalate', payload: {}, idempotency_key: 'a' })))
+    expect(words(await agent.call('run_app_action', { app: 'reception', action: 'escalate', payload: {}, idempotency_key: 'a' })))
       .toBe('NotFoundError: Application action is undeclared or unavailable')
-    expect(words(await agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x', colour: 'red' }, idempotency_key: 'b' })))
-      .toBe('ValidationError: Desk takes no "colour" here; it takes title, details')
+    expect(words(await agent.call('run_app_action', { app: 'reception', action: 'raise', payload: { title: 'x', colour: 'red' }, idempotency_key: 'b' })))
+      .toBe('ValidationError: Reception takes no "colour" here; it takes title, details')
   })
 
   test('a destructive action runs under the app\'s own rule: refused to a raiser, done for a handler', async ({ admin, createUser }) => {
-    await desk(admin)
+    await reception(admin)
     const raiser = await agentOf(await createUser())
-    const { result } = await raiser.ok<{ result: { request: Row } }>('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'Old request' }, idempotency_key: 'r' })
-    const remove = (agent: Agent, key: string) => agent.call('run_app_action', { app: 'desk', action: 'remove', payload: { request: result.request.row_id, updated_at: result.request.updated_at }, idempotency_key: key })
-    expect(words(await remove(raiser, 'x'))).toBe('ValidationError: Only a Desk Handler removes a request')
-    expect((await remove(await agentOf(await createUser({ roles: ['Desk Handler'] })), 'y')).isError).toBeFalsy()
-    expect(await sql`select row_id from desk.request`).toEqual([])
+    const { result } = await raiser.ok<{ result: { request: Row } }>('run_app_action', { app: 'reception', action: 'raise', payload: { title: 'Old request' }, idempotency_key: 'r' })
+    const remove = (agent: Agent, key: string) => agent.call('run_app_action', { app: 'reception', action: 'remove', payload: { request: result.request.row_id, updated_at: result.request.updated_at }, idempotency_key: key })
+    expect(words(await remove(raiser, 'x'))).toBe('ValidationError: Only a Reception Handler removes a request')
+    expect((await remove(await agentOf(await createUser({ roles: ['Reception Handler'] })), 'y')).isError).toBeFalsy()
+    expect(await sql`select row_id from reception.request`).toEqual([])
   })
 })
 

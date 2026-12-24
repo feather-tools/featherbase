@@ -6,14 +6,14 @@
 
 The agent SHALL be able to list the apps the user can use and, for each, what it lets the user do and read, with what the app says each one does and needs. An app the user cannot use SHALL be left out, so the agent never learns what it offers.
 
-The examples use a made-up app, "Desk", where people raise requests. A request is raised, corrected and assigned only through Desk, and only one of Desk's handlers may assign one.
+The examples use a made-up app, "Reception", where people raise requests. A request is raised, corrected and assigned only through Reception, and only one of Reception's handlers may assign one.
 
-#### Scenario: The agent learns what Desk offers
+#### Scenario: The agent learns what Reception offers
 
 ```gherkin
-Given the user can use the app "Desk"
+Given the user can use the app "Reception"
 When the agent asks what the user's apps let it do
-Then "Desk" is listed with raising, correcting and assigning a request
+Then "Reception" is listed with raising, correcting and assigning a request
 And correcting a request says it needs the request, the new wording and the version the agent read
 And removing a request is marked as destroying something
 ```
@@ -21,9 +21,9 @@ And removing a request is marked as destroying something
 #### Scenario: An app the user cannot use is not listed
 
 ```gherkin
-Given the user cannot use the app "Desk"
+Given the user cannot use the app "Reception"
 When the agent asks what the user's apps let it do
-Then "Desk" is not listed
+Then "Reception" is not listed
 ```
 
 ### Requirement: Do through an app what its screen does
@@ -33,9 +33,9 @@ The agent SHALL be able to do, through an app, what the user does on the app's o
 #### Scenario: A request is raised and its wording corrected through the app
 
 ```gherkin
-Given the user can use the app "Desk"
-When the agent raises the request "Printer jamed" through Desk
-And the agent corrects its wording to "Printer jammed" through Desk
+Given the user can use the app "Reception"
+When the agent raises the request "Printer jamed" through Reception
+And the agent corrects its wording to "Printer jammed" through Reception
 Then the request reads "Printer jammed"
 And its history shows the user raised and corrected it, each marked as made through an agent
 ```
@@ -43,27 +43,27 @@ And its history shows the user raised and corrected it, each marked as made thro
 #### Scenario: A plain change is refused where the app must be used
 
 ```gherkin
-Given a request "Printer jammed" the user raised in Desk
+Given a request "Printer jammed" the user raised in Reception
 When the agent changes its wording to "Printer broken" as a plain change to the row
 Then the request still reads "Printer jammed"
-And the agent is told to change a request through Desk
+And the agent is told to change a request through Reception
 ```
 
 #### Scenario: A handler's agent assigns a request
 
 ```gherkin
-Given a request "Printer jammed" the user raised in Desk
-And the user is one of Desk's handlers
-When the agent assigns the request to the colleague "Priya" through Desk
+Given a request "Printer jammed" the user raised in Reception
+And the user is one of Reception's handlers
+When the agent assigns the request to the colleague "Priya" through Reception
 Then the request is assigned to "Priya"
 ```
 
 #### Scenario: The app's refusal reaches the agent
 
 ```gherkin
-Given a request "Printer jammed" the user raised in Desk
-And the user is not one of Desk's handlers
-When the agent assigns the request to the colleague "Priya" through Desk
+Given a request "Printer jammed" the user raised in Reception
+And the user is not one of Reception's handlers
+When the agent assigns the request to the colleague "Priya" through Reception
 Then the request is assigned to no one
 And the agent is told only a handler assigns a request
 ```
@@ -71,9 +71,9 @@ And the agent is told only a handler assigns a request
 #### Scenario: A correction made on an old version is refused
 
 ```gherkin
-Given a request "Printer jammed" the user raised in Desk
+Given a request "Printer jammed" the user raised in Reception
 And a handler has corrected its wording to "Printer jammed on floor 2" since the agent read it
-When the agent corrects its wording to "Printer broken" through Desk, with the version it read
+When the agent corrects its wording to "Printer broken" through Reception, with the version it read
 Then the request still reads "Printer jammed on floor 2"
 And the agent is told the request was changed since it was read
 ```
@@ -85,8 +85,8 @@ Each thing the agent does through an app SHALL carry a key the agent chooses. Se
 #### Scenario: A request raised twice with one key is raised once
 
 ```gherkin
-Given the user can use the app "Desk"
-When the agent raises the request "Printer jammed" through Desk
+Given the user can use the app "Reception"
+When the agent raises the request "Printer jammed" through Reception
 And the agent sends the very same call again
 Then there is one request "Printer jammed"
 And both calls gave the same request
@@ -99,9 +99,9 @@ The agent SHALL be able to ask an app for what it shows the user on its own scre
 #### Scenario: The agent reads the user's open requests
 
 ```gherkin
-Given a request "Printer jammed" the user raised in Desk
+Given a request "Printer jammed" the user raised in Reception
 And a request "Badge lost" a colleague raised, which the user may not see
-When the agent asks Desk for the open requests
+When the agent asks Reception for the open requests
 Then it gets "Printer jammed"
 And it does not get "Badge lost"
 ```

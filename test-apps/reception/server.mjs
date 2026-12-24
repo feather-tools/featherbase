@@ -4,8 +4,8 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 export const platformVersion = '2026-10'
 
-const HANDLER = 'Desk Handler'
-const REQUEST = 'desk.request'
+const HANDLER = 'Reception Handler'
+const REQUEST = 'reception.request'
 /** Set while one of the actions below saves, so the validator can tell its save from a plain change to the row. */
 const acting = new AsyncLocalStorage()
 
@@ -17,7 +17,7 @@ function fields(ctx, allowed) {
   const payload = ctx.payload
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) ctx.reject('Expected an object')
   const unknown = Object.keys(payload).find((key) => !allowed.includes(key))
-  if (unknown) ctx.reject(`Desk takes no "${unknown}" here; it takes ${allowed.join(', ')}`)
+  if (unknown) ctx.reject(`Reception takes no "${unknown}" here; it takes ${allowed.join(', ')}`)
   return payload
 }
 
@@ -26,7 +26,7 @@ export const validators = {
     if (acting.getStore()) return
     const guarded = ['title', 'details', 'assigned_to', 'request_state']
     if (ctx.isNew || guarded.some((column) => (ctx.old?.[column] ?? null) !== (ctx.row[column] ?? null)))
-      ctx.reject('Change a request through Desk: raise, edit, assign or reopen it there')
+      ctx.reject('Change a request through Reception: raise, edit, assign or reopen it there')
   },
 }
 
@@ -46,7 +46,7 @@ export const actions = {
   }),
   assign: (ctx) => acting.run(true, async () => {
     const payload = fields(ctx, ['request', 'person', 'updated_at'])
-    if (!ctx.roles.includes(HANDLER)) ctx.reject('Only a Desk Handler assigns a request')
+    if (!ctx.roles.includes(HANDLER)) ctx.reject('Only a Reception Handler assigns a request')
     return { request: await ctx.documents.update(REQUEST, { row_id: text(ctx, payload.request, 'Request'), updated_at: text(ctx, payload.updated_at, 'Updated_at'), assigned_to: text(ctx, payload.person, 'Person') }) }
   }),
   reopen: (ctx) => acting.run(true, async () => {
@@ -55,7 +55,7 @@ export const actions = {
   }),
   remove: (ctx) => acting.run(true, async () => {
     const payload = fields(ctx, ['request', 'updated_at'])
-    if (!ctx.roles.includes(HANDLER)) ctx.reject('Only a Desk Handler removes a request')
+    if (!ctx.roles.includes(HANDLER)) ctx.reject('Only a Reception Handler removes a request')
     await ctx.documents.delete(REQUEST, text(ctx, payload.request, 'Request'), text(ctx, payload.updated_at, 'Updated_at'))
     return { removed: payload.request }
   }),

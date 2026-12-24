@@ -1,5 +1,5 @@
 {
-  "name": "@featherbase-learning/desk",
+  "name": "@featherbase-learning/reception",
   "type": "module",
   "featherbase": "featherbase.json",
   "scripts": { "build": "node --check server.mjs" },

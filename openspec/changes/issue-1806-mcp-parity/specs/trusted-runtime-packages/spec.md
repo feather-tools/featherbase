@@ -9,8 +9,8 @@ An app MAY say, for each thing it lets people do or read, what it does, what it 
 #### Scenario: An action its app does not describe is still offered
 
 ```gherkin
-Given the user can use the app "Desk"
-And Desk does not describe reopening a request
+Given the user can use the app "Reception"
+And Reception does not describe reopening a request
 When the agent asks what the user's apps let it do
 Then reopening a request is listed by name, as not described by its app
 ```

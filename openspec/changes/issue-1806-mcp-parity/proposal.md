@@ -25,5 +25,5 @@ None.
 ## Impact
 
 - The server's MCP tools, one new read on the API (what the caller may run in each app), and the app declaration.
-- A made-up app, Desk, in `test-apps/`, for the tests. The platform's Tickets app is not changed: it is leaving this repository (#1803).
+- A made-up app, Reception, in `test-apps/`, for the tests. The platform's Tickets app is not changed: it is leaving this repository (#1803).
 - A client's app benefits once it describes its actions; until then they are listed by name alone.
