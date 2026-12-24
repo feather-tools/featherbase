@@ -118,12 +118,12 @@ async function appLayer(ids: string[], viewer: string, own: Map<string, OwnCodes
     if (job?.site) refs.push({ table: job.site.table, row_id: job.site.id })
     if (job?.business_role) refs.push({ table: job.business_role.table, row_id: job.business_role.id })
   }
-  // The platform's own read, as the app is installed now: an app's page names only its own app's version, so a role or
-  // store kept by another app would go unnamed there, and one person would read differently from page to page.
+  // The platform's own reads, as the app is installed now: an app's page names only its own app's version, so a role, store
+  // or leaving day kept by another app would be missing there, and one person would read differently from page to page.
   const titles = await withInstalledAppVersions(() => readableTitles(refs, everyone ? 'Administrator' : viewer))
   // #1345 (Codex): a leaving day only where the viewer may read the field it comes from.
   const dayFields = [...standing.values()].flatMap((st) => (st.left_on_from ? [{ table: st.left_on_from.table, row_id: st.left_on_from.id, column: st.left_on_from.column }] : []))
-  const days = await readableFields(dayFields, viewer)
+  const days = await withInstalledAppVersions(() => readableFields(dayFields, viewer))
   const shown = new Map<string, PersonLabel>()
   for (const id of ids) {
     const s = standing.get(id)
