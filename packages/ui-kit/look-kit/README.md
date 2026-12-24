@@ -63,7 +63,7 @@ The smallest page:
 5. **Every record shown is a link.** A person, a store, a section, a department, a ticket: each is an
    `fb-record-link` that opens it, named with `data-table` and `data-row`. Plain text
    (`fb-record-link--text`) only where the viewer may not open it.
-6. **A person always shows code, role and place**: "Arun Prakash · TN-10001 · Store Manager · Lakeside". Use
+6. **A person always shows code, role and place**: "Arun Prakash · TN-10001 · Store Manager at Lakeside". Use
    the Person Label markup, never a bare name.
 7. **Amounts have the rupee sign and Indian digit grouping**: ₹12,34,567. A summary figure may read ₹2.48 L or
    ₹1.74 Cr. Use `fbLook.inr()` for those, `fbLook.exact()` for an amount that is paid or must add up, and

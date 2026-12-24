@@ -1,6 +1,6 @@
 // #1496: who is named on rows, as one answer for every screen, the Admin's and each app's. For rows
 // of a Table the caller may read and the person columns asked for: each person's name, their label
-// (code · role · place, #1345) and, when the person was put there by a tester acting as them, that
+// (code · role at place, #1345) and, when the person was put there by a tester acting as them, that
 // tester (act_as_change, #1469). Apps draw it with PersonLabel; none works it out itself.
 import type { NamedPerson, RowPeople, RowPerson } from 'shared'
 import { AppError } from './errors'
