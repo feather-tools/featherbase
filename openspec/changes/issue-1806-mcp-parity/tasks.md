@@ -26,4 +26,6 @@
 
 - [x] 5.1 Against a running server with an MCP client: raise, assign, correct, comment, retire and bring back; once as someone without the right
 - [x] 5.2 Typechecks, the touched test files, `pnpm check:scenarios`, `pnpm check:specs`
+- [x] 5.4 With a real client's Tickets app, over MCP alone: raise, comment, assign, start, hold, resolve, reopen, and refused where the person is; a real assistant given only the descriptions does the same
+- [x] 5.5 A Table names the app that changes its rows; the server and the row tools point there; the comment tool says how to name someone
 - [ ] 5.3 Archive this change once the owner has read the pull request: the specs change what an agent may do

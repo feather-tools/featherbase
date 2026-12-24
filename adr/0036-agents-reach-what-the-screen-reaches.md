@@ -14,7 +14,7 @@
 
 ## Decision Outcome
 
-Chosen: **generic tools, and a decision for every API route.** An agent finds what it may run with a list tool and runs it with one tool per kind (an app's action, an app's read, a row or Table action). An app says what each action does, takes and destroys in its declaration; the platform passes that on and the app's handler still decides. Every `/api` route is named in one list, with the tool that reaches it or the reason it stays with the person, and a test fails when a route has no entry. Signing in, credentials, acting as someone else, installing apps, and who holds which role stay with the person.
+Chosen: **generic tools, and a decision for every API route.** An agent finds what it may run with a list tool and runs it with one tool per kind (an app's action, an app's read, a row or Table action). An app says what each action does, takes and destroys in its declaration; the platform passes that on and the app's handler still decides. An agent that starts from a Table is told which app changes its rows, and the server says so when the agent connects: without that, a real assistant used the generic tool, was refused and gave up. Every `/api` route is named in one list, with the tool that reaches it or the reason it stays with the person, and a test fails when a route has no entry. Signing in, credentials, acting as someone else, installing apps, and who holds which role stay with the person.
 
 ### Consequences
 
