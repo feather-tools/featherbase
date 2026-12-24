@@ -11,7 +11,7 @@ import { sql } from '../src/db'
 
 const directory = resolve('../..', 'example-apps/tickets')
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.26' },
+  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.37' },
 }) }, client.token, client.user)
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -68,7 +68,7 @@ const serialized = (value: unknown) => JSON.stringify(value)
 describe('Tickets independently installed product contract (#810)', () => {
   test('the separately chosen package exists with the approved identity', async () => {
     const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.26', entryTable: 'tickets.ticket' })
+    expect(manifest).toMatchObject({ name: 'tickets', version: '0.2.37', entryTable: 'tickets.ticket' })
   })
 
   test('app-free discovery has no tickets; explicit install has no samples or fake integrations', async ({ admin, createUser }) => {
@@ -215,7 +215,7 @@ describe('Tickets independently installed product contract (#810)', () => {
     try { await create(owner, 'generic', {}) } catch (error) { failure = error }
     expect(failure?.status).toBe(403)
     expect(failure.message).not.toContain('Application access refused')
-    expect(failure.message).toMatch(/tickets 0\.2\.26.*files changed.*same version/i)
+    expect(failure.message).toMatch(/tickets 0\.2\.37.*files changed.*same version/i)
     expect(failure.message).toMatch(/new version|install-app tickets/)
     const listed = (await listInstalledApps()).find(app => app.name === 'tickets')
     expect(listed).toMatchObject({ active: false })
@@ -240,11 +240,11 @@ describe('Tickets independently installed product contract (#810)', () => {
     const people = (await read(w.support, 'session')).people as { row_id: string; full_name: string }[]
     expect(people).toEqual(expect.arrayContaining([{ row_id: w.bala.user, full_name: 'bala' }]))
     expect((await read(w.owner, 'session')).people).toBeUndefined()
-    // Names come only from the platform, for the person acting: no generic write can set one.
+    // Names come only from the platform: nothing writes one into Tickets.
     await refused(w.other.post('/api/table/tickets.member', { row_id: w.other.user, full_name: 'bala' }))
   })
 
-  test('a renamed person is shown by their current name at once; their stored copy catches up when they act (#1256)', async ({ admin, createUser }) => {
+  test('a renamed person is shown by their current name at once, and Tickets keeps no copy of a name (#1256, #1771)', async ({ admin, createUser }) => {
     const w = await setup(admin, createUser)
     let ticket = await create(w.owner)
     ticket = (await act(w.support, 'edit', { ...revision(ticket), assigned_to: w.support.user, public_update: 'Checking' })).ticket
@@ -257,19 +257,8 @@ describe('Tickets independently installed product contract (#810)', () => {
     expect((await detail(w.other, ticket)).names).toMatchObject({ [owner]: 'Anjali Renamed', [support]: 'Triager Renamed' })
     expect((await read(w.owner, 'session')).user).toEqual({ row_id: owner, full_name: 'Anjali Renamed' })
     expect((await read(w.support, 'session')).people).toEqual(expect.arrayContaining([{ row_id: support, full_name: 'Triager Renamed' }]))
-    // Each stored copy (shown only where Person can't be read) catches up when
-    // its own person next acts; someone else's action leaves it as it was.
-    const copies = async () => Object.fromEntries((await sql`select row_id, full_name from tickets.member where row_id in ${sql([owner, support])}`)
-      .map(r => [r.row_id, r.full_name]))
-    await create(w.other, 'generic', {})
-    expect(await copies()).toEqual({ [owner]: 'anjali', [support]: 'triager' })
     await create(w.owner, 'generic', {})
-    expect(await copies()).toEqual({ [owner]: 'Anjali Renamed', [support]: 'triager' })
-  })
-
-  test('the name copies read as people, not a role (#1256)', async () => {
-    const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-    expect(manifest.tables.find((t: { name: string }) => t.name === 'tickets.member').label).toBe('Person in Tickets')
+    expect(await sql`select row_id from tickets.member`).toEqual([])
   })
 
   test('people listed as assignable are offered for assignment without support rights (#964)', async ({ admin, createUser }) => {
@@ -300,11 +289,12 @@ describe('Tickets independently installed product contract (#810)', () => {
     await settings(admin, { assignees: [newcomer.user] })
     const people = (await read(w.support, 'session')).people as { row_id: string; full_name: string }[]
     expect(people).toEqual(expect.arrayContaining([{ row_id: newcomer.user, full_name: 'Newcomer' }]))
-    // Someone the settings don't name stays as hidden as before from a viewer who can't read Person.
+    // Someone the settings don't name is not offered, and is named on a ticket they are on (#1771).
+    expect(people.map(p => p.row_id)).not.toContain(stranger.user)
     let ticket = await create(w.owner, 'generic', {})
     ticket = (await act(w.support, 'edit', { ...revision(ticket), assigned_to: stranger.user })).ticket
-    expect((await detail(w.support, ticket)).names[stranger.user!]).toBeUndefined()
-    // A retired person left in a setting is not named that way.
+    expect((await detail(w.support, ticket)).names[stranger.user!]).toBe('Stranger')
+    // A retired person left in a setting is not offered.
     await sql`update person set retired_at = now() where row_id = ${newcomer.user!}`
     const after = (await read(w.support, 'session')).people as { row_id: string }[]
     expect(after.map(p => p.row_id)).not.toContain(newcomer.user)

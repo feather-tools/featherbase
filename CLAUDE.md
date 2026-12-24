@@ -109,7 +109,7 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 | How tests are built and run | `docs/TESTING.md` |
 | Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
 | Issues, ratings and labels | the `issue-workflow` skill; `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
-| Apps shipped with the platform (Tickets); packages the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
+| Apps shipped with the platform (Tickets); apps the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
 | What an app may use from the platform | `@featherbase/ui-kit` (the names in `packages/ui-kit/src/index.ts`) and `@featherbase/sdk` (the names in `packages/sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`); `featherbase validate` refuses any other name. A page gets both, and React, from the platform at run time: its build uses the preset `@featherbase/sdk/vite`, and the server writes the import map ([ADR 0030](adr/0030-packages-and-modules.md) §4). Another repository typechecks against their types only, packed by `pnpm apps:pack <folder>` |
 | Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<site>`, each site one file, `sites/<site>.json` ([ADR 0031](adr/0031-one-file-per-site.md)). This repository keeps only `client-apps/made_up_client/`, the site `made_up_client/tickets-only` |
 | A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the site `made_up_client/tickets-only`, never a client's folder |
@@ -129,11 +129,19 @@ about the code that no check can verify drifts; don't write it down as fact.
 5. **Platform, apps and sites are separate layers.** Where each lives is
    [ADR 0014](adr/0014-one-repo-for-platform-and-apps.md). Checks enforce
    the boundaries.
-6. **Packages are trusted, not sandboxed.** A wall between packages stays only
-   if it stops two packages breaking each other on install or upgrade. Who may
-   read or change what is decided by the person's roles, never by which
-   package asks. Don't add a wall that only keeps one package from another's
-   data, screens or roles ([ADR 0030](adr/0030-packages-and-modules.md)).
+6. **An app is not a wall** ([ADR 0033](adr/0033-app-is-the-one-word-and-not-a-wall.md)).
+   Apps are trusted, not sandboxed. An app can show any Table or page, whoever
+   made it. Who may read or change what is decided by the person's roles, never
+   by which app asks. Don't add a wall that only keeps one app from another's
+   data, screens or roles. A wall stays only if it stops two apps breaking each
+   other on install or upgrade ([ADR 0030](adr/0030-packages-and-modules.md)).
+7. **A person stays in the app they're in.** Opening a record keeps them there,
+   whoever owns its Table: a record the app has no page for opens inside the app
+   too. A known gap, not a pattern to copy: the sidebar's word "Starred" opens
+   the platform's own Starred page, whose records open in the Admin.
+8. **The word is "app"**, in documents, specs and screens: not "package" or
+   "module". A heading in an app's sidebar is a section. Names in code stay as
+   they are, and so does a Table's Module field.
 
 ### Design principles
 
@@ -258,6 +266,10 @@ backlog is excluded unless the owner opts it in.
   design guards) counts, per file, the record links still built by hand: the
   row route and `rowHref(`. Each count may only go down, and a new file must use
   RecordLink. When you convert a file, lower its count in the same commit.
+- **A person's choice is kept with `useSavedChoice`** (#1800): how a list is laid out, a panel's width, whether a group
+  is open. One line from `@featherbase/ui-kit`, like `useState`, and it follows the person to every device. Never write
+  one to the browser's storage by hand: `apps/web/test/saved-choices-guard.test.ts` lists the few files that may, each
+  with its reason, and `featherbase validate` shows an app where it does.
 - **One chrome** (#1227): the top bar (`TopBar`) and the sidebar (Admin's own,
   or `<featherbase-sidebar>` in an app) are the platform's. An app supplies
   only its nav items and page content, and gives the sidebar an `auto` column.

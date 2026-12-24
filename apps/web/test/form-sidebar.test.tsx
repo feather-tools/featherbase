@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { deleteStored } from 'server/src/storage'
+import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
 import { pickedFile, useNodeMultipart } from './node-multipart'
 
@@ -53,8 +54,7 @@ test('an assignment made on the row is still there when the row is opened again'
   await sql`insert into person ${sql({ row_id: 'psn_fsbmeenafsbmeenafsbm', created_by: 'Administrator', updated_by: 'Administrator', email: 'meena-fsb@example.com', full_name: 'Meena Fsb', enabled: true })}`
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
-  await userEvent.type(within(panel).getByTestId('assign-to'), 'meena-fsb@example.com')
-  await userEvent.click(within(panel).getByTestId('assign-submit'))
+  await assignTo(panel, 'Meena Fsb')
   await waitFor(() => expect(within(panel).getByTestId('assignee')).toHaveTextContent('Meena Fsb'))
 
   await openCollaboration(admin, rowId)
@@ -66,7 +66,7 @@ test('a tag added on the row is still there when the row is opened again', async
   const rowId = await seedRow(admin, ['enable_tags'])
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  await userEvent.type(within(panel).getByTestId('tag-input'), 'urgent')
+  await userEvent.type(await within(panel).findByTestId('tag-input'), 'urgent')
   await userEvent.click(within(panel).getByTestId('tag-add'))
   await waitFor(() => expect(within(panel).getByTestId('tag-chip')).toHaveTextContent('urgent'))
 
@@ -157,7 +157,7 @@ test('an attached picture shows its small preview beside its name; a text file s
   await sql`update file set thumbnail_url = ${PREVIEW} where ref_table = ${DT} and ref_name = ${rowId} and file_name = 'picture.png'`
 
   await openCollaboration(admin, rowId)
-  await waitFor(() => expect(rowOf('note.txt')).toBeDefined(), { timeout: 15_000 })
-  expect(within(rowOf('picture.png')!).getByTestId('attachment-thumb').getAttribute('src')).toBe(PREVIEW)
+  // The list as last read is drawn while it is read again.
+  await waitFor(() => expect(within(rowOf('picture.png')!).getByTestId('attachment-thumb').getAttribute('src')).toBe(PREVIEW), { timeout: 15_000 })
   expect(within(rowOf('note.txt')!).queryByTestId('attachment-thumb')).not.toBeInTheDocument()
 }, 30_000)

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { Segmented, SplitWithPane } from '@featherbase/ui-kit/internal'
+import { Segmented, SplitWithPane } from '@featherbase/ui-kit'
 import { AccessRequestDrawer } from '../components/AccessRequestDrawer'
 import { api } from '../lib/api'
 import { Link } from '@tanstack/react-router'

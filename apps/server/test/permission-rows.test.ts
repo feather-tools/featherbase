@@ -5,7 +5,6 @@ import { sql } from '../src/db'
 import { installApp, provisionGrants, registerApp, uninstallApp } from '../src/apps'
 import { permittedColumns, sameStoredValue, tableAccessFor } from '../src/permissions'
 import { childColumns } from '../src/row-readers'
-import { enabledPeople } from '../src/people-directory'
 import { getMeta, invalidateMeta } from '../src/meta'
 import { checkRowForInsert } from '../src/document'
 import { grantWords, readLegacyPermission } from '../src/app-permission-format'
@@ -263,14 +262,6 @@ describe('a grant reaches only what its rows allow', () => {
     expect(await admin.get<{ data: unknown[] }>(path)).toMatchObject({ data: [{ title: 'Two' }, { title: 'One' }] })
     await admin.post('/api/save_row', { table: 'Pr Sorted', row: { title: 'Three', unit_cost: '9' } })
     expect(await admin.get<{ data: unknown[] }>(path)).toMatchObject({ data: [{ title: 'Two' }, { title: 'One' }, { title: 'Three' }] })
-  })
-
-  test('a creator-only reader of Person can still ask who is enabled', async ({ admin }) => {
-    await setup(admin)
-    await insert({ row_id: 'pr-person', ref_table: 'Person', operation: 'read', scope_mode: 'creator' })
-    const person = await holder()
-    await sql`insert into person (row_id, full_name, enabled, created_by) values ('psn_pr_mine', 'Mine', true, ${person}), ('psn_pr_other', 'Other', true, 'Administrator')`
-    expect(await enabledPeople(['psn_pr_mine', 'psn_pr_other'], person)).toEqual(['psn_pr_mine'])
   })
 
   test('an inherited grant naming a parent that does not exist is refused', async ({ admin }) => {

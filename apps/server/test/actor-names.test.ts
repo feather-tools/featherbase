@@ -2,6 +2,7 @@ import { afterEach, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { test } from './pg-test'
+import { sql } from '../src/db'
 import { expectStatus, grantRole } from './fixtures'
 import { discoverPackages } from '../src/runtime-packages'
 import { actorNames, actorNamesOn as namesOn, appActorNames, serviceAccountName } from '../src/actor-names'
@@ -31,9 +32,6 @@ test('a viewer who may not read Person still sees who gave them a role, by name 
   const viewer = await createUser({ roles: [] })
   const doc = await admin.get<{ updated_at: string; roles: { role: string }[] }>(`/api/table/Person/${viewer.user}`)
   await giver.post('/api/save_row', { table: 'Person', row: { row_id: viewer.user, updated_at: doc.updated_at, roles: [...doc.roles, { role: 'An Editor Role' }] } })
-
-  // The viewer cannot read Person: the generic name lookup still says nothing.
-  expect((await viewer.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [giver.user] })).names[giver.user!]).toBeNull()
 
   const page = await viewer.get<Explanation>(pageOf(viewer.user!))
   const role = page.roles.find((r) => r.role === 'An Editor Role')!
@@ -86,7 +84,7 @@ test('system steps read as plain phrases; an unknown opaque id names nobody', as
 const directories: string[] = []
 afterEach(async () => { for (const d of directories.splice(0)) await rm(d, { recursive: true, force: true }) })
 
-test('an app names only who acted on its own data; any other id is null (no name lookup)', async ({ admin, createUser }) => {
+test('an app names people, and only the automations that acted on its own data', async ({ admin, createUser }) => {
   const directory = await mkdtemp(resolve('test/.b5-1224-actors-'))
   directories.push(directory)
   await cp(resolve('../..', 'test-apps/fixtures/bar-proof'), directory, { recursive: true })
@@ -107,7 +105,7 @@ test('an app names only who acted on its own data; any other id is null (no name
   const actor = await createUser({ roles: ['System Manager'] })
   await named(actor.user!, 'Acting Person')
   await actor.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n-1224', body: 'by the actor' } })
-  // These two never touched the app's data.
+  // These two never touched the app's data: the person is named all the same (#1771), the automation is not.
   const stranger = await createUser({ roles: [] })
   await named(stranger.user!, 'Unrelated Person')
   const account = await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-dash-review', roles: [] })
@@ -120,7 +118,7 @@ test('an app names only who acted on its own data; any other id is null (no name
   await expectStatus(res, 200)
   expect(((await res.json()) as { result: unknown }).result).toEqual({
     [actor.user!]: 'Acting Person',
-    [stranger.user!]: null,
+    [stranger.user!]: 'Unrelated Person',
     [account.row_id]: null,
     'roster-link': 'Staff roster sync',
     psn_aaaaaaaaaaaaaaaaaaaa: null,
@@ -165,20 +163,35 @@ test('the activity feed names a service account the same way as everywhere else'
 const actorNamesOn = (client: { post: <T>(path: string, body: unknown) => Promise<T> }, table: string, ids: string[]) =>
   client.post<{ names: Record<string, string | null> }>('/api/people/actor_names', { table, ids }).then((r) => r.names)
 
-test('a list names who made or changed the rows a viewer may read, without Person read; anyone else stays unnamed', async ({ admin, createUser }) => {
+/** Someone with a username and no name. A name is anyone's to read (#1771), so who acted shows only in who is told the
+ *  username: "@handle" to those who see what they did, "Unnamed person" to anyone else. */
+async function handled(user: { user: string | null | undefined }, username: string) {
+  const { sql } = await import('../src/db')
+  await sql`update person set full_name = null, username = ${username} where row_id = ${user.user!}`
+}
+
+test('a person is named to anyone signed in, whether or not they acted there', async ({ createUser }) => {
+  const stranger = await createUser({ roles: [], fullName: 'Act Stranger' })
+  const viewer = await createUser({ roles: [] })
+  expect(await actorNamesOn(viewer, 'ToDo', [stranger.user!])).toEqual({ [stranger.user!]: 'Act Stranger' })
+})
+
+test("a list names who made or changed the rows a viewer may read, without Person read; anyone else's username stays unsaid", async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Act Note', columns: [{ column_name: 'body', column_type: 'Data' }] })
   await grantRole(admin, { role: 'Act Note Reader', table: 'Act Note', can_read: true })
   await grantRole(admin, { role: 'Act Note Writer', table: 'Act Note', can_read: true, can_create: true, can_write: true })
-  const writer = await createUser({ roles: ['Act Note Writer'], fullName: 'Act Writer' })
-  const stranger = await createUser({ roles: [], fullName: 'Act Stranger' })
+  const writer = await createUser({ roles: ['Act Note Writer'] })
+  await handled(writer, 'act.writer')
+  const stranger = await createUser({ roles: [] })
+  await handled(stranger, 'act.stranger')
   await writer.post('/api/save_row', { table: 'Act Note', row: { body: 'hello' } })
   const reader = await createUser({ roles: ['Act Note Reader'] })
 
   expect(await actorNamesOn(reader, 'Act Note', [writer.user!, stranger.user!, 'roster-link'])).toEqual({
-    [writer.user!]: 'Act Writer', [stranger.user!]: null, 'roster-link': 'Staff roster sync',
+    [writer.user!]: '@act.writer', [stranger.user!]: 'Unnamed person', 'roster-link': 'Staff roster sync',
   })
-  // The generic lookup still says nothing to this reader.
-  expect((await reader.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [writer.user] })).names[writer.user!]).toBeNull()
+  // The plain lookup says no username to this reader.
+  expect((await reader.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [writer.user] })).names[writer.user!]).toBe('Unnamed person')
 
   // Who archived the Table is named to someone who may read it.
   await admin.post('/api/table_def/Act%20Note/archive', { note: 'done' })
@@ -189,12 +202,13 @@ test('rows the viewer may not read name nobody: creator-only reach, and a Table 
   await admin.post('/api/table_def', { name: 'Act Private', columns: [{ column_name: 'body', column_type: 'Data' }] })
   await grantRole(admin, { role: 'Act Private Writer', table: 'Act Private', can_read: true, can_create: true })
   await grantRole(admin, { role: 'Act Private Own', table: 'Act Private', can_read: true, own_rows_only: true })
-  const writer = await createUser({ roles: ['Act Private Writer'], fullName: 'Private Writer' })
+  const writer = await createUser({ roles: ['Act Private Writer'] })
+  await handled(writer, 'private.writer')
   await writer.post('/api/save_row', { table: 'Act Private', row: { body: 'secret' } })
   const ownOnly = await createUser({ roles: ['Act Private Own'] })
   const nobody = await createUser({ roles: [] })
-  expect(await actorNamesOn(ownOnly, 'Act Private', [writer.user!])).toEqual({ [writer.user!]: null })
-  expect(await actorNamesOn(nobody, 'Act Private', [writer.user!])).toEqual({ [writer.user!]: null })
+  expect(await actorNamesOn(ownOnly, 'Act Private', [writer.user!])).toEqual({ [writer.user!]: 'Unnamed person' })
+  expect(await actorNamesOn(nobody, 'Act Private', [writer.user!])).toEqual({ [writer.user!]: 'Unnamed person' })
   const bad = await nobody.fetch('/api/people/actor_names', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: 'x' }) })
   expect(bad.status).toBe(417)
   const notJson = await nobody.fetch('/api/people/actor_names', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'not json' })
@@ -206,55 +220,61 @@ test('a sub-table names nobody through its rows; anyone the rule does not name i
   await makeTable(admin, { name: 'Act Step', kind: 'sub_table', columns: ['note'] })
   await makeTable(admin, { name: 'Act Plan', columns: ['title', { column_name: 'steps', column_type: 'Sub-table', row_table: 'Act Step' }] })
   await grantRole(admin, { role: 'Act Planner', table: ['Act Plan', 'Act Step'], can_read: true, can_create: true, can_write: true })
-  const planner = await createUser({ roles: ['Act Planner'], fullName: 'Act Planner Person' })
+  const planner = await createUser({ roles: ['Act Planner'] })
+  await handled(planner, 'act.planner.person')
   await planner.post('/api/save_row', { table: 'Act Plan', row: { title: 'p', steps: [{ note: 'one' }] } })
   await grantRole(admin, { role: 'Act Plan Reader', table: ['Act Plan', 'Act Step'], can_read: true })
   const reader = await createUser({ roles: ['Act Plan Reader'] })
   // Through the parent, the planner is named; through the child rows, nobody is.
-  expect((await actorNamesOn(reader, 'Act Plan', [planner.user!]))[planner.user!]).toBe('Act Planner Person')
-  expect((await actorNamesOn(reader, 'Act Step', [planner.user!]))[planner.user!]).toBeNull()
+  expect((await actorNamesOn(reader, 'Act Plan', [planner.user!]))[planner.user!]).toBe('@act.planner.person')
+  expect((await actorNamesOn(reader, 'Act Step', [planner.user!]))[planner.user!]).toBe('Unnamed person')
   // A viewer who may read Person but not the Table still gets the name, as before this change.
   await grantRole(admin, { role: 'Act People Reader', table: 'Person', can_read: true })
   const peopleReader = await createUser({ roles: ['Act People Reader'] })
-  expect((await actorNamesOn(peopleReader, 'Act Plan', [planner.user!]))[planner.user!]).toBe('Act Planner Person')
+  expect((await actorNamesOn(peopleReader, 'Act Plan', [planner.user!]))[planner.user!]).toBe('@act.planner.person')
 })
 
 test('a row shared directly with someone names who made it, though they may read neither the Table nor Person', async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Act Shared', columns: [{ column_name: 'body', column_type: 'Data' }] })
   await grantRole(admin, { role: 'Act Shared Writer', table: 'Act Shared', can_read: true, can_create: true })
-  const writer = await createUser({ roles: ['Act Shared Writer'], fullName: 'Shared Writer' })
+  const writer = await createUser({ roles: ['Act Shared Writer'] })
+  await handled(writer, 'shared.writer')
   const row = await writer.post<{ row_id: string }>('/api/save_row', { table: 'Act Shared', row: { body: 'for you' } })
   const recipient = await createUser({ roles: [] })
   await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Act Shared', share_name: row.row_id, person: recipient.user, read: true } })
-  expect(await actorNamesOn(recipient, 'Act Shared', [writer.user!])).toEqual({ [writer.user!]: 'Shared Writer' })
+  expect(await actorNamesOn(recipient, 'Act Shared', [writer.user!])).toEqual({ [writer.user!]: '@shared.writer' })
   // Without the share, nothing.
   const other = await createUser({ roles: [] })
-  expect(await actorNamesOn(other, 'Act Shared', [writer.user!])).toEqual({ [writer.user!]: null })
+  expect(await actorNamesOn(other, 'Act Shared', [writer.user!])).toEqual({ [writer.user!]: 'Unnamed person' })
 })
 
 test('more than a hundred shared rows: an actor on the last one is still named', async ({ admin, createUser }) => {
   const { sql } = await import('../src/db')
   await admin.post('/api/table_def', { name: 'Act Many', columns: [{ column_name: 'body', column_type: 'Data' }] })
   await grantRole(admin, { role: 'Act Many Writer', table: 'Act Many', can_read: true, can_create: true })
-  const busy = await createUser({ roles: ['Act Many Writer'], fullName: 'Busy Writer' })
-  const late = await createUser({ roles: ['Act Many Writer'], fullName: 'Late Writer' })
+  const busy = await createUser({ roles: ['Act Many Writer'] })
+  await handled(busy, 'busy.writer')
+  const late = await createUser({ roles: ['Act Many Writer'] })
+  await handled(late, 'late.writer')
   const recipient = await createUser({ roles: [] })
   const share = (id: string) => admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Act Many', share_name: id, person: recipient.user, read: true } })
   for (let i = 0; i < 101; i++) await share((await busy.post<{ row_id: string }>('/api/save_row', { table: 'Act Many', row: { body: `b${i}` } })).row_id)
   await share((await late.post<{ row_id: string }>('/api/save_row', { table: 'Act Many', row: { body: 'last' } })).row_id)
   expect(Number((await sql`select count(*) as n from share where share_table = 'Act Many' and person = ${recipient.user!}`)[0]!.n)).toBe(102)
-  expect(await actorNamesOn(recipient, 'Act Many', [late.user!, busy.user!])).toEqual({ [late.user!]: 'Late Writer', [busy.user!]: 'Busy Writer' })
+  expect(await actorNamesOn(recipient, 'Act Many', [late.user!, busy.user!])).toEqual({ [late.user!]: '@late.writer', [busy.user!]: '@busy.writer' })
 }, 120_000)
 
 test('a View or a Settings Table answers too: matched actors named, the rest looked up as before', async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Act Base', columns: [{ column_name: 'title', column_type: 'Data' }] })
   await admin.post('/api/table_def', { name: 'Act Base View', kind: 'view', view_of: 'Act Base', view_filters: [['title', '=', 'x']] })
   await grantRole(admin, { role: 'Act Base Writer', table: 'Act Base', can_read: true, can_create: true })
-  const writer = await createUser({ roles: ['Act Base Writer'], fullName: 'Base Writer' })
+  const writer = await createUser({ roles: ['Act Base Writer'] })
+  await handled(writer, 'base.writer')
   await writer.post('/api/save_row', { table: 'Act Base', row: { title: 'x' } })
-  const stranger = await createUser({ roles: [], fullName: 'Not An Actor' })
-  expect(await actorNamesOn(writer, 'Act Base View', [writer.user!, stranger.user!])).toEqual({ [writer.user!]: 'Base Writer', [stranger.user!]: null })
-  expect(await actorNamesOn(admin, 'System Settings', [stranger.user!])).toEqual({ [stranger.user!]: 'Not An Actor' })
+  const stranger = await createUser({ roles: [] })
+  await handled(stranger, 'not.an.actor')
+  expect(await actorNamesOn(writer, 'Act Base View', [writer.user!, stranger.user!])).toEqual({ [writer.user!]: '@base.writer', [stranger.user!]: 'Unnamed person' })
+  expect(await actorNamesOn(admin, 'System Settings', [stranger.user!])).toEqual({ [stranger.user!]: '@not.an.actor' })
 })
 
 test('who archived a View is named to a reader of its rows, though they never touched a row', async ({ admin, createUser }) => {
@@ -262,16 +282,18 @@ test('who archived a View is named to a reader of its rows, though they never to
   await admin.post('/api/table_def', { name: 'Act Arch View', kind: 'view', view_of: 'Act Arch Base', view_filters: [['title', '=', 'x']] })
   await admin.post('/api/save_row', { table: 'Act Arch Base', row: { title: 'x' } })
   await grantRole(admin, { role: 'Act Arch Reader', table: 'Act Arch Base', can_read: true })
-  const archiver = await createUser({ roles: ['System Manager'], fullName: 'View Archiver' })
+  const archiver = await createUser({ roles: ['System Manager'] })
+  await handled(archiver, 'view.archiver')
   await archiver.post('/api/table_def/Act%20Arch%20View/archive', { note: 'old' })
   const reader = await createUser({ roles: ['Act Arch Reader'] })
-  expect(await actorNamesOn(reader, 'Act Arch View', [archiver.user!])).toEqual({ [archiver.user!]: 'View Archiver' })
+  expect(await actorNamesOn(reader, 'Act Arch View', [archiver.user!])).toEqual({ [archiver.user!]: '@view.archiver' })
 })
 
-test('no ids, or only empty ones, name nobody; a Table that does not exist names nobody', async ({ createUser }) => {
+test('no ids, or only empty ones, name nobody; a Table that does not exist says no username', async ({ createUser }) => {
   const viewer = await createUser({ roles: [] })
+  await handled(viewer, 'no.table')
   expect([await namesOn(viewer.user!, 'Person', []), await namesOn(viewer.user!, 'Person', [''])]).toEqual([{}, {}])
-  expect(await namesOn(viewer.user!, 'No Such Table', [viewer.user!])).toEqual({ [viewer.user!]: null })
+  expect(await namesOn(viewer.user!, 'No Such Table', [viewer.user!])).toEqual({ [viewer.user!]: 'Unnamed person' })
 })
 
 test('a row that names someone who no longer exists reads as acted but unnamed', async ({ admin, createUser }) => {
@@ -287,17 +309,27 @@ test('a row that names someone who no longer exists reads as acted but unnamed',
 })
 
 test('a system-written Table, which has no retirement, names who wrote its rows to a reader', async ({ admin, createUser }) => {
-  const stranger = await createUser({ roles: [], fullName: 'Sink Stranger' })
+  const stranger = await createUser({ roles: [] })
+  await handled(stranger, 'sink.stranger')
   // Not an actor there: named only because the admin may read Person.
-  expect(await actorNamesOn(admin, 'Email Sink', [stranger.user!])).toEqual({ [stranger.user!]: 'Sink Stranger' })
+  expect(await actorNamesOn(admin, 'Email Sink', [stranger.user!])).toEqual({ [stranger.user!]: '@sink.stranger' })
 })
 
 test("a share without read opens nothing, so it names nobody", async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Act Unread', columns: [{ column_name: 'body', column_type: 'Data' }] })
   await grantRole(admin, { role: 'Act Unread Writer', table: 'Act Unread', can_read: true, can_create: true })
-  const writer = await createUser({ roles: ['Act Unread Writer'], fullName: 'Unread Writer' })
+  const writer = await createUser({ roles: ['Act Unread Writer'] })
+  await handled(writer, 'unread.writer')
   const row = await writer.post<{ row_id: string }>('/api/save_row', { table: 'Act Unread', row: { body: 'not for you' } })
   const recipient = await createUser({ roles: [] })
   await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Act Unread', share_name: row.row_id, person: recipient.user, read: false, write: true } })
-  expect(await actorNamesOn(recipient, 'Act Unread', [writer.user!])).toEqual({ [writer.user!]: null })
+  expect(await actorNamesOn(recipient, 'Act Unread', [writer.user!])).toEqual({ [writer.user!]: 'Unnamed person' })
+})
+
+test('Administrator without a name of its own reads as Administrator, not as someone unnamed', async ({ admin }) => {
+  expect(admin.user).toBe('Administrator')
+  await sql`update person set full_name = null, username = null where row_id = 'Administrator'`
+  expect((await actorNames(['Administrator'])).get('Administrator')).toBe('Administrator')
+  await sql`update person set full_name = 'Asha Rao' where row_id = 'Administrator'`
+  expect((await actorNames(['Administrator'])).get('Administrator')).toBe('Asha Rao')
 })

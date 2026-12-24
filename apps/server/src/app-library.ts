@@ -50,14 +50,14 @@ async function readSources(repository: string | null) {
   return sources
 }
 
-/** The package names the explicit paths supply (`<folder>/*` is every folder in it). */
+/** The app names the explicit paths supply (`<folder>/*` is every folder in it). */
 async function namesSupplied(paths: string[]) {
   const folders = (await Promise.all(paths.map(async path => path.endsWith('/*')
     ? (await directories(path.slice(0, -2))).filter(folder => !folder.split(/[\\/]/).pop()!.startsWith('.'))
     : [path]))).flat()
   const names = new Set<string>()
   for (const folder of folders) {
-    // Only the name: a package whose declaration is broken still claims it, and discovery shows its own error.
+    // Only the name: an app whose declaration is broken still claims it, and discovery shows its own error.
     try {
       const pkg = JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8').catch(() => '{}'))
       const manifest = JSON.parse(await readFile(resolve(folder, typeof pkg.featherbase === 'string' ? pkg.featherbase : 'featherbase.json'), 'utf8'))
@@ -70,10 +70,10 @@ async function namesSupplied(paths: string[]) {
 }
 
 /** Boot, preflight and operator commands agree on the installed library roots.
- * Reading their manifests never builds or imports an uninstalled package. An
- * installed package an explicit path already supplies is taken from there: the
+ * Reading their manifests never builds or imports an uninstalled app. An
+ * installed app an explicit path already supplies is taken from there: the
  * checkout's copy of the same name is not added beside it (#1625), so a
- * client's own package of a name the checkout also has is the one served. */
+ * client's own app of a name the checkout also has is the one served. */
 export async function appLibraryPaths(paths: string[]) {
   sources ??= await readSources(checkout)
   const installed = await listInstalledApps()
@@ -138,16 +138,30 @@ export async function appLibraryCatalog() {
   }))).sort((a, b) => a.title.localeCompare(b.title))
 }
 
-export async function prepareAndInstallApp(name: string) {
-  if (await isInstalled(name)) throw new AppError('ConflictError', `App ${name} is already installed; use the upgrade lifecycle`)
+function refuseWhilePreparing(name: string) {
   if (preparations.get(name)?.state === 'preparing')
     throw new AppError('ConflictError', `App ${name} is already being prepared`)
+}
+
+/** #1734: a person's direct install. A preparation rebuilds the app's folder, which this install would read as
+ *  changed files, and installs the app itself. Asked once the lifecycle lock is held, so an install that waited
+ *  for the lock sees a preparation begun meanwhile. */
+export function installAppDirectly(name: string) {
+  return appOperation(() => {
+    refuseWhilePreparing(name)
+    return installApp(name)
+  }, true)
+}
+
+export async function prepareAndInstallApp(name: string) {
+  if (await isInstalled(name)) throw new AppError('ConflictError', `App ${name} is already installed; use the upgrade lifecycle`)
+  refuseWhilePreparing(name)
   if (preparations.get(name)?.state !== 'failed' && runtimePackageDeclarations().some(entry => entry.manifest.name === name)) {
     await installApp(name)
     return { name, installed: true as const }
   }
   const source = sources?.get(name)
-  if (!source) throw new AppError('ValidationError', 'Unknown trusted app name; ask the operator to supply a compatible package')
+  if (!source) throw new AppError('ValidationError', 'Unknown trusted app name; ask the operator to supply a compatible app')
   preparations.set(name, { state: 'preparing' })
   const assertReviewed = async () => {
     const declaration = await readPackageDeclaration(source.root)
@@ -162,7 +176,7 @@ export async function prepareAndInstallApp(name: string) {
     const builder = pathToFileURL(resolve(checkout, 'tools/dev.mjs')).href
     await new Promise<void>((done, reject) => {
       const child = spawn(process.execPath, ['--input-type=module', '-e',
-        // A client's package is installed with its repository (#1625), as deliver-app.mjs does.
+        // A client's app is installed with its repository (#1625), as deliver-app.mjs does.
         `import {buildApp,repositoryOf} from ${JSON.stringify(builder)}; import {env,argv} from 'node:process'; buildApp({root:argv[1],repo:repositoryOf(argv[1])},env)`, source.root],
       { env: childEnvironment({}, [
         'PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'COMSPEC', 'PATHEXT',
@@ -170,7 +184,7 @@ export async function prepareAndInstallApp(name: string) {
         'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
       ]), stdio: 'inherit', timeout: 600_000 })
       child.once('error', reject)
-      child.once('exit', code => code === 0 ? done() : reject(new Error('Package build failed')))
+      child.once('exit', code => code === 0 ? done() : reject(new Error('App build failed')))
     })
     await appOperation(async () => {
       await assertReviewed()
@@ -186,7 +200,7 @@ export async function prepareAndInstallApp(name: string) {
       else preparations.set(name, { state: 'failed', error: cause.message })
       throw cause
     }
-    const error = `Could not prepare and install ${name}. Ask the operator to check the server build log, restore a compatible package and its build dependencies, then retry. The app was not installed.`
+    const error = `Could not prepare and install ${name}. Ask the operator to check the server build log, restore a compatible version of the app and its build dependencies, then retry. The app was not installed.`
     preparations.set(name, { state: 'failed', error })
     throw new AppError('ValidationError', error)
   }

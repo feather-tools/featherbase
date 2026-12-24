@@ -33,6 +33,7 @@ on:
       - tools/build-instance-apps.mjs
       - tools/instance-apps.mjs
       - tools/site-file.mjs
+      - tools/shared-skills.mjs
       - tools/dev.mjs
       - test-apps/other/**
       # A client app's own manifest is not a build input here, but a site

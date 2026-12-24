@@ -1,14 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { choiceLabel, rowDisplayTitle } from 'shared'
 import type { ReactNode } from 'react'
-import { RecordLink, fmtCount } from '@featherbase/ui-kit/internal'
+import { LinkedRowLine, fmtCount } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
-import { GROUP_ROWS, farSideCode, farSides, groupFacts, groupRowFields, type FarSide } from '../lib/far-side'
-import { useMeta, type TableMeta } from '../lib/meta'
+import { GROUP_ROWS, farSides, groupRowFields } from '../lib/far-side'
+import { useMeta } from '../lib/meta'
 import type { NavPane } from '../lib/nav-path'
-import { UNSEEN_ROW, forwardLinks, groupOrder, shownCode, useGroupRows, useRowName, type BacklinkGroup } from '../lib/relations'
-import { formatValue, useSettings, type Settings } from '../lib/settings'
+import { forwardLinks, groupOrder, useGroupRows, type BacklinkGroup } from '../lib/relations'
 import { useI18n } from '../lib/i18n'
 import { useCapabilities } from '../lib/session'
 import { isRowsReadOnly } from '../lib/meta'
@@ -91,11 +89,7 @@ function LinkedRowsList({ table, record, group, maxRows, href, onOpen, heading, 
   const data = (rows.data?.data ?? []).filter((r) => !removed || ![true, 1, '1', 'true'].includes(r[removed] as never))
   const hidden = (rows.data?.data ?? []).length - data.length
   const total = (rows.data?.total ?? group.count) - hidden
-  const caps = useCapabilities()
-  // C4: an empty group stays, greyed, and offers + New: a row already linked here.
-  const canAdd = Boolean(caps && meta.data && !isRowsReadOnly(meta.data) && !connection.system_written
-    && (caps.manage || caps.creatable.includes(connection.table)))
-  const newHref = canAdd ? newRowHref(group, record) : undefined
+  const { t } = useI18n()
   // A group linked through a sub-table has no column of its own pointing back.
   const backLink = connection.via ? undefined : connection.column
   return (
@@ -111,75 +105,41 @@ function LinkedRowsList({ table, record, group, maxRows, href, onOpen, heading, 
         </div>
       )}
       {!total ? <p className="flex items-center gap-3 text-sm text-ink-muted">No rows
-          {newHref && <ListLink href={newHref} quiet={false}>+ New</ListLink>}</p>
+          <NewLinkedRow group={group} record={record} /></p>
         : rows.isPending || !meta.data || doc.isPending ? <p className="text-sm text-ink-subtle">Loading…</p>
         : (
           <ul className="flex min-w-0 flex-col gap-0.5">
             {data.map((r) => app?.rows?.[String(r.row_id)]
               // #1340: the row in the app's words (a permission as its sentence), its records links.
               ? <AppLine key={String(r.row_id)} line={app.rows[String(r.row_id)]!} />
-              : <LinkedRowLine key={String(r.row_id)} meta={meta.data!} row={r} onOpen={onOpen}
+              : <LinkedRowLine key={String(r.row_id)} meta={meta.data!} row={r} translate={t}
+                  onOpen={onOpen && ((to, id) => onOpen({ table: to, row: id }))}
                   far={farSides(meta.data!, r, { backLink, record: { table, row_id: record }, own })} />
             )}
           </ul>
         )}
-      {/* More than shown: Show all N. Otherwise a quieter way to the group as a
-          list, where a new row starts linked to the record. */}
-      {total > data.length && data.length > 0 ? <ListLink href={href} quiet={false}>{peek ? `+ ${fmtCount(total - data.length)} more` : `Show all ${fmtCount(total)}`}</ListLink>
-        : <ListLink href={href} quiet>Open as list</ListLink>}
+      <GroupListLink group={group} href={href} total={total} rows={data.length} peek={peek} />
     </section>
   )
 }
 
-/** One row of a group: its far side by name, or the row itself; its facts beneath. */
-function LinkedRowLine({ meta, row, far, onOpen }: { meta: TableMeta; row: Row; far: FarSide[]; onOpen?: (pane: NavPane) => void }) {
-  const settings = useSettings()
-  const rowId = String(row.row_id)
-  const facts = groupFacts(meta, row)
-  return (
-    <li className="flex min-w-0 flex-col rounded-control px-2 py-1.5 text-[13px] hover:bg-subtle" data-testid="linked-row">
-      {far.length === 1 ? <FarSideLink far={far[0]!} onOpen={onOpen} withCode />
-        // Two far sides: each name its own link, "Sarees › Silk sarees"; no codes, no row id.
-        : far.length === 2 ? <span className="min-w-0">
-          <FarSideLink far={far[0]!} onOpen={onOpen} /><span className="text-ink-muted"> › </span><FarSideLink far={far[1]!} onOpen={onOpen} />
-        </span> : (() => {
-        const title = rowDisplayTitle(meta, row, rowId)
-        return <NameThenCode code={shownCode(meta, rowId, title)}>
-          <RecordLink table={meta.name} rowId={rowId} name={title}
-            onNavigate={onOpen ? () => onOpen({ table: meta.name, row: rowId }) : undefined} />
-        </NameThenCode>
-      })()}
-      {facts.length > 0 && (
-        <span className="text-xs text-ink-muted" data-testid="linked-row-facts">
-          {facts.map((c, i) => <span key={c.column_name}>{i > 0 && ' · '}<Fact type={c.column_type} label={c.label ?? c.column_name} value={row[c.column_name]} labels={c.choice_labels} settings={settings} /></span>)}
-        </span>
-      )}
-    </li>
-  )
+/** C4: an empty group stays, greyed, and offers + New, to someone who may add one: a row already linked here. */
+export function NewLinkedRow({ group, record }: { group: BacklinkGroup; record: string }) {
+  const { connection } = group
+  const meta = useMeta(connection.table)
+  const caps = useCapabilities()
+  const canAdd = Boolean(caps && meta.data && !isRowsReadOnly(meta.data) && !connection.system_written
+    && (caps.manage || caps.creatable.includes(connection.table)))
+  const href = canAdd ? newRowHref(group, record) : undefined
+  return href ? <ListLink href={href} quiet={false}>+ New</ListLink> : null
 }
 
-function FarSideLink({ far, onOpen, withCode = false }: { far: FarSide; onOpen?: (pane: NavPane) => void; withCode?: boolean }) {
-  const name = useRowName(far.table, far.row_id)
-  if (name.state === 'loading') return <span className="text-ink-subtle">…</span>
-  // The row is listed; what it points to the viewer may not open: plain words, no id.
-  if (name.state === 'unreadable') return <RecordLink table={far.table} rowId={far.row_id} name={UNSEEN_ROW} canOpen={false} />
-  // The far-side record's own code (an employee's 2001), never a composed key.
-  return <NameThenCode code={withCode ? farSideCode(name.title, name.code) : undefined}>
-    <RecordLink table={far.table} rowId={far.row_id} name={name.title}
-      onNavigate={onOpen ? () => onOpen({ table: far.table, row: far.row_id }) : undefined} />
-  </NameThenCode>
-}
-
-/** The name alone is the link; the code people use follows it, muted, as in a list ("Lakeside · LKS"). */
-function NameThenCode({ code, children }: { code?: string; children: ReactNode }) {
-  return <span className="min-w-0">{children}{code && <>{' '}<span className="text-ink-muted">· {code}</span></>}</span>
-}
-
-function Fact({ type, label, value, labels, settings }: { type: string; label: string; value: unknown; labels?: Record<string, string> | null; settings: Settings }) {
-  const { t } = useI18n()
-  if (type === 'Check') return <>{label} {value === true || value === 1 || value === '1' || value === 'true' ? '✓' : '✗'}</>
-  if (type === 'Choice') return <>{choiceLabel(String(value), labels, t)}</>
-  return <>{formatValue(type, value, settings) || String(value)}</>
+/** More than shown: Show all N. Otherwise a quieter way to the group as a list, where a new row starts linked to the
+ *  record. */
+export function GroupListLink({ group, href = groupListHref(group), total, rows, peek = false }: { group: BacklinkGroup; href?: string; total: number; rows: number; peek?: boolean }) {
+  return total > rows && rows > 0
+    ? <ListLink href={href} quiet={false}>{peek ? `+ ${fmtCount(total - rows)} more` : `Show all ${fmtCount(total)}`}</ListLink>
+    : <ListLink href={href} quiet>Open as list</ListLink>
 }
 
 /** The group's Table filtered to the record: "Show all N", or a quieter "Open as list". */

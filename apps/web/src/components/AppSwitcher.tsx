@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { FEATHERBASE_ADMIN_DESTINATION, appHref, type AppTabIcon } from 'shared'
 import { api } from '../lib/api'
+import { useGoTo } from './go-to'
+import { useBarAddress } from '../lib/bar-address'
 import { useWhoAmI } from '../lib/session'
 import { APP_ICON } from '../lib/app-icons'
 import { Logo } from './Logo'
-import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit/internal'
+import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 
 /** Keep the server's cross-address sign-in handoff when leaving an app. */
@@ -74,6 +76,8 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
     enabled: Boolean(whoami),
   })
   const { open: openAdmin, busy } = useOpenAdmin()
+  const go = useGoTo()
+  const onAppPage = useBarAddress() !== null
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -97,6 +101,13 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
     if (href === current) return
     if (app && href === FEATHERBASE_ADMIN_DESTINATION.href) void openAdmin()
     else window.location.assign(href)
+  }
+
+  /** #1768: on an app's page the logo goes as a sidebar row does, so its own first page may open without a page load. */
+  function goHome(e: ReactMouseEvent) {
+    if (!onAppPage || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    go(current)
   }
 
   const items = () => Array.from(wrapper.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])
@@ -135,7 +146,7 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
   return (
     <div className={cx('relative flex min-w-0 items-center', place === 'bar' ? 'gap-1' : 'gap-0.5')} ref={wrapper}>
       {place !== 'rail' && (
-        <a href={current} aria-label={name} title={name} data-testid="top-bar-home" className={iconButtonClasses(cx('shrink-0 max-sm:min-h-11 max-sm:min-w-11', place === 'sidebar' && 'size-8 hover:bg-border/50'))}>
+        <a href={current} onClick={goHome} aria-label={name} title={name} data-testid="top-bar-home" className={iconButtonClasses(cx('shrink-0 max-sm:min-h-11 max-sm:min-w-11', place === 'sidebar' && 'size-8 hover:bg-border/50'))}>
           <Logo className={place === 'sidebar' ? 'h-6 w-6' : 'h-7 w-7'} />
         </a>
       )}

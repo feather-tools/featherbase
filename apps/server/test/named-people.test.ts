@@ -82,7 +82,10 @@ describe('reading an errand that names Bram', () => {
       summary: (await client.get<{ sums: Row }>(`${ERRAND.url}:summary?${qs({ group_by: 'status', sums: ['hours'] })}`)).sums.hours,
       narrow: (await client.get<{ lists: { values: { count: number }[] }[] }>(`${ERRAND.url}:narrow?${qs({ lists: [{ path: [{ column: 'status' }] }] })}`))
         .lists[0]!.values.reduce((n, v) => n + v.count, 0),
-      report: (await client.post<{ data: { label: string }[] }>('/api/report_chart', { report: 'Errand Report', group_by: 'title' })).data.map((d) => d.label).sort(),
+      report: (await client.get<{ data: { label: string }[] }>(`/api/chart?${qs({ of: { report: 'Errand Report', group_by: 'title' } })}`)).data.map((d) => d.label).sort(),
+      // #1664: the number and the chart any app's page may ask for.
+      number: (await client.get<{ count: number }>(`/api/number?${qs({ of: { table: 'errands.errand' } })}`)).count,
+      bars: (await client.get<{ data: { value: number }[] }>(`/api/chart?${qs({ of: { table: 'errands.errand', group_by: 'assigned_to' } })}`)).data.reduce((n, bar) => n + bar.value, 0),
       search: (await searchHits(client, 'Book the hall')).map((hit) => hit.title),
       titles: (await client.post<{ titles: Row[] }>('/api/row_titles', { rows: [{ table: 'errands.errand', row_id: id }] })).titles.map((t) => t.title),
       people: Object.keys(await client.post<Row>('/api/row_people', { table: 'errands.errand', rows: [id], columns: ['assigned_to'] })),
@@ -90,10 +93,10 @@ describe('reading an errand that names Bram', () => {
     }))
     expect(answers).toEqual({
       asha: { list: ['Book the hall: Ask for the big one', 'Order chairs: Ask for the big one'], byPerson: 1, count: 2, chart: [{ label: 'Started', value: 2 }],
-        sum: '8', summary: '8', narrow: 2, report: ['Book the hall', 'Order chairs'], search: ['Book the hall'], titles: ['Book the hall'], people: [id], agent: 2 },
+        sum: '8', summary: '8', narrow: 2, report: ['Book the hall', 'Order chairs'], number: 2, bars: 2, search: ['Book the hall'], titles: ['Book the hall'], people: [id], agent: 2 },
       bram: { list: ['Book the hall: Ask for the big one'], byPerson: 1, count: 1, chart: [{ label: 'Started', value: 1 }],
-        sum: '3', summary: '3', narrow: 1, report: ['Book the hall'], search: ['Book the hall'], titles: ['Book the hall'], people: [id], agent: 1 },
-      chitra: { list: [], byPerson: 0, count: 0, chart: [], sum: '0', summary: '0', narrow: 0, report: [], search: [], titles: [], people: [], agent: 0 },
+        sum: '3', summary: '3', narrow: 1, report: ['Book the hall'], number: 1, bars: 1, search: ['Book the hall'], titles: ['Book the hall'], people: [id], agent: 1 },
+      chitra: { list: [], byPerson: 0, count: 0, chart: [], sum: '0', summary: '0', narrow: 0, report: [], number: 0, bars: 0, search: [], titles: [], people: [], agent: 0 },
     })
   })
 
@@ -196,9 +199,11 @@ describe('changing an errand', () => {
     expect(await act(w.bram, 'bulk-edit', { rows: [mine], values: { status: 'Done' } })).toBe(201)
     // Naming himself in the same change does not open the second row.
     expect(await act(w.bram, 'bulk-edit', { rows: [mine, other], values: { assigned_to: w.bram.user } })).toBe(403)
-    const upsert = (client: TestClient, id: string) =>
-      act(client, 'import', { key_column: 'row_id', rows: [{ row_id: id, note: 'From a file', assigned_to: client.user }] })
-    expect([await upsert(w.bram, mine), await upsert(w.bram, other), await upsert(w.chitra, mine)]).toEqual([201, 403, 403])
+    // #1667: a row a person can't read counts as not there, so the import answers and changes nothing of it.
+    const upsert = async (client: TestClient, id: string) =>
+      (await client.post<{ updated: number; inserted: number }>(`${ERRAND.url}:import`, { key_column: 'row_id', rows: [{ row_id: id, note: 'From a file', assigned_to: client.user }] }))
+    const wrote = async (client: TestClient, id: string) => { const { updated, inserted } = await upsert(client, id); return updated + inserted }
+    expect([await wrote(w.bram, mine), await wrote(w.bram, other), await wrote(w.chitra, mine)]).toEqual([1, 0, 0])
     const spare = await w.make(w.bram, { title: 'Spare' })
     expect(await act(w.bram, 'bulk-delete', { rows: [spare] })).toBe(403)
     expect([...await sql`select title, note, assigned_to from errands.errand where row_id <> ${spare} order by title`]).toEqual([

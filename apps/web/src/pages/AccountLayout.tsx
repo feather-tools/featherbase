@@ -5,6 +5,8 @@ import { SidebarAside } from '../components/SidebarAside'
 import { getSessionUser } from '../lib/api'
 import { useCapabilities, useShellKind } from '../lib/session'
 import { SidebarRecall } from '../components/SidebarDefaults'
+import { SidebarStarred } from '../components/SidebarStarred'
+import { SidebarQuestions } from '../components/SidebarQuestions'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 
 // #489 item 13: the person's own account pages, outside the Admin screens.
@@ -39,6 +41,8 @@ export function PersonFrame({ account = false }: { account?: boolean }) {
       <div className="relative flex min-h-0 flex-1">
         <SidebarAside testid="account-sidebar" user={getSessionUser()?.row_id}>
           {account && <AccountSidebarGroup />}
+          <SidebarStarred />
+          <SidebarQuestions />
           {/* #1385 (settled): the account pages show Recently Opened too. It lists Admin
               destinations, so only for someone who can use the Admin, as everywhere. */}
           {caps?.admin && <SidebarRecall />}

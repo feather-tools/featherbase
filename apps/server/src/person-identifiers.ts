@@ -4,6 +4,7 @@
 // came from and whether it is verified. `person_identifier` is written only
 // here — never through the generic row API.
 import { sql, type Sql, type TxSql } from './db'
+import { nameIn } from './person-name'
 import { viewingAs } from './view-as-context'
 import { AppError } from './errors'
 import { logActivity } from './audit'
@@ -150,8 +151,8 @@ async function assertMayEdit(actor: string, system: IdentifierSystemRow, person:
 /** "This record was merged into Asha Kumar" — a name, never the survivor's
  *  opaque id (review B-M2); the id stays in the error's data for links. */
 export async function mergedInto(survivor: string, db: Db = sql): Promise<AppError> {
-  const [p] = await db`select coalesce(nullif(trim(full_name), ''), '@' || username, email) as name from person where row_id = ${survivor}`
-  const name = (p?.name as string | null) ?? 'another record'
+  const [p] = await db`select full_name, display_name, username, email from person where row_id = ${survivor}`
+  const name = nameIn(p) || (p?.username ? `@${p.username}` : (p?.email as string | null) ?? 'another record')
   return new AppError('ConflictError', `This record was merged into ${name}. Open that record to make changes.`, { code: 'replaced_by', survivor })
 }
 

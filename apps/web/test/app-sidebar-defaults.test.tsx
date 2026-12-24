@@ -6,10 +6,10 @@
 // Mounted the way an app's served document mounts the bar and its sidebar
 // (app-command-bar.test.tsx).
 import { resolve } from 'node:path'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { tableHref } from 'shared'
+import { tableHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
@@ -18,6 +18,7 @@ import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
+import { PlatformProvider, RecordStar, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
@@ -200,10 +201,10 @@ test("a record in an app's Recently Opened is a RecordLink", async ({ admin }) =
   const path = `/featherbase/admin/table/person/row/${encodeURIComponent(admin.user!)}`
   await admin.post('/api/events', { events: [{ kind: 'row', key: `row:Person/${admin.user}`, label: admin.user, sub: 'Person', path, at: Date.now() }] })
   const { inside } = openAppPage(admin)
-  // #1549: the app's own page is listed too; the record is the row that goes to it.
+  // #1549: the app's own page is listed too; the record is the row that opens it, inside the app (#1744).
   const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
   const row = await waitFor(() => {
-    const found = within(recents).getAllByTestId('sidebar-recent').find((entry) => entry.getAttribute('href') === path)
+    const found = within(recents).getAllByTestId('sidebar-recent').find((entry) => entry.getAttribute('href') === withOpenRecord('/barproof/', { table: 'Person', row: admin.user! }))
     expect(found).toBeDefined()
     return found!
   }, WAIT)
@@ -292,4 +293,32 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
   const groups = [...aside.querySelectorAll('[data-testid="home-page-nav"], [data-testid^="sidebar-recents"], [data-testid="sidebar-saved-views"], [data-testid^="sidebar-group-"]')]
     .map((el) => el.getAttribute('data-testid')).filter((id) => id !== 'sidebar-recents-heading' && id !== 'sidebar-group-heading')
   expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
+})
+
+test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', body: 'Call the electrician' } })
+  const reader = await appOnlyReader(admin, createUser)
+  await reader.put('/api/stars', { table: 'barproof.note', row_id: 'asd-note' })
+  const left: string[] = []
+  const { inside } = openAppPage(reader, (href) => left.push(href))
+  fireEvent.click(await inside.findByRole('link', { name: 'Starred 1' }, WAIT))
+  await waitFor(() => expect(left).toEqual(['/featherbase/starred']), WAIT)
+})
+
+test("#1683: a star changed on an app's page shows at once in its sidebar", async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', body: 'Call the electrician' } })
+  const { inside } = openAppPage(await appOnlyReader(admin, createUser))
+  // The page's own client, which is not the bar's (this process also loads the Admin's, which would be the default).
+  signPageCallsAs({ storedSignIn: true })
+  render(<PlatformProvider calls={pageCalls}><RecordStar table="barproof.note" row="asd-note" name="Call the electrician" /></PlatformProvider>)
+  const star = await screen.findByRole('button', { name: 'Star: Call the electrician' }, WAIT)
+  await waitFor(() => expect(star).toBeEnabled(), WAIT)
+  expect(inside.queryByRole('link', { name: /^Starred/ })).toBeNull()
+  fireEvent.click(star)
+  await inside.findByRole('link', { name: 'Starred 1' }, WAIT)
+  fireEvent.click(star)
+  await waitFor(() => expect(inside.queryByRole('link', { name: /^Starred/ })).toBeNull(), WAIT)
+  signPageCallsAs({})
 })

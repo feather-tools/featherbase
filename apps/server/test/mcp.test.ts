@@ -51,12 +51,12 @@ describe('#1083 /mcp: the mount (D1)', () => {
     expect(body.result.capabilities).toHaveProperty('tools')
   })
 
-  test('the seventeen tools are listed: rows, then a Table\'s structure and imports (#1105)', async ({ admin }) => {
+  test('the twenty-three tools are listed: rows, then a Table\'s structure and imports (#1105), then pages (#1410)', async ({ admin }) => {
     const agent = await connectAgent(await issueToken(admin))
     expect((await agent.client.listTools()).tools.map((t) => t.name).sort())
       .toEqual([
-        'add_column', 'change_column', 'check_import', 'create_row', 'create_table', 'delete_row', 'describe_table', 'get_row',
-        'list_imports', 'list_tables', 'query_rows', 'remove_column', 'rename_column', 'run_import', 'suggest_table', 'undo_import', 'update_row',
+        'add_column', 'change_column', 'check_import', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page', 'get_page', 'get_row',
+        'list_imports', 'list_pages', 'list_tables', 'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_import', 'save_page', 'suggest_table', 'undo_import', 'update_row',
       ])
   })
 
@@ -127,6 +127,20 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     expect(page.rows).toHaveLength(20)
     expect(page.rows[0]).toMatchObject({ title: expect.any(String), body: expect.any(String), row_id: expect.any(String) })
     expect(page.rows[0]).not.toHaveProperty('lines')
+  })
+
+  // #1342: the cause, not only Person: any Table, and the nested rows inside one, may have a credential column.
+  test('describe_table and query_rows leave credential columns out, and keep a column hidden on the form', async ({ admin }) => {
+    await makeTable(admin, { name: 'Mcp Key Line', module: 'Custom', kind: 'sub_table', columns: ['item', 'api_key'] })
+    const device = await makeTable(admin, { name: 'Mcp Device', module: 'Custom', columns: [
+      'title', 'token_hash', { column_name: 'shelf', column_type: 'Data', hidden: true }, { column_name: 'keys', column_type: 'Sub-table', row_table: 'Mcp Key Line' }] })
+    await admin.post(device.url, { title: 'Till 1', shelf: 'A3' })
+    const agent = await connectAgent(await issueToken(admin))
+    const { columns } = await agent.ok<{ columns: { name: string; columns?: { name: string }[] }[] }>('describe_table', { table: 'Mcp Device' })
+    expect(columns.map((c) => c.name)).toEqual(['title', 'shelf', 'keys'])
+    expect(columns.at(-1)!.columns!.map((c) => c.name)).toEqual(['item'])
+    const { rows } = await agent.ok<Page>('query_rows', { table: 'Mcp Device' })
+    expect(rows).toEqual([{ row_id: expect.any(String), title: 'Till 1', shelf: 'A3', updated_at: expect.any(String) }])
   })
 
   test('query_rows pages on with offset and returns only the columns asked for', async ({ admin, createUser }) => {
@@ -528,19 +542,16 @@ describe('#1105 /mcp: an import runs as it was checked (D4)', () => {
 })
 
 describe('#1105 /mcp: the imports of a Table (D1)', () => {
-  // Newest first is the Import Log's created_at order; inside one test's
-  // transaction both runs share a timestamp, so the order is not pinned here.
-  test('list_imports gives one entry per import, with its counts', async ({ admin }) => {
+  test('list_imports gives one entry per import, newest first, with its counts', async ({ admin }) => {
     await shops(admin, [])
     const agent = await connectAgent(await issueToken(admin))
     const first = await imported(agent, { table: 'Mcp Shop', csv: 'Shop Name\nCauvery Mart\n', file_name: 'one.csv' })
     const second = await imported(agent, { table: 'Mcp Shop', csv: 'Shop Name\nDhan Stores\nElan Mart\n', file_name: 'two.csv' })
     const { imports } = await agent.ok<{ imports: Record<string, unknown>[] }>('list_imports', { table: 'Mcp Shop' })
-    expect(imports).toHaveLength(2)
-    expect(imports).toEqual(expect.arrayContaining([
+    expect(imports).toEqual([
       expect.objectContaining({ run_id: second.run_id, file_name: 'two.csv', inserted: 2, updated: 0, failed: 0, undone_at: null }),
       expect.objectContaining({ run_id: first.run_id, file_name: 'one.csv', inserted: 1 }),
-    ]))
+    ])
   })
 
   test('undo_import with dry_run says what it would do and changes nothing', async ({ admin }) => {

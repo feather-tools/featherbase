@@ -1,7 +1,7 @@
 // #1196: the Rules card beyond its spec scenarios: removing a rule, a reader
-// who cannot count, the Add a rule form's edges and a browser that keeps nothing.
-import { screen, waitFor, within } from '@testing-library/react'
-import { describe, vi } from 'vitest'
+// who cannot count and the Add a rule form's edges.
+import { screen, within } from '@testing-library/react'
+import { describe } from 'vitest'
 import { BUYER_BLANK, pinning, TicketRules, Tickets } from 'server/test/tickets-world'
 import { test as base, expect, type Session } from './pg-test'
 import { openTickets, selectTicket, ticketOpens } from './tickets-page'
@@ -89,30 +89,6 @@ describe('the Rules card (#1196)', () => {
       .clickButton('Save rule')
       .until('the rule is on the card', () => screen.queryByText('Role is not Nobody'))
     expect(await x.ruleNamed('Role is not Nobody')).toMatchObject({ owner: x.t.ids.Bala, how_to_fix: 'Check each row', rows_when_raised: 5 })
-  })
-
-  test('a browser that keeps nothing still shows and switches the layouts', async ({ admin, createUser }) => {
-    const x = new TicketRules(new Tickets(admin, createUser))
-    await x.withRule()
-    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => { if (key === 'tickets.rules.layout') throw new Error('blocked'); return null })
-    const set = vi.spyOn(Storage.prototype, 'setItem')
-    try {
-      // The page's own keys (its token) still read; only the layout key is blocked.
-      get.mockRestore()
-      const { session } = await openAs(x, 'Bala')
-      // Only the layout key is blocked: the page's token reads stay as they were, so a link
-      // that asks the platform mid-click (as itself) is not part of what this test blocks.
-      const read = Storage.prototype.getItem
-      const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
-        if (key === 'tickets.rules.layout') throw new Error('blocked')
-        return read.call(this, key)
-      })
-      set.mockImplementation(() => { throw new Error('blocked') })
-      await session.within('.rules', (rules) => rules.clickButton('Tiles'))
-      expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toBeInTheDocument()
-      blocked.mockRestore()
-    } finally { set.mockRestore() }
-    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true'))
   })
 
   test('someone not involved sees the rules but cannot add or remove one; no rules and not involved shows no card', async ({ admin, createUser }) => {

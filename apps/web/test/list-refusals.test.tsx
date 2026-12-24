@@ -136,3 +136,16 @@ test('a bulk edit the network drops says the bulk edit failed', async ({ admin }
   fireEvent.click(screen.getByTestId('bulk-edit-apply'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent('Bulk edit failed')
 })
+
+test("a bulk delete refused for a reason about no one row says it in the server's words", async ({ admin }) => {
+  await seed(admin, 'Lrf Whole')
+  const rows = await open(admin, 'Lrf Whole')
+  await waitFor(() => expect(within(rows).getAllByTestId('row-check').length).toBeGreaterThan(0))
+  fireEvent.click(within(rows).getAllByTestId('row-check')[0])
+  await screen.findByTestId('bulk-delete')
+  // Someone renames the Table meanwhile.
+  await admin.post(`/api/table_def/${enc('Lrf Whole')}/rename`, { to: 'Lrf Moved' })
+  fireEvent.click(screen.getByTestId('bulk-delete'))
+  fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
+  expect(await screen.findByTestId('bulk-error')).toHaveTextContent(/Lrf Whole was renamed to Lrf Moved/)
+})

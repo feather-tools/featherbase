@@ -1,10 +1,5 @@
+import type { MappableColumn } from '@featherbase/ui-kit/import'
 import type { ColumnCombine, InferredTableDef } from 'shared'
-
-export interface MappableColumn {
-  column_name: string
-  label: string | null
-  column_type: string
-}
 
 export interface SheetPlan {
   // 'skip' means "parked — not selected on the overview". It is set ONLY by
@@ -23,6 +18,9 @@ export interface SheetPlan {
   // #993: set when nothing on the column step can fix the failure, so its
   // "Fix it" points to Past imports instead.
   failureAtPastImports?: boolean
+  // #1759: this target's import stopped with rows in, or perhaps in. Kept with
+  // the plan, so a restored import still asks before adding them again.
+  stopped?: boolean
   // #211: columns the USER declared to be one, which folding could never
   // work out — `Store Code` and `Store Name` are the same store to them and
   // to nothing else. Applied on top of the folded set, so the column grid,
@@ -71,6 +69,7 @@ export interface SheetPlan {
   check: {
     fields_updated?: number
     fields_kept?: number
+    fields_unseen?: number
     changed: number
     unchanged: number
     rows_kept: number
@@ -83,7 +82,7 @@ export interface SheetPlan {
     skipped: number
     // #201: a merge group's rows come from several sheets, so a failure has
     // to say WHICH — a row number is only true against its own sheet.
-    failed: { sheetIndex: number; sourceIndex: number; message: string }[]
+    failed: { sheetIndex: number; sourceIndex: number; message: string; forbidden?: boolean }[]
   } | null
   result: {
     updated: number

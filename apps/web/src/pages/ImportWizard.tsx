@@ -10,19 +10,31 @@ import { ApiError, api, listResource } from '../lib/api'
 import { ImportOverview, type GroupMode } from '../components/ImportOverview'
 import { NamingControl } from '../components/NamingControl'
 import { RevertControl, RunHistory } from '../components/ImportRunHistory'
-import { SheetPreview } from '../components/ImportSheetPreview'
-import { ImportPreviewFacts, KeySuggestions, UpsertPreview } from '../components/ImportUpsertPreview'
 import { SUGGEST_MIN_SCORE, TargetPicker, TargetRowCount, fetchTargets } from '../components/ImportTargetPicker'
 import { COLUMN_TYPES } from '../lib/meta'
 import { refusalMessage } from '../lib/table-refusal'
 import {
+  AppendWarning,
+  CONFIRM_UPDATES_OVER,
+  CheckResult,
+  ColumnMatching,
+  ConfirmUpdates,
+  FileDrop,
+  MatchKey,
+  SheetPreview,
+  confirmsCount,
   countDataRows,
   excelRow,
   isImportableFile,
+  mappedColumns,
+  importFinished,
+  importStopped,
+  noteStoppedImport,
   parseWorkbook,
+  rowCount,
   type ParsedSheet,
-} from '../lib/parse-file'
-import { analyzeImportKeys, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
+} from '@featherbase/ui-kit/import'
+import { rowsAlreadyThere, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
 import {
   clearSession,
   loadDecisions,
@@ -34,34 +46,18 @@ import {
   type ImportDecisions,
 } from '../lib/import-session'
 import type { SheetPlan } from '../lib/import-plan'
-import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount } from '@featherbase/ui-kit/internal'
-
-// #993: "1 row", never "1 rows".
-const rowCount = (n: number) => `${fmtCount(n)} ${n === 1 ? 'row' : 'rows'}`
+import { Notice, buttonClasses, cardClasses, inputClasses, labelClasses, pillClasses, touchLinkClasses, Select } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 
 // #993: rows a Table made by an earlier attempt already holds. Importing again
 // would double them, and nothing on the column step can fix that.
 class HeldRowsError extends ApiError {}
-
-/**
- * Type-to-confirm for an update run: the prompt shows the count with Indian
- * grouping (1,23,456), so the typed value matches with or without the commas.
- */
-export function confirmsCount(typed: string, total: number): boolean {
-  return typed.trim().replace(/,/g, '') === String(total)
-}
 
 // IMP-010: the Import wizard. Drop a CSV or a whole workbook; every sheet
 // gets a target — a new Table (inferred, like the builder) or an existing
 // one (columns auto-mapped by name/label; the suggestion itself is scored on
 // column overlap, so a renamed file or sheet still finds its Table). Dry-run
 // validates against the server before anything is written.
-
-// UPS-H1 (owner decision 2026-08-11): beyond this many updates in one run,
-// the count must be typed back — the preview is passive, typing 1,200 is not.
-const CONFIRM_UPDATES_OVER = 20
-const ERRORS_ON_SCREEN = 5 // failures listed inline; the log keeps more
 // #738: a text-sized link in the grid header is thumb-tall at phone width
 // even under a mouse, as touchLinkClasses makes it on any touch screen.
 const PHONE_LINK = 'max-sm:inline-flex max-sm:min-h-touch max-sm:items-center'
@@ -113,11 +109,9 @@ export function ImportWizard() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const search = useSearch({ strict: false }) as { table?: string }
-  const fileInput = useRef<HTMLInputElement>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [sheets, setSheets] = useState<ParsedSheet[]>([])
   const [plans, setPlans] = useState<SheetPlan[]>([])
-  const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [done, setDone] = useState(false)
@@ -193,7 +187,7 @@ export function ImportWizard() {
   // Check results, remembered suggestions and transient errors are not choices.
   const guardIdentity = useMemo(() => JSON.stringify({
     fileName, batchId, sheets, selected,
-    plans: plans.map(({ check, result, failure, suggested, ...choices }) => ({ ...choices, landed: !!result })),
+    plans: plans.map(({ check, result, failure, failureAtPastImports, stopped, suggested, ...choices }) => ({ ...choices, landed: !!result })),
   }), [fileName, batchId, sheets, selected, plans])
   const currentGuardIdentity = useRef(guardIdentity)
   currentGuardIdentity.current = guardIdentity
@@ -351,7 +345,7 @@ export function ImportWizard() {
 
   function setPlan(i: number, patch: Partial<SheetPlan>) {
     setPlans((ps) =>
-      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined } : p)),
+      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined, stopped: p.stopped && (patch.table ?? p.table) === p.table } : p)),
     )
     // A changed plan invalidates a pending typed confirmation — its total
     // was computed for the previous mapping/key.
@@ -717,17 +711,6 @@ export function ImportWizard() {
     return plan.id_pattern ?? DEFAULT_ID_PATTERN
   }
 
-  // The mapped target columns of an existing-mode run — the `columns` the
-  // server needs so UPS-R3's 'clear' knows which absent cells were
-  // mapped-but-empty rather than simply unmapped.
-  function mappedTargets(plan: SheetPlan): string[] {
-    return [
-      ...new Set(
-        plan.mapping.filter((m, idx): m is string => m !== null && plan.include[idx]),
-      ),
-    ]
-  }
-
   // Rows for a new-Table plan: 1:1 with the inferred (possibly renamed)
   // columns; blank-named and unchecked columns are dropped.
   function newTableRows(sheet: ParsedSheet, plan: SheetPlan) {
@@ -821,12 +804,14 @@ export function ImportWizard() {
     return {
       key_column: plan.key,
       empty_cells: plan.empty_cells,
-      columns: mappedTargets(plan),
+      columns: mappedColumns(plan),
     }
   }
 
   // Gate keys across the entire target before sending any member, but keep
   // each row's sheet and source index for Check, failures and Import Logs.
+  const sheetNames = (plan: SheetPlan) => plan.members.map((m) => sheets[m].sheetName)
+
   function targetParts(plan: SheetPlan) {
     const parts = plan.members.map((sheetIndex) => {
       const sheet = memberSheet(plan, sheetIndex)
@@ -859,8 +844,8 @@ export function ImportWizard() {
         if (i !== only) continue
         // #201: rehearse member by member, exactly as the import will send
         // them, so a reported row number is true against its own sheet.
-        const totals = { valid: 0, updated: 0, changed: 0, unchanged: 0, inserted: 0, skipped: 0, fields_updated: 0, fields_kept: 0, rows_kept: 0, conflicts: 0, retired: 0, tracks_changes: null as boolean | null }
-        const failed: { sheetIndex: number; sourceIndex: number; message: string }[] = []
+        const totals = { valid: 0, updated: 0, changed: 0, unchanged: 0, inserted: 0, skipped: 0, fields_updated: 0, fields_kept: 0, fields_unseen: 0, rows_kept: 0, conflicts: 0, retired: 0, tracks_changes: null as boolean | null }
+        const failed: { sheetIndex: number; sourceIndex: number; message: string; forbidden?: boolean }[] = []
         if (plan.mode === 'new') {
           const parts = targetParts(plan)
           const problems = await linkProblems(plan, parts)
@@ -893,6 +878,7 @@ export function ImportWizard() {
           })
           totals.fields_updated += report.fields_updated
           totals.fields_kept += report.fields_kept
+          totals.fields_unseen += report.fields_unseen
           totals.changed += report.changed
           totals.unchanged += report.unchanged
           totals.rows_kept += report.rows_kept
@@ -945,8 +931,9 @@ export function ImportWizard() {
             })
             changes += report.changed
           } else {
-            const candidates = await analyzeImportKeys({ table: plan.table, columns: mappedTargets(plan), rows })
-            if (candidates.some((c) => c.complete)) overlaps.push({ index: i, table: plan.table, rows: rows.length })
+            const again = plan.stopped || importStopped(plan.table, fileName!, sheetNames(plan)) ||
+              await rowsAlreadyThere({ table: plan.table, columns: mappedColumns(plan), rows })
+            if (again) overlaps.push({ index: i, table: plan.table, rows: rows.length })
           }
         } catch (err) {
           const message = refusalMessage(err, 'Import safety check failed')
@@ -1008,7 +995,14 @@ export function ImportWizard() {
         // the Table — and Past imports then calls it pre-existing and will
         // not offer to delete it.
         let creationStamped = false
-        for (const { sheetIndex: m, rows, skipped, failed: duplicates } of targetParts(plan)) {
+        const parts = targetParts(plan)
+        // #1667: one of these would refuse the whole file.
+        const leaveOut = (m: number) => plan.check?.failed.filter((f) => f.sheetIndex === m)
+        const toSend = (part: (typeof parts)[number]) => part.rows.length - (leaveOut(part.sheetIndex)?.filter((f) => f.forbidden).length ?? 0)
+        const allRows = parts.reduce((n, part) => n + toSend(part), 0)
+        let sentRows = 0
+        for (const part of parts) {
+          const { sheetIndex: m, rows, skipped, failed: duplicates } = part
           const sheet = sheets[m]
           total.skipped += skipped
           failed.push(...duplicates)
@@ -1018,6 +1012,8 @@ export function ImportWizard() {
             rows,
             upsert: plan.mode === 'existing' ? upsertArgs(plan) : null,
             columnLabel: plan.mode === 'existing' ? headerLabel(memberSheet(plan, m), plan) : undefined,
+            leaveOut: leaveOut(m),
+            of: { before: sentRows, total: allRows },
             // IMP-011: recorded in the Import Log alongside the counts.
             context: (part, parts) => ({
               file_name: fileName!,
@@ -1034,6 +1030,7 @@ export function ImportWizard() {
               ),
           })
           creationStamped = true
+          sentRows += toSend(part)
           total.updated += report.updated
           total.inserted += report.inserted
           failed.push(...report.failed.map((f) => ({ ...f, sheetIndex: m })))
@@ -1045,10 +1042,11 @@ export function ImportWizard() {
         if (plan.mode === 'new' && failed.length && !total.inserted && !total.updated)
           throw new ApiError(417, 'ValidationError', `${failed.length === 1 ? 'the 1 row was' : `all ${fmtCount(failed.length)} rows were`} refused (first: ${failLabel(plan, failed[0])})`)
         rowsRefused += failed.length
+        importFinished(plan.table, fileName!, sheetNames(plan))
         setPlans((ps) =>
           ps.map((p, j) =>
             j === i
-              ? { ...p, result: { ...total, failed, run_id: runId } }
+              ? { ...p, stopped: false, result: { ...total, failed, run_id: runId } }
               : p,
           ),
         )
@@ -1058,10 +1056,12 @@ export function ImportWizard() {
           // Recorded, named, and the run continues. A target that threw is
           // not the same as one that imported nothing, so it says which.
           failedTargets.push(plan.table)
-          const message = refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
+          // A new Table's next attempt says how many rows it holds, and refuses (makeNewTable).
+          const stopped = plan.mode === 'existing' ? noteStoppedImport(err, plan.table, fileName!, sheetNames(plan)) : null
+          const message = stopped ?? refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
           const atPastImports = err instanceof HeldRowsError
           setPlans((ps) =>
-            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports } : p)),
+            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports, stopped: p.stopped || stopped !== null } : p)),
           )
         }
       }
@@ -1171,26 +1171,7 @@ export function ImportWizard() {
     <div data-testid="import-wizard" className="max-w-4xl">
       <h1 className="mb-4 text-xl font-semibold text-ink">{adminPageTitle('import')}</h1>
 
-      <div
-        data-testid="iw-dropzone"
-        onClick={() => fileInput.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDragging(false)
-          const file = e.dataTransfer.files[0]
-          if (file) void loadFile(file)
-        }}
-        className={`mb-4 cursor-pointer rounded-md border-2 border-dashed px-4 py-6 text-center text-sm transition-colors ${
-          dragging
-            ? 'border-action bg-action-tint text-action'
-            : 'border-border-control text-ink-muted hover:border-action'
-        }`}
-      >
+      <FileDrop onFile={(file) => void loadFile(file)}>
         {fileName && needsFile ? (
           <span data-testid="iw-file-name">
             Drop <strong>{fileName}</strong> again to carry on
@@ -1202,18 +1183,7 @@ export function ImportWizard() {
         ) : (
           <>Drag & drop a CSV or Excel workbook here — every sheet becomes an import — or click to browse</>
         )}
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".csv,.tsv,.xlsx,.xlsm,.xls"
-          data-testid="iw-file-input"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            if (file) void loadFile(file)
-          }}
-        />
-      </div>
+      </FileDrop>
 
       {/* #204: what was decided outlived the page; the rows did not. Say
           exactly what is being held and what is needed, because a wizard that
@@ -1776,7 +1746,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="label"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
@@ -1794,11 +1764,11 @@ export function ImportWizard() {
                             }
                             data-rowfield="column_name"
                             placeholder="(skip)"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
-                          <select
+                          <Select
                             value={c.column_type}
                             onChange={(e) =>
                               setPlan(i, {
@@ -1811,7 +1781,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="column_type"
-                            className="rounded border border-border px-1 py-0.5"
+                            className="w-auto min-h-0 px-2 py-1 text-sm"
                           >
                             {COLUMN_TYPES.map((t) => {
                               // #993: a Choice needs options, and a column with no values has none to offer.
@@ -1823,7 +1793,7 @@ export function ImportWizard() {
                                 </option>
                               )
                             })}
-                          </select>
+                          </Select>
                         </td>
                         <td
                           className="px-2 py-1 text-xs text-ink-muted"
@@ -1831,7 +1801,7 @@ export function ImportWizard() {
                           title={c.column_type === 'Choice' ? c.choices?.split('\n').join(', ') : undefined}
                         >
                           {c.column_type === 'Reference' ? (
-                            <select
+                            <Select
                               value={c.reference_table ?? ''}
                               onChange={(e) =>
                                 setPlan(i, {
@@ -1845,7 +1815,7 @@ export function ImportWizard() {
                               }
                               aria-label={`Table ${c.label || c.column_name} links to`}
                               data-rowfield="reference_table"
-                              className="w-40 rounded border border-border px-1 py-0.5 text-sm text-ink"
+                              className="w-40 min-h-0 px-2 py-1 text-sm"
                             >
                               <option value="">Choose a Table…</option>
                               {(targets.data ?? []).map((t) => (
@@ -1853,7 +1823,7 @@ export function ImportWizard() {
                                   {t.name}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           ) : c.column_type === 'Choice' ? optionsPreview(c.choices) : ''}
                         </td>
                       </tr>
@@ -2039,214 +2009,26 @@ export function ImportWizard() {
                 <div className="mb-1 text-xs text-ink-muted" data-testid={`iw-mapped-count-${i}`}>
                   {mappedCount} of {sheet.headers.length} file columns mapped
                 </div>
-                <table className="w-full text-sm" data-testid={`iw-mapping-${i}`}>
-                  <thead className="bg-subtle text-xs text-ink-muted">
-                    <tr>
-                      <th className="px-2 py-1">Use</th>
-                      <th className="px-2 py-1">File column</th>
-                      <th className="px-2 py-1">→ {plan.table} column</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sheet.headers.map((h, hi) => {
-                      // #408: a header that is no longer a field of this Table is refused, with a pointer.
-                      const retired = retiredColumnNotice(plan.table, h)
-                      return (
-                      <tr
-                        key={hi}
-                        className={`border-t border-border ${plan.include[hi] && !retired ? '' : 'opacity-40'}`}
-                      >
-                        {/* Skipping is the checkbox, same as the new-Table
-                            grid — not a buried option inside the select. */}
-                        <td className="px-2 py-1">
-                          <label className="cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={plan.include[hi] && !retired}
-                              disabled={Boolean(retired)}
-                              onChange={(e) => {
-                                const include = plan.include.map((v, j) =>
-                                  j === hi ? e.target.checked : v,
-                                )
-                                setPlan(i, {
-                                  include,
-                                  // Unticking the key's file column strands the
-                                  // match key — clear it rather than match on
-                                  // a column that no longer imports.
-                                  key:
-                                    plan.key &&
-                                    plan.mapping.some((m, j) => m === plan.key && include[j])
-                                      ? plan.key
-                                      : null,
-                                })
-                              }}
-                              data-testid={`iw-map-use-${i}-${hi}`}
-                              data-rowfield="include"
-                            />
-                          </label>
-                        </td>
-                        <td className="px-2 py-1 text-ink">
-                          {h || <em>(blank)</em>}
-                          {retired && (
-                            <div className="text-xs text-caution" data-testid={`iw-retired-${i}-${hi}`}>
-                              {retired}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-1 py-1">
-                          <select
-                            value={retired ? '' : (plan.mapping[hi] ?? '')}
-                            disabled={Boolean(retired)}
-                            onChange={(e) => {
-                              const mapping = plan.mapping.map((m, j) =>
-                                j === hi ? e.target.value || null : m,
-                              )
-                              const include = plan.include.map((v, j) =>
-                                // Picking a column is intent — re-check the row.
-                                j === hi ? Boolean(e.target.value) : v,
-                              )
-                              setPlan(i, {
-                                mapping,
-                                include,
-                                // A remapped file column can strand the match
-                                // key — an unmapped key is no key at all.
-                                key:
-                                  plan.key && mapping.some((m, j) => m === plan.key && include[j])
-                                    ? plan.key
-                                    : null,
-                              })
-                            }}
-                            data-testid={`iw-map-${i}-${hi}`}
-                            className="rounded border border-border px-1 py-0.5"
-                          >
-                            <option value="">— pick a column —</option>
-                            {/* UPS-R4: the Row ID is a first-class mapping
-                                target — the file's own codes become the ids,
-                                verbatim; the series continues for rows the
-                                file leaves blank. */}
-                            <option value="row_id">Row ID</option>
-                            {/* Label AND real column name: labels preserve
-                                however the source file spelled its headers,
-                                so the snake_case identity disambiguates. */}
-                            {targetCols.filter((c) => !retiredColumnNotice(plan.table, c.column_name)).map((c) => (
-                              <option key={c.column_name} value={c.column_name}>
-                                {c.label && c.label !== c.column_name
-                                  ? `${c.label} · ${c.column_name}`
-                                  : c.column_name}{' '}
-                                ({c.column_type})
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    )})}
-                  </tbody>
-                </table>
-
-                {/* UPS-J1.2/J1.3: the Match key control — a real labelled,
-                    keyboard-reachable control in the mapping step. Default
-                    none: append-always stays the default; upsert is opt-in
-                    per run. The empty-cells choice (UPS-R3) appears only
-                    once a key is set, defaulting to keep. */}
-                {(() => {
-                  const keyOptions = [
-                    ...new Set(
-                      plan.mapping.filter(
-                        (m, idx): m is string => m !== null && plan.include[idx],
-                      ),
-                    ),
-                  ]
-                  const keyLabel = (col: string) => {
-                    if (col === 'row_id') return 'Row ID'
-                    const c = targetCols.find((tc) => tc.column_name === col)
-                    return c?.label && c.label !== c.column_name
-                      ? `${c.label} · ${c.column_name}`
-                      : col
-                  }
-                  // The suggestion speaks the column's friendly name — "Match
-                  // on Zone Name, as last time" (UPS-J1.2), not the select's
-                  // disambiguated idiom.
-                  const friendly = (col: string) =>
-                    col === 'row_id'
-                      ? 'Row ID'
-                      : (targetCols.find((tc) => tc.column_name === col)?.label ?? col)
-                  return (
-                    <div className="mt-2 border-t border-border pt-2">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <label htmlFor={`iw-key-${i}`} className={labelClasses('m-0')}>
-                          Match key
-                        </label>
-                        <select
-                          id={`iw-key-${i}`}
-                          value={plan.key ?? ''}
-                          onChange={(e) => setPlan(i, { key: e.target.value || null })}
-                          data-testid={`iw-key-${i}`}
-                          className="rounded border border-border px-1 py-0.5 text-sm"
-                        >
-                          <option value="">— none: append every row —</option>
-                          {keyOptions.map((col) => (
-                            <option key={col} value={col}>
-                              {keyLabel(col)}
-                            </option>
-                          ))}
-                        </select>
-                        {plan.key && (
-                          <span
-                            className="flex items-center gap-2 text-sm"
-                            data-testid={`iw-empty-cells-${i}`}
-                          >
-                            <span className={labelClasses('m-0')}>Empty cells</span>
-                            <label className="flex items-center gap-1">
-                              <input
-                                type="radio"
-                                name={`iw-empty-${i}`}
-                                checked={plan.empty_cells === 'keep'}
-                                onChange={() => setPlan(i, { empty_cells: 'keep' })}
-                                data-testid={`iw-empty-keep-${i}`}
-                              />
-                              keep existing values
-                            </label>
-                            <label className="flex items-center gap-1">
-                              <input
-                                type="radio"
-                                name={`iw-empty-${i}`}
-                                checked={plan.empty_cells === 'clear'}
-                                onChange={() => setPlan(i, { empty_cells: 'clear' })}
-                                data-testid={`iw-empty-clear-${i}`}
-                              />
-                              clear them
-                            </label>
-                          </span>
-                        )}
-                      </div>
-                      <KeySuggestions
-                        i={i}
-                        table={plan.table}
-                        rows={mappedRows(sheet, plan)}
-                        columns={keyOptions}
-                        suggested={plan.suggested}
-                        label={friendly}
-                        onAccept={(key, empty_cells) => setPlan(i, { key, empty_cells })}
-                      />
-                      {plan.key && (
-                        <p className="mt-1 text-xs text-ink-muted">
-                          Matching on {friendly(plan.key)}, rather than appending every row.
-                        </p>
-                      )}
-                      {plan.key && (
-                        <UpsertPreview
-                          i={i}
-                          table={plan.table}
-                          keyColumn={plan.key}
-                          emptyCells={plan.empty_cells}
-                          columns={keyOptions}
-                          rows={mappedRows(sheet, plan)}
-                          skipped={countDataRows(sheet.rows) - mappedRows(sheet, plan).length}
-                        />
-                      )}
-                    </div>
-                  )
-                })()}
+                <ColumnMatching
+                  i={i}
+                  to={plan.table}
+                  headers={sheet.headers}
+                  columns={targetCols}
+                  choice={plan}
+                  refused={(header) => retiredColumnNotice(plan.table, header) ?? null}
+                  onChange={(next) => setPlan(i, next)}
+                />
+                <MatchKey
+                  i={i}
+                  table={plan.table}
+                  columns={targetCols}
+                  keys={mappedColumns(plan)}
+                  choice={plan}
+                  rows={mappedRows(sheet, plan)}
+                  skipped={countDataRows(sheet.rows) - mappedRows(sheet, plan).length}
+                  suggested={plan.suggested}
+                  onChange={(next) => setPlan(i, next)}
+                />
               </>
             )}
 
@@ -2268,39 +2050,13 @@ export function ImportWizard() {
             ))}
 
             {plan.check && (
-              <div className="mt-2 text-sm" data-testid={`iw-check-${i}`}>
-                {/* Matched rows are not necessarily changed rows. */}
-                {plan.check.failed.length === 0 ? (
-                  <span className="text-positive">
-                    {plan.check.valid === 1
-                      ? `✓ The 1 row ${plan.mode === 'new' ? 'links to a row in its Table' : 'is ready to import'}`
-                      : `✓ All ${fmtCount(plan.check.valid)} rows ${plan.mode === 'new' ? 'link to a row in their Table' : 'are ready to import'}`}
-                  </span>
-                ) : (
-                  <span className="text-negative">
-                    {rowCount(plan.check.valid)} ready, {fmtCount(plan.check.failed.length)} with problems:{' '}
-                    {plan.check.failed
-                      .slice(0, ERRORS_ON_SCREEN)
-                      .map((f) => failLabel(plan, f))
-                      .join('; ')}
-                    {plan.check.failed.length > 5 && ` … and ${plan.check.failed.length - 5} more`}
-                  </span>
-                )}
-                {plan.key == null && plan.check.tracks_changes === false && (
-                  <Notice tone="caution" className="mt-2">This Table does not keep change history. Imports overwrite existing values, including hand edits.</Notice>
-                )}
-                {plan.key != null && (
-                  <div className="mt-2 text-ink" data-testid={`iw-check-fields-${i}`}>
-                    <ImportPreviewFacts report={plan.check} />
-                  </div>
-                )}
-                {plan.check.skipped > 0 && (
-                  <span className="ml-1 text-ink-muted" data-testid={`iw-check-skipped-${i}`}>
-                    ({rowCount(plan.check.skipped)} {plan.check.skipped === 1 ? 'has' : 'have'} no data in the imported columns and will be
-                    skipped)
-                  </span>
-                )}
-              </div>
+              <CheckResult
+                i={i}
+                check={plan.check}
+                matched={plan.key != null}
+                ready={plan.mode === 'new' ? { one: 'links to a row in its Table', all: 'link to a row in their Table' } : undefined}
+                failLabel={(f) => failLabel(plan, f)}
+              />
             )}
           </div>
         )
@@ -2366,7 +2122,7 @@ export function ImportWizard() {
                       {plan.result.skipped > 0 &&
                         ` (${rowCount(plan.result.skipped)} had no data in the imported columns and ${plan.result.skipped === 1 ? 'was' : 'were'} skipped)`}
                     </span>
-                    <RevertControl i={i} table={plan.table} runId={plan.result.run_id} />
+                    <div className="mt-1"><RevertControl i={i} table={plan.table} runId={plan.result.run_id} /></div>
                   </div>
                 )}
               </div>
@@ -2392,7 +2148,7 @@ export function ImportWizard() {
           data-testid="iw-done"
         >
           {runOutcome.failed.length > 0
-            ? `Imported ${fmtCount(runOutcome.imported)}; ${fmtCount(runOutcome.failed.length)} failed: ${runOutcome.failed.join(', ')}.`
+            ? `${runOutcome.imported ? `Imported ${fmtCount(runOutcome.imported)}; ` : ''}${fmtCount(runOutcome.failed.length)} failed: ${runOutcome.failed.join(', ')}.`
             : runOutcome.remaining > 0
               ? `Imported ${fmtCount(runOutcome.imported)}; ${fmtCount(runOutcome.remaining)} still to import.`
               : runOutcome.refused
@@ -2421,46 +2177,23 @@ export function ImportWizard() {
             </span>
           )}
           {confirmUpdates && (
-            <span
-              className="mr-2 rounded bg-caution-tint px-2 py-1 text-sm text-caution"
-              data-testid="iw-confirm-updates"
-            >
-              This import will <strong>change {fmtCount(confirmUpdates.total)} existing rows</strong>. Type{' '}
-              <strong>{fmtCount(confirmUpdates.total)}</strong> to confirm:{' '}
-              <input
-                className={inputClasses('mx-1 w-24 py-0.5')}
-                data-testid="iw-confirm-input"
-                aria-label={`Type ${fmtCount(confirmUpdates.total)} to confirm changing ${fmtCount(confirmUpdates.total)} rows`}
-                value={confirmUpdates.typed}
-                onChange={(e) => setConfirmUpdates({ ...confirmUpdates, typed: e.target.value })}
-              />
-              <button
-                className={buttonClasses({ variant: 'primary', className: 'py-0.5 disabled:opacity-40' })}
-                data-testid="iw-confirm-go"
-                disabled={!!busy || !confirmsCount(confirmUpdates.typed, confirmUpdates.total)}
-                onClick={() => void runImport(confirmUpdates.only)}
-              >
-                Change {fmtCount(confirmUpdates.total)} rows
-              </button>
-            </span>
+            <ConfirmUpdates
+              total={confirmUpdates.total}
+              typed={confirmUpdates.typed}
+              busy={!!busy}
+              onTyped={(typed) => setConfirmUpdates({ ...confirmUpdates, typed })}
+              onGo={() => void runImport(confirmUpdates.only)}
+            />
           )}
           {appendWarning && !confirmUpdates && (
-            <div className="rounded bg-caution-tint px-2 py-1 text-sm text-caution" data-testid="iw-append-warning">
-              Appending adds {fmtCount(appendWarning.targets.reduce((n, t) => n + t.rows, 0))} more rows
-              {' '}to {appendWarning.targets.map((t) => t.table).join(', ')} rather than matching existing rows.
-              {' '}Choose a matching column above instead, or deliberately add another set.
-              <label className="mx-2 inline-flex items-center gap-1">
-                <input type="checkbox" data-testid="iw-append-ack" checked={appendWarning.acknowledged}
-                  onChange={(e) => setAppendWarning({ ...appendWarning, acknowledged: e.target.checked })} />
-                Add another set of rows
-              </label>
-              <button type="button" data-testid="iw-append-go"
-                className={buttonClasses({ variant: 'primary', className: 'py-0.5 disabled:opacity-40' })}
-                disabled={!!busy || !appendWarning.acknowledged}
-                onClick={() => void runImport(appendWarning.only)}>
-                Append deliberately
-              </button>
-            </div>
+            <AppendWarning
+              rows={appendWarning.targets.reduce((n, t) => n + t.rows, 0)}
+              to={appendWarning.targets.map((t) => t.table).join(', ')}
+              acknowledged={appendWarning.acknowledged}
+              busy={!!busy}
+              onAcknowledge={(acknowledged) => setAppendWarning({ ...appendWarning, acknowledged })}
+              onGo={() => void runImport(appendWarning.only)}
+            />
           )}
           {/* #202: import THIS target, then step on. The owner asked to
               "import and then go to that screen where the row is imported"

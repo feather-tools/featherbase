@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest'
+import { sql } from '../src/db'
 import { deleteStored } from '../src/storage'
 import { test } from './pg-test'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
@@ -112,36 +113,38 @@ describe('FILE-003: private files via signed URLs', () => {
   })
 })
 
-describe('A private file opens through a short-lived link', () => {
-  test('a link already handed out keeps working after the share that allowed it is removed', async ({
-    admin,
-    createUser,
-    api,
-  }) => {
-    // A reader with NO role grant, only a share on the one row.
-    const { docName, outsider, fileUrl } = await setup(admin, createUser)
+describe('A private file’s link works for a short time', () => {
+  test('a link handed out by a role still works after the role is taken away, and no new one is given', async ({ admin, createUser, api }) => {
+    const { reader, fileUrl } = await setup(admin, createUser)
     try {
-      const share = await admin.post<{ row_id: string }>('/api/save_row', {
-        table: 'Share',
-        row: { share_table: DT, share_name: docName, person: outsider.user, read: true },
-      })
-      const { signed_url } = await outsider.get<{ signed_url: string }>(
-        `/api/signed_url?file_url=${encodeURIComponent(fileUrl)}`,
-      )
+      const mint = () => reader.get<{ signed_url: string }>(`/api/signed_url?file_url=${encodeURIComponent(fileUrl)}`)
+      const { signed_url } = await mint()
+      await sql`delete from has_role where parent = ${reader.user!} and role = ${READER_ROLE}`
       await expectStatus(await api.fetch(signed_url), 200)
-
-      await admin.delete(`/api/table/Share/${share.row_id}`)
-
-      // The link in hand still works until it expires…
-      const served = await api.fetch(signed_url)
-      await expectStatus(served, 200)
-      expect(await served.text()).toBe('classified')
-      // …but access is checked afresh for any new link.
-      await expect(
-        outsider.get(`/api/signed_url?file_url=${encodeURIComponent(fileUrl)}`),
-      ).rejects.toMatchObject({ status: 403 })
-    } finally {
-      await deleteStored(fileUrl).catch(() => {})
-    }
+      await expect(mint()).rejects.toMatchObject({ status: 403 })
+    } finally { await deleteStored(fileUrl).catch(() => {}) }
   })
+})
+
+// #1661: a share closes the record's files at once, so it never hands out a link that works by itself.
+describe('A shared record’s files close with the share', () => {
+  for (const on of ['the record', 'a comment on it'] as const)
+    test(`a file on ${on}: the address in hand stops opening it`, async ({ admin, createUser, api }) => {
+      const { docName, outsider, fileUrl } = await setup(admin, createUser)
+      try {
+        if (on === 'a comment on it') {
+          await grantRole(admin, { table: 'Comment', role: 'All', can_read: true })
+          const comment = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Comment', row: { ref_table: DT, ref_name: docName, content: 'see this' } })
+          await sql`update file set ref_table = 'Comment', ref_name = ${comment.row_id} where file_url = ${fileUrl}`
+        }
+        const share = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Share', row: { share_table: DT, share_name: docName, person: outsider.user, read: true } })
+        const { signed_url } = await outsider.get<{ signed_url: string }>(`/api/signed_url?file_url=${encodeURIComponent(fileUrl)}`)
+        expect(signed_url).not.toContain('signature=')
+        // It opens for them, signed in, and for nobody without a session.
+        await expectStatus(await outsider.fetch(signed_url), 200)
+        await expectStatus(await api.fetch(signed_url), 401)
+        await admin.delete(`/api/table/Share/${share.row_id}`)
+        await expectStatus(await outsider.fetch(signed_url), 403)
+      } finally { await deleteStored(fileUrl).catch(() => {}) }
+    })
 })

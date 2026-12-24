@@ -4,7 +4,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { choiceLabel, type RecordFact } from 'shared'
 import { api } from '../lib/api'
 import { LinkedTitle, RowLink } from '../lib/row-name'
-import { UNSEEN_ROW, useLinkTitle } from '../lib/relations'
+import { UNSEEN_ROW } from 'shared'
+import { useLinkTitle } from '../lib/relations'
 import { useNavigation } from '../lib/navigation'
 import { push } from '../lib/nav-path'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
@@ -14,12 +15,13 @@ import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
 import { OneLine } from './list-one-line'
 import { ActingBy, useRowActingMark } from './ActAs'
-import { Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit/internal'
-import { ArrowDown, ArrowUp } from '@featherbase/ui-kit/internal'
+import { Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
+import { ArrowDown, ArrowUp } from '@featherbase/ui-kit'
 import { RetiredBadge } from './RowRetirement'
-import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit/internal'
+import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit'
 import { Indicator } from './Indicator'
 import { TickCell } from './ListTicks'
+import { RowStar } from './RowStar'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
 
 /** #1224: the columns that record who acted on a row. */
@@ -35,16 +37,13 @@ export function isPrincipalTable(table: string | null | undefined): boolean {
 
 const DATE_TYPES = new Set(['Date', 'Datetime'])
 
-export function cell(value: unknown, columnType: string, settings: Settings): string {
-  if (value == null || value === '') return '—'
-  // #1348 board 2: a yes/no reads Yes or No, in muted grey where it is drawn.
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  return formatValue(columnType, value, settings) || '—'
-}
+import { cellText as cell } from '@featherbase/ui-kit'
 
-// #1015: the row's name stays in view, so it may not take the whole window. Flex
-// keeps its Retired badge beside the link rather than clipped with it.
-export const NAME_CLIP = 'flex max-w-64 items-center [&>a]:min-w-0 [&>a]:truncate'
+export { cell }
+
+import { NAME_CLIP, SelectRow } from '@featherbase/ui-kit'
+
+export { NAME_CLIP }
 
 // One list row (+ its optional expanded child-rows row). Extracted so the
 // chevron and the inline subgrid don't clutter the main table loop.
@@ -66,9 +65,12 @@ export function ListRow({
   titleOpensPane,
   factColumns = [],
   facts,
+  starTable,
 }: {
   row: Record<string, unknown>
   table: string
+  /** #1650: the Table whose records these are: a view's rows are its base Table's. */
+  starTable: string
   columns: ListColumn[]
   settings: Settings
   // What the row's checkbox names it (#514): the row's display title.
@@ -136,19 +138,12 @@ export function ListRow({
         )}
         {selectable && (
           <td className={cellClasses({ density, first: !expandable })}>
-            <label className="cursor-pointer">
-              <input
-                type="checkbox"
-                aria-label={`Select ${shownTitle(title)}`}
-                data-testid="row-check"
-                checked={selected}
-                onChange={onToggleSelect}
-              />
-            </label>
+            <SelectRow title={shownTitle(title)} selected={selected} onToggle={onToggleSelect} />
           </td>
         )}
+        <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
         {columns.map((col, i) => (
-          <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, first: i === 0 && !selectable && !expandable, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
+          <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
             {/* A tick is never clipped: its target reaches past the circle. */}
             {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
@@ -166,7 +161,7 @@ export function ListRow({
       {expanded && (
         <tr data-testid="expanded-row">
           <td
-            colSpan={columns.length + factColumns.length + 2 + (selectable ? 1 : 0)}
+            colSpan={columns.length + factColumns.length + 3 + (selectable ? 1 : 0)}
             className="rounded-lg bg-subtle py-3 pl-10 pr-4"
           >
             <InlineChildren table={table} name={String(row.row_id)} childFields={childFields} />
@@ -212,6 +207,7 @@ export function ListCell({
   // #910: a link opens the linked row in the drill pane, over this list.
   const navigation = useNavigation()
   const nav = navigation?.step.screen === 'list' && navigation.step.table === table ? navigation : null
+  const navigate = useNavigate()
   // #881: a link to a row of any Table reads as a link to the row's own Table.
   const anyTable = shownCol.table_column ? row[shownCol.table_column] : undefined
   const col = shownCol.table_column
@@ -224,6 +220,14 @@ export function ListCell({
         to="/featherbase/admin/table/$table/row/$name"
         search={{ prefill: undefined }}
         params={{ table, name: String(row.row_id) }}
+        // #1678 point 2: the row's own name opens its page with this list, as filtered, as the place before it, so
+        // the path row shows and Back returns to the list. A new tab or a copied link opens the page on its own.
+        onClick={(e) => {
+          // Where the title opens the pane instead, the row took the click first.
+          if (e.defaultPrevented || !nav || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          void navigate({ href: nav.href(push(nav.path, { screen: 'row', table, row: String(row.row_id) })) })
+        }}
         className={touchLinkClasses('font-medium text-action hover:underline')}
       >
         {col.column_name === 'row_id' && isPrincipalTable(table) ? (
@@ -390,7 +394,7 @@ export function PhoneList({
   columns: ListColumn[]
   settings: Settings
   selectable: boolean
-  selected: Set<string>
+  selected: ReadonlySet<string>
   onToggleRow: (name: string) => void
   onSelectPage: (all: boolean) => void
   sort: { field: string; dir: 'asc' | 'desc' } | null
@@ -447,8 +451,7 @@ export function PhoneList({
             id="list-sort-by"
             data-testid="list-sort-by"
             // A long column label is cut, rather than pushing the page sideways.
-            wrapperClassName="min-w-0"
-            className="truncate"
+            className="min-w-0 truncate"
             value={sort?.field ?? ''}
             onChange={(e) => onSort(e.target.value ? { field: e.target.value, dir: sort?.dir ?? 'asc' } : null)}
           >

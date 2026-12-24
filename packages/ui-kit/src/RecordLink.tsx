@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { rowHref } from 'shared'
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
+import { ADDRESS_CHANGE_EVENT, rowHref, withOpenRecord } from 'shared'
 import { cx } from './cx'
 
 // The navigation rule (owner, 16-Nov-2026, #1227): "everything that is a record
@@ -10,20 +10,76 @@ import { cx } from './cx'
 // and whether the viewer may open it.
 
 /** Where a record opens when an app has a page of its own for its Table (a
- *  Dash section, a Tasker task); `undefined` falls back to the Featherbase record. */
-export type RecordPageFor = (table: string, rowId: string) => string | undefined
+ *  Dash section, a Tasker task); `undefined` opens the record inside the app the person is in, and `null` says the
+ *  viewer has no page to open it on, so its name is plain text. */
+export type RecordPageFor = (table: string, rowId: string) => string | null | undefined
 
 const RecordPages = createContext<RecordPageFor>(() => undefined)
 
-/** An app maps its own Tables to its own pages, once, around its screens. */
-export function RecordPagesProvider({ pageFor, children }: { pageFor: RecordPageFor; children: ReactNode }) {
+/** An app maps its own Tables to its own pages, once, around its screens. `offer={false}` keeps the mapping to what is
+ *  inside it: the platform's own parts on an app's page say it. */
+export function RecordPagesProvider({ pageFor, offer = true, children }: { pageFor: RecordPageFor; offer?: boolean; children: ReactNode }) {
   const outer = useContext(RecordPages)
-  return <RecordPages.Provider value={(table, rowId) => pageFor(table, rowId) ?? outer(table, rowId)}>{children}</RecordPages.Provider>
+  const both: RecordPageFor = (table, rowId) => {
+    const page = pageFor(table, rowId)
+    return page === undefined ? outer(table, rowId) : page
+  }
+  const latest = useRef(both)
+  latest.current = both
+  useEffect(() => {
+    if (inTheAdmin || !offer) return
+    const page: RecordPageFor = (table, rowId) => latest.current(table, rowId)
+    const offers = offeredPages()
+    offers.add(page)
+    return () => { offers.delete(page) }
+  }, [offer])
+  return <RecordPages.Provider value={both}>{children}</RecordPages.Provider>
 }
 
-/** Where a record opens: an app's own page for it, else its Featherbase record. */
+// The platform's bar draws an open record beside the app's page with a copy of this kit of its own, which cannot see
+// the app's providers. So each is offered on the window, and the bar's links go where the app's do.
+const OFFERED = Symbol.for('featherbase.record-pages')
+function offeredPages(): Set<RecordPageFor> {
+  const holder = window as unknown as { [OFFERED]?: Set<RecordPageFor> }
+  return (holder[OFFERED] ??= new Set())
+}
+/** Where the app on this page opens a record, as its `RecordPagesProvider`s say; `undefined` where none does. */
+export const pageOffered: RecordPageFor = (table, rowId) => {
+  for (const offer of offeredPages()) {
+    const page = offer(table, rowId)
+    if (page !== undefined) return page
+  }
+  return undefined
+}
+
+// #1744: a person stays in the app they're in. In the Admin a record opens on its own page there; on an app's page it
+// opens inside that app: the address of the page as it is now, with the record open in it (shared's open-record.ts),
+// which the platform's bar draws beside the page. The Admin says once that it is the Admin; the bar on an app's page
+// never does, though it shares the Admin's client.
+let inTheAdmin = false
+/** The Admin's entry calls this once: every record link there opens on the Admin's own page for it. */
+export function thisPageIsTheAdmin(yes = true): void { inTheAdmin = yes }
+
+const MOVES = ['popstate', 'hashchange', ADDRESS_CHANGE_EVENT]
+function onMove(moved: () => void): () => void {
+  if (inTheAdmin) return () => {}
+  for (const move of MOVES) window.addEventListener(move, moved)
+  return () => { for (const move of MOVES) window.removeEventListener(move, moved) }
+}
+const addressNow = () => (inTheAdmin ? '' : window.location.pathname + window.location.search + window.location.hash)
+/** Drawn to HTML with no browser there is no address: the link is said from the page it lands on. */
+const noAddress = () => ''
+
+/** Where a record opens when no page of the app's own is named for it. */
+function useUsualWay(table: string, rowId: string): string {
+  const here = useSyncExternalStore(onMove, addressNow, noAddress)
+  return inTheAdmin ? rowHref(table, rowId) : withOpenRecord(here, { table, row: rowId })
+}
+
+/** Where a record opens: an app's own page for it, else beside the page the person is on (in the Admin, its record). */
 export function useRecordHref(table: string, rowId: string): string {
-  return useContext(RecordPages)(table, rowId) ?? rowHref(table, rowId)
+  const usual = useUsualWay(table, rowId)
+  return useContext(RecordPages)(table, rowId) ?? usual
 }
 
 // Whether the viewer may open a Table's records (#1542): asked once per page of the platform's own list of the Tables
@@ -53,13 +109,24 @@ export function useCanOpen(table: string, ask = true): boolean {
   return ask && can
 }
 
+/** Where this viewer opens a record, or null where they can't: `address` (a page the caller names), else the app's own
+ *  page for it, else inside the app they are in. `given` is whether they may read the record, as RecordLink's
+ *  `canOpen`; nothing else decides. The one place that decides, for every link the kit draws to a record. */
+export function useWayToRecord(table: string, rowId: string, given: boolean | 'ask', address?: string): string | null {
+  const asked = useCanOpen(table, given === 'ask')
+  const page = useContext(RecordPages)(table, rowId)
+  const usual = useUsualWay(table, rowId)
+  const own = address ?? page // null: the app says the viewer has no page to open it on
+  return own === null || !(given === 'ask' ? asked : given) ? null : own ?? usual
+}
+
 /**
  * One Featherbase record, as a link to it.
  *
  * - `name` is the record's readable name; never pass an opaque id as it (a
  *   person's `psn_…`): without a name the link says "Unnamed record".
  * - `detail` is who or what it is, beside the name (#1216: "E1001 · Team
- *   Leader · Lakeside"). `layout="two-lines"` puts it under the name where
+ *   Leader at Lakeside"). `layout="two-lines"` puts it under the name where
  *   there is room; `inline` (the default) after a middle dot.
  * - `canOpen={false}` (the viewer may not open it) is the one case drawn as
  *   plain text, the same words, with no link. `canOpen="ask"` asks the
@@ -67,7 +134,8 @@ export function useCanOpen(table: string, ask = true): boolean {
  * - `inLink` draws the same words inside a row that is itself the link to
  *   this record (a search result): a link may not hold another.
  * - `href` names the destination outright; otherwise an app's page for the
- *   Table (RecordPagesProvider), else the Featherbase record.
+ *   Table (RecordPagesProvider), else the record opens inside the app the
+ *   person is in, beside its page (#1744); in the Admin, on its own page.
  * - `onNavigate` lets a single-page screen open it in place; modified clicks
  *   (new tab, new window) stay the browser's.
  */
@@ -86,10 +154,8 @@ export function RecordLink({
   onNavigate?: (href: string) => void
   className?: string
 }) {
-  const asked = useCanOpen(table, given === 'ask')
-  const canOpen = given === 'ask' ? asked : given
-  const fallback = useRecordHref(table, rowId)
-  const to = href ?? fallback
+  const to = useWayToRecord(table, rowId, given, href)
+  const canOpen = to !== null
   const label = name?.trim() || 'Unnamed record'
   const words = (
     <>
@@ -102,7 +168,7 @@ export function RecordLink({
   const shape = layout === 'two-lines' ? 'inline-flex min-w-0 flex-col' : 'min-w-0'
   if (inLink && canOpen)
     return <span className={cx(shape, 'text-ink', className)} data-record-link="in-link" data-table={table} data-row={rowId}>{words}</span>
-  if (!canOpen)
+  if (to === null)
     return <span className={cx(shape, 'text-ink', className)} data-record-link="text" data-table={table} data-row={rowId}>{words}</span>
   return (
     <a

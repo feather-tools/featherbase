@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DrillPane, PaneSection, RecordLink, RoundTick, Select, buttonClasses, labelClasses } from '@featherbase/ui-kit/internal'
+import { DrillPane, PaneSection, RecordLink, RoundTick, Select, buttonClasses, labelClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import type { TableMeta } from '../lib/meta'
 import { SettingsList } from './SettingsList'
 
-// #1623: Table Settings' Who Can Use It list, and the pane a role opens in beside it. It draws today's rights, as the
-// Permissions page does: Read, Change, Add and Delete, and on a Table whose rows are submitted, Submit, Cancel and
+// #1623: Table Settings' Who Can Use It list, and the pane a role opens in beside it. It draws today's rights:
+// Read, Change, Add and Delete, and on a Table whose rows are submitted, Submit, Cancel and
 // Amend. A tick saves that role's rights at once (POST /api/permissions/:table); the server refuses what it must and
 // the tick goes back. The list of rights is one array, so a new permission model changes it in one place.
 
@@ -22,7 +22,10 @@ const RIGHTS = [
 type Right = (typeof RIGHTS)[number]['key']
 export type Grant = { role: string } & Partial<Record<Right, boolean>>
 
-const rightsOf = (def: TableMeta) => RIGHTS.filter((r) => !('submitted' in r) || def.is_submittable)
+const applies = (def: TableMeta, r: (typeof RIGHTS)[number]) => !('submitted' in r) || Boolean(def.is_submittable)
+// A right that does not apply here (Submit on a Table whose rows are not submitted) still shows where a role holds it,
+// so it can be taken away: left unseen, it would come alive if the rows were submitted later.
+const rightsOf = (def: TableMeta, grants: Grant[] = []) => RIGHTS.filter((r) => applies(def, r) || grants.some((g) => g[r.key]))
 const holdsAny = (g: Grant) => RIGHTS.some((r) => g[r.key])
 const errorOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
@@ -33,7 +36,7 @@ export function usePermissions(table: string) {
   })
 }
 
-/** Saves one role's rights, every one of them, as the Permissions page does. */
+/** Saves one role's rights, every one of them. */
 function useGrantSave(table: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -55,11 +58,14 @@ export function AccessList({ def, open, onOpen, onAdd }: {
   // The role being saved shows its new rights until the server answers.
   const shown = (g: Grant) => (save.isPending && save.variables?.role === g.role ? save.variables : g)
   const canAdd = (perms.data?.roles ?? []).some((role) => !grants.some((g) => g.role === role))
+  const rights = rightsOf(def, grants)
+  const stale = rights.filter((r) => !applies(def, r))
   return (
     <SettingsList
       title="Who Can Use It"
       count={perms.data ? grants.length : undefined}
       action={canAdd && <button type="button" className={buttonClasses()} onClick={onAdd} data-testid="add-role">Add Role</button>}
+      note={stale.length > 0 && <span data-testid="access-stale">{stale.map((r) => r.label).join(', ')} {stale.length === 1 ? 'does' : 'do'} not apply: {def.name}'s rows are not submitted. A role holding {stale.length === 1 ? 'it' : 'them'} would gain {stale.length === 1 ? 'it' : 'them'} if they were; untick to take {stale.length === 1 ? 'it' : 'them'} away.</span>}
       error={save.isError ? errorOf(save.error, 'Could not save the rights') : null}
       state={perms.isPending ? 'loading' : perms.isError ? 'error' : 'ready'}
       rows={grants}
@@ -70,7 +76,7 @@ export function AccessList({ def, open, onOpen, onAdd }: {
         { key: 'role', header: 'Role', cell: (g) => (
           <button type="button" className="text-left text-action hover:underline" onClick={() => onOpen(g.role)} data-testid={`role-open-${g.role}`}>{g.role}</button>
         ) },
-        ...rightsOf(def).map((r) => ({ key: r.key, header: r.label, cell: (g: Grant) => (
+        ...rights.map((r) => ({ key: r.key, header: r.label, cell: (g: Grant) => (
           <RoundTick label={`${r.label}: ${g.role}`} checked={Boolean(shown(g)[r.key])} saving={save.isPending && save.variables?.role === g.role}
             disabled={save.isPending && save.variables?.role !== g.role} onChange={(v) => save.mutate({ ...g, [r.key]: v })} />
         ) })),
@@ -99,7 +105,7 @@ export function RolePane({ def, role, onClose }: { def: TableMeta; role: string;
 function Rights({ def, grant, saving, onChange }: { def: TableMeta; grant: Grant; saving?: boolean; onChange: (grant: Grant) => void }) {
   return (
     <div className="flex flex-wrap gap-x-5 gap-y-2">
-      {rightsOf(def).map((r) => (
+      {rightsOf(def, [grant]).map((r) => (
         <span key={r.key} className="inline-flex items-center gap-2">
           <RoundTick label={r.label} checked={Boolean(grant[r.key])} saving={saving} onChange={(v) => onChange({ ...grant, [r.key]: v })} testid={`role-pane-${r.key}`} />
           <span aria-hidden className="text-sm text-ink">{r.label}</span>

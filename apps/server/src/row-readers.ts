@@ -80,8 +80,8 @@ export const ROW_ATTACHED_TABLES = new Set(['Comment', 'Version', 'File', 'Impor
 // #342: a Version's diff can carry any column of its row, so a reader whose
 // tiers stop short of a column the Table restricts reads its history only
 // through the row's activity, which filters each change.
-export async function seesEveryColumn(user: string, meta: TableMeta, row: StoredRow = NOBODYS_ROW): Promise<boolean> {
-  const reader = await readerFor(user, meta.name, 'read', row)
+export async function seesEveryColumn(user: string, meta: TableMeta, row: StoredRow = NOBODYS_ROW, action: 'read' | 'write' = 'read'): Promise<boolean> {
+  const reader = await readerFor(user, meta.name, action, row)
   if (!meta.columns.every((column) => includesColumn(reader.columns, column))) return false
   for (const column of meta.columns.filter((column) => column.column_type === 'Sub-table')) {
     const child = await getMeta(column.row_table!)

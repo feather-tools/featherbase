@@ -1,4 +1,4 @@
-import { expect, describe } from 'vitest'
+import { expect, describe, vi } from 'vitest'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from './pg-test'
@@ -13,6 +13,9 @@ import { invalidateMeta } from '../src/meta'
 import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
 import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
+import { addLogAsBefore1587, ledgerOf, otherVersion } from './step-checksums-world'
+import { checksum } from '../src/runtime-migrations'
+import { preflightRelease } from '../src/release-preflight'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 
@@ -44,6 +47,32 @@ describe('runtime upgrades', () => {
       await expect(admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })).rejects.toMatchObject({
         status: 417, message: "417 ValidationError: App other names the accent 'purple'; Featherbase provides: blue, green",
       })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  test('a version published under another package name is refused', async ({ admin }) => {
+    const source = resolve('../..', 'test-apps/other')
+    const { directory } = await targetPackage()
+    const declared = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...declared, name: '@someone-else/other' }))
+    try {
+      await discoverPackages([source])
+      await admin.post('/api/install_app', { name: 'other' })
+      await discoverPackages([source, directory])
+      await loadInstalledApps()
+      await expect(admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })).rejects.toMatchObject({
+        status: 417, message: '417 ValidationError: Package identity changes are unsupported',
+      })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  test('a folder whose featherbase.json does not parse is refused by its path, with no name or version to give', async () => {
+    const { directory } = await targetPackage()
+    await writeFile(resolve(directory, 'featherbase.json'), '{ "name":')
+    try {
+      const [failure, ...more] = await discoverPackages([directory])
+      expect(more).toEqual([])
+      expect(failure).toEqual({ path: directory, error: expect.any(String) })
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
@@ -489,7 +518,7 @@ describe('activating an upgrade', () => {
   test('of a version that was never committed is refused', async ({ admin }) => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
-    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed package version')
+    await expectRefused(admin.post('/api/activate_app_upgrade', { name: 'other', version: '9.9.9' }), 417, 'Activate requires the committed app version')
   })
 
   test('that adds mandatory access a drifted Table already has is refused', async ({ admin }) => {
@@ -743,3 +772,97 @@ describe("differences from what an app declares", () => {
   })
 })
 
+
+// #1694: an app an older platform installed holds a ledger whose checksums that platform's parser took.
+describe('An app an older platform installed upgrades', () => {
+  async function packageOf(manifest: Record<string, unknown>) {
+    const directory = await mkdtemp(resolve('test/.upgrade-'))
+    await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+    return directory
+  }
+  async function installedByAnOlderPlatform(admin: TestClient, installed: string) {
+    await discoverPackages([installed])
+    await admin.post('/api/install_app', { name: 'other' })
+    await sql`update installed_app set migration_ledger = ${sql.json(ledgerOf(addLogAsBefore1587()))} where name = 'other'`
+  }
+
+  test('its unedited steps are accepted, and the upgrade records them as written', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3'))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: '0.0.3' })
+      const [{ migration_ledger }] = await sql`select migration_ledger from installed_app where name = 'other'`
+      expect(migration_ledger).toEqual([
+        { id: 'add_log', checksum: '0bb320fb2494e94792802ecd84429f62bd42aa8d3ac9cebda3381d37b684a0ee', written: true },
+        { id: 'add_notes', checksum: '98005e070e6d97bf446916b83860d07e33dc95acbba50906e85fbb47408c049e', written: true },
+      ])
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  // #1694: a site's deploy checks every app's recorded steps before its first migration, so a refused
+  // upgrade stops the deploy before anything changes.
+  test('a site deploy whose shipped upgrade would refuse a recorded step stops before anything changes', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3', { label: 'Remark' }))
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await expect(preflightRelease({ environment: 'test', instanceDeploy: true })).rejects.toThrow(
+        'Upgrading app other from 0.0.2 to 0.0.3 would be refused: its step add_log changed since this instance applied it (migration checksum history). Nothing has changed yet.')
+      expect(await preflightRelease({ environment: 'test' })).toContain(
+        'WARNING: upgrading app other from 0.0.2 to 0.0.3 would be refused: its step add_log changed since this instance applied it (migration checksum history)')
+    } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  test('a site deploy whose shipped upgrade keeps every recorded step goes ahead', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3'))
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
+    } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  // #1694: a step's written form is kept only on what parseManifest returns. A real install and a real upgrade
+  // both record it, for a step with a field the parser does not know, so no copy of a step on the way loses it.
+  test('a real install and a real upgrade record each step as written, a field the parser does not know included', async ({ admin }) => {
+    const withUnknown = (manifest: { migrations: { id: string; operations: { table: Record<string, unknown> }[] }[] }) => {
+      manifest.migrations[0].operations[0].table.kept_for_later = true
+      return manifest
+    }
+    const first = withUnknown(otherVersion('0.0.2'))
+    const next = withUnknown(otherVersion('0.0.3'))
+    const installed = await packageOf(first)
+    const target = await packageOf(next)
+    const asWritten = (steps: { id: string }[]) => steps.map(step => ({ id: step.id, checksum: checksum(step), written: true }))
+    try {
+      await discoverPackages([installed])
+      await admin.post('/api/install_app', { name: 'other' })
+      expect((await sql`select migration_ledger from installed_app where name = 'other'`)[0].migration_ledger).toEqual(asWritten(first.migrations))
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+      await admin.post('/api/activate_app_upgrade', { name: 'other', version: '0.0.3' })
+      expect((await sql`select migration_ledger from installed_app where name = 'other'`)[0].migration_ledger).toEqual(asWritten(next.migrations))
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
+  test('a step edited since is refused', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf(otherVersion('0.0.3', { label: 'Remark' }))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' }), 417, 'Migration checksum history changed or was omitted')
+    } finally { await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+})

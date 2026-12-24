@@ -106,7 +106,7 @@ ARG FEATHERBASE_INSTANCE
 WORKDIR /app
 COPY client-apps client-apps
 COPY example-apps example-apps
-COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/site-file.mjs tools/
+COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/site-file.mjs tools/shared-skills.mjs tools/
 RUN node tools/build-instance-apps.mjs "$FEATHERBASE_INSTANCE" /out
 
 # ---- Stage 5: a client site's image -----------------------------------------

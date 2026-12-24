@@ -492,7 +492,7 @@ describe('a job name belongs to one owner', () => {
     const failures = async (jobs: Job[]) => (await discoverPackages([await writeApp({ jobs })])).map((f) => f.error)
     expect((await failures([{ ...sweep, cadence: 'fortnightly' }]))[0]).toContain("A job's cadence must be one of every minute, every 15 minutes, hourly, every 4 hours, daily")
     expect((await failures([{ ...sweep, grants: ['delete_everything'] }]))[0]).toContain('A job grant must be one of read_people, disable_people, email_system_managers')
-    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['Package handlers and authorization callbacks must match declared names'])
+    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['App handlers and authorization callbacks must match declared names'])
     expect(await failures([{ ...overreach, grants: [], identifiers: [SYSTEM] }])).toEqual(['The job overreach names identifier systems, which only a job granted read_people reads'])
   })
 })
@@ -611,6 +611,12 @@ describe('a job that reads every row of its app\'s Tables', () => {
     const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.read_shelf`} order by started_at desc limit 1`
     expect(run.outcome).toBe('success')
     expect(JSON.parse(String(run.result)).sort()).toEqual(['Bottom', 'Top'])
+  })
+
+  test('a settings Table of its own is refused when the app loads: it has no rows', async () => {
+    const extra = { ...PRIVATE, tables: [...PRIVATE.tables, { name: `${APP}.settings`, label: 'Settings', kind: 'settings', columns: [{ column_name: 'body', column_type: 'Data' }] }] }
+    const job: Job = { ...readAll, readsAllRows: [`${APP}.settings`] }
+    expect(await discoverPackages([await writeApp({ jobs: [job], extra })])).toEqual([expect.objectContaining({ error: expect.stringContaining(`The job read_all may read every row only of stored Tables, not ${APP}.settings`) })])
   })
 
   test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {

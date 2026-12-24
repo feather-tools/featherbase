@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react'
 import { Link } from '@tanstack/react-router'
-import { UNSEEN_ROW, rowNameText, useLinkTitle, useRowName } from './relations'
+import { UNSEEN_ROW } from 'shared'
+import { rowNameText, useLinkTitle, useRowName } from './relations'
 
 /** A link to a row, read by its name (D5). A row the viewer cannot read is
  *  neutral text instead: no link, no action, its id nowhere (#910 D3). */

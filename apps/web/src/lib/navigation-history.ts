@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, getSessionUser } from './api'
-import { connectEventSink, replaceServerEntries, type ServerRecentEntry } from './recents'
+import { confirmedHistory, rememberHistory } from './frame-memory'
+import { connectEventSink, recentActions, replaceServerEntries, type ServerRecentEntry } from './recents'
 
 // #101 Phase 3 (#1385: here, so app pages send theirs too, not only the Admin): recorded actions also stream to the server's user_event log
 // (batched; a beacon carries the final batch through unload). The sink is
@@ -35,19 +36,27 @@ connectEventSink({
  *  Opened and Frequent groups wait for the same one. Cached destinations are not offered until it settles;
  *  a failed read unlocks the untouched cache as a best-effort fallback. A read that a newer one has
  *  overtaken changes nothing, so a page left while its read is in flight never writes over the next. */
-const state = { user: undefined as string | undefined, ready: false, read: 0 }
+const state = { user: undefined as string | undefined, ready: false, confirmed: false, read: 0 }
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((listener) => listener())
+
+/** #1768: keeps, for this tab's next page, which destinations the server has confirmed: said as its answers come (the
+ *  read, then each visit it has recorded), never from what the browser alone holds. */
+function keep() {
+  if (state.user && state.confirmed) rememberHistory(state.user, recentActions(state.user, Infinity).map((entry) => entry.key).sort())
+}
+window.addEventListener('navigation-history-updated', keep)
 
 function readHistory(user: string) {
   const read = ++state.read
   state.user = user
   state.ready = false
+  state.confirmed = false
   changed()
   const current = () => state.read === read
   api
     .get<{ entries: ServerRecentEntry[] }>('/api/events/summary')
-    .then((res) => { if (current()) replaceServerEntries(user, res.entries) })
+    .then((res) => { if (current()) { replaceServerEntries(user, res.entries); state.confirmed = true; keep() } })
     .catch(() => {})
     .finally(() => {
       if (!current()) return
@@ -73,4 +82,15 @@ export function useNavigationHistory(user: string | undefined, read = false): bo
     if (read && user) readHistory(user)
   }, [read, user])
   return Boolean(user && state.user === user && state.ready)
+}
+
+/** #1768: which of the browser's remembered destinations the sidebar may offer now: all once the history has settled;
+ *  until then only those the server had confirmed on this tab's last page, so the sidebar shows what it showed there
+ *  and nothing unconfirmed. Null: none yet. */
+export function useOfferedHistory(user: string | undefined): ((key: string) => boolean) | null {
+  const ready = useNavigationHistory(user)
+  if (!user) return null
+  if (ready) return () => true
+  const confirmed = confirmedHistory(user)
+  return confirmed ? (key) => confirmed.includes(key) : null
 }

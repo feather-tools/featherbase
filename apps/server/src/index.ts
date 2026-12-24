@@ -5,6 +5,7 @@ import { SHUTDOWN_DEADLINE_MS, drainServer, exitOnShutdownSignal } from './grace
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import { config } from './config'
 import { sql, withTransaction } from './db'
@@ -12,6 +13,8 @@ import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
+import { conversationRoutes } from './conversation-routes'
+import { hiddenNotesLeftOut } from './private-notes'
 import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
@@ -38,7 +41,8 @@ import { hold, rosterFirstSignIn } from './roster-first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
-import { assertPermission, assertSystemManager, getRoles, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { isSensitiveColumn } from './sensitive-columns'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -57,6 +61,8 @@ import {
 } from './actions'
 import './actions/core-row-actions'
 import './actions/collection-import'
+import './actions/collection-import-options'
+import './actions/collection-import-runs'
 import './actions/collection-import-revert'
 import './actions/source-actions'
 import './actions/motherduck-actions'
@@ -74,9 +80,10 @@ import { renderPdf, renderPrintHtml } from './print'
 import { availableActions, currentState, getActiveWorkflow } from './workflow'
 import { reapplyCustomFields } from './custom-fields'
 import { enqueue, loadJobs, retryJob, startWorker, stopWorker, syncScheduledJobs } from './jobs'
-import { attachRealtime, closeSessionSockets, publishDocEvent, publishUserEvent } from './realtime'
+import { attachRealtime, closeSessionSockets, publishDocEvent, publishRowEvent, publishUserEvent } from './realtime'
 import { ACCOUNTS_PATH, accountRoutes } from './browser-accounts'
 import { createAssignment } from './assign'
+import { assignmentRoutes } from './assignment-routes'
 import { queueEmail, sendTestEmail } from './email'
 import { getSystemSettings } from './settings'
 import { MIN_PASSWORD_LENGTH, requestPasswordReset, resetPassword } from './password-reset'
@@ -95,17 +102,18 @@ import { mcpHandler, mcpMethodNotAllowed } from './mcp'
 import { agentAuthPublicRoutes, agentAuthRoutes } from './agent-auth-routes'
 import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth-rate-limit'
 import { deliverAutoEmailReport } from './auto-email-report'
-import { runReportChart, pinChartToDashboard } from './report-chart'
+import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
 import { packageTitle, appCatalog, appAsset } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
 import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, rowHref, tableHref } from 'shared'
-import { appOperation, appOperationApart, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
+import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
-import { composeRuntimeShell } from './runtime-shell'
+import { barAddress, composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
+import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
 import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
@@ -115,9 +123,17 @@ import { who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { assertMayOpenFile, recordOfFile } from './file-access'
 import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
+import { pageRoutes } from './page-routes'
+import { starRoutes } from './star-routes'
+import { appChoiceRoutes } from './app-choice-routes'
+import { shareRoutes } from './share-routes'
+import { readsRow } from './runtime-mail'
+import { chartRoutes } from './chart-routes'
+import { fileRoutes } from './file-routes'
 import { appRoutes } from './app-routes'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -454,7 +470,7 @@ const GOOGLE: RedirectProvider = {
   off: GOOGLE_OFF,
   available: googleAvailable,
   authorizeUrl: (m, state, redirectUri, challenge, c) =>
-    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }),
+    googleAuthorizeUrl(m.client_id, state, redirectUri, challenge, { email: c.req.query('email'), name: c.req.query('name'), subject: c.req.query('subject') }, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier) => exchangeCode(c.req.query('code'), redirectUri, m.client_id, verifier),
 }
 
@@ -464,7 +480,7 @@ const MICROSOFT: RedirectProvider = {
   callbackPath: MICROSOFT_CALLBACK_PATH,
   off: MICROSOFT_OFF,
   available: microsoftAvailable,
-  authorizeUrl: (m, state, redirectUri, challenge) => microsoftAuthorizeUrl(m, state, redirectUri, challenge),
+  authorizeUrl: (m, state, redirectUri, challenge, c) => microsoftAuthorizeUrl(m, state, redirectUri, challenge, c.req.query('login_hint')),
   exchange: (c, m, redirectUri, verifier, state) => exchangeMicrosoftCode(c.req.query('code'), redirectUri, m, verifier, state),
   stillAdmits: (m, v) => assertTenantAdmits(m, v.subject),
 }
@@ -835,7 +851,7 @@ function isCopyRequest(method: string, path: string): boolean {
 // Lifecycle endpoints take the exclusive counterpart inside their handlers
 // (the upgrade preview too since #651: it runs the steps to count losses).
 app.use('/api/*', async (c, next) => {
-  if (['/api/apps/prepare-install', '/api/install_app', '/api/uninstall_app', '/api/set_app_enabled', '/api/preview_app_upgrade', '/api/upgrade_app', '/api/activate_app_upgrade'].includes(c.req.path))
+  if (['/api/apps/prepare-install', '/api/install_app', '/api/uninstall_app', '/api/preview_app_removal', '/api/remove_app', '/api/set_app_enabled', '/api/preview_app_upgrade', '/api/upgrade_app', '/api/activate_app_upgrade'].includes(c.req.path))
     return next()
   try {
     // Do not await here: only synchronous identity parsing failures belong to
@@ -950,7 +966,7 @@ app.get('*', async (c, next) => {
       '.woff2': 'font/woff2',
     }
     const html = bytes.toString('utf8')
-    const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent })
+    const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent, bar: barAddress(webDist) })
     const body = path.extname(file) !== '.html' || !clientEntry ? new Uint8Array(bytes)
       : new TextEncoder().encode(withPlatformModules(composeRuntimeShell(html, shellOf(catalog.find((entry) => entry.name === name)!))))
     return new Response(body, {
@@ -1187,7 +1203,7 @@ app.get('/api/activity_feed', async (c) => {
     with stream as (
       -- #1496: a change made while acting carries its tester, so the feed says both.
       select created_by as who, 'change'::text as kind, ref_table as sub, ref_name as label, created_at as at, row_id::text as id, data->'acting'->>'tester' as tester
-      from version where ${privateChanges.frag}
+      from version where ${privateChanges.frag} and ${hiddenNotesLeftOut('Version', 'version', user)}
       union all
       select "user", 'login', null, null, created_at, row_id::text, null
       from activity_log where operation = 'login'
@@ -1448,10 +1464,18 @@ app.post('/api/access_request/:id/:decision', async (c) => {
 
 app.route('/', peopleRoutes)
 app.route('/', addressRoutes)
+app.route('/', conversationRoutes)
 // #1207: the browser's part of an agent's sign-in, and Connected apps.
 app.route('/', agentAuthRoutes)
 
 app.route('/', tableDefRoutes)
+app.route('/', pageRoutes)
+app.route('/', starRoutes)
+app.route('/', appChoiceRoutes)
+app.route('/', shareRoutes)
+app.route('/', chartRoutes)
+app.route('/', assignmentRoutes)
+app.route('/', fileRoutes)
 
 app.post('/api/save_row', async (c) => {
   const body = (await c.req.json()) as { table?: string; row?: Record<string, unknown> }
@@ -1459,7 +1483,10 @@ app.post('/api/save_row', async (c) => {
     throw new AppError('ValidationError', 'Expected { table, row }')
   noteTarget(body.table, body.row[ROW_KEY])
   const hadRowId = Boolean(body.row[ROW_KEY])
-  const saved = await saveDoc(body.table, body.row, who(c))
+  // #1702: a save carrying the updated_at it read changes a row that is there, as a PATCH does: one deleted since is
+  // not found, never made again. Without updated_at it makes the row or changes it, for imports and scripts.
+  const read = hadRowId && body.row.updated_at !== undefined && body.row.updated_at !== null && body.row.updated_at !== ''
+  const saved = await saveDoc(body.table, body.row, who(c), read ? 'update' : undefined)
   publishDocEvent(body.table, String(saved.row_id), hadRowId ? 'updated' : 'created')
   return c.json(await rowForCaller(body.table, saved, who(c)), 201)
 })
@@ -1482,15 +1509,18 @@ app.get('/api/print/:table/:name', async (c) => {
 
 // PLAT-007: the client records a data export here (CSV/XLSX are built in the
 // browser, so the log is client-notified). Read permission is required on the
-// exported Table — you can only log an export of data you could read.
+// exported Table — you can only log an export of data you could read. #1666:
+// `row` names one record of it (a script report), which must be readable too.
 app.post('/api/access_log', async (c) => {
-  const { table, method } = (await c.req.json().catch(() => ({}))) as {
+  const { table, row, method } = (await c.req.json().catch(() => ({}))) as {
     table?: string
+    row?: string
     method?: string
   }
   if (!table) throw new AppError('ValidationError', 'Expected { table }')
-  await assertPermission(who(c), table, 'read')
-  await logAccess(who(c), 'export', { table: table, method: method ?? 'csv' })
+  if (row) await getDoc(table, String(row), who(c))
+  else await assertPermission(who(c), table, 'read')
+  await logAccess(who(c), 'export', { table: table, row_id: row ? String(row) : undefined, method: method ?? 'csv' })
   return c.json({ ok: true })
 })
 
@@ -1564,20 +1594,25 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name from file where file_url = ${fileUrl}`
+    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {
-    await getDoc(String(row.ref_table), String(row.ref_name), user)
+    await assertMayOpenFile(row, user)
     return c.json({ signed_url: fileUrl })
   }
   if (fileUrl.startsWith('/private/files/')) {
-    if (row.ref_table && row.ref_name)
-      await getDoc(row.ref_table as string, row.ref_name as string, user)
-    else await getDoc('File', row.row_id as string, user)
+    const opened = await assertMayOpenFile(row, user)
     // #1222: a signed link would outlive the View as that allowed it. While viewing, the plain
     // address: the browser's session opens it, checked as the person viewed, file by file.
-    if (c.get('viewingAs')) return c.json({ signed_url: fileUrl })
+    // #1735: nor may it outlive the moment the file is put on a record its uploader may not open.
+    if (c.get('viewingAs') || opened === 'uploader') return c.json({ signed_url: fileUrl })
+    // #1661: nor may it outlive a share: someone who reaches the file only through one gets the plain
+    // address too, checked each time it is opened.
+    const record = await recordOfFile(row)
+    const byShareOnly = !(await countingShares('none', () => record
+      ? readsRow(user, record.table, record.row) : readsRow(user, 'File', String(row.row_id))))
+    if (byShareOnly) return c.json({ signed_url: fileUrl })
     return c.json({ signed_url: signFileUrl(fileUrl) })
   }
   return c.json({ signed_url: fileUrl })
@@ -1603,19 +1638,6 @@ app.post('/api/dashboard/chart', async (c) => {
   }
   if (!table || !group_by) throw new AppError('ValidationError', 'Expected { table, group_by }')
   return c.json({ data: await groupCount(table, group_by, filters ?? [], who(c)) })
-})
-
-// RPT-006: a chart series derived from a saved report's rows (permission-scoped
-// through the report). Used for both the report-page preview and the pinned
-// dashboard widget.
-app.post('/api/report_chart', async (c) => {
-  const spec = (await c.req.json().catch(() => ({}))) as {
-    report?: string
-    label_field?: string
-    value_field?: string
-    group_by?: string
-  }
-  return c.json(await runReportChart({ report: spec.report ?? '', label_field: spec.label_field, value_field: spec.value_field, group_by: spec.group_by }, who(c)))
 })
 
 // RPT-006: pin a report chart onto a Dashboard (write permission on Dashboard
@@ -1796,7 +1818,7 @@ app.post('/api/user_settings/:table/reset', async (c) => {
 })
 
 // #1282 A4: a Table's default view, set by a System Manager; each save kept, the latest undoable.
-app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), who(c)) }))
+app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), c.req.query('page'), who(c)) }))
 app.put('/api/table_view_default/:table', async (c) =>
   c.json(await setTableViewDefault(c.req.param('table'), await c.req.json().catch(() => null), who(c))))
 app.post('/api/table_view_default/:table/undo', async (c) =>
@@ -1862,6 +1884,8 @@ app.post('/api/tags', async (c) => {
   await sql`
     insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: tag.trim(), created_by: who(c) })}
     on conflict do nothing`
+  // #1672: pages watching this row show its tags afresh.
+  publishRowEvent(table, name, 'tagged')
   return c.json({ ok: true }, 201)
 })
 
@@ -1870,6 +1894,7 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
       and ref_name = ${c.req.param('name')} and tag = ${c.req.param('tag')}`
+  publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
   return c.json({ ok: true })
 })
 
@@ -2053,12 +2078,13 @@ app.get('/api/home_pages', async (c) => {
 // posture as the Home Pages endpoint.
 app.get('/api/navigable_tables', async (c) => {
   const user = who(c)
-  const rows = await sql<{ name: string }[]>`
-    select name from table_def where kind = 'table' and archived_at is null order by name`
-  const tables: string[] = []
+  const rows = await sql<{ name: string; owner_app: string | null }[]>`
+    select name, owner_app from table_def where kind = 'table' and archived_at is null order by name`
+  const readable = []
   for (const r of rows)
-    if ((await permissionScope(user, r.name, 'read')) !== 'none') tables.push(r.name)
-  return c.json({ tables })
+    if ((await permissionScope(user, r.name, 'read')) !== 'none') readable.push(r)
+  // #1764: a Table of an app that is off or can't run here opens for nobody, so it is offered to nobody.
+  return c.json({ tables: (await ofAvailableApps(readable)).map((r) => r.name) })
 })
 
 // RT-003: the caller's unread notification count.
@@ -2098,13 +2124,18 @@ app.get('/api/table/:table', async (c) => {
     const meta = await getMeta(table)
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
-    await assertPermission(user.row_id, stored, 'read')
+    // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
+    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
+    if (!byShare) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable = await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
-    const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)
+    // #1342: no read or write takes a credential column, so neither list offers one.
+    const names = (selection: ReadonlySet<string>) => meta.columns
+      .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
+      .map((column) => column.column_name)
     return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
@@ -2212,7 +2243,8 @@ app.patch('/api/table/:table/:name', async (c) => {
   const user = c.get('user')
   const doc = (await c.req.json()) as Record<string, unknown>
   doc.row_id = name
-  const saved = await saveDoc(table, doc, user.row_id)
+  // #1702: a PATCH changes a row that is there; it never makes one.
+  const saved = await saveDoc(table, doc, user.row_id, 'update')
   publishDocEvent(table, String(saved.row_id), 'updated')
   return c.json(await rowForCaller(table, saved, user.row_id))
 })
@@ -2253,18 +2285,30 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   // `pnpm --filter server start` and the image's command), so the path must be expressed relative
   // to that, not absolute.
   const webRoot = path.relative(process.cwd(), dir)
+  // #1786: a file under assets/ carries its version in its name, so it is kept for good. The rest (index.html, the
+  // bar) names those files, so a browser checks it each time and gets a short answer when nothing changed: left to
+  // decide for itself, it kept a page or a bar past an update and drew neither bar nor sidebar.
+  const versioned = (c: Context) => c.req.path.startsWith('/assets/')
+  const unchanged = etag()
+  target.use('*', (c, next) => (versioned(c) ? next() : unchanged(c, next)))
+  target.use('*', async (c, next) => {
+    await next()
+    if (c.res.ok) c.header('Cache-Control', versioned(c) ? 'public, max-age=31536000, immutable' : 'no-cache')
+  })
   target.use('*', serveStatic({ root: webRoot }))
   // SPA fallback: any GET the API and asset handlers didn't claim gets
   // index.html so client-side routes deep-link. Server-owned prefixes pass
-  // through and keep their JSON 404 envelope (API-006).
-  const serverOwned = /^\/(api|apps|files|mcp|private\/files|web|ws)(\/|$)/
+  // through and keep their JSON 404 envelope (API-006), and so does an earlier
+  // version's file (#1786): a page in its place reads as a broken script.
+  const serverOwned = /^\/(api|apps|assets|files|mcp|private\/files|web|ws)(\/|$)/
   target.get('*', (c, next) => {
     if (serverOwned.test(c.req.path)) return next()
     return serveStatic({ root: webRoot, path: 'index.html' })(c, next)
   })
   return true
 }
-servePlatformModules(app) // ADR 0030 §4: the modules a package's page imports by name
+servePageFrame(app) // #1410
+servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
 /** Boot this process as the server: refuse a bad configuration, listen on

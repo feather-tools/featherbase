@@ -1,14 +1,27 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { DEFAULT_APP_ACCENT } from 'shared'
 
 // #650 (design D3, "One top bar on every address"): an installed app's entry
 // document carries the platform's shared top bar. The server adds two things
 // and nothing else: a host element, first in the body, naming the app, and the
-// platform's bar script (a module, so it runs once the document is parsed).
+// platform's bar script (a module, so it runs once the document is parsed; #1768:
+// the page is first painted after it, with the bar and the sidebar drawn).
 // The bar bundle (apps/web/src/bar) draws the real TopBar into that host's
 // shadow root. App code never runs in the bar, and the bar's styles never
 // reach the app's page (ADR 0011).
 export const BAR_SCRIPT = '/featherbase/bar.js'
 const BAR_ELEMENT = 'featherbase-bar'
+
+/** The bar's address in an app's page, naming its exact version (#1786): the bar imports files only its own build
+ *  has, so a copy a browser kept from an earlier version must never run. `webDist` is the built web app's folder;
+ *  without one (Vite serves the bar in development) the address is plain. */
+export function barAddress(webDist: string): string {
+  const file = path.join(webDist, BAR_SCRIPT)
+  if (!webDist || !existsSync(file)) return BAR_SCRIPT
+  return `${BAR_SCRIPT}?v=${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12)}`
+}
 
 interface ShellApp {
   name: string
@@ -17,6 +30,8 @@ interface ShellApp {
   tabs?: boolean
   /** #941 (ADR 0019): the app's accent; the default (blue) is written as none. */
   accent?: string
+  /** #1786: the bar's address, from barAddress. */
+  bar?: string
 }
 
 // A page without a viewport lays out 980px wide on a phone, so the bar's
@@ -25,7 +40,9 @@ interface ShellApp {
 // #1385 (slice 5, the owner's choice A): every Featherbase page opts in to the browser's cross-page view
 // transition (apps/web/index.html for the Admin), so moving between apps the frame holds still while the page
 // changes. The frame names its own parts (the sidebar element); the app's page is otherwise untouched.
-export const VIEW_TRANSITION = '<style data-featherbase-transition>@view-transition{navigation:auto}</style>'
+export const VIEW_TRANSITION = '<style data-featherbase-transition>@view-transition{navigation:auto}'
+  // #1768: the sidebar is not faded from one page's to the next's, which would show both at once.
+  + '::view-transition-old(featherbase-sidebar){display:none}::view-transition-new(featherbase-sidebar){animation:none}</style>'
 
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
 const HAS_VIEWPORT = /<meta\s[^>]*name\s*=\s*["']?viewport/i
@@ -38,7 +55,7 @@ function escapeHtml(value: string): string {
 
 export function composeRuntimeShell(html: string, app: ShellApp): string {
   const accent = app.accent && app.accent !== DEFAULT_APP_ACCENT ? escapeHtml(app.accent) : undefined
-  const script = `${app.tabs && !HAS_VIEWPORT.test(html) ? VIEWPORT : ''}<script type="module" src="${BAR_SCRIPT}"></script>${VIEW_TRANSITION}`
+  const script = `${app.tabs && !HAS_VIEWPORT.test(html) ? VIEWPORT : ''}<script type="module" src="${app.bar ?? BAR_SCRIPT}" blocking="render"></script>${VIEW_TRANSITION}`
   const host = `<${BAR_ELEMENT} data-app="${escapeHtml(app.name)}" data-title="${escapeHtml(app.title)}"${accent ? ` data-accent="${accent}"` : ''}></${BAR_ELEMENT}>`
   // The accent is on the document's <html> so Shop Floor's accent tokens
   // apply from the first frame, without a script. A document with no <html>

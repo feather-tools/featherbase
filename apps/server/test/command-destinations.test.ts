@@ -85,6 +85,7 @@ describe('#737 command destinations', () => {
     expect(inventory.pages.map((p) => p.href)).toContain('/featherbase/admin/glossary')
     expect(inventory.pages.map((p) => p.href)).toContain('/featherbase/account/sign-in-methods')
     expect(inventory.pages).toContainEqual({ label: 'Connected Apps', href: '/featherbase/account/connected-apps', kind: 'Account' })
+    expect(inventory.pages).toContainEqual({ label: 'Starred', href: '/featherbase/starred', kind: 'Account' })
     // #1325: the account menu's "What You Can See" is found, for themselves; Service accounts are a manager's.
     const own = inventory.pages.find((p) => p.label === 'What You Can See')
     expect(own).toMatchObject({ kind: 'Account' })
@@ -100,7 +101,7 @@ describe('#737 command destinations', () => {
     const outsider = await createUser({ roles: [] })
     const inventory = await outsider.get<Inventory>(PATH)
     expect(inventory.tables).toEqual([])
-    expect(inventory.pages.map((p) => p.label).sort()).toEqual(['Connected Apps', 'Sign-In Methods', 'What You Can See'])
+    expect(inventory.pages.map((p) => p.label).sort()).toEqual(['Connected Apps', 'Questions And Notes', 'Sign-In Methods', 'Starred', 'What You Can See'])
     expect(inventory.pages.every((p) => p.kind === 'Account')).toBe(true)
   })
 

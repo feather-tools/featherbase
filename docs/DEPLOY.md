@@ -113,12 +113,12 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `PREVIEW_LOGIN_USER` | **never in production**: development, test, dev and staging only | no |  | preview deployments: the account the link signs in as (never Administrator) |
 | `PREVIEW_USER_NAME` | no | no |  | preview deployments: the full name the pre-deploy step gives the preview person (default `Preview Visitor`) |
 | `DISABLE_DATABASE_ENVIRONMENT_CHECK` | no | no |  | `1` skips the check that the database was stamped by this environment. Break-glass only |
-| `FEATHERBASE_APP_PATHS` | no | no | `[]` | JSON array of extra app package directories to discover at boot; `<folder>/*` means every folder in it |
+| `FEATHERBASE_APP_PATHS` | no | no | `[]` | JSON array of extra app directories to discover at boot; `<folder>/*` means every folder in it |
 | `RAILWAY_GIT_COMMIT_SHA` | no | no |  | set by Railway: the commit this deployment was built from, shown on Admin → Apps (#938). Unset outside Railway, a checkout reads it from git |
 | `RAILWAY_GIT_COMMIT_MESSAGE` | no | no |  | set by Railway: that commit's message, shown with it |
 | `RAILWAY_GIT_REPO_OWNER` | no | no |  | set by Railway: the GitHub owner, for links to the commit and its issues |
 | `RAILWAY_GIT_REPO_NAME` | no | no |  | set by Railway: the GitHub repository, for the same links |
-| `FEATHERBASE_INSTANCE` | no | no |  | the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its packages and applies its settings. See [A client site](#a-client-site) |
+| `FEATHERBASE_INSTANCE` | no | no |  | the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its apps and applies its settings. See [A client site](#a-client-site) |
 | `JOB_POLL_MS` | no | no | `500` | background worker poll interval |
 | `SERVER_URL` | no | no | `http://localhost:8000` | the server `pnpm smoke` probes |
 | `MOTHERDUCK_TOKEN` | no | yes |  | the one MotherDuck token: every MotherDuck source and app dataset use it. Featherbase only reads the warehouse, whatever rights the token has. Never logged, returned or stored |
@@ -221,7 +221,7 @@ the pre-deploy step do the rest:
 docker build -f apps/server/Dockerfile --build-arg FEATHERBASE_INSTANCE=<client>/<site> -t my-site .
 ```
 
-The image holds the packages its site file lists, each in
+The image holds the apps its site file lists, each in
 `/app/instance-apps/<app>-<version>/`, the site file at
 `/app/client-apps/<client>/sites/<site>.json` and each file its settings name
 (the privacy notice in `docs/`, say) at the same place beside it, and sets
@@ -294,6 +294,7 @@ pnpm-lock.yaml
 tools/dev.mjs
 tools/build-instance-apps.mjs
 tools/instance-apps.mjs
+tools/shared-skills.mjs
 tools/site-file.mjs
 client-apps/<client>/sites/<site>.json
 client-apps/<client>/docs/**
@@ -301,7 +302,7 @@ client-apps/<client>/package.json
 client-apps/<client>/package-lock.json
 client-apps/<client>/tsconfig*.json
 client-apps/<client>/.featherbase/**
-client-apps/<client>/<each package its site file names>/**
+client-apps/<client>/<each app its site file names>/**
 <each platform: app, by its path>/**
 ```
 
@@ -348,7 +349,7 @@ package (made public by hand once; see below):
 
 **Once, after the first publish:** GHCR creates a new package as private. A
 person must make it public, because neither the workflow nor its
-`GITHUB_TOKEN` can change a package's visibility. On the package page, open
+`GITHUB_TOKEN` can change a package's visibility. On that page in GitHub, open
 Package settings → Change visibility → Public. Then check that a pull works
 without credentials:
 
@@ -449,7 +450,7 @@ environment the file doesn't name is refused. Add it to `ENVIRONMENTS` first.
 A new environment's service gets these settings from that apply, or by hand.
 
 The pre-deploy command, `pnpm --filter server pre-deploy`, runs the release, then
-[a client site's packages and settings](#a-client-site) when
+[a client site's apps and settings](#a-client-site) when
 `FEATHERBASE_INSTANCE` is set, then the preview seed, which does nothing unless
 the preview variables are set. Any of them failing fails the deploy. Keep the
 pre-deploy step one command (a test pins it): Railway may run each entry as argv rather than
@@ -761,13 +762,13 @@ pnpm --filter server cli settings:export --file "$F"   # its settings from a run
 ```
 
 An export writes the running environment's values as the site file's `settings`
-and keeps its packages, environments and made-up data. What an environment sets
+and keeps its apps, environments and made-up data. What an environment sets
 still wins over the exported value, and the export says which environments it
 kept. The privacy notice goes to the file the site file already names, else to
 `docs/<site>-privacy-notice.md`, so two sites in one repository never share one by accident.
 
 A workflow can apply it with a System Manager service account's token (`POST /api/instance-settings/apply`, same body
-fields, the whole site file as `file`: its packages are left alone). An apply is one transaction: any problem lists every problem and
+fields, the whole site file as `file`: its apps are left alone). An apply is one transaction: any problem lists every problem and
 changes nothing; `--dry-run` / `"dry_run": true` writes nothing.
 `pnpm --filter server cli settings:set <field> --stdin` is the break-glass
 path for one text field (for example

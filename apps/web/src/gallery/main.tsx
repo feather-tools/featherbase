@@ -4,8 +4,12 @@
 // cannot drift from them.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import '../index.css'
 import { Gallery } from './Gallery'
+
+// #1703: drawn as in the Admin, where every record link opens.
+thisPageIsTheAdmin()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

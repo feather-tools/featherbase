@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { appHref, type WorkedOutAnswer, type WorkedOutRow } from 'shared'
-import { CountChip, Lock, RecordLink, fmtCount, touchLinkClasses } from '@featherbase/ui-kit/internal'
+import { CountChip, Lock, RecordLink, fmtCount, touchLinkClasses } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import type { NavPane } from '../lib/nav-path'
 

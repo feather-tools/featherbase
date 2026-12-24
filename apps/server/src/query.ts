@@ -2,12 +2,13 @@ import { placeCondition } from './place-scope'
 import { sql } from './db'
 import { AppError } from './errors'
 import { permissionRefusal } from './refusals'
-import { appOperation } from './app-lifecycle'
+import { appOperation, orWhenAppUnavailable } from './app-lifecycle'
 import { ROW_KEY, getMeta, physicalRowKey, type TableMeta } from './meta'
 import { RETIREMENT_COLUMNS, STANDARD_COLUMNS, canRetire, tableRelation } from './table-engine'
 import { getScopeMap, includesColumn, isPrivileged, leastReachedRows, ownRowPeople, permissionGrants, permissionScope, permittedColumns, tableScope } from './permissions'
 import { NOBODYS_ROW, ownRowsCondition } from './own-rows'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { hiddenNotesLeftOut } from './private-notes'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
@@ -98,6 +99,46 @@ function assertColumn(cols: Set<string>, field: string, what: string) {
     })
 }
 
+// An address can carry any JSON: a value that is no text, number, true/false or empty (a list of them for
+// in and not in) is the caller's mistake, said as one, not a failure of the read. Native and connected Tables alike.
+export function assertPlainValue(field: string, op: string, value: unknown) {
+  if (op === 'is blank' || op === 'is not blank') return
+  const plain = (v: unknown) => v === null || v instanceof Date || ['string', 'number', 'bigint', 'boolean'].includes(typeof v)
+  const ok = op === 'in' || op === 'not in' ? Array.isArray(value) && value.every(plain) : plain(value)
+  if (!ok) throw new AppError('BadRequestError', op === 'in' || op === 'not in'
+    ? `${field}'s filter value must be a list of text, numbers, true or false`
+    : `${field}'s filter value must be text, a number, true or false, or null`)
+}
+
+/** Postgres's refusals of a value its column's type can't hold: not a number, not a date, too large, a null byte. */
+const MISFIT_CODES = new Set(['22P02', '22007', '22008', '22003', '22021', '22P05'])
+
+/** Runs a read a caller filtered. Where the database refuses one of their values as no value of its column ("abc" for a
+ *  whole number), the refusal names the column; any other failure stays a failure. The database decides what suits a
+ *  column, so nothing it takes is refused here. */
+export async function readFiltered<T>(filters: Filter[] | undefined, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    const { code, message = '' } = error as { code?: string; message?: string }
+    if (!code || !MISFIT_CODES.has(code)) throw error
+    const values = plainValues(filters)
+    // Postgres quotes the value "abc", DuckDB 'abc'.
+    const misfit = values.find(({ value }) => message.includes(`"${String(value)}"`) || message.includes(`'${String(value)}'`)) ?? values.find(({ value }) => String(value).includes('\u0000'))
+    if (!misfit) throw error
+    throw new AppError('BadRequestError', `${misfit.field}'s filter value ${JSON.stringify(misfit.value)} does not suit the column`)
+  }
+}
+
+/** Every plain value the filters test a column against, those inside related filters included. */
+function plainValues(filters: unknown): { field: string; value: unknown }[] {
+  return (Array.isArray(filters) ? filters : []).flatMap((filter): { field: string; value: unknown }[] => {
+    const [field, , value] = filter as [string, string, unknown]
+    if (value && typeof value === 'object' && !Array.isArray(value)) return plainValues((value as { filters?: unknown }).filters)
+    return (Array.isArray(value) ? value : [value]).filter((v) => v !== null).map((v) => ({ field, value: v }))
+  })
+}
+
 // Builds the permission-scoped WHERE fragment shared by list, count,
 // group-count, and search: read permission + created_by narrowing + user-permission
 // narrowing + caller filters. Throws PermissionError (none) or
@@ -178,7 +219,7 @@ export async function scopedWhere(
     extraConds.push((await parentScopeCond(meta.name, user)).frag)
   // #342: likewise a comment or an edit is only as visible as its row.
   if (ROW_ATTACHED_TABLES.has(meta.name))
-    extraConds.push((await attachedRowScopeCond(meta.name, user, callerFilters)).frag)
+    extraConds.push((await attachedRowScopeCond(meta.name, user, callerFilters)).frag, hiddenNotesLeftOut(meta.name, await tableRelation(meta.name), user))
   if (!bypass) {
     // #1454: a Table about places reads only within the person's places (or their own rows)
     const places = await placeCondition(table, user, tbl)
@@ -232,7 +273,10 @@ export async function scopedWhere(
     else if (op === 'not related') {
       const { frag } = await relatedCond(field, value)
       condition = { frag: sql`not coalesce(${frag}, false)` }
-    } else condition = { frag: plainCond(field, op, value) }
+    } else {
+      assertPlainValue(field, op, value)
+      condition = { frag: plainCond(field, op, value) }
+    }
     return { frag: ownRowColumns.has(field)
       ? sql`(${ownRowsCondition(tbl, user, ownRowColumns.get(field)!)} and ${condition.frag})`
       : condition.frag }
@@ -249,7 +293,10 @@ export async function scopedWhere(
       case '<': return sql`${sql(field)} < ${value as string}`
       case '>=': return sql`${sql(field)} >= ${value as string}`
       case '<=': return sql`${sql(field)} <= ${value as string}`
-      case 'like': return sql`${sql(field)}::text ilike ${value as string}`
+      // A person is found by either of their names (#1813); both have the same rights.
+      case 'like': return meta.name === 'Person' && logicalField === 'full_name'
+        ? sql`(${sql(field)}::text ilike ${value as string} or display_name ilike ${value as string})`
+        : sql`${sql(field)}::text ilike ${value as string}`
       case 'not like': return sql`${sql(field)}::text not ilike ${value as string}`
       case 'is blank': return sql`(${sql(field)} is null or ${sql(field)}::text = '')`
       case 'is not blank': return sql`(${sql(field)} is not null and ${sql(field)}::text <> '')`
@@ -442,7 +489,9 @@ async function parentScopeCond(
     const holder = h.holder as string
     // The holder is the Table whose column names this child, so it exists,
     // and the engine refuses sub-tables on a source-bound Table.
-    const holderMeta = await getMeta(holder)
+    // #1764: the rows of an app that is off or can't run here are nobody's to read, and stop no other app's.
+    const holderMeta = await orWhenAppUnavailable(() => getMeta(holder), () => null)
+    if (!holderMeta) continue
     const scope = await permissionScope(user, holder, 'read')
     if (scope === 'none') continue
     const dataScope = scopes ? tableScope(holderMeta, scopes) : null
@@ -493,7 +542,7 @@ async function parentScopeCond(
 // A row of a source-bound Table is opened through the bound read gate, so
 // one passing that gate with no Data Scope narrowing it sees what hangs on
 // every row of it; anyone else reaches those through the row itself.
-async function attachedRowScopeCond(
+export async function attachedRowScopeCond(
   table: string,
   user: string,
   callerFilters: Filter[],
@@ -516,8 +565,12 @@ async function attachedRowScopeCond(
     const targetMeta = ROW_ATTACHED_TABLES.has(target) ? null : await getMeta(target).catch(() => null)
     if (!targetMeta) continue
     if (!targetMeta.access_policy) branches.push(sql`(${rel}.ref_table = ${target} and ${rel}.ref_name in (
-      select share_name from share where share_table = ${target} and read = true
-        and (person = ${user} or service_account = ${user})))`)
+      select share_name from share_in_force where share_table = ${target} and read = true
+        and (person = ${user} or service_account = ${user}))${table === 'Version' ? sql`
+      -- #1661: who else has the row is not told to someone a person shared it with, only to whom its app named.
+      and (${rel}.data->'sharing' is null or ${rel}.ref_name in (
+        select share_name from share_in_force where share_table = ${target} and read = true and set_by_app
+          and (person = ${user} or service_account = ${user})))` : sql``})`)
     const scope = await permissionScope(user, target, 'read')
     if (scope === 'none') continue
     const ownHistoryOnly = SENSITIVE_HISTORY_TABLES.has(table) && !(await seesEveryColumn(user, targetMeta))
@@ -550,7 +603,7 @@ async function attachedRowScopeCond(
 // DASH: count of matching rows (number card). Same permission scoping as
 // getList; returns a single integer.
 export function countDocs(...args: Parameters<typeof countDocsImpl>) {
-  return appOperation(() => countDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => countDocsImpl(...args)))
 }
 async function countDocsImpl(
   table: string,
@@ -570,7 +623,7 @@ async function countDocsImpl(
 // value of `field`, honoring permissions and filters. Ordered by descending
 // count then label for a stable chart.
 export function groupCount(...args: Parameters<typeof groupCountImpl>) {
-  return appOperation(() => groupCountImpl(...args))
+  return appOperation(() => readFiltered(args[2], () => groupCountImpl(...args)))
 }
 async function groupCountImpl(
   table: string,
@@ -600,7 +653,7 @@ async function groupCountImpl(
 const SUMMABLE_TYPES = new Set(['Int', 'Float', 'Currency'])
 
 export function aggregateDocs(...args: Parameters<typeof aggregateDocsImpl>) {
-  return appOperation(() => aggregateDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => aggregateDocsImpl(...args)))
 }
 async function aggregateDocsImpl(
   table: string,
@@ -647,7 +700,7 @@ export interface Summary {
   groups: { value: string | null; count: number; sums: Record<string, string> }[]
 }
 export function summarizeDocs(...args: Parameters<typeof summarizeDocsImpl>) {
-  return appOperation(() => summarizeDocsImpl(...args))
+  return appOperation(() => readFiltered(args[1], () => summarizeDocsImpl(...args)))
 }
 async function summarizeDocsImpl(
   table: string,
@@ -708,7 +761,7 @@ async function summarizeDocsImpl(
 }
 
 export function getList(...args: Parameters<typeof getListImpl>) {
-  return appOperation(() => getListImpl(...args))
+  return appOperation(() => readFiltered(args[1]?.filters, () => getListImpl(...args)))
 }
 async function getListImpl(table: string, args: ListArgs = {}, user = 'Administrator') {
   // M3 seam: source-bound Tables list from the source — filters, sort and

@@ -21,7 +21,7 @@ interface Explanation {
   read: { table: string; own_rows: boolean; own_rows_people: Record<string, string[]>; roles: string[] }[]
   change: { table: string; own_rows: boolean; roles: string[] }[]
   limits: { table: string; value: string; title: string | null; set_by: string; set_at: string }[]
-  shares: { table: string; row_id: string; title: string | null; write: boolean; reshare: boolean; shared_by: string; shared_at: string }[]
+  shares: { table: string; row_id: string; title: string | null; write: boolean; ends_on: string | null; shared_by: string; shared_at: string }[]
   scope: { app: string; title: string; problem: string | null; places: { label: string; reasons: { text: string; since: string | null; until: string | null }[] }[] } | null
 }
 
@@ -108,12 +108,12 @@ test('Data Scope limits and shared rows say who set them, and when', async ({ ad
   const north = await admin.post<{ row_id: string }>(`/api/table/${encodeURIComponent('Ae Site')}`, { site_name: 'North' })
   const person = await createUser({ roles: [] })
   await admin.post('/api/save_row', { table: 'Data Scope', row: { person: person.user, allow_table: 'Ae Site', for_value: north.row_id } })
-  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ae Site', share_name: north.row_id, person: person.user, read: true, write: true } })
+  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ae Site', share_name: north.row_id, person: person.user, read: true, write: true, ends_on: '2999-12-31' } })
 
   // A System Manager reads Ae Site, so the rows show their titles.
   const page = await admin.get<Explanation>(pageOf(person.user!))
   expect(page.limits).toEqual([expect.objectContaining({ table: 'Ae Site', value: north.row_id, title: 'North', set_by: 'Administrator' })])
-  expect(page.shares).toEqual([expect.objectContaining({ table: 'Ae Site', row_id: north.row_id, title: 'North', write: true, reshare: false, shared_by: 'Administrator' })])
+  expect(page.shares).toEqual([expect.objectContaining({ table: 'Ae Site', row_id: north.row_id, title: 'North', write: true, ends_on: '2999-12-31', shared_by: 'Administrator' })])
   expect(Number.isNaN(Date.parse(page.limits[0].set_at))).toBe(false)
   expect(Number.isNaN(Date.parse(page.shares[0].shared_at))).toBe(false)
 })

@@ -1,13 +1,17 @@
-import type { SignInMethodKind } from 'shared'
+import { CUT_OFF_ANSWER, type SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
+import { forgetPlatformReads, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
+import { listen } from './realtime'
 import { clearVisitJournal } from './recents'
-import { forgetFrames } from './frame-memory'
+import { forgetPerson } from '@featherbase/ui-kit/tab-memory'
 import { pageLoad } from './page-load'
 // Thin authenticated client for the Featherbase server API.
 
 const TOKEN_KEY = 'fc_token'
 const USER_KEY = 'fc_user'
+/** This page's session was refused by the server, so the sign-in page is told it ended; until someone signs in. */
+let sessionEnded = false
 let runtimeSnapshot: { token: string; versions: Promise<string[]> } | undefined
 // These requests establish/end credentials or serve public content. A saved
 // expired bearer must not insert a protected request in front of them.
@@ -55,9 +59,11 @@ export function getSessionUser(): SessionUser | null {
 export function clearSession() {
   runtimeSnapshot = undefined
   clearVisitJournal()
-  forgetFrames()
+  forgetPerson()
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
+  // #1653: after the token is gone, so nothing held is read again as the departing person.
+  forgetPlatformReads()
   setViewedPerson(null)
   // #380: whoever uses this browser next sees their device's theme, not the
   // departing person's choice. Every sign-out path ends here.
@@ -69,8 +75,12 @@ export function clearSession() {
 // one-time handoff code for exactly this pair.
 export function setSession(token: string, user: SessionUser) {
   runtimeSnapshot = undefined
+  sessionEnded = false
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
+  // #1653: the UI kit's components hold their answers apart; a new person must not see the last one's. After the
+  // token is written, so what is read again is read as the new person.
+  forgetPlatformReads()
 }
 
 // #1255 D9: tabs share localStorage. When another tab changes the signed-in
@@ -85,13 +95,21 @@ export class ApiError extends Error {
   status: number
   type: string
   fields?: Record<string, string>
-  constructor(status: number, type: string, message: string, fields?: Record<string, string>) {
+  /** Of a change to several rows: the row it was refused for. */
+  row?: string
+  constructor(status: number, type: string, message: string, fields?: Record<string, string>, row?: string) {
     super(message)
     this.status = status
     this.type = type
     this.fields = fields
+    this.row = row
   }
 }
+
+/** Whether a read that failed is asked again: twice at most, and never after a refusal (401/403/404/417), which would
+ *  only leave the page waiting. An answer that was cut off (#1791) carries a good status and is asked again. */
+export const askAgain = (failures: number, error: unknown): boolean =>
+  !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failures < 2
 
 /** One request with this session's headers (its token, the app versions it
  *  pinned), and the 401 rule; the answer's body is the caller's to read.
@@ -105,7 +123,10 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   if (token && endpoint !== '/api/runtime_app_versions' &&
       !PUBLIC_API_PATHS.has(endpoint)) {
     if (runtimeSnapshot?.token !== token) {
-      runtimeSnapshot = { token, versions: request<string[]>('/api/runtime_app_versions') }
+      const asked = { token, versions: request<string[]>('/api/runtime_app_versions') }
+      runtimeSnapshot = asked
+      // A list that did not come is asked for again by the next call; kept, it would fail every call until a reload.
+      asked.versions.catch(() => { if (runtimeSnapshot === asked) runtimeSnapshot = undefined })
     }
     const snapshot = runtimeSnapshot
     versions = await snapshot.versions
@@ -125,15 +146,21 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   // changed meanwhile (a switch, or sign-out continuing as another), the
   // answer is about the departed one and must not end the new one.
   if (res.status === 401 && getToken() === token) {
-    clearSession()
+    // With no session left there is none to end; ending it again would have the kit's parts read again, and be refused
+    // again, without end.
+    if (token) {
+      sessionEnded = true
+      clearSession()
+    }
     // Already on the login screen there is nothing to redirect to — a hard
     // reload here just destroys in-flight state (a stale query 401ing during
     // the logout transition, #101 review).
     if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && window.location.pathname !== '/featherbase/login') {
       const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
       // A session that existed and was refused has ended (a disabled account,
-      // an upgrade that re-keyed every account): the sign-in page says so.
-      window.location.href = `${loginHref(next)}${token ? '&ended=1' : ''}`
+      // an upgrade that re-keyed every account): the sign-in page says so,
+      // whichever of the page's requests is refused last.
+      window.location.href = `${loginHref(next)}${sessionEnded ? '&ended=1' : ''}`
     }
   }
   return res
@@ -141,22 +168,33 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await send(path, init)
-  const body = (await res.json().catch(
-    /* istanbul ignore next -- a body that is not JSON comes only from something between the browser and the server (a proxy's error page); the server answers JSON on every path, errors and not-found included */
-    () => ({}),
-  )) as {
-    error?: { type: string; message: string; fields?: Record<string, string> }
-  } | null // #1301: `null` is an answer too (":copy_info" of a Table that is not a copy)
+  const body = await answerOf(res) // #1301: `null` is an answer too (":copy_info" of a Table that is not a copy)
+  if (!res.ok) refuse(res, body)
+  return body as T
+}
+
+type Answer = { error?: { type: string; message: string; fields?: Record<string, string>; row?: string } } | null
+
+/** What the server said. A good answer that did not arrive whole (the person left the page as it came) is a failure:
+ *  taken as empty, it was remembered for the next page, which failed on it (#1791). */
+async function answerOf(res: Response): Promise<Answer> {
+  return (await res.json().catch(() => {
+    if (res.ok) throw new ApiError(res.status, 'CutOff', CUT_OFF_ANSWER)
+    return {}
+  })) as Answer
+}
+
+/** The platform's refusal, in its own words. */
+function refuse(res: Response, body: Answer): never {
   // #1222: View as just ended on the server; reload so the page never shows two people at once.
   if (res.status === 409 && body?.error?.message?.startsWith('View as has ended')) window.location.reload()
-  if (!res.ok)
-    throw new ApiError(
-      res.status,
-      body?.error?.type ?? 'InternalError',
-      body?.error?.message ?? `Request failed (${res.status})`,
-      body?.error?.fields,
-    )
-  return body as T
+  throw new ApiError(
+    res.status,
+    body?.error?.type ?? 'InternalError',
+    body?.error?.message ?? `Request failed (${res.status})`,
+    body?.error?.fields,
+    body?.error?.row,
+  )
 }
 
 // #411: sign-out ends this session on the server. If the server could not
@@ -167,9 +205,13 @@ export const SIGN_OUT_INCOMPLETE = 'Sign-out did not complete. Check your connec
 // account is held, the server continues as it and answers with its session.
 export type SignOutResult = { ok: false } | { ok: true; next: SignedIn | null }
 export async function signOut(): Promise<SignOutResult> {
+  const leaving = getSignedInUser()?.row_id
   try {
     const res = await api.post<LoginResponse | { signed_out: true }>('/api/accounts/sign_out', {})
-    return { ok: true, next: 'token' in res ? rememberLogin(res) : null }
+    const next = 'token' in res ? rememberLogin(res) : null
+    // #1800: nothing of the departing person stays in the browser, also when it goes on as another.
+    if (next && leaving) forgetPerson(leaving)
+    return { ok: true, next }
   } catch {
     return { ok: false }
   }
@@ -180,6 +222,12 @@ export const api = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
   upload: <T>(body: FormData) => request<T>('/api/upload_file', { method: 'POST', body }),
+  /** A file (#1662): the answer itself, its bytes unread, unless refused. */
+  download: async (path: string) => {
+    const res = await send(path)
+    if (!res.ok) refuse(res, await answerOf(res))
+    return res
+  },
   // API surface design (#61): PATCH, not PUT, for row updates — Tables gain
   // columns at runtime via Custom Field, and a PUT from a client that read a
   // row before a column existed would silently null it on write. `put` stays
@@ -187,10 +235,15 @@ export const api = {
   // a per-user preferences blob whose saves merge top-level keys).
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
-  put: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown, { keepalive }: { keepalive?: boolean } = {}) =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body), ...(keepalive ? { keepalive } : {}) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 }
+
+// #1653: every UI kit component in the Admin, and in the bar, reads and writes through this client.
+// #1672: with the Admin's socket, so a kit read in the Admin stays current as on an app's page.
+export const adminCalls = platformCallsOf(api, (channels, heard) => listen(channels, heard))
+platformCallsForThisPage(adminCalls)
 
 type LoginResponse = { token: string; user: SessionUser; landing?: string; handoff?: string; apps?: string[] }
 
@@ -285,6 +338,8 @@ export interface BrowserAccount {
   method_label: string | null
   /** What they would type to sign in again: a connected service's ID, else the email or username. */
   sign_in_id: string | null
+  /** The address Google or Microsoft gave for this account, to ask that provider for it; null when it gave none. */
+  provider_email: string | null
   /** Seconds since the epoch. */
   last_used: number
   active: boolean

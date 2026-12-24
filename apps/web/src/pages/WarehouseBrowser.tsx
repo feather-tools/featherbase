@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
-import { fmtCount } from '@featherbase/ui-kit/internal'
+import { fmtCount } from '@featherbase/ui-kit'
 import { formatValue, useSettings } from '../lib/settings'
-import { browserHref, lastPlace, listTables, previewTable, refreshTables, rememberPlace, type BrowseContext, type WarehouseSource } from '../lib/warehouse'
-import { Breadcrumbs, Button, ContentTabs, DataList, Notice, SearchableList, Select, Skeleton, buttonClasses, type DataColumn } from '@featherbase/ui-kit/internal'
+import { browserHref, listTables, previewTable, refreshTables, type BrowseContext, type BrowsePlace, type WarehouseSource } from '../lib/warehouse'
+import { Breadcrumbs, Button, ContentTabs, DataList, Notice, SearchableList, Select, Skeleton, buttonClasses, useSavedChoice, type DataColumn } from '@featherbase/ui-kit'
 
 type CatalogRow = { schema: string; name: string; rows: number; columns: number }
+const NOWHERE: BrowsePlace = {}
 const EMPTY = { title: 'No matches', body: 'Try a different search or schema.' }
 
 export function WarehouseBrowser({ name, ...context }: { name: string } & BrowseContext) {
@@ -27,16 +28,17 @@ export function WarehouseBrowser({ name, ...context }: { name: string } & Browse
     to: '/featherbase/admin/source/$name', params: { name }, search: { ...context, ...patch }, replace,
   })
 
+  // Where the person last browsed this source: what they picked here, never what a link opened.
+  const [place, setPlace, placeKnown] = useSavedChoice<BrowsePlace>('warehouse.place', NOWHERE, { per: name })
   useEffect(() => {
-    if (!databases.length || database) return
-    const place = lastPlace(name)
+    if (!databases.length || database || !placeKnown) return
     const db = databases.some((d) => d.name === place.database) ? place.database! : databases[0].name
     void navigate({ to: '/featherbase/admin/source/$name', params: { name }, search: { database: db, schema: db === place.database ? place.schema : undefined }, replace: true })
-  }, [databases, database, name, navigate])
-
-  useEffect(() => {
-    if (database) rememberPlace(name, { database, schema })
-  }, [name, database, schema])
+  }, [databases, database, name, navigate, place, placeKnown])
+  const pick = (next: BrowsePlace & { database: string }) => {
+    setPlace(next)
+    go({ schema: undefined, ...next, ...(next.database === database ? {} : { table: undefined, tableSchema: undefined, tab: 'catalog' }) })
+  }
 
   const listing = useQuery({
     queryKey: ['warehouse-tables', name, database],
@@ -90,7 +92,7 @@ export function WarehouseBrowser({ name, ...context }: { name: string } & Browse
             <div className="flex flex-wrap items-end gap-4">
               <div className="w-72">
                 <SearchableList label="Databases" items={databases} query={databaseQuery} onQueryChange={(value) => go({ databaseQuery: value }, true)} getSearchText={(row) => `${row.name} ${row.owner}`}>
-                  {(matching) => <Select aria-label="Database" data-testid="browser-database" value={open} onChange={(event) => go({ database: event.target.value, schema: undefined, table: undefined, tableSchema: undefined, tab: 'catalog' })}>
+                  {(matching) => <Select aria-label="Database" data-testid="browser-database" value={open} onChange={(event) => pick({ database: event.target.value })}>
                     {!matching.some((d) => d.name === open) && <option value={open}>{open} (selected)</option>}
                     {matching.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
                     {!matching.length && <option disabled>No matching databases</option>}
@@ -98,7 +100,7 @@ export function WarehouseBrowser({ name, ...context }: { name: string } & Browse
                 </SearchableList>
               </div>
               <div className="w-72"><SearchableList label="Schemas" items={schemas} query={schemaQuery} onQueryChange={(value) => go({ schemaQuery: value }, true)} getSearchText={(s) => s.schema}>
-                {(matching) => <Select aria-label="Schema" value={schema ?? ''} onChange={(event) => go({ schema: event.target.value || undefined })}>
+                {(matching) => <Select aria-label="Schema" value={schema ?? ''} onChange={(event) => pick({ database: open, ...(event.target.value ? { schema: event.target.value } : {}) })}>
                   <option value="">All schemas</option>
                   {schema && !matching.some((s) => s.schema === schema) && <option value={schema}>{schema} (selected)</option>}
                   {matching.map((s) => <option key={s.schema} value={s.schema}>{s.schema}</option>)}

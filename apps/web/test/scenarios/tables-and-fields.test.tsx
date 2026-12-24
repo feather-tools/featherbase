@@ -219,19 +219,20 @@ describe('tables-and-fields', () => {
   scenario("A platform table's columns are closed to editing", async ({ admin }, step) => {
     const table = 'Import Log' // a table the platform's own migrations create and depend on
     await step('a table the platform depends on', () => expect(table).toBe('Import Log'))
-    await step('a builder opens its Columns screen', async () => {
-      await renderApp(`${tableHref(table)}/columns`, admin)
-      await screen.findByTestId('column-editor', {}, WAIT)
+    await step('a builder opens its Table Settings', async () => {
+      await renderApp(`${tableHref(table)}/settings`, admin)
+      await screen.findByTestId('table-settings', {}, WAIT)
     })
-    await step("it says the table's columns belong to the platform", () =>
-      expect(screen.queryByTestId('ce-system')?.textContent ?? 'nothing about it').toContain('belong to the platform'))
+    await step("it says the table's columns belong to the platform", async () =>
+      expect(await screen.findByTestId('columns-platform', {}, WAIT)).toHaveTextContent("its columns belong to the platform"))
     await step('it offers no way to add or rename one', () => {
       const ways: string[] = []
-      if (screen.queryByTestId('ce-add')) ways.push('add a column')
+      if (screen.queryByTestId('add-column')) ways.push('add a column')
+      // A column opens its pane, with Rename and its label, only from a button in the Columns list.
+      const opens = within(screen.getByRole('region', { name: 'Columns' })).queryAllByRole('button').length
+      if (opens) ways.push(`${opens} column(s) that open to be changed`)
       const renames = document.querySelectorAll('[data-testid^="ce-rename-"]').length
       if (renames) ways.push(`${renames} rename control(s)`)
-      const editable = [...document.querySelectorAll<HTMLInputElement>('input[data-testid^="ce-label-"]')].filter((i) => !i.disabled).length
-      if (editable) ways.push(`${editable} editable label(s)`)
       expect(ways).toEqual([])
     })
   }, 40_000)
@@ -366,12 +367,8 @@ describe('tables-and-fields', () => {
       expect(list).not.toContain('Remarks')
     })
     await step('a System Manager switches Remarks into its list', async () => {
-      await renderApp(`${tableHref(SECTION_MAPPING)}/columns`, admin)
-      await screen.findByTestId('column-editor', {}, WAIT)
-      const rows = [...screen.getByTestId('ce-columns-table').querySelectorAll<HTMLElement>('tbody tr')]
-      const row = rows.find((tr) => tr.querySelector<HTMLInputElement>('input[data-testid^="ce-label-"]')?.value === 'Remarks')
-      if (!row) throw new Error('the Edit columns page has no column Remarks')
-      const tick = within(row).getByRole('checkbox', { name: /in list/i })
+      await renderApp(`${tableHref(SECTION_MAPPING)}/settings`, admin)
+      const tick = await within(await screen.findByRole('region', { name: 'Columns' }, WAIT)).findByRole('checkbox', { name: 'In List: Remarks' }, WAIT)
       expect(tick).not.toBeChecked()
       fireEvent.click(tick)
       await waitFor(async () => {

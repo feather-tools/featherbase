@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { api } from '../lib/api'
-import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit/internal'
+import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit'
 
 /** "Opens for: Tasker Member", "Opens for everyone", "No role opens it yet", with
  *  the app's own further check when it has one. */
@@ -195,18 +195,18 @@ function AppDetails({ app, installed, repositoryUrl }: { app: CatalogApp; instal
         {app.installed && installed && <div className="flex flex-wrap items-center gap-3"><EnableApp app={app} enabled={installed.enabled} /></div>}
         {app.installed ? (
           app.preparation.state === 'unavailable'
-            ? <Notice tone="caution">Installed on this instance, but its runtime package is unavailable. Ask the operator to restore the installed package.</Notice>
+            ? <Notice tone="caution">Installed on this instance, but its files are unavailable. Ask the operator to restore the installed version.</Notice>
             : <Notice tone="positive">Installed on this instance. Review the setup below before using the app.</Notice>
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-ink-muted">{needsPreparation
-              ? 'Needs preparation. Preparing runs this trusted package’s build code on the server, then installs it on this instance.'
+              ? 'Needs preparation. Preparing runs this trusted app’s build code on the server, then installs it on this instance.'
               : 'Ready to install. Nothing is installed until you choose to install it on this instance.'}</p>
             <Button variant="primary" loading={busy} onClick={() => install.mutate()}>
               {busy ? (needsPreparation ? 'Preparing and installing…' : 'Installing…') : (needsPreparation ? 'Prepare and install' : 'Install app')}
             </Button>
-            {busy && <p role="status" className="text-sm text-ink-muted">{needsPreparation ? 'Preparing the package, then installing. This may take a few minutes. Keep this page open.' : 'Installing the app on this instance…'}</p>}
-            {error && !busy && <Notice tone="negative"><p>{error}</p><p className="mt-1">Ask the operator to check the package and server logs, then try again.</p></Notice>}
+            {busy && <p role="status" className="text-sm text-ink-muted">{needsPreparation ? 'Preparing the app, then installing. This may take a few minutes. Keep this page open.' : 'Installing the app on this instance…'}</p>}
+            {error && !busy && <Notice tone="negative"><p>{error}</p><p className="mt-1">Ask the operator to check the app and the server logs, then try again.</p></Notice>}
           </div>
         )}
       </header>
@@ -309,7 +309,7 @@ export function Apps() {
       {apps.data?.build && <ThisBuild build={apps.data.build} />}
       {apps.isPending && <Skeleton label="Loading available apps" />}
       {apps.isError && <Notice tone="negative"><p>Available apps could not be loaded. {apps.error.message}</p><Button variant="secondary" className="mt-2" onClick={() => void apps.refetch()}>Try again</Button></Notice>}
-      {apps.isSuccess && catalog.length === 0 && <Card><EmptyState title="No apps available" body="Ask the operator to supply a trusted app package on this server. Discovering a package does not install it." /></Card>}
+      {apps.isSuccess && catalog.length === 0 && <Card><EmptyState title="No apps available" body="Ask the operator to supply a trusted app on this server. Discovering an app does not install it." /></Card>}
       {selected && <div className="grid items-start gap-4 md:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
         <Card className="overflow-hidden p-2">
           <nav aria-label="Available apps" className="space-y-1">{catalog.map(app => <button

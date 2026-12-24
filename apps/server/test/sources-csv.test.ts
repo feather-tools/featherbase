@@ -12,7 +12,7 @@ import { parseCsv, serializeCsv } from '../src/sources/csv'
 import { csvFolderDriver } from '../src/sources/csv-driver'
 import { invalidateSources } from '../src/sources/registry'
 import type { Binding, SourceFilter } from '../src/sources/types'
-import { expectRefused, expectStatus } from './fixtures'
+import { expectApiError, expectRefused, expectStatus } from './fixtures'
 
 let dir: string
 
@@ -259,6 +259,18 @@ describe('M1: csv-folder source', () => {
     expect(readFileSync(path.join(dir, 'store_master.csv'), 'utf8')).toBe(STORES)
   })
 
+  test("a deleted row's star goes with it, so the row that takes its place has none (#1650)", async ({ admin }) => {
+    const [stores] = await makeCsvSource(admin)
+    const enc = encodeURIComponent(stores)
+    await admin.put('/api/stars', { table: stores, row_id: '2' })
+    expect(await admin.get('/api/stars')).toMatchObject({ stars: [{ table: stores, row_id: '2' }] })
+    const doc = await admin.get<{ updated_at: string }>(`/api/table/${enc}/2`)
+    await expectStatus(await admin.fetch(`/api/table/${enc}/2?updated_at=${encodeURIComponent(doc.updated_at)}`, { method: 'DELETE' }), 200)
+    // Row 3 is row 2 now.
+    expect(await admin.get(`/api/table/${enc}/2`)).toMatchObject({ store_code: 'CHN' })
+    expect(await admin.get('/api/stars')).toEqual({ stars: [] })
+  })
+
   test('a stale delete conflicts instead of removing the shifted row', async ({ admin }) => {
     const [stores] = await makeCsvSource(admin)
     const enc = encodeURIComponent(stores)
@@ -405,6 +417,11 @@ describe('Read and write through a connected table: a folder of CSV files', () =
     expect(await codes([['store_code', '>=', 'KKL']])).toEqual(['KKL', 'TVM'])
     const count = (await admin.get(`/api/table/${enc}:count?filters=${encodeURIComponent('[["city","like","%a%"]]')}`)) as { count: number }
     expect(count.count).toBe(2)
+    // a hand-made value that isn't plain is refused, not a failure, and never ignored
+    for (const filter of [['city', '=', { toString: 1 }], ['store_code', 'not in', 'TVM']])
+      await expectApiError(admin.get(`/api/table/${enc}?filters=${encodeURIComponent(JSON.stringify([filter]))}`), {
+        status: 400, type: 'BadRequestError', message: expect.stringContaining(`${String(filter[0])}'s filter value`),
+      })
   })
 
   test('rows can be counted by a column, read straight from the file', async ({ admin }) => {

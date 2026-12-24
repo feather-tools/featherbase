@@ -142,7 +142,7 @@ describe('the ticket page reads at a glance (#1233)', () => {
     await open(t, 'Support')
     expect(within(header()).getAllByRole('term').map(dt => dt.textContent)).toEqual(['Raised By', 'Assigned To', 'Updated'])
     expect(screen.getByRole('heading', { name: 'Original Message' })).toBeInTheDocument()
-    expect(screen.getByText(/^(Shown to everyone who can see the ticket|Private · requester and support)$/)).toBeInTheDocument()
+    expect(screen.getByText(/^(Shown to everyone who can see the ticket|Private · requester, assignee, support and people it is shared with)$/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Workflow' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Investigation Workflow' })).toBeInTheDocument())
   })
@@ -209,7 +209,7 @@ describe('Edit request sits in its own form with Cancel beside Save (#1233)', ()
     await t.complaint()
     await open(t, 'Support')
     fireEvent.click(within(actions()).getByRole('button', { name: 'Edit request' }))
-    const form = await waitFor(() => document.getElementById('action-edit')!)
+    const form = await waitFor(() => { const form = document.getElementById('action-edit'); expect(form).not.toBeNull(); return form! })
     const buttons = within(form).getAllByRole('button').map(b => b.textContent)
     expect(buttons.slice(-2)).toEqual(['Cancel', 'Save request'])
     expect(screen.queryByRole('button', { name: 'Cancel editing' })).toBeNull()
@@ -217,8 +217,31 @@ describe('Edit request sits in its own form with Cancel beside Save (#1233)', ()
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
     expect(document.getElementById('action-edit')).toBeNull()
     fireEvent.click(within(actions()).getByRole('button', { name: 'Edit request' }))
-    const again = await waitFor(() => document.getElementById('action-edit')!)
+    const again = await waitFor(() => { const form = document.getElementById('action-edit'); expect(form).not.toBeNull(); return form! })
     expect((within(again).getByLabelText('Public subject') as HTMLInputElement).value).not.toBe('Typed then abandoned')
+  })
+
+  // A quick person chooses Edit request the moment the ticket is drawn, before the page's effects have run.
+  // The click lands from a MutationObserver: after React commits the ticket, before it runs that commit's effects.
+  test('Edit request chosen the moment the ticket shows stays open', async ({ admin, createUser }) => {
+    const t = new Tickets(admin, createUser)
+    await t.complaint()
+    // Watching before the page opens: the ticket may be drawn as soon as the queue answers, picked as its first row.
+    const chosen = new Promise<void>(resolve => {
+      const watch = new MutationObserver(() => {
+        const group = document.querySelector('[role=group][aria-label="Actions on this ticket"]')
+        const edit = group && within(group as HTMLElement).queryByRole('button', { name: 'Edit request' })
+        if (!edit) return
+        watch.disconnect()
+        fireEvent.click(edit)
+        resolve()
+      })
+      watch.observe(document.body, { childList: true, subtree: true })
+    })
+    const { session } = await openTickets(t.people.Support!)
+    await selectTicket(session, t.ticket.row_id)
+    await chosen
+    expect(document.getElementById('action-edit')).not.toBeNull()
   })
 })
 

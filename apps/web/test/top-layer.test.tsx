@@ -4,7 +4,7 @@
 import { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { useTopLayer, type TopLayerPlace } from '@featherbase/ui-kit/internal'
+import { useTopLayer, type TopLayerPlace } from '@featherbase/ui-kit'
 
 const shown = vi.fn()
 const hidden = vi.fn()
@@ -97,4 +97,32 @@ test('below-fit: under its control, and shifted left to stay in the window near 
   render(<Menu place="below-fit" />)
   fireEvent.click(screen.getByText('Open'))
   expect(screen.getByTestId('panel').style.left).toBe(`${1440 - 340 - 8}px`)
+})
+
+// #1674: a word's help grows when its link to the glossary arrives, and may be longer than the window has room for.
+test('below-fit: placed again when what it holds grows, and too tall for either side it scrolls to its end', () => {
+  let grown = () => {}
+  const stopped = vi.fn()
+  vi.stubGlobal('ResizeObserver', class { constructor(then: () => void) { grown = then } observe() {} disconnect() { stopped() } })
+  const box = (height: number) => vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({ top: 760, bottom: 790, left: 20, right: 220, width: 200, height, x: 20, y: 760, toJSON: () => ({}) })
+  box(90)
+  render(<Menu place="below-fit" />)
+  fireEvent.click(screen.getByText('Open'))
+  const panel = screen.getByTestId('panel')
+  expect([panel.dataset.side, panel.style.top]).toEqual(['below', '796px'])
+  box(130)
+  act(() => grown())
+  expect([panel.dataset.side, panel.style.top]).toEqual(['above', `${760 - 6 - 130}px`])
+  box(2000)
+  act(() => grown())
+  expect([panel.dataset.side, panel.style.maxHeight]).toEqual(['above', `${760 - 6 - 8}px`])
+  expect(panel.style.top).toBe('8px')
+  // Reading on inside it does not place it again, which would jump it back to its start.
+  box(130)
+  fireEvent.scroll(panel)
+  expect(panel.style.top).toBe('8px')
+  act(() => { window.dispatchEvent(new Event('scroll')) })
+  expect(panel.style.top).toBe(`${760 - 6 - 130}px`)
+  fireEvent.click(screen.getByText('Open'))
+  expect(stopped).toHaveBeenCalled()
 })

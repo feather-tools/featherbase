@@ -71,11 +71,13 @@ test("starring someone else's shared view on the list puts it in the sidebar, an
   const star = await screen.findByTestId('saved-view-star', {}, T)
   expect(star).toHaveAccessibleName('Add ATK Departments to the sidebar')
   expect(screen.queryByTestId('sidebar-saved-views')).not.toBeInTheDocument()
+  await waitFor(() => expect(star).toBeEnabled(), T)
 
   await userEvent.click(star)
   expect((await within(await group()).findByRole('link', { name: /ATK Departments/ }, T)).getAttribute('title')).toContain('Shared with you')
   expect(star).toHaveAccessibleName('Remove ATK Departments from the sidebar')
 
+  await waitFor(() => expect(star).toBeEnabled(), T)
   await userEvent.click(star)
   await waitFor(() => expect(screen.queryByTestId('sidebar-saved-views')).not.toBeInTheDocument(), T)
 })

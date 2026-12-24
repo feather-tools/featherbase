@@ -1,15 +1,21 @@
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ActorName } from '../lib/people'
-import { cardClasses, fmtInstant } from '@featherbase/ui-kit/internal'
-import { activityQuery, AuthorInitials, type VersionRow } from './Comments'
+import { ActorName, isOpaqueId, usePrincipalName } from '../lib/people'
+import { COMMENTS_TOPIC, activityPath, cardClasses, fmtDate, fmtInstant, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
 import { useChangeFormat } from '../lib/change-format'
 import { AgentMark } from './AgentMark'
 import { ActingBy, type ActingMark } from './ActAs'
 
 type Entry =
   | { kind: 'comment'; at: string; who: string; whoName?: string; content: string; acting?: ActingMark }
-  | { kind: 'version'; at: string; who: string; whoName?: string; changes: [string, unknown, unknown][]; created?: boolean; importRun?: string; resolution?: NonNullable<VersionRow['data']>['resolution']; retirement?: NonNullable<VersionRow['data']>['retirement']; agent?: string; acting?: ActingMark; undo?: boolean }
+  | { kind: 'version'; at: string; who: string; whoName?: string; changes: [string, unknown, unknown][]; created?: boolean; importRun?: string; resolution?: NonNullable<VersionRow['data']>['resolution']; retirement?: NonNullable<VersionRow['data']>['retirement']; sharing?: NonNullable<VersionRow['data']>['sharing']; agent?: string; acting?: ActingMark; undo?: boolean }
+
+/** #1661: "shared this with Suresh, to view, until 31-Dec-2026". */
+function SharingWords({ sharing }: { sharing: NonNullable<NonNullable<VersionRow['data']>['sharing']> }) {
+  const person = <span className="text-ink"><ActorName id={sharing.person} name={sharing.person_name} /></span>
+  if (sharing.action === 'stopped') return <>took this back from {person}</>
+  const what = `${sharing.may === 'edit' ? 'to edit' : 'to view'}${sharing.ends_on ? `, until ${fmtDate(sharing.ends_on)}` : ''}`
+  return sharing.action === 'shared' ? <>shared this with {person}, {what}</> : <>changed the share with {person}: {what}</>
+}
 
 // UI-019: activity timeline interleaving comments and versions (edits with
 // their column diff) chronologically. Workflow actions join here once WF
@@ -22,7 +28,8 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   /** #1267: a glance: only the newest this many events, newest first. */
   latest?: number
 }) {
-  const activity = useQuery(activityQuery(table, name))
+  // The same read as the comments and history panel's: a comment made there is drawn here too.
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC] })
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = []
@@ -42,6 +49,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
         importRun: v.data?.import_run,
         resolution: v.data?.resolution,
         retirement: v.data?.retirement,
+        sharing: v.data?.sharing,
         agent: v.data?.agent?.token_label,
         acting: v.data?.acting,
         undo: Boolean(v.data?.undo),
@@ -83,8 +91,8 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
           Activity
         </div>
       )}
-      {activity.isError && <p role="alert" className="text-sm text-negative">Activity could not be read.</p>}
-      {activity.isSuccess && entries.length === 0 && !activity.data?.created?.created_at && (
+      {activity.error && <p role="alert" className="text-sm text-negative">Activity could not be read.</p>}
+      {activity.data && entries.length === 0 && !activity.data?.created?.created_at && (
         <p className="text-xs text-ink-subtle">No activity yet</p>
       )}
       <ol className="space-y-3">
@@ -98,7 +106,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
               <div className="text-xs text-ink-muted">
                 <span className="font-medium text-ink" data-testid={e.kind === 'comment' ? 'comment-author' : undefined}><ActorName id={e.who} name={e.whoName} /></span>
                 <ActingBy mark={e.acting} beside={e.who} />{' '}
-                {e.kind === 'comment' ? 'commented' : e.undo ? 'undid what was changed while acting' : e.retirement ? (e.retirement.action === 'retired' ? 'retired this' : 'reactivated this') : e.resolution ? (e.resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value') : e.importRun ? 'imported' : e.created ? 'created' : 'edited'}
+                {e.kind === 'comment' ? 'commented' : e.undo ? 'undid what was changed while acting' : e.retirement ? (e.retirement.action === 'retired' ? 'retired this' : 'reactivated this') : e.sharing ? <SharingWords sharing={e.sharing} /> : e.resolution ? (e.resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value') : e.importRun ? 'imported' : e.created ? 'created' : 'edited'}
                 {e.kind === 'version' && <AgentMark label={e.agent} />} ·{' '}
                 <span className="whitespace-nowrap" data-testid="activity-time">{fmtInstant(e.at)}</span>
               </div>
@@ -113,7 +121,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
                   {e.importRun && <li className="break-all">Import: {e.importRun}</li>}
                   {e.resolution && <li className="break-words">{columnLabel(e.resolution.field)}: {e.resolution.decision === 'keep' ? `kept the current value instead of ${fmt(e.resolution.field, e.resolution.incoming)}` : 'accepted the source; future imports can update this field'}</li>}
                   {e.retirement?.reason && <li className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="activity-retired-reason">Reason: {e.retirement.reason}</li>}
-                  {e.changes.length === 0 && !e.importRun && !e.resolution && !e.retirement && <li>{e.undo ? 'row put back' : 'row updated'}</li>}
+                  {e.changes.length === 0 && !e.importRun && !e.resolution && !e.retirement && !e.sharing && <li>{e.undo ? 'row put back' : 'row updated'}</li>}
                   {e.changes.map(([column, from, to], j) => (
                     <li key={j} className="[overflow-wrap:anywhere]">
                       <span className="font-medium text-ink">{columnLabel(column)}</span>:{' '}
@@ -133,3 +141,22 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
 }
 
 const isBareCreation = (v: VersionRow) => Boolean(v.data?.created && !v.data.changed?.length)
+
+const initialsOf = (name: string) =>
+  name.split(/[\s@.()]+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+
+/** The author's initials — from their name, never from an opaque id. */
+function AuthorInitials({ id, name: given }: { id: string; name?: string }) {
+  // #1224: the server's name for the author first; the viewer's lookup only without it.
+  const looked = usePrincipalName(given ? null : id)
+  // A placeholder for someone with no name makes no initials.
+  const name = given === 'Unnamed person' ? null : (given ?? looked)
+  return (
+    <span
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action text-xs font-semibold text-action-ink"
+      data-testid="comment-initials"
+    >
+      {name ? initialsOf(name) : isOpaqueId(id) ? '·' : initialsOf(id)}
+    </span>
+  )
+}

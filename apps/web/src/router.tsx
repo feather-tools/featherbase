@@ -9,15 +9,17 @@ import {
   useRouterState,
   useParams,
   useRouter,
+  defaultParseSearch,
+  useLocation,
 } from '@tanstack/react-router'
-import { UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
 import { OAuthCallbackPage } from './pages/OAuthCallback'
 import { AdminLayout } from './pages/AdminLayout'
 import { GoingToApp, ManageOnly } from './pages/RestrictedShell'
-import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit/internal'
+import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit'
 import { AdminHomeLink, CannotShow } from './components/CannotShow'
 import { TopBar } from './components/TopBar'
 import { UnavailablePage } from './pages/Unavailable'
@@ -33,17 +35,19 @@ import { FormView } from './components/FormView'
 import { metaQuery, useMeta, type TableMeta } from './lib/meta'
 import { ReportView } from './components/ReportView'
 import { ScriptReportView } from './components/ScriptReportView'
-import { PermissionManager } from './components/PermissionManager'
 import { TableNaming } from './components/TableNaming'
 import { TableSettings } from './components/TableSettings'
 import { SettingsPage } from './pages/Settings'
 import { ActionPreview } from './components/ActionPreview'
 import { DashboardView } from './components/DashboardView'
+import { PageView } from './runtime/PageView'
 import { HomePageView } from './components/HomePageView'
 import { useHomePages } from './lib/home-pages'
 import { Jobs } from './pages/Jobs'
 import { AccessTokens } from './pages/AccessTokens'
 import { SignInMethods } from './pages/SignInMethods'
+import { Starred } from './pages/Starred'
+import { QuestionsAndNotes } from './pages/QuestionsAndNotes'
 import { AccessExplanation } from './pages/AccessExplanation'
 import { AccountLayout, PersonFrame } from './pages/AccountLayout'
 import { AgentConnectPage } from './pages/AgentConnect'
@@ -65,7 +69,6 @@ import { PrintView } from './pages/PrintView'
 import { TableBuilder } from './pages/TableBuilder'
 import { ImportWizard } from './pages/ImportWizard'
 import { ImportBatches } from './pages/ImportBatches'
-import { ColumnEditor } from './pages/ColumnEditor'
 import { TableMerge } from './pages/TableMerge'
 import { AllTablesPage } from './pages/AllTables'
 import SourceBrowser from './pages/SourceBrowser'
@@ -327,6 +330,26 @@ const unavailableRoute = createRoute({
   },
 })
 
+// #1650: the person's starred records, in their own frame: with or without the Admin, on every address.
+const starredRoute = createRoute({
+  getParentRoute: () => personFrameRoute,
+  path: STARRED_PATH,
+  beforeLoad: ({ location }) => {
+    if (!getToken()) throw redirect({ href: loginHref(location.href) })
+  },
+  component: Starred,
+})
+
+// #1654: likewise their questions and notes.
+const questionsAndNotesRoute = createRoute({
+  getParentRoute: () => personFrameRoute,
+  path: QUESTIONS_AND_NOTES_PATH,
+  beforeLoad: ({ location }) => {
+    if (!getToken()) throw redirect({ href: loginHref(location.href) })
+  },
+  component: QuestionsAndNotes,
+})
+
 // PRN-001: print view lives OUTSIDE the Admin layout — no navbar/sidebar.
 const printRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -433,20 +456,6 @@ const importBatchesRoute = createRoute({
       <ManageOnly><ImportBatches /></ManageOnly>
     </div>
   ),
-})
-
-// #209: change a Table's columns after its rows are in. A child of $table
-// rather than a sibling: the columns belong to that Table, and the URL says
-// so.
-const columnsRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'table/$table/columns',
-  ...tableAddress,
-  component: tablePage(() => (
-    <div data-testid="table-page">
-      <ManageOnly><ColumnEditor table={useTableAddress().table} /></ManageOnly>
-    </div>
-  )),
 })
 
 // #208: merge this Table's rows into another, column by column.
@@ -1009,6 +1018,26 @@ function DashboardPage() {
   )
 }
 
+// #1410: a runtime page, one HTML file drawn in a sealed frame (static segment).
+// The query string is the page's own: its lists keep their filters there, and its script its choices.
+const pageRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'page/$name',
+  validateSearch: (search: Record<string, unknown>) => search,
+  component: RuntimePage,
+})
+
+function RuntimePage() {
+  const { name } = pageRoute.useParams()
+  const search = useLocation({ select: (at) => at.searchStr })
+  const navigate = pageRoute.useNavigate()
+  return (
+    <div data-testid="table-page">
+      <PageView key={name} name={name} search={search} onSearch={(next) => void navigate({ search: defaultParseSearch(next), replace: true })} />
+    </div>
+  )
+}
+
 // #1623: the Admin's tools on one page, opened from Settings at the sidebar's foot.
 const settingsRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1065,23 +1094,6 @@ function ActionPreviewPage() {
   return (
     <div data-testid="table-page">
       <ActionPreview key={`${table}/${action}`} table={table} action={action} />
-    </div>
-  )
-}
-
-// SET-003: role & permission manager for a Table (static first segment).
-const permissionsRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'table/$table/permissions',
-  ...tableAddress,
-  component: tablePage(PermissionsPage),
-})
-
-function PermissionsPage() {
-  const { table } = useTableAddress()
-  return (
-    <div data-testid="table-page">
-      <PermissionManager key={table} table={table} />
     </div>
   )
 }
@@ -1205,7 +1217,7 @@ const exploreRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  personFrameRoute.addChildren([unavailableRoute]),
+  personFrameRoute.addChildren([unavailableRoute, starredRoute, questionsAndNotesRoute]),
   featherbaseIndexRoute,
   loginRoute,
   agentConnectRoute,
@@ -1214,5 +1226,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, columnsRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, permissionsRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

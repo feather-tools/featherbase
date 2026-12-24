@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { isSidebarAddress, namesDefaultPiece, needsEmail, rowHref, tableHref, type CommandDestinations, type CommandPageDestination, type SidebarRows } from 'shared'
+import { isSidebarAddress, needsEmail, rowHref, tableHref, type CommandDestinations, type CommandPageDestination, type SidebarRows } from 'shared'
 import { useAppSidebarRows } from './AppSidebarSections'
-import { PersonLabel, Search, inputClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { PersonLabel, Search, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { RAIL_ROW, ROW_IDLE, TableTile } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSignOut } from './TopBar'
 import { useGoTo } from './go-to'
+import { useBarAddress } from '../lib/bar-address'
+import { useRecentHref, useRecordWayHere } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, frequentActions, recentActions, recentSearches, recordAction, uniqueByDisplay, type RecentEntry } from '../lib/recents'
 import { useNavigationHistory } from '../lib/navigation-history'
@@ -50,7 +52,7 @@ export function CommandField({ rail, onOpen }: { rail: boolean; onOpen: () => vo
 function appPagesHere(app: { title: string } | undefined, rows: SidebarRows | undefined): CommandPageDestination[] {
   if (!app || !rows) return []
   return rows.sections.flatMap((section) => section.items.flatMap((item) => [item, ...(item.children ?? [])]))
-    .filter((row) => isSidebarAddress(row.address) && !namesDefaultPiece(row.label))
+    .filter((row) => isSidebarAddress(row.address))
     .map((row) => {
       const url = new URL(row.address, window.location.href)
       return { label: `${app.title} — ${row.label}`, href: url.pathname + url.search + url.hash, kind: 'App page' }
@@ -98,6 +100,9 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
   const tables = canUseAdmin ? inventory?.tables : undefined
   // #1385: by address, with the hand-off on an app's own address (go-to.ts).
   const go = useGoTo()
+  const onAppPage = useBarAddress() !== null
+  const wayHere = useRecordWayHere()
+  const recentHref = useRecentHref()
 
   // ⌘K / Ctrl+K focuses the command bar (PR-2-style command palette entry).
   const searchRef = useRef<HTMLInputElement>(null)
@@ -237,7 +242,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
       return
     }
     dismissSearch()
-    go(entry.path)
+    go(recentHref(entry))
   }
 
   /** A record result, opened here: the link's own address (#1345: results are links). */
@@ -250,8 +255,8 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
   function openPage(page: CommandPageDestination) {
     recordSearch(search.trim())
     dismissSearch()
-    // Runtime apps need a full load.
-    if (page.kind === 'App' || page.kind === 'App tab' || page.kind === 'App page') window.location.assign(page.href)
+    // Runtime apps need a full load. On an app's page the bar decides: its own pages may open in it (#1768).
+    if (!onAppPage && (page.kind === 'App' || page.kind === 'App tab' || page.kind === 'App page')) window.location.assign(page.href)
     else go(page.href)
   }
 
@@ -575,7 +580,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
                   <a
                     key={`${h.table}/${h.row_id}`}
                     {...resultProps(`record-${h.table}/${h.row_id}`)}
-                    href={rowHref(h.table, h.row_id)}
+                    href={wayHere(h.table, h.row_id) ?? rowHref(h.table, h.row_id)}
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
                       e.preventDefault()
@@ -587,7 +592,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
                     <TableTile name={g.label} />
                     {/* #1345: a person reads who they are, so two who share a name are told apart. */}
                     {h.table === 'Person'
-                      ? <PersonLabel rowId={h.row_id} name={h.title} label={h.person} inLink withEmail={sameReading.has(h)} className="flex-1" />
+                      ? <PersonLabel rowId={h.row_id} name={h.title} label={h.person} inLink choosing withEmail={sameReading.has(h)} className="flex-1" />
                       : <span className="min-w-0 flex-1 truncate">{h.title}</span>}
                     <span className="shrink-0 text-xs text-ink-muted" data-testid="awesomebar-doc-table">{h.kind_label ?? g.label}</span>
                   </a>

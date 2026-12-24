@@ -318,8 +318,8 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
     await sql`update person set enabled = false where row_id = ${left.user}`
     expect(await enabledPeople([w.next.user, left.user, 'psn_nope', 'Administrator'], w.manager.user)).toEqual([w.next.user])
     expect(await enabledPeople([], w.manager.user)).toEqual([])
-    // Someone with no Person access is told nothing, and nothing breaks.
-    expect(await enabledPeople([w.next.user, left.user], w.colleague.user)).toEqual([])
+    // #1771: the same for someone who may not read Person.
+    expect(await enabledPeople([w.next.user, left.user], w.colleague.user)).toEqual([w.next.user])
   })
 
   // #1523: a declared Table the app does not own is handed over the same way.
@@ -408,10 +408,8 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
   test('a create refused after the raiser was accepted leaves nothing behind', async ({ admin, createUser }) => {
     const w = await world(admin, createUser)
     const counts = async () => (await sql`select (select count(*) from tickets.ticket) as tickets, (select count(*) from tickets.open_request) as requests,
-      (select count(*) from tickets.request) as private_requests, (select count(*) from tickets.open_event) as events,
-      (select count(*) from tickets.member where row_id = ${w.next.user}) as named`)[0]
+      (select count(*) from tickets.request) as private_requests, (select count(*) from tickets.open_event) as events`)[0]
     const before = await counts()
-    expect(Number(before.named)).toBe(0)
     await refused(act(w.manager, 'create', { title: 'Plant address is wrong', original: 'x', kind: 'no_such_type', raiser: w.next.user }))
     await refused(act(w.manager, 'create', { title: '', original: 'x', kind: 'data_quality_issue', raiser: w.next.user }), /Public summary is required/)
     expect(await counts()).toEqual(before)
@@ -448,40 +446,15 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
     }
   })
 
-  test('a raiser Tickets already knows keeps their one name row', async ({ admin, createUser }) => {
-    const w = await world(admin, createUser)
-    await w.raise()
-    await raiseFor(w.manager, w.raiser.user)
-    expect(await sql`select full_name from tickets.member where row_id = ${w.raiser.user}`).toEqual([{ full_name: 'Raiser' }])
-  })
-
-  test('only a new name, written while raising or changing the raiser, may name someone else; an unnamed raiser gets no name row', async () => {
+  test('a caller whose roles are not given holds none, so may not name someone else', async () => {
     const app = await import(resolve(directory, 'dist/server.mjs'))
     const rejectWith = (message: string): never => { throw new Error(message) }
-    const created: [string, Record<string, unknown>][] = []
-    // Forged saves of another person's name: an existing row in create, any row in note.
-    const forging = (isNew: boolean) => ({
-      get: async () => ({ row_id: 'FT-1', owner: 'psn_actor', updated_at: 'r1', kind: 'generic', ticket_state: 'New', title: 't' }),
-      list: async () => [],
-      create: async (table: string, row: Record<string, unknown>) => {
-        if (table === 'tickets.member') app.validators[table]({ row: { ...row, row_id: 'psn_other' }, user: 'psn_actor', isNew, reject: rejectWith })
-        return { row_id: 'x' }
-      },
-    })
-    const context = (documents: object, payload: object, extra: object = {}) => ({ user: 'psn_actor', userName: 'Actor', roles: ['All', 'System Manager'],
-      settings: { support_users: JSON.stringify(['psn_actor']) }, people: { names: async () => ({}), actorNames: async () => ({}), enabled: async (ids: string[]) => ids },
-      reject: rejectWith, documents, payload, ...extra })
-    await expect(app.actions.note(context(forging(true), { row_id: 'FT-1', updated_at: 'r1', text: 'hello' }))).rejects.toThrow('A person may record only their own name')
-    await expect(app.actions.create(context(forging(false), { title: 't', original: 'o' }))).rejects.toThrow('A person may record only their own name')
-    // A raiser whose name the platform does not give is still the raiser; no name row is invented.
-    const documents = { list: async () => [], create: async (table: string, row: Record<string, unknown>) => { created.push([table, row]); return { row_id: 'FT-2', ...row } },
-      handOver: async () => {}, setReaders: async () => {} }
-    const answer = await app.actions.create(context(documents, { title: 't', original: 'o', raiser: 'psn_unnamed' }))
-    expect(answer.ticket.owner).toBe('psn_unnamed')
-    expect(created.filter(([table, row]) => table === 'tickets.member' && row.row_id === 'psn_unnamed')).toEqual([])
-    // A caller whose roles are not given holds none, so may not name someone else.
-    await expect(app.actions.create(context(documents, { title: 't', original: 'o', raiser: 'psn_unnamed' }, { roles: undefined })))
-      .rejects.toThrow('Only a System Manager may raise a ticket for someone else')
+    const documents = { list: async () => [], create: async (_: string, row: Record<string, unknown>) => ({ row_id: 'FT-2', ...row }), handOver: async () => {}, setReaders: async () => {} }
+    const context = (roles?: string[]) => ({ user: 'psn_actor', userName: 'Actor', roles, settings: { support_users: JSON.stringify(['psn_actor']) },
+      people: { names: async () => ({}), actorNames: async () => ({}), enabled: async (ids: string[]) => ids },
+      reject: rejectWith, documents, payload: { title: 't', original: 'o', raiser: 'psn_other' } })
+    expect((await app.actions.create(context(['All', 'System Manager']))).ticket.owner).toBe('psn_other')
+    await expect(app.actions.create(context())).rejects.toThrow('Only a System Manager may raise a ticket for someone else')
   })
 
   test('an idempotency key replays the first answer and writes one ticket', async ({ admin, createUser }) => {

@@ -19,6 +19,8 @@ if (!customElements.get('featherbase-sidebar')) customElements.define('featherba
 let mounted: { unmount: () => void } | undefined
 beforeEach(() => {
   localStorage.clear()
+  // Each test is a tab of its own: what a tab remembers of the frame (#1768) would put earlier tests' visits in it.
+  sessionStorage.clear()
   delete (window as unknown as Record<string, unknown>)[SIDEBAR_ROWS_GLOBAL]
 })
 afterEach(() => {
@@ -214,7 +216,7 @@ test('Ctrl/Cmd+B still toggles from the page, and the choice is kept for this pe
   await framed(sidebar)
   expect(fireEvent.keyDown(document.body, { key: 'b', metaKey: true })).toBe(false)
   expect(collapsed(sidebar)).toBe(true)
-  expect(localStorage.getItem(`fc-sidebar-collapsed:${admin.user}`)).toBe('1')
+  await waitFor(async () => expect((await admin.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'sidebar.collapsed': true }))
 })
 
 test('at phone width the sidebar is the drawer as before, and the bar keeps its menu button', async ({ admin }) => {
@@ -284,16 +286,42 @@ test("an app's rows sit in the shared frame's links, before the platform's group
   expect([...sections.querySelectorAll('[data-sidebar-section]')].map((section) => section.getAttribute('data-sidebar-section'))).toEqual(['views', 'types', 'reports'])
 })
 
-test("a row named after one of the platform's pieces, or going to another site, is not drawn", async ({ admin }) => {
+test('a row going to another site is not drawn', async ({ admin }) => {
   const { sidebar } = openAppPage(admin, { sections: [{ id: 'views', items: [
     { label: 'All Tickets', address: '#all', icon: 'inbox' },
-    { label: 'Recently Opened', address: '#recent', icon: 'list' },
     { label: 'Elsewhere', address: '//example.com/', icon: 'link' },
     { label: 'Run', address: 'javascript:void(0)', icon: 'link' },
   ] }] })
   await framed(sidebar)
   const sections = shadow(sidebar).getByTestId('sidebar-slot-sections')
   expect(within(sections).getAllByRole('link').map((link) => link.textContent)).toEqual(['All Tickets'])
+})
+
+// #1830: a running app's rows carry names people chose, a project called Help say. Only a declared row's words are the app's.
+test("a running app's rows named like the platform's own pieces are drawn, and those pieces stay their own", async ({ admin }) => {
+  const { sidebar } = openAppPage(admin, { current: '#project=help', sections: [{ id: 'tasks', items: [
+    { label: 'All Tickets', address: '#all', icon: 'inbox' },
+    { label: 'Theme', address: '#project=theme', icon: 'folder' },
+    { label: 'Projects', address: '#projects', icon: 'folder', children: [
+      { label: 'Help', address: '#project=help', count: 2 },
+      { label: 'Notifications', address: '#project=bell' },
+    ] },
+  ] }] })
+  await framed(sidebar)
+  const inside = shadow(sidebar)
+  const sections = within(inside.getByTestId('sidebar-slot-sections'))
+  expect(sections.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['All Tickets', '#all'], ['Theme', '#project=theme'], ['Projects', '#projects'], ['Help2', '#project=help'], ['Notifications', '#project=bell'],
+  ])
+  expect(sections.getByRole('link', { name: 'Help2' })).toHaveAttribute('aria-current', 'page')
+  // The platform's own Help and Theme are menus at the foot, and its bell sits at the top.
+  const before = window.location.href
+  fireEvent.click(inside.getByTestId('help-button'))
+  expect(await inside.findByTestId('keyboard-shortcuts-item')).toBeInTheDocument()
+  fireEvent.click(inside.getByTestId('theme-button'))
+  expect(await inside.findByTestId('theme-choice')).toBeInTheDocument()
+  expect(await inside.findByTestId('notif-bell')).toHaveTextContent('Notifications')
+  expect(window.location.href).toBe(before)
 })
 
 test("a row's own rows are drawn under it, and the open one is marked", async ({ admin }) => {
@@ -406,8 +434,15 @@ test('a runtime section whose id no declared section has is reported once to the
   vi.spyOn(api, 'get').mockImplementation((path: string) => (path === '/api/app_catalog'
     ? Promise.resolve([{ name: 'tickets', title: 'Tickets', href: '/tickets/', sidebar: [{ id: 'views', items: [{ label: 'All Tickets', address: '/tickets/#all', icon: 'inbox' }] }] }])
     : get(path)) as never)
-  const { sidebar } = openAppPage(admin, { sections: [{ id: 'veiws', items: [{ label: 'Mine', address: '#mine', icon: 'person' }] }] })
+  const veiws = (label: string) => ({ sections: [
+    { id: 'views', items: [{ label: 'Every Ticket', address: '#every', icon: 'inbox' as const }] },
+    { id: 'veiws', items: [{ label, address: '#mine', icon: 'person' as const }] },
+  ] })
+  const { sidebar } = openAppPage(admin, veiws('Mine'))
   await shadow(sidebar).findByRole('link', { name: 'Mine' })
   await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"veiws".*no section.*declares/)))
-  expect(warn.mock.calls.filter(([message]) => String(message).includes('"veiws"'))).toHaveLength(1)
+  // Its rows given again are not reported again, nor is the section the app does declare.
+  act(() => setSidebarRows(veiws('Mine Now')))
+  await shadow(sidebar).findByRole('link', { name: 'Mine Now' })
+  expect(warn.mock.calls.filter(([message]) => String(message).startsWith('Featherbase: tickets gave'))).toHaveLength(1)
 })

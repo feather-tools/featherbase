@@ -14,8 +14,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { adminPageTitle } from 'shared'
 import { PrincipalLink } from '../lib/people'
-import { buttonClasses, cardClasses, pillClasses } from '@featherbase/ui-kit/internal'
-import { fmtCount, fmtInstantIST } from '@featherbase/ui-kit/internal'
+import { buttonClasses, cardClasses, pillClasses } from '@featherbase/ui-kit'
+import { fmtCount, fmtInstantIST } from '@featherbase/ui-kit'
 
 interface BatchTarget {
   table: string

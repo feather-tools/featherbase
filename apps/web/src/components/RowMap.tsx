@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
-import { RecordLink, fmtCount } from '@featherbase/ui-kit/internal'
+import { RecordLink, fmtCount } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { linkRowsTable, metaQuery, useMeta, useTableLabels, type ColumnDef, type TableMeta } from '../lib/meta'
 import { useConnections, type Connection } from '../lib/connections'
@@ -9,7 +9,8 @@ import { farSideTable, farSides, groupBoxWords, groupRowFields, linksOnly, type 
 import { useNavigation } from '../lib/navigation'
 import { push as pushStep, type NavStep } from '../lib/nav-path'
 import { WhyMap, whyOfferQuery } from './WhyMap'
-import { ALL_ROWS, UNSEEN_ROW, forwardLinks, groupKey, groupOrder, groupRowsQuery, rowNameText, useRowName } from '../lib/relations'
+import { UNSEEN_ROW } from 'shared'
+import { ALL_ROWS, forwardLinks, groupKey, groupOrder, groupRowsQuery, rowNameText, useRowName } from '../lib/relations'
 
 type Row = Record<string, unknown>
 

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, test } from 'vitest'
+import { exportedNames } from '../src/package-imports'
 import { formatReport, validate } from '../src/validate'
 import { main } from '../src/validate-cli'
 import { runMain } from './command-io'
@@ -69,13 +70,13 @@ describe('what it finds and checks', () => {
     // The step adds the column labelled Site; the declaration now says otherwise.
     const { root } = repo((edit) => edit(SHELF, (m) => { m.tables[0].columns[3].label = 'Place' }))
     const report = await validate({ paths: [root] })
-    expect(report.errors).toEqual([{ where: 'apps/shelf', message: 'addColumn shelf.item.site does not match column 4 as declared after it' }])
+    expect(report.errors).toEqual([{ where: 'apps/shelf', message: 'step add_site: addColumn shelf.item.site does not match column 4 as declared after it' }])
   })
 
   test('a version no step reaches is an error', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const report = await validate({ paths: [root] })
-    expect(messages(report.errors)).toContain('Migration history does not reach the package version')
+    expect(messages(report.errors)).toContain('Migration history does not reach the app\'s version')
   })
 
   test('only the folders under the given paths are checked', async () => {
@@ -172,6 +173,21 @@ describe('instances', () => {
     expect(messages(report.errors)).toContain('production: Sign In Method takes a list of rows, each with a row_id')
   })
 
+  test('settings of the wrong kind are an error saying where', async () => {
+    const { root } = repo((edit) => edit('sites/main.json', (s) => { s.settings = ['Sign In Method'] }))
+    const report = await validate({ paths: [root] })
+    expect(report.errors).toEqual([{ where: 'sites/main.json', message: expect.stringMatching(/^The settings file is malformed: settings /) }])
+  })
+
+  test('two sites of one repository are both checked, and its missing name is reported once', async () => {
+    const { root } = repo()
+    cpSync(join(root, 'sites/main.json'), join(root, 'sites/second.json'))
+    rmSync(join(root, 'featherbase-repo.json'))
+    const report = await validate({ paths: [root] })
+    expect(report.instances.map((site) => site.path)).toEqual(['sites/main.json', 'sites/second.json'])
+    expect(report.errors).toEqual([{ where: 'sites/main.json', message: expect.stringContaining('has no featherbase-repo.json') }])
+  })
+
   test('a site file that is not JSON is an error under the file', async () => {
     const { root } = repo()
     writeFileSync(join(root, 'sites/main.json'), '{ "packages": [')
@@ -185,10 +201,10 @@ describe('instances', () => {
     expect(report.errors).toEqual([{ where: 'nowhere', message: 'No such folder' }])
   })
 
-  test('a site that lists no packages is an error', async () => {
+  test('a site that lists no apps is an error', async () => {
     const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = [] }))
     const report = await validate({ paths: [root] })
-    expect(report.errors[0]).toEqual({ where: 'sites/main.json', message: 'lists no packages' })
+    expect(report.errors[0]).toEqual({ where: 'sites/main.json', message: 'lists no apps in its "packages"' })
   })
 
   test('a link to a Table no app declares, in an override or a sign-in roster, is listed', async () => {
@@ -198,7 +214,7 @@ describe('instances', () => {
     }))
     const report = await validate({ paths: [root] })
     expect(report.errors).toEqual([])
-    expect(messages(report.listed)).toContain('links Employee, Person: declared by none of its packages')
+    expect(messages(report.listed)).toContain('links Employee, Person: declared by none of its apps')
   })
 
   test('a settings file that names no environments is listed, not refused', async () => {
@@ -487,7 +503,7 @@ describe('the report people read', () => {
     edit(SHELF, (m) => { m.permissions.push({ table: 'shelf.item', role: 'Stock Keeper', operations: { read: '*' } }) })
     const text = formatReport(await validate({ paths: [root], since: 'HEAD' }))
     expect(text).toMatch(/✓ shelf 0\.2\.0 +apps\/shelf +1 upgrade step replays/)
-    expect(text).toMatch(/✓ sites\/main\.json +2 packages; environments: local, production/)
+    expect(text).toMatch(/✓ sites\/main\.json +2 apps; environments: local, production/)
     expect(text).toContain('Listed, not errors')
     expect(text).toContain('Needs an owner (changed since HEAD)')
     expect(text).toContain('grant added: Stock Keeper on shelf.item (read)')
@@ -520,7 +536,7 @@ describe('the report people read', () => {
   test('errors are shown under the folder they are in, and the result counts them', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.version = '0.3.0' }))
     const text = formatReport(await validate({ paths: [root] }))
-    expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the package version/)
+    expect(text).toMatch(/✗ apps\/shelf\n +Migration history does not reach the app's version/)
     expect(text).toContain('Not valid: 1 error.')
   })
 })
@@ -554,7 +570,7 @@ describe('the command', () => {
 })
 
 // ADR 0030 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
-// so it may use only the names those two export. Everything else of the platform's UI is private.
+// so it may use only the names those two export. Every part of the kit is in that one list (22-Dec-2026).
 describe("the platform's UI and SDK", () => {
   const withSource = (files: Record<string, string>) => {
     const made = repo()
@@ -565,25 +581,26 @@ describe("the platform's UI and SDK", () => {
     return made.root
   }
 
-  test('a package importing only the exported names is valid', async () => {
+  test('a package importing only the exported names is valid, the ones the kit passes on with export * too', async () => {
     const root = withSource({
-      'src/App.tsx': `import { Button, PageHeader, useSidebarRows, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'src/App.tsx': `import { Button, DrillPane, PageHeader, useSidebarRows, type GridColumn, type SidebarItem } from '@featherbase/ui-kit'\nimport { appClient, AppStart } from '@featherbase/sdk'\n`,
+      'src/icons.ts': `import { ChevronDown, fmtINR } from '@featherbase/ui-kit'\n`,
       'vite.config.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
     })
     expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 
-  test("a name the UI kit keeps private is refused, with the file, the line and where the promise is written", async () => {
-    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, DrillPane, type GridColumn } from '@featherbase/ui-kit'\n` })
+  test("a name the UI kit does not export is refused, with the file, the line and where to look for its new name", async () => {
+    const root = withSource({ 'src/App.tsx': `import { createElement } from 'react'\nimport { Button, OldPicker, type OldColumn } from '@featherbase/ui-kit'\n` })
     const report = await validate({ paths: [root] })
     expect(report.ok).toBe(false)
     expect(report.errors).toEqual([{
       where: 'apps/shelf',
-      message: 'src/App.tsx:2 imports DrillPane, GridColumn from @featherbase/ui-kit, which does not export them. Only the names in packages/ui-kit/src/index.ts are the platform\'s promise; ask for one there',
+      message: 'src/App.tsx:2 imports OldPicker, OldColumn from @featherbase/ui-kit, which does not export them: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
     }])
   })
 
-  test("the platform's private entry, another platform package, a namespace import and the old names are refused", async () => {
+  test("another platform entry, a namespace import and the old names are refused", async () => {
     const root = withSource({
       'src/a.ts': `import { DrillPane } from '@featherbase/ui-kit/internal'\n`,
       'src/b.ts': `import * as kit from '@featherbase/ui-kit'\n`,
@@ -592,17 +609,83 @@ describe("the platform's UI and SDK", () => {
       'src/e.ts': `import { featherbasePackage } from '@featherbase/sdk/vite'\n`,
     })
     expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
-      'src/a.ts:1 imports @featherbase/ui-kit/internal: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/a.ts:1 imports @featherbase/ui-kit/internal, which is gone: use @featherbase/ui-kit',
       'src/b.ts:1 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
       'src/c.ts:1 imports @featherbase/shop-floor, which is gone: use @featherbase/ui-kit',
       'src/c.ts:2 imports @featherbase/app-sdk, which is gone: use @featherbase/sdk',
-      'src/d.ts:1 imports @featherbase/ui-kit/theme: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
-      'src/e.ts:1 imports @featherbase/sdk/vite: a package uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/d.ts:1 imports @featherbase/ui-kit/theme: an app uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+      'src/e.ts:1 imports @featherbase/sdk/vite: an app uses the platform only through @featherbase/ui-kit and @featherbase/sdk, by their names',
+    ])
+  })
+
+  test('a dynamic import is checked by the names it takes, in code and in a type', async () => {
+    const root = withSource({
+      'src/a.test.tsx': [
+        `const { readSidebarRows, mergeSidebarSections: merge } = await import('@featherbase/ui-kit')`,
+        `let sections: import('@featherbase/ui-kit').SidebarSection[] = []`,
+        `const { OldRows } = await import('@featherbase/ui-kit')`,
+        `let old: import('@featherbase/ui-kit').OldSection`,
+        `const kit = await import('@featherbase/ui-kit')`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.test.tsx:3 imports OldRows from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:4 imports OldSection from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports',
+      'src/a.test.tsx:5 imports all of @featherbase/ui-kit: import the names it uses, so each one is checked',
+    ])
+  })
+
+  test('a default import is refused, alone or beside names: neither package has one', async () => {
+    const root = withSource({
+      'src/a.ts': `import kit from '@featherbase/ui-kit'\n`,
+      'src/b.ts': `import kit, { Button } from '@featherbase/ui-kit'\n`,
+      'src/none.ts': `export const none = 1\n`,
+    })
+    const refused = (where: string) => `${where} imports default from @featherbase/ui-kit, which does not export it: renamed or removed at this platform commit? packages/ui-kit/src/index.ts lists what it exports`
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([refused('src/a.ts:1'), refused('src/b.ts:1')])
+  })
+
+  test('an entry file passing on a file that is not there is an error naming both', () => {
+    const { root } = repo()
+    const entry = join(root, 'index.ts')
+    writeFileSync(entry, `export * from './gone'\n`)
+    expect(() => exportedNames(entry)).toThrow(`${entry} passes on ./gone, which is not there`)
+  })
+
+  test("an old entry says which package took its place", async () => {
+    const root = withSource({
+      'src/a.ts': [
+        `import { readSidebarRows } from '@featherbase/shop-floor/sidebar'`,
+        `import { HierarchyPicker } from '@featherbase/shop-floor/hierarchy'`,
+        `import { appClient } from '@featherbase/shop-floor/app-client'`,
+        `import { AppStart } from '@featherbase/shop-floor/app-start'`,
+        `import { rowHref } from '@featherbase/app-sdk/rows'`,
+      ].join('\n'),
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      'src/a.ts:1 imports @featherbase/shop-floor/sidebar, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:2 imports @featherbase/shop-floor/hierarchy, which is gone: use @featherbase/ui-kit',
+      'src/a.ts:3 imports @featherbase/shop-floor/app-client, which is gone: use @featherbase/sdk',
+      'src/a.ts:4 imports @featherbase/shop-floor/app-start, which is gone: use @featherbase/sdk',
+      'src/a.ts:5 imports @featherbase/app-sdk/rows, which is gone: use @featherbase/sdk',
+    ])
+  })
+
+  test("an app's tests may use the platform's test kit; its screens may not", async () => {
+    const root = withSource({
+      'platform-test/rows.test.ts': `import { adminClient } from '@featherbase/app-test-kit'\n`,
+      'frontend-test/setup.ts': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'src/page.test.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+      'vitest.platform.config.ts': `import { platformConfig } from '@featherbase/app-test-kit/vitest'\n`,
+      'src/App.tsx': `import { renderPage } from '@featherbase/app-test-kit'\n`,
+    })
+    expect(messages((await validate({ paths: [root] })).errors).split('\n')).toEqual([
+      "src/App.tsx:1 imports @featherbase/app-test-kit, which is for an app's tests: a test file, a folder ending in -test, or a vitest config",
     ])
   })
 
   test('what a package installed or built is not read', async () => {
-    const root = withSource({ 'node_modules/x/index.js': `import { DrillPane } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{DrillPane}from"@featherbase/ui-kit"` })
+    const root = withSource({ 'node_modules/x/index.js': `import { OldPicker } from '@featherbase/ui-kit'\n`, 'dist/client/a.js': `import{OldPicker}from"@featherbase/ui-kit"` })
     expect((await validate({ paths: [root] })).errors).toEqual([])
   })
 })

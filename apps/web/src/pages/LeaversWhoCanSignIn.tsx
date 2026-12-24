@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, fmtCount, fmtDateTime } from '@featherbase/ui-kit/internal'
+import { Button, fmtCount, fmtDateTime } from '@featherbase/ui-kit'
 import { adminPageTitle } from 'shared'
 import { api } from '../lib/api'
 import { ListView } from '../components/ListView'

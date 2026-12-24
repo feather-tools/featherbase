@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { cx, type LucideIcon, raisedClasses } from '@featherbase/ui-kit/internal'
+import { cx, type LucideIcon, raisedClasses } from '@featherbase/ui-kit'
 import { railMark, railMenuPlace } from '../lib/sidebar-rail'
 
 // #1248: the Admin sidebar's icon rail. Whether the sidebar is collapsed (md+)
@@ -95,7 +95,8 @@ export function RailFold({ label, icon: Icon, testid, tone = 'slate', children }
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [open])
 
-  const close = () => setOpen(false)
+  /** Something was chosen: the focus goes back to the fold's icon, unless what was chosen takes it. */
+  const close = () => { setOpen(false); button.current?.focus() }
   function onMenuKey(event: KeyboardEvent<HTMLDivElement>) {
     const all = items()
     const at = all.indexOf(focused() as HTMLElement)
@@ -141,26 +142,34 @@ export function RailFold({ label, icon: Icon, testid, tone = 'slate', children }
   )
 }
 
-/** One item in a rail menu: it closes the menu, then does its job. */
-export function RailMenuItem({ onSelect, close, current = false, children }: {
+/** One item in a rail menu, a link to its place: it closes the menu, then does its job. A click with a modifier key or
+ *  the middle button is the browser's (#1768), and one the app has handled is done. */
+export function RailMenuItem({ href, onSelect, close, current = false, children }: {
+  href: string
   onSelect: () => void
   close: () => void
   current?: boolean
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
+    <a
+      href={href}
       role="menuitem"
       tabIndex={-1}
       aria-current={current ? 'page' : undefined}
-      onClick={() => { close(); onSelect() }}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+        const handled = e.defaultPrevented
+        e.preventDefault()
+        close()
+        if (!handled) onSelect()
+      }}
       className={cx(
         'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none',
         current ? 'font-medium text-action' : 'text-ink',
       )}
     >
       {children}
-    </button>
+    </a>
   )
 }

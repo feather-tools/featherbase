@@ -1,13 +1,13 @@
 // The assign box on a row's form (spec: assignments-tags-and-rules, "Assign a
-// row to someone"). It invites an email address (#512), so typing a
-// colleague's address assigns the row to them, and the list of assignees
-// reads as their name, never their internal id.
+// row to someone"). A colleague is found by name or email address (#1771), and
+// the list of assignees reads as their name, never their internal id.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { sql } from 'server/src/db'
+import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
 
-test('typing a colleague\'s email assigns the row to them, and the list shows their name', async ({ admin }) => {
+test('choosing a colleague found by email address assigns the row to them, and the list shows their name', async ({ admin }) => {
   const user = userEvent.setup()
   await admin.post('/api/table_def', {
     name: 'Ab Ticket',
@@ -23,8 +23,7 @@ test('typing a colleague\'s email assigns the row to them, and the list shows th
   await renderApp(`/featherbase/admin/table/ab-ticket/row/${row.row_id}`, admin)
   await user.click(await screen.findByRole('tab', { name: 'Activity' }))
   const panel = await screen.findByTestId('assignments-panel')
-  await user.type(within(panel).getByTestId('assign-to'), 'meena-ab@example.com')
-  await user.click(within(panel).getByTestId('assign-submit'))
+  await assignTo(panel, 'meena-ab@')
 
   await waitFor(() => expect(within(panel).getByTestId('assignee')).toHaveTextContent('Meena Raman'))
   expect(within(panel).getByTestId('assign-to')).toHaveValue('')

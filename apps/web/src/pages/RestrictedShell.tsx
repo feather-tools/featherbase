@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { getSessionUser } from '../lib/api'
 import { TopBar } from '../components/TopBar'
-import { Card, EmptyState, Skeleton, buttonClasses } from '@featherbase/ui-kit/internal'
+import { Card, EmptyState, Skeleton, buttonClasses } from '@featherbase/ui-kit'
 import { useCapabilities } from '../lib/session'
 import { useAccessRequest } from '../lib/access-request'
 
@@ -11,7 +11,7 @@ import { useAccessRequest } from '../lib/access-request'
 // capabilities the server computed for this session.
 //
 //   admin        a System Manager, or anyone holding a Table grant -> the Admin
-//                (ADR 0030: a package's Tables count like any other)
+//                (ADR 0030: an app's Tables count like any other)
 //   no-access    no role of use yet                               -> a plain page
 //
 // #489: every one of them wears the shared top bar; signing out and the

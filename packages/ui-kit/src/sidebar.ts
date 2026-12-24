@@ -11,8 +11,10 @@ export { mergeSidebarSections } from 'shared'
 
 type RowsWindow = Window & { [SIDEBAR_ROWS_GLOBAL]?: SidebarRows }
 
-/** Give the shared sidebar the app's rows now. Each call replaces the last. */
-export function setSidebarRows(rows: SidebarRows): void {
+/** Give the shared sidebar the app's rows now. Each call replaces the last. `null` (or `undefined`): not known yet, so the sidebar keeps
+ *  what it shows (#1768); an app with no rows gives an empty list of sections. */
+export function setSidebarRows(rows: SidebarRows | null | undefined): void {
+  if (!rows) return
   ;(window as RowsWindow)[SIDEBAR_ROWS_GLOBAL] = rows
   window.dispatchEvent(new window.CustomEvent(SIDEBAR_ROWS_EVENT, { detail: rows }))
 }
@@ -22,8 +24,8 @@ export function readSidebarRows(): SidebarRows | undefined {
   return (window as RowsWindow)[SIDEBAR_ROWS_GLOBAL]
 }
 
-/** setSidebarRows from a component: given again whenever the rows change. */
-export function useSidebarRows(rows: SidebarRows): void {
-  const key = JSON.stringify(rows)
-  useEffect(() => setSidebarRows(JSON.parse(key) as SidebarRows), [key])
+/** setSidebarRows from a component: given again whenever the rows change; `null` until they are known. */
+export function useSidebarRows(rows: SidebarRows | null | undefined): void {
+  const key = JSON.stringify(rows ?? null)
+  useEffect(() => setSidebarRows(JSON.parse(key) as SidebarRows | null), [key])
 }

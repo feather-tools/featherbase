@@ -19,7 +19,7 @@ import {
   type PanePlaceValue,
   type TreeNode,
   type ViewMode,
-} from '@featherbase/ui-kit/internal'
+} from '@featherbase/ui-kit'
 
 const SHELVES = [
   { name: 'Top shelf', code: 'S-1', load: 'Light cartons', checked: '02-Nov-2026' },
@@ -138,7 +138,6 @@ export function PathBarDemo() {
     <div className="flex min-w-0 flex-col gap-2 rounded-card border border-border [&>:first-child]:rounded-t-card">
       <PathBar steps={ALL_STEPS} current={current} onStep={setCurrent}
         onBack={() => setCurrent(Math.max(0, current - 1))} onForward={() => setCurrent(Math.min(ALL_STEPS.length - 1, current + 1))}
-        onCopyLink={() => {}}
         recent={<RecentPaths onPick={setPicked} paths={[
           { key: 'r1', label: 'Bins › Aisle 4 › North bay · B-104' },
           { key: 'r2', label: 'Depots › Riverside depot › Aisle 2' },

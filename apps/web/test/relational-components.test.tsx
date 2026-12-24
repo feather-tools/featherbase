@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Gallery } from '../src/gallery/Gallery'
 import { ChipsDemo, DrillPaneDemo, PathBarDemo, TreeDemo } from '../src/gallery/RelationalExamples'
-import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit/internal'
+import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit'
 
 describe('ViewToggle', () => {
   test('marks the chosen view as pressed and reports a change', async () => {
@@ -145,6 +145,24 @@ describe('FieldGrid', () => {
       expect(screen.getByText(/Keep upright/)).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
     } finally {
+      for (const [name, descriptor] of sizes) Object.defineProperty(Element.prototype, name, descriptor)
+    }
+  })
+  test('a long value that fitted offers Show more once its pane is narrower (#1781)', () => {
+    const sizes = ['clientHeight', 'scrollHeight'].map((name) => [name, Object.getOwnPropertyDescriptor(Element.prototype, name)!] as const)
+    let needs = 60
+    const resized: (() => void)[] = []
+    Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 60 })
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => needs })
+    vi.stubGlobal('ResizeObserver', class { constructor(measure: () => void) { resized.push(measure) } observe() {} disconnect() {} })
+    try {
+      render(<FieldGrid groups={groups} />)
+      expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+      needs = 90
+      act(() => resized.forEach((measure) => measure()))
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
       for (const [name, descriptor] of sizes) Object.defineProperty(Element.prototype, name, descriptor)
     }
   })
@@ -334,9 +352,9 @@ describe('PathBar', () => {
     { key: 'filter', kindLabel: 'Filter', label: 'Aisle: 4' },
     { key: 'row', label: 'North bay · B-104' },
   ]
-  function bar(current: number, handlers: Partial<Record<'onStep' | 'onBack' | 'onForward' | 'onCopyLink', () => void>> = {}) {
+  function bar(current: number, handlers: Partial<Record<'onStep' | 'onBack' | 'onForward', () => void>> = {}) {
     render(<PathBar steps={steps} current={current} onStep={handlers.onStep ?? vi.fn()} onBack={handlers.onBack ?? vi.fn()}
-      onForward={handlers.onForward ?? vi.fn()} onCopyLink={handlers.onCopyLink ?? vi.fn()} recent={<span>Recent slot</span>} />)
+      onForward={handlers.onForward ?? vi.fn()} recent={<span>Recent slot</span>} />)
   }
 
   test('marks the current step', () => {
@@ -365,13 +383,9 @@ describe('PathBar', () => {
     expect(onStep).toHaveBeenCalledWith(0)
   })
 
-  test('Copy link reports it and says Copied in place', async () => {
-    const onCopyLink = vi.fn()
-    const user = userEvent.setup()
-    bar(2, { onCopyLink })
-    await user.click(screen.getByRole('button', { name: 'Copy link' }))
-    expect(onCopyLink).toHaveBeenCalledOnce()
-    expect(screen.getByRole('status')).toHaveTextContent('Copied')
+  test('#1678: the bar has no Copy link; the address has the link', () => {
+    bar(2)
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
   })
 
   describe('a path longer than its bar', () => {
@@ -431,7 +445,7 @@ describe('PathBar', () => {
     test('a two-word step longer than the whole bar keeps only its first word', () => {
       widths = [500]
       render(<PathBar steps={[{ key: 'a', label: 'Vellayani renewal' }]} current={0}
-        onStep={() => {}} onBack={() => {}} onForward={() => {}} onCopyLink={() => {}} />)
+        onStep={() => {}} onBack={() => {}} onForward={() => {}} />)
       const step = within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button')
       expect(step).toHaveTextContent(/^Vellayani…$/)
       expect(step).toHaveAccessibleName('Vellayani renewal')
@@ -449,7 +463,7 @@ describe('PathBar', () => {
     test('a step longer than the whole bar is shortened at a word, its full name kept', () => {
       widths = [500]
       render(<PathBar steps={[{ key: 'a', label: 'Vellayani ground floor storage lease renewal' }]} current={0}
-        onStep={() => {}} onBack={() => {}} onForward={() => {}} onCopyLink={() => {}} />)
+        onStep={() => {}} onBack={() => {}} onForward={() => {}} />)
       const step = within(screen.getByRole('navigation', { name: 'Path' })).getByRole('button')
       expect(step).toHaveAccessibleName('Vellayani ground floor storage lease renewal')
       expect(step).toHaveAttribute('title', 'Vellayani ground floor storage lease renewal')
@@ -467,19 +481,8 @@ describe('PathBar', () => {
     expect(line.className).toMatch(/@max-5xl:basis-full/)
   })
 
-  test('Copied goes away after two seconds', () => {
-    vi.useFakeTimers()
-    try {
-      bar(2)
-      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
-      expect(screen.getByRole('status')).toHaveTextContent('Copied')
-      act(() => { vi.advanceTimersByTime(2000) })
-      expect(screen.getByRole('status')).toHaveTextContent('')
-    } finally { vi.useRealTimers() }
-  })
-
   test('a path with no steps yet offers neither Back nor Forward', () => {
-    render(<PathBar steps={[]} current={0} onStep={() => {}} onBack={() => {}} onForward={() => {}} onCopyLink={() => {}} />)
+    render(<PathBar steps={[]} current={0} onStep={() => {}} onBack={() => {}} onForward={() => {}} />)
     expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
     expect(within(screen.getByRole('navigation', { name: 'Path' })).queryAllByRole('button')).toEqual([])
@@ -833,13 +836,6 @@ describe('UI Lab path bar example', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await user.click(screen.getByRole('button', { name: 'Forward' }))
     expect(current()).toHaveTextContent('Top shelf · S-1')
-  })
-
-  test('Copy link says Copied', async () => {
-    const user = userEvent.setup()
-    render(<PathBarDemo />)
-    await user.click(screen.getByRole('button', { name: 'Copy link' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Copied')
   })
 })
 

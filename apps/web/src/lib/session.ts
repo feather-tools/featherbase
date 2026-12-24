@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api, getSessionUser, listResource } from './api'
 
 // Current session identity + roles, resolved from the server (whoami) and
-// cached. Used to gate role-only UI like the SET-003 permission manager.
+// cached. Used to gate role-only UI like Table Settings' Who Can Use It (SET-003).
 // #410: what the shell may draw, computed by the server from current roles and
 // grants. Display only — the server still refuses what the person cannot do.
 export interface Capabilities {
@@ -60,8 +60,8 @@ export interface AccountRecord { table: string; id: string; name: string }
 
 /** #1473: who the person is here, as the app that describes people says it (`GET /api/whoami/account`). */
 export interface AccountFacts {
-  /** Their top job today: the business role's title (else the job's words) and its store. Null when no app says one. */
-  job: { role: string; role_record?: AccountRecord; site?: AccountRecord } | null
+  /** Their own code and top job today: the business role's title (else the job's words) and its store. Null when no app says one. */
+  job: { code?: string; role: string; role_record?: AccountRecord; site?: AccountRecord } | null
   /** The roles every signed-in person holds: they say nothing about who someone is. */
   everyone_roles: string[]
 }

@@ -1,49 +1,23 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useSavedChoice } from '@featherbase/ui-kit'
 import { SIDEBAR_SHORTCUT_DEF, addShortcut, noteShortcutUse } from './shortcuts'
 
 // #1227: one sidebar state for every page that has a sidebar — the Admin's own
 // and the shared app sidebar (<featherbase-sidebar>) under any installed app.
 // The top bar draws the controls, Ctrl/Cmd+B works the same everywhere, and
-// the choice is one per person in this browser, whichever app made it.
-//
-// #1018: whether this person keeps the sidebar collapsed is a convenience kept
-// per person in this browser, like the recents: a shared browser never shows
-// one person's choice to another, and blocked storage only costs the memory.
-const storageKey = (user: string) => `fc-sidebar-collapsed:${user}`
+// the choice is the person's, whichever app made it, on every device (#1800).
 
 /** Below this the sidebar is a drawer over the page, never collapsed (UI-025). */
 export const SIDEBAR_DRAWER_QUERY = '(width < 48rem)'
 
-function load(user: string | undefined): boolean {
-  if (!user) return false
-  try {
-    return localStorage.getItem(storageKey(user)) === '1'
-  } catch {
-    return false
-  }
-}
-
-function save(user: string | undefined, collapsed: boolean): void {
-  if (!user) return
-  try {
-    if (collapsed) localStorage.setItem(storageKey(user), '1')
-    else localStorage.removeItem(storageKey(user))
-  } catch {
-    // Blocked or full: the choice lasts for this visit.
-  }
-}
-
-export interface SidebarState {
-  /** The person's choice; a drawer-width window ignores it. */
-  collapsed: boolean
+interface SidebarState {
   /** The phone drawer is open. */
   drawerOpen: boolean
   /** How many sidebars the document holds now: the bar offers controls only for one. */
   present: number
 }
 
-let owner: string | undefined
-let state: SidebarState = { collapsed: false, drawerOpen: false, present: 0 }
+let state: SidebarState = { drawerOpen: false, present: 0 }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<SidebarState>) {
@@ -51,28 +25,9 @@ function set(next: Partial<SidebarState>) {
   for (const listener of listeners) listener()
 }
 
-/** The state for this person: a different person (or a first sidebar on the
- *  page, as after a reload) reads their own choice back from the browser. */
-function stateFor(user: string | undefined): SidebarState {
-  if (user !== owner) {
-    owner = user
-    state = { ...state, collapsed: load(user) }
-  }
-  return state
-}
-
-export function subscribeSidebar(listener: () => void): () => void {
+function subscribeSidebar(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
-}
-
-/** #1251: every toggle but the key's is a mouse or touch control (the bar's
- *  icon, the rail's footer and edge); each use is noted for the shortcut tips. */
-export function toggleSidebarCollapsed(user: string | undefined, via: 'key' | 'mouse' = 'mouse'): void {
-  const collapsed = !stateFor(user).collapsed
-  save(user, collapsed)
-  set({ collapsed })
-  noteShortcutUse(SIDEBAR_SHORTCUT_DEF.id, via)
 }
 
 export function setSidebarDrawerOpen(open: boolean): void {
@@ -80,12 +35,8 @@ export function setSidebarDrawerOpen(open: boolean): void {
 }
 
 /** A sidebar joins the page; the returned function is its leaving. */
-export function registerSidebar(user: string | undefined): () => void {
-  // The first sidebar on a page starts from the kept choice, as a reload does.
-  if (state.present === 0) {
-    owner = user
-    set({ present: 1, collapsed: load(user), drawerOpen: false })
-  } else set({ present: state.present + 1 })
+export function registerSidebar(): () => void {
+  set({ present: state.present + 1, ...(state.present === 0 ? { drawerOpen: false } : {}) })
   let left = false
   // #1251: while a sidebar is on the page, its key is on the shortcut list.
   const removeShortcut = addShortcut(SIDEBAR_SHORTCUT_DEF)
@@ -97,13 +48,19 @@ export function registerSidebar(user: string | undefined): () => void {
   }
 }
 
-/** The sidebar state, for React. */
-export function useSidebar(user: string | undefined) {
+/** The sidebar state, for React. `collapsed` is the person's choice; a drawer-width window ignores it. */
+export function useSidebar() {
   // The same snapshot serves the browser and a server render.
-  const snapshot = () => stateFor(user)
+  const snapshot = () => state
   const current = useSyncExternalStore(subscribeSidebar, snapshot, snapshot)
-  const toggle = useCallback(() => toggleSidebarCollapsed(user), [user])
-  return { ...current, toggleCollapsed: toggle, setDrawerOpen: setSidebarDrawerOpen }
+  const [collapsed, setCollapsed] = useSavedChoice('sidebar.collapsed', false)
+  /** #1251: every toggle but the key's is a mouse or touch control (the bar's
+   *  icon, the rail's footer and edge); each use is noted for the shortcut tips. */
+  const toggleCollapsed = useCallback((via: 'key' | 'mouse' = 'mouse') => {
+    setCollapsed((now) => !now)
+    noteShortcutUse(SIDEBAR_SHORTCUT_DEF.id, via)
+  }, [setCollapsed])
+  return { ...current, collapsed, toggleCollapsed, setDrawerOpen: setSidebarDrawerOpen }
 }
 
 /** #1253: where the page's sidebar holds the platform's chrome: the switcher,
@@ -171,8 +128,8 @@ export function usePickerSlot(): HTMLElement | undefined {
 }
 
 /** The page has a sidebar for as long as the calling component is mounted. */
-export function useRegisterSidebar(user: string | undefined): void {
-  useEffect(() => registerSidebar(user), [user])
+export function useRegisterSidebar(): void {
+  useEffect(() => registerSidebar(), [])
 }
 
 /** The shortcut as this person's keyboard names it, for the control's hover text. */
@@ -196,7 +153,7 @@ const isDrawerWidth = () => typeof window.matchMedia === 'function' && window.ma
 
 /** Ctrl/Cmd+B collapses and reopens the sidebar, and Escape closes the drawer,
  *  on any page that has a sidebar. Returns the listener's removal. */
-export function listenForSidebarKeys(user: () => string | undefined, target: Document = document): () => void {
+export function listenForSidebarKeys(toggle: (via: 'key') => void, target: Document = document): () => void {
   function onKey(e: KeyboardEvent) {
     if (state.present === 0) return
     if (e.key === 'Escape' && state.drawerOpen) {
@@ -209,7 +166,7 @@ export function listenForSidebarKeys(user: () => string | undefined, target: Doc
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'b') return
     if (isEditingText(e.composedPath()[0] ?? e.target) || isDrawerWidth()) return
     e.preventDefault()
-    if (!e.repeat) toggleSidebarCollapsed(user(), 'key')
+    if (!e.repeat) toggle('key')
   }
   target.addEventListener('keydown', onKey)
   return () => target.removeEventListener('keydown', onKey)

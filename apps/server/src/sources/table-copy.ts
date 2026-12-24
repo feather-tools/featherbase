@@ -217,7 +217,7 @@ async function applyCopy(user: SessionUser, target: string, copy: NonNullable<Aw
     const part = await importRows({ table: target, user, args: {
       rows, key_column: 'row_id', empty_cells: 'clear', columns: mapped,
       context: { ...context, part: ++partNumber },
-    } }, [DELETED_AT_SOURCE], { skipUnchanged: true })
+    } }, [DELETED_AT_SOURCE], { skipUnchanged: true, everyRow: true })
     // This call always selects the real upsert mode, which reports failures.
     const { failed } = part as { failed: { index: number; message: string }[] }
     if (failed.length)

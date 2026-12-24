@@ -11,7 +11,6 @@ import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
 import { RowTitle } from '../lib/row-titles'
 import { useRowCapabilities } from '../lib/row-capabilities'
 import { useWhoAmI } from '../lib/session'
-import { useRealtime } from '../lib/realtime'
 import { isRowsReadOnly, isSourceReadOnly, tableLabel, useMeta, type ColumnDef } from '../lib/meta'
 import { useSettings } from '../lib/settings'
 import { useClientScripts, type Frm } from '../lib/client-scripts'
@@ -35,14 +34,15 @@ import { PersonStanding, standingQuery } from './PersonStanding'
 import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
-import { ActionDisclosure } from './ActionDisclosure'
-import { RetireDialog, RetiredBadge, RetiredNotice, reactivateRow } from './RowRetirement'
+import { ActionDisclosure } from '@featherbase/ui-kit'
+import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
-import { RowConnections, scrollToWhenShown } from './RowPane'
+import { LinkedRecordsPanel, RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
-import { OpenInApp } from './OpenInApp'
+import { OpenInApp, useOwnRecordPages } from './OpenInApp'
 import { RecordNav } from './RecordNav'
+import { RecordStar } from './RowStar'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
 import { LinkSaveContext } from './LinkTickList'
@@ -54,7 +54,8 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit/internal'
+import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -96,9 +97,11 @@ const tabOf = (view: string | undefined) => VIEW_TAB[(view && view in VIEW_TAB ?
 // person's edit, so the form turns it away: the field shows its stored value
 // again and the form stays clean. Typing, a real paste and the browser's own
 // autofill are trusted events, and a script typing for the person (a text
-// expander) types into the field they are in.
+// expander) types into the field they are in. A choice is picked, not typed, and
+// its focus is in its open list (#1799), so a <select> is never turned away.
 function isScriptFill(e: FormEvent<HTMLDivElement>) {
   const input = e.nativeEvent as InputEvent
+  if (e.target instanceof HTMLSelectElement) return false
   return !input.isTrusted && Boolean(input.inputType) && e.target !== document.activeElement
 }
 
@@ -106,6 +109,12 @@ function isScriptFill(e: FormEvent<HTMLDivElement>) {
 // its metadata. Layout columns group into sections/columns (UI-008 refines).
 // `prefill` (#100) seeds a NEW row's initial values — how "+ New Attendance"
 // from an Employee's connections arrives with employee already set.
+/** #1671: `a` was changed after `b`, by their stamps. A row with no stamp (a bound data source) is never newer. */
+function newerThan(a: Row, b: Row): boolean {
+  const at = Date.parse(String(a.updated_at ?? '')), bt = Date.parse(String(b.updated_at ?? ''))
+  return Number.isFinite(at) && Number.isFinite(bt) && at > bt
+}
+
 export function FormView({
   table,
   name,
@@ -117,6 +126,7 @@ export function FormView({
   prefill?: Row
   isNew?: boolean
 }) {
+  const ownPages = useOwnRecordPages()
   const meta = useMeta(table)
   usePageTitle(tableLabel(table, meta.data))
   const describedTable = useMeta(name, table === 'Table' && !isNew)
@@ -143,6 +153,8 @@ export function FormView({
     queryFn: () =>
       api.get<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}`),
   })
+  // #1654: the glance, the comments and history: read again whatever changed the record.
+  useRecordChanged(table, name, doc.data?.updated_at as string | undefined)
   const access = useRowCapabilities(table, name, !isNew && doc.isSuccess, doc.data?.updated_at)
   const session = useWhoAmI()
 
@@ -173,7 +185,7 @@ export function FormView({
   const [banner, setBanner] = useState<string | null>(null)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
-  // #1267 step 3: a Person's External label is asked only while they are External.
+  // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -188,16 +200,19 @@ export function FormView({
   // #859: the server said Retire is the way out of a refused delete.
   const [deleteOffersRetire, setDeleteOffersRetire] = useState(false)
   const [retiring, setRetiring] = useState(false)
+  const reactivateRow = useReactivateRow(table, name)
   const [purging, setPurging] = useState(false)
-  const [staleBanner, setStaleBanner] = useState(false)
+  // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
+  const [refusedStale, setRefusedStale] = useState(false)
+  const [ownChange, setOwnChange] = useState(false)
   const [scriptError, setScriptError] = useState<string | null>(null)
   // #910 / #800: the row's areas. Form, Map and Tree are part of the path,
   // so a step brings back the view it showed.
   const nav = useNavigation()
   const rowNav = nav?.step.screen === 'row' && nav.step.table === table && nav.step.row === name ? nav : null
   const pathView = rowNav?.step.view
-  // #1273 (A1): a record page opens on Form.
-  const [area, setLocalArea] = useState<string>(tabOf(pathView))
+  // #1273 (A1): a record page opens on Form; #1654: at a link to one of its comments, on Activity.
+  const [area, setLocalArea] = useState<string>(() => (!pathView && location.hash.startsWith(`#${commentAnchor('')}`) ? 'Activity' : tabOf(pathView)))
   useEffect(() => { if (pathView) setLocalArea(tabOf(pathView)) }, [pathView])
   // #1273 (A3, D3): how the Links tab reads, and the group a title chip jumps to.
   const linksPref = useLinksPreference(table, rowNav?.step.linksAs)
@@ -230,18 +245,31 @@ export function FormView({
   const onloadFiredFor = useRef<string | null>(null)
   const rowKey = `${table}/${name}`
 
-  // RT-002: another session saving this document shows a refresh banner.
-  // The user's own save is suppressed via a short window (their save
-  // triggers a local refetch already).
-  const suppressStaleUntil = useRef(0)
-  useRealtime(isNew ? [] : [`row:${table}:${name}`], (e) => {
-    if (e.event === 'updated' && Date.now() > suppressStaleUntil.current) setStaleBanner(true)
-  })
+  // RT-002, #1671: someone else's change to this row is told. The row is read apart from the form's own query, so
+  // reading its new stamp never redraws the form; a later stamp than the form holds is someone else's, so the page's
+  // own save (or retire) needs no muting, and a colleague's change just after it is told.
+  // #1671: the version of the row the form shows and saves over. Other parts of the page read the same row, and any of
+  // them may read it again (a tab opening, the window coming back into focus); someone else's newer version waits
+  // behind the notice until Refresh. The page's own save or action takes the newest itself, once it has succeeded and
+  // the row is read again: never while it is out, when what was read may be someone else's and the save refused.
+  const [held, setHeld] = useState<Row | undefined>(undefined)
+  const takes = !!doc.data && doc.data !== held && (!held || !newerThan(doc.data, held))
+  if (takes) setHeld(doc.data)
+  const shown = takes ? doc.data : held
+  /** Takes the row as last read, straight from the cache. False when that read failed and brought nothing in. */
+  const takeNewest = () => {
+    if (queryClient.getQueryState(['doc', table, name])?.status === 'error') return false
+    const newest = queryClient.getQueryData<Row>(['doc', table, name])
+    if (newest) setHeld(newest)
+    return true
+  }
+  const changedElsewhere = useChangedElsewhere({ table, row: isNew ? null : name, holds: isNew ? undefined : shown })
+  const staleNotice = !saving && !ownChange && (changedElsewhere || refusedStale)
 
   const baseline = useMemo(() => {
     if (isNew) return {}
-    return doc.data ?? {}
-  }, [doc.data, isNew])
+    return shown ?? {}
+  }, [shown, isNew])
 
   // #1469: whether the last change was a tester's, acting as the person; asked again when the row changes.
   const actingMarks = useActingMarks(table, [name], !isNew, baseline.updated_at)
@@ -272,7 +300,7 @@ export function FormView({
   useEffect(() => {
     if (clientScripts.errors.length) setScriptError(`Client script error: ${clientScripts.errors[0]}`)
   }, [clientScripts.errors])
-  const rowLoaded = isNew || doc.data !== undefined
+  const rowLoaded = isNew || shown !== undefined
   useEffect(() => {
     if (onloadFiredFor.current === rowKey || !rowLoaded) return
     const onload = clientScripts.handlers.onload
@@ -296,6 +324,8 @@ export function FormView({
   // is nothing to compare.
   const unsaved = dirty && appliedBaseline.current === baseline
     && !(isNew && JSON.stringify(values) === JSON.stringify(prefill ?? {}))
+  const unsavedNow = useRef(false)
+  unsavedNow.current = unsaved
   // Only a different page unmounts the form: a tab or the side pane keeps it.
   const leaveGuard = useBlocker({
     shouldBlockFn: ({ current, next }) => unsaved && !leavingOnPurpose.current && current.pathname !== next.pathname,
@@ -388,11 +418,13 @@ export function FormView({
 
   async function runAction(action: 'submit' | 'cancel' | 'amend') {
     setBanner(null)
+    setOwnChange(true)
     try {
       const res = await api.post<Row>(
         `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:${action}`,
       )
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       if (action === 'amend') {
         navigate({ to: '/featherbase/admin/table/$table/row/$name', params: { table, name: String(res.row_id) }, search: { prefill: undefined } })
@@ -401,6 +433,8 @@ export function FormView({
       }
     } catch (err) {
       setBanner(err instanceof ApiError ? err.message : 'Action failed')
+    } finally {
+      setOwnChange(false)
     }
   }
 
@@ -485,15 +519,14 @@ export function FormView({
       } else {
         delete payload.row_id
       }
-      suppressStaleUntil.current = Date.now() + 2000
       // A typed-in ID is a create, never an upsert: through save_row an ID
       // already in use would be read as an update of that row (#324).
       const saved = asksRowId
         ? await api.post<Row>(`/api/table/${encodeURIComponent(table)}`, payload)
         : await api.post<Row>('/api/save_row', { table, row: payload })
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
+      if (!isNew) takeNewest()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
-      await queryClient.invalidateQueries({ queryKey: ['activity', table, name] })
       // #1257: a Person's email change cancels their invites on the server; the
       // Sign-in methods panel reads them again rather than show them as live.
       if (table === 'Person') await queryClient.invalidateQueries({ queryKey: ['user-identities', name] })
@@ -520,6 +553,8 @@ export function FormView({
         setSavedAt(new Date())
       }
     } catch (err) {
+      // #1671: refused over someone else's change: what was typed stays, and the notice says why.
+      if (err instanceof ApiError && err.status === 409 && err.message.includes('has been modified after you loaded it')) { setRefusedStale(true); return }
       if (err instanceof ApiError && err.fields) setErrors(err.fields)
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
@@ -534,7 +569,7 @@ export function FormView({
   for (const f of m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
     // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
-    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
+    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name.startsWith('external_') && !isNew && standing.data?.status !== 'none'))
       sections[sections.length - 1].push(f)
   }
   if (asksRowId) sections[0].unshift(ROW_ID_FIELD)
@@ -608,7 +643,9 @@ export function FormView({
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">
           {/* person-identities: the one platform Table whose rows sign in. */}
-          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at} />
+          <PersonSignInMethods user={name} rowUpdatedAt={baseline.updated_at}
+            // what is typed in the details is kept: the change then waits behind the notice
+            onRowChanged={() => { if (!unsavedNow.current) takeNewest() }} />
           <PersonIdentifiers person={name} replacedBy={(values.replaced_by as string | null | undefined) ?? null} />
           {/* #628: what this person can see, and why. */}
           <RouterLink to="/featherbase/account/access/$person" params={{ person: name }} className="text-sm text-action hover:underline" data-testid="person-access-explanation">
@@ -619,7 +656,7 @@ export function FormView({
     </div>
     {/* Only the Tables with panels of their own give the form a side column. */}
     {personPage && <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80" data-testid="person-right-column">
-      <RowConnections table={table} row={name} values={doc.data} layout="list" />
+      <LinkedRecordsPanel table={table} row={name} />
       {/* #1267: a glance at the newest events; the Activity tab holds them all. */}
       <div className="flex flex-col gap-2">
         <ActivityTimeline table={table} name={name} bare latest={3} />
@@ -659,7 +696,8 @@ export function FormView({
       <ArchivedBanner table={table} meta={meta.data} canUnarchive={false} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-full">
-          <h1 className="text-xl font-semibold text-ink">
+          <div className="flex items-end gap-3">
+          <h1 className="min-w-0 text-xl font-semibold text-ink">
             {/* The row's title (title column, or a readable stand-in from its
                 values) — the same one Home and the activity feed show. #1348 board 3: the
                 Table is a muted kicker above it; read aloud, the heading is still "Site: Bayside". The colon is
@@ -669,6 +707,11 @@ export function FormView({
             {isNew ? 'New' : <RowTitle table={table} rowId={name} />}
             <GlossaryHelp table={table} className="ml-1" />
           </h1>
+          {/* #1650: this person's star, beside the title. A settings Table has one row and no list to pick it from. */}
+          {!isNew && meta.data && meta.data.kind !== 'settings' && (
+            <span className="flex h-7 items-center"><RecordStar table={meta.data.view_of ?? table} rowId={name} /></span>
+          )}
+          </div>
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
@@ -695,6 +738,7 @@ export function FormView({
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {!isNew && <RecordNav table={table} name={name} />}
           {!isNew && <OpenInApp table={table} row={name} />}
+          {!isNew && <ShareButton table={table} row={name} />}
           {table === 'Data Source' && !isNew && (
             <RouterLink
               to="/featherbase/admin/source/$name"
@@ -706,7 +750,7 @@ export function FormView({
               Browse &amp; Reflect
             </RouterLink>
           )}
-          {!isNew && <WorkflowActions table={table} name={name} />}
+          {!isNew && <WorkflowActions table={table} name={name} onChanging={setOwnChange} onChanged={takeNewest} />}
           {submittable && (
             <span
               data-testid="status-badge"
@@ -783,12 +827,15 @@ export function FormView({
               onClick={async () => {
                 setRecordActionsOpen(false)
                 setBanner(null)
-                suppressStaleUntil.current = Date.now() + 2000
+                setOwnChange(true)
                 try {
-                  await reactivateRow(queryClient, table, name)
+                  await reactivateRow()
+                  takeNewest()
                   setBanner('Done')
                 } catch (err) {
                   setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
+                } finally {
+                  setOwnChange(false)
                 }
               }}
               data-testid="form-reactivate"
@@ -876,6 +923,8 @@ export function FormView({
           )}
         </div>
       </div>
+      {/* #1661: who shared this record with the viewer, when that is how they open it. */}
+      {!isNew && <SharedWithYou table={table} row={name} className="mb-4" />}
       {/* #1273 (verifier): a Person's page shows its link chips under its header too, to jump from (D3). */}
       {!isNew && <RowConnections table={table} row={name} values={doc.data} appGroups={appGroups}
         onSection={(heading) => { setArea('Links'); scrollToWhenShown(workedOutId(heading)) }}
@@ -1012,8 +1061,9 @@ export function FormView({
           table={table}
           name={name}
           // The person's own retire is not someone else's change (RT-002).
-          onSubmit={() => { suppressStaleUntil.current = Date.now() + 2000 }}
-          onClose={() => setRetiring(false)}
+          onSubmit={() => setOwnChange(true)}
+          onRetired={takeNewest}
+          onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
       {!isNew && <RetiredNotice row={baseline} table={table} />}
@@ -1070,27 +1120,14 @@ export function FormView({
           </button>
         </p>
       )}
-      {staleBanner && (
-        <div
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-caution-tint px-3 py-2 text-sm"
-          data-testid="stale-banner"
-        >
-          <span className="text-ink">
-            This document was changed in another session.
-          </span>
-          <button
-            onClick={async () => {
-              await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
-              await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
-              setStaleBanner(false)
-            }}
-            data-testid="stale-refresh"
-            className={buttonClasses()}
-          >
-            Refresh
-          </button>
-        </div>
-      )}
+      <ChangedElsewhere open={staleNotice} unsaved={unsaved} t={t}
+        onRefresh={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
+          await queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })
+          // a failed read brought nothing in: the notice stays. The newest is taken as it is, since a read that
+          // finds what another part of the page already read gives back the same row and draws nothing new.
+          if (takeNewest()) setRefusedStale(false)
+        }} />
       {editingOverride && Boolean(values.table_name) && !overrideTarget.data && (
         <p role="status" className="mb-4 text-sm text-ink-muted">
           {overrideTarget.isError ? 'Cannot load the selected Table. Choose another Table or try again.' : 'Loading the selected Table…'}
@@ -1135,9 +1172,9 @@ export function FormView({
         { id: 'Map', label: 'Map', content: <RowMap table={table} name={name} /> },
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
           {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
-          <div className="max-w-3xl space-y-4">
-            <ActivityTimeline table={table} name={name} />
-            {m.enable_discussion && access.data?.comment && <Comments table={table} name={name} />}
+          <div className="max-w-4xl">
+            {/* A ticket a comment became opens where this person works with it. */}
+            <RecordPagesProvider pageFor={ownPages}><Comments table={table} name={name} /></RecordPagesProvider>
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">
@@ -1146,7 +1183,7 @@ export function FormView({
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
               <Tags table={table} name={name} readOnly={!m.enable_tags || !access.data?.tag} />
-              <Attachments table={table} name={name} readOnly={!m.enable_files} canUpload={Boolean(access.data?.upload)} />
+              <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>
         </div> },
@@ -1163,21 +1200,7 @@ export function FormView({
           </button>
         </div>
       )}
-      {leaveGuard.status === 'blocked' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => leaveGuard.reset()}
-          onKeyDown={(e) => e.key === 'Escape' && leaveGuard.reset()}>
-          <div role="dialog" aria-modal="true" aria-labelledby="unsaved-leave-title" data-testid="unsaved-leave-dialog"
-            className={raisedClasses('w-full max-w-lg p-4')} onClick={(e) => e.stopPropagation()}>
-            <h2 id="unsaved-leave-title" className="mb-2 text-base font-semibold text-ink">{t('Leave without saving?')}</h2>
-            <p className="mb-3 text-sm text-ink-muted">{t("Your changes to this form haven't been saved.")}</p>
-            <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-              <button autoFocus onClick={() => leaveGuard.reset()} className={buttonClasses()}>{t('Stay')}</button>
-              <button onClick={() => leaveGuard.proceed()} className={buttonClasses({ variant: 'danger' })}>{t('Leave without saving')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LeaveWarning open={leaveGuard.status === 'blocked'} onStay={() => leaveGuard.reset?.()} onLeave={() => leaveGuard.proceed?.()} t={t} />
     </div>
   )
 }

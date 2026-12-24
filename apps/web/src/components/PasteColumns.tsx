@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { inferColumnType } from 'shared'
 import { slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses } from '@featherbase/ui-kit/internal'
+import { buttonClasses, TextArea, cardClasses, pillClasses, touchRowClasses } from '@featherbase/ui-kit'
 
 export interface PastedColumn {
   label: string
@@ -72,7 +72,7 @@ export function PasteColumns({ onBuild }: { onBuild: (cols: PastedColumn[]) => v
           ✕
         </button>
       </div>
-      <textarea
+      <TextArea
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -86,7 +86,7 @@ export function PasteColumns({ onBuild }: { onBuild: (cols: PastedColumn[]) => v
         rows={4}
         data-testid="dt-paste-text"
         placeholder={SAMPLE}
-        className={inputClasses('font-mono text-sm')}
+        className="font-mono text-sm"
         autoFocus
       />
       <p className="mt-1 flex items-center gap-2 text-xs text-ink-subtle">

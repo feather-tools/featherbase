@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { tableHref } from 'shared'
-import { Notice, PageHeader, RecordLink, SplitWithPane, buttonClasses, fmtCount, raisedClasses } from '@featherbase/ui-kit/internal'
+import { Notice, PageHeader, RecordLink, SplitWithPane, buttonClasses, fmtCount, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { isArchived, isSystemWritten, isView, tableLabel, useMeta, type TableMeta } from '../lib/meta'
 import { useCapabilities, useIsSystemManager, usePickableTables } from '../lib/session'
@@ -13,18 +13,20 @@ import { ArchiveTable, ArchivedBanner, canArchive } from './ArchiveTable'
 import { SaveAsView } from './TableViews'
 import { namingPreview } from './NamingControl'
 import { SettingsList } from './SettingsList'
-import { AddColumnPane, ColumnPane, ColumnsList } from './TableSettingsColumns'
+import { AddColumnPane, ColumnPane, ColumnsList, columnsModeOf } from './TableSettingsColumns'
 import { AccessList, AddRolePane, RolePane } from './TableSettingsAccess'
+import { RulesList, usePackageRules } from './TableSettingsRules'
 
 // #1623: a Table's design on a page of its own, reached from More → Table Settings on its list: one page of lists
-// (Columns, Who Can Use It, This Table; Rules From Other Packages with #1632), each opening its pane beside them.
+// (Columns, Who Can Use It, Rules From Other Apps, This Table), each opening its pane beside them.
 // It holds what More's Table administration held, under the same conditions; a list or line with nothing this
 // person may do is left out. The server still decides every change.
 
 /** What this person may do to the Table's design, as the list's More offered it. */
 export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: boolean } | null | undefined, isSystemManager: boolean) {
   const own = Boolean(meta && !meta.system && !isSystemWritten(meta) && !meta.data_source && !isView(meta))
-  const columns = Boolean(caps?.manage) && own
+  // #1623: platform and outside Tables have a Columns list too, as far as each allows.
+  const columnsMode = caps?.manage ? columnsModeOf(meta) : null
   const naming = isSystemManager && !isSystemWritten(meta) && !isView(meta)
   const permissions = isSystemManager && !isView(meta)
   const merge = Boolean(caps?.manage) && own
@@ -33,7 +35,7 @@ export function tableSettingsFor(meta: TableMeta | undefined, caps: { manage?: b
   const remove = isSystemManager && Boolean(meta && !meta.system && !isSystemWritten(meta))
   // New View… as More offers it on the list.
   const views = isSystemManager && meta?.kind === 'table' && !meta.data_source && !isSystemWritten(meta) && !isArchived(meta)
-  return { columns, naming, permissions, merge, rename, archive, remove, views, any: Boolean(caps?.manage) || isSystemManager }
+  return { columns: columnsMode, naming, permissions, merge, rename, archive, remove, views, any: Boolean(caps?.manage) || isSystemManager }
 }
 
 const ACTION = 'whitespace-nowrap text-action hover:underline'
@@ -53,6 +55,7 @@ export function TableSettings({ table }: { table: string }) {
     enabled: Boolean(meta.data),
     queryFn: () => api.post<{ count: number }>('/api/dashboard/count', { table }),
   })
+  const rules = usePackageRules(table, Boolean(meta.data))
 
   if (meta.isLoading) return <p className="text-sm text-ink-subtle">Loading…</p>
   if (meta.isError || !meta.data)
@@ -61,14 +64,14 @@ export function TableSettings({ table }: { table: string }) {
   const close = () => setOpen(null)
   const column = open?.kind === 'column' ? def.columns.find((c) => c.column_name === open.name) : undefined
   // A pane opens beside the lists, which narrow to make room; a column renamed or removed closes its pane.
-  const pane = open?.kind === 'column' ? (column ? <ColumnPane key={column.column_name} def={def} column={column} onClose={close} /> : null)
+  const pane = open?.kind === 'column' ? (column && may.columns && may.columns !== 'platform' ? <ColumnPane key={column.column_name} def={def} mode={may.columns} column={column} onClose={close} /> : null)
     : open?.kind === 'add-column' ? <AddColumnPane def={def} onClose={close} onAdded={(name) => setOpen({ kind: 'column', name })} />
     : open?.kind === 'role' ? <RolePane key={open.role} def={def} role={open.role} onClose={close} />
     : open?.kind === 'add-role' ? <AddRolePane def={def} onClose={close} onAdded={(role) => setOpen({ kind: 'role', role })} />
     : null
 
   return (
-    <div data-testid="table-settings">
+    <div data-testid="table-settings" data-rules={rules.isPending ? 'loading' : 'loaded'}>
       <PageHeader
         className="mb-4"
         breadcrumb={<><Link to="/featherbase/admin/table/$table" params={{ table }} search={{ filters: undefined }} className="hover:text-ink" data-testid="table-settings-list">{label}</Link>{' / Settings'}</>}
@@ -78,15 +81,18 @@ export function TableSettings({ table }: { table: string }) {
       />
       <ArchivedBanner table={table} meta={def} canUnarchive={isSystemManager} />
       {!may.any ? (
-        <Notice>You may read {label}, but not change how it is built.</Notice>
+        <div className="grid gap-8 pb-8">
+          <Notice>You may read {label}, but not change how it is built.</Notice>
+          <RulesList label={label} rules={rules} />
+        </div>
       ) : (
         <SplitWithPane place="right" pane={pane}>
           <div className="grid gap-8 pb-8">
-            {may.columns && <ColumnsList def={def} open={open?.kind === 'column' ? open.name : null}
+            {may.columns && <ColumnsList def={def} mode={may.columns} open={open?.kind === 'column' ? open.name : null}
               onOpen={(name) => setOpen({ kind: 'column', name })} onAdd={() => setOpen({ kind: 'add-column' })} />}
             {may.permissions && <AccessList def={def} open={open?.kind === 'role' ? open.role : null}
               onOpen={(role) => setOpen({ kind: 'role', role })} onAdd={() => setOpen({ kind: 'add-role' })} />}
-            {/* Rules From Other Packages joins here with #1632. */}
+            <RulesList label={label} rules={rules} />
             <ThisTable def={def} label={label} may={may} rows={rows.data?.count} />
           </div>
         </SplitWithPane>

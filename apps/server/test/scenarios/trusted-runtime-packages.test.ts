@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { describe, expect, vi } from 'vitest'
+import { afterEach, describe, expect, vi } from 'vitest'
 import { makeClient, type CreateUserFn, type TestClient } from 'feather-testing-postgres'
 import { APP_ACCENTS } from 'shared'
 import { loadInstalledApps, setAppEnabled } from '../../src/apps'
@@ -17,6 +17,7 @@ import { artifactDigest, discoverPackages, repinToFolder, shippedDigest } from '
 import { appLibraryPaths } from '../../src/app-library'
 import { appPathsFromEnvironment } from '../../src/app-delivery'
 import { expectRefused, expectStatus, grantRole, makeTable } from '../fixtures'
+import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { test as pgTest } from '../pg-test'
 import { scenarioFor } from '../scenario'
 
@@ -321,7 +322,7 @@ describe('trusted-runtime-packages', () => {
         await expectStatus(home, 200)
         const html = await home.text()
         expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets"')
-        expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
+        expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
         const script = /src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
         expect(script, "the page loads Tickets' own built script").toBeDefined()
         const served = await admin.fetch(script!)
@@ -512,6 +513,77 @@ describe('trusted-runtime-packages', () => {
       const options = (form: any) => form.fields.find((f: { name: string }) => f.name === 'source_system').options.map((o: { label: string }) => o.label).sort()
       expect(options(forms.Pat)).toEqual(['SAP', 'StyleHR'])
       expect(options(forms.Anjali)).toEqual([])
+    })
+  })
+
+  // ---- #1764: an app that is off stops only itself ----
+
+  describe('beside "Depot", which is off', () => {
+    afterEach(removeDepotAndShop)
+    type Order = { updated_at: string; title: string; place: string | null }
+    const O1 = '/api/table/Order/O1'
+    let world!: Awaited<ReturnType<typeof depotAndShop>>
+    const off = () => world.stop('switched off')
+
+    scenario('Another app\'s order still opens and saves', async ({ admin }, step) => {
+      await step('an order of the app "Shop" that links to a place of the app "Depot"', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens', place: 'P1', north: 'P1' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user opens the order and changes its title', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        await save(admin, 'Order', { row_id: 'O1', updated_at, title: 'Pens and ink' })
+      })
+      await step('the order has the new title', async () => expect((await admin.get<Order>(O1)).title).toBe('Pens and ink'))
+      await step('it still links to the same place', async () => expect(await admin.get(O1)).toMatchObject({ place: 'P1', north: 'P1' }))
+    })
+
+    scenario('A new link to a place waits for the app', async ({ admin }, step) => {
+      let refused!: Promise<unknown>
+      await step('an order of the app "Shop" that links to no place', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user links the order to a place of "Depot"', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        refused = save(admin, 'Order', { row_id: 'O1', updated_at, place: 'P1' })
+        refused.catch(() => {})
+      })
+      await step('the save is refused', () => expectRefused(refused, 403, 'App depot is disabled or unavailable'))
+    })
+
+    scenario('Nested rows of the other app are still listed', async ({ admin }, step) => {
+      let items: string[] = []
+      await step('the orders of "Shop" and the trips of "Depot" both hold packing lines', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens', lines: [{ item: 'box' }] })
+        await world.add('Trip', { row_id: 'T1', title: 'Morning run', lines: [{ item: 'crate' }] })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user lists the packing lines', async () => {
+        items = (await admin.get<{ data: { item: string }[] }>(`/api/table/Packing Line?fields=${encodeURIComponent('["item"]')}`)).data.map((line) => line.item)
+      })
+      await step('the lines of the orders are listed', () => expect(items).toContain('box'))
+      await step('the lines of the trips are not', () => expect(items).not.toContain('crate'))
+    })
+
+    scenario('An order a trip points at is kept', async ({ admin }, step) => {
+      const refusals: number[] = []
+      await step('a trip of the app "Depot" that links to an order of the app "Shop"', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens' })
+        await world.add('Trip', { row_id: 'T1', title: 'Morning run', order: 'O1' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user deletes the order, for good or not', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        refusals.push((await admin.fetch(`${O1}?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' })).status)
+        refusals.push((await admin.fetch('/api/table/Order:purge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['O1'], reason: 'Made by mistake', confirm: true }) })).status)
+      })
+      await step('the delete is refused', () => expect(refusals).toEqual([403, 403]))
+      await step('the order is still there', async () => expect((await admin.get<Order>(O1)).title).toBe('Pens'))
     })
   })
 })

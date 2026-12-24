@@ -137,12 +137,12 @@ test("#628 a System Manager's own page says they reach every Table", async ({ ad
   await waitFor(() => expect(screen.getByTestId('access-tables')).toHaveTextContent(/every Table/i), WAIT)
 })
 
-test('#628 a share that is read only, and may be shared on, says so', async ({ admin, createUser }) => {
+test('#628 a share that is read only, and ends, says so', async ({ admin, createUser }) => {
   const { north } = await seed(admin)
   const person = await createUser({ roles: [], fullName: 'Ax Sharer' })
-  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ax Site', share_name: north.row_id, person: person.user, read: true, share: true } })
+  await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Ax Site', share_name: north.row_id, person: person.user, read: true, ends_on: '2999-12-31' } })
   await renderApp(pageOf(person.user!), admin)
-  expect(await screen.findByTestId('access-share', {}, WAIT)).toHaveTextContent(/Ax Site: North \(read only, can share on\)/)
+  expect(await screen.findByTestId('access-share', {}, WAIT)).toHaveTextContent(/Ax Site: North \(read only, ends after 31-Dec-2999\)/)
 })
 
 test('#628 the page for someone who is not a person says there is no such person', async ({ admin }) => {
@@ -155,7 +155,6 @@ test('#1224 the page shows as a summary, by role or by area, and remembers the c
   await admin.post('/api/table_def', { name: 'Ax Brand', module: 'Merchandising', columns: [{ column_name: 'code', column_type: 'Data' }] })
   await grantRole(admin, { table: 'Ax Brand', role: 'Ax Brand Editor', can_read: true, can_write: true })
   const person = await createUser({ roles: ['Ax Site Reader', 'Ax Brand Editor'], fullName: 'Ax Layouts' })
-  localStorage.removeItem('featherbase.access-layout')
 
   await renderApp(pageOf(person.user!), admin)
   const summary = await screen.findByTestId('access-summary', {}, WAIT)
@@ -167,14 +166,13 @@ test('#1224 the page shows as a summary, by role or by area, and remembers the c
   await userEvent.click(screen.getByRole('button', { name: 'By role' }))
   const cards = await screen.findAllByTestId('access-role-card')
   expect(cards.map((c) => within(c).getByRole('heading', { level: 2 }).textContent)).toEqual(expect.arrayContaining(['Ax Site Reader', 'Ax Brand Editor']))
-  expect(localStorage.getItem('featherbase.access-layout')).toBe('roles')
+  await waitFor(async () => expect((await admin.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'access.layout': 'roles' }))
 
   await userEvent.click(screen.getByRole('button', { name: 'By area' }))
   const areas = within(await screen.findByTestId('access-by-area')).getAllByTestId('access-area-group')
   expect(areas.map((a) => a.querySelector('th')?.textContent)).toEqual([
     expect.stringMatching(/^General · \d+ tables? · read only/), 'Merchandising · 1 table · change all',
   ])
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('#1224 who gave a role is named even when the viewer may not read Person', async ({ admin, createUser }) => {
@@ -194,7 +192,6 @@ test('#1224 a role card says only what that role gives; own-rows reach is per op
   await grantRole(admin, { table: 'Ax Order', role: 'Ax Order Reader', can_read: true })
   await grantRole(admin, { table: 'Ax Order', role: 'Ax Order Writer', can_write: true, own_rows_only: true })
   const person = await createUser({ roles: ['Ax Order Reader', 'Ax Order Writer'] })
-  localStorage.removeItem('featherbase.access-layout')
 
   await renderApp(pageOf(person.user!), admin)
   const summary = await screen.findByTestId('access-summary', {}, WAIT)
@@ -210,14 +207,12 @@ test('#1224 a role card says only what that role gives; own-rows reach is per op
   expect(cells(rowFor(card, 'Ax Order'))).toEqual(['Ax Order', '✓', '—'])
   const writer = (await screen.findAllByTestId('access-role-card')).find((c) => within(c).getByRole('heading').textContent === 'Ax Order Writer')!
   expect(cells(rowFor(writer, 'Ax Order'))).toEqual(['Ax Order', '—', 'own rows only'])
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('#1224 a table reached only through what every account holds is explained in every layout', async ({ admin, createUser }) => {
   await admin.post('/api/table_def', { name: 'Ax Notice', module: 'Notices', columns: [{ column_name: 'code', column_type: 'Data' }] })
   await grantRole(admin, { table: 'Ax Notice', role: 'All', can_read: true })
   const person = await createUser({ roles: [] })
-  localStorage.removeItem('featherbase.access-layout')
 
   await renderApp(pageOf(person.user!), admin)
   const summary = await screen.findByTestId('access-summary', {}, WAIT)
@@ -231,7 +226,6 @@ test('#1224 a table reached only through what every account holds is explained i
   expect(within(notices).queryAllByTestId('access-table-row')).toEqual([])
   await userEvent.click(within(notices).getByRole('button', { name: 'Show' }))
   expect(cells(rowFor(notices, 'Ax Notice'))).toEqual(['Ax Notice', '✓', '—'])
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('a role that also counts the people a row names says in which column, on its own card only', async ({ admin, createUser }) => {
@@ -239,13 +233,12 @@ test('a role that also counts the people a row names says in which column, on it
   await grantRole(admin, { table: 'Ax Errand', role: 'Ax Doer', can_read: true, own_rows_only: true, person_columns: ['assigned_to'] })
   await grantRole(admin, { table: 'Ax Errand', role: 'Ax Writer Only', can_read: true, own_rows_only: true })
   const person = await createUser({ roles: ['Ax Doer', 'Ax Writer Only'] })
-  localStorage.setItem('featherbase.access-layout', 'roles')
+  await admin.put('/api/app_choices/featherbase/access.layout', { value: 'roles' })
   await renderApp(pageOf(person.user!), admin)
   const cards = await screen.findAllByTestId('access-role-card', {}, WAIT)
   const rowOf = (role: string) => cells(rowFor(cards.find((c) => within(c).getByRole('heading').textContent === role)!, 'Ax Errand'))
   expect(rowOf('Ax Doer')).toEqual(['Ax Errand', 'own rows, or named in Assigned to', '—'])
   expect(rowOf('Ax Writer Only')).toEqual(['Ax Errand', 'own rows only', '—'])
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('#1224 a role card keeps its own row scope when another role reads every row', async ({ admin, createUser }) => {
@@ -253,31 +246,27 @@ test('#1224 a role card keeps its own row scope when another role reads every ro
   await grantRole(admin, { table: 'Ax Ledger', role: 'Ax Own Reader', can_read: true, own_rows_only: true })
   await grantRole(admin, { table: 'Ax Ledger', role: 'Ax Full Reader', can_read: true })
   const person = await createUser({ roles: ['Ax Own Reader', 'Ax Full Reader'] })
-  localStorage.setItem('featherbase.access-layout', 'roles')
+  await admin.put('/api/app_choices/featherbase/access.layout', { value: 'roles' })
   await renderApp(pageOf(person.user!), admin)
   const cards = await screen.findAllByTestId('access-role-card', {}, WAIT)
   const rowOf = (role: string) => cells(rowFor(cards.find((c) => within(c).getByRole('heading').textContent === role)!, 'Ax Ledger'))
   expect(rowOf('Ax Own Reader')).toEqual(['Ax Ledger', 'own rows only', '—'])
   expect(rowOf('Ax Full Reader')).toEqual(['Ax Ledger', '✓', '—'])
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('#1224 a System Manager\'s page keeps who gave each role, in the summary and by role', async ({ admin, createUser }) => {
   const manager = await createUser({ roles: ['System Manager'] })
-  localStorage.removeItem('featherbase.access-layout')
   await renderApp(pageOf(manager.user!), admin)
   await waitFor(() => expect(screen.getAllByTestId('access-role').map((r) => r.textContent)).toContainEqual(expect.stringMatching(/^System Manager — given by Administrator, /)), WAIT)
   expect(screen.getByTestId('access-summary')).not.toHaveTextContent('reach no tables')
   await userEvent.click(screen.getByRole('button', { name: 'By role' }))
   const card = (await screen.findAllByTestId('access-role-card')).find((c) => within(c).getByRole('heading').textContent === 'System Manager')!
   expect(card).toHaveTextContent(/Given by Administrator, .*can read and change every table/)
-  localStorage.removeItem('featherbase.access-layout')
 })
 
 test('#1224 each role, table and giver links to its record when the viewer may open it; plain text otherwise', async ({ admin, createUser }) => {
   await seed(admin)
   const person = await createUser({ roles: ['Ax Site Reader'], fullName: 'Ax Linked' })
-  localStorage.removeItem('featherbase.access-layout')
   await renderApp(pageOf(person.user!), admin)
   await screen.findByTestId('access-summary', {}, WAIT)
   const links = () => [...document.querySelectorAll<HTMLElement>('[data-record-link="link"]')].map((a) => [a.textContent, a.getAttribute('href')])
@@ -290,7 +279,6 @@ test('#1224 each role, table and giver links to its record when the viewer may o
 test('#1224 a person who cannot open roles or people sees them as plain text', async ({ admin, createUser }) => {
   await seed(admin)
   const person = await createUser({ roles: ['Ax Site Reader'] })
-  localStorage.removeItem('featherbase.access-layout')
   await renderApp(pageOf(person.user!), person)
   await waitFor(() => expect(screen.getAllByTestId('access-role').some((r) => r.textContent?.includes('Ax Site Reader'))).toBe(true), WAIT)
   const texts = [...document.querySelectorAll<HTMLElement>('[data-record-link="link"]')].map((a) => a.textContent)
@@ -300,7 +288,6 @@ test('#1224 a person who cannot open roles or people sees them as plain text', a
 
 test('#1224 someone else\'s page names them in the title as a link, and the summary says which apps they can open', async ({ admin, createUser }) => {
   const person = await createUser({ roles: [], fullName: 'Ax Title Person' })
-  localStorage.removeItem('featherbase.access-layout')
   await renderApp(pageOf(person.user!), admin)
   const heading = await screen.findByTestId('access-explanation-heading', {}, WAIT)
   await waitFor(() => expect(within(heading).getByRole('link', { name: 'Ax Title Person' }).getAttribute('href')).toBe(`/featherbase/admin/table/person/row/${person.user}`), WAIT)

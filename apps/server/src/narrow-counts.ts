@@ -3,7 +3,7 @@ import { AppError } from './errors'
 import { appOperation } from './app-lifecycle'
 import { getMeta } from './meta'
 import { MAX_RELATED_DEPTH } from 'shared'
-import { hideRetired, scopedWhere, type Filter } from './query'
+import { hideRetired, readFiltered, scopedWhere, type Filter } from './query'
 import { linkBase, storedTable } from './views'
 
 // #1289 option C, Click To Narrow: the counts beside every value of every list
@@ -52,7 +52,7 @@ export function parseNarrowLists(raw: unknown): NarrowList[] {
 }
 
 export function narrowCounts(...args: Parameters<typeof narrowCountsImpl>) {
-  return appOperation(() => narrowCountsImpl(...args))
+  return appOperation(() => readFiltered([...args[1], ...args[2].flatMap((list) => (list.pick ? [list.pick] : []))], () => narrowCountsImpl(...args)))
 }
 
 async function narrowCountsImpl(
