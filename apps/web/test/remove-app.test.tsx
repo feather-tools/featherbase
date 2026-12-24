@@ -8,6 +8,7 @@ import { discoverAppLibrary } from 'server/src/app-library'
 import { sql } from 'server/src/db'
 import { createTable } from 'server/src/table-engine'
 import { appFolder, codeGone, install, link, save, switchOff, table, text } from 'server/test/app-removal-world'
+import { grantRole } from 'server/test/fixtures'
 import { appChoices } from './app-switcher'
 import { holdResponses } from './held-requests'
 import { test, expect, renderApp } from './pg-test'
@@ -16,6 +17,7 @@ const SHELF = 'storeroom.shelf'
 const LONG = { timeout: 15_000 }
 type Rendered = Awaited<ReturnType<typeof renderApp>>
 const at = (view: Rendered) => (view.router as unknown as { state: { location: { href: string } } }).state.location.href
+const back = (view: Rendered) => (view.router as unknown as { history: { back: () => void } }).history.back()
 const page = (name = 'storeroom') => `/featherbase/admin/apps/${name}/remove`
 
 afterEach(async () => {
@@ -71,7 +73,7 @@ describe('reaching the page', () => {
     expect(await screen.findByText('Version 0.1.0 · Switched off', {}, LONG)).toBeInTheDocument()
     expect(at(view)).toBe(page())
 
-    view.router.history.back()
+    back(view)
     expect(await screen.findByRole('region', { name: 'Storeroom details' }, LONG)).toBeInTheDocument()
     expect(at(view)).toBe('/featherbase/admin/apps?app=storeroom')
   })
@@ -106,10 +108,10 @@ describe('reaching the page', () => {
   test('someone who is not a System Manager is sent away', async ({ admin, createUser }) => {
     await apps(admin)
     await switchOff(admin, 'storeroom')
-    const colleague = await createUser({ roles: ['All'] })
-    await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'annex.note', role: 'All', operation: 'read' } })
-    const view = await renderApp(page(), colleague)
-    await waitFor(() => expect(at(view)).not.toBe(page()), LONG)
+    await createTable({ name: 'Garden', module: 'Places', columns: [text('title')] })
+    await grantRole(admin, { role: 'Gardener', table: 'Garden', can_read: true })
+    const view = await renderApp(page(), await createUser({ roles: ['Gardener'] }))
+    await waitFor(() => expect(at(view)).toMatch(/^\/featherbase\/admin\/(home|all-tables)/), LONG)
     expect(screen.queryByText('What Goes')).not.toBeInTheDocument()
   })
 })
@@ -137,6 +139,7 @@ describe('what it shows', () => {
     }, { 'server.mjs': `export const platformVersion = '2026-10'\nexport const actions = {}\nexport const reads = {}\nexport const jobs = { async tidy() {} }\n` })
     for (const roles of [['Shelf Keeper'], ['Shelf Keeper', 'Shelf Auditor']]) await createUser({ roles })
     for (const content of ['Low', 'Lower']) await save(admin, 'Comment', { ref_table: SHELF, ref_name: '1', content })
+    for (const title of ['Long bolts', 'Short bolts']) await save(admin, SHELF, { ...await admin.get<Record<string, unknown>>(`/api/table/${SHELF}/1`), title })
     // Another app uses this role too, so it stays.
     await sql`update installed_app set roles = '["Shelf Reader"]' where name = 'annex'`
     await switchOff(admin, 'storeroom')
@@ -214,6 +217,18 @@ describe('what it shows', () => {
 })
 
 describe('confirming', () => {
+  test('an app that was switched on meanwhile is not removed, and the page says why', async ({ admin }) => {
+    await apps(admin)
+    await switchOff(admin, 'storeroom')
+    await renderApp(page(), admin)
+    await confirmButton()
+    await switchOn(admin)
+    await userEvent.type(nameBox(), 'storeroom')
+    await userEvent.click(await confirmButton())
+    expect(await screen.findByText('App storeroom is switched on. Switch it off first, then remove it', {}, LONG)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /And Its Data/ })).not.toBeInTheDocument()
+  })
+
   test('needs the exact name, can be pressed once, and lands on Apps with the app gone from the switcher', async ({ admin }) => {
     const { storeroom } = await apps(admin)
     await switchOff(admin, 'storeroom')
