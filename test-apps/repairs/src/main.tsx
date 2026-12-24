@@ -5,7 +5,7 @@ import { createElement, useCallback, useEffect, useState, type FormEvent } from 
 import { createRoot } from 'react-dom/client'
 import {
   Button, Card, Comments, cx, EmptyState, Field, Notice, PersonPicker, RecordLink, RecordStar, STARS_TOPIC, Select, ShareButton,
-  SharedWithYou, StatusPill, TextInput, THEME_CHANGE_EVENT, fmtDate, inputClasses, paintTheme, usePlatformChange, useSidebarRows, type StatusTone,
+  SharedWithYou, StatusPill, TextArea, TextInput, THEME_CHANGE_EVENT, fmtDate, paintTheme, usePlatformChange, useSidebarRows, type StatusTone,
 } from '@featherbase/ui-kit'
 import { appClient } from '@featherbase/sdk'
 import { version } from '../featherbase.json'
@@ -138,7 +138,7 @@ function Report({ places, busy, send }: { places: string[]; busy: boolean; send:
     <Card>
       <form aria-label="Report a repair" className="flex flex-col gap-3 p-4" onSubmit={submit}>
         <Field label="What Is Broken"><TextInput name="title" required /></Field>
-        <Field label="What Happened"><textarea name="details" required rows={3} className={inputClasses()} /></Field>
+        <Field label="What Happened"><TextArea name="details" required /></Field>
         {places.length > 0 && <Field label="Place"><Select name="place" defaultValue=""><option value="">Not Said</option>{places.map((p) => <option key={p}>{p}</option>)}</Select></Field>}
         <div><Button type="submit" variant="primary" loading={busy}>Send</Button></div>
       </form>
