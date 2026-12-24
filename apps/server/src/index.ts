@@ -117,7 +117,7 @@ import { assertServerStart, readVariable } from './env'
 import checklists from './sample-apps/checklists'
 import { loadScriptReports, runScriptReport, scriptReportMeta } from './script-report'
 import { readGlossary, takeAppWording } from './glossary'
-import { who, type Env } from './route-context'
+import { viewerOf, who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
@@ -1825,7 +1825,7 @@ app.post('/api/table_view_default/:table/undo', async (c) =>
 app.get('/api/activity/:table/:name', async (c) => {
   const table = c.req.param('table')
   const name = c.req.param('name')
-  return c.json(await documentActivity(table, name, who(c)))
+  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c) })
 })
 
 // EML-006 / UI-017: assign a document to a user. Creates a ToDo in their
