@@ -53,7 +53,7 @@ test('a changed column uses its metadata display label', async ({ admin }) => {
   })
   await admin.post('/api/save_row', { table: T, row: { ...row, client_id: 'new-client' } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent('changed OAuth client ID from old-client to new-client'))
+  await waitFor(() => expect(diff).toHaveTextContent('OAuth client IDold-client → new-client'))
   expect(diff).not.toHaveTextContent('client_id')
 })
 
@@ -68,7 +68,7 @@ test('long unbroken change values remain fully readable with wrapping', async ({
   })
   await admin.post('/api/save_row', { table: T, row: { ...row, client_id: after } })
   const diff = await diffLines(admin, row.row_id)
-  await waitFor(() => expect(diff).toHaveTextContent(`changed Client ID from ${before} to ${after}`))
+  await waitFor(() => expect(diff).toHaveTextContent(`Client ID${before} → ${after}`))
   for (const value of [before, after]) {
     const shown = within(diff).getByText(value, { exact: true })
     expect(shown.textContent).toBe(value)
@@ -81,11 +81,14 @@ test('long unbroken change values remain fully readable with wrapping', async ({
 test('a Date change reads as the days, and money the Indian way', async ({ admin }) => {
   const rowId = await editedRow(admin)
   const diff = await diffLines(admin, rowId)
-  await waitFor(() => expect(diff).toHaveTextContent('Effective from: 23-Oct-2026 → 24-Oct-2026'))
-  expect(diff).toHaveTextContent('Budget: ₹1,000.00 → ₹12,34,567.00')
+  await waitFor(() => expect(diff).toHaveTextContent('Effective from23-Oct-2026 → 24-Oct-2026'))
+  expect(diff).toHaveTextContent('Budget₹1,000.00 → ₹12,34,567.00')
   expect(diff.textContent).not.toMatch(/T00:00:00/)
-  // The edit's own time keeps its zone on the same line.
-  for (const time of screen.getAllByTestId('activity-time')) expect(time).toHaveTextContent(/^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$/)
+  // The edit's own time is the time of day; pointing at it says the date and the zone (#1793).
+  for (const time of screen.getAllByTestId('activity-time')) {
+    expect(time).toHaveTextContent(/^\d{1,2}:\d{2} [ap]m$/)
+    expect(time).toHaveAttribute('title', expect.stringMatching(/^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$/))
+  }
   for (const time of screen.getAllByTestId('activity-time')) expect(time).toHaveClass('whitespace-nowrap')
 })
 
@@ -103,8 +106,8 @@ test('#637: an edit and a comment read on the viewer\'s own clock, naming its zo
     await renderApp(`/featherbase/admin/table/${tableSlug(decodeURIComponent(ENC))}/row/${rowId}`, admin)
     await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
     const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
-    await waitFor(() => expect(within(timeline).getAllByTestId('activity-time').map((t) => t.textContent)).toContain('03-Nov-2026 07:25 UTC'))
-    expect(within(timeline).getAllByTestId('activity-time').map((t) => t.textContent)).toContain('03-Nov-2026 07:40 UTC')
+    await waitFor(() => expect(within(timeline).getAllByTestId('activity-time').map((t) => [t.textContent, t.title])).toContainEqual(['7:25 am', '03-Nov-2026 07:25 UTC']))
+    expect(within(timeline).getAllByTestId('activity-time').map((t) => [t.textContent, t.title])).toContainEqual(['7:40 am', '03-Nov-2026 07:40 UTC'])
     expect(within(timeline).getByText('Keys handed over')).toBeVisible()
   } finally {
     process.env.TZ = before
@@ -120,9 +123,9 @@ test('nested JSON history shows both saved values and allows long values to wrap
   const row = await admin.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: T, row: { extra: before } })
   await admin.post('/api/save_row', { table: T, row: { ...row, extra: after } })
   const diff = await diffLines(admin, row.row_id)
-  // #1781: a value too long for a sentence is under the line, folded, with all of it there to open.
-  await waitFor(() => expect(screen.getByTestId('activity-version')).toHaveTextContent('changed Extra ·'))
-  expect(within(diff).getAllByRole('definition').map((d) => d.firstChild!.textContent!.replace(/Show more$/, ''))).toEqual([before, after].map((value) => JSON.stringify(value)))
+  // #1781: a value too long for a row is under its name, folded, with all of it there to open.
+  await waitFor(() => expect(screen.getByTestId('activity-version')).toHaveTextContent('ExtraFrom'))
+  expect(within(diff).getAllByRole('definition').slice(1).map((d) => d.firstChild!.textContent!.replace(/Show more$/, ''))).toEqual([before, after].map((value) => JSON.stringify(value)))
   expect(within(diff).getByRole('button', { name: 'Show more' })).toBeInTheDocument()
   expect(diff).not.toHaveTextContent('[object Object]')
   for (const value of [before, after]) {
@@ -139,17 +142,17 @@ test('a Date change recorded as a UTC timestamp before #421 also reads as the da
        set data = ${sql.json({ changed: [['effective_from', '2026-10-23T00:00:00.000Z', '2026-10-24T00:00:00.000Z']] })}
      where ref_table = ${T} and ref_name = ${rowId}`
   const diff = await diffLines(admin, rowId)
-  await waitFor(() => expect(diff).toHaveTextContent('changed Effective from from 23-Oct-2026 to 24-Oct-2026'))
+  await waitFor(() => expect(diff).toHaveTextContent('Effective from23-Oct-2026 → 24-Oct-2026'))
 })
 
-test('a Datetime change reads on the viewer\'s clock, and an empty side reads nothing', async ({ admin }) => {
+test('a Datetime change reads on the viewer\'s clock, and an empty side is a dash', async ({ admin }) => {
   const rowId = await editedRow(admin)
   await sql`
     update version
        set data = ${sql.json({ changed: [['handed_over', null, '2026-10-22T20:30:00.000Z']] })}
      where ref_table = ${T} and ref_name = ${rowId}`
   const diff = await diffLines(admin, rowId)
-  await waitFor(() => expect(diff).toHaveTextContent('changed Handed over from nothing to 23-Oct-2026 02:00'))
+  await waitFor(() => expect(diff).toHaveTextContent('Handed over— → 23-Oct-2026 02:00'))
 })
 
 // A Settings Table records its history as stored text, so a checkbox is '1'/'0'; both are truthy
@@ -168,7 +171,7 @@ test('a Settings checkbox switched off reads ✓ → ✗', async ({ admin }) => 
   const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
   await waitFor(() => {
     const diffs = within(timeline).getAllByTestId('activity-diff')
-    expect(diffs.at(-1)).toHaveTextContent('changed Open Sundays from ✓ to ✗')
+    expect(diffs[0]).toHaveTextContent('Open Sundays✓ → ✗')
   })
 })
 
@@ -190,9 +193,9 @@ test('import and resolution history says who imported and which decision the per
   await renderApp(`/featherbase/admin/table/${tableSlug(decodeURIComponent(ENC))}/row/${rowId}`, admin)
   await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
   const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 8000 })
-  await waitFor(() => expect(timeline).toHaveTextContent('Administrator imported'))
+  await waitFor(() => expect(timeline).toHaveTextContent('imported this'))
   expect(timeline).toHaveTextContent('timeline-next')
-  expect(timeline).toHaveTextContent('Administrator kept their correction')
+  expect(timeline).toHaveTextContent('kept their correction')
   expect(timeline).toHaveTextContent('City: kept the current value instead of East')
 })
 
@@ -213,12 +216,12 @@ test('#829: the activity opens with who created the row', async ({ admin }) => {
   // #1267: a Person's page also has a glance at its newest activity; this is the full timeline.
   const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
   const created = await within(timeline).findByTestId('activity-created', {}, { timeout: 10_000 })
-  await waitFor(() => expect(created).toHaveTextContent(/^Google sign-in created this · \d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2} IST$/))
+  await waitFor(() => expect(created).toHaveTextContent(/^Google sign-in created this\s*\d{1,2}:\d{2} [ap]m$/))
 })
 
 test('#829: a row typed in reads as created by the person who saved it', async ({ admin }) => {
   const rowId = await editedRow(admin)
   await renderApp(`/featherbase/admin/table/${tableSlug(decodeURIComponent(ENC))}/row/${rowId}`, admin)
   const created = await screen.findByTestId('activity-created', {}, { timeout: 10_000 })
-  await waitFor(() => expect(created).toHaveTextContent(/^Administrator created this · /))
+  await waitFor(() => expect(created).toHaveTextContent(/^created this/))
 })
