@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from 'react'
 import { cx, recipe } from './cx'
 import { ChevronDown, Eye, EyeOff, Search } from './icons'
@@ -86,6 +87,18 @@ export function Field({
 
 export function TextInput({ className, type = 'text', ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input type={type} className={inputClasses(className)} {...rest} />
+}
+
+/** What makes a box of long text (#1797): as tall as its words, from two lines to a limit, then it scrolls. A browser
+ *  that can't size a box by its words keeps the `rows` given and a handle to drag. */
+export function growingClasses(field: string): string {
+  // Longer than a one-line control even on a touch screen, so this height replaces that one outright.
+  return cx(field.replace(/(^| )min-h-control(?= |$)/, ''), 'field-sizing-content min-h-16 max-h-80 resize-y supports-[field-sizing:content]:resize-none py-2')
+}
+
+/** A box for long text. */
+export function TextArea({ className, rows = 3, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+  return <textarea rows={rows} className={growingClasses(inputClasses(className))} {...rest} />
 }
 
 /** A real <select> (keyboard and screen readers as the platform gives them)
