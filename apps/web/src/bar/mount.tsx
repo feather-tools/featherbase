@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { TopBar } from '../components/TopBar'
-import { ApiError, getSessionUser } from '../lib/api'
+import { askAgain, getSessionUser } from '../lib/api'
 import { warmFrame } from '../lib/frame-memory'
 import { moveInApp } from '../lib/app-moves'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
@@ -77,7 +77,7 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
   const router = createRouter({ routeTree: createRootRoute(), history })
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 2 },
+      queries: { retry: askAgain },
     },
   })
   // #1385 (slice 5): the frame draws what this tab last showed, at once, and the server's answers replace it.

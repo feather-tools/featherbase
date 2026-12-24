@@ -16,6 +16,9 @@
 // once (tab-memory.ts) and the server's answer replaces it; a browser that has seen nothing shows the start value until
 // then, and the third thing the hook gives back says whether that is over. Null clears a choice.
 //
+// Nothing changes under the person's hands: once they have clicked or typed, what is on the page stays as it is, and an
+// answer that comes after that is for the next page. No page has to see to it.
+//
 // A choice is sent when it has come to rest, so a panel may be dragged with it, or at once when the page is left. What
 // could not be sent waits in this tab.
 //
@@ -32,6 +35,7 @@ const changed = () => { drawn++; for (const listener of listeners) listener() }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 const drawing = () => drawn
 
+const keyOf = (name: string, per?: string) => JSON.stringify([name, per])
 const sameChoice = (a: Pick, b: Pick) => a.name === b.name && a.per === b.per
 
 /** The platform refused the choice itself (it is too large, say), so sending it again would change nothing. A lapsed
@@ -51,6 +55,11 @@ class Choices {
   private readonly sending = new Set<Pick>()
   /** Whether the page has more than start values to go by, or has learnt that it will not. */
   known: boolean
+  /** How often each choice is on the page now. */
+  private readonly onPage = new Map<string, { name: string; per?: string; times: number }>()
+  /** What stays as it was when the person began on the page, whatever the server answers after that. */
+  private readonly held = new Map<string, { value: unknown; known: boolean }>()
+  private answered = false
   /** Everything asked and saved goes in one line, so an answer never overtakes a save, nor one save another. */
   private line: Promise<unknown> = Promise.resolve()
   private asked?: Promise<unknown>
@@ -73,10 +82,34 @@ class Choices {
 
   at(name: string, per?: string): unknown {
     const pick = this.unsaved.find((each) => each.name === name && each.per === per)
-    return pick ? pick.value ?? undefined : choiceIn(this.choices, name, per)
+    if (pick) return pick.value ?? undefined
+    const held = this.held.get(keyOf(name, per))
+    return held ? held.value : choiceIn(this.choices, name, per)
+  }
+  isKnown(name: string, per?: string): boolean { return this.held.get(keyOf(name, per))?.known ?? this.known }
+
+  /** A choice came onto the page. Gives back what to do when it goes. */
+  show(name: string, per?: string): () => void {
+    const key = keyOf(name, per)
+    const shown = this.onPage.get(key) ?? { name, per, times: 0 }
+    this.onPage.set(key, shown)
+    shown.times++
+    return () => {
+      if (--shown.times) return
+      // Drawn again in the same go (a panel for the next record) it never left.
+      setTimeout(() => { if (!shown.times && this.onPage.get(key) === shown) { this.onPage.delete(key); this.held.delete(key) } })
+    }
+  }
+
+  /** The person clicked or typed: until the answer is in, what they see stays. */
+  hold(): void {
+    if (!this.kept || this.answered) return
+    for (const [key, { name, per }] of this.onPage)
+      if (!this.held.has(key)) this.held.set(key, { value: this.at(name, per), known: this.known })
   }
 
   pick(pick: Pick): void {
+    this.held.delete(keyOf(pick.name, pick.per))
     if (!this.kept) this.choices = withChoice(this.choices, pick.name, pick.value, pick.per)
     else {
       this.unsaved = [...this.unsaved.filter((each) => !sameChoice(each, pick)), pick]
@@ -97,6 +130,7 @@ class Choices {
         const answer = await (this.asking = this.calls.get(`/api/app_choices/${this.app}`))
         if (!this.current) return
         this.choices = answer.choices
+        this.answered = true
         if (this.person) remember(this.person, this.part, this.choices, 'browser')
       } catch { this.asked = undefined /* the page goes by what it has, and the next to show a choice asks again */ }
       this.asking = undefined
@@ -176,6 +210,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => open?.saveNow())
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') open?.saveNow() })
   window.addEventListener('online', () => open?.saveSoon())
+  // A click on a touch screen too, but not a scroll. Before the page's own listeners, so what a click picks is let go.
+  for (const begun of ['mousedown', 'click', 'keydown', 'input']) window.addEventListener(begun, () => open?.hold(), true)
 }
 
 const kindOf = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value)
@@ -192,13 +228,15 @@ export interface SavedChoiceOptions<T> {
 export type SavedChoice<T> = [value: T, set: (next: T | null | ((now: T) => T | null)) => void, known: boolean]
 
 /** The value, the setter that saves it (a value, null to clear it, or a function of the value before), and whether the
- *  person's choices are in: false only until a browser that has not seen them has the server's answer. */
+ *  person's choices are in: false only until a browser that has not seen them has the server's answer. It stays false for
+ *  a choice whose answer came after the person had begun on the page, until they pick one or the page is another. */
 export function useSavedChoice<const T>(name: string, start: NoInfer<T>, options: { valid: readonly T[]; per?: string }): SavedChoice<T>
 export function useSavedChoice<T>(name: string, start: T, options?: SavedChoiceOptions<T> & { valid?: (value: unknown) => boolean }): SavedChoice<T>
 export function useSavedChoice<T>(name: string, start: T, { valid, per }: SavedChoiceOptions<T> = {}): SavedChoice<T> {
   useSyncExternalStore(subscribe, drawing, drawing)
   const choices = here()
   useEffect(() => { void choices.load() }, [choices])
+  useEffect(() => choices.show(name, per), [choices, name, per])
   const shown = (): T => {
     const kept = here().at(name, per)
     if (kept === undefined || kept === null) return start
@@ -214,5 +252,5 @@ export function useSavedChoice<T>(name: string, start: T, { valid, per }: SavedC
     const value = typeof next === 'function' ? (next as (now: T) => T | null)(latest.current()) : next
     here().pick({ name, value: value ?? null, ...(per === undefined ? {} : { per }) })
   }, [name, per])
-  return [shown(), set, choices.known]
+  return [shown(), set, choices.isKnown(name, per)]
 }

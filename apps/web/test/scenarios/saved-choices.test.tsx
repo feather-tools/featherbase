@@ -71,6 +71,26 @@ scenario('A browser that has not seen the choice', async ({ admin, createUser },
   })
 })
 
+scenario('A choice that arrives late does not change the page under the person', async ({ admin, createUser }, step) => {
+  const asha = await person(createUser, 'asha')
+  await installApps(admin, 'other')
+  await step('Asha chose "Tiles" for "layout" on a page of "other"', () => keep(asha, 'Tiles'))
+  const slow = gate()
+  let given = 0
+  await step('she opens the page in another browser, the answer is slow, and she clicks on the page', () => {
+    passThrough = interceptChoices(async (_method, _body, through) => { await slow.opened; const answer = await through(); given++; return answer })
+    openPage('other', asha, { device: true })
+    act(() => document.body.click())
+  })
+  await step('the page still shows its start value "List" once the answer has come', async () => {
+    slow.open()
+    await waitFor(() => expect(localStorage.getItem(`featherbase:seen:${asha.user}:choices:other`) ?? '').toContain('Tiles'))
+    expect(given).toBe(1)
+    expect(shown()).toHaveTextContent('List')
+  })
+  await step('the next page of "other" shows "Tiles"', () => { openPage('other', asha); expect(shown()).toHaveTextContent('Tiles') })
+})
+
 scenario('Signing out forgets the choices', async ({ admin, createUser }, step) => {
   const asha = await person(createUser, 'asha')
   const bala = await person(createUser, 'bala')

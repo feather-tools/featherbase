@@ -79,6 +79,15 @@ Then the page shows its start value "List"
 And it shows "Tiles" once the answer has come
 ```
 
+#### Scenario: A choice that arrives late does not change the page under the person
+
+```gherkin
+Given Asha chose "Tiles" for "layout" on a page of "other"
+When she opens the page in another browser, the answer is slow, and she clicks on the page
+Then the page still shows its start value "List" once the answer has come
+And the next page of "other" shows "Tiles"
+```
+
 #### Scenario: Signing out forgets the choices
 
 ```gherkin
