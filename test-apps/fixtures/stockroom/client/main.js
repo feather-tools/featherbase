@@ -1,9 +1,10 @@
 // #1768: a made-up app that keeps its page after a `?`, and learns its sidebar's counts from a read of its own.
+// #1800: whether its items are tiles or a list is the person's own choice.
 // It follows Back and Forward (`popstate`), and says so with its rows; until the read answers, it gives none.
 // No build: React and the kit come from the platform's import map.
 import { createElement as h, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useSidebarRows } from '@featherbase/ui-kit'
+import { useSavedChoice, useSidebarRows } from '@featherbase/ui-kit'
 
 const PAGES = [['all', 'Everything', 'list'], ['Shelves', 'On Shelves', 'layers'], ['Boxes', 'In Boxes', 'box']]
 const pageInAddress = () => new URLSearchParams(location.search).get('page') ?? 'all'
@@ -11,6 +12,7 @@ const pageInAddress = () => new URLSearchParams(location.search).get('page') ?? 
 function Stockroom() {
   const [items, setItems] = useState(null)
   const [page, setPage] = useState(pageInAddress)
+  const [layout, setLayout] = useSavedChoice('layout', 'List', { valid: ['List', 'Tiles'] })
   useEffect(() => {
     void fetch('/api/table/stockroom.item?fields=["row_id","item_name","place"]').then((answer) => answer.json()).then(({ data }) => setItems(data))
   }, [])
@@ -28,7 +30,8 @@ function Stockroom() {
     h('featherbase-sidebar', { 'aria-label': 'Stockroom' }),
     h('main', null,
       h('h1', null, PAGES.find(([key]) => key === page)?.[1] ?? 'Everything'),
-      items ? h('ul', null, on(page).map((item) => h('li', { key: item.row_id }, item.item_name))) : h('p', null, 'Loading…')))
+      h('button', { onClick: () => setLayout((now) => (now === 'List' ? 'Tiles' : 'List')) }, `Shown as: ${layout}`),
+      items ? h('ul', { 'data-layout': layout }, on(page).map((item) => h('li', { key: item.row_id }, item.item_name))) : h('p', null, 'Loading…')))
 }
 
 // The theme the person sees, said on the page's root by the platform and announced on each change.

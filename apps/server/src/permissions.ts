@@ -442,15 +442,15 @@ export async function permittedColumns(
     .flatMap((grant) => grant.columns))
 }
 
-export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted' }): boolean {
+export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted'; rights_of?: string }): boolean {
   // @basic: every basic-level Column (a basic-level grant, or what leaves the
   // platform for nobody in particular).
-  return selection.has('*') || selection.has(column.row_id) || (selection.has('@basic') && column.tier === 'basic')
+  return selection.has('*') || selection.has(column.rights_of ?? column.row_id) || (selection.has('@basic') && column.tier === 'basic')
 }
 
 // Strip Columns the reader was not granted, keeping system Row metadata.
 export function filterReadFields(
-  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted' }[],
+  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted'; rights_of?: string }[],
   selection: ReadonlySet<string>,
   row: Record<string, unknown>,
 ): Record<string, unknown> {

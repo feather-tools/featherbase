@@ -5,6 +5,7 @@ import { SHUTDOWN_DEADLINE_MS, drainServer, exitOnShutdownSignal } from './grace
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import { config } from './config'
 import { sql, withTransaction } from './db'
@@ -41,6 +42,7 @@ import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirec
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
 import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { isSensitiveColumn } from './sensitive-columns'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -109,7 +111,7 @@ import { documentActivity } from './document-activity'
 import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, rowHref, tableHref } from 'shared'
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
-import { composeRuntimeShell } from './runtime-shell'
+import { barAddress, composeRuntimeShell } from './runtime-shell'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
@@ -964,7 +966,7 @@ app.get('*', async (c, next) => {
       '.woff2': 'font/woff2',
     }
     const html = bytes.toString('utf8')
-    const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent })
+    const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent, bar: barAddress(webDist) })
     const body = path.extname(file) !== '.html' || !clientEntry ? new Uint8Array(bytes)
       : new TextEncoder().encode(withPlatformModules(composeRuntimeShell(html, shellOf(catalog.find((entry) => entry.name === name)!))))
     return new Response(body, {
@@ -1814,7 +1816,7 @@ app.post('/api/user_settings/:table/reset', async (c) => {
 })
 
 // #1282 A4: a Table's default view, set by a System Manager; each save kept, the latest undoable.
-app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), who(c)) }))
+app.get('/api/table_view_default/:table', async (c) => c.json({ default: await tableViewDefault(c.req.param('table'), c.req.query('page'), who(c)) }))
 app.put('/api/table_view_default/:table', async (c) =>
   c.json(await setTableViewDefault(c.req.param('table'), await c.req.json().catch(() => null), who(c))))
 app.post('/api/table_view_default/:table/undo', async (c) =>
@@ -2128,7 +2130,10 @@ app.get('/api/table/:table', async (c) => {
     const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
-    const names = (selection: ReadonlySet<string>) => meta.columns.filter((column) => includesColumn(selection, column)).map((column) => column.column_name)
+    // #1342: no read or write takes a credential column, so neither list offers one.
+    const names = (selection: ReadonlySet<string>) => meta.columns
+      .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
+      .map((column) => column.column_name)
     return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
@@ -2278,11 +2283,22 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   // `pnpm --filter server start` and the image's command), so the path must be expressed relative
   // to that, not absolute.
   const webRoot = path.relative(process.cwd(), dir)
+  // #1786: a file under assets/ carries its version in its name, so it is kept for good. The rest (index.html, the
+  // bar) names those files, so a browser checks it each time and gets a short answer when nothing changed: left to
+  // decide for itself, it kept a page or a bar past an update and drew neither bar nor sidebar.
+  const versioned = (c: Context) => c.req.path.startsWith('/assets/')
+  const unchanged = etag()
+  target.use('*', (c, next) => (versioned(c) ? next() : unchanged(c, next)))
+  target.use('*', async (c, next) => {
+    await next()
+    if (c.res.ok) c.header('Cache-Control', versioned(c) ? 'public, max-age=31536000, immutable' : 'no-cache')
+  })
   target.use('*', serveStatic({ root: webRoot }))
   // SPA fallback: any GET the API and asset handlers didn't claim gets
   // index.html so client-side routes deep-link. Server-owned prefixes pass
-  // through and keep their JSON 404 envelope (API-006).
-  const serverOwned = /^\/(api|apps|files|mcp|private\/files|web|ws)(\/|$)/
+  // through and keep their JSON 404 envelope (API-006), and so does an earlier
+  // version's file (#1786): a page in its place reads as a broken script.
+  const serverOwned = /^\/(api|apps|assets|files|mcp|private\/files|web|ws)(\/|$)/
   target.get('*', (c, next) => {
     if (serverOwned.test(c.req.path)) return next()
     return serveStatic({ root: webRoot, path: 'index.html' })(c, next)

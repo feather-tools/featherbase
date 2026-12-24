@@ -57,16 +57,15 @@ abstract class PageElement extends HTMLElement {
       root?.unmount()
     })
   }
+  /** Only a tag that is on the page is drawn: it is placed, and watched, for just that long. */
   draw() {
-    if (!this.#root || !parts) return
-    const { problem } = parts
     let content: ReactNode
-    try { content = this.content(parts) } catch (error) {
+    try { content = this.content(parts!) } catch (error) {
       const said = `<${this.localName}>: ${(error as Error).message}`
-      problem(said)
+      parts!.problem(said)
       content = <p role="alert" className="rounded-control bg-negative-tint px-3 py-2 text-sm text-ink">{said}</p>
     }
-    this.#root.render(content)
+    this.#root!.render(content)
   }
 }
 

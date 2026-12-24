@@ -6,7 +6,8 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
 import { buttonClasses } from './Button'
 import { formatValue, type DisplaySettings } from './display-values'
-import { inputClasses } from './Field'
+import { statusHue } from './Chip'
+import { inputClasses, Select } from './Field'
 import { FilterChip } from './FilterChip'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
 import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
@@ -37,11 +38,7 @@ function asText(value: unknown): string {
   try {
     return String(value)
   } catch {
-    try {
-      return JSON.stringify(value) ?? ''
-    } catch {
-      return ''
-    }
+    return JSON.stringify(value)
   }
 }
 
@@ -234,12 +231,12 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select
+        <Select
           value={field}
           onChange={(e) => { setField(e.target.value); setValue('') }}
           aria-label="Filter by field"
           data-testid="filter-field"
-          className={inputClasses('max-w-[10rem]')}
+          className="max-w-[10rem]"
         >
           {fields.map((f) => (
             <option key={f.fieldname} value={f.fieldname}>
@@ -252,9 +249,9 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
               {!meta.data_source && <option value={NOT_LINKED}>Not linked to…</option>}
             </optgroup>
           )}
-        </select>
+        </Select>
         {!following && <>
-        <select
+        <Select
           value={op}
           onChange={(e) => {
             if (filterBoxKind(column, e.target.value, Boolean(linkBox)) !== kind) setValue('')
@@ -262,31 +259,31 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
           }}
           aria-label="Filter condition"
           data-testid="filter-op"
-          className={inputClasses('max-w-[10rem]')}
+          className="max-w-[10rem]"
         >
           {ops.map((o) => (
             <option key={o} value={o}>
               {o}
             </option>
           ))}
-        </select>
+        </Select>
         {isBlankOp(op) ? null : kind === 'link' ? (
           <Fragment key={field}>
             {linkBox!({ field: column!, value, onChange: (v) => setValue(String(v ?? '')), className: inputClasses('max-w-[10rem]'), testId: 'filter-value' })}
           </Fragment>
         ) : kind === 'choice' ? (
-          <select
+          <Select
             value={value}
             onChange={(e) => setValue(e.target.value)}
             aria-label="Filter value"
             data-testid="filter-value"
-            className={inputClasses('max-w-[20rem]')}
+            className="max-w-[20rem]"
           >
             <option value="">Choose a value</option>
             {(column!.choices ?? '').split('\n').filter(Boolean).map((raw) => (
-              <option key={raw} value={raw}>{choiceLabel(raw, column!.choice_labels, t)}</option>
+              <option key={raw} value={raw} data-dot={statusHue(raw) ?? undefined}>{choiceLabel(raw, column!.choice_labels, t)}</option>
             ))}
-          </select>
+          </Select>
         ) : <input
           type={kind}
           step={kind === 'number' ? 'any' : undefined}

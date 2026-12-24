@@ -84,8 +84,7 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
     const to = drag.order.indexOf(star)
     setDrag({ ...drag, order: moved(drag.order, drag.star, from < to ? drag.order[to + 1] ?? null : star) })
   }
-  function drop() {
-    if (!drag) return
+  function drop(drag: { star: Star; order: Star[] }) {
     // What it sits above, if anything, in a list. Read from each list by itself: the stars may have changed meanwhile.
     const above = (order: Star[]) => order[order.findIndex((s) => starKey(s) === starKey(drag.star)) + 1] ?? null
     const [was, now] = [above(stars), above(drag.order)]
@@ -97,7 +96,7 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
   useEffect(() => {
     if (!drag) return
     const allow = (e: DragEvent) => e.preventDefault()
-    const land = (e: DragEvent) => { e.preventDefault(); drop() }
+    const land = (e: DragEvent) => { e.preventDefault(); drop(drag) }
     window.addEventListener('dragover', allow)
     window.addEventListener('drop', land)
     return () => { window.removeEventListener('dragover', allow); window.removeEventListener('drop', land) }

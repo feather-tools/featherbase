@@ -148,6 +148,24 @@ describe('FieldGrid', () => {
       for (const [name, descriptor] of sizes) Object.defineProperty(Element.prototype, name, descriptor)
     }
   })
+  test('a long value that fitted offers Show more once its pane is narrower (#1781)', () => {
+    const sizes = ['clientHeight', 'scrollHeight'].map((name) => [name, Object.getOwnPropertyDescriptor(Element.prototype, name)!] as const)
+    let needs = 60
+    const resized: (() => void)[] = []
+    Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 60 })
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => needs })
+    vi.stubGlobal('ResizeObserver', class { constructor(measure: () => void) { resized.push(measure) } observe() {} disconnect() {} })
+    try {
+      render(<FieldGrid groups={groups} />)
+      expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+      needs = 90
+      act(() => resized.forEach((measure) => measure()))
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+      for (const [name, descriptor] of sizes) Object.defineProperty(Element.prototype, name, descriptor)
+    }
+  })
 })
 
 describe('DrillPane', () => {

@@ -430,11 +430,11 @@ not read, or that names no one, stays a hit of its own Table (#1345).
 
 ### Requirement: A person in search reads who they are
 
-Each person in search SHALL read their name and, under it, muted
-`employee code · role · place`. The code is the platform's own, shown only to a
-viewer who may read Person. Role, place and standing come from an app that
-describes people; without one, or when it fails or is late, the line reads
-code · email, and never an error (#1345).
+Each person in search SHALL read their name and, under it, muted, their line
+(`person-line`): code · role at place. Role, place and standing come from an app
+that describes people; without one, or when it fails or is late, the line reads
+code or email, and never an error. A person SHALL also be found by their current
+employee code where the viewer may see it (#1345, #1810).
 
 #### Scenario: Three people with one name
 

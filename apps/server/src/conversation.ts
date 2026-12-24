@@ -9,10 +9,11 @@ import { actorNames, namesFor } from './actor-names'
 import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
 import { sql } from './db'
+import { nameOfPerson } from './person-name'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
-import { findPeople, offered, openablePeople, personLine } from './people-directory'
+import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
 import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -158,9 +159,8 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
 async function writerName(user: string, tx: Db): Promise<string> {
   const acting = await actingNames(tx)
   if (acting) return `${acting.tester}, acting as ${acting.person},`
-  const [actor] = await tx`select coalesce(full_name, row_id) as name from person where row_id = ${user}
-    union all select label from service_account where row_id = ${user}`
-  return String(actor?.name ?? user)
+  const [account] = await tx`select label from service_account where row_id = ${user}`
+  return String((await nameOfPerson(user, tx as typeof sql)) ?? account?.label ?? user)
 }
 
 /** Whoever has a question in a list sees it move, once it has; the event itself says nothing. */
@@ -235,22 +235,24 @@ export async function followOf(record: Record_, user: string): Promise<FollowMod
 /** People to ask on this record: those the user may find who can open it and comment on it. */
 export async function peopleToAsk(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  const people: { row_id: string; label: string }[] = []
+  const people: FoundPerson[] = []
   for (const person of await findPeople(q, user, 50)) {
     if (people.length === 10) break
-    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push({ row_id: person.row_id, label: personLine(person) })
+    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push(person)
   }
-  return people
+  return personLines(people, user)
 }
 
-/** People to name with an @. `mention` is what to write after the @: their name, with their email address where others
+/** People to name with an @. `mention` is what to write after the @: their Full Name, with their email address where others
  *  share it. `sharing` is how many people that still leaves: a mention that could mean several reaches nobody
  *  (controllers/comment.ts). Nobody is offered by an address alone. */
 export async function peopleToMention(record: Record_, q: string, user: string) {
   await getDoc(record.table, record.row_id, user)
-  return (await findPeople(q, user, 50)).filter((person) => person.name).slice(0, 6).map((person) => {
+  const people = (await findPeople(q, user, 50)).filter((person) => person.full_name).slice(0, 6)
+  const lines = await personLines(people, user)
+  return people.map((person, i) => {
     const apart = person.sharing > 1 && person.email
-    return { row_id: person.row_id, label: personLine(person), mention: `[${person.name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
+    return { ...lines[i]!, mention: `[${person.full_name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
   })
 }
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { SharingEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
+import { LongValue } from './LongValue'
 import { RecordLink } from './RecordLink'
 
 // The changes to a record, in words, between its comments (Conversation.tsx, #1654). The server has already left out
@@ -30,6 +31,9 @@ export interface RecordVersion {
 /** How a Table's columns and values read: the Admin gives its own (its Settings' date and money formats). */
 export interface ChangeFormat { label: (column: string) => string; type: (column: string) => string; value: (column: string, value: unknown) => string }
 
+/** More than reads in a sentence (#1781). Folded to two lines, which are measured, so a value that fits has no Show more. */
+const isLong = (words: string) => words.length > 200 || words.includes('\n')
+
 const isNothing = (value: unknown) => value === null || value === undefined || value === ''
 
 /** What a page may say better than its Table's description does; undefined where it has nothing better. */
@@ -54,7 +58,23 @@ function Value({ column, value, format, people, none = '∅' }: { column: string
   if (isNothing(value)) return <>{none}</>
   const person = typeof value === 'string' ? people[value] : undefined
   if (person?.name) return person.can_open ? <RecordLink table="Person" rowId={String(value)} name={person.name} /> : <>{person.name}</>
-  return <span className={format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'}>{format.value(column, value)}</span>
+  const wraps = format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'
+  const words = format.value(column, value)
+  return isLong(words) ? <LongValue lines={2} className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
+}
+
+/** A change with a long value: the old and the new under each other, each folding on its own (#1781). */
+function FromTo({ column, from, to, format, people }: { column: string; from: unknown; to: unknown; format: ChangeFormat; people: ConversationPeople }) {
+  return (
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1">
+      {([['From', from], ['To', to]] as const).map(([side, value]) => (
+        <div key={side} className="contents">
+          <dt className="text-ink-subtle">{side}</dt>
+          <dd><Value column={column} value={value} format={format} people={people} none="nothing" /></dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 /** #1661: "shared this with Suresh, to view, until 31-Dec-2026". */
@@ -68,6 +88,8 @@ function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_na
 function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): { words: ReactNode; details?: ReactNode } {
   const { changed = [], created, import_run, resolution, retirement, sharing, undo } = version.data ?? {}
   const value = (column: string, v: unknown, none?: string) => <Value column={column} value={v} format={format} people={people} none={none} />
+  const long = (column: string, ...values: unknown[]) => values.some((v) => !isNothing(v) && isLong(format.value(column, v)))
+  const fromTo = (column: string, from: unknown, to: unknown) => <FromTo column={column} from={from} to={to} format={format} people={people} />
   const what = undo ? 'undid what was changed while acting'
     : retirement ? `${retirement.action} this`
     : sharing ? <SharingWords sharing={sharing} people={people} />
@@ -83,9 +105,12 @@ function changeWords(version: RecordVersion, format: ChangeFormat, people: Conve
   // One change made by hand reads as a sentence; several, or an agent's, are listed under the line.
   if (!what && !version.data?.agent && changed.length === 1) {
     const [column, from, to] = changed[0]!
+    if (long(column, from, to)) return { words: `changed ${format.label(column)}`, details: <div data-testid="activity-diff" className="mt-0.5">{fromTo(column, from, to)}</div> }
     return { words: <span data-testid="activity-diff">changed {format.label(column)} from {value(column, from, 'nothing')} to {value(column, to, 'nothing')}</span> }
   }
-  const lines = [...list, ...changed.map(([column, from, to]) => <>{format.label(column)}: {value(column, from)} → {value(column, to)}</>)]
+  const lines = [...list, ...changed.map(([column, from, to]) => long(column, from, to)
+    ? <>{format.label(column)}:{fromTo(column, from, to)}</>
+    : <>{format.label(column)}: {value(column, from)} → {value(column, to)}</>)]
   return {
     words: what ?? 'edited',
     details: lines.length ? <ul data-testid="activity-diff" className="mt-0.5 list-disc pl-5">{lines.map((line, i) => <li key={i} className="wrap-anywhere">{line}</li>)}</ul> : undefined,

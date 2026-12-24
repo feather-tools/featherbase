@@ -1,22 +1,15 @@
 // #1666: a report's file, made in the page from the rows the server answered this person, so it holds what the page may
 // show and nothing is asked of the server twice. The spreadsheet library is loaded only when an XLSX is asked for.
 import { useState } from 'react'
+import { csvText, type CsvCells } from './csv'
 import { usePlatform, type PlatformCalls } from './platform'
 import { saveFile } from './save-file'
 
-export type ReportCells = (string | number)[][]
+export type ReportCells = CsvCells
 export type ReportFormat = 'csv' | 'xlsx'
 
-// A spreadsheet runs a CSV cell that starts like a formula, whoever typed it: a leading apostrophe keeps it text. A
-// number is left as it is. (An XLSX cell says for itself that it is text.)
-const asText = (value: string) => (/^[=+\-@\t\r]/.test(value) && Number.isNaN(Number(value)) ? `'${value}` : value)
-function quoted(value: string | number): string {
-  const text = typeof value === 'string' ? asText(value) : String(value)
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
 async function fileOf(cells: ReportCells, format: ReportFormat): Promise<Blob> {
-  if (format === 'csv') return new Blob([cells.map((row) => row.map(quoted).join(',')).join('\n')], { type: 'text/csv' })
+  if (format === 'csv') return new Blob([csvText(cells)], { type: 'text/csv' })
   const XLSX = await import('xlsx')
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(cells), 'Report')

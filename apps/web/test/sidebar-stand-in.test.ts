@@ -54,3 +54,48 @@ test('a page that no longer has a sidebar loses it after a while, and is remembe
   standIn()
   expect(sidebars()).toEqual([])
 })
+
+test('an app that draws its page in time keeps its sidebar, and is remembered with one', async () => {
+  appDraws()
+  await nextPage()
+  vi.useFakeTimers()
+  standIn()
+  const page = appDraws()
+  vi.advanceTimersByTime(10_000)
+  expect(sidebars()).toEqual([page.firstElementChild])
+  vi.useRealTimers()
+  await nextPage()
+  standIn()
+  expect(sidebars()).toHaveLength(1)
+})
+
+test('the while starts once the page has loaded, however long that takes', async () => {
+  appDraws()
+  await nextPage()
+  vi.useFakeTimers()
+  const loading = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
+  standIn()
+  vi.advanceTimersByTime(60_000)
+  expect(sidebars()).toHaveLength(1)
+  loading.mockRestore()
+  window.dispatchEvent(new Event('load'))
+  vi.advanceTimersByTime(10_000)
+  expect(sidebars()).toEqual([])
+})
+
+test('a browser that can move an element without redrawing it is asked to', async () => {
+  // jsdom has no moveBefore; Chrome does, and it keeps the scroll position and the focus.
+  const moveBefore = vi.fn(function (this: ShadowRoot, node: Node) { this.append(node) })
+  Object.assign(ShadowRoot.prototype, { moveBefore })
+  try {
+    appDraws()
+    await nextPage()
+    standIn()
+    const frame = frameOf(sidebars()[0])
+    const page = appDraws()
+    expect(moveBefore).toHaveBeenCalledOnce()
+    expect(frameOf(page.firstElementChild!)).toBe(frame)
+  } finally {
+    delete (ShadowRoot.prototype as { moveBefore?: unknown }).moveBefore
+  }
+})

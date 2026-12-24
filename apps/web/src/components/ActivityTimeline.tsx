@@ -143,7 +143,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
 const isBareCreation = (v: VersionRow) => Boolean(v.data?.created && !v.data.changed?.length)
 
 const initialsOf = (name: string) =>
-  name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+  name.split(/[\s@.()]+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
 
 /** The author's initials — from their name, never from an opaque id. */
 function AuthorInitials({ id, name: given }: { id: string; name?: string }) {

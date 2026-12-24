@@ -83,10 +83,14 @@ test('reset previews the same default selections as start', async () => {
     assert.match(base.stdout, /database featherbase on/)
     assert.match(named.stdout, /database featherbase_acme_shop on/)
     assert.notEqual(base.stdout.split('Storage: ')[1], named.stdout.split('Storage: ')[1])
-    for (const args of [['reset', '--yes=false'], ['reset', 'acme/shop', 'acme/shop', '--yes'], ['reset', 'missing/shop', '--yes']]) {
+    for (const [args, message] of [
+      [['reset', '--yes=false'], /Unknown option --yes=false/],
+      [['reset', 'acme/shop', 'acme/shop', '--yes'], /Name only one site/],
+      [['reset', 'missing/shop', '--yes'], /No site "missing\/shop"/],
+    ]) {
       const result = fixture.run(args)
       assert.equal(result.status, 1)
-      assert.match(result.stderr, /Unknown option|only one instance|No instance/)
+      assert.match(result.stderr, message)
     }
     await fixture.assertPreserved()
   } finally { await fixture.close() }

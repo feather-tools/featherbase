@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { DEFAULT_APP_ACCENT } from 'shared'
 
 // #650 (design D3, "One top bar on every address"): an installed app's entry
@@ -11,6 +14,15 @@ import { DEFAULT_APP_ACCENT } from 'shared'
 export const BAR_SCRIPT = '/featherbase/bar.js'
 const BAR_ELEMENT = 'featherbase-bar'
 
+/** The bar's address in an app's page, naming its exact version (#1786): the bar imports files only its own build
+ *  has, so a copy a browser kept from an earlier version must never run. `webDist` is the built web app's folder;
+ *  without one (Vite serves the bar in development) the address is plain. */
+export function barAddress(webDist: string): string {
+  const file = path.join(webDist, BAR_SCRIPT)
+  if (!webDist || !existsSync(file)) return BAR_SCRIPT
+  return `${BAR_SCRIPT}?v=${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12)}`
+}
+
 interface ShellApp {
   name: string
   title: string
@@ -18,6 +30,8 @@ interface ShellApp {
   tabs?: boolean
   /** #941 (ADR 0019): the app's accent; the default (blue) is written as none. */
   accent?: string
+  /** #1786: the bar's address, from barAddress. */
+  bar?: string
 }
 
 // A page without a viewport lays out 980px wide on a phone, so the bar's
@@ -41,7 +55,7 @@ function escapeHtml(value: string): string {
 
 export function composeRuntimeShell(html: string, app: ShellApp): string {
   const accent = app.accent && app.accent !== DEFAULT_APP_ACCENT ? escapeHtml(app.accent) : undefined
-  const script = `${app.tabs && !HAS_VIEWPORT.test(html) ? VIEWPORT : ''}<script type="module" src="${BAR_SCRIPT}" blocking="render"></script>${VIEW_TRANSITION}`
+  const script = `${app.tabs && !HAS_VIEWPORT.test(html) ? VIEWPORT : ''}<script type="module" src="${app.bar ?? BAR_SCRIPT}" blocking="render"></script>${VIEW_TRANSITION}`
   const host = `<${BAR_ELEMENT} data-app="${escapeHtml(app.name)}" data-title="${escapeHtml(app.title)}"${accent ? ` data-accent="${accent}"` : ''}></${BAR_ELEMENT}>`
   // The accent is on the document's <html> so Shop Floor's accent tokens
   // apply from the first frame, without a script. A document with no <html>

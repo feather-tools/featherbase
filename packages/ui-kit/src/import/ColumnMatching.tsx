@@ -2,7 +2,7 @@
 // Admin's wizard and TableImport.
 import { useId } from 'react'
 import type { CoercedRow } from 'shared'
-import { labelClasses } from '../Field'
+import { labelClasses, Select } from '../Field'
 import { KeySuggestions, UpsertPreview } from './PreviewFacts'
 
 export interface MappableColumn {
@@ -31,14 +31,14 @@ export const mappedColumns = ({ mapping, include }: Pick<ColumnChoice, 'mapping'
 const keptKey = (choice: ColumnChoice, next: Pick<ColumnChoice, 'mapping' | 'include'>) =>
   choice.key && mappedColumns(next).includes(choice.key) ? choice.key : null
 
-/** `to`: what the Table is called above its columns. `refused`: why a header can go nowhere, when it can't. */
-export function ColumnMatching({ i, to, headers, columns, choice, refused = () => null, onChange }: {
+/** `to`: what the Table is called above its columns. `refused`: why a header can go nowhere, null when it can. */
+export function ColumnMatching({ i, to, headers, columns, choice, refused, onChange }: {
   i: number
   to: string
   headers: string[]
   columns: MappableColumn[]
   choice: ColumnChoice
-  refused?: (header: string) => string | null
+  refused: (header: string) => string | null
   onChange: (next: Partial<ColumnChoice>) => void
 }) {
   return (
@@ -86,7 +86,7 @@ export function ColumnMatching({ i, to, headers, columns, choice, refused = () =
               )}
             </td>
             <td className="px-1 py-1">
-              <select
+              <Select
                 aria-label={`Column for ${h || 'the column with no name'}`}
                 value={retired ? '' : (choice.mapping[hi] ?? '')}
                 disabled={Boolean(retired)}
@@ -97,7 +97,7 @@ export function ColumnMatching({ i, to, headers, columns, choice, refused = () =
                   onChange({ mapping, include, key: keptKey(choice, { mapping, include }) })
                 }}
                 data-testid={`iw-map-${i}-${hi}`}
-                className="rounded border border-border px-1 py-0.5"
+                className="w-auto min-h-0 px-2 py-1 text-sm"
               >
                 <option value="">— pick a column —</option>
                 {/* UPS-R4: the Row ID is a first-class mapping
@@ -114,7 +114,7 @@ export function ColumnMatching({ i, to, headers, columns, choice, refused = () =
                     ({c.column_type})
                   </option>
                 ))}
-              </select>
+              </Select>
             </td>
           </tr>
         )})}
@@ -155,12 +155,12 @@ export function MatchKey({ i, table, columns, keys, choice, rows, skipped, sugge
         <label htmlFor={`${id}-key`} className={labelClasses('m-0')}>
           Match key
         </label>
-        <select
+        <Select
           id={`${id}-key`}
           value={choice.key ?? ''}
           onChange={(e) => onChange({ key: e.target.value || null })}
           data-testid={`iw-key-${i}`}
-          className="rounded border border-border px-1 py-0.5 text-sm"
+          className="w-auto min-h-0 px-2 py-1 text-sm"
         >
           <option value="">{mustMatch ? '— pick a column —' : '— none: append every row —'}</option>
           {keys.map((name) => (
@@ -168,7 +168,7 @@ export function MatchKey({ i, table, columns, keys, choice, rows, skipped, sugge
               {keyLabel(name)}
             </option>
           ))}
-        </select>
+        </Select>
         {choice.key && (
           <span className="flex items-center gap-2 text-sm" data-testid={`iw-empty-cells-${i}`}>
             <span className={labelClasses('m-0')}>Empty cells</span>

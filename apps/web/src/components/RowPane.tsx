@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { choiceLabel, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
+import { choiceLabel, nameColumns, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
 import { useRecordChanged,
-  CountChip, FieldGrid, GroupChip, LinkChip, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
+  CountChip, FieldGrid, GroupChip, LinkChip, LinkedPerson, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X, namesAPerson,
   buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
   type FieldGridGroup,
 } from '@featherbase/ui-kit'
@@ -266,7 +266,7 @@ function GroupPeek({ group }: { group: BacklinkGroup }) {
   const ready = Boolean(meta.data) && !own.isPending && !td.isPending
   const order = ready ? listOrder(meta.data, (own.data?.settings?.sort ?? null) as ListSort | null, td.data?.settings.sort).orderBy : undefined
   const rows = useGroupRows(group.connection, {
-    fields: ['row_id', ...(title ? [title] : [])], limit: PEEK_ROWS, orderBy: order, enabled: ready,
+    fields: ['row_id', ...nameColumns(meta.data)], limit: PEEK_ROWS, orderBy: order, enabled: ready,
   })
   if (!meta.data || !rows.data) return <span className="text-[13px] text-ink-subtle">Loading…</span>
   const shown = rows.data.data as Row[]
@@ -434,7 +434,7 @@ function PointsAt({ links, nav, onOpen, status, editHref }: {
           // control shows it here instead (#910's drill); Filter shows on hover or focus.
           <span key={link.column} data-testid="record-chip"
             className="group inline-flex min-w-0 items-center gap-1.5 rounded-md bg-canvas px-2 py-1 text-sm [&_button]:hidden group-hover:[&_button]:inline-flex group-focus-within:[&_button]:inline-flex">
-            <span className="text-ink-muted">{link.label}</span>
+            <span className="shrink-0 text-ink-muted">{link.label}</span>
             <ChipLink table={link.table} rowId={link.row_id} onOpen={onOpen}
               onFilter={filter || undefined}
               filterDisabledReason={overList && !column ? `This list has no ${link.label} column` : undefined} />
@@ -459,7 +459,13 @@ function ChipLink({ table, rowId, onOpen, onFilter, filterDisabledReason }: {
   onFilter?: () => void
   filterDisabledReason?: string
 }) {
-  const name = useRowName(table, rowId)
+  const filter = (onFilter || filterDisabledReason) && (
+    <button type="button" onClick={onFilter} disabled={!!filterDisabledReason} title={filterDisabledReason}
+      className={smallActionClasses}>Filter</button>
+  )
+  const person = namesAPerson(table, rowId)
+  const name = useRowName(person ? undefined : table, rowId)
+  if (person) return <><LinkedPerson rowId={rowId} onNavigate={() => onOpen({ table, row: rowId })} />{filter}</>
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
   if (name.state === 'unreadable') return <LinkChip label="" unreadable />
   const text = nameAndCode(name.title, name.code)
@@ -467,10 +473,7 @@ function ChipLink({ table, rowId, onOpen, onFilter, filterDisabledReason }: {
     {/* #1282 C14 (UI owner, 18-Nov-2026): a plain click peeks, one level deeper in this pane;
         a new-tab click, or Open Full Page, goes to its page. */}
     <RecordLink table={table} rowId={rowId} name={text} onNavigate={() => onOpen({ table, row: rowId })} />
-    {(onFilter || filterDisabledReason) && (
-      <button type="button" onClick={onFilter} disabled={!!filterDisabledReason} title={filterDisabledReason}
-        className={smallActionClasses}>Filter</button>
-    )}
+    {filter}
   </>
 }
 
@@ -483,7 +486,9 @@ function PaneLink({ table, rowId, onOpen, goThere = false, onFilter, filterDisab
   onFilter?: () => void
   filterDisabledReason?: string
 }) {
-  const name = useRowName(table, rowId)
+  const person = namesAPerson(table, rowId)
+  const name = useRowName(person ? undefined : table, rowId)
+  if (person) return <LinkedPerson rowId={rowId} onNavigate={() => onOpen({ table, row: rowId })} />
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
   if (name.state === 'unreadable') return <LinkChip label="" unreadable />
   const open = () => onOpen({ table, row: rowId })
@@ -493,7 +498,9 @@ function PaneLink({ table, rowId, onOpen, goThere = false, onFilter, filterDisab
 
 /** A linked row as an ordinary record link; one the viewer may not read is not named. */
 function LinkedRecord({ table, rowId }: { table: string; rowId: string }) {
-  const name = useRowName(table, rowId)
+  const person = namesAPerson(table, rowId)
+  const name = useRowName(person ? undefined : table, rowId)
+  if (person) return <LinkedPerson rowId={rowId} />
   if (name.state === 'loading') return <span className="text-sm text-ink-subtle">…</span>
   if (name.state === 'unreadable') return <LinkChip label="" unreadable />
   return <RecordLink table={table} rowId={rowId} name={name.title} detail={name.code} />
@@ -572,9 +579,9 @@ function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: u
  * an app's page shows; the Admin adds its pane, and its lists of each group.
  */
 export function LinkedRecordsPanel({ table, row }: { table: string; row: string }) {
-  const nav = useNavigation()
+  // A Person's own page always has the walk around it.
+  const nav = useNavigation()!
   const { t } = useI18n()
-  if (!nav) return null
   return <LinkedRecords table={table} row={row} translate={t} onOpen={(to, id) => nav.push({ ...nav.step, pane: { table: to, row: id } })}
     extras={(group, { total, rows }) => ({
       empty: <NewLinkedRow group={group} record={row} />,
@@ -608,7 +615,7 @@ export function RowConnections({ table, row, values, onSection, onGroup, appGrou
       {links.length > 0 && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {links.map((link) => (
           <span key={link.column} className="inline-flex min-w-0 items-center gap-2 text-sm">
-            <span className="text-ink-muted">{link.label}</span>
+            <span className="shrink-0 text-ink-muted">{link.label}</span>
             <PaneLink table={link.table} rowId={link.row_id} onOpen={open} />
           </span>
         ))}

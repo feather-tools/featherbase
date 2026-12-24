@@ -6,6 +6,7 @@ import {
   PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsOf, signPageCallsAs, usePlatformChange,
   usePlatformRead, type PlatformCalls,
 } from '@featherbase/ui-kit'
+import { readRowTitles } from '../../../packages/ui-kit/src/platform-reads'
 import { appClient } from '@featherbase/sdk'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.removeItem('fc_token'); signPageCallsAs({}) })
@@ -350,4 +351,23 @@ test('a burst of changes heard by a live read gives two reads in all, and the la
   expect(screen.getByTestId('bins')).toHaveTextContent('BIN-1, BIN-2, BIN-3')
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(server.waiting).toHaveLength(3)
+})
+
+test('versions that are not a list stop the call, a refusal with no words says its number, and an empty answer is a failure', async () => {
+  const answers: Record<string, Response> = { [VERSIONS]: json({ apps: [] }) }
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => answers[path].clone()))
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toThrow('The platform did not say which app versions it runs')
+  answers[VERSIONS] = json([])
+  // A proxy's own page, and a call that is answered with nothing.
+  answers['/api/tags/shelves.bin/BIN-1'] = new Response('<h1>Bad gateway</h1>', { status: 502 })
+  answers['/api/tags/shelves.bin/BIN-2'] = new Response('', { status: 200 })
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toMatchObject({ status: 502, message: 'Request failed (502)' })
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-2')).rejects.toMatchObject({ status: 200, message: "The server's answer did not arrive whole. Check, then try again." })
+})
+
+test('titles asked for a file fail together when the platform refuses them', async () => {
+  const post = vi.fn(async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') })
+  const refs = [{ table: 'shelves.bin', row_id: 'BIN-1' }, { table: 'shelves.bin', row_id: 'BIN-2' }]
+  await expect(readRowTitles({ post } as unknown as PlatformCalls, refs)).rejects.toThrow('Internal server error')
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/row_titles', { rows: refs })
 })

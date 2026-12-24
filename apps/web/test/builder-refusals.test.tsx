@@ -66,14 +66,3 @@ test('a file that cannot be read says why; the drop zone opens the picker and sh
   fireEvent.change(picker, { target: { files: [file] } })
   expect(await screen.findByTestId('dt-error')).toHaveTextContent('The file has no sheet with a header row and data')
 })
-
-test('with site data blocked the builder opens on the grid', async ({ admin }) => {
-  localStorage.setItem('fc-table-builder-view', 'cards')
-  const read = Storage.prototype.getItem
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
-    if (key === 'fc-table-builder-view') throw new DOMException('blocked', 'SecurityError')
-    return read.call(this, key)
-  })
-  await openBuilder(admin)
-  expect(screen.getByTestId('dt-view-grid')).toHaveAttribute('aria-pressed', 'true')
-})

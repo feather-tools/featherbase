@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
-import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou } from '@featherbase/ui-kit'
+import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 // State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
@@ -405,10 +405,10 @@ function HandOver({ people, mutate, busy, close }: { people: Person[]; mutate: M
     <ActionForm title="Hand over" name="hand_over" mutate={mutate} disabled={busy} close={close}
       reason="The new assignee is emailed. You will no longer be assigned this ticket.">
       <Label title="New assignee">
-        <select name="to" required defaultValue="">
+        <Dropdown name="to" required defaultValue="">
           <option value="" disabled>Choose a person</option>
           {people.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
-        </select>
+        </Dropdown>
       </Label>
     </ActionForm>
   )
@@ -654,7 +654,7 @@ export function CaseFile({
             <dd className="assignee-fact">
               {support && (changing || picked !== current) ? (
                 <>
-                  <select
+                  <Dropdown
                     aria-labelledby="assigned-to-label"
                     value={picked}
                     disabled={busy}
@@ -668,7 +668,7 @@ export function CaseFile({
                     {people.map((p) => (
                       <option key={p.row_id} value={p.row_id}>{p.full_name}</option>
                     ))}
-                  </select>
+                  </Dropdown>
                   {picked === current && (
                     <button type="button" className="link-button quiet" onClick={() => setChanging(false)}>Cancel</button>
                   )}
@@ -883,11 +883,11 @@ export function CaseFile({
                           />
                           {configuredTypes[kind] && kind === ticket.kind && !configuredTypes[kind].transitions && (
                             <Label title="State">
-                              <select name="state" defaultValue={ticket.ticket_state}>
+                              <Dropdown name="state" defaultValue={ticket.ticket_state}>
                                 {configuredTypes[kind].states.map((option) => (
                                   <option key={option} value={option}>{option}</option>
                                 ))}
-                              </select>
+                              </Dropdown>
                             </Label>
                           )}
                           <Label title="Public progress update">
@@ -988,10 +988,10 @@ export function CaseFile({
                         value={String(structured?.email ?? '')}
                       />
                       <Label title="Employment status">
-                        <select name="active">
+                        <Dropdown name="active">
                           <option value="true">Active employee</option>
                           <option value="false">Inactive employee</option>
-                        </select>
+                        </Dropdown>
                       </Label>
                       <Field name="region" title="Verified region" />
                       <Field
@@ -1122,11 +1122,11 @@ export function CaseFile({
                     )}
                     {!resolved && configured && (
                       <Label title="Done as">
-                        <select name="state" defaultValue={configured.done[0]}>
+                        <Dropdown name="state" defaultValue={configured.done[0]}>
                           {configured.done.map((option) => (
                             <option key={option} value={option}>{option}</option>
                           ))}
-                        </select>
+                        </Dropdown>
                       </Label>
                     )}
                   </ActionForm>
@@ -1190,13 +1190,13 @@ export function CaseFile({
                   type="datetime-local"
                 />
                 <Label title="Finding">
-                  <select name="finding">
+                  <Dropdown name="finding">
                     <option value="confirmed_mismatch">
                       Confirmed mismatch
                     </option>
                     <option value="no_mismatch">No mismatch found</option>
                     <option value="inconclusive">Inconclusive</option>
-                  </select>
+                  </Dropdown>
                 </Label>
                 <Field
                   name="root_cause"

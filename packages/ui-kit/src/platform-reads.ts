@@ -9,10 +9,10 @@ import { storeOf, usePlatform, type PlatformCalls } from './platform'
 export interface PlatformAnswer<T> { data: T | undefined; error: Error | undefined }
 
 /** The error to show for a read: an answer already shown stays when a later read merely fails (a dropped connection as
- *  the window regains focus); a refusal takes it away. */
+ *  the window regains focus, an answer cut off); a refusal takes it away. */
 export function standingError(data: unknown, error: Error | undefined): Error | undefined {
   const status = (error as { status?: number } | undefined)?.status
-  return data !== undefined && !(status && status < 500) ? undefined : error
+  return data !== undefined && !(status && status >= 400 && status < 500) ? undefined : error
 }
 
 interface Question { key: string; topics?: readonly string[]; ask?: () => Promise<unknown> }
@@ -125,10 +125,9 @@ export function useSteadyRead<T>(path: string | null, { topics, about = '', refr
 
 /** The address of a page of a Table's rows, as this person may read them. */
 export function rowsPath(table: string, ask: {
-  filters?: unknown[]; fields?: string[]; order_by?: string; limit_start?: number; limit_page_length?: number; with_retired?: boolean
+  filters?: unknown[]; fields?: string[]; order_by?: string; limit_start?: number; limit_page_length?: number
 }): string {
   const query = new URLSearchParams()
-  if (ask.with_retired) query.set('with_retired', 'true')
   if (ask.filters?.length) query.set('filters', JSON.stringify(ask.filters))
   if (ask.fields?.length) query.set('fields', JSON.stringify(ask.fields))
   if (ask.order_by) query.set('order_by', ask.order_by)

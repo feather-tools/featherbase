@@ -72,7 +72,6 @@ function pageOf(raw: string | null): number {
 /** The list's own part of the page's address. `filters` is null until the address names them (a bare open). */
 function useListAddress(name: string, fresh: boolean) {
   const [search, setSearch] = useState(() => {
-    if (typeof location === 'undefined') return ''
     if (fresh) {
       // What the address says is about the Table shown here before.
       const kept = new URLSearchParams(location.search)

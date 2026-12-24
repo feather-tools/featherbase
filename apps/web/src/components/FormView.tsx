@@ -97,9 +97,11 @@ const tabOf = (view: string | undefined) => VIEW_TAB[(view && view in VIEW_TAB ?
 // person's edit, so the form turns it away: the field shows its stored value
 // again and the form stays clean. Typing, a real paste and the browser's own
 // autofill are trusted events, and a script typing for the person (a text
-// expander) types into the field they are in.
+// expander) types into the field they are in. A choice is picked, not typed, and
+// its focus is in its open list (#1799), so a <select> is never turned away.
 function isScriptFill(e: FormEvent<HTMLDivElement>) {
   const input = e.nativeEvent as InputEvent
+  if (e.target instanceof HTMLSelectElement) return false
   return !input.isTrusted && Boolean(input.inputType) && e.target !== document.activeElement
 }
 
@@ -183,7 +185,7 @@ export function FormView({
   const [banner, setBanner] = useState<string | null>(null)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
-  // #1267 step 3: a Person's External label is asked only while they are External.
+  // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -567,7 +569,7 @@ export function FormView({
   for (const f of m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
     // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
-    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
+    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name.startsWith('external_') && !isNew && standing.data?.status !== 'none'))
       sections[sections.length - 1].push(f)
   }
   if (asksRowId) sections[0].unshift(ROW_ID_FIELD)

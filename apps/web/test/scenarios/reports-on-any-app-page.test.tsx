@@ -269,6 +269,15 @@ scenario('Items by supplier', async ({ admin, createUser }, step) => {
   await step(/^the groups are named/, async () => {
     expect(groups()[1]).toHaveTextContent('Hill Dairy (1)')
     expect(await within(groups()[0]).findByRole('link', { name: 'Lakeside Farm' })).toHaveAttribute('href', rowHref('pantry.supplier', ids.farm))
+    // The name opens the record and leaves the group open; the rest of the row folds it.
+    const rowsShown = () => screen.getAllByTestId('report-row').length
+    const [shown, link] = [rowsShown(), within(groups()[0]).getByRole('link', { name: 'Lakeside Farm' })]
+    link.addEventListener('click', (e) => e.preventDefault(), { once: true })
+    await userEvent.click(link)
+    expect(rowsShown()).toBe(shown)
+    await userEvent.click(within(groups()[0]).getByTestId('group-count'))
+    expect(rowsShown()).toBe(shown - 2)
+    await userEvent.click(within(groups()[0]).getByTestId('group-count'))
     // in its column and its bar too
     expect(within(screen.getAllByTestId('report-row')[2]).getByRole('link', { name: 'Hill Dairy' })).toHaveAttribute('href', rowHref('pantry.supplier', ids.dairy))
     expect(screen.getByTestId(`chart-bar-${ids.dairy}`)).toHaveTextContent('Hill Dairy')
