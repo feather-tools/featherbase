@@ -4,6 +4,7 @@
 // searched and named.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { NOT_A_LOGIN, UNSEEN_ROW, personLine } from 'shared'
+import { recipe } from './cx'
 import { inputClasses } from './Field'
 import { pickList } from './Dropdown'
 import { Check, ChevronDown } from './icons'
@@ -374,7 +375,7 @@ export function RecordPicker({
           if (floating && e.target.value === '') onChange(null)
           search(e.target.value)
         }}
-        className={`${className} ${showEnds ? 'pr-14' : 'pr-8'}`}
+        className={recipe(className, showEnds ? 'pr-14' : 'pr-8')}
         {...NOT_A_LOGIN}
         {...inputProps}
       />

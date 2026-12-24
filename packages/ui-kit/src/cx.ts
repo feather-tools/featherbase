@@ -48,7 +48,8 @@ function group(cls: string): string | null {
 /**
  * A recipe's default classes merged with the call site's:
  * - a call site class replaces the default from the same group (`p-*` also
- *   replaces `px-*`/`py-*`; side radii such as rounded-r-none keep the radius);
+ *   replaces `px-*`/`py-*`, and those replace their two sides; side radii such
+ *   as rounded-r-none keep the radius);
  * - except for the touch density defaults, which stay, with the call site's
  *   class applied as `pointer-fine:` so it only takes effect under a mouse.
  * Call-site classes come after the defaults; variants never merge.
@@ -60,6 +61,7 @@ export function recipe(defaults: string, className?: string): string {
   const taken = new Set(extra.map(group).filter((g): g is string => g != null))
   if (taken.has('p')) taken.add('px').add('py').add('pt').add('pb')
   if (taken.has('py')) taken.add('pt').add('pb')
+  if (taken.has('px')) taken.add('pl').add('pr')
   const merged = base.filter((c) => TOUCH_KEPT.has(c) || !taken.has(group(c) ?? ''))
   const call = extra.map((c) => (kept.has(group(c)) && !c.startsWith('!') ? `pointer-fine:${c}` : c))
   return [...merged, ...call].join(' ')

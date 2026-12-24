@@ -19,7 +19,9 @@ export function inputClasses(className?: string): string {
   return recipe(
     cx(
       // #1797: white with a line, the one thing on a page that has one; focus turns the line blue and thicker, an error red.
-      'block w-full min-h-control rounded-control border border-border-control bg-surface px-3 text-control text-ink',
+      // The two sides apart, never px-3: an app's own stylesheet comes after the platform's, and its px-3 would take back
+      // the room a field keeps for its icon (pl-10).
+      'block w-full min-h-control rounded-control border border-border-control bg-surface pl-3 pr-3 text-control text-ink',
       'placeholder:text-ink-subtle hover:border-ink-muted focus:outline-hidden',
       'focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-focus',
       'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-fill disabled:text-ink-muted aria-invalid:border-negative',
