@@ -275,7 +275,7 @@ test('a chosen person has a way to their record, named by their name', async () 
   mayOpen('Person')
   const { calls } = client()
   render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
-  expect(await screen.findByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz')
+  await waitFor(() => expect(screen.getByTestId('link-open-person')).toHaveAccessibleName('Open Ben Ortiz'))
 })
 
 test('a chosen row whose Table the person may not open has no way to it', async () => {
