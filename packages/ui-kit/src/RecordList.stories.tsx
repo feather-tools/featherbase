@@ -1,0 +1,89 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useState } from 'react'
+import { expect, userEvent, within } from 'storybook/test'
+import { Indicator } from './Indicator'
+import { Inbox } from './icons'
+import { RecordLink } from './RecordLink'
+import { RecordList } from './record-list/RecordList'
+import { ChangeSaid, useChanges } from './record-list/changes'
+import { ChangeButton, IconButton } from './record-list/parts'
+import { ChoiceMenu, anchorOf } from './record-list/PickMenu'
+import type { Anchor } from './record-list/types'
+import { X } from './icons'
+import { ToastProvider } from './Toast'
+
+interface Job { row_id: string; title: string; stage: string; yard: string }
+const STAGES = ['Open', 'Doing', 'Done']
+const JOBS: Job[] = [
+  { row_id: 'JOB-1', title: 'Paint the fence', stage: 'Open', yard: 'North yard' },
+  { row_id: 'JOB-2', title: 'Fix the gate', stage: 'Doing', yard: 'North yard' },
+  { row_id: 'JOB-3', title: 'Sweep the yard', stage: 'Open', yard: 'South yard' },
+  { row_id: 'JOB-4', title: 'Oil the hinges', stage: 'Done', yard: 'South yard' },
+]
+const title = (job: Job) => <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table="planner.job" rowId={job.row_id} name={job.title} onNavigate={() => undefined} /></span>
+
+function JobsPage() {
+  const [jobs, setJobs] = useState(JOBS), [menu, setMenu] = useState<{ job: Job; at: Anchor } | null>(null)
+  const { said, run, undo } = useChanges()
+  const setStage = (job: Job, stage: string) => {
+    const to = (stage: string) => setJobs((all) => all.map((j) => (j.row_id === job.row_id ? { ...j, stage } : j)))
+    void run(async () => { to(stage); return { words: `"${job.title}" is ${stage}`, undo: async () => to(job.stage) } })
+  }
+  return (
+    <div className="flex h-[32rem] flex-col">
+      <RecordList<Job> name="jobs" table="planner.job" label="Jobs" icon={<Inbox size={17} aria-hidden />} rows={jobs} nameOf={(job) => job.title}
+        columns={[
+          { name: 'title', label: 'Job', sort: (job) => job.title, cell: title },
+          { name: 'yard', label: 'Yard', width: '9rem', shows: (room) => room.width > 500, sort: (job) => job.yard, cell: (job) => job.yard },
+          { name: 'stage', label: 'Stage', width: '8rem', sort: (job) => STAGES.indexOf(job.stage), cell: (job) => <ChangeButton label={`Stage of ${job.title}`} menu="menu" onOpen={(from) => setMenu({ job, at: anchorOf(from) })}><Indicator value={job.stage} label={job.stage} /></ChangeButton> },
+        ]}
+        groupings={[{ name: 'stage', label: 'Stage', drop: (job, group) => setStage(job, String(group.value)),
+          groups: (rows, { board }) => STAGES.map((stage) => ({ key: stage, title: stage, value: stage, rows: rows.filter((job) => job.stage === stage) })).filter((group) => board || group.rows.length) },
+        { name: 'none', label: 'None', groups: (rows) => [{ key: 'all', title: '', rows }] }]}
+        search={(job) => [job.row_id, job.title, job.yard]} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
+        card={(job) => <span className="grid min-w-0 flex-1 gap-1">{title(job)}<span className="text-xs text-ink-muted">{job.yard}</span></span>}
+        record={(job, at) => <div className="grid gap-3 p-5"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{job.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div><p>{job.yard}</p></div>} />
+      <ChangeSaid said={said} onUndo={() => void undo()} />
+      {menu && <ChoiceMenu anchor={menu.at} label="Stage" options={STAGES.map((label) => ({ label, on: label === menu.job.stage }))} onPick={(stage) => { setMenu(null); setStage(menu.job, stage) }} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+/**
+ * One list for every Table and every app: a table, a board or cards, in groups, with the open record beside it.
+ *
+ * ```
+ * <RecordList table="planner.job" />
+ * ```
+ *
+ * is a whole list: the Table's own columns, its choices, links and yes/no columns to group by, changes in the row with
+ * Undo, and a panel for the open record. A page adds only what is its own, such as `start`, `card`, `record`, `header`,
+ * `picked` (what can be done to several rows) or `onDrop` (something to ask before a drop is saved).
+ *
+ * A page that has its rows already gives them, with the pieces to draw them by, as here. `columns`, `card` and
+ * `record` are told how much room there is. A grouping says its own groups and what a drop on one does.
+ *
+ * - One click opens a record beside the list, two give it the whole page. The arrows step, Escape goes back a step, `/`
+ *   searches. When the open record leaves the list, the next one opens.
+ * - `name` is which list this is. How a person leaves it is kept for them under that name: the layout, the group, the
+ *   sort, whether a record opens beside it, and how wide. What they have not chosen follows the site's default for the
+ *   page, then `start`. `header` is given `toDefault`, which lets go of their choices.
+ * - `place` and `onMove` are for a page that keeps what is open in its own address.
+ * - `aside`: something is open inside the open record, as in a list within a list; this one steps aside.
+ */
+const meta = { title: 'Platform/RecordList', component: JobsPage, tags: ['autodocs'], decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof JobsPage>
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Table: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'Stage of Fix the gate' }))
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Done' }))
+    await expect(canvas.getByTestId('said')).toHaveTextContent('"Fix the gate" is Done')
+    await userEvent.click(canvas.getByTestId('undo'))
+    await expect(canvas.getByRole('button', { name: 'Stage of Fix the gate' })).toHaveTextContent('Doing')
+  },
+}
+export const Board: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-board')); await expect(within(canvasElement).getAllByTestId('lane')).toHaveLength(3) } }
+export const Cards: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-cards')); await expect(within(canvasElement).getByTestId('beside-cards')).toHaveTextContent('Paint the fence') } }

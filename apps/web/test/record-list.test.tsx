@@ -1,0 +1,101 @@
+// #1819: what the shared list does with an app's own pieces, on made-up rows and with no platform behind it: its second
+// click, its divider, a list within a list, and a link to something that is gone.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { PlatformProvider, RecordList, ToastProvider, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+
+type Job = { row_id: string; title: string; stage: string }
+const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
+const calls = { get: async () => { throw Object.assign(new Error('Not found'), { status: 404 }) } } as unknown as PlatformCalls
+const pieces = (more: Partial<RecordListPieces<Job>> = {}): RecordListPieces<Job> => ({
+  name: 'jobs', table: 'planner.job', label: 'Jobs', rows: JOBS, nameOf: (job) => job.title, search: (job) => [job.title], empty: { title: 'No jobs', body: 'None.' },
+  columns: [{ name: 'title', label: 'Job', sort: (job) => job.title, cell: (job) => job.title }], card: (job) => job.title,
+  record: (job, at) => <><h2>{job.title}</h2><button onClick={at.close}>Close it</button></>, ...more,
+})
+async function draw(page: React.ReactNode) { render(<PlatformProvider calls={calls}><ToastProvider>{page}</ToastProvider></PlatformProvider>); await screen.findAllByTestId('record-list') }
+const click = (at: Element, detail = 1) => act(async () => { fireEvent.click(at, { detail }) })
+const press = (key: string) => act(async () => { fireEvent.keyDown(document.body, { key }) })
+const row = (title: string) => screen.getAllByTestId('row').find((row) => row.textContent!.includes(title))!
+const titles = () => screen.getAllByTestId('row').map((row) => row.textContent)
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+test('the second of two clicks gives the record the page, also where the first one put the record under the pointer', async () => {
+  await draw(<RecordList {...pieces({ start: { beside: false } })} />)
+  await click(row('Fix the gate'))
+  await click(screen.getByRole('button', { name: 'Close it' }), 2)
+  expect(screen.getByTestId('full-page')).toHaveTextContent('Fix the gate')
+})
+
+test('a click on something in the open record later on is a click on that', async () => {
+  await draw(<RecordList {...pieces({ start: { beside: false } })} />)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  await click(row('Fix the gate'))
+  vi.setSystemTime(Date.now() + 2000)
+  await click(screen.getByRole('button', { name: 'Close it' }), 2)
+  expect(screen.queryByTestId('beside')).toBeNull()
+  expect(screen.queryByTestId('full-page')).toBeNull()
+})
+
+test('the divider moves with the arrow keys within its bounds, and two clicks put it back', async () => {
+  await draw(<RecordList {...pieces({ start: { width: 60 } })} />)
+  const divider = screen.getByRole('separator', { name: 'Width of the open record' }), width = () => screen.getByTestId('beside').style.width
+  expect(width()).toBe('60%')
+  await act(async () => { fireEvent.keyDown(divider, { key: 'ArrowLeft' }) })
+  expect(width()).toBe('62%')
+  for (let i = 0; i < 6; i++) await act(async () => { fireEvent.keyDown(divider, { key: 'ArrowLeft' }) })
+  expect(width()).toBe('70%')
+  await act(async () => { fireEvent.doubleClick(divider) })
+  expect(width()).toBe('60%')
+})
+
+test('a third click on a heading goes back to the order of the list, and a search keeps the sort', async () => {
+  await draw(<RecordList {...pieces()} />)
+  const sort = () => click(screen.getByRole('button', { name: 'Job' }))
+  await sort()
+  expect(titles()).toEqual(['Fix the gate', 'Paint the fence', 'Sweep the yard'])
+  await sort()
+  await press('/')
+  await act(async () => { fireEvent.change(screen.getByTestId('search-box'), { target: { value: 'the a' } }) })
+  expect(titles()).toEqual(['Sweep the yard', 'Paint the fence', 'Fix the gate'])
+  await act(async () => { fireEvent.keyDown(screen.getByTestId('search-box'), { key: 'Escape' }) })
+  await sort()
+  expect(titles()).toEqual(JOBS.map((job) => job.title))
+})
+
+test('a record found by a search may stay open though the search now hides it', async () => {
+  await draw(<RecordList {...pieces()} />)
+  await press('/')
+  await act(async () => { fireEvent.change(screen.getByTestId('search-box'), { target: { value: 'gate' } }) })
+  expect(titles()).toEqual(['Fix the gate'])
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Paint the fence')
+})
+
+test('a link to a record that is not here says so, and can be closed', async () => {
+  function Page() {
+    const [place, setPlace] = useState<ListPlace>({ open: 'J-9', full: false, layout: null, group: null })
+    return <RecordList {...pieces({ place, onMove: (to) => setPlace((now) => ({ ...now, ...to })), missing: { title: 'This job is not here', body: 'It was archived.' } })} />
+  }
+  await draw(<Page />)
+  expect(within(screen.getByTestId('beside')).getByText('This job is not here')).toBeInTheDocument()
+  await click(screen.getByTestId('close'))
+  expect(screen.queryByTestId('beside')).toBeNull()
+})
+
+test('a list within a list: the outer one steps aside and leaves the keys to the inner one', async () => {
+  function Page() {
+    const [inner, setInner] = useState<ListPlace>({ open: null, full: false, layout: null, group: null })
+    return <RecordList {...pieces({ name: 'yards', testid: 'outer', layouts: ['cards'], opensFirst: false, aside: Boolean(inner.open),
+      record: () => <RecordList {...pieces({ opensFirst: false, place: inner, onMove: (to) => setInner((now) => ({ ...now, ...to })) })} /> })} />
+  }
+  render(<PlatformProvider calls={calls}><ToastProvider><Page /></ToastProvider></PlatformProvider>)
+  await click(within(await screen.findByTestId('outer')).getByText('Fix the gate'))
+  await click(within(await screen.findByTestId('table')).getByText('Paint the fence'))
+  expect(screen.queryByTestId('outer')).toBeNull()
+  await press('ArrowDown')
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Fix the gate')
+  await press('Escape')
+  expect(within(screen.getByTestId('outer')).getAllByTestId('row')).toHaveLength(3)
+  await press('Escape')
+  expect(screen.queryByTestId('record-list')).toBeNull()
+})
