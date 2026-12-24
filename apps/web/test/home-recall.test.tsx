@@ -10,12 +10,13 @@
 // (offered), pinned (chips replace the card), reloaded (chips survive), and
 // a chip click (navigates). One claim each.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { ResumeStrip, RoutineCard } from '../src/components/HomeRecall'
 import { clearSession, setSession } from '../src/lib/api'
 import { recordAction } from '../src/lib/recents'
+import { setViewedPerson } from '../src/lib/viewing-as'
 import { test, expect, renderApp } from './pg-test'
 
 const DAY = 86_400_000
@@ -124,6 +125,27 @@ test('the pin survives a fresh mount — the card does not come back', async ({ 
   await openHome(user)
   expect(await screen.findByTestId('workspace-chips')).toBeInTheDocument()
   expect(screen.queryByTestId('routine-card')).not.toBeInTheDocument()
+})
+
+test('while viewing as someone, neither the tester\'s pins nor an offer to pin is shown, so nobody\'s pins can change', async ({ createUser }) => {
+  const tester = await createUser({ roles: ['System Manager'] })
+  await tester.post('/api/events', { events: habit(5) })
+  const targets = habit(1).map(({ at: _at, ...target }) => target)
+  const seesNothing = async () => {
+    await openHome(tester)
+    act(() => setViewedPerson({ row_id: 'psn_viewed', full_name: 'Made-up Person' }))
+    cleanup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createRouter({ routeTree: createRootRoute() })
+    const view = render(<QueryClientProvider client={client}><RouterContextProvider router={router}><RoutineCard /></RouterContextProvider></QueryClientProvider>)
+    await new Promise((done) => setTimeout(done, 500))
+    expect(view.container).toBeEmptyDOMElement()
+    setViewedPerson(null)
+    cleanup()
+  }
+  await seesNothing()
+  await tester.put('/api/app_choices/featherbase/home.pinned', { value: targets })
+  await seesNothing()
 })
 
 test('clicking a chip navigates to the destination it stands for', async ({ createUser }) => {
