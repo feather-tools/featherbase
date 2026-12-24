@@ -63,6 +63,18 @@ test('each refusal code has its own plain message, and an unknown one a generic 
   }
 })
 
+// #1828: the refusal says what the administrator does, and never whose account it is.
+test('a first sign-in nobody set up is refused with what to ask the administrator for', async () => {
+  for (const [code, text] of [
+    ['address_in_use', "Another account already uses this Microsoft account's email address. If that account is yours, ask your administrator to open your Person page and press Set Up beside Microsoft, under Sign-In. Then try again."],
+    ['not_provisioned', 'If you were already added, ask them to open your Person page and press Set Up beside Microsoft, under Sign-In.'],
+  ] as const) {
+    const view = await renderApp(`/featherbase/login?error=${code}&via=microsoft`, anonymous)
+    expect(await screen.findByTestId('sign-in-refused')).toHaveTextContent(text)
+    view.unmount()
+  }
+})
+
 test('no refusal code, no refusal notice', async () => {
   await renderApp('/featherbase/login', anonymous)
   await screen.findByTestId('login-form')
