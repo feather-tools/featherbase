@@ -25,7 +25,7 @@ import { actorNames } from './actor-names'
 import { ROW_KEY, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
-import { rowForCaller } from './row-readers'
+import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
 import { loadControllers } from './controllers'
@@ -2123,11 +2123,14 @@ app.get('/api/table/:table', async (c) => {
     // #1021: a view's meta answers to its base's read grant and levels.
     const stored = await storedTable(meta.name)
     // #1661: someone who reaches the Table only through a share sees the shared row whole, so its layout whole.
-    const byShare = !(await hasPermission(user.row_id, stored, 'read')) && await hasSharedRow(user.row_id, stored)
-    if (!byShare) await assertPermission(user.row_id, stored, 'read')
+    const byRole = await hasPermission(user.row_id, stored, 'read')
+    const byShare = !byRole && await hasSharedRow(user.row_id, stored)
+    // #1755: a sub-table's rows arrive with their record, so its layout does too.
+    const onRecords = !byRole && !byShare && meta.kind === 'sub_table' ? await columnsReadOnRecords(user.row_id, stored) : null
+    if (!byShare && !onRecords) await assertPermission(user.row_id, stored, 'read')
     // #738: the caller's readable levels ride beside the cached meta, never
     // inside it — the meta object is shared by every caller.
-    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : await permittedColumns(user.row_id, stored, 'read')
+    const readable: ReadonlySet<string> = byShare ? new Set(['*']) : onRecords ?? await permittedColumns(user.row_id, stored, 'read')
     // #1273: the columns a new row may be given, so a tick list offers only what Add can save.
     const creatable = await permittedColumns(user.row_id, stored, 'create')
     // #1342: no read or write takes a credential column, so neither list offers one.
