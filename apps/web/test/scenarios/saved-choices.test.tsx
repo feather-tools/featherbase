@@ -1,10 +1,10 @@
 // #1673, #1800: a person's own choices, as a page keeps them with useSavedChoice, against the in-process server. What
 // the server refuses, and View as, are in apps/server/test/scenarios/personal-preferences.test.ts.
-import { waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
-import { test, expect } from '../pg-test'
+import { test, expect, renderApp } from '../pg-test'
 import { answered, gate, installApps, interceptChoices, leaveApps, openPage, pick, shown } from '../saved-choice-page'
 
 const scenario = scenarioFor(test, 'personal-preferences')
@@ -117,4 +117,35 @@ scenario('A layout that has been removed', async ({ admin, createUser }, step) =
   await step('Asha\'s choice "layout" in "other" is "Mosaic", which the page no longer has', () => keep(asha, 'Mosaic'))
   await step('she opens the page', async () => { openPage('other', asha); await answered() })
   await step('it shows its start value "List"', () => expect(shown()).toHaveTextContent('List'))
+})
+
+scenario('A choice made in the Admin follows the person too', async ({ createUser }, step) => {
+  const manager = (name: string) => createUser({ email: `${name}@example.test`, roles: ['System Manager'] })
+  const asha = await manager('asha')
+  const bala = await manager('bala')
+  /** The table builder in a browser that has seen nothing. */
+  const elsewhere = async (as: TestClient) => {
+    cleanup()
+    localStorage.clear()
+    sessionStorage.clear()
+    await renderApp('/featherbase/admin/builder', as)
+    await screen.findByTestId('dt-view-cards', {}, { timeout: 8000 })
+  }
+  const looks = () => ({
+    cards: screen.getByTestId('dt-view-cards').getAttribute('aria-pressed') === 'true',
+    collapsed: screen.getByTestId('admin-sidebar').hasAttribute('data-collapsed'),
+  })
+  await step('Asha collapsed the sidebar and chose the cards view of the table builder', async () => {
+    await elsewhere(asha)
+    act(() => { screen.getByTestId('sidebar-collapse').click(); screen.getByTestId('dt-view-cards').click() })
+    await waitFor(async () => expect(await choices(asha, 'featherbase')).toEqual({ 'sidebar.collapsed': true, 'table-builder.view': 'cards' }))
+  })
+  await step('she signs in on another device', () => elsewhere(asha))
+  await step('the sidebar is collapsed there', () => waitFor(() => expect(looks().collapsed).toBe(true)))
+  await step('the table builder opens in the cards view', () => expect(looks().cards).toBe(true))
+  await step('both are as they were at first for Bala', async () => {
+    await elsewhere(bala)
+    await waitFor(async () => expect(await choices(bala, 'featherbase')).toEqual({}))
+    expect(looks()).toEqual({ cards: false, collapsed: false })
+  })
 })

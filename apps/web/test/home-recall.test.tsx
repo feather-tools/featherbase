@@ -115,8 +115,12 @@ test('the pin survives a fresh mount — the card does not come back', async ({ 
   await openHome(user)
   ;(await screen.findByTestId('routine-pin')).click()
   await screen.findByTestId('workspace-chips')
+  await waitFor(async () => expect((await user.get<{ choices: Record<string, unknown[]> }>('/api/app_choices/featherbase')).choices['home.pinned']).toHaveLength(2))
 
+  // Another device: nothing in this browser says so.
   cleanup()
+  localStorage.clear()
+  sessionStorage.clear()
   await openHome(user)
   expect(await screen.findByTestId('workspace-chips')).toBeInTheDocument()
   expect(screen.queryByTestId('routine-card')).not.toBeInTheDocument()
@@ -166,7 +170,7 @@ test('the Last view tile opens the list it names', async ({ createUser }) => {
 test('a pinned workspace this version cannot read counts as none, so the routine is offered again', async ({ createUser }) => {
   const user = await createUser({ roles: ['System Manager'] })
   await user.post('/api/events', { events: habit(5) })
-  localStorage.setItem(`fc-workspace:${user.user}`, '{not json')
+  await user.put('/api/app_choices/featherbase/home.pinned', { value: [{ not: 'a destination' }] })
   await openHome(user)
   expect(await screen.findByTestId('routine-card')).toBeInTheDocument()
   expect(screen.queryByTestId('workspace-chips')).not.toBeInTheDocument()

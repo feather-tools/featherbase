@@ -7,6 +7,7 @@ import { cleanup, screen } from '@testing-library/react'
 import { fireEvent } from '@testing-library/dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { test, expect, renderApp } from './pg-test'
 
 type Admin = Parameters<typeof renderApp>[1]
@@ -84,35 +85,27 @@ test("Chrome's bookmarks bar key is left alone, and holding the key toggles once
   expect(collapsed()).toBe(true)
 })
 
-test('the choice survives a reload, for this person only', async ({ admin }) => {
+test('the choice survives a reload, for this person only', async ({ admin, createUser }) => {
+  const other = await createUser({ roles: ['System Manager'] })
   await userEvent.click(await openAdmin(admin))
   expect(collapsed()).toBe(true)
 
-  const stored = Object.keys(localStorage).filter((key) => key.startsWith('fc-sidebar-collapsed:'))
-  expect(stored).toHaveLength(1)
-
   cleanup()
+  forgetPlatformReads() // a page load starts with nothing but what the browser and the tab remember
   await openAdmin(admin)
   expect(collapsed()).toBe(true)
 
-  // Someone else's choice on this browser says nothing about this person.
-  const [key] = stored
-  localStorage.removeItem(key)
-  localStorage.setItem(`${key}-someone-else`, '1')
+  // Someone else signing in on this browser sees their own choice.
   cleanup()
-  await openAdmin(admin)
+  await openAdmin(other)
   expect(collapsed()).toBe(false)
 })
 
 test('with browser storage blocked the control still works for the visit', async ({ admin }) => {
-  const blocked = () => { throw new DOMException('blocked', 'SecurityError') }
-  const read = Storage.prototype.getItem
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
-    return key.startsWith('fc-sidebar-collapsed:') ? blocked() : read.call(this, key)
-  })
   const write = Storage.prototype.setItem
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
-    return key.startsWith('fc-sidebar-collapsed:') ? blocked() : write.call(this, key, value)
+    if (key.startsWith('featherbase:tab:')) throw new DOMException('blocked', 'SecurityError')
+    write.call(this, key, value)
   })
   await userEvent.click(await openAdmin(admin))
   expect(collapsed()).toBe(true)

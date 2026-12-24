@@ -216,7 +216,7 @@ test('Ctrl/Cmd+B still toggles from the page, and the choice is kept for this pe
   await framed(sidebar)
   expect(fireEvent.keyDown(document.body, { key: 'b', metaKey: true })).toBe(false)
   expect(collapsed(sidebar)).toBe(true)
-  expect(localStorage.getItem(`fc-sidebar-collapsed:${admin.user}`)).toBe('1')
+  await waitFor(async () => expect((await admin.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'sidebar.collapsed': true }))
 })
 
 test('at phone width the sidebar is the drawer as before, and the bar keeps its menu button', async ({ admin }) => {

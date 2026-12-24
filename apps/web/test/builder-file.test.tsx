@@ -144,12 +144,8 @@ test('a create the network drops says the create failed', async ({ admin }) => {
 })
 
 test('the builder opens in the cards view a person last chose', async ({ admin }) => {
-  localStorage.setItem('fc-table-builder-view', 'cards')
-  try {
-    await openBuilder(admin)
-    expect(screen.getByTestId('dt-view-cards')).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('dt-view-grid')).toHaveAttribute('aria-pressed', 'false')
-  } finally {
-    localStorage.removeItem('fc-table-builder-view')
-  }
+  await admin.put('/api/app_choices/featherbase/table-builder.view', { value: 'cards' })
+  await openBuilder(admin)
+  await waitFor(() => expect(screen.getByTestId('dt-view-cards')).toHaveAttribute('aria-pressed', 'true'))
+  expect(screen.getByTestId('dt-view-grid')).toHaveAttribute('aria-pressed', 'false')
 })
