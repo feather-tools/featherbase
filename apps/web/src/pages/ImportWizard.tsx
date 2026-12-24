@@ -25,16 +25,18 @@ import {
   confirmsCount,
   countDataRows,
   excelRow,
+  fingerprintOf,
   isImportableFile,
   mappedColumns,
   importFinished,
-  importStopped,
+  importStarted,
   noteStoppedImport,
   parseWorkbook,
   rowCount,
   type ParsedSheet,
+  type WhyAsk,
 } from '@featherbase/ui-kit/import'
-import { rowsAlreadyThere, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
+import { askBeforeAdding, sendImportRun, type ImportUpsertArgs } from '../lib/import-run'
 import {
   clearSession,
   loadDecisions,
@@ -177,7 +179,7 @@ export function ImportWizard() {
     identity: string
   } | null>(null)
   const [appendWarning, setAppendWarning] = useState<{
-    targets: { index: number; table: string; rows: number }[]
+    targets: { index: number; table: string; rows: number; why: WhyAsk }[]
     acknowledged: boolean
     only?: number
     identity: string
@@ -187,7 +189,7 @@ export function ImportWizard() {
   // Check results, remembered suggestions and transient errors are not choices.
   const guardIdentity = useMemo(() => JSON.stringify({
     fileName, batchId, sheets, selected,
-    plans: plans.map(({ check, result, failure, failureAtPastImports, stopped, suggested, ...choices }) => ({ ...choices, landed: !!result })),
+    plans: plans.map(({ check, result, failure, failureAtPastImports, suggested, ...choices }) => ({ ...choices, landed: !!result })),
   }), [fileName, batchId, sheets, selected, plans])
   const currentGuardIdentity = useRef(guardIdentity)
   currentGuardIdentity.current = guardIdentity
@@ -345,7 +347,7 @@ export function ImportWizard() {
 
   function setPlan(i: number, patch: Partial<SheetPlan>) {
     setPlans((ps) =>
-      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined, stopped: p.stopped && (patch.table ?? p.table) === p.table } : p)),
+      ps.map((p, j) => (j === i ? { ...p, ...patch, check: null, result: null, failure: null, failureAtPastImports: undefined } : p)),
     )
     // A changed plan invalidates a pending typed confirmation — its total
     // was computed for the previous mapping/key.
@@ -914,7 +916,7 @@ export function ImportWizard() {
       // Recheck on EVERY click, including acknowledgement and typed-count
       // acceptance. No preview or previous confirmation reserves stored rows.
       let changes = 0
-      const overlaps: { index: number; table: string; rows: number }[] = []
+      const overlaps: { index: number; table: string; rows: number; why: WhyAsk }[] = []
       for (const [i, plan] of plans.entries()) {
         if (only !== undefined && i !== only) continue
         if (only === undefined && plan.result) continue
@@ -931,9 +933,8 @@ export function ImportWizard() {
             })
             changes += report.changed
           } else {
-            const again = plan.stopped || importStopped(plan.table, fileName!, sheetNames(plan)) ||
-              await rowsAlreadyThere({ table: plan.table, columns: mappedColumns(plan), rows })
-            if (again) overlaps.push({ index: i, table: plan.table, rows: rows.length })
+            const why = await askBeforeAdding({ table: plan.table, columns: mappedColumns(plan), rows, file: fileName!, sheets: plan.members.map((m) => sheets[m]) })
+            if (why) overlaps.push({ index: i, table: plan.table, rows: rows.length, why })
           }
         } catch (err) {
           const message = refusalMessage(err, 'Import safety check failed')
@@ -996,6 +997,7 @@ export function ImportWizard() {
         // not offer to delete it.
         let creationStamped = false
         const parts = targetParts(plan)
+        importStarted(runId, plan.table, fileName!, sheetNames(plan))
         // #1667: one of these would refuse the whole file.
         const leaveOut = (m: number) => plan.check?.failed.filter((f) => f.sheetIndex === m)
         const toSend = (part: (typeof parts)[number]) => part.rows.length - (leaveOut(part.sheetIndex)?.filter((f) => f.forbidden).length ?? 0)
@@ -1007,6 +1009,7 @@ export function ImportWizard() {
           total.skipped += skipped
           failed.push(...duplicates)
           if (!rows.length) continue
+          const fingerprint = await fingerprintOf(sheet)
           const report = await sendImportRun({
             table: plan.table,
             rows,
@@ -1023,6 +1026,7 @@ export function ImportWizard() {
               parts,
               run_id: runId,
               batch_id: batchId,
+              fingerprint,
             }),
             onChunk: ({ from, to, total: n }) =>
               setBusy(
@@ -1046,7 +1050,7 @@ export function ImportWizard() {
         setPlans((ps) =>
           ps.map((p, j) =>
             j === i
-              ? { ...p, stopped: false, result: { ...total, failed, run_id: runId } }
+              ? { ...p, result: { ...total, failed, run_id: runId } }
               : p,
           ),
         )
@@ -1057,11 +1061,11 @@ export function ImportWizard() {
           // not the same as one that imported nothing, so it says which.
           failedTargets.push(plan.table)
           // A new Table's next attempt says how many rows it holds, and refuses (makeNewTable).
-          const stopped = plan.mode === 'existing' ? noteStoppedImport(err, plan.table, fileName!, sheetNames(plan)) : null
-          const message = stopped ?? refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
+          const stopped = noteStoppedImport(err, plan.table, fileName!, sheetNames(plan))
+          const message = (plan.mode === 'existing' && stopped) || refusalMessage(err, 'Import failed', plan.mode === 'new' ? sentColumns(plan) : [])
           const atPastImports = err instanceof HeldRowsError
           setPlans((ps) =>
-            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports, stopped: p.stopped || stopped !== null } : p)),
+            ps.map((p, j) => (j === i ? { ...p, failure: message, failureAtPastImports: atPastImports } : p)),
           )
         }
       }
@@ -2189,6 +2193,7 @@ export function ImportWizard() {
             <AppendWarning
               rows={appendWarning.targets.reduce((n, t) => n + t.rows, 0)}
               to={appendWarning.targets.map((t) => t.table).join(', ')}
+              why={appendWarning.targets.map((t) => ({ to: t.table, ask: t.why }))}
               acknowledged={appendWarning.acknowledged}
               busy={!!busy}
               onAcknowledge={(acknowledged) => setAppendWarning({ ...appendWarning, acknowledged })}
