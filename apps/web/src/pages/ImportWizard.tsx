@@ -1746,7 +1746,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="label"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
@@ -1764,7 +1764,7 @@ export function ImportWizard() {
                             }
                             data-rowfield="column_name"
                             placeholder="(skip)"
-                            className="w-full rounded border border-border px-1 py-0.5"
+                            className={inputClasses('min-h-0 px-2 py-1 text-sm')}
                           />
                         </td>
                         <td className="px-1 py-1">
@@ -1781,7 +1781,7 @@ export function ImportWizard() {
                               })
                             }
                             data-rowfield="column_type"
-                            className="rounded border border-border px-1 py-0.5"
+                            className={inputClasses('w-auto min-h-0 px-2 py-1 text-sm')}
                           >
                             {COLUMN_TYPES.map((t) => {
                               // #993: a Choice needs options, and a column with no values has none to offer.
@@ -1815,7 +1815,7 @@ export function ImportWizard() {
                               }
                               aria-label={`Table ${c.label || c.column_name} links to`}
                               data-rowfield="reference_table"
-                              className="w-40 rounded border border-border px-1 py-0.5 text-sm text-ink"
+                              className={inputClasses('w-40 min-h-0 px-2 py-1 text-sm')}
                             >
                               <option value="">Choose a Table…</option>
                               {(targets.data ?? []).map((t) => (
