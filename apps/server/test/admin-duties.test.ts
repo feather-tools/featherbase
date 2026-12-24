@@ -351,6 +351,45 @@ describe('no road round a job (review, round two)', () => {
     expect(await status(asha, '/api/table/Made%20Up%20Notes')).toBe(403)
   })
 
+  test('a renamed role keeps what it was given, and its old name gives nothing to a new role (review, round two)', async ({ admin, createUser }) => {
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Team' } })
+    await allow(admin, { role: 'Data Team' }, LINK)
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Data Team'] })
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(200)
+    expect((await send(admin, 'POST', '/api/table/Role/Data%20Team:rename', { new_name: 'Data Group' })).status).toBeLessThan(300)
+    expect(await sql`select holder from featherbase.app_grant`).toEqual([{ holder: 'Data Group' }])
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(200)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Team' } })
+    const bram = await createUser({ email: 'bram@example.test', roles: ['Data Team'] })
+    expect(await status(bram, '/api/motherduck_accounts/linking')).toBe(403)
+  })
+
+  test('a Table deleted by another road ends its jobs too: made again, it gives nothing by itself (review, round two)', async ({ admin, createUser }) => {
+    const { makeTable } = await import('./fixtures')
+    const { deleteTable } = await import('../src/table-engine')
+    await makeTable(admin, { name: 'Made Up Notes', columns: ['title'] })
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, 'view:Made Up Notes')
+    // As deleting the Tables an import made does: the engine, not the Table's own address.
+    await deleteTable('Made Up Notes')
+    expect(await sql`select thing from featherbase.app_grant`).toEqual([])
+    await makeTable(admin, { name: 'Made Up Notes', columns: ['title'] })
+    expect(await status(asha, '/api/table/Made%20Up%20Notes')).toBe(403)
+  })
+
+  test('the health job does not count the check kept for System Managers, so its result tells a watcher nothing more (review, round two)', async ({ admin }) => {
+    const { enqueue, drainDue } = await import('../src/jobs')
+    const { HEALTH_CHECK_JOB } = await import('../src/instance-health')
+    const full = await admin.get<{ checks: { key: string; ok: boolean }[] }>('/api/instance-health')
+    const open = full.checks.filter((c) => c.key !== 'administrator-password')
+    const failing = open.filter((c) => !c.ok).length
+    await sql`delete from background_job`
+    await enqueue(HEALTH_CHECK_JOB, {}, { trigger: 'manual' })
+    await drainDue()
+    const [{ last_result }] = await sql`select last_result from scheduled_job where method = ${HEALTH_CHECK_JOB}`
+    expect(String(last_result)).toContain(failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`)
+  })
+
   test('a watcher is not told whether the Administrator still has the default password', async ({ admin, createUser }) => {
     const bram = await createUser({ email: 'bram@example.test', roles: [] })
     await allow(admin, { person: bram.user }, WATCH)
