@@ -9,6 +9,9 @@ import type { FromFrame, FromShell, PageOpening } from './protocol'
 type Row = Record<string, unknown>
 const at = (table: string, row?: string) => `/api/table/${encodeURIComponent(table)}${row === undefined ? '' : `/${encodeURIComponent(row)}`}`
 
+/** What an app returned, out of the server's answer around it. */
+const returned = async (asked: Promise<{ result: unknown }>) => (await asked).result
+
 /** `fb`, as a page's script finds it. */
 function scriptApi(say: (message: FromFrame) => void, facts: PageFacts, toast: (message: string, tone?: 'positive' | 'negative') => void) {
   const changed = (table: string) => platformChanged(pageCalls, `list:${table}`)
@@ -40,9 +43,10 @@ function scriptApi(say: (message: FromFrame) => void, facts: PageFacts, toast: (
       void changed(table)
       return saved
     },
-    /** One of an installed app's own actions, or reads: "repairs/assign". */
-    run: (action: string, payload: Row = {}) => pageCalls.post<Row>(`/api/app_actions/${action}`, { idempotencyKey: crypto.randomUUID(), payload }),
-    read: (read: string, payload: Row = {}) => pageCalls.post<Row>(`/api/app_reads/${read}`, payload),
+    /** One of an installed app's own actions, or reads: "repairs/assign". What the app returned comes back, as the
+     *  SDK's `act` and `read` give it to an app's own page. */
+    run: (action: string, payload: Row = {}) => returned(pageCalls.post(`/api/app_actions/${action}`, { idempotencyKey: crypto.randomUUID(), payload })),
+    read: (read: string, payload: Row = {}) => returned(pageCalls.post(`/api/app_reads/${read}`, { payload })),
     /** Any address of the server's: fb.api.get('/api/…'), and post, patch, put, delete. */
     api: pageCalls,
     open: (table: string, row: string) => say({ say: 'open', href: rowHref(table, row), newTab: false }),
