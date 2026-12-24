@@ -15,4 +15,4 @@ What an app's action changes sent no live message, so another person's open list
 
 ## Impact
 
-`apps/server/src/realtime.ts`, `runtime-actions.ts`, `app-jobs.ts`; `apps/web/src/components/SidebarStarred.tsx`.
+`apps/server/src/realtime.ts`, `runtime-actions.ts`, `change-proposals.ts`, `app-jobs.ts`; `apps/web/src/components/SidebarStarred.tsx`.

@@ -8,7 +8,6 @@
 // recorded in the Access Log.
 import { z } from 'zod'
 import { APP_JOB_GRANTS, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
-import { actionTransaction } from './action-transaction'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
@@ -28,7 +27,7 @@ import { getMeta } from './meta'
 import { tableRelation } from './table-engine'
 import { getSystemSettings } from './settings'
 import { randomBytes } from 'node:crypto'
-import { publishUserEvent } from './realtime'
+import { publishTableEvent, publishUserEvent } from './realtime'
 import { send as sendToPerson } from './runtime-mail'
 import { NEW_LOAD_PAYLOAD, copyTarget, declaredCopy, loadMoves } from './read-only-copy'
 
@@ -202,6 +201,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       return holdsSecret(ready.kept.values, line) ? WITHHELD_MESSAGE : line
     }
     let documentScopeOpen = true
+    const changedTables = new Set<string>()
     let pendingOwners: Promise<void> | undefined
     let documentFailure: unknown
     // #1428: every row of a Table the job declares, read-only; anything else refused and recorded.
@@ -236,7 +236,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
           const user = String(owner.created_by)
           const [person] = await sql`select enabled, replaced_by from person where row_id = ${user} for update`
           if (!person?.enabled || person.replaced_by || !(await admittedToTable(user, meta.name))) return
-          const access = callerDocuments(app, [...declaration.tables], user)
+          const access = callerDocuments(app, [...declaration.tables], user, [], async (table) => { changedTables.add(table) })
           let ownerScopeOpen = true
           const documents = Object.freeze(Object.fromEntries(Object.entries(access.documents).map(([name, operation]) => [
             name, async (table: string, ...args: unknown[]) => {
@@ -327,9 +327,12 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       }
       // Keep the job open until every owner scope has closed: an unawaited
       // callback cannot commit a write after the job has already succeeded.
-      // What its saves tell others waits for the whole job to commit.
-      if (job.documents) await actionTransaction(run)
-      else await run()
+      if (job.documents) {
+        await withTransaction(run)
+        // #1689: told once the whole job has committed, once for each Table however many owners it ran for. What its
+        // saves themselves cause, such as a mail to send, is written inside the transaction, so it can't be lost.
+        for (const table of changedTables) publishTableEvent(table)
+      } else await run()
     } catch (error) {
       if (refusedGrant) {
         // The owner transaction rolled back its writes, including the first

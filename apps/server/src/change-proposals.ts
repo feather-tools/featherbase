@@ -11,6 +11,7 @@ import { anyTableLinkCount } from './any-table-link'
 import { sql } from './db'
 import { nameOfPerson } from './person-name'
 import { getDoc, retireDoc, saveDoc, saveSystemRow } from './document'
+import type { TellChanged } from './realtime'
 import { AppError } from './errors'
 import { recordActingRow } from './act-as'
 import { actingAs, actingMark } from './view-as-context'
@@ -385,7 +386,7 @@ async function liveLinksTo(table: string, rowId: string): Promise<number> {
   return links
 }
 
-export function proposalsWriter(app: string, declaration: BaseTablesDeclaration | undefined, linked: readonly string[], user: string, entryTable: string) {
+export function proposalsWriter(app: string, declaration: BaseTablesDeclaration | undefined, linked: readonly string[], user: string, entryTable: string, changed: TellChanged) {
   const guard = sequential()
   const rule = async (table: string) => {
     const declared = declaration?.propose[table]
@@ -435,6 +436,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
   async function close(id: string, state: ChangeProposalState, fields: { reason?: string | null; result?: string | null }) {
     const before = actingAs() ? await stored(id) : null
     await update(id, state, fields)
+    await changed('Change Proposal')
     if (before) await recordActingRow('Change Proposal', id, 'changed', before, await stored(id), SHOWN)
   }
 
@@ -480,6 +482,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
         where app = ${app} and target_table = ${meta.name} and target_row = ${proposal.target_row} and proposal_state = 'Pending' and row_id <> ${proposal.row_id}`
       return { row: proposal.target_row!, updated_at: await updatedAt(meta, proposal.target_row!) }
     }
+    await changed(meta.name)
     if (proposal.ends_row) return { result: null, applied: { target: await endTarget(), result: null } }
     Object.assign(proposed, Object.fromEntries(instead))
     const copied: ActionRow = {}
@@ -563,6 +566,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
       const askedOf = (p: ChangeProposal) => key(p.changes.filter(c => p.target_row === null || c.proposed_value !== c.review_base_value))
       if (same.some(p => p.target_table === table && p.target_row === target && p.ends_row === ends && askedOf(p) === asked)) reject('You have already asked for this')
       const saved = await saveSystemRow('Change Proposal', { app, target_table: table, target_row: target, maker: user, proposal_state: 'Pending', about: (about ?? null) as never }, user)
+      await changed('Change Proposal')
       const id = String(saved.row_id)
       await sql`update change_proposal set ends_row = ${ends}, approval_type = ${type ?? null}, approval_mode = ${mode} where row_id = ${id}`
       // The end date and the app's reviewed columns are compared at approval, though never
@@ -661,6 +665,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
       }
       if (applied.result && await liveLinksTo(meta.name, applied.result.row))
         reject('Other rows still link to what this added, so it can\'t be undone yet. Undo those first.')
+      await changed(meta.name)
       if (applied.result) {
         // Never in force, so whatever reads by date drops it (scope providers see retired rows,
         // ADR 0019); then out of every list, its history kept.

@@ -231,6 +231,9 @@ export function publishDocEvent(
   publish('feed', 'changed')
 }
 
+/** Hears that something in a Table changed, and tells its pages once that is saved. */
+export type TellChanged = (table: string) => Promise<void>
+
 /** #1689: something in a Table changed, by an app's action. It names no row: a person with a right to some of them only
  *  would learn the ids of the others. */
 export function publishTableEvent(table: string): void {

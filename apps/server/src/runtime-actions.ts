@@ -21,7 +21,7 @@ import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
-import { publishTableEvent } from './realtime'
+import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
 import { callerMail, readsRow } from './runtime-mail'
@@ -105,7 +105,18 @@ export async function callerRoles(user: string): Promise<readonly string[]> {
   return Object.freeze([...new Set(await getRoles(user))].sort())
 }
 
-export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = []) {
+/** #1689: the pages watching a Table hear, once the action's changes are saved, that it changed: once for each Table. */
+function tellingOnce(): TellChanged {
+  const told = new Set<string>()
+  return async (table) => {
+    if (told.has(table)) return
+    told.add(table)
+    await afterDocumentCommit(async () => publishTableEvent(table))
+  }
+}
+
+/** `changed` hears of each Table a row was changed in. */
+export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changed: TellChanged = tellingOnce()) {
   let open = true
   const readOnly = (table: string) => !allowed.includes(table) && linked.includes(table)
   let pending: Promise<unknown> | undefined
@@ -123,13 +134,6 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     }
     catch (error) { failure = error; throw error }
     finally { pending = undefined }
-  }
-  // #1689: the pages watching a Table hear, once the action's changes are saved, that it changed: once for each Table.
-  const told = new Set<string>()
-  async function changed(table: string) {
-    if (told.has(table)) return
-    told.add(table)
-    await afterDocumentCommit(async () => publishTableEvent(table))
   }
   async function metaFor(table: string, appendComment = false, write = false) {
     if (!allowed.includes(table) && (write || !linked.includes(table))) reject(`Action has not declared Table ${table}`)
@@ -299,9 +303,10 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       }
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
-      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)])
+      const changed = tellingOnce()
+      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changed)
       const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
-      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable)
+      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable, changed)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
