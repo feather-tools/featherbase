@@ -58,3 +58,39 @@ test("a page's scripts run in order in a browser that does not say when each has
   await expect(page.frameLocator('[data-testid="page-frame"]').locator('#said')).toHaveText('First, then third')
   await expect.poll(async () => (await (await request.get('/api/table/Page/in-order', { headers })).json()).problem).toContain('The second is wrong')
 })
+
+// #1785: the page guide's fb.read and fb.run, by a page saved in Featherbase, over a real installed app.
+test("a page shows what an app's read answered, and its button runs one of the app's actions", async ({ page, request, session }) => {
+  const headers = await adminAuth(request)
+  const installed = await request.post('/api/install_app', { headers, data: { name: 'grantproof' } })
+  expect([201, 409]).toContain(installed.status())
+  const html = `<ul id="gifts"></ul><button id="give">Give Books</button><p id="said"></p>
+<script type="module">
+  const said = document.getElementById('said')
+  async function draw() {
+    const { choices } = await fb.read('grantproof/gift_options', { person: 'Asha' })
+    document.getElementById('gifts').replaceChildren(...choices.map(({ label, given }) => {
+      const gift = document.createElement('li')
+      gift.textContent = given ? label + ', given' : label
+      return gift
+    }))
+  }
+  document.getElementById('give').onclick = async () => {
+    const { given } = await fb.run('grantproof/give_gift', { person: 'Asha', gift: 'b' })
+    said.textContent = 'The app gave ' + given
+    await draw()
+  }
+  await draw()
+</script>`
+  const saved = await request.post('/api/table/Page', { headers, data: { row_id: 'gifts', title: 'Gifts', module: 'To Do', html } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+
+  await session.visit('/featherbase/admin/page/gifts')
+  const drawn = page.frameLocator('[data-testid="page-frame"]')
+  await expect(drawn.locator('#gifts li')).toHaveText(['Apples', 'Books', 'Refused one'])
+  await drawn.getByRole('button', { name: 'Give Books' }).click()
+  await expect(drawn.locator('#said')).toHaveText('The app gave b')
+  await expect(drawn.locator('#gifts li')).toHaveText(['Apples', 'Books, given', 'Refused one'])
+  const kept = await (await request.get('/api/table/grantproof.gift?fields=["person","gift"]', { headers })).json()
+  expect(kept.data).toMatchObject([{ person: 'Asha', gift: 'b' }])
+})
