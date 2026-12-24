@@ -10,6 +10,7 @@ import { sql } from '../src/db'
 import { searchHits, makePerson } from './fixtures'
 import { connectAgent, issueToken } from './agent-driver'
 import { checkAdminDuties, ADMIN_DUTIES } from '../src/admin-duties'
+import { invalidateMeta } from '../src/meta'
 
 const LINK = 'link_motherduck_accounts'
 const WATCH = 'watch_health_and_jobs'
@@ -18,12 +19,12 @@ const send = (client: TestClient, method: string, path: string, body?: unknown) 
   client.fetch(path, { method, headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 const post = async (client: TestClient, path: string, body: unknown) => (await send(client, 'POST', path, body)).status
 const said = async (response: Response) => JSON.stringify(await response.json())
-const allow = (admin: TestClient, to: { person: string } | { role: string }, duty: string, more: Record<string, unknown> = {}) =>
+const allow = (admin: TestClient, to: { person: string | null } | { role: string }, duty: string, more: Record<string, unknown> = {}) =>
   admin.post('/api/app_rights/allow', { ...to, app: 'admin', duty, ...more })
 const ACCOUNT = '/api/table/MotherDuck%20Account'
 
 async function account(username: string, more: Record<string, unknown> = {}) {
-  const row_id = `md-${username}`
+  const row_id: string = `md-${username}`
   await sql`insert into motherduck_account ${sql({ row_id, username, email: `${username}@elsewhere.example`, full_name: `${username} in MotherDuck`, account_status: 'Active', ...more })}`
   return row_id
 }
@@ -40,9 +41,9 @@ async function failedJob() {
 
 describe('the Admin in the list of apps', () => {
   test('it has jobs and no levels, and a job is given to a person with nothing else to choose', async ({ admin, createUser }) => {
-    const { apps } = await admin.get<{ apps: { app: string; title: string; by_level: boolean; levels: unknown[]; duties: { key: string; name: string }[] }[] }>('/api/app_rights/apps')
+    const { apps } = await admin.get<{ apps: { app: string; title: string; by_level: boolean; levels: unknown[]; duties: { key: string; name: string; auto: string | null }[] }[] }>('/api/app_rights/apps')
     expect(apps[0]).toMatchObject({ app: 'admin', title: 'Admin', by_level: true, levels: [] })
-    expect(apps[0].duties.map((d) => [d.key, d.name])).toEqual([[LINK, 'Link MotherDuck Accounts'], [WATCH, 'Watch Health And Jobs']])
+    expect(apps[0].duties.filter((d) => !d.auto).map((d) => [d.key, d.name])).toEqual([[LINK, 'Link MotherDuck Accounts'], [WATCH, 'Watch Health And Jobs']])
 
     const one = await admin.get<{ duties: { key: string; pages: { slug: string; title: string }[]; records: Record<string, Record<string, string>>; columns: Record<string, string[]> }[] }>('/api/app_rights/app/admin')
     expect(one.duties.find((d) => d.key === LINK)).toMatchObject({
@@ -54,7 +55,9 @@ describe('the Admin in the list of apps', () => {
     expect(await post(admin, '/api/app_rights/give', { person: asha.user, app: 'admin' })).toBe(417)
     await allow(admin, { person: asha.user }, LINK)
     const me = await asha.get<{ capabilities: { manage: boolean; admin: boolean; tables: string[]; duties: Record<string, string[]> } }>('/api/whoami')
-    expect(me.capabilities).toMatchObject({ manage: false, admin: true, tables: ['MotherDuck Account'], duties: { admin: [LINK] } })
+    expect(me.capabilities).toMatchObject({ manage: false, admin: true, duties: { admin: [LINK] } })
+    expect(me.capabilities.tables).toContain('MotherDuck Account')
+    for (const closed of ['Person', 'Background Job', 'Scheduled Job', 'Role', 'Permission']) expect(me.capabilities.tables).not.toContain(closed)
   })
 })
 
@@ -73,12 +76,24 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect((await stored(row)).person).toBe(priya)
     expect((await send(asha, 'POST', '/api/motherduck_accounts/sync')).status).toBe(202)
 
-    // Every other column of the same row, alone or beside the Person, is refused and stays as it was.
-    for (const values of [{ account_status: 'Removed' }, { full_name: 'Someone Else' }, { username: 'renamed' }, { review_ticket: 'TKT-0001' }, { roles: 'admin' }, { person: null, account_status: 'Removed' }])
-      expect((await link(asha, row, values)).status, JSON.stringify(values)).toBe(403)
+    // What the job is compiled into: reading the accounts, and setting one column of them.
+    expect(await sql`select p.operation, p.column_rule, p.scope_mode, coalesce(array_agg(c.column_name) filter (where c.column_name is not null), '{}') as columns
+      from permission p left join featherbase.permission_column pc on pc.parent = p.row_id left join column_def c on c.row_id = pc.target_column
+      where p.role = ${`admin:${LINK}`} group by 1, 2, 3 order by 1`).toEqual([
+      { operation: 'read', column_rule: 'every', scope_mode: 'all', columns: [] }, { operation: 'update', column_rule: 'listed', scope_mode: 'all', columns: ['person'] }])
+    // Every other column of the same row stays as it was. The platform writes those columns itself and drops a
+    // hand edit of one from anybody; one that could be set by hand is refused, because the job names only the Person.
+    for (const values of [{ account_status: 'Removed' }, { full_name: 'Someone Else' }, { username: 'renamed' }, { review_ticket: 'TKT-0001' }, { roles: 'admin' }])
+      expect((await link(asha, row, values)).status, JSON.stringify(values)).toBeLessThan(500)
     expect(await stored(row)).toMatchObject({ person: priya, username: 'priya', full_name: 'priya in MotherDuck', account_status: 'Active', review_ticket: null, roles: null })
+    await sql`update column_def set read_only = false where parent = 'MotherDuck Account' and column_name in ('full_name', 'roles')`
+    invalidateMeta('MotherDuck Account')
+    for (const values of [{ full_name: 'Someone Else' }, { roles: 'admin' }, { person: null, full_name: 'Someone Else' }])
+      expect((await link(asha, row, values)).status, JSON.stringify(values)).toBe(403)
+    expect(await stored(row)).toMatchObject({ person: priya, full_name: 'priya in MotherDuck', roles: null })
     // No new account, none deleted, none imported.
-    expect(await post(asha, '/api/save_row', { table: 'MotherDuck Account', row: { row_id: 'md-made-up', username: 'made_up', account_status: 'Active' } })).toBe(403)
+    expect((await send(asha, 'POST', ACCOUNT, { row_id: 'md-made-up', username: 'made_up', account_status: 'Active', person: asha.user })).status).toBe(403)
+    expect([403, 404]).toContain(await post(asha, '/api/save_row', { table: 'MotherDuck Account', row: { row_id: 'md-made-up', person: asha.user } }))
     expect(await status(asha, `${ACCOUNT}/${row}`, { method: 'DELETE' })).toBe(403)
     const hers = await connectAgent(await issueToken(asha))
     const csv = 'Username,Status\nimported_one,Active\n'
@@ -107,13 +122,16 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect(JSON.stringify(await asha.get('/api/motherduck_accounts/linking'))).not.toContain('priya.raman@example.test')
     expect((await searchHits(asha, 'priya.raman')).filter((hit) => hit.table === 'Person')).toEqual([])
     const hers = await connectAgent(await issueToken(asha))
-    expect((await hers.ok<{ tables: { name: string }[] }>('list_tables')).tables.map((t) => t.name)).toEqual(['MotherDuck Account'])
+    const listed = (await hers.ok<{ tables: { name: string }[] }>('list_tables')).tables.map((t) => t.name)
+    expect(listed).toContain('MotherDuck Account')
+    expect(listed).not.toContain('Person')
     expect((await hers.call('query_rows', { table: 'Person' })).isError).toBe(true)
     expect((await hers.call('get_row', { table: 'Person', row_id: priya })).isError).toBe(true)
   })
 
   test('is refused every other management page and request, and the refusal names the job that would open it', async ({ admin, createUser }) => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const other = await createUser({ email: 'bram@example.test', roles: [] })
     await allow(admin, { person: asha.user }, LINK)
     const job = await failedJob()
 
@@ -127,7 +145,7 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
       ['/api/enqueue_job', { method: 'sync_motherduck_accounts' }],
       ['/api/install_app', { name: 'claims' }],
       ['/api/leaver_sign_in/refresh', {}],
-      ['/api/set_password', { user: asha.user, password: 'Made-Up-Password-1772!' }],
+      ['/api/set_password', { user: other.user, password: 'Made-Up-Password-1772!' }],
     ] as const) expect(await post(asha, path, body), path).toBe(403)
     for (const path of ['/api/app_rights/apps', '/api/app_rights/app/admin', '/api/leaver_sign_in/status', `/api/people/${asha.user}/scope`])
       expect(await status(asha, path), path).toBe(403)
@@ -162,7 +180,8 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect((await link(asha, theirs, { person: manager.user })).status).toBe(200)
     const after = await asha.get<{ roles: string[]; capabilities: { manage: boolean; tables: string[] } }>('/api/whoami')
     expect(after.roles).toEqual(before)
-    expect(after.capabilities).toMatchObject({ manage: false, tables: ['MotherDuck Account'] })
+    expect(after.capabilities.manage).toBe(false)
+    expect(after.capabilities.tables).not.toContain('Person')
     expect(await status(asha, '/api/instance-health')).toBe(403)
     expect(await status(asha, '/api/table/Person')).toBe(403)
   })

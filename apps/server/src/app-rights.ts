@@ -1,46 +1,62 @@
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { ADMIN_APP, ADMIN_APP_TITLE, DUTY_WORD, adminPageTitle, needsDutyMessage } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
 import { logActivity } from './audit'
-import { readOnce } from './permission-reads'
+import { ADMIN_DUTIES, NEVER_GIVEN_TABLES, adminDutyForRequest } from './admin-duties'
+import { isActingSystemActor } from './system-actor'
 
-// #1772: rights inside an app.
+// #1772: one way to give access. Three steps, and you stop at the first that is enough.
 //
-// A person has a list of apps, and one LEVEL in each. A level is a named set of rights: what its holders may do
-// with the app's records (view, add, edit, delete: no, their own, or all), and which of the app's actions they may
-// use. An app that declares nothing has one level, Everything. A site may change a level, and may allow one person
-// one more thing, with a reason. Rights only add up; nothing takes one away.
+//   App    may the person open it at all. An app that declares nothing has one level, Everything.
+//   Level  a ready-made set of jobs.
+//   Job    one named piece of work: its pages, its records (for each Table: view, add, edit, delete, each no,
+//          their own or all) and its actions, together. In code a job is a `duty`: jobs.ts is the background jobs.
 //
-// Enforcement is not a second engine. Each level a person holds is a role only this file gives, and its record
-// rights are compiled into Permission rows, so lists, single rows, search, exports, imports, realtime and
-// connected assistants all enforce it through the checks they already make. Actions are checked where an action is
-// authorised (app-access.ts), and an action may change the Tables it declares for a person who could not edit them
-// by hand (runtime-actions.ts).
+// Access is given to a person or to a role, and one more job can be given beyond a level. Every Table has a View
+// job and a Change job nobody writes. The Admin is an app in the same list, with jobs and no levels
+// (admin-duties.ts). Rights only add up; nothing takes one away.
+//
+// Enforcement is not a second engine. Each job is a role only this file gives, and its record rights are compiled
+// into Permission rows, so lists, single rows, search, exports, imports, realtime and connected assistants all
+// enforce it through the checks they already make. The one query that says which roles a person holds
+// (permissions.ts) follows what was given to them and to their roles, through each level, to its jobs. Actions are
+// checked where an action is authorised (app-access.ts), and an Admin page's own requests ask assertAdminRequest.
 
 export const RECORD_VERBS = ['view', 'add', 'edit', 'delete'] as const
 export type RecordVerb = (typeof RECORD_VERBS)[number]
 export type Reach = 'no' | 'own' | 'all'
 const WIDTH: Record<Reach, number> = { no: 0, own: 1, all: 2 }
 const wider = (a: Reach, b: Reach): Reach => (WIDTH[a] >= WIDTH[b] ? a : b)
+type Rights = Record<RecordVerb, Reach>
 
 const reach = z.enum(['own', 'all'])
 const actionName = z.string().regex(/^[a-z][a-z0-9_]{0,60}$/)
 const columnName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)
-const levelName = z.string().regex(/^[A-Z][A-Za-z0-9]*( [A-Za-z0-9]+){0,4}$/, 'A level is named in a few words, like "Approver" or "Store Manager"').max(40)
+const words = (what: string) => z.string().regex(/^[A-Z][A-Za-z0-9]*( [A-Za-z0-9]+){0,4}$/, `A ${what} is named in a few words, like "Approver" or "Decide Claims"`).max(40)
+const levelName = words('level')
+const dutyName = words(DUTY_WORD.lower)
 const recordRights = z.object({ view: reach.optional(), add: z.literal(true).optional(), edit: reach.optional(), delete: reach.optional() }).strict()
 
-/** The manifest's `rights`: the app's levels, what its actions are called and change, and the columns only an
- *  action sets. Everything is optional but one level. */
+/** The manifest's `rights`: the app's jobs, the levels made of them, what its actions are called and change, and
+ *  the columns only an action sets. */
 export const rightsDeclaration = z.object({
-  levels: z.array(z.object({
-    name: levelName,
+  duties: z.array(z.object({
+    name: dutyName,
     /** One line an administrator reads when choosing. */
     summary: z.string().min(1).max(120).optional(),
-    /** Another level of this app: this one has everything that one has, and what it adds. */
+    /** Addresses of the app's sidebar: the pages this job is done on. */
+    pages: z.array(z.string().min(1)).optional(),
+    records: z.record(z.string().min(1), recordRights).optional(),
+    actions: z.array(actionName).optional(),
+  }).strict()).max(40).optional(),
+  levels: z.array(z.object({
+    name: levelName,
+    summary: z.string().min(1).max(120).optional(),
+    /** Another level of this app: this one has every job that one has, and what it adds. */
     includes: levelName.optional(),
-    records: z.union([z.literal('all'), z.record(z.string().min(1), recordRights)]).optional(),
-    actions: z.union([z.literal('all'), z.array(actionName)]).optional(),
+    /** Jobs by name, or a Table's own job: `view:<Table>` or `change:<Table>`. */
+    duties: z.array(z.string().min(1)).optional(),
   }).strict()).min(1).max(12),
   actions: z.record(actionName, z.object({
     label: z.string().min(1).max(40),
@@ -56,18 +72,28 @@ export const rightsDeclaration = z.object({
 }).strict()
 export type RightsDeclaration = z.infer<typeof rightsDeclaration>
 
-export interface Level {
+export interface Duty {
   key: string
   name: string
   summary?: string
-  records: Record<string, Record<RecordVerb, Reach>>
+  /** A job nobody wrote: a Table's View or Change, or the whole of an app that declares nothing. */
+  auto: 'view' | 'change' | 'everything' | null
+  pages: string[]
+  /** Only the Tables the job gives something on. */
+  records: Record<string, Rights>
+  /** For a Table the job may edit: the only columns it may set. */
+  columns: Record<string, string[]>
   actions: string[]
+  /** The Admin's: the requests of its pages that no Table grant covers. */
+  routes: string[]
 }
+export interface Level { key: string; name: string; summary?: string; duties: string[] }
 export interface DeclaredAction { name: string; label: string; on?: string; changes: string[]; when?: Record<string, string[]> }
 export interface RightsModel {
   /** False for an app that declares no rights: it has the one level, Everything. */
   declared: boolean
   levels: Level[]
+  duties: Duty[]
   actions: DeclaredAction[]
   tables: string[]
   onlyByActions: Record<string, string[]>
@@ -75,18 +101,43 @@ export interface RightsModel {
 
 interface ManifestForRights {
   name: string
-  tables: { name: string; columns?: { column_name: string; column_type?: string }[] }[]
+  tables: { name: string; label?: string; columns?: { column_name: string; column_type?: string }[] }[]
   roles?: string[]
   permissions?: { table: string }[]
   actions?: { version: 1; names: string[]; tables: string[] } | { version: 2; operations: Record<string, unknown>; tables: string[] }
+  sidebar?: { sections: { items: { address: string; label?: string; children?: { address: string }[] }[] }[] }
   rights?: RightsDeclaration
 }
 
 export const levelKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 const actionNames = (manifest: ManifestForRights) =>
   !manifest.actions ? [] : manifest.actions.version === 1 ? manifest.actions.names : Object.keys(manifest.actions.operations)
-const noRights = (): Record<RecordVerb, Reach> => ({ view: 'no', add: 'no', edit: 'no', delete: 'no' })
+const noRights = (): Rights => ({ view: 'no', add: 'no', edit: 'no', delete: 'no' })
+const allRights = (): Rights => ({ view: 'all', add: 'all', edit: 'all', delete: 'all' })
 const titleCase = (name: string) => name.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+
+/** The two jobs every Table has without anyone writing them. */
+function tableDuties(table: string, label: string): Duty[] {
+  return [
+    { key: `view:${table}`, name: `View ${label} Records`, auto: 'view', pages: [], records: { [table]: { ...noRights(), view: 'all' } }, columns: {}, actions: [], routes: [] },
+    { key: `change:${table}`, name: `Change ${label} Records`, auto: 'change', pages: [], records: { [table]: allRights() }, columns: {}, actions: [], routes: [] },
+  ]
+}
+
+/** What a set of jobs allows on each Table, added together. */
+export function recordsOf(model: RightsModel, keys: readonly string[]): Record<string, Rights> {
+  const records: Record<string, Rights> = {}
+  for (const duty of model.duties.filter((d) => keys.includes(d.key)))
+    for (const [table, given] of Object.entries(duty.records)) {
+      const now = (records[table] ??= noRights())
+      for (const verb of RECORD_VERBS) now[verb] = wider(now[verb], given[verb])
+    }
+  return records
+}
+/** The actions a set of jobs may use. */
+export const actionsOf = (model: RightsModel, keys: readonly string[]) =>
+  [...new Set(model.duties.filter((d) => keys.includes(d.key)).flatMap((d) => d.actions))].sort()
+export const levelActions = (model: RightsModel, level: Level) => actionsOf(model, level.duties)
 
 /** Whether the app's access is its levels. An app that still declares roles or grants of its own (one not moved
  *  over yet) is left exactly as it was. */
@@ -94,25 +145,52 @@ export function usesLevels(manifest: ManifestForRights): boolean {
   return Boolean(manifest.rights) || (!(manifest.permissions ?? []).length && !(manifest.roles ?? []).length)
 }
 
-/** The levels as they are enforced: `includes` followed, "all" spelled out. Throws, in words an app's author can
- *  act on, when the declaration can't be true; `featherbase validate` and every install and upgrade run it. */
+/** The jobs and levels as they are enforced: `includes` followed, every Table's own jobs added. Throws, in words
+ *  an app's author can act on, when the declaration can't be true; `featherbase validate` and every install and
+ *  upgrade run it. */
 export function resolveRights(manifest: ManifestForRights): RightsModel {
   const tables = manifest.tables.map((table) => table.name)
   const actions = actionNames(manifest)
   const rights = manifest.rights
+  const auto = manifest.tables.flatMap((table) => tableDuties(table.name, table.label ?? table.name))
   if (!rights)
     return {
       declared: false, tables, onlyByActions: {},
-      levels: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', actions,
-        records: Object.fromEntries(tables.map((table) => [table, { view: 'all', add: 'all', edit: 'all', delete: 'all' } as Record<RecordVerb, Reach>])) }],
+      duties: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', auto: 'everything', pages: [], columns: {}, routes: [],
+        records: Object.fromEntries(tables.map((table) => [table, allRights()])), actions }, ...auto],
+      levels: [{ key: 'everything', name: 'Everything', summary: 'Everything in the app', duties: ['everything'] }],
       actions: actions.map((name) => ({ name, label: titleCase(name), changes: [] })),
     }
   const fail = (message: string): never => { throw new Error(`rights: ${message}`) }
   const own = (table: string, what: string) => tables.includes(table) || fail(`${what} names ${table}, which is not one of the app's Tables`)
   const columnsOf = (table: string) => manifest.tables.find((t) => t.name === table)?.columns?.map((column) => column.column_name) ?? []
+  const addresses = new Set((manifest.sidebar?.sections ?? []).flatMap((section) => section.items.flatMap((item) => [item.address, ...(item.children ?? []).map((child) => child.address)])))
   if ((manifest.permissions ?? []).some((p) => tables.includes(p.table)))
-    fail("an app with levels declares no grants on its own Tables: say it in a level's records")
+    fail(`an app with levels declares no grants on its own Tables: say it in a ${DUTY_WORD.lower}'s records`)
   if ((manifest.roles ?? []).length) fail('an app with levels declares no roles of its own: a level is what a person is given')
+
+  const duties: Duty[] = []
+  for (const declared of rights.duties ?? []) {
+    const what = `the ${DUTY_WORD.lower} ${declared.name}`
+    const key = levelKey(declared.name)
+    if (key === 'everything' || duties.some((d) => d.key === key)) fail(`${what} is declared twice`)
+    const records: Record<string, Rights> = {}
+    for (const [table, given] of Object.entries(declared.records ?? {})) {
+      own(table, what)
+      const now: Rights = { view: given.view ?? 'no', add: given.add ? 'all' : 'no', edit: given.edit ?? 'no', delete: given.delete ?? 'no' }
+      for (const verb of ['edit', 'delete'] as const)
+        if (WIDTH[now[verb]] > WIDTH[now.view]) fail(`${what} may ${verb} ${now[verb] === 'all' ? 'every record' : 'their own records'} of ${table} but not view them`)
+      if (RECORD_VERBS.some((verb) => now[verb] !== 'no')) records[table] = now
+    }
+    for (const action of declared.actions ?? []) if (!actions.includes(action)) fail(`${what} names the action ${action}, which the app does not declare`)
+    for (const page of declared.pages ?? []) if (!addresses.has(page)) fail(`${what} names the page ${page}, which is not an address in the app's sidebar`)
+    duties.push({ key, name: declared.name, ...(declared.summary && { summary: declared.summary }), auto: null, pages: declared.pages ?? [], records,
+      columns: {}, actions: [...new Set(declared.actions ?? [])], routes: [] })
+  }
+  duties.push(...auto)
+  /** A level names a job by its name, or a Table's own job by its key. */
+  const dutyKey = (named: string) => duties.find((d) => (d.auto ? d.key === named : d.name === named))?.key
+
   const declared = new Map<string, RightsDeclaration['levels'][number]>()
   for (const level of rights.levels) {
     if ([...declared.keys()].some((name) => levelKey(name) === levelKey(level.name))) fail(`the level ${level.name} is declared twice`)
@@ -125,34 +203,15 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
     const level = declared.get(name) ?? fail(`the level ${path.at(-1)} includes ${name}, which is not a level of the app`)
     if (path.includes(name)) fail(`the levels ${[...path, name].join(' → ')} include each other`)
     const base = level.includes ? resolve(level.includes, [...path, name]) : undefined
-    const records: Level['records'] = Object.fromEntries(tables.map((table) => [table, { ...(base?.records[table] ?? noRights()) }]))
-    if (level.records === 'all') for (const table of tables) records[table] = { view: 'all', add: 'all', edit: 'all', delete: 'all' }
-    else
-      for (const [table, given] of Object.entries(level.records ?? {})) {
-        own(table, `the level ${name}`)
-        const now = records[table]
-        if (given.view) now.view = wider(now.view, given.view)
-        if (given.add) now.add = 'all'
-        if (given.edit) now.edit = wider(now.edit, given.edit)
-        if (given.delete) now.delete = wider(now.delete, given.delete)
-      }
-    for (const [table, now] of Object.entries(records))
-      for (const verb of ['edit', 'delete'] as const)
-        if (WIDTH[now[verb]] > WIDTH[now.view])
-          fail(`the level ${name} may ${verb} ${now[verb] === 'all' ? 'every record' : 'their own records'} of ${table} but not view them`)
-    const named = level.actions === 'all' ? actions : level.actions ?? []
-    for (const action of named) if (!actions.includes(action)) fail(`the level ${name} names the action ${action}, which the app does not declare`)
-    const out: Level = { key: levelKey(name), name, ...(level.summary && { summary: level.summary }), records,
-      actions: [...new Set([...(base?.actions ?? []), ...named])].sort() }
+    const held = (level.duties ?? []).map((named) => dutyKey(named) ?? fail(`the level ${name} names the ${DUTY_WORD.lower} ${named}, which the app does not declare`))
+    const out: Level = { key: levelKey(name), name, ...(level.summary && { summary: level.summary }), duties: [...new Set([...(base?.duties ?? []), ...held])] }
     resolved.set(name, out)
     return out
   }
   const levels = rights.levels.map((level) => resolve(level.name, []))
-  // The order an administrator reads them in: as the levels first name them, lowest level first.
-  const inOrder = [...new Set([...rights.levels.flatMap((level) => (Array.isArray(level.actions) ? level.actions : [])), ...actions])]
   for (const action of actions)
-    if (!levels.some((level) => level.actions.includes(action)))
-      fail(`no level may use the action ${action}: name it in a level's actions, or nobody but a System Manager can use it`)
+    if (!duties.some((duty) => duty.actions.includes(action)))
+      fail(`no ${DUTY_WORD.lower} may use the action ${action}: name it in a ${DUTY_WORD.lower}'s actions, or nobody but a System Manager can use it`)
   for (const [name, facts] of Object.entries(rights.actions ?? {})) {
     if (!actions.includes(name)) fail(`it describes the action ${name}, which the app does not declare`)
     if (facts.on) own(facts.on, `the action ${name}`)
@@ -168,8 +227,10 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
     own(table, 'onlyByActions')
     for (const column of columns) if (!columnsOf(table).includes(column)) fail(`onlyByActions names the column ${column}, which ${table} does not have`)
   }
+  // The order an administrator reads them in: as the jobs first name them.
+  const inOrder = [...new Set([...duties.flatMap((duty) => duty.actions), ...actions])]
   return {
-    declared: true, levels, tables, onlyByActions: rights.onlyByActions ?? {},
+    declared: true, levels, duties, tables, onlyByActions: rights.onlyByActions ?? {},
     actions: inOrder.map((name) => {
       const facts = rights.actions?.[name]
       return { name, label: facts?.label ?? titleCase(name), ...(facts?.on && { on: facts.on }), changes: facts?.changes ?? [], ...(facts?.when && { when: facts.when }) }
@@ -179,75 +240,108 @@ export function resolveRights(manifest: ManifestForRights): RightsModel {
 
 // ---- what is installed here ----
 
-interface InstalledRights { app: string; title: string; summary?: string; model: RightsModel; changes: LevelChange[] }
-export interface LevelChange { level: string; kind: 'record' | 'action'; thing: string; verb: RecordVerb | 'use'; value: Reach; was: Reach; changed_by: string; changed_at: string }
+interface InstalledRights { app: string; title: string; summary?: string; model: RightsModel; changes: LevelChange[]; pageTitles: Record<string, string> }
+export interface LevelChange { level: string; duty: string; held: boolean; changed_by: string; changed_at: string }
 
-/** The app's levels as this site enforces them: the app's own, with the site's changes on top. Null for an app
- *  that is not installed, or whose access is still its own roles and grants. */
-export async function installedRights(app: string): Promise<InstalledRights | null> {
-  {
-    const [row] = await sql`select manifest from installed_app where name = ${app} and runtime_package`
-    const manifest = row?.manifest as (ManifestForRights & { title?: string; summary?: string }) | null | undefined
-    if (!manifest || !Array.isArray(manifest.tables) || !usesLevels(manifest)) return null
-    const model = resolveRights(manifest)
-    // A Table the app declares may be a line-item Table, which follows its parent, or not here yet.
-    const real = new Set((await sql`select name from table_def where name in ${sql(model.tables.length ? model.tables : [''])} and kind = 'table'`).map((r) => String(r.name)))
-    model.tables = model.tables.filter((table) => real.has(table))
-    const rows = await sql`select level, kind, thing, verb, value, changed_by, changed_at from featherbase.app_level_change where app = ${app} order by level, kind, thing, verb`
-    const changes: LevelChange[] = []
-    for (const change of rows) {
-      const level = model.levels.find((l) => l.key === change.level)
-      if (!level) continue
-      const value = change.value as Reach
-      if (change.kind === 'action') {
-        if (!model.actions.some((a) => a.name === change.thing)) continue
-        const was: Reach = level.actions.includes(String(change.thing)) ? 'all' : 'no'
-        if (was === value) continue
-        level.actions = value === 'no' ? level.actions.filter((a) => a !== change.thing) : [...level.actions, String(change.thing)].sort()
-        changes.push({ level: level.key, kind: 'action', thing: String(change.thing), verb: 'use', value, was, changed_by: String(change.changed_by), changed_at: new Date(change.changed_at as string).toISOString() })
-      } else {
-        const record = level.records[String(change.thing)]
-        const verb = change.verb as RecordVerb
-        if (!record || !RECORD_VERBS.includes(verb) || record[verb] === value) continue
-        const was = record[verb]
-        record[verb] = value
-        changes.push({ level: level.key, kind: 'record', thing: String(change.thing), verb, value, was, changed_by: String(change.changed_by), changed_at: new Date(change.changed_at as string).toISOString() })
-      }
-    }
-    return { app, title: manifest.title ?? app, ...(manifest.summary && { summary: manifest.summary }), model, changes }
+/** The Admin as an app: its own jobs (admin-duties.ts), and View and Change for each Table the site made itself.
+ *  The platform's own Tables are given only through a named job. */
+async function adminRights(): Promise<InstalledRights> {
+  const made = await sql`select name, label from table_def d where owner_app is null and custom and kind = 'table' and not system_written
+    and not decides_scope and archived_at is null and (to_jsonb(d)->'access_policy' is null or to_jsonb(d)->'access_policy' = 'null'::jsonb) order by name`
+  const tables = made.map((r) => ({ name: String(r.name), label: String(r.label ?? r.name) })).filter((t) => !NEVER_GIVEN_TABLES.has(t.name))
+  const named: Duty[] = ADMIN_DUTIES.map((duty) => ({
+    key: duty.key, name: duty.name, summary: duty.summary, auto: null, pages: duty.pages, columns: duty.columns, actions: [], routes: duty.routes,
+    records: Object.fromEntries(Object.entries(duty.records).map(([table, given]) => [table, { ...noRights(), ...given }])),
+  }))
+  return {
+    app: ADMIN_APP, title: ADMIN_APP_TITLE, summary: "The platform's own pages and Tables", changes: [],
+    pageTitles: Object.fromEntries(ADMIN_DUTIES.flatMap((duty) => duty.pages).map((slug) => [slug, adminPageTitle(slug) ?? slug])),
+    model: { declared: true, levels: [], actions: [], onlyByActions: {},
+      duties: [...named, ...tables.flatMap((t) => tableDuties(t.name, t.label))],
+      tables: [...new Set([...ADMIN_DUTIES.flatMap((duty) => Object.keys(duty.records)), ...tables.map((t) => t.name)])] },
   }
 }
 
-export const levelRole = (app: string, level: string) => `${app}:${level}`
-/** The role that carries one person's one extra record right. The SQL in permissions.ts spells the same name. */
-export const extraRole = (app: string, person: string, thing: string, verb: string) =>
-  `${app}:+${createHash('md5').update(`${person}|${thing}|${verb}`).digest('hex').slice(0, 16)}`
+/** The app's jobs and levels as this site enforces them: the app's own, with the site's changes on top. Null for
+ *  an app that is not installed, or whose access is still its own roles and grants. */
+export async function installedRights(app: string): Promise<InstalledRights | null> {
+  if (app === ADMIN_APP) return adminRights()
+  const [row] = await sql`select manifest from installed_app where name = ${app} and runtime_package`
+  const manifest = row?.manifest as (ManifestForRights & { title?: string; summary?: string }) | null | undefined
+  if (!manifest || !Array.isArray(manifest.tables) || !usesLevels(manifest)) return null
+  const model = resolveRights(manifest)
+  // A Table the app declares may be a line-item Table, which follows its parent, or not here yet.
+  const real = new Set((await sql`select name from table_def where name in ${sql(model.tables.length ? model.tables : [''])} and kind = 'table'`).map((r) => String(r.name)))
+  model.tables = model.tables.filter((table) => real.has(table))
+  model.duties = model.duties.filter((duty) => !duty.auto || duty.auto === 'everything' || Object.keys(duty.records).every((table) => real.has(table)))
+  for (const duty of model.duties) duty.records = Object.fromEntries(Object.entries(duty.records).filter(([table]) => real.has(table)))
+  for (const level of model.levels) level.duties = level.duties.filter((key) => model.duties.some((d) => d.key === key))
+  const rows = await sql`select level, duty, held, changed_by, changed_at from featherbase.app_level_change where app = ${app} order by level, duty`
+  const changes: LevelChange[] = []
+  for (const change of rows) {
+    const level = model.levels.find((l) => l.key === change.level)
+    const duty = String(change.duty)
+    if (!level || !model.duties.some((d) => d.key === duty) || level.duties.includes(duty) === change.held) continue
+    level.duties = change.held ? [...level.duties, duty] : level.duties.filter((key) => key !== duty)
+    changes.push({ level: level.key, duty, held: Boolean(change.held), changed_by: String(change.changed_by), changed_at: new Date(change.changed_at as string).toISOString() })
+  }
+  const pageTitles = Object.fromEntries((manifest.sidebar?.sections ?? []).flatMap((section) => section.items.map((item) => [item.address, item.label ?? item.address])))
+  return { app, title: manifest.title ?? app, ...(manifest.summary && { summary: manifest.summary }), model, changes, pageTitles }
+}
+
+/** The role one job is compiled into, and the role that only marks a level as held. No one is given either by
+ *  hand: permissions.ts gives them from what was given here, and ignores a role of this shape ticked on a person. */
+export const dutyRole = (app: string, duty: string) => `${app}:${duty}`
+const COMPILED_ROLE = /^[a-z][a-z0-9_]{0,30}:/
+const isAsked = async (person: string) => isActingSystemActor(person) || (await (await import('./permissions')).isPrivileged(person))
+
+/** The jobs of the app this person holds today, through what was given to them and to their roles. */
+export async function heldDuties(person: string, app: string): Promise<string[]> {
+  const { getRoles } = await import('./permissions')
+  const prefix = `${app}:`
+  return (await getRoles(person)).filter((role) => role.startsWith(prefix) && !role.startsWith(`${prefix}=`)).map((role) => role.slice(prefix.length))
+}
 
 /** Whether the person has the app today. System Managers are not asked: they use everything. */
 export async function hasApp(person: string, app: string): Promise<boolean> {
-  const [row] = await readOnce(JSON.stringify(['has-app', person, app]), () => sql`
-    select 1 from featherbase.app_access where person = ${person} and app = ${app} and (ends_on is null or ends_on >= current_date)`)
-  return Boolean(row)
+  const { getRoles } = await import('./permissions')
+  return (await getRoles(person)).some((role) => role.startsWith(`${app}:`))
 }
 
-/** The actions of the app this person may use today, by their level and by what one person was also allowed. */
+/** The actions of the app this person may use today: those of the jobs they hold. */
 export async function usableActions(person: string, app: string): Promise<Set<string>> {
   const rights = await installedRights(app)
   if (!rights) return new Set()
-  const [held] = await sql`select level from featherbase.app_access where person = ${person} and app = ${app} and (ends_on is null or ends_on >= current_date)`
-  if (!held) return new Set()
-  const extra = await sql`select thing from featherbase.app_access_extra
-    where person = ${person} and app = ${app} and kind = 'action' and (ends_on is null or ends_on >= current_date)`
-  const declared = new Set(rights.model.actions.map((a) => a.name))
-  return new Set([...(rights.model.levels.find((l) => l.key === held.level)?.actions ?? []), ...extra.map((r) => String(r.thing))].filter((a) => declared.has(a)))
+  return new Set(actionsOf(rights.model, await heldDuties(person, app)))
 }
 
-// ---- compiling levels into the grants every route already checks ----
+/** Every job a person holds, by app: what the shell draws from. */
+export async function dutiesByApp(roles: readonly string[]): Promise<Record<string, string[]>> {
+  const held: Record<string, string[]> = {}
+  for (const role of roles) {
+    const at = role.indexOf(':')
+    if (!COMPILED_ROLE.test(role) || role[at + 1] === '=') continue
+    ;(held[role.slice(0, at)] ??= []).push(role.slice(at + 1))
+  }
+  return held
+}
+
+/** A request one of the Admin's pages makes: a System Manager's, or whoever holds the job that names it. The
+ *  refusal names that job. */
+export async function assertAdminRequest(user: string, route: string): Promise<void> {
+  const duty = adminDutyForRequest(route)
+  if (!duty) throw new Error(`No job answers ${route}`)
+  if (await isAsked(user)) return
+  if ((await heldDuties(user, ADMIN_APP)).includes(duty.key)) return
+  throw new AppError('PermissionError', needsDutyMessage(duty.name, ADMIN_APP_TITLE))
+}
+
+// ---- compiling jobs into the grants every route already checks ----
 
 type Operations = { read?: '*'; create?: '*' | string[]; update?: '*' | string[]; delete?: true }
 interface Grant { table: string; role: string; scope_mode: 'all' | 'creator'; operations: Operations }
 
-function grantsFor(role: string, table: string, record: Record<RecordVerb, Reach>, writable: '*' | string[]): Grant[] {
+function grantsFor(role: string, table: string, record: Rights, writable: '*' | string[]): Grant[] {
   const grants: Grant[] = []
   for (const [scope, want] of [['all', 'all'], ['creator', 'own']] as const) {
     const operations: Operations = {}
@@ -260,39 +354,45 @@ function grantsFor(role: string, table: string, record: Record<RecordVerb, Reach
   return grants
 }
 
-/** Bring the app's compiled roles and grants in step with its levels, the site's changes and what people hold.
- *  Nothing is compiled for a level nobody holds, so an app nobody was given leaves no role and no grant behind. */
+/** Bring the app's compiled roles and grants in step with its jobs, its levels, the site's changes and what was
+ *  given. Nothing is compiled for a job nobody holds, so an app nobody was given leaves no role and no grant. */
 export async function syncAppRights(app: string): Promise<void> {
   const prefix = `${app}:`
+  // The Admin is not an installed app: its compiled grants are the platform's own.
+  const owner = app === ADMIN_APP ? null : app
   // One rebuild of an app's grants at a time: two changes at once must not leave the wider of the two behind.
   await sql`select pg_advisory_xact_lock(hashtext(${`app-rights:${app}`}))`
-  const gone = await sql`delete from permission where starts_with(role, ${prefix}) and owner_app = ${app} returning row_id`
+  const gone = await sql`delete from permission where starts_with(role, ${prefix}) and owner_app is not distinct from ${owner} returning row_id`
   if (gone.length) await sql`delete from featherbase.permission_column where parent in ${sql(gone.map((r) => String(r.row_id)))}`
+  await sql`delete from featherbase.app_level_duty where app = ${app}`
   const rights = await installedRights(app)
   const grants: Grant[] = []
   if (rights) {
-    const writable = async (table: string): Promise<'*' | string[]> => {
-      const kept = rights.model.onlyByActions[table]
-      if (!kept?.length) return '*'
-      const { getMeta } = await import('./meta')
-      return (await getMeta(table)).columns.map((column) => column.column_name).filter((name) => !kept.includes(name))
+    const { model } = rights
+    for (const level of model.levels)
+      for (const duty of ['', ...level.duties])
+        await sql`insert into featherbase.app_level_duty (app, level, duty) values (${app}, ${level.key}, ${duty})`
+    const { getMeta } = await import('./meta')
+    const writable = async (duty: Duty, table: string): Promise<'*' | string[]> => {
+      const kept = model.onlyByActions[table] ?? []
+      const only = duty.columns[table]
+      if (!only && !kept.length) return '*'
+      const all = (await getMeta(table)).columns.map((column) => column.column_name)
+      return all.filter((name) => !kept.includes(name) && (!only || only.includes(name)))
     }
-    const held = await sql`select distinct level from featherbase.app_access where app = ${app}`
-    for (const { level: key } of held) {
-      const level = rights.model.levels.find((l) => l.key === key)
-      if (!level) continue
-      for (const table of rights.model.tables) grants.push(...grantsFor(levelRole(app, level.key), table, level.records[table] ?? noRights(), await writable(table)))
+    const given = await sql`select distinct kind, thing from featherbase.app_grant where app = ${app}`
+    const held = new Set<string>()
+    for (const row of given) {
+      if (row.kind === 'duty') held.add(String(row.thing))
+      else for (const key of model.levels.find((l) => l.key === row.thing)?.duties ?? []) held.add(key)
     }
-    const extras = await sql`select person, thing, verb, reach from featherbase.app_access_extra where app = ${app} and kind = 'record'`
-    for (const extra of extras) {
-      if (!rights.model.tables.includes(String(extra.thing))) continue
-      const record = { ...noRights(), [String(extra.verb)]: extra.reach as Reach }
-      grants.push(...grantsFor(extraRole(app, String(extra.person), String(extra.thing), String(extra.verb)), String(extra.thing), record, await writable(String(extra.thing))))
-    }
+    for (const duty of model.duties.filter((d) => held.has(d.key)))
+      for (const [table, record] of Object.entries(duty.records))
+        if (model.tables.includes(table)) grants.push(...grantsFor(dutyRole(app, duty.key), table, record, await writable(duty, table)))
   }
   const roles = [...new Set(grants.map((grant) => grant.role))]
   const { provisionGrants } = await import('./apps')
-  if (grants.length) await provisionGrants({ name: app, roles, runtime_package: true }, grants as never)
+  if (grants.length) await provisionGrants({ name: app, roles, runtime_package: owner !== null }, grants as never)
   await sql`delete from role where starts_with(row_id, ${prefix}) and not (row_id = any(${roles}::text[]))
     and not exists (select 1 from permission where permission.role = role.row_id)`
 }
@@ -300,16 +400,10 @@ export async function syncAppRights(app: string): Promise<void> {
 // ---- giving, changing and explaining ----
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), 'That is not a day').nullish()
-const giveSchema = z.object({ person: z.string().min(1), app: z.string().min(1), level: z.string().min(1).optional(), reason: z.string().trim().max(300).nullish(), ends_on: day }).strict()
-const extraSchema = z.object({
-  person: z.string().min(1), app: z.string().min(1), kind: z.enum(['record', 'action']), thing: z.string().min(1),
-  verb: z.enum(['view', 'add', 'edit', 'delete', 'use']), reach: z.enum(['own', 'all']).default('all'),
-  reason: z.string().trim().min(1, 'Say why this person is allowed this').max(300), ends_on: day,
-}).strict()
-const changeSchema = z.object({
-  app: z.string().min(1), level: z.string().min(1), kind: z.enum(['record', 'action']), thing: z.string().min(1),
-  verb: z.enum(['view', 'add', 'edit', 'delete', 'use']), value: z.enum(['no', 'own', 'all']),
-}).strict()
+const to = { person: z.string().min(1).optional(), role: z.string().min(1).optional(), app: z.string().min(1) }
+const giveSchema = z.object({ ...to, level: z.string().min(1).optional(), reason: z.string().trim().max(300).nullish(), ends_on: day }).strict()
+const allowSchema = z.object({ ...to, duty: z.string().min(1), reason: z.string().trim().max(300).nullish(), ends_on: day }).strict()
+const changeSchema = z.object({ app: z.string().min(1), level: z.string().min(1), duty: z.string().min(1), held: z.boolean() }).strict()
 
 function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input)
@@ -326,99 +420,97 @@ async function realPerson(person: string) {
   if (!row) throw new AppError('ValidationError', 'No such person')
   return row
 }
+interface Holder { kind: 'person' | 'role'; id: string }
+/** Who is given: one person, or one role of the site. Never one of the platform's own roles: System Manager has
+ *  everything already, and All and Guest are held by everyone. */
+async function holderOf(input: { person?: string; role?: string }): Promise<Holder> {
+  if (Boolean(input.person) === Boolean(input.role)) throw new AppError('ValidationError', 'Say one person, or one role')
+  if (input.person) { await realPerson(input.person); return { kind: 'person', id: input.person } }
+  const role = input.role!
+  const { PLATFORM_ROLES } = await import('./permissions')
+  if (PLATFORM_ROLES.includes(role) || COMPILED_ROLE.test(role)) throw new AppError('ValidationError', `${role} is one of the platform's own roles: it is not given an app or a ${DUTY_WORD.lower}`)
+  if (!(await sql`select 1 from role where row_id = ${role}`).length) throw new AppError('ValidationError', 'No such role')
+  return { kind: 'role', id: role }
+}
+const say = (holder: Holder) => (holder.kind === 'role' ? `the role ${holder.id}` : holder.id)
 
-/** Give a person an app, or change their level in it. With no level named, the app's first (its lowest). */
+/** Give a person or a role an app, or change their level in it. With no level named, the app's first (its lowest). */
 export async function giveApp(actor: string, input: unknown) {
-  const { person, app, level, reason, ends_on } = parsed(giveSchema, input)
+  const { app, level, reason, ends_on, ...who } = parsed(giveSchema, input)
   const rights = await rightsOf(app)
-  await realPerson(person)
+  const holder = await holderOf(who)
+  if (!rights.model.levels.length) throw new AppError('ValidationError', `${rights.title} has no levels: give a ${DUTY_WORD.lower} instead`)
   const chosen = level ? rights.model.levels.find((l) => l.key === level) : rights.model.levels[0]
   if (!chosen) throw new AppError('ValidationError', `${rights.title} has no level ${level}`)
-  await sql`insert into featherbase.app_access (person, app, level, reason, ends_on, given_by)
-    values (${person}, ${app}, ${chosen.key}, ${reason || null}, ${ends_on ?? null}, ${actor})
-    on conflict (person, app) do update set level = excluded.level, reason = excluded.reason, ends_on = excluded.ends_on,
-      given_by = excluded.given_by, given_at = now()`
+  await sql`delete from featherbase.app_grant where holder_kind = ${holder.kind} and holder = ${holder.id} and app = ${app} and kind = 'level'`
+  await sql`insert into featherbase.app_grant (holder_kind, holder, app, kind, thing, reason, ends_on, given_by)
+    values (${holder.kind}, ${holder.id}, ${app}, 'level', ${chosen.key}, ${reason || null}, ${ends_on ?? null}, ${actor})`
   await syncAppRights(app)
-  await logActivity(actor, `app_given ${app}: ${person} as ${chosen.name}${ends_on ? ` until ${ends_on}` : ''}`.slice(0, 140))
-  return { person, app, level: chosen.key }
+  await logActivity(actor, `app_given ${app}: ${say(holder)} as ${chosen.name}${ends_on ? ` until ${ends_on}` : ''}`.slice(0, 140))
+  return { ...who, app, level: chosen.key }
 }
 
-/** Take an app from a person: their level and everything they were also allowed in it. */
+/** Take an app from a person or a role: their level and every job they were given in it. */
 export async function takeApp(actor: string, input: unknown) {
-  const { person, app } = parsed(z.object({ person: z.string().min(1), app: z.string().min(1) }).strict(), input)
-  await sql`delete from featherbase.app_access_extra where person = ${person} and app = ${app}`
-  const gone = await sql`delete from featherbase.app_access where person = ${person} and app = ${app} returning level`
+  const { app, ...who } = parsed(z.object(to).strict(), input)
+  const holder = await holderOf(who)
+  const gone = await sql`delete from featherbase.app_grant where holder_kind = ${holder.kind} and holder = ${holder.id} and app = ${app} returning 1`
   await syncAppRights(app)
-  if (gone.length) await logActivity(actor, `app_taken ${app}: ${person}`.slice(0, 140))
-  return { person, app }
+  if (gone.length) await logActivity(actor, `app_taken ${app}: ${say(holder)}`.slice(0, 140))
+  return { ...who, app }
 }
 
-/** Allow one person one more thing in an app they have, with a reason. */
-export async function allowExtra(actor: string, input: unknown) {
-  const extra = parsed(extraSchema, input)
-  const rights = await rightsOf(extra.app)
-  if (!(await sql`select 1 from featherbase.app_access where person = ${extra.person} and app = ${extra.app}`).length)
-    throw new AppError('ValidationError', `Give this person ${rights.title} first`)
-  if (extra.kind === 'action') {
-    if (extra.verb !== 'use' || !rights.model.actions.some((a) => a.name === extra.thing)) throw new AppError('ValidationError', `${rights.title} has no action ${extra.thing}`)
-  } else if (extra.verb === 'use' || !rights.model.tables.includes(extra.thing)) throw new AppError('ValidationError', `${rights.title} has no records called ${extra.thing}`)
-  const reachGiven = extra.kind === 'action' || extra.verb === 'add' ? 'all' : extra.reach
-  // As for a level: nobody edits or deletes what they can't see.
-  if (extra.kind === 'record' && (extra.verb === 'edit' || extra.verb === 'delete') && reachGiven === 'all') {
-    const [held] = await sql`select level from featherbase.app_access where person = ${extra.person} and app = ${extra.app}`
-    const byLevel = rights.model.levels.find((l) => l.key === held?.level)?.records[extra.thing]?.view ?? 'no'
-    const alsoViews = (await sql`select 1 from featherbase.app_access_extra where person = ${extra.person} and app = ${extra.app}
-      and kind = 'record' and thing = ${extra.thing} and verb = 'view' and reach = 'all'`).length > 0
-    if (byLevel !== 'all' && !alsoViews) throw new AppError('ValidationError', `Allow this person to view all of these records first: nobody changes a record they can't see`)
+/** Give a person or a role one job. In an app with levels it is one more job beyond their level: they must have
+ *  the app, and the reason is required. In an app with no levels (the Admin) a job is what is given. */
+export async function allowDuty(actor: string, input: unknown) {
+  const { app, duty: key, reason, ends_on, ...who } = parsed(allowSchema, input)
+  const rights = await rightsOf(app)
+  const holder = await holderOf(who)
+  const duty = rights.model.duties.find((d) => d.key === key)
+  if (!duty) throw new AppError('ValidationError', `${rights.title} has no ${DUTY_WORD.lower} ${key}`)
+  if (rights.model.levels.length) {
+    if (!reason) throw new AppError('ValidationError', `Say why this ${DUTY_WORD.lower} is allowed beyond their level`)
+    // A role's job counts for each holder of the role who has the app; a person must have it already.
+    if (holder.kind === 'person' && !(await hasApp(holder.id, app)))
+      throw new AppError('ValidationError', `Give them ${rights.title} first: this is one more ${DUTY_WORD.lower} beyond a level`)
   }
-  await sql`insert into featherbase.app_access_extra (person, app, kind, thing, verb, reach, reason, ends_on, given_by)
-    values (${extra.person}, ${extra.app}, ${extra.kind}, ${extra.thing}, ${extra.verb}, ${reachGiven}, ${extra.reason}, ${extra.ends_on ?? null}, ${actor})
-    on conflict (person, app, kind, thing, verb) do update set reach = excluded.reach, reason = excluded.reason, ends_on = excluded.ends_on,
+  await sql`insert into featherbase.app_grant (holder_kind, holder, app, kind, thing, reason, ends_on, given_by)
+    values (${holder.kind}, ${holder.id}, ${app}, 'duty', ${duty.key}, ${reason || null}, ${ends_on ?? null}, ${actor})
+    on conflict (holder_kind, holder, app, kind, thing) do update set reason = excluded.reason, ends_on = excluded.ends_on,
       given_by = excluded.given_by, given_at = now()`
-  await syncAppRights(extra.app)
-  await logActivity(actor, `app_also_allowed ${extra.app}: ${extra.person} may ${extra.verb} ${extra.thing}`.slice(0, 140))
+  await syncAppRights(app)
+  await logActivity(actor, `app_job_given ${app}: ${say(holder)} may ${duty.name}${ends_on ? ` until ${ends_on}` : ''}`.slice(0, 140))
   return { ok: true }
 }
 
-export async function removeExtra(actor: string, input: unknown) {
-  const extra = parsed(z.object({ person: z.string().min(1), app: z.string().min(1), kind: z.enum(['record', 'action']), thing: z.string().min(1), verb: z.string().min(1) }).strict(), input)
-  const gone = await sql`delete from featherbase.app_access_extra
-    where person = ${extra.person} and app = ${extra.app} and kind = ${extra.kind} and thing = ${extra.thing} and verb = ${extra.verb} returning 1`
-  await syncAppRights(extra.app)
-  if (gone.length) await logActivity(actor, `app_extra_removed ${extra.app}: ${extra.person} may no longer ${extra.verb} ${extra.thing}`.slice(0, 140))
+export async function removeDuty(actor: string, input: unknown) {
+  const { app, duty, ...who } = parsed(z.object({ ...to, duty: z.string().min(1) }).strict(), input)
+  const holder = await holderOf(who)
+  const gone = await sql`delete from featherbase.app_grant
+    where holder_kind = ${holder.kind} and holder = ${holder.id} and app = ${app} and kind = 'duty' and thing = ${duty} returning 1`
+  await syncAppRights(app)
+  if (gone.length) await logActivity(actor, `app_job_taken ${app}: ${say(holder)} no longer has ${duty}`.slice(0, 140))
   return { ok: true }
 }
 
-/** Change what a level allows on this site. Setting a right back to what the app says removes the change. */
+/** Change which jobs a level holds on this site. Setting it back to what the app says removes the change. */
 export async function changeLevel(actor: string, input: unknown) {
   const change = parsed(changeSchema, input)
-  const [row] = await sql`select manifest from installed_app where name = ${change.app} and runtime_package`
   const rights = await rightsOf(change.app)
-  const appsOwn = resolveRights(row.manifest as ManifestForRights).levels.find((l) => l.key === change.level)
+  const [row] = await sql`select manifest from installed_app where name = ${change.app} and runtime_package`
+  const appsOwn = row ? resolveRights(row.manifest as ManifestForRights).levels.find((l) => l.key === change.level) : undefined
   const level = rights.model.levels.find((l) => l.key === change.level)
+  const duty = rights.model.duties.find((d) => d.key === change.duty)
   if (!level || !appsOwn) throw new AppError('ValidationError', `${rights.title} has no level ${change.level}`)
-  let own: Reach
-  if (change.kind === 'action') {
-    if (change.verb !== 'use' || change.value === 'own' || !rights.model.actions.some((a) => a.name === change.thing))
-      throw new AppError('ValidationError', `${rights.title} has no action ${change.thing}`)
-    own = appsOwn.actions.includes(change.thing) ? 'all' : 'no'
-  } else {
-    if (change.verb === 'use' || !rights.model.tables.includes(change.thing)) throw new AppError('ValidationError', `${rights.title} has no records called ${change.thing}`)
-    if (change.verb === 'add' && change.value === 'own') throw new AppError('ValidationError', 'Adding is allowed or not: there is no "their own"')
-    const after = { ...level.records[change.thing], [change.verb]: change.value }
-    for (const verb of ['edit', 'delete'] as const)
-      if (WIDTH[after[verb]] > WIDTH[after.view])
-        throw new AppError('ValidationError', `A level can't ${verb} records it can't view. Change View first.`)
-    own = appsOwn.records[change.thing]?.[change.verb] ?? 'no'
-  }
-  if (own === change.value)
-    await sql`delete from featherbase.app_level_change where app = ${change.app} and level = ${change.level} and kind = ${change.kind} and thing = ${change.thing} and verb = ${change.verb}`
+  if (!duty) throw new AppError('ValidationError', `${rights.title} has no ${DUTY_WORD.lower} ${change.duty}`)
+  if (appsOwn.duties.includes(duty.key) === change.held)
+    await sql`delete from featherbase.app_level_change where app = ${change.app} and level = ${change.level} and duty = ${duty.key}`
   else
-    await sql`insert into featherbase.app_level_change (app, level, kind, thing, verb, value, changed_by)
-      values (${change.app}, ${change.level}, ${change.kind}, ${change.thing}, ${change.verb}, ${change.value}, ${actor})
-      on conflict (app, level, kind, thing, verb) do update set value = excluded.value, changed_by = excluded.changed_by, changed_at = now()`
+    await sql`insert into featherbase.app_level_change (app, level, duty, held, changed_by)
+      values (${change.app}, ${change.level}, ${duty.key}, ${change.held}, ${actor})
+      on conflict (app, level, duty) do update set held = excluded.held, changed_by = excluded.changed_by, changed_at = now()`
   await syncAppRights(change.app)
-  await logActivity(actor, `app_level_changed ${change.app}: ${level.name} ${change.verb} ${change.thing} is now ${change.value}`.slice(0, 140))
+  await logActivity(actor, `app_level_changed ${change.app}: ${level.name} ${change.held ? 'now holds' : 'no longer holds'} ${duty.name}`.slice(0, 140))
   return { ok: true }
 }
 
@@ -431,10 +523,9 @@ export async function resetLevel(actor: string, input: unknown) {
   return { ok: true }
 }
 
-/** When an app is uninstalled: who had it, what they were also allowed and the site's changes all go with it. */
+/** When an app is uninstalled: what was given in it and the site's changes all go with it. */
 export async function forgetAppRights(app: string): Promise<void> {
-  await sql`delete from featherbase.app_access_extra where app = ${app}`
-  await sql`delete from featherbase.app_access where app = ${app}`
+  await sql`delete from featherbase.app_grant where app = ${app}`
   await sql`delete from featherbase.app_level_change where app = ${app}`
   await syncAppRights(app)
 }
@@ -454,131 +545,164 @@ async function names(people: string[]) {
   return new Map(rows.map((r) => [String(r.row_id), { name: String(r.full_name ?? r.email ?? r.row_id), email: r.email == null ? null : String(r.email) }]))
 }
 
+interface GrantRow { holder_kind: 'person' | 'role'; holder: string; kind: 'level' | 'duty'; thing: string; reason: string | null; ends_on: unknown; given_by: string; given_at: unknown }
+const grantsIn = async (app: string) => (await sql`select holder_kind, holder, kind, thing, reason, ends_on, given_by, given_at from featherbase.app_grant
+  where app = ${app} order by given_at, holder`) as unknown as GrantRow[]
+
 async function describeApp(rights: InstalledRights) {
-  const label = await labels(rights.model.tables)
+  const { model } = rights
+  const label = await labels(model.tables)
   return {
-    app: rights.app, title: rights.title, summary: rights.summary ?? null, declared: rights.model.declared,
-    tables: rights.model.tables.map((name) => ({ name, label: label.get(name) ?? name, only_by_actions: rights.model.onlyByActions[name] ?? [] })),
-    actions: rights.model.actions.map((a) => ({ name: a.name, label: a.label, on: a.on ?? null, changes: a.changes })),
-    levels: rights.model.levels.map((level) => ({ ...level, changed: rights.changes.filter((c) => c.level === level.key) })),
+    app: rights.app, title: rights.title, summary: rights.summary ?? null, declared: model.declared,
+    tables: model.tables.map((name) => ({ name, label: label.get(name) ?? name, only_by_actions: model.onlyByActions[name] ?? [] })),
+    actions: model.actions.map((a) => ({ name: a.name, label: a.label, on: a.on ?? null, changes: a.changes })),
+    duties: model.duties.map((duty) => ({ ...duty, summary: duty.summary ?? null, pages: duty.pages.map((slug) => ({ slug, title: rights.pageTitles[slug] ?? slug })) })),
+    levels: model.levels.map((level) => ({ ...level, summary: level.summary ?? null, changed: rights.changes.filter((c) => c.level === level.key) })),
   }
 }
+const briefly = (rights: InstalledRights) => ({
+  app: rights.app, title: rights.title, summary: rights.summary ?? null, by_level: true, declared: rights.model.declared,
+  levels: rights.model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })),
+  duties: rights.model.duties.map((d) => ({ key: d.key, name: d.name, summary: d.summary ?? null, auto: d.auto })),
+})
 
-/** Every app on the site: those given by level, with how many people have each, and those still given by roles. */
+/** Every app on the site, the Admin first: those given by level or by job, with how many people and roles have
+ *  each, and those still given by their own roles. */
 export async function accessApps() {
   const installed = await sql`select name, manifest from installed_app where runtime_package order by name`
-  const counts = new Map((await sql`select app, count(*)::int as people from featherbase.app_access where ends_on is null or ends_on >= current_date group by app`).map((r) => [String(r.app), Number(r.people)]))
-  const apps = []
+  const counts = new Map((await sql`select app, count(distinct (holder_kind, holder))::int as holders from featherbase.app_grant
+    where ends_on is null or ends_on >= current_date group by app`).map((r) => [String(r.app), Number(r.holders)]))
+  const apps = [{ ...briefly(await adminRights()), people: counts.get(ADMIN_APP) ?? 0 }]
   for (const row of installed) {
     const rights = await installedRights(String(row.name))
     const manifest = row.manifest as { title?: string; summary?: string } | null
     apps.push(rights
-      ? { app: rights.app, title: rights.title, summary: rights.summary ?? null, by_level: true, declared: rights.model.declared,
-          levels: rights.model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })), people: counts.get(rights.app) ?? 0 }
-      : { app: String(row.name), title: manifest?.title ?? String(row.name), summary: manifest?.summary ?? null, by_level: false, declared: false, levels: [], people: 0 })
+      ? { ...briefly(rights), people: counts.get(rights.app) ?? 0 }
+      : { app: String(row.name), title: manifest?.title ?? String(row.name), summary: manifest?.summary ?? null, by_level: false, declared: false, levels: [], duties: [], people: 0 })
   }
   return apps
 }
 
-/** One app: its levels as a grid, and the people who have it. */
+/** One app: its jobs, its levels as sets of jobs, and the people and roles who have it. */
 export async function appAccess(app: string) {
   const rights = await rightsOf(app)
-  const held = await sql`select person, level, reason, ends_on, given_by, given_at from featherbase.app_access where app = ${app} order by given_at`
-  const extras = await sql`select person, kind, thing, verb, reach, reason, ends_on, given_by, given_at from featherbase.app_access_extra where app = ${app} order by given_at`
-  const who = await names([...held.flatMap((r) => [String(r.person), String(r.given_by)]), ...extras.map((r) => String(r.given_by))])
+  const given = await grantsIn(app)
+  const who = await names(given.flatMap((r) => [r.given_by, ...(r.holder_kind === 'person' ? [r.holder] : [])]))
+  const dutyName = (key: string) => rights.model.duties.find((d) => d.key === key)?.name ?? null
+  const holders = [...new Map(given.map((r) => [`${r.holder_kind}/${r.holder}`, r])).values()]
   return {
     ...(await describeApp(rights)),
-    people: held.map((r) => ({
-      person: String(r.person), name: who.get(String(r.person))?.name ?? String(r.person), email: who.get(String(r.person))?.email ?? null,
-      level: String(r.level), level_name: rights.model.levels.find((l) => l.key === r.level)?.name ?? null,
-      reason: r.reason == null ? null : String(r.reason), ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on),
-      given_by: who.get(String(r.given_by))?.name ?? String(r.given_by), given_at: new Date(r.given_at as string).toISOString(),
-      extras: extras.filter((e) => e.person === r.person).map((e) => ({ kind: String(e.kind), thing: String(e.thing), verb: String(e.verb), reach: String(e.reach), reason: String(e.reason), ends_on: dayOf(e.ends_on), in_force: inForce(e.ends_on) })),
-    })),
+    holders: holders.map((h) => {
+      const own = given.filter((r) => r.holder_kind === h.holder_kind && r.holder === h.holder)
+      const level = own.find((r) => r.kind === 'level')
+      return {
+        holder_kind: h.holder_kind, holder: h.holder,
+        name: h.holder_kind === 'role' ? h.holder : who.get(h.holder)?.name ?? h.holder, email: h.holder_kind === 'role' ? null : who.get(h.holder)?.email ?? null,
+        level: level?.thing ?? null, level_name: level ? rights.model.levels.find((l) => l.key === level.thing)?.name ?? null : null,
+        reason: level?.reason ?? null, ends_on: dayOf(level?.ends_on), in_force: inForce(level?.ends_on),
+        given_by: level ? who.get(level.given_by)?.name ?? level.given_by : null,
+        duties: own.filter((r) => r.kind === 'duty').map((r) => ({ duty: r.thing, name: dutyName(r.thing), reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on),
+          given_by: who.get(r.given_by)?.name ?? r.given_by })),
+      }
+    }),
   }
 }
 
-/** One person: every app on the site, and their level in each one they have. */
+/** The roles of the site a person holds that an app or a job can be given to. */
+async function givableRoles(person: string): Promise<string[]> {
+  const { directRoles, PLATFORM_ROLES } = await import('./permissions')
+  return (await directRoles(person)).filter((role) => !COMPILED_ROLE.test(role) && !PLATFORM_ROLES.includes(role))
+}
+
+/** One person: every app on the site, and what they hold in each, themselves and through their roles. */
 export async function personAccess(person: string) {
   const who = await realPerson(person)
-  const held = new Map((await sql`select app, level, reason, ends_on, given_by, given_at from featherbase.app_access where person = ${person}`).map((r) => [String(r.app), r]))
-  const extras = await sql`select app, count(*)::int as n from featherbase.app_access_extra where person = ${person} group by app`
-  const givers = await names([...held.values()].map((r) => String(r.given_by)))
+  const roles = await givableRoles(person)
+  const given = (await sql`select app, holder_kind, holder, kind, thing, reason, ends_on, given_by, given_at from featherbase.app_grant
+    where (holder_kind = 'person' and holder = ${person}) or (holder_kind = 'role' and holder = any(${roles}::text[])) order by given_at`) as unknown as (GrantRow & { app: string })[]
+  const givers = await names(given.map((r) => r.given_by))
   const { isPrivileged } = await import('./permissions')
   return {
     person, name: String(who.full_name ?? who.email ?? person), email: who.email == null ? null : String(who.email),
-    system_manager: await isPrivileged(person),
+    system_manager: await isPrivileged(person), roles,
     apps: (await accessApps()).map((app) => {
-      const row = held.get(app.app)
+      const here = given.filter((r) => r.app === app.app)
+      const own = here.find((r) => r.holder_kind === 'person' && r.kind === 'level')
+      const dutyName = (key: string) => app.duties.find((d) => d.key === key)?.name ?? key
       return { ...app, people: undefined,
-        held: row ? { level: String(row.level), level_name: app.levels.find((l) => l.key === row.level)?.name ?? null, reason: row.reason == null ? null : String(row.reason),
-          ends_on: dayOf(row.ends_on), in_force: inForce(row.ends_on), given_by: givers.get(String(row.given_by))?.name ?? String(row.given_by),
-          given_at: new Date(row.given_at as string).toISOString(), extras: Number(extras.find((e) => e.app === app.app)?.n ?? 0) } : null }
+        held: own ? { level: own.thing, level_name: app.levels.find((l) => l.key === own.thing)?.name ?? null, reason: own.reason,
+          ends_on: dayOf(own.ends_on), in_force: inForce(own.ends_on), given_by: givers.get(own.given_by)?.name ?? own.given_by,
+          given_at: new Date(own.given_at as string).toISOString() } : null,
+        // Everything else that reaches them here: jobs of their own, and what their roles were given.
+        also: here.filter((r) => r !== own).map((r) => ({ through_role: r.holder_kind === 'role' ? r.holder : null, kind: r.kind,
+          name: r.kind === 'level' ? app.levels.find((l) => l.key === r.thing)?.name ?? r.thing : dutyName(r.thing), ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on) })) }
     }),
   }
 }
 
 export interface WhyLine { kind: 'record' | 'action'; thing: string; label: string; verb: RecordVerb | 'use'; value: Reach; because: string[] }
 
-/** "Why can this person do this?": everything one person may do in one app, each line with where it comes from. */
+/** "Why can this person do this?": every job of one app, whether this person holds it and where it comes from
+ *  (their level, a role's level, one more job, a level as changed on this site, or being a System Manager), then
+ *  each thing they can do with the jobs that give it. */
 export async function whyInApp(person: string, app: string) {
   const rights = await rightsOf(app)
+  const { model } = rights
   const who = await realPerson(person)
-  const { isPrivileged } = await import('./permissions')
-  const [held] = await sql`select level, reason, ends_on, given_by, given_at from featherbase.app_access where person = ${person} and app = ${app}`
-  const extras = held ? await sql`select kind, thing, verb, reach, reason, ends_on, given_by, given_at from featherbase.app_access_extra where person = ${person} and app = ${app}` : []
-  const givers = await names([...(held ? [String(held.given_by)] : []), ...extras.map((e) => String(e.given_by)), ...rights.changes.map((c) => c.changed_by)])
+  const roles = await givableRoles(person)
+  const reaching = (await grantsIn(app)).filter((r) => (r.holder_kind === 'person' ? r.holder === person : roles.includes(r.holder)))
+  const givers = await names([...reaching.map((r) => r.given_by), ...rights.changes.map((c) => c.changed_by)])
   const by = (id: unknown) => givers.get(String(id))?.name ?? String(id)
   const on = (value: unknown) => sayDay(new Date(value as string).toISOString())
-  const label = await labels(rights.model.tables)
-  const level = held && inForce(held.ends_on) ? rights.model.levels.find((l) => l.key === held.level) : undefined
+  const whom = (r: GrantRow) => (r.holder_kind === 'role' ? `the role ${r.holder}` : 'them')
+  const levelsHeld = reaching.filter((r) => r.kind === 'level' && inForce(r.ends_on))
+  const hasApp = model.levels.length ? levelsHeld.length > 0 : reaching.some((r) => inForce(r.ends_on))
+  const { isPrivileged } = await import('./permissions')
   const systemManager = await isPrivileged(person)
-  const lines: WhyLine[] = []
-  const fromLevel = (kind: 'record' | 'action', thing: string, verb: string) => {
-    const change = rights.changes.find((c) => c.level === level?.key && c.kind === kind && c.thing === thing && c.verb === verb)
-    return change ? `The level ${level!.name}, as changed on this site by ${by(change.changed_by)} on ${on(change.changed_at)} (the app says: ${words(change.was)})` : `The level ${level!.name}, as the app says`
-  }
-  for (const table of rights.model.tables)
-    for (const verb of RECORD_VERBS) {
-      const because: string[] = []
-      let value: Reach = level?.records[table]?.[verb] ?? 'no'
-      if (value !== 'no') because.push(fromLevel('record', table, verb))
-      else if (level && rights.changes.some((c) => c.level === level.key && c.kind === 'record' && c.thing === table && c.verb === verb))
-        because.push(`Not allowed: ${fromLevel('record', table, verb)}`)
-      for (const extra of extras.filter((e) => e.kind === 'record' && e.thing === table && e.verb === verb && inForce(e.ends_on))) {
-        value = wider(value, extra.reach as Reach)
-        because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${sayDay(dayOf(extra.ends_on)!)}` : ''}: ${extra.reason}`)
-      }
-      if (systemManager) { value = 'all'; because.unshift('System Manager: can do everything on this site') }
-      lines.push({ kind: 'record', thing: table, label: label.get(table) ?? table, verb, value, because })
-    }
-  for (const action of rights.model.actions) {
+  const duties = model.duties.map((duty) => {
     const because: string[] = []
-    let value: Reach = level?.actions.includes(action.name) ? 'all' : 'no'
-    if (value !== 'no') because.push(fromLevel('action', action.name, 'use'))
-    else if (level && rights.changes.some((c) => c.level === level.key && c.kind === 'action' && c.thing === action.name))
-      because.push(`Not allowed: ${fromLevel('action', action.name, 'use')}`)
-    for (const extra of extras.filter((e) => e.kind === 'action' && e.thing === action.name && inForce(e.ends_on))) {
-      value = 'all'
-      because.push(`Also allowed by ${by(extra.given_by)} on ${on(extra.given_at)}${extra.ends_on ? `, until ${sayDay(dayOf(extra.ends_on)!)}` : ''}: ${extra.reason}`)
+    for (const given of levelsHeld) {
+      const level = model.levels.find((l) => l.key === given.thing)
+      if (!level?.duties.includes(duty.key)) continue
+      const change = rights.changes.find((c) => c.level === level.key && c.duty === duty.key)
+      because.push(`The level ${level.name}, given to ${whom(given)}${change ? `, which holds this ${DUTY_WORD.lower} on this site since ${by(change.changed_by)} added it on ${on(change.changed_at)}` : ''}`)
     }
-    if (systemManager) { value = 'all'; because.unshift('System Manager: can do everything on this site') }
-    lines.push({ kind: 'action', thing: action.name, label: action.label, verb: 'use', value, because })
+    for (const given of reaching.filter((r) => r.kind === 'duty' && r.thing === duty.key && inForce(r.ends_on))) {
+      if (model.levels.length && !hasApp) continue
+      because.push(`${model.levels.length ? `One more ${DUTY_WORD.lower}, given` : 'Given'} to ${whom(given)} by ${by(given.given_by)} on ${on(given.given_at)}${given.ends_on ? `, until ${sayDay(dayOf(given.ends_on)!)}` : ''}${given.reason ? `: ${given.reason}` : ''}`)
+    }
+    const taken = levelsHeld.flatMap((given) => rights.changes.filter((c) => c.level === given.thing && c.duty === duty.key && !c.held))
+    return { key: duty.key, name: duty.name, summary: duty.summary ?? null, auto: duty.auto, held: because.length > 0, because,
+      note: !because.length && taken.length ? `Taken out of their level on this site by ${by(taken[0].changed_by)} on ${on(taken[0].changed_at)}` : null }
+  })
+  const held = model.duties.filter((duty) => duties.find((d) => d.key === duty.key)!.held)
+  const label = await labels(model.tables)
+  const lines: WhyLine[] = []
+  const sm = 'System Manager: can do everything on this site'
+  for (const table of model.tables)
+    for (const verb of RECORD_VERBS) {
+      const giving = held.filter((duty) => (duty.records[table]?.[verb] ?? 'no') !== 'no')
+      const value = systemManager ? 'all' : giving.reduce<Reach>((widest, duty) => wider(widest, duty.records[table][verb]), 'no')
+      lines.push({ kind: 'record', thing: table, label: label.get(table) ?? table, verb, value, because: [...(systemManager ? [sm] : []), ...giving.map((duty) => duty.name)] })
+    }
+  for (const action of model.actions) {
+    const giving = held.filter((duty) => duty.actions.includes(action.name))
+    lines.push({ kind: 'action', thing: action.name, label: action.label, verb: 'use', value: systemManager || giving.length ? 'all' : 'no', because: [...(systemManager ? [sm] : []), ...giving.map((duty) => duty.name)] })
   }
+  const own = reaching.find((r) => r.holder_kind === 'person' && r.kind === 'level')
   return {
     person, name: String(who.full_name ?? who.email ?? person), app, title: rights.title, system_manager: systemManager,
-    has_app: Boolean(held && inForce(held.ends_on)),
-    held: held ? { level: String(held.level), level_name: rights.model.levels.find((l) => l.key === held.level)?.name ?? null,
-      reason: held.reason == null ? null : String(held.reason), ends_on: dayOf(held.ends_on), in_force: inForce(held.ends_on),
-      given_by: by(held.given_by), given_at: new Date(held.given_at as string).toISOString() } : null,
-    levels: rights.model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })),
-    extras: extras.map((e) => ({ kind: String(e.kind), thing: String(e.thing), verb: String(e.verb), reach: String(e.reach), reason: String(e.reason),
-      label: e.kind === 'action' ? rights.model.actions.find((a) => a.name === e.thing)?.label ?? String(e.thing) : label.get(String(e.thing)) ?? String(e.thing),
-      ends_on: dayOf(e.ends_on), in_force: inForce(e.ends_on), given_by: by(e.given_by) })),
+    has_app: hasApp, has_levels: model.levels.length > 0,
+    held: own ? { level: own.thing, level_name: model.levels.find((l) => l.key === own.thing)?.name ?? null, reason: own.reason, ends_on: dayOf(own.ends_on),
+      in_force: inForce(own.ends_on), given_by: by(own.given_by), given_at: new Date(own.given_at as string).toISOString() } : null,
+    levels: model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })),
+    duties,
+    // The jobs given to this person themselves, which this screen can take back.
+    own_duties: reaching.filter((r) => r.holder_kind === 'person' && r.kind === 'duty').map((r) => ({ duty: r.thing, name: model.duties.find((d) => d.key === r.thing)?.name ?? r.thing,
+      reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on), given_by: by(r.given_by) })),
     lines,
   }
 }
-const words = (value: Reach) => (value === 'no' ? 'not allowed' : value === 'own' ? 'their own' : 'all')
 
 /** The actions drawn on one record, for this person: those declared on its Table that they may use and whose
  *  `when` the record meets. The row is one they can read: the caller read it as them. */

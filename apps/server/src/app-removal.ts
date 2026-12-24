@@ -197,11 +197,13 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
 
   for (const [relation, column] of NAMING_APP) await takeRecords(relation, sql`${sql(column)} = ${name}`)
 
-  // Rights inside the app (#1772): who was given it, and the roles its levels were compiled into, whose grants went above.
-  const given = (await sql`select person, level from ${sql(`${PLATFORM_SCHEMA}.app_access`)} where app = ${name} order by person`).map((r) => ({ person: String(r.person), level: String(r.level) }))
-  await take('app_access', sql`app = ${name}`, 'People given the app')
-  await take('app_access_extra', sql`app = ${name}`, 'Extra rights given to one person')
+  // Rights inside the app (#1772): who was given it, and the roles its jobs were compiled into, whose grants went above.
+  const given = (await sql`select holder_kind, holder, thing from ${sql(`${PLATFORM_SCHEMA}.app_grant`)} where app = ${name} and kind = 'level' order by holder`)
+    .map((r) => ({ holder_kind: String(r.holder_kind), holder: String(r.holder), level: String(r.thing) }))
+  await take('app_grant', sql`app = ${name} and kind = 'level'`, 'Given the app')
+  await take('app_grant', sql`app = ${name} and kind = 'duty'`, 'One more job')
   await take('app_level_change', sql`app = ${name}`, 'Changes to a level')
+  await sql`delete from ${sql(`${PLATFORM_SCHEMA}.app_level_duty`)} where app = ${name}`
   await sql`delete from role where starts_with(row_id, ${`${name}:`}) and not exists (select 1 from permission where permission.role = role.row_id)`
 
   // Its cached reads. The loads of a read-only copy go with the copy, which finds their storage by these records.

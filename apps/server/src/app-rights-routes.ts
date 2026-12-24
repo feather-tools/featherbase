@@ -4,10 +4,10 @@ import { AppError } from './errors'
 import { assertSystemManager, isPrivileged } from './permissions'
 import { getDoc } from './document'
 import { withTransaction } from './db'
-import { accessApps, allowExtra, appAccess, changeLevel, giveApp, personAccess, recordActions, removeExtra, resetLevel, takeApp, whyInApp } from './app-rights'
+import { accessApps, allowDuty, appAccess, changeLevel, giveApp, personAccess, recordActions, removeDuty, resetLevel, takeApp, whyInApp } from './app-rights'
 
-// #1772: who has which app, at what level, and why. Only a System Manager gives, takes or changes; a person may
-// read why they themselves can do something. Every change is one transaction, grants included.
+// #1772: who has which app, at what level, with which jobs, and why. Only a System Manager gives, takes or
+// changes, so nobody gives more than they hold; a person may read why they themselves can do something. Every change is one transaction, grants included.
 export const appRightsRoutes = new Hono<Env>()
 
 const asManager = async (c: Parameters<typeof who>[0]) => { const user = who(c); await assertSystemManager(user); return user }
@@ -22,7 +22,7 @@ appRightsRoutes.get('/api/app_rights/why/:person/:app', async (c) => {
   return c.json(await whyInApp(c.req.param('person'), c.req.param('app')))
 })
 
-for (const [path, change] of [['give', giveApp], ['take', takeApp], ['allow', allowExtra], ['disallow', removeExtra], ['change_level', changeLevel], ['reset_level', resetLevel]] as const)
+for (const [path, change] of [['give', giveApp], ['take', takeApp], ['allow', allowDuty], ['disallow', removeDuty], ['change_level', changeLevel], ['reset_level', resetLevel]] as const)
   appRightsRoutes.post(`/api/app_rights/${path}`, async (c) => {
     const user = await asManager(c)
     const body: unknown = await c.req.json().catch(() => { throw new AppError('ValidationError', 'Expected JSON') })

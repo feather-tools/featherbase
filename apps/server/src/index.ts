@@ -128,6 +128,7 @@ import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
 import { appRightsRoutes } from './app-rights-routes'
+import { assertAdminRequest, dutiesByApp } from './app-rights'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
 import { readsRow } from './runtime-mail'
@@ -1003,7 +1004,8 @@ app.get('/api/whoami', async (c) => {
   return c.json({
     ...user,
     roles,
-    capabilities: { manage, admin: access.admin, own_grant: access.ownGrant, tables: access.readable, creatable: access.creatable, deletable: access.deletable, archived },
+    // #1772: `duties`: the jobs this person holds, by app, so the shell offers the pages they open.
+    capabilities: { manage, admin: access.admin, own_grant: access.ownGrant, tables: access.readable, creatable: access.creatable, deletable: access.deletable, archived, duties: await dutiesByApp(roles) },
     // #671: the installed apps this person can open, so the shared top bar can
     // lead to and name them without asking an Admin endpoint.
     apps: (await appCatalog(user.row_id)).map(({ name, title }) => ({ name, title })),
@@ -1393,10 +1395,10 @@ app.get('/api/instance-settings/managed/:table/:name', async (c) => {
 })
 
 // Instance health (#465 D8): every check with its state, why it matters, how
-// to fix it and its history. System Manager only. Reading it also records any
+// to fix it and its history. A System Manager, or (#1772) the job Watch Health And Jobs. Reading it also records any
 // check whose state changed, so the history matches what the banner showed.
 app.get('/api/instance-health', async (c) => {
-  await assertSystemManager(who(c))
+  await assertAdminRequest(who(c), 'GET /api/instance-health')
   const { instanceHealth } = await import('./instance-health')
   return c.json(await instanceHealth())
 })
@@ -1953,7 +1955,7 @@ app.post('/api/enqueue_job', async (c) => {
 
 // JOB-004: retry a failed job from the Admin.
 app.post('/api/retry_job', async (c) => {
-  await assertSystemManager(who(c))
+  await assertAdminRequest(who(c), 'POST /api/retry_job')
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   const retried = await retryJob(name)

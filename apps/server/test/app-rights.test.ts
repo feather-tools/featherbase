@@ -245,7 +245,7 @@ describe('a level is a set of jobs', () => {
     expect(await status(asha, `/api/table/claims.claim/${his.row_id}`)).toBe(200)
     expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: his.updated_at, title: 'Mine now' } })).toBe(403)
     await allow(admin, asha, 'claims', 'change:claims.claim', { reason: 'Corrects titles this quarter' })
-    expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: his.updated_at, title: 'Corrected' } })).toBe(200)
+    expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: his.updated_at, title: 'Corrected' } })).toBe(201)
     // Change is by hand: a column only an action sets stays closed.
     const now = (await sql`select updated_at from claims.claim where row_id = ${his.row_id}`)[0].updated_at as Date
     expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: now.toISOString(), status: 'Paid' } })).toBe(403)

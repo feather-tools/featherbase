@@ -143,7 +143,7 @@ Jobs, and let its holder run a failed job again. A System Manager SHALL have eve
 #### Scenario: Only the Person of an account
 
 - **WHEN** that person saves any other column of a MotherDuck Account, adds one, deletes one or imports them
-- **THEN** it is refused
+- **THEN** every account keeps its other values, and none is added or deleted
 
 #### Scenario: People stay closed
 

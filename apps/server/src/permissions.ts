@@ -69,8 +69,8 @@ function heldRoleRows(principals: string[]) {
       join role ro on ro.row_id = btrim(r)
       where s.table_name = 'System Settings' and s.field = 'everyone_roles'
         and ro.row_id not in ${sql(PLATFORM_ROLES)})
-    -- #1772: a level's role (app:level) is held only through App Access, below: ticked by hand on a person, or
-    -- named in the roles everyone gets, it counts for nothing.
+    -- #1772: the role a job or a level is compiled into (app:job, app:=level) is held only through what was given
+    -- (App Grant), below: ticked by hand on a person, or named in the roles everyone gets, it counts for nothing.
     select principal, role, null as app from held where role !~ '^[a-z][a-z0-9_]{0,30}:'
     union all
     select distinct h.principal, b.app_role as role, b.app from app_role_binding b
@@ -90,17 +90,35 @@ function heldRoleRows(principals: string[]) {
       and jsonb_typeof(a.manifest->'orgChartRoles') = 'array' and a.manifest->'orgChartRoles' ? o.app_role
       and jsonb_typeof(a.roles) = 'array' and a.roles ? o.app_role
     union all
-    -- #1772: the level a person holds in an app they were given, while it is in force. app-rights.ts compiles
-    -- the level's record rights into grants to this role, and gives it to no one any other way.
-    select distinct w.principal, x.app || ':' || x.level as role, x.app from wanted w
-    join featherbase.app_access x on x.person = w.principal and (x.ends_on is null or x.ends_on >= current_date)
-    join installed_app a on a.name = x.app and a.enabled and not a.activation_pending
-    union all
-    -- #1772: one more thing one person was allowed on an app's records, while it and their app are in force.
-    select distinct w.principal, e.app || ':+' || substr(md5(e.person || '|' || e.thing || '|' || e.verb), 1, 16) as role, e.app from wanted w
-    join featherbase.app_access_extra e on e.person = w.principal and e.kind = 'record' and (e.ends_on is null or e.ends_on >= current_date)
-    join featherbase.app_access x on x.person = e.person and x.app = e.app and (x.ends_on is null or x.ends_on >= current_date)
-    join installed_app a on a.name = e.app and a.enabled and not a.activation_pending
+    -- #1772: what was given, in force, to the principal or to a role they hold themselves: an app at a level, or
+    -- one job. A level gives the jobs it holds on this site (app_level_duty, worked out by app-rights.ts). One more
+    -- job counts only beside a level, in an app that has levels. The Admin is no installed app: its jobs are the
+    -- platform's own roles (app null). app:=level marks the level itself, so "has the app" is one of these roles.
+    select distinct g.principal, g.app || ':' || g.role as role, case when g.app = 'admin' then null else g.app end as app
+    from (
+      with reaching as (
+        select w.principal, x.app, x.kind, x.thing from wanted w
+        join featherbase.app_grant x on x.holder_kind = 'person' and x.holder = w.principal
+        where x.ends_on is null or x.ends_on >= current_date
+        union
+        select h.principal, x.app, x.kind, x.thing from held h
+        join featherbase.app_grant x on x.holder_kind = 'role' and x.holder = h.role
+        where (x.ends_on is null or x.ends_on >= current_date)
+          and h.role not in ${sql(PLATFORM_ROLES)} and h.role !~ '^[a-z][a-z0-9_]{0,30}:'
+      )
+      select r.principal, r.app, '=' || r.thing as role from reaching r where r.kind = 'level'
+      union
+      select r.principal, r.app, d.duty from reaching r
+      join featherbase.app_level_duty d on d.app = r.app and d.level = r.thing and d.duty <> ''
+      where r.kind = 'level'
+      union
+      select r.principal, r.app, r.thing from reaching r
+      where r.kind = 'duty' and (
+        not exists (select 1 from featherbase.app_level_duty d where d.app = r.app)
+        or exists (select 1 from reaching l where l.principal = r.principal and l.app = r.app and l.kind = 'level'))
+    ) g
+    left join installed_app a on a.name = g.app and a.enabled and not a.activation_pending
+    where g.app = 'admin' or a.name is not null
     order by principal, app nulls first, role`
 }
 
