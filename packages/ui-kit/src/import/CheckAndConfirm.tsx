@@ -2,8 +2,9 @@
 // rows, and a deliberate yes to adding rows that are already there.
 import { buttonClasses } from '../Button'
 import { inputClasses } from '../Field'
-import { fmtCount } from '../format'
+import { fmtCount, fmtInstant } from '../format'
 import { Notice } from '../Notice'
+import type { WhyAsk } from './import-run'
 import { ImportPreviewFacts, type ImportFacts } from './PreviewFacts'
 
 const ERRORS_ON_SCREEN = 5 // failures listed inline; the log keeps more
@@ -100,12 +101,12 @@ export function ConfirmUpdates({ total, typed, busy, onTyped, onGo }: {
 }
 
 /** `to`: the Tables that already hold these rows, as the person reads them. `mayMatch`: matching is a choice they have.
- *  `unfinished`: an import of this file began and did not end (#1759). */
-export function AppendWarning({ rows, to, mayMatch = true, unfinished = false, acknowledged, busy, onAcknowledge, onGo }: {
+ *  `why`: what is known of each Table's rows (#1759). */
+export function AppendWarning({ rows, to, mayMatch = true, why, acknowledged, busy, onAcknowledge, onGo }: {
   rows: number
   to: string
   mayMatch?: boolean
-  unfinished?: boolean
+  why: { to: string; ask: WhyAsk }[]
   acknowledged: boolean
   busy: boolean
   onAcknowledge: (yes: boolean) => void
@@ -113,10 +114,12 @@ export function AppendWarning({ rows, to, mayMatch = true, unfinished = false, a
 }) {
   return (
     <div className="rounded bg-caution-tint px-2 py-1 text-sm text-caution" data-testid="iw-append-warning">
-      {unfinished && 'An import of this file did not finish, so some or all of its rows may be there already. '}
+      {why.map(({ to, ask }) => ask.why === 'before'
+        && `You imported ${ask.file_name ?? 'this file'} into ${to} on ${fmtInstant(ask.at)}, and it added ${rowCount(ask.rows)}. `)}
+      {why.some(({ ask }) => ask.why === 'unfinished') && 'An import of this file did not finish, so some or all of its rows may be there already. '}
       Appending adds {fmtCount(rows)} more rows
       {' '}to {to} rather than matching existing rows.
-      {' '}{mayMatch ? 'Choose a matching column above instead, or deliberately add another set.' : !unfinished && 'Some or all of them may be there already.'}
+      {' '}{mayMatch ? 'Choose a matching column above instead, or deliberately add another set.' : why.every(({ ask }) => ask.why === 'there') && 'Some or all of them may be there already.'}
       <label className="mx-2 inline-flex items-center gap-1">
         <input type="checkbox" data-testid="iw-append-ack" checked={acknowledged}
           onChange={(e) => onAcknowledge(e.target.checked)} />

@@ -50,6 +50,20 @@ export interface RunRow { row_id: string; wrote: 'added' | 'changed' | 'unchange
 /** The row itself is read only where `whole` was asked. */
 export type StoredRow = Record<string, unknown> & { updated_at: Date; created_at: Date; created_by: string }
 
+/** #1759: a file about to be imported, as the page names it. `begun`: the run of it that page last began, not known to
+ *  have ended. */
+export interface ImportedFile { name: string | null; sheets: string[]; fingerprints: string[]; begun: string | null }
+
+/** The log keeps this much of a name. */
+const named = (value: unknown) => (typeof value === 'string' && value ? value.slice(0, 140) : null)
+
+export function importedFile(given: unknown): ImportedFile | undefined {
+  const file = given as { name?: unknown; begun?: unknown; sheets?: unknown } | null | undefined
+  if (!file || !Array.isArray(file.sheets)) return undefined
+  const of = (key: string) => (file.sheets as (Record<string, unknown> | null)[]).flatMap((sheet) => named(sheet?.[key]) ?? [])
+  return { name: named(file.name), sheets: of('name'), fingerprints: of('fingerprint'), begun: named(file.begun) }
+}
+
 const importLog = () => sql(platformRelation(tableName('Import Log')))
 
 /** The log parts of a Table's runs that this person may see: their own, and everyone's where they read import records.
@@ -175,4 +189,31 @@ export async function listRuns(person: string, meta: TableMeta, limit: number): 
   const runs: ImportRun[] = []
   for (const id of ids) runs.push((await describeRun(person, meta, parts.filter((p) => p.run_id === id))).run)
   return { runs, more: picked.length > limit }
+}
+
+/** How many of a person's imports of one file are looked at. */
+const MOST_ALIKE = 20
+
+/**
+ * #1759: this person's own last import of the file into the Table, not undone, with rows it added still there. `same`:
+ * by its contents, whatever its name; else by its name and sheet, so its rows may have been changed since. `recorded`:
+ * whether the run it began got any rows here, undone or not.
+ */
+export async function broughtBefore(person: string, meta: TableMeta, file: ImportedFile): Promise<{ run: { file_name: string | null; at: string; rows: number; same: boolean } | null; recorded: boolean }> {
+  const { seen } = await seenParts(person, meta.name)
+  const own = sql`${seen} and created_by = ${person}`
+  const same = sql`fingerprint = any(${file.fingerprints}::text[])`
+  const alike = await sql<{ run_id: string; same: boolean }[]>`select run_id, coalesce(bool_or(${same}), false) as same from ${importLog()}
+    where ${own} and reverted_at is null and inserted > 0 and (${same} or (file_name = ${file.name} and sheet_name = any(${file.sheets}::text[])))
+    group by run_id order by 2 desc, max(created_at) desc limit ${MOST_ALIKE}`
+  const recorded = !!file.begun && (await sql`select 1 from ${importLog()} where ${own} and run_id = ${file.begun} limit 1`).length > 0
+  for (const run of alike) {
+    const parts = await sql<RunPart[]>`select * from ${importLog()} where ${own} and run_id = ${run.run_id} order by created_at, part, row_id`
+    const added = touchedBy(parts).filter((t) => t.action === 'inserted')
+    const now = new Map((await sql<StoredRow[]>`select ${sql(meta.row_key)} as row_id, created_at from ${sql(await tableRelation(meta.name))}
+      where ${sql(meta.row_key)} = any(${added.map((t) => t.row_id)})`).map((row) => [String(row.row_id), row]))
+    if (!added.some((t) => isTheAddedRow(t, now.get(t.row_id)))) continue
+    return { recorded, run: { file_name: parts.find((p) => p.file_name)?.file_name ?? null, at: parts[0].created_at.toISOString(), rows: total(parts, 'inserted'), same: run.same } }
+  }
+  return { run: null, recorded }
 }

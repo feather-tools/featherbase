@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { observeUnchangedRows, planImport, same, saveImportedRow } from '../import-corrections'
 import { getDoc } from '../document'
 import { createHash } from 'node:crypto'
+import { broughtBefore, importedFile } from '../import-runs'
 import { quoteIdent } from '../sql-identifier'
 import { actionTransaction } from '../action-transaction'
 import { AppError, errorMessage, orWhenRefused } from '../errors'
@@ -427,7 +428,11 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           const matched = matches.filter((r) => r.action === 'update').length
           key_candidates.push({ column, matched, complete: matched === rows.length, can_match })
         }
-        return { key_candidates, ...(args.count_rows_there ? { rows_there: await countRowsThere(meta, rows, readable, user.row_id) } : {}) }
+        const file = importedFile(args.file)
+        // #1759: only a question to ask first, so an import goes on without its answer.
+        const before = file && await broughtBefore(user.row_id, meta, file).catch(() => undefined)
+        const unique = columns.filter((c) => c === ROW_KEY || meta.columns.some((d) => d.column_name === c && d.unique))
+        return { key_candidates, ...(before ? { before: { ...before, unique } } : {}), ...(args.count_rows_there ? { rows_there: await countRowsThere(meta, rows, readable, user.row_id) } : {}) }
       })
     }
 
@@ -716,6 +721,8 @@ export async function writeImportLog(
       run_id: str(ctx.run_id),
       // #206: the file-import all of this run's targets belong to.
       batch_id: str(ctx.batch_id),
+      // #1759: what the same file is recognised by under another name.
+      fingerprint: str(ctx.fingerprint),
       touched: touched.length ? touched : undefined,
     },
     user,

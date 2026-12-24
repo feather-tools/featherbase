@@ -790,10 +790,10 @@ Then the check is refused, saying they can't match on a column they can't read
 
 When an import into an existing table stops with rows sent, or perhaps sent, it
 SHALL say how many were sent. Without a matching column it SHALL then ask before
-adding the file's rows again, saying that the import did not finish: on any page
-of that browser, in the Admin or an app, until the file is in or the person
-signs out. On an app's page, no other file SHALL be taken while a check or an
-import is running.
+adding the file's rows again. While the server has not answered for the rows on
+their way, that browser SHALL ask on any page, saying the import did not finish.
+On an app's page, no other file SHALL be taken while a check or an import is
+running.
 
 #### Scenario: The connection drops part-way
 
@@ -819,3 +819,31 @@ import is running.
 
 - **WHEN** someone else signs in and picks that file
 - **THEN** the first person's unfinished import is not mentioned to them
+
+### Requirement: A file already imported is asked about
+
+Before an import adds rows without a matching column, it SHALL ask if the person
+already imported that file into the table and rows it added are still there, and
+say which file, when and how many rows. The file is known by its contents under
+any name, or by its name and sheet when some of its rows are there. An undone
+import SHALL NOT count, nor a file whose rows each carry a value the table takes
+only once. Only the person's own imports SHALL be told of, and an import SHALL
+go on when this can't be answered.
+
+#### Scenario: The session ended part-way
+
+- **WHEN** an import of 700 rows stops after 500 because the session ended, and
+  the person signs in again, on any computer, and imports the same file
+- **THEN** it says that they imported the file, when, and that it added 500
+  rows, and asks before adding any
+
+#### Scenario: Some rows were refused
+
+- **WHEN** a file of 30 rows went in but for 3 refused ones, and the person
+  corrects those and imports the file again
+- **THEN** it says that the file added 27 rows, and asks before adding any
+
+#### Scenario: Next week's file has the same name
+
+- **WHEN** a file has the name of an earlier one, and none of its rows are there
+- **THEN** it is imported without a question

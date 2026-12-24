@@ -11,6 +11,7 @@ import type { PlatformCalls } from '../platform'
 import { fmtCount } from '../format'
 import { failureMessage } from '../refusal'
 import { recall, remember, signedInPerson } from '../tab-memory'
+import type { ParsedSheet } from './parse-file'
 
 // Named import threshold (packages/shared/src/import.ts): rows per :import call; log rows are per part. Previously
 // declared once per caller.
@@ -42,17 +43,47 @@ type Posts = Pick<PlatformCalls, 'post'>
 
 interface KeyQuestion { table: string; rows: CoercedRow[]; columns: string[] }
 
-export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts, false)).candidates
+export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts)).candidates
 
-/** #1759: whether adding these rows would add them again: a column of theirs matches one stored row each, or every row
- *  is there already, once or more. */
-export async function rowsAlreadyThere(calls: Posts, opts: KeyQuestion): Promise<boolean> {
-  const { candidates, all_there } = await analyze(calls, opts, true)
-  return all_there || candidates.some((c) => c.complete)
+/** #1759: why to ask before adding a file's rows. `before`: the person imported this file into the Table already.
+ *  `unfinished`: an import of it began here and got no answer. `there`: the rows are there, whoever brought them. */
+export type WhyAsk = { why: 'before'; file_name: string | null; at: string; rows: number } | { why: 'unfinished' } | { why: 'there' }
+
+/** What the server knows of this person's imports of the file (import-runs.ts). `same`: by its contents, not only its
+ *  name. `recorded`: whether the run this page last began got any rows in. `unique`: columns that take a value once. */
+interface BroughtBefore { run: { file_name: string | null; at: string; rows: number; same: boolean } | null; recorded: boolean; unique: string[] }
+
+/** #1759: whether adding these rows may add some a second time, and why. Null: nothing says so. */
+export async function askBeforeAdding(calls: Posts, opts: KeyQuestion & { file: string; sheets: ParsedSheet[] }): Promise<WhyAsk | null> {
+  const begun = unansweredRun(opts.table, opts.file, opts.sheets.map((s) => s.sheetName))
+  const file = { name: opts.file, begun, sheets: await Promise.all(opts.sheets.map(async (s) => ({ name: s.sheetName, fingerprint: await fingerprintOf(s) }))) }
+  const { candidates, all_there, some_there, before, once } = await analyze(calls, opts, file)
+  // Without an answer about the file, the page goes by what it knows itself.
+  const run = once ? null : before?.run
+  if (run && (run.same || some_there)) return { why: 'before', file_name: run.file_name, at: run.at, rows: run.rows }
+  if (begun && !once && !before?.recorded) return { why: 'unfinished' }
+  return all_there || candidates.some((c) => c.complete) ? { why: 'there' } : null
 }
 
-async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Promise<{ candidates: ImportKeyCandidate[]; all_there: boolean }> {
-  if (!opts.rows.length) return { candidates: [], all_there: false }
+const fingerprints = new WeakMap<ParsedSheet, Promise<string | undefined>>()
+/** #1759: a digest of a sheet's contents: the same file is known by it under any name, and nothing in it can be read
+ *  back. Undefined where the browser makes none; the file's name is left then. */
+export function fingerprintOf(sheet: ParsedSheet): Promise<string | undefined> {
+  const made = fingerprints.get(sheet) ?? (async () => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([sheet.headers, sheet.rows])))
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 32)
+  })().catch(() => undefined)
+  fingerprints.set(sheet, made)
+  return made
+}
+
+interface Analysis { candidates: ImportKeyCandidate[]; all_there: boolean; some_there: boolean; before?: BroughtBefore; once: boolean }
+
+/** `file` given: also how many of the rows are there, and what is known of the file. `once`: every row carries a value
+ *  its column takes only once, so none can go in twice. */
+async function analyze(calls: Posts, opts: KeyQuestion, file?: object): Promise<Analysis> {
+  const answer: Analysis = { candidates: [], all_there: !!file, some_there: false, once: false }
+  if (!opts.rows.length) return { ...answer, all_there: false }
   // Check the whole target (including grouped sheets) before chunking:
   // otherwise the same key in different parts looks one-to-one to the server.
   const columns = [...new Set(opts.columns)]
@@ -65,21 +96,28 @@ async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Pro
     }
     return true
   })
-  let candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
-  let all_there = countRows
-  for (let at = 0; at < opts.rows.length && (candidates.length || all_there); at += IMPORT_CHUNK) {
+  answer.candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
+  // A file of a name imported before counts as brought once one of its rows is there.
+  const looking = () => !!answer.before?.run && !answer.before.run.same && !answer.some_there
+  for (let at = 0; at < opts.rows.length && (answer.candidates.length || answer.all_there || looking()); at += IMPORT_CHUNK) {
     const chunk = opts.rows.slice(at, at + IMPORT_CHUNK)
-    const res = await calls.post<{ key_candidates: ImportKeyCandidate[]; rows_there?: number }>(
+    const count = answer.all_there || looking()
+    const res = await calls.post<{ key_candidates: ImportKeyCandidate[]; rows_there?: number; before?: BroughtBefore }>(
       `/api/table/${encodeURIComponent(opts.table)}:import`,
-      { analyze_keys: true, columns: all_there ? columns : eligible, rows: chunk.map((r) => r.values), ...(all_there ? { count_rows_there: true } : {}) },
+      { analyze_keys: true, columns: count ? columns : eligible, rows: chunk.map((r) => r.values), ...(count ? { count_rows_there: true } : {}), ...(at ? {} : { file }) },
     )
-    all_there &&= res.rows_there === chunk.length
-    candidates = candidates.flatMap((candidate) => {
+    if (!at) {
+      answer.before = res.before
+      answer.once = !!res.before?.unique.some((column) => eligible.includes(column))
+    }
+    answer.all_there &&= res.rows_there === chunk.length
+    answer.some_there ||= !!res.rows_there
+    answer.candidates = answer.candidates.flatMap((candidate) => {
       const part = res.key_candidates.find((c) => c.column === candidate.column)
       return part ? [{ column: candidate.column, matched: candidate.matched + part.matched, complete: candidate.complete && part.complete, can_match: candidate.can_match && part.can_match }] : []
     })
   }
-  return { candidates, all_there }
+  return answer
 }
 
 export interface ImportRunReport {
@@ -201,53 +239,48 @@ export async function sendImportRun(calls: Posts, opts: {
 // Errors of runs that had rows in when they stopped.
 const partlySent = new WeakSet<Error>()
 
-/** No answer, or one from a gateway that can't say whether the server finished: the rows sent may be in. */
+/** No answer, one from a gateway that can't say whether the server finished, or a yes cut off half-way: the rows sent
+ *  may be in. */
 function mayHaveLanded(err: unknown): boolean {
   const { status } = err as { status?: number }
-  return !status || status >= 500
+  return !status || status < 400 || status >= 500
 }
 
-// #1759: the files whose import began and did not end, so that adding their rows again is asked about: also after a
-// reload, in another tab, or when the page was left while rows were on their way. Kept in the browser under the person
-// who signed in, until the file goes in or they sign out; and in this page, for a browser that keeps nothing.
+// #1759: the server knows what every import put in, once a batch is done. What it can't say yet is known here: the run
+// a page began and has had no last answer to, so that a page left or reloaded meanwhile doesn't add the rows again. It
+// is the browser's, under who signed in (and this page's, where the browser keeps nothing), and only for as long as a
+// batch can take.
 type FileInTable = readonly [table: string, file: string, sheets: readonly string[]]
-const PART = 'unfinished-imports'
-const inThisPage = new Set<string>()
-/** The files not marked when their latest run began: a refusal of its first part leaves them unmarked again. */
-const newlyMarked = new Set<string>()
+type Runs = Record<string, { run: string; at: number }>
+const PART = 'unanswered-imports'
+const A_BATCH_TAKES = 5 * 60_000
+let inThisPage: Runs = {}
 const fileKey = (...file: FileInTable) => JSON.stringify([signedInPerson() ?? null, ...file])
 
-function mark(key: string, unfinished: boolean): void {
-  if (unfinished) inThisPage.add(key)
-  else inThisPage.delete(key)
+function begunRuns(): Runs {
   const person = signedInPerson()
-  if (!person) return
-  const others = (recall<string[]>(person, PART, 'browser') ?? []).filter((k) => k !== key)
-  remember(person, PART, unfinished ? [...others, key] : others, 'browser')
+  const all = { ...inThisPage, ...(person ? recall<Runs>(person, PART, 'browser') : {}) }
+  return Object.fromEntries(Object.entries(all).filter(([, { at }]) => Date.now() - at < A_BATCH_TAKES))
+}
+function keepRuns(runs: Runs): void {
+  inThisPage = runs
+  const person = signedInPerson()
+  if (person) remember(person, PART, runs, 'browser')
 }
 
-export function importStopped(...file: FileInTable): boolean {
-  const key = fileKey(...file), person = signedInPerson()
-  return inThisPage.has(key) || (!!person && !!recall<string[]>(person, PART, 'browser')?.includes(key))
+/** Before a run's first rows are sent. */
+export const importStarted = (run: string, ...file: FileInTable): void => keepRuns({ ...begunRuns(), [fileKey(...file)]: { run, at: Date.now() } })
+/** The run began here that may still be putting this file's rows in. */
+export const unansweredRun = (...file: FileInTable): string | undefined => begunRuns()[fileKey(...file)]?.run
+export function importFinished(...file: FileInTable): void {
+  const { [fileKey(...file)]: _, ...others } = begunRuns()
+  keepRuns(others)
 }
-
-/** Before the first rows are sent: nothing runs any more when the page is closed or reloaded half-way. */
-export function importStarted(...file: FileInTable): void {
-  const key = fileKey(...file)
-  if (importStopped(...file)) newlyMarked.delete(key)
-  else newlyMarked.add(key)
-  mark(key, true)
-}
-
-export const importFinished = (...file: FileInTable): void => mark(fileKey(...file), false)
 
 /** What may be in of a run that failed while sending. Null when nothing is: the server refused its first part. */
 export function noteStoppedImport(err: unknown, ...file: FileInTable): string | null {
-  const partly = err instanceof Error && partlySent.has(err)
-  if (!partly && !mayHaveLanded(err)) {
-    if (newlyMarked.has(fileKey(...file))) importFinished(...file)
-    return null
-  }
-  mark(fileKey(...file), true)
-  return partly ? `${err.message}.` : 'The import was not answered. Some rows may have been imported: check before importing again.'
+  if (err instanceof Error && partlySent.has(err)) return `${err.message}.`
+  if (mayHaveLanded(err)) return 'The import was not answered. Some rows may have been imported: check before importing again.'
+  importFinished(...file)
+  return null
 }
