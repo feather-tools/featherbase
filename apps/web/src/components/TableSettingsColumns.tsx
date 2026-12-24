@@ -260,7 +260,6 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
       <form className="flex flex-col gap-3" data-testid="add-column-pane"
         onSubmit={(e) => {
           e.preventDefault()
-          if (problem) return
           save.mutate({ columns: [...def.columns, ...columnsToAdd(adding) as unknown as ColumnDef[]] }, { onSuccess: () => onAdded(adding.column_name.trim()) })
         }}>
         <label className={field}>Label
