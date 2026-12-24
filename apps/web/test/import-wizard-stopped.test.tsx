@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/import-session'
+import { forgetPerson } from '@featherbase/ui-kit/tab-memory'
 import { makeTable } from 'server/test/fixtures'
 
 beforeEach(() => clearSession())
@@ -92,6 +93,89 @@ test('an import cut short by leaving the page while rows were on their way is as
   await press(user)
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('An import of this file did not finish, so some or all of its rows may be there already.')
   expect(sent).toHaveBeenCalledTimes(1)
+}, 60_000)
+
+/** The real server saves each batch, up to the one `cut` answers itself. */
+function cutAt(batch: number, cut: (saved: () => Promise<Response>) => Promise<Response>) {
+  const server = globalThis.fetch
+  let part = 0
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = /:import$/.test(String(input)) && typeof init?.body === 'string' ? JSON.parse(init.body) as { analyze_keys?: boolean; dry_run?: boolean } : null
+    return body && !body.analyze_keys && !body.dry_run && ++part === batch ? cut(() => server(input, init)) : server(input, init)
+  })
+}
+/** Signed out and in again, on a page opened anew: this browser remembers nothing of the import. */
+async function comeBack(admin: Parameters<typeof renderApp>[1], open: { unmount: () => void }, address: string) {
+  open.unmount()
+  clearSession()
+  forgetPerson()
+  sessionStorage.clear()
+  return renderApp(address, admin)
+}
+const ZONES = '/featherbase/admin/import?table=Iws%20Zone'
+const many = Array.from({ length: 700 }, (_, i) => `Z${i},${i}`)
+const zonesHeld = async (admin: { get<T>(path: string): Promise<T> }) => (await admin.get<{ count: number }>('/api/table/Iws%20Zone:count')).count
+
+test('the session ends part-way: after signing in again, the same file is asked about', async ({ admin }) => {
+  await makeTable(admin, { name: 'Iws Zone', columns: ['zone', 'pop:Int'] })
+  const first = await renderApp(ZONES, admin)
+  cutAt(2, async () => Response.json({ error: { type: 'PermissionError', message: 'No longer allowed' } }, { status: 403 }))
+  const user = userEvent.setup()
+  await upload('zones-signed-out.csv', 'zone,pop', many)
+  await press(user)
+  await screen.findByText(/The first 500 of 700 rows were already sent/)
+  await comeBack(admin, first, ZONES)
+  await upload('zones-signed-out.csv', 'zone,pop', many)
+  await press(user)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/You imported zones-signed-out\.csv into Iws Zone on .*, and it added 500 rows\. Appending adds 700 more rows/)
+  expect(await zonesHeld(admin)).toBe(500)
+}, 60_000)
+
+test('a batch the server saved, whose answer was cut off half-way, is asked about', async ({ admin }) => {
+  await makeTable(admin, { name: 'Iws Zone', columns: ['zone', 'pop:Int'] })
+  await renderApp(ZONES, admin)
+  cutAt(1, async (saved) => { await saved(); return new Response('{"inserted": 2, "fai', { status: 200, headers: { 'content-type': 'application/json' } }) })
+  const user = userEvent.setup()
+  // One of them is refused, so not every row is there.
+  await upload('zones-half.csv', 'zone,pop', ['Z1,1', 'Z2,2', 'Z3,many'])
+  await press(user)
+  expect(await screen.findByText(/Some rows may have been imported/)).toBeInTheDocument()
+  await press(user)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/and it added 2 rows/)
+  expect(await zonesHeld(admin)).toBe(2)
+}, 60_000)
+
+test('an import that made its Table and stopped part-way is asked about when its file is picked again', async ({ admin }) => {
+  const NEW = '/featherbase/admin/import'
+  const first = await renderApp(NEW, admin)
+  cutAt(2, async () => { throw new TypeError('Failed to fetch') })
+  const user = userEvent.setup()
+  await upload('Iws Zone.csv', 'zone,pop', many)
+  await press(user)
+  await waitFor(async () => expect(await zonesHeld(admin)).toBe(500), { timeout: 20_000 })
+  await screen.findByTestId('iw-done')
+  await comeBack(admin, first, ZONES)
+  await upload('Iws Zone.csv', 'zone,pop', many)
+  await press(user)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/and it added 500 rows/)
+  expect(await zonesHeld(admin)).toBe(500)
+}, 60_000)
+
+test('a file imported but for its refused rows is asked about, as it was and once corrected', async ({ admin }) => {
+  await makeTable(admin, { name: 'Iws Zone', columns: ['zone', 'pop:Int'] })
+  const zones = (first: string) => Array.from({ length: 30 }, (_, i) => `Z${i},${i < 3 ? first : i}`)
+  const user = userEvent.setup()
+  let open = await renderApp(ZONES, admin)
+  await upload('zones-bad.csv', 'zone,pop', zones('many'))
+  await press(user)
+  expect(await screen.findByTestId('iw-result-0')).toHaveTextContent(/27/)
+  for (const rows of [zones('many'), zones('9')]) {
+    open = await comeBack(admin, open, ZONES)
+    await upload('zones-bad.csv', 'zone,pop', rows)
+    await press(user)
+    expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/You imported zones-bad\.csv .*, and it added 27 rows/)
+  }
+  expect(await zonesHeld(admin)).toBe(27)
 }, 60_000)
 
 test('rows that are there twice already are warned about like rows that are there once', async ({ admin }) => {

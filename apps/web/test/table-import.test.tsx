@@ -7,13 +7,13 @@ import { PlatformProvider, TableImport, type PlatformCalls } from '@featherbase/
 
 afterEach(cleanup)
 
-type Body = { analyze_keys?: boolean; dry_run?: boolean; rows: unknown[] }
+type Body = { analyze_keys?: boolean; dry_run?: boolean; rows: unknown[]; context?: { fingerprint?: string }; file?: { name: string; begun?: string; sheets: { name: string; fingerprint?: string }[] } }
 const OPTIONS = { label: 'Item', may_add: true, may_change: true, reason: null, last_match: null, match_on: ['row_id', 'code'], columns: [{ column_name: 'code', label: 'Code', column_type: 'Data' }] }
 
-function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false, there = 0 } = {}) {
+function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false, there = 0, before = undefined as object | undefined } = {}) {
   const sent = vi.fn(write)
   const post = async (_path: string, body: Body) => {
-    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [], rows_there: there }
+    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [], rows_there: there, before }
     if (body.dry_run) return { valid: body.rows.length, changed: 0, unchanged: 0, failed: [] }
     return sent(body)
   }
@@ -54,28 +54,79 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   expect(sent).toHaveBeenCalledTimes(2)
 })
 
-test('an import cut short by leaving the page is asked about when the same file is picked again', async () => {
-  const sent = open(() => new Promise(() => {}))
+const YES = { run: null, recorded: false, unique: [] as string[] }
+const RUN = { file_name: 'many.csv', at: '2026-12-24T09:35:00Z', rows: 500, same: true }
+
+test('a first batch still on its way when the page was left is asked about', async () => {
+  const sent = open(() => new Promise(() => {}), { before: YES })
   await pick(csv('left.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
   cleanup()
-  open(sent)
+  open(sent, { before: YES })
   await pick(csv('left.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('An import of this file did not finish, so some or all of its rows may be there already.')
   expect(sent).toHaveBeenCalledTimes(1)
+  // Once the server has it on record, only what the server says counts: here, that it was undone.
+  cleanup()
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, recorded: true } })
+  await pick(csv('left.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  expect(await screen.findByTestId('iw-result-0')).toHaveTextContent('Imported 3 rows')
+})
+
+test('a file the person already imported is asked about, naming the file, when and how many rows', async () => {
+  const sent = open(async (body) => ({ inserted: body.rows.length, failed: [] }), { before: { ...YES, run: RUN } })
+  await pick(csv('copy.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  const warning = await screen.findByTestId('iw-append-warning')
+  expect(warning).toHaveTextContent(/You imported many\.csv into Item on 24-Dec-2026 .*, and it added 500 rows\. Appending adds 3 more rows/)
+  expect(sent).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByTestId('iw-append-ack'))
+  await userEvent.click(screen.getByTestId('iw-append-go'))
+  await screen.findByTestId('iw-result-0')
+  expect(sent.mock.calls[0]![0].context!.fingerprint).toMatch(/^[0-9a-f]{32}$/)
+})
+
+test('another file of the same name is asked about only when some of its rows are there', async () => {
+  const run = { ...RUN, same: false }
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run }, there: 1 })
+  await pick(csv('weekly.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('it added 500 rows')
+  cleanup()
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run } })
+  await pick(csv('weekly.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  await screen.findByTestId('iw-result-0')
+})
+
+test('rows that carry their own ids cannot go in twice, so nobody is asked', async () => {
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run: RUN, unique: ['code'] } })
+  await pick(csv('many.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  await screen.findByTestId('iw-result-0')
 })
 
 test('an import the server refused whole is not asked about', async () => {
   let refuse = true
-  open(async ({ rows }) => { if (refuse) throw Object.assign(new Error('No create permission'), { status: 403 }); return { inserted: rows.length, failed: [] } })
+  open(async ({ rows }) => { if (refuse) throw Object.assign(new Error('No create permission'), { status: 403 }); return { inserted: rows.length, failed: [] } }, { before: YES })
   await pick(csv('refused.csv', ['A']))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
   await screen.findByTestId('iw-error')
   refuse = false
   await userEvent.click(screen.getByTestId('iw-import'))
   expect(await screen.findByTestId('iw-result-0')).toHaveTextContent('Imported 1 row')
+})
+
+test('an answer cut off after the server said yes does not say the rows stayed out', async () => {
+  open(async () => { throw Object.assign(new Error('Request failed (200)'), { status: 200 }) })
+  await pick(csv('cut.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('Some rows may have been imported')
+  await userEvent.click(screen.getByTestId('iw-import'))
+  await screen.findByTestId('iw-append-warning')
 })
 
 test('a gateway error does not say the rows stayed out, so the next press asks', async () => {
