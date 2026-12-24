@@ -10,6 +10,7 @@ import { splitForSend, type CoercedRow } from 'shared'
 import type { PlatformCalls } from '../platform'
 import { fmtCount } from '../format'
 import { failureMessage } from '../refusal'
+import { recall, remember, signedInPerson } from '../tab-memory'
 
 // Named import threshold (packages/shared/src/import.ts): rows per :import call; log rows are per part. Previously
 // declared once per caller.
@@ -206,19 +207,47 @@ function mayHaveLanded(err: unknown): boolean {
   return !status || status >= 500
 }
 
-// #1759: the files whose import stopped with rows in, or perhaps in, for as long as the page is open: adding them again
-// is asked about, also when the same file is picked again or the person comes back from looking at the list.
-const stoppedFiles = new Set<string>()
+// #1759: the files whose import began and did not end, so that adding their rows again is asked about: also after a
+// reload, in another tab, or when the page was left while rows were on their way. Kept in the browser under the person
+// who signed in, until the file goes in or they sign out; and in this page, for a browser that keeps nothing.
 type FileInTable = readonly [table: string, file: string, sheets: readonly string[]]
-const fileKey = (...file: FileInTable) => JSON.stringify(file)
+const PART = 'unfinished-imports'
+const inThisPage = new Set<string>()
+/** The files not marked when their latest run began: a refusal of its first part leaves them unmarked again. */
+const newlyMarked = new Set<string>()
+const fileKey = (...file: FileInTable) => JSON.stringify([signedInPerson() ?? null, ...file])
 
-export const importStopped = (...file: FileInTable): boolean => stoppedFiles.has(fileKey(...file))
-export const importFinished = (...file: FileInTable): void => { stoppedFiles.delete(fileKey(...file)) }
+function mark(key: string, unfinished: boolean): void {
+  if (unfinished) inThisPage.add(key)
+  else inThisPage.delete(key)
+  const person = signedInPerson()
+  if (!person) return
+  const others = (recall<string[]>(person, PART, 'browser') ?? []).filter((k) => k !== key)
+  remember(person, PART, unfinished ? [...others, key] : others, 'browser')
+}
 
-/** Remember a run that failed while sending, and say what may be in. Null when nothing is: the server refused its first part. */
+export function importStopped(...file: FileInTable): boolean {
+  const key = fileKey(...file), person = signedInPerson()
+  return inThisPage.has(key) || (!!person && !!recall<string[]>(person, PART, 'browser')?.includes(key))
+}
+
+/** Before the first rows are sent: nothing runs any more when the page is closed or reloaded half-way. */
+export function importStarted(...file: FileInTable): void {
+  const key = fileKey(...file)
+  if (importStopped(...file)) newlyMarked.delete(key)
+  else newlyMarked.add(key)
+  mark(key, true)
+}
+
+export const importFinished = (...file: FileInTable): void => mark(fileKey(...file), false)
+
+/** What may be in of a run that failed while sending. Null when nothing is: the server refused its first part. */
 export function noteStoppedImport(err: unknown, ...file: FileInTable): string | null {
   const partly = err instanceof Error && partlySent.has(err)
-  if (!partly && !mayHaveLanded(err)) return null
-  stoppedFiles.add(fileKey(...file))
+  if (!partly && !mayHaveLanded(err)) {
+    if (newlyMarked.has(fileKey(...file))) importFinished(...file)
+    return null
+  }
+  mark(fileKey(...file), true)
   return partly ? `${err.message}.` : 'The import was not answered. Some rows may have been imported: check before importing again.'
 }

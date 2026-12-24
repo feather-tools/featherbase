@@ -28,6 +28,7 @@ import {
   isImportableFile,
   mappedColumns,
   importFinished,
+  importStarted,
   importStopped,
   noteStoppedImport,
   parseWorkbook,
@@ -177,7 +178,7 @@ export function ImportWizard() {
     identity: string
   } | null>(null)
   const [appendWarning, setAppendWarning] = useState<{
-    targets: { index: number; table: string; rows: number }[]
+    targets: { index: number; table: string; rows: number; unfinished: boolean }[]
     acknowledged: boolean
     only?: number
     identity: string
@@ -914,7 +915,7 @@ export function ImportWizard() {
       // Recheck on EVERY click, including acknowledgement and typed-count
       // acceptance. No preview or previous confirmation reserves stored rows.
       let changes = 0
-      const overlaps: { index: number; table: string; rows: number }[] = []
+      const overlaps: { index: number; table: string; rows: number; unfinished: boolean }[] = []
       for (const [i, plan] of plans.entries()) {
         if (only !== undefined && i !== only) continue
         if (only === undefined && plan.result) continue
@@ -931,9 +932,10 @@ export function ImportWizard() {
             })
             changes += report.changed
           } else {
-            const again = plan.stopped || importStopped(plan.table, fileName!, sheetNames(plan)) ||
+            const unfinished = !!plan.stopped || importStopped(plan.table, fileName!, sheetNames(plan))
+            const again = unfinished ||
               await rowsAlreadyThere({ table: plan.table, columns: mappedColumns(plan), rows })
-            if (again) overlaps.push({ index: i, table: plan.table, rows: rows.length })
+            if (again) overlaps.push({ index: i, table: plan.table, rows: rows.length, unfinished })
           }
         } catch (err) {
           const message = refusalMessage(err, 'Import safety check failed')
@@ -996,6 +998,7 @@ export function ImportWizard() {
         // not offer to delete it.
         let creationStamped = false
         const parts = targetParts(plan)
+        if (plan.mode === 'existing') importStarted(plan.table, fileName!, sheetNames(plan))
         // #1667: one of these would refuse the whole file.
         const leaveOut = (m: number) => plan.check?.failed.filter((f) => f.sheetIndex === m)
         const toSend = (part: (typeof parts)[number]) => part.rows.length - (leaveOut(part.sheetIndex)?.filter((f) => f.forbidden).length ?? 0)
@@ -2189,6 +2192,7 @@ export function ImportWizard() {
             <AppendWarning
               rows={appendWarning.targets.reduce((n, t) => n + t.rows, 0)}
               to={appendWarning.targets.map((t) => t.table).join(', ')}
+              unfinished={appendWarning.targets.some((t) => t.unfinished)}
               acknowledged={appendWarning.acknowledged}
               busy={!!busy}
               onAcknowledge={(acknowledged) => setAppendWarning({ ...appendWarning, acknowledged })}
