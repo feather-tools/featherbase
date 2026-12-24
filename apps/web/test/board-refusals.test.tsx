@@ -112,6 +112,61 @@ test('Calendar: an event dragged by its name moves', async ({ admin }) => {
   expect(String(((await admin.get(`/api/table/${enc(SCHED)}/s1`)) as { start_date: string }).start_date).slice(0, 10)).toBe(thisMonth(5))
 })
 
+/** The board and the calendar, each with one thing to drag, where it may be dropped, and its name. */
+const DRAGS = {
+  Board: async (admin: Admin) => {
+    await seedBoard(admin)
+    await renderApp(`/featherbase/admin/table/${tableSlug(BOARD)}/view/kanban`, admin)
+    return { name: await screen.findByRole('link', { name: 'Deal One' }), thing: 'kanban-card', target: 'kanban-column-Won' }
+  },
+  Calendar: async (admin: Admin) => {
+    await seedSchedule(admin, { row_id: 's1', title: 'Kickoff', start_date: thisMonth(3) })
+    await renderApp(`/featherbase/admin/table/${tableSlug(SCHED)}/view/calendar`, admin)
+    return { name: await screen.findByRole('link', { name: 'Kickoff' }), thing: 'cal-event', target: `cal-cell-${thisMonth(5)}` }
+  },
+}
+const carried = (thing: string) => screen.getByTestId(thing).className.includes('opacity-50')
+/** Long enough for a save to have shown. */
+const settled = () => new Promise((r) => setTimeout(r, 300))
+
+for (const [view, seed] of Object.entries(DRAGS)) {
+  test(`${view}: letting go outside it, or a pointer taken away, ends the drag`, async ({ admin }) => {
+    const { name, thing, target } = await seed(admin)
+    for (const end of ['pointerUp', 'pointerCancel'] as const) {
+      fireEvent.pointerDown(name)
+      expect(carried(thing)).toBe(true)
+      document.elementFromPoint = () => document.body
+      fireEvent[end](document.body)
+      expect(carried(thing), end).toBe(false)
+      // A later click in the view is a click.
+      landOn(target)
+      fireEvent.pointerUp(screen.getByTestId(target))
+      await settled()
+      expect(within(screen.getByTestId(target)).queryByTestId(thing), end).toBeNull()
+    }
+  })
+
+  test(`${view}: Escape cancels the drag, and letting go then neither moves nor opens`, async ({ admin }) => {
+    const { name, thing, target } = await seed(admin)
+    const at = location.pathname
+    fireEvent.pointerDown(name)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(carried(thing)).toBe(false)
+    landOn(target)
+    fireEvent.pointerUp(name)
+    fireEvent.click(name)
+    await settled()
+    expect(within(screen.getByTestId(target)).queryByTestId(thing)).toBeNull()
+    expect(location.pathname).toBe(at)
+    // The next click opens it.
+    fireEvent.pointerDown(name)
+    landOn(thing)
+    fireEvent.pointerUp(name)
+    fireEvent.click(name)
+    await waitFor(() => expect(location.pathname).not.toBe(at))
+  })
+}
+
 test('Timeline: a bar resized after someone else deleted its row says why it did not change', async ({ admin }) => {
   await seedSchedule(admin, { row_id: 't1', title: 'Design', start_date: '2026-03-02', end_date: '2026-03-05' })
   await renderApp(`/featherbase/admin/table/${tableSlug(SCHED)}/view/gantt`, admin)
