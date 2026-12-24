@@ -1,5 +1,5 @@
 // #1814: the reads of a scope provider asked about many people at once. Each person's run still reads one thing at a
-// time; while every run waits on a read, the waiting reads are answered together: one that several ask for is read
+// time; once every run waits (or none has moved for a moment), the waiting reads are answered together: one that several ask for is read
 // once, and lists that differ only in whose rows they want ("person = X") become one list, handed out by that column.
 // Every run gets exactly the rows its own list would have read, in the same order.
 import type { AppScopeProviderContext } from 'shared'
@@ -14,6 +14,9 @@ interface Ask { key: string; work: Listing | (() => Promise<unknown>); settle: (
 
 /** The most rows one list answers with (getList's own limit). */
 const MOST_ROWS = 500
+/** How long the waiting reads wait for the runs still busy. A run may itself wait for another's (a promise or a lock
+ *  kept in the provider), so they never wait for good: answered early, a read is only shared by fewer. */
+const STALL_MS = 5
 
 /** What tells two reads apart, down to a value JSON alone would lose (undefined and NaN both read as null). */
 const keyOf = (parts: unknown) => JSON.stringify(parts, (_name, value: unknown) =>
@@ -41,6 +44,8 @@ export interface SharedScopeReads {
 export function sharedScopeReads(running: number, read: (table: string, args: ListArgs) => Promise<Row[]>): SharedScopeReads {
   const answers = new Map<string, Answer>()
   let waiting: Ask[] = []
+  let answering = false
+  let stall: ReturnType<typeof setTimeout> | undefined
 
   async function answer(key: string, work: () => Promise<unknown>) {
     try { answers.set(key, { json: JSON.stringify(await work()) }) } catch (error) { answers.set(key, { error }) }
@@ -80,13 +85,22 @@ export function sharedScopeReads(running: number, read: (table: string, args: Li
     }
   }
 
-  /** Once every run still going waits on a read, answer them all, one read at a time. */
+  /** Answer what waits: at once when every run still going waits, or when nothing has moved for a moment. */
+  function next(): void {
+    clearTimeout(stall)
+    if (answering || !waiting.length) return
+    if (waiting.length >= running) void answerWaiting()
+    else stall = setTimeout(() => void answerWaiting(), STALL_MS)
+  }
+
+  /** One read at a time, whoever asks meanwhile. */
   async function answerWaiting(): Promise<void> {
-    if (!waiting.length || waiting.length < running) return
+    answering = true
     const asks = waiting
     waiting = []
     const lists = new Map<string, Listing[]>()
     for (const { key, work } of new Map(asks.map((ask) => [ask.key, ask])).values()) {
+      if (answers.has(key)) continue // answered while this one waited
       if (typeof work === 'function') { await answer(key, work); continue }
       const { table, args, slot } = work
       const alike = slot ? keyOf([table, { ...args, filters: args.filters!.map((filter, i) => (i === slot.at ? [slot.column] : filter)) }]) : key
@@ -94,12 +108,14 @@ export function sharedScopeReads(running: number, read: (table: string, args: Li
     }
     for (const alike of lists.values()) await answerLists(alike)
     for (const { key, settle } of asks) settle(answers.get(key)!)
+    answering = false
+    next()
   }
 
   async function ask(key: string, work: Ask['work']): Promise<unknown> {
     const given = answers.get(key) ?? await new Promise<Answer>((settle) => {
       waiting.push({ key, work, settle })
-      void answerWaiting()
+      next()
     })
     if ('error' in given) throw given.error
     return JSON.parse(given.json) // each run gets rows of its own
@@ -113,7 +129,7 @@ export function sharedScopeReads(running: number, read: (table: string, args: Li
     once: <T>(key: readonly unknown[], work: () => Promise<T>) => ask(keyOf(key), work) as Promise<T>,
     done() {
       running--
-      void answerWaiting()
+      next()
     },
   }
 }

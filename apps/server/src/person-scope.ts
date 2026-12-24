@@ -61,7 +61,8 @@ export async function resolvePersonScope(user: string, binding: ScopeProviderBin
 const TOGETHER = 250
 
 /** #1814: resolvePersonScope for many people, with their reads shared (shared-scope-reads.ts): each one's places, or
- *  why they have none, as when asked alone. The one difference: a read that fails fails everyone it was shared by. */
+ *  why they have none, as when asked alone. The one difference: a read the database refuses ends the transaction, so it
+ *  can refuse everyone in that group of people, not only those who asked for it. */
 export async function resolvePersonScopes(users: readonly string[], binding: ScopeProviderBinding | undefined): Promise<Map<string, PersonScope | NoPersonScope>> {
   if (!binding) throw new NoPersonScope('configuration')
   const answers = new Map<string, PersonScope | NoPersonScope>()
