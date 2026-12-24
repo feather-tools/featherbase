@@ -15,7 +15,7 @@ const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
 function said(row_id: string, by: typeof KAVITHA, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
   return {
     row_id, content, created_by: by.row_id, author_name: by.name, created_at: '2026-12-21T09:40:00', updated_at: '2026-12-21T09:40:00', kind: 'Comment',
-    reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more,
+    reply_to: null, reply_as: null, question: null, may: ['reply'], ...more,
   }
 }
 const open = { state: 'Open' as const, with: KAVITHA, needed_by: '2026-12-24', overdue: false, passes: [] }
@@ -52,15 +52,13 @@ describe('the writing box', () => {
     expect(kinds().getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  test('only a note can be kept to oneself, and changing the kind keeps the words', async () => {
+  test('changing the kind keeps the words, and none asks who sees them', async () => {
     const { onComment } = draw()
-    const seen = () => screen.getByRole('combobox', { name: 'Seen by' })
-    expect(within(seen()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Seen by: Everyone who can open this'])
     await userEvent.type(writing().getByRole('textbox'), 'Yearly price')
     await press('Note', screen.getByRole('group', { name: 'Kind' }))
-    await userEvent.selectOptions(seen(), 'Seen by: Only me')
+    expect(screen.queryByText(/Seen by/)).toBeNull()
     await press('Keep Note')
-    expect(onComment).toHaveBeenCalledWith({ kind: 'Note', content: 'Yearly price', only_me: true })
+    expect(onComment).toHaveBeenCalledWith({ kind: 'Note', content: 'Yearly price' })
   })
 
   test('a question goes to one person, found by name, with a date where given', async () => {
@@ -205,10 +203,9 @@ describe('a conversation', () => {
   })
 
   test('a web address in the words is a link, without the full stop after it', () => {
-    draw({ comments: [said('N', ARUN, 'See https://example.com/jam. Then call.', { kind: 'Note', only_me: true })] })
+    draw({ comments: [said('N', ARUN, 'See https://example.com/jam. Then call.', { kind: 'Note' })] })
     expect(screen.getByRole('link', { name: 'https://example.com/jam' })).toHaveAttribute('href', 'https://example.com/jam')
     expect(entry('Note by Arun Das')).toHaveTextContent('See https://example.com/jam. Then call.')
-    expect(screen.getByText('Only you')).toBeInTheDocument()
   })
 
   test('replies are folded behind their count; the answer is always in view, above them', async () => {
@@ -398,8 +395,7 @@ describe('under any comment', () => {
   test.each([
     ['someone else', { may: ['reply'] }, ['Copy Link']],
     ['a question', { kind: 'Question', may: ['edit'], question: open }, ['Copy Link', 'Edit']],
-    ['a note only its writer sees', { kind: 'Note', may: ['edit'], only_me: true }, ['Copy Link', 'Edit']],
-    ['any other note', { kind: 'Note', may: ['edit'] }, ['Copy Link', 'Edit', 'Change Its Kind']],
+    ['a note', { kind: 'Note', may: ['edit'] }, ['Copy Link', 'Edit', 'Change Its Kind']],
   ] satisfies [string, Partial<ConversationComment>, string[]][])('More, for %s', async (_, more, items) => {
     draw({ comments: [said('C', PRIYA, 'Call before noon', more)] })
     await press('More')

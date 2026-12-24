@@ -23,9 +23,7 @@ describe('a comment written directly', () => {
     await expectRefused(say(w.asha, w.racks, 'Who?', { kind: 'Question' }), 417, 'who the question is for')
     await expectRefused(ask(w.asha, w.racks, w.asha, 'Me?'), 417, 'someone else')
     await expectRefused(say(w.asha, w.racks, 'x', { asked_of: w.ravi.user }), 417, 'Only a question')
-    await expectRefused(say(w.asha, w.racks, 'x', { only_me: true }), 417, 'Only a note')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_as: 'Ask Again' }), 417)
-    await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, only_me: true }), 417, 'Only a note')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, reply_as: 'Ask Again' }), 417, 'Only a question can be asked again')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, kind: 'Note' }), 417, 'plain comment')
     await expectRefused(say(w.asha, w.lakeside, 'x', { reply_to: plain }), 417, 'not on this record')
@@ -139,13 +137,13 @@ test('only its writer changes what a comment is', async ({ admin, createUser }) 
   expect((await one(w.ravi, w.racks, 'We buy two'))!.kind).toBe('Decision')
 })
 
-test('a reply stays a plain comment, and a note kept to oneself stays a note', async ({ admin, createUser }) => {
+test('a reply stays a plain comment, and a note may become a decision', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const reply = await say(w.asha, w.racks, 'From Monday', { reply_to: await say(w.asha, w.racks, 'We buy two') })
   await expectRefused(edit(w.asha, reply, { kind: 'Decision' }), 417)
-  const note = await say(w.asha, w.racks, 'Ask for a discount', { kind: 'Note', only_me: true })
-  await expectRefused(edit(w.asha, note, { kind: 'Decision' }), 417)
-  expect((await one(w.asha, w.racks, 'Ask for a discount'))!).toMatchObject({ kind: 'Note', only_me: true })
+  const note = await say(w.asha, w.racks, 'Ask for a discount', { kind: 'Note' })
+  await edit(w.asha, note, { kind: 'Decision' })
+  expect((await one(w.ravi, w.racks, 'Ask for a discount'))!.kind).toBe('Decision')
 })
 
 test('only a question is passed on or closed', async ({ admin, createUser }) => {

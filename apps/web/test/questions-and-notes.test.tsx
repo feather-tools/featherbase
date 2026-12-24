@@ -104,7 +104,7 @@ test('the sidebar row unfolds to the waiting questions, stays unfolded, and each
 
 test('notes are found by their words, and decisions by reach', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
-  await say(w.asha, w.racks, 'Call before noon', { kind: 'Note', only_me: true })
+  await say(w.asha, w.racks, 'Call before noon', { kind: 'Note' })
   await say(w.asha, w.lakeside, 'Repair form: https://example.com/form', { kind: 'Note' })
   await say(w.ravi, w.racks, 'We buy from the second one', { kind: 'Decision' })
   await say(w.ravi, w.lakeside, 'Closed on Sundays', { kind: 'Decision' })
@@ -114,7 +114,7 @@ test('notes are found by their words, and decisions by reach', async ({ admin, c
   expect(await screen.findByText('Nothing Here')).toBeInTheDocument()
   await userEvent.click(await screen.findByRole('tab', { name: 'My Notes 2' }))
   for (const item of await items()) expect(within(item).getByText(fmtDay(new Date()))).toBeInTheDocument()
-  expect((await items()).map((i) => [i.textContent!.includes('Only you'), i.textContent!.includes('Everyone who can open it')])).toEqual([[false, true], [true, false]])
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Note', 'About', 'Written'])
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'repair')
   await waitFor(async () => expect(await items()).toHaveLength(1))
   expect(screen.getByRole('link', { name: 'https://example.com/form' })).toHaveAttribute('href', 'https://example.com/form')
@@ -172,7 +172,7 @@ test('an answer begun here is on its record, and one begun there is here (#1777)
 test('a list that could not be read is asked for again, and a long one shows more', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const kept = Array.from({ length: 52 }, (_, n) => `Note ${n + 1}`)
-  for (const words of kept) await say(w.asha, w.racks, words, { kind: 'Note', only_me: true })
+  for (const words of kept) await say(w.asha, w.racks, words, { kind: 'Note' })
   const real = globalThis.fetch
   let down = true
   const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (down && String(input).includes('/api/questions_and_notes?')

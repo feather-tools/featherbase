@@ -10,7 +10,7 @@ const COMMENTER = 'Conv Commenter'
 export const READER = 'Conv Reader'
 
 export interface Shaped {
-  row_id: string; content: string; created_by: string; author_name: string; kind: string; reply_to: string | null; reply_as: string | null; only_me: boolean
+  row_id: string; content: string; created_by: string; author_name: string; kind: string; reply_to: string | null; reply_as: string | null
   question: null | { state: string; no_longer_needed: null | { words: string | null }; with: { row_id: string; name: string }; needed_by: string | null; overdue: boolean; passes: { from: { name: string }; to: { name: string }; words: string | null }[] }
   may: string[]
 }

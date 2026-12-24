@@ -42,7 +42,7 @@ test('a draft stays with its record when the page moves to another', async () =>
 })
 
 const comment = (row_id: string, may: string[], more: object = {}) => ({ row_id, content: 'It jams.', created_by: DEV, author_name: 'Dev Pillai', created_at: '2026-12-22T09:00:00Z', updated_at: '2026-12-22T09:00:00Z',
-  kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may, ...more })
+  kind: 'Comment', reply_to: null, reply_as: null, question: null, may, ...more })
 const asked = (may: string[]) => comment('Q', may, { kind: 'Question', question: { state: 'Open', with: { row_id: 'psn_a', name: 'Asha Rao' }, needed_by: null, overdue: false, passes: [] } })
 /** A page showing one record, and `leave` to go to another page. */
 async function shown(comments: unknown[] = [], { viewer = 'one', post = vi.fn(async () => ({})) }: { viewer?: string; post?: ReturnType<typeof vi.fn> } = {}) {
@@ -64,16 +64,15 @@ describe('words not sent yet', () => {
   beforeEach(() => sessionStorage.clear())
   afterEach(() => sessionStorage.clear())
 
-  test('a note comes back as the note it was, still seen only by its writer', async () => {
+  test('a note comes back as the note it was', async () => {
     const { leave } = await shown()
     await userEvent.click(kinds().getByRole('button', { name: 'Note' }))
     await userEvent.type(screen.getByTestId('comment-input'), 'Ask for the yearly price')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Seen by' }), 'Seen by: Only me')
     leave()
     const { post } = await shown()
     expect(kinds().getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'true')
     await press('Keep Note')
-    expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: expect.objectContaining({ content: 'Ask for the yearly price', kind: 'Note', only_me: true }) })
+    expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: { ref_table: 'Order', ref_name: 'A', content: 'Ask for the yearly price', kind: 'Note' } })
   })
 
   test('words cleared from the box, and a reply cancelled, are not there again', async () => {
@@ -257,7 +256,7 @@ describe('sending from the keyboard', () => {
 
 const ASKED = {
   row_id: 'Q 1', content: 'May @[Asha Rao] and @[Asha Rao (asha@example.test)] use floor 1?', created_by: DEV, author_name: 'Dev', created_at: '2026-12-21T09:40:00Z', updated_at: 'stamp-1',
-  kind: 'Question', reply_to: null, reply_as: null, only_me: false, may: ['reply', 'edit', 'pass_on', 'close', 'make_ticket'],
+  kind: 'Question', reply_to: null, reply_as: null, may: ['reply', 'edit', 'pass_on', 'close', 'make_ticket'],
   mentions: [{ text: '@[Asha Rao]', row_id: 'psn_a', name: 'Asha Rao' }, { text: '@[Asha Rao (asha@example.test)]', row_id: 'psn_b', name: 'Asha Rao (Desk)' }],
   question: { state: 'Open', with: { row_id: 'psn_b', name: 'Ravi Nair' }, needed_by: null, overdue: false, passes: [] },
 }

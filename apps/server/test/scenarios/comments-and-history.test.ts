@@ -1,4 +1,4 @@
-// comments-and-history's fenced scenarios (#1654): kinds, private notes, threads and questions.
+// comments-and-history's fenced scenarios (#1654): kinds, notes, threads and questions.
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -17,35 +17,16 @@ describe('comments-and-history', () => {
       expect(await one(w.ravi, w.racks, 'We buy the cheaper racks')).toMatchObject({ kind: 'Decision', author_name: 'Asha Rao', question: null }))
   })
 
-  scenario("Asha's own note", async ({ admin, createUser }, step) => {
+  scenario("Asha's note", async ({ admin, createUser }, step) => {
     let w!: World
     const words = 'Ask for the yearly price, @ravi-1654'
     await step('Asha and Ravi can both open the order "Racks"', async () => { w = await conversationWorld(admin, createUser) })
-    await step(`Asha keeps the note "${words}" on "Racks" only for herself`, () => say(w.asha, w.racks, words, { kind: 'Note', only_me: true }))
-    await step('Asha sees the note on "Racks"', async () => expect(await one(w.asha, w.racks, words)).toMatchObject({ kind: 'Note', only_me: true }))
-    await step('Ravi does not see it, and is told nothing', async () => {
-      expect(await seen(w.ravi, w.racks)).toEqual([])
-      expect(await toldOf(w.ravi)).toEqual([])
+    await step(`Asha keeps the note "${words}" on "Racks"`, () => say(w.asha, w.racks, words, { kind: 'Note' }))
+    await step('Ravi sees the note on "Racks", and is told that Asha mentioned him', async () => {
+      expect(await one(w.ravi, w.racks, words)).toMatchObject({ kind: 'Note' })
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao mentioned you in a comment'])
     })
-    await step('a System Manager does not see it', async () => expect(await seen(admin, w.racks)).toEqual([]))
-  })
-
-  scenario('Only the writer hides a comment', async ({ admin, createUser }, step) => {
-    let w!: World, note!: string
-    await step(`Asha kept the note "Supplier's number" on the order "Racks" for everyone`, async () => {
-      w = await conversationWorld(admin, createUser)
-      note = await say(w.asha, w.racks, "Supplier's number", { kind: 'Note' })
-    })
-    let call!: Promise<unknown>
-    await step('a System Manager tries to make that note visible only to its writer', async () => {
-      const row = await admin.get<{ updated_at: string }>(`/api/table/Comment/${note}`)
-      call = admin.post('/api/save_row', { table: 'Comment', row: { row_id: note, updated_at: row.updated_at, only_me: true } })
-      await call.catch(() => {})
-    })
-    await step('it is refused, and Ravi still sees the note', async () => {
-      await expectRefused(call, 417)
-      expect(await one(w.ravi, w.racks, "Supplier's number")).toBeDefined()
-    })
+    await step('someone who can\'t open "Racks" does not see it', () => expectRefused(seen(w.meena, w.racks), 403))
   })
 
   scenario('A reply to a reply', async ({ admin, createUser }, step) => {
