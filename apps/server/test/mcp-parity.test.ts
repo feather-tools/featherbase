@@ -1,0 +1,220 @@
+// #1806: what the agent-access scenarios leave out about the tools that reach an app's actions, a row's actions
+// and what surrounds a row: who is shown which operation, what the declaration refuses, and each tool's edges.
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
+import { test } from './pg-test'
+import { expectStatus, grantRole, makeTable, tableRef } from './fixtures'
+import { sandboxRequest } from './pg-test-shared'
+import { connectAgent, issueToken, type Agent, type ToolResult } from './agent-driver'
+import { discoverPackages } from '../src/runtime-packages'
+import { sql } from '../src/db'
+
+const DESK = resolve('../..', 'test-apps/desk')
+const TASK = tableRef('Parity Task')
+const KEEPER = 'Parity Keeper'
+
+type CreateUser = (opts?: { roles?: string[]; fullName?: string; email?: string }) => Promise<TestClient>
+type Operation = { name: string; description: string | null; destructive?: boolean }
+type Offered = { apps: { app: string; actions: Operation[]; reads: Operation[] }[] }
+type Row = Record<string, unknown> & { row_id: string; updated_at: string }
+
+const words = (result: ToolResult) => result.content.map((c) => c.text).join('\n')
+const agentOf = async (user: TestClient) => connectAgent(await issueToken(user))
+
+/** Desk as it is, or with its declaration changed, from a folder of its own. */
+async function desk(admin: TestClient, change?: (manifest: any) => void) {
+  if (!change) {
+    expect(await discoverPackages([DESK])).toEqual([])
+    await admin.post('/api/install_app', { name: 'desk' })
+    return async () => {}
+  }
+  const directory = await mkdtemp(resolve('test/.desk-'))
+  await cp(DESK, directory, { recursive: true })
+  const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
+  change(manifest)
+  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+  const failures = await discoverPackages([directory])
+  if (!failures.length) await admin.post('/api/install_app', { name: 'desk' })
+  return Object.assign(async () => rm(directory, { recursive: true, force: true }), { failures })
+}
+
+async function tasks(admin: TestClient, grant: Record<string, boolean> = {}) {
+  await makeTable(admin, { name: 'Parity Task', module: 'Custom', track_changes: true, columns: ['title', 'points:Int'] })
+  await grantRole(admin, { role: KEEPER, table: 'Parity Task', can_read: true, can_write: true, can_create: true, ...grant })
+  const ids: string[] = []
+  for (const [title, points] of [['one', 3], ['two', 5]] as const) ids.push((await admin.post<Row>(TASK.url, { title, points })).row_id)
+  return ids
+}
+
+describe('#1806 what an app offers, and to whom', () => {
+  test('the API answers the same list to a signed-in person: the tool adds nothing of its own', async ({ admin, createUser }) => {
+    await desk(admin)
+    const user = await createUser()
+    const { apps } = await user.get<Offered>('/api/app_operations')
+    expect(apps.map((a) => a.app)).toEqual(['desk'])
+    expect((await (await agentOf(user)).ok<Offered>('list_app_actions')).apps).toEqual(apps)
+  })
+
+  test('an operation kept to certain roles is listed only for someone who holds one', async ({ admin, createUser }) => {
+    const done = await desk(admin, (manifest) => {
+      manifest.actions.operations.assign.policy = { kind: 'person_scope', readRoles: [], actionRoles: ['Desk Handler'] }
+      manifest.reads.operations.open_requests.policy = { kind: 'person_scope', readRoles: ['Desk Handler'], actionRoles: [] }
+    })
+    try {
+      const names = async (roles: string[]) => {
+        const [app] = (await (await agentOf(await createUser({ roles }))).ok<Offered>('list_app_actions')).apps
+        return { actions: app!.actions.map((a) => a.name), reads: app!.reads.map((r) => r.name) }
+      }
+      expect(await names([])).toEqual({ actions: ['raise', 'edit', 'reopen', 'remove'], reads: [] })
+      expect(await names(['Desk Handler'])).toEqual({ actions: ['raise', 'edit', 'assign', 'reopen', 'remove'], reads: ['open_requests'] })
+    } finally { await done() }
+  })
+
+  test('an app that is switched off is not listed, and its action is refused', async ({ admin, createUser }) => {
+    await desk(admin)
+    const agent = await agentOf(await createUser())
+    await admin.post('/api/set_app_enabled', { name: 'desk', enabled: false })
+    expect((await agent.ok<Offered>('list_app_actions')).apps).toEqual([])
+    const refused = await agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x' }, idempotency_key: 'off' })
+    expect(refused.isError).toBe(true)
+  })
+
+  test('someone not signed in is refused the list', async ({ admin }) => {
+    await desk(admin)
+    await expectStatus(await sandboxRequest('http://localhost/api/app_operations', { method: 'GET' }), 401)
+  })
+
+  test('a read marked destructive is refused when the app is loaded, and says why', async ({ admin }) => {
+    const done = await desk(admin, (manifest) => { manifest.reads.operations.open_requests.destructive = true })
+    try {
+      expect((done as unknown as { failures: { error: string }[] }).failures.map((f) => f.error).join('\n')).toMatch(/Only an action can be marked destructive/)
+    } finally { await done() }
+  })
+
+  test('a description that is not text, or a payload field that is not a name, is refused', async ({ admin }) => {
+    for (const change of [(m: any) => { m.actions.operations.raise.description = 7 }, (m: any) => { m.actions.operations.raise.input = { 'not a name': 'x' } }]) {
+      const done = await desk(admin, change)
+      try { expect((done as unknown as { failures: unknown[] }).failures).toHaveLength(1) } finally { await done() }
+    }
+  })
+})
+
+describe('#1806 running an app\'s action', () => {
+  test('a call without its key is refused before the app is reached', async ({ admin, createUser }) => {
+    await desk(admin)
+    const agent = await agentOf(await createUser())
+    await expect(agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x' } })).resolves.toMatchObject({ isError: true })
+    expect(await sql`select row_id from desk.request`).toEqual([])
+  })
+
+  test('an action the app does not have is refused in the API\'s words, and so is a payload the app does not take', async ({ admin, createUser }) => {
+    await desk(admin)
+    const agent = await agentOf(await createUser())
+    expect(words(await agent.call('run_app_action', { app: 'desk', action: 'escalate', payload: {}, idempotency_key: 'a' })))
+      .toBe('NotFoundError: Application action is undeclared or unavailable')
+    expect(words(await agent.call('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'x', colour: 'red' }, idempotency_key: 'b' })))
+      .toBe('ValidationError: Desk takes no "colour" here; it takes title, details')
+  })
+
+  test('a destructive action runs under the app\'s own rule: refused to a raiser, done for a handler', async ({ admin, createUser }) => {
+    await desk(admin)
+    const raiser = await agentOf(await createUser())
+    const { result } = await raiser.ok<{ result: { request: Row } }>('run_app_action', { app: 'desk', action: 'raise', payload: { title: 'Old request' }, idempotency_key: 'r' })
+    const remove = (agent: Agent, key: string) => agent.call('run_app_action', { app: 'desk', action: 'remove', payload: { request: result.request.row_id, updated_at: result.request.updated_at }, idempotency_key: key })
+    expect(words(await remove(raiser, 'x'))).toBe('ValidationError: Only a Desk Handler removes a request')
+    expect((await remove(await agentOf(await createUser({ roles: ['Desk Handler'] })), 'y')).isError).toBeFalsy()
+    expect(await sql`select row_id from desk.request`).toEqual([])
+  })
+})
+
+describe('#1806 a Table\'s actions', () => {
+  test('the list names row and Table actions, each as reading or writing', async ({ admin, createUser }) => {
+    await tasks(admin)
+    const listed = await (await agentOf(await createUser({ roles: [KEEPER] }))).ok<{ row_actions: { action: string; effect: string }[]; table_actions: { action: string; effect: string }[] }>('list_table_actions', { table: 'Parity Task' })
+    expect(listed.row_actions).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'retire', effect: 'write' }), expect.objectContaining({ action: 'capabilities', effect: 'read' })]))
+    expect(listed.table_actions).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'summary', effect: 'read' }), expect.objectContaining({ action: 'bulk-edit', effect: 'write' })]))
+  })
+
+  test('an action that only reads takes its arguments and changes nothing', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    expect(await agent.ok('run_table_action', { table: 'Parity Task', id: one, action: 'capabilities' })).toMatchObject({ write: true, retire: false })
+    expect(await agent.ok('run_table_action', { table: 'Parity Task', action: 'aggregate', args: { filters: [['points', '>', 3]] } })).toMatchObject({ count: 1 })
+  })
+
+  test('retiring needs its reason, and an action that is not there is refused, each in the API\'s words', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin, { can_delete: true })
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    const noReason = await agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'retire' })
+    expect(noReason.isError).toBe(true)
+    expect(words(noReason)).toMatch(/^ValidationError: /)
+    expect(words(await agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'vanish' }))).toMatch(/^NotFoundError: /)
+    expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
+  })
+
+  test('a row already retired is refused a second retiring', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin, { can_delete: true })
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    const retire = () => agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'retire', args: { reason: 'Done with' } })
+    expect((await retire()).isError).toBeFalsy()
+    expect((await retire()).isError).toBe(true)
+  })
+})
+
+describe('#1806 what surrounds a row', () => {
+  test('a row the person cannot open answers nothing at all', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const result = await (await agentOf(await createUser())).call('get_row_context', { table: 'Parity Task', id: one })
+    expect(result.isError).toBe(true)
+    expect(words(result)).toMatch(/^PermissionError: /)
+  })
+
+  test('the newest changes are kept, and the total says how many there are', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    for (const points of [7, 8, 9]) {
+      const { updated_at } = await agent.ok<Row>('get_row', { table: 'Parity Task', id: one })
+      await agent.ok('update_row', { table: 'Parity Task', id: one, values: { points }, updated_at })
+    }
+    const around = await agent.ok<{ history: { data: { changed: unknown[][] } }[]; history_total: number }>('get_row_context', { table: 'Parity Task', id: one, limit: 1 })
+    expect(around.history_total).toBe(3)
+    expect(around.history.map((v) => v.data.changed)).toEqual([[['points', 8, 9]]])
+  })
+
+  test('a tag goes on and comes off, and following changes only the person\'s own notices', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    expect(await agent.ok('tag_row', { table: 'Parity Task', id: one, tag: 'urgent' })).toEqual({ tags: ['urgent'] })
+    expect(await agent.ok('tag_row', { table: 'Parity Task', id: one, tag: 'urgent', remove: true })).toEqual({ tags: [] })
+    expect(await agent.ok('follow_row', { table: 'Parity Task', id: one, mode: 'Muted' })).toEqual({ follow: 'Muted' })
+    expect((await agent.ok<{ follow: string }>('get_row_context', { table: 'Parity Task', id: one })).follow).toBe('Muted')
+  })
+
+  test('a share is given, changed and taken back, and a person is found by name first', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(await createUser({ roles: [KEEPER] }))
+    const priya = await createUser({ fullName: 'Priya Parity', email: 'priya-parity@example.test' })
+    const { people } = await agent.ok<{ people: { row_id: string; label: string }[] }>('find_people', { q: 'Priya Par' })
+    expect(people).toEqual([expect.objectContaining({ row_id: priya.user })])
+    const share = (may: string) => agent.call('share_row', { table: 'Parity Task', id: one, person: priya.user, may })
+    const opens = () => priya.get(TASK.rowUrl(one!)).then(() => true, () => false)
+    expect((await share('view')).structuredContent).toEqual({ shared: true, may: 'view', ends_on: null })
+    expect(await opens()).toBe(true)
+    expect((await share('edit')).structuredContent).toEqual({ shared: true, may: 'edit', ends_on: null })
+    expect((await share('none')).structuredContent).toEqual({ shared: false })
+    expect(await opens()).toBe(false)
+    expect(words(await share('none'))).toBe('ValidationError: This row is not shared with them')
+  })
+
+  test('someone who may only read a row cannot share it: the API refuses, in its words', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    await grantRole(admin, { role: 'Parity Reader', table: 'Parity Task', can_read: true })
+    const agent = await agentOf(await createUser({ roles: ['Parity Reader'] }))
+    const priya = await createUser({ fullName: 'Priya Parity' })
+    const result = await agent.call('share_row', { table: 'Parity Task', id: one, person: priya.user, may: 'edit' })
+    expect(result.isError).toBe(true)
+    expect(await sql`select row_id from share`).toEqual([])
+  })
+})

@@ -45,7 +45,7 @@ async function clerkAgent(createUser: CreateUser) {
   return { user, agent: await connectAgent(await issueToken(user, LABEL)) }
 }
 
-const found = async (agent: Agent) => (await agent.ok<{ rows: Row[] }>('query_rows', { table: 'Customer' })).rows.map((r) => r.customer_name)
+const found = async (agent: Agent) => (await agent.ok<{ rows: Row[] }>('query_rows', { table: 'Customer' })).rows.map((r) => r.customer_name).sort()
 const words = (result: ToolResult) => result.content.map((c) => c.text).join('\n')
 const around = (agent: Agent, id: string) => agent.ok<Around>('get_row_context', { table: 'Customer', id })
 const history = (admin: TestClient, id: string) => admin.get<{ versions: Version[] }>(`/api/activity/Customer/${id}`).then((a) => a.versions)

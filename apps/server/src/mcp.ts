@@ -17,6 +17,8 @@ import { getMeta } from './meta'
 import { LIST_OPERATORS } from './query'
 import { registerTableTools } from './mcp-table-tools'
 import { registerPageTools } from './mcp-page-tools'
+import { registerAppTools } from './mcp-app-tools'
+import { registerRecordTools } from './mcp-record-tools'
 import { ADDS, ALTERS, LAYOUT_TYPES, NESTED, READS, describeColumn, tablePath, type Api, type ColumnMeta, type Json, type RegisterTool } from './mcp-common'
 
 /** The app whose /api routes serve the tools (index.ts passes itself). */
@@ -158,7 +160,8 @@ function buildServer(api: Api, tokenId: string): McpServer {
     ({ table, id, values, updated_at }) => api('PATCH', rowPath(table, id), { ...values, updated_at }))
 
   tool('delete_row',
-    'Delete a row, under the same rules as deleting it in Featherbase. Pass the row\'s updated_at as you last read it; '
+    'Delete a row for good, under the same rules as deleting it in Featherbase. To take a row out of use and keep it and its history, retire it instead '
+    + '(run_table_action, action "retire"): that can be undone. Pass the row\'s updated_at as you last read it; '
     + 'where Featherbase keeps a version check for the row, the delete is refused if someone changed it since.',
     { table: tableArg, id: idArg, updated_at: versionArg }, ALTERS,
     async ({ table, id, updated_at }) => {
@@ -168,6 +171,8 @@ function buildServer(api: Api, tokenId: string): McpServer {
 
   registerTableTools(tool, api, tokenId)
   registerPageTools(tool, api)
+  registerAppTools(tool, api)
+  registerRecordTools(tool, api)
   return server
 }
 
