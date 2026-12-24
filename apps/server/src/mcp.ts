@@ -17,6 +17,8 @@ import { getMeta } from './meta'
 import { LIST_OPERATORS } from './query'
 import { registerTableTools } from './mcp-table-tools'
 import { registerPageTools } from './mcp-page-tools'
+import { registerAppTools } from './mcp-app-tools'
+import { registerRecordTools } from './mcp-record-tools'
 import { ADDS, ALTERS, LAYOUT_TYPES, NESTED, READS, describeColumn, tablePath, type Api, type ColumnMeta, type Json, type RegisterTool } from './mcp-common'
 
 /** The app whose /api routes serve the tools (index.ts passes itself). */
@@ -72,8 +74,14 @@ const rowPath = (table: string, id: string) => `${tablePath(table)}/${encodeURIC
 const readableColumns = (meta: TableMetaReply) =>
   meta.columns.filter((column) => meta.readable_columns.includes(column.column_name) && !LAYOUT_TYPES.has(column.column_type))
 
+/** What an agent's app tells it when it connects, before any tool is read. */
+const INSTRUCTIONS = 'Featherbase holds Tables of rows, and apps that people work in. When you are asked for something an app does '
+  + '(raise a ticket, assign it, close it), call list_app_actions first and use the app\'s own action: the app\'s rules and its screen follow it, '
+  + 'and a plain change to the same row is often refused. Use the row tools for Tables no app has actions for. '
+  + 'You act as your person, with their rights and no more: a refusal is the answer they would get on the screen.'
+
 function buildServer(api: Api, tokenId: string): McpServer {
-  const server = new McpServer({ name: 'featherbase', version: '1.0.0' })
+  const server = new McpServer({ name: 'featherbase', version: '1.0.0' }, { instructions: INSTRUCTIONS })
   const tool: RegisterTool = (name, description, inputSchema, annotations, run) => {
     server.registerTool(name, { description, inputSchema, annotations }, (async (args: Parameters<typeof run>[0]) => {
       try {
@@ -108,7 +116,12 @@ function buildServer(api: Api, tokenId: string): McpServer {
         const nested = column.column_type === NESTED && column.row_table ? readableColumns(await meta(column.row_table)).map(describeColumn) : undefined
         columns.push({ ...describeColumn(column), ...(nested ? { columns: nested } : {}) })
       }
-      return { table: described.name, label: described.label || described.name, description: described.description, columns }
+      // #1806: an agent that starts from the Table finds the app whose actions change its rows, before a plain change is refused.
+      const { apps } = (await api('GET', '/api/app_operations')) as { apps: { app: string; title: string; tables: string[] }[] }
+      const through = apps.find((offered) => offered.tables.includes(described.name))
+      return { table: described.name, label: described.label || described.name, description: described.description,
+        ...(through ? { changed_through: { app: through.app, how: `${through.title} has actions of its own for what people do here, such as adding a row or giving it to someone: look there first, with list_app_actions and app "${through.app}"` } } : {}),
+        columns }
     })
 
   tool('query_rows',
@@ -146,19 +159,22 @@ function buildServer(api: Api, tokenId: string): McpServer {
     ({ table, id }) => api('GET', rowPath(table, id)))
 
   tool('create_row',
-    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. Returns the saved row.',
+    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. '
+    + 'Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). Returns the saved row.',
     { table: tableArg, values: valuesArg }, ADDS,
     ({ table, values }) => api('POST', tablePath(table), values))
 
   tool('update_row',
     'Change a row: only the columns named in values change. A nested-row list sent replaces the whole list. '
     + 'Pass the row\'s updated_at as you last read it: the change is refused if someone changed the row since, '
-    + 'so read it again and decide. Returns the saved row, with its new updated_at.',
+    + 'so read it again and decide. Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). '
+    + 'Returns the saved row, with its new updated_at.',
     { table: tableArg, id: idArg, values: valuesArg, updated_at: versionArg }, ALTERS,
     ({ table, id, values, updated_at }) => api('PATCH', rowPath(table, id), { ...values, updated_at }))
 
   tool('delete_row',
-    'Delete a row, under the same rules as deleting it in Featherbase. Pass the row\'s updated_at as you last read it; '
+    'Delete a row for good, under the same rules as deleting it in Featherbase. To take a row out of use and keep it and its history, retire it instead '
+    + '(run_table_action, action "retire"): that can be undone. Pass the row\'s updated_at as you last read it; '
     + 'where Featherbase keeps a version check for the row, the delete is refused if someone changed it since.',
     { table: tableArg, id: idArg, updated_at: versionArg }, ALTERS,
     async ({ table, id, updated_at }) => {
@@ -168,6 +184,8 @@ function buildServer(api: Api, tokenId: string): McpServer {
 
   registerTableTools(tool, api, tokenId)
   registerPageTools(tool, api)
+  registerAppTools(tool, api)
+  registerRecordTools(tool, api)
   return server
 }
 
@@ -186,6 +204,10 @@ export function mcpHandler(app: ApiApp) {
     })
     const mark = { token_id: caller.token.id, token_label: caller.token.label }
     const api = async (method: string, path: string, body?: Json): Promise<Json> => {
+      // #1806: a tool reaches the route it was written for and no other. A Table, row or app named "." or ".."
+      // would otherwise be folded away when the address is read, and walk the request to a different route
+      // (a tag's removal to a Table's, say). Nothing is sent.
+      if (new URL(path, 'http://localhost').pathname !== path.split('?')[0]) throw new AppError('ValidationError', '"." and ".." name nothing here')
       const res = await runAsAgent(mark, () => app.request(path, {
         method,
         headers: { authorization: authorization!, 'content-type': 'application/json' },

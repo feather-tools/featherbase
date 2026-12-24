@@ -24,6 +24,12 @@ export type AppOperationDeclaration = {
   /** #666: the optional secrets this operation uses, by name. Only these
    *  reach its handler, and it answers "not set up yet" while one is missing. */
   needs?: string[]
+  /** #1806: what the operation does, for whoever runs it (an agent above all). */
+  description?: string
+  /** #1806: each field its payload takes, with a line on what goes there. The handler still checks the payload. */
+  input?: Record<string, string>
+  /** #1806: an action that destroys something, so an agent's app can ask its person first. */
+  destructive?: true
 } & ({ policy: Extract<AppAccessPolicy, { kind: 'table' }> } | {
   policy: Extract<AppAccessPolicy, { kind: 'stores' }>
   scope: AppScopeSource

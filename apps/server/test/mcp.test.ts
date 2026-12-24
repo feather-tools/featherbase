@@ -51,12 +51,14 @@ describe('#1083 /mcp: the mount (D1)', () => {
     expect(body.result.capabilities).toHaveProperty('tools')
   })
 
-  test('the twenty-three tools are listed: rows, then a Table\'s structure and imports (#1105), then pages (#1410)', async ({ admin }) => {
+  test('the thirty-five tools are listed: rows, a Table\'s structure and imports (#1105), pages (#1410), then apps and what surrounds a row (#1806)', async ({ admin }) => {
     const agent = await connectAgent(await issueToken(admin))
     expect((await agent.client.listTools()).tools.map((t) => t.name).sort())
       .toEqual([
-        'add_column', 'change_column', 'check_import', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page', 'get_page', 'get_row',
-        'list_imports', 'list_pages', 'list_tables', 'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_import', 'save_page', 'suggest_table', 'undo_import', 'update_row',
+        'add_column', 'assign_row', 'change_column', 'check_import', 'comment_on_row', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page',
+        'find_people', 'follow_row', 'get_page', 'get_row', 'get_row_context', 'list_app_actions', 'list_imports', 'list_pages', 'list_table_actions', 'list_tables',
+        'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_app_action', 'run_app_read', 'run_import', 'run_table_action', 'save_page',
+        'share_row', 'suggest_table', 'tag_row', 'undo_import', 'update_row',
       ])
   })
 

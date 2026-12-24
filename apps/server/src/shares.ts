@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { agentMark } from './agent-context'
 import { rowDisplayTitle, type RecordShare, type RecordShares, type ShareMay, type SharingEntry } from 'shared'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
 import { actorNames, namesFor } from './actor-names'
@@ -241,7 +242,9 @@ async function record(user: string, table: string, rowId: string, sharing: Shari
   const [{ at }] = await sql<{ at: Date }[]>`select clock_timestamp() as at`
   await sql`insert into version ${sql({
     row_id: randomBytes(5).toString('hex'), created_by: user, updated_by: user, created_at: at, updated_at: at, submission_status: 'draft', position: 0,
-    ref_table: table, ref_name: rowId, data: { changed: [], sharing } as unknown as string,
+    ref_table: table, ref_name: rowId,
+    // #1806: a share an agent gives, changes or takes back through /mcp says so, as its other changes do (#1083 D8).
+    data: { changed: [], sharing, ...(agentMark() ? { agent: agentMark() } : {}) } as unknown as string,
   })}`
   await logActivity(user, `share_${sharing.action} ${table} ${rowId}: ${sharing.person} ${sharing.may}`.slice(0, 140))
 }

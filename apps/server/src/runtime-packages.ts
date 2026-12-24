@@ -913,6 +913,45 @@ export function runPublicPackageRead(app: string, read: string, input: unknown, 
   return runPackageRead(app, read, input, user, discovery)
 }
 
+/** One of an app's operations as its app describes it; `description: null` where the app says nothing. */
+export interface OfferedOperation { name: string; description: string | null; input?: Record<string, string>; destructive?: true }
+export interface OfferedApp { app: string; title: string; summary?: string; /** Its own Tables that its actions work on and the caller may read. */ tables: string[]; actions: OfferedOperation[]; reads: OfferedOperation[] }
+
+/**
+ * #1806: GET /api/app_operations. The apps `user` may use, and in each the actions and reads their roles allow,
+ * as the app describes them. An app is listed on the terms its operations run under (app-access.ts): switched on
+ * and running here, its entry Table readable, its own gate passed. An operation kept to certain roles is listed
+ * only for someone who holds one. A read that answers only through the record pages is not one a person runs, so
+ * it is left out. Nothing here is a grant: running an operation is checked again, by the same rules.
+ */
+export async function appOperationsFor(user: string): Promise<OfferedApp[]> {
+  const roles = await getRoles(user)
+  const offered: OfferedApp[] = []
+  for (const item of await listInstalledApps()) {
+    const pkg = packages.get(item.name)
+    if (!item.active || !pkg || !(await hasPermission(user, pkg.entryTable, 'read')) || !(await passesGate(pkg, user))) continue
+    const describe = (kind: 'action' | 'read', operations: Map<string, DeclaredAppOperation> | undefined, handlers: { has(name: string): boolean } | undefined) =>
+      [...(operations ?? [])].flatMap(([name, { declaration }]): OfferedOperation[] => {
+        const policy = declaration.policy
+        if (!handlers?.has(name)) return []
+        if (policy.kind !== 'table' && !(kind === 'action' ? policy.actionRoles : policy.readRoles).some(role => roles.includes(role))) return []
+        if (kind === 'read' && (pkg.manifest.people?.sections === name || isRecordsRead(pkg.name, name))) return []
+        // While acting as someone, only the actions the app opens to acting run (runPackageAction).
+        if (kind === 'action' && actingAs() && !pkg.manifest.actAsActions?.includes(name)) return []
+        return [{ name, description: declaration.description ?? null,
+          ...(declaration.input && { input: declaration.input }), ...(declaration.destructive && { destructive: true as const }) }]
+      })
+    const actions = describe('action', pkg.actions?.operations, pkg.actions?.handlers)
+    const reads = describe('read', pkg.reads?.operations, pkg.reads?.handlers)
+    if (!(actions.length + reads.length)) continue
+    const tables: string[] = []
+    if (actions.length) for (const { name } of pkg.manifest.tables)
+      if (pkg.actions?.tables.includes(name) && await hasPermission(user, name, 'read')) tables.push(name)
+    offered.push({ app: pkg.name, title: pkg.title, ...(pkg.manifest.summary && { summary: pkg.manifest.summary }), tables, actions, reads })
+  }
+  return offered
+}
+
 export function declaredPackageActions() {
   return [...packages.values()].map(pkg => ({ app: pkg.name, actions: [...(pkg.actions?.handlers.keys() ?? [])],
     ...(pkg.manifest.actions?.version === 1 ? { diagnostic: 'Explicit action policy upgrade required' } : {}) }))
