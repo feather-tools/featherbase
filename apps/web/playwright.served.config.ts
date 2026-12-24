@@ -53,6 +53,8 @@ export default defineConfig({
       FEATHERBASE_APP_PATHS: JSON.stringify([
         fileURLToPath(new URL('../../test-apps/fixtures/bar-proof', import.meta.url)),
         fileURLToPath(new URL('../../test-apps/fixtures/place-roster', import.meta.url)),
+        // #1785: an app that answers a page's read and runs its action.
+        fileURLToPath(new URL('../../test-apps/grant-proof', import.meta.url)),
         // #1768: an app whose addresses use `?`, for the sidebar inside an app and between two.
         fileURLToPath(new URL('../../test-apps/fixtures/stockroom', import.meta.url)),
       ]),
