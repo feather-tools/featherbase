@@ -53,3 +53,9 @@ SHALL have no exception.
 
 - **WHEN** the member shares every row of that import
 - **THEN** the administrators who are members find it in the Import Log
+
+#### Scenario: An administrator asks to delete such an import permanently
+
+- **WHEN** an administrator asks what is left of an import into protected work, or
+  asks to delete it permanently
+- **THEN** the answer is the one for an import that never was
