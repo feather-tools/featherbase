@@ -29,8 +29,10 @@ export function useFirstSignInOffer(adding: boolean): (email: unknown) => FirstS
   }
 }
 
-export function FirstSignInOffer({ email, methods, declined, onChange }: {
+export function FirstSignInOffer({ email, enabled, methods, declined, onChange }: {
   email: string
+  /** Whether the person is being added as enabled: until they are, no sign-in opens the account. */
+  enabled: boolean
   methods: FirstSignInMethod[]
   /** The columns the administrator turned off. */
   declined: ReadonlySet<string>
@@ -48,7 +50,7 @@ export function FirstSignInOffer({ email, methods, declined, onChange }: {
           <div className="min-w-0">
             <label htmlFor={`${id}-${m.kind}`} className="font-medium text-ink">Let them sign in with {m.label}</label>
             <p id={`${id}-${m.kind}-says`} className="text-ink-muted">
-              Their first {m.label} sign-in as {email} opens this account. After that, no other {m.label} account can.
+              Their first {m.label} sign-in as {email} opens this account{enabled ? '' : ' once it is enabled'}. After that, no other {m.label} account can.
             </p>
           </div>
         </div>

@@ -46,7 +46,7 @@ import { RecordNav } from './RecordNav'
 import { RecordStar } from './RowStar'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
-import { LinkSaveContext } from './LinkTickList'
+import { LinkSaveContext, startingValues } from './LinkTickList'
 import { useRecordFacts } from '../lib/record-facts'
 import { useNavigation } from '../lib/navigation'
 import { GlossaryHelp } from './GlossaryHelp'
@@ -590,7 +590,8 @@ export function FormView({
   const control = (stored: ColumnDef) => {
     const { field: f, value } = editingOverride
       ? overrideControl(stored, values, overrideTarget.data)
-      : { field: stored, value: values[stored.column_name] }
+      // #1842: a new record's untouched tick box shows what the server will save for it.
+      : { field: stored, value: values[stored.column_name] ?? (isNew && stored.column_type === 'Check' ? startingValues([stored])[stored.column_name] : undefined) }
     return rowsReadOnly && !isNew ? (
       <ValueField key={f.column_name} field={f} value={value} meta={m} settings={formSettings} columns={arrangement.columns} />
     ) : (
@@ -652,7 +653,7 @@ export function FormView({
       </div>
       {addingPerson && (
         <div className="max-w-3xl">
-          <FirstSignInOffer email={String(values.email ?? '').trim()} methods={firstSignIns(values.email)} declined={declinedSignIns}
+          <FirstSignInOffer email={String(values.email ?? '').trim()} enabled={values.enabled !== false} methods={firstSignIns(values.email)} declined={declinedSignIns}
             onChange={(column, on) => setDeclinedSignIns((was) => {
               const next = new Set(was)
               if (on) next.delete(column)
