@@ -13,7 +13,7 @@ export interface SearchHit {
   row_id: string
   title: string
   kind_label?: string
-  /** #1345: a Person's label (code · role · place), as the viewer may see it. */
+  /** #1345: a Person's label (code · role at place), as the viewer may see it. */
   person?: PersonLabel
 }
 

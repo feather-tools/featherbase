@@ -11,6 +11,7 @@ import { fmtDate } from './format'
 import { UserRound, X } from './icons'
 import { Writes } from './LookOnly'
 import { Notice } from './Notice'
+import { PersonById } from './people'
 import { PersonLabel } from './PersonLabel'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { RecordLink, useCanOpen } from './RecordLink'
@@ -131,7 +132,7 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
           <div className="flex flex-col gap-4">
             {words.caution && <Notice tone="caution">{words.caution(picked.label.split(' · ')[0]!)}</Notice>}
             <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={picked.row_id} name={picked.label} canOpen={opensPeople} className="w-full" /></div>
+              <div className="min-w-0 flex-1 text-sm"><PersonById id={picked.row_id} given={picked.label} layout="stacked" className="w-full" /></div>
               {mayEdit ? <Segmented label="What they may do" options={LEVELS} value={level} onChange={setLevel} /> : <span className={tagClasses()}>{LEVEL.view}</span>}
               <button type="button" aria-label="Choose someone else" onClick={() => setPicked(null)} className={iconButtonClasses()}><X aria-hidden size={18} /></button>
             </div>

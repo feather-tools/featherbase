@@ -27,7 +27,7 @@ const BADGE: Record<Exclude<Standing['status'], 'unknown'>, { words: string; why
   none: { words: 'External', why: 'Has no employee record', tone: 'caution' },
 }
 
-/** Under a Person's name: the badge, each job with its store, and the email. An
+/** Under a Person's name: the badge, their code, each job with its store, and the email. An
  *  unknown standing (the app could not say) shows no badge rather than a guess. */
 export function PersonStanding({ person, email }: { person: string; email?: string | null }) {
   const standing = usePersonStanding(person)
@@ -40,9 +40,10 @@ export function PersonStanding({ person, email }: { person: string; email?: stri
           <StatusPill tone={badge.tone}>{badge.words}{s!.status === 'none' && s!.external_label ? ` · ${s!.external_label}` : ''}</StatusPill>
         </span>
       )}
+      {s?.code && <span data-testid="person-standing-code">{s.code}</span>}
       {s?.jobs.map((j, i) => (
         <span key={`${j.job}-${j.site?.id ?? i}`} data-testid="person-standing-job">
-          {j.job}{j.site && <>{' · '}<RecordLink table={j.site.table} rowId={j.site.id} name={j.site.name} /></>}
+          {j.job}{j.site && <>{' at '}<RecordLink table={j.site.table} rowId={j.site.id} name={j.site.name} /></>}
         </span>
       ))}
       {email && <span data-testid="person-standing-email">{email}</span>}

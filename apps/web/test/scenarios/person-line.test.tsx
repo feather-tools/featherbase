@@ -1,0 +1,72 @@
+// person-line (#1810) on screen, in the real Admin against the real server: a person already chosen on a record, and one
+// already linked, read as they did when they were being chosen. The rest runs on the server
+// (apps/server/test/scenarios/person-line.test.ts). Made-up people.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { rm } from 'node:fs/promises'
+import { afterEach } from 'vitest'
+import { rowHref, tableSlug } from 'shared'
+import type { TestClient } from 'feather-testing-postgres'
+import { sql } from 'server/src/db'
+import { describingApp, said } from 'server/test/describing-app'
+import { grantRole, makePerson, makeTable } from 'server/test/fixtures'
+import { scenarioFor } from 'server/test/scenario'
+import { expect, renderApp, test } from '../pg-test'
+
+const scenario = scenarioFor(test, 'person-line')
+const LONG = { timeout: 15_000 }
+const directories: string[] = []
+afterEach(async () => {
+  said().answer = undefined
+  for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
+})
+
+/** Arun Prakash, whose app of staff says his code, job and store. */
+async function arunAtLakeside(admin: TestClient) {
+  const arun = await makePerson({ full_name: 'Arun Prakash', email: 'arun@example.test' })
+  await makeTable(admin, { name: 'Lw Store', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+  await admin.post('/api/save_row', { table: 'Lw Store', row: { row_id: 'lk', title: 'Lakeside' } })
+  directories.push(await describingApp(admin))
+  said().answer = (persons) => persons.map((person) => person === arun
+    ? { person, status: 'current', code: 'KL-RR-0001', jobs: [{ job: 'Staff', site: { table: 'Lw Store', id: 'lk', name: 'Lakeside' } }] } : { person, status: 'none' })
+  return arun
+}
+const LINE = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
+
+scenario('A person already chosen on a record', async ({ admin, createUser }, step) => {
+  let task!: string
+  const lead = () => screen.findByRole('combobox', { name: /lead/i }, LONG)
+  const open = async (who: TestClient) => { document.body.innerHTML = ''; await renderApp(`/featherbase/admin/table/${tableSlug('Lw Task')}/row/${task}`, who) }
+  await step('a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakeside', async () => {
+    const arun = await arunAtLakeside(admin)
+    await makeTable(admin, { name: 'Lw Task', title_column: 'title', columns: ['title', { column_name: 'lead', column_type: 'Reference', reference_table: 'Person' }] })
+    task = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'Lw Task', row: { title: 'Count shelf 4', lead: arun } })).row_id
+  })
+  await step('a System Manager opens the Task', () => open(admin))
+  await step('its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', async () => {
+    const box = await lead()
+    await waitFor(() => expect(box).toHaveValue(LINE), LONG)
+  })
+  await step("someone who may not read people's records opens the Task", async () => {
+    await grantRole(admin, { role: 'Lw Reader', table: 'Lw Task', can_read: true, can_write: true })
+    await open(await createUser({ email: 'asha-lw@example.test', roles: ['Lw Reader'] }))
+  })
+  await step('its lead reads "Arun Prakash"', async () => {
+    const box = await lead()
+    await waitFor(() => expect(box).toHaveValue('Arun Prakash'), LONG)
+  })
+}, 60_000)
+
+test('a linked MotherDuck account shows who its person is, the name a link to them, on the Linked tab and once linked', async ({ admin }) => {
+  const arun = await arunAtLakeside(admin)
+  await sql`insert into motherduck_account (row_id, username, account_status, service_account, person) values ('md-1', 'arun', 'Active', false, null), ('md-2', 'arun_p', 'Active', false, ${arun})`
+  await renderApp('/featherbase/admin/link-motherduck-accounts', admin)
+  const page = await screen.findByTestId('link-motherduck-accounts', {}, LONG)
+  await userEvent.click(await within(page).findByTestId('md-suggestion', {}, LONG))
+  const linked = await within(page).findByTestId('md-linked-now', {}, LONG)
+  expect(linked).toHaveTextContent(`arun → ${LINE}`)
+  await userEvent.click(within(page).getByRole('button', { name: /Linked · 2/ }))
+  const lines = await within(page).findAllByTestId('md-person')
+  expect(lines.map((l) => l.textContent)).toEqual([`Person: ${LINE}`, `Person: ${LINE}`])
+  expect(within(lines[0]!).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
+})

@@ -364,7 +364,7 @@ test("an employee's jobs show with each store as a link, then the email once", a
     const p = await createUser({ email: 'jobs.1267@example.com' })
     await renderApp(rowHref('Person', p.user!), admin)
     const jobs = await screen.findAllByTestId('person-standing-job')
-    expect(jobs.map((j) => j.textContent)).toEqual(['Team Leader · Lakeside', 'Buyer'])
+    expect(jobs.map((j) => j.textContent)).toEqual(['Team Leader at Lakeside', 'Buyer'])
     expect(within(jobs[0]).getByRole('link', { name: 'Lakeside' })).toBeInTheDocument()
     expect(screen.getByTestId('person-standing-email')).toHaveTextContent('jobs.1267@example.com')
   } finally { spy.mockRestore() }
