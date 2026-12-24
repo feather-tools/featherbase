@@ -86,7 +86,7 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
     // A person's name is a link to them, so what changes it stands beside it.
     if (isPersonColumn(column) && free) return says ? <span data-elsewhere className="group/person flex min-w-0 items-center"><span className="min-w-0 truncate">{says}</span>
       <button type="button" aria-label={`Change ${label}`} title={`Change ${label}`} aria-haspopup="dialog" data-testid={`cell-${column.column_name}`} onClick={(e) => change(e.currentTarget)}
-        className="ml-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:bg-fill hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"><ChevronDown size={14} aria-hidden /></button></span>
+        className="ml-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:!bg-fill hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus"><ChevronDown size={14} aria-hidden /></button></span>
       : <ChangeButton label={`Change ${label}`} testid={`cell-${column.column_name}`} onOpen={change}><span className="text-ink-subtle">Choose</span></ChangeButton>
     return says && <span data-elsewhere={column.column_type === 'Reference' ? '' : undefined} className="block truncate">{says}</span>
   }

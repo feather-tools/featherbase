@@ -117,7 +117,7 @@ function Heading<R>({ column, room, sort, onSort, className }: { column: RecordC
       {/* In a group every row says the same in its column: there is nothing to sort. */}
       {!column.sort || name === room.group ? <span title={label} className="flex">{words}{few && <span className="sr-only">{label}</span>}</span>
         : <button type="button" title={`Sort by ${label}`} aria-label={label} data-testid={`sort-${name}`} onClick={() => onSort(column)}
-          className={cx('flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus', on ? 'text-ink' : 'text-inherit')}>{words}</button>}
+          className={cx('flex max-w-full cursor-pointer items-center border-0 bg-transparent p-0 [font:inherit] hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus', on ? 'text-ink' : 'text-inherit')}>{words}</button>}
     </th>
   )
 }

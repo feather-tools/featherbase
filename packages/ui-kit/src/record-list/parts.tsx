@@ -21,7 +21,7 @@ export const Named = ({ icon, children, className }: { icon?: ReactNode; childre
 /** What a row says in its cell is also the button that changes it. */
 export function ChangeButton({ label, testid, menu = 'dialog', onOpen, children }: { label: string; testid?: string; menu?: 'dialog' | 'menu'; onOpen: (at: Element) => void; children: ReactNode }) {
   return <button type="button" aria-label={label} aria-haspopup={menu} data-testid={testid} onClick={(e) => onOpen(e.currentTarget)}
-    className="-mx-1 flex h-8 max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer items-center rounded-control border-0 bg-transparent px-1 text-left text-sm text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-focus">{children}</button>
+    className="-mx-1 flex h-8 max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer items-center rounded-control border-0 bg-transparent px-1 text-left text-sm text-ink hover:!bg-fill focus-visible:outline-2 focus-visible:outline-focus">{children}</button>
 }
 
 /** How wide something is drawn, kept up to date: a list beside a record has less room than its window says. */

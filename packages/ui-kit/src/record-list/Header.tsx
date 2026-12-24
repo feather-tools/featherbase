@@ -16,13 +16,15 @@ const LayoutIcon = ({ of }: { of: RecordLayout }) => {
   return <span className="inline-grid shrink-0 place-items-center text-ink-subtle" data-icon={of} aria-hidden><Drawn size={14} strokeWidth={2} aria-hidden /></span>
 }
 
+// An app's stylesheet stands above this one: its plain `flex-1` would win over a class for small screens here, so what
+// differs on a phone is chosen, not overridden. For the same reason a hover's colour is `!` important.
 export function Header<R extends RecordRow>({ list, at, groupings, group, words, onWords, onLayout, onGroup }: {
   list: RecordListPieces<R>; at: ListAt; groupings: RecordGrouping<R>[]; group: string
   /** What is searched for; null while nobody searches. */
   words: string | null; onWords: (words: string | null) => void
   onLayout: (layout: RecordLayout) => void; onGroup: (group: string) => void
 }) {
-  const { short, thin, room } = at, layouts = list.layouts ?? []
+  const { short, thin, room } = at, { phone } = room, layouts = list.layouts ?? []
   const parts = typeof list.header === 'function' ? list.header(at) : list.header ?? {}
   const [menu, setMenu] = useState<Anchor | null>(null)
   const grouped = groupings.find((g) => g.name === group), H = list.inner ? 'h2' : 'h1'
@@ -30,16 +32,16 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1)
   return (
     <>
-      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', full && 'max-md:flex-wrap', thin && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
+      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
         {list.back && <button type="button" className={smallButtonClasses('!px-1.5 shrink-0', 'quiet')} data-testid="back" onClick={list.back.go}>‹ {list.back.label}</button>}
         {parts.heading ?? <H className={cx('m-0 min-w-0 text-base font-semibold text-ink', thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
         {parts.note}
         {thin && <span className="order-1 h-0 basis-full" />}
-        <div className={cx('flex min-w-0 flex-1', full && 'max-md:order-last max-md:basis-full', thin && 'order-1')}>{parts.entry}</div>
-        {list.search && <SearchBox words={words} short={short} onChange={onWords} />}
+        <div className={cx('flex min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')}>{parts.entry}</div>
+        {list.search && <SearchBox words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
-        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5 max-md:ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{!thin && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>
@@ -51,13 +53,13 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
 }
 
 /** The magnifier, and the box it turns into. Escape clears it and puts it away. */
-function SearchBox({ words, short, onChange }: { words: string | null; short: boolean; onChange: (words: string | null) => void }) {
+function SearchBox({ words, short, phone, onChange }: { words: string | null; short: boolean; phone: boolean; onChange: (words: string | null) => void }) {
   if (words === null) return <IconButton label="Search this list" testid="search" onClick={() => onChange('')}><Search size={16} aria-hidden /></IconButton>
   return (
-    <span className={cx('relative flex shrink-0 max-md:order-last max-md:w-full', short ? 'w-36' : 'w-52')} data-testid="searching">
+    <span className={cx('relative flex shrink-0', phone ? 'order-last w-full' : short ? 'w-36' : 'w-52')} data-testid="searching">
       <input autoFocus value={words} placeholder="Search this list" aria-label="Search this list" autoComplete="off" data-testid="search-box" className={inputClasses('min-h-8 w-full !pr-8')}
         onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onChange(null) } }} onBlur={() => { if (!words.trim()) onChange(null) }} />
-      <button type="button" aria-label="Clear the search" title="Clear the search" data-testid="search-clear" onClick={() => onChange(null)} className="absolute inset-y-0 right-1 my-auto flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"><X size={14} aria-hidden /></button>
+      <button type="button" aria-label="Clear the search" title="Clear the search" data-testid="search-clear" onClick={() => onChange(null)} className="absolute inset-y-0 right-1 my-auto flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus"><X size={14} aria-hidden /></button>
     </span>
   )
 }
@@ -66,7 +68,7 @@ function LayoutSwitch({ layouts, layout, short, onChange }: { layouts: readonly 
   return (
     <div role="group" aria-label="Layout" className="flex shrink-0 rounded-control bg-fill p-0.5">
       {layouts.map((l) => <button key={l} type="button" aria-pressed={layout === l} aria-label={LAYOUTS[l].label} title={LAYOUTS[l].label} data-testid={`layout-${l}`} onClick={() => onChange(l)}
-        className={cx('inline-flex h-7 cursor-pointer items-center rounded-[calc(var(--radius-control)-2px)] border-0 px-2 text-[13px] focus-visible:outline-2 focus-visible:outline-focus', layout === l ? 'bg-surface font-medium text-ink shadow-sm' : 'bg-transparent text-ink-muted hover:text-ink')}>
+        className={cx('inline-flex h-7 cursor-pointer items-center rounded-[calc(var(--radius-control)-2px)] border-0 px-2 text-[13px] focus-visible:outline-2 focus-visible:outline-focus', layout === l ? 'bg-surface font-medium text-ink shadow-sm' : 'bg-transparent text-ink-muted hover:!text-ink')}>
         <Named icon={<LayoutIcon of={l} />}>{short ? undefined : LAYOUTS[l].label}</Named></button>)}
     </div>
   )
