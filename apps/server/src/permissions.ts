@@ -154,7 +154,7 @@ export const OPEN_ROLES: readonly string[] = ['All', 'Guest']
 // PERM-002/003/009: role-based Table permissions from Permission rows.
 // Administrator (and System Manager holders) bypass all checks so a fresh
 // Table with no Permission rows is still manageable.
-type PermAction =
+export type PermAction =
   | 'read'
   | 'write'
   | 'create'
@@ -394,6 +394,7 @@ export interface TableScope {
 
 interface ScopedTable {
   name: string
+  label?: string | null
   columns: { column_name: string; column_type: string; reference_table?: string | null; reference_base?: string }[]
   scope_on?: string[] | null
   scope_required?: boolean | null
@@ -436,34 +437,34 @@ export function requiresScope(meta: ScopedTable): boolean {
   return Boolean(meta.scope_on?.length && meta.scope_required)
 }
 
-// Throws when a row (or its reference values) falls outside the user's
-// permitted values.
+/** #1740: said alike whatever keeps a row from someone: it never says which value, nor whether the row is there. */
+export const outOfReach = (meta: { name: string; label?: string | null }): AppError =>
+  new AppError('PermissionError', `This ${meta.label?.trim() || meta.name} is outside what you may work with.`)
+
+/** Throws when a row (or its reference values) falls outside the user's permitted values. A row as they are saving it
+ *  (`given`) is refused naming the value they gave; a stored one never says what it holds. */
 export function checkUserPermissions(
   user: string,
   meta: ScopedTable,
   row: Record<string, unknown>,
   map: Map<string, Set<string>>,
+  as: 'stored' | 'given' = 'stored',
 ) {
+  const refused = (message: string) => as === 'given' ? new AppError('PermissionError', message) : outOfReach(meta)
   const scope = tableScope(meta, map)
   if (!scope) return
   if (scope.none)
     throw new AppError('PermissionError', `${meta.name} rows are open only to people whose Data Scope names a ${[...new Set(scope.missing)].join(' and a ')}`)
   if (scope.own && row.row_id != null && !scope.own.has(String(row.row_id)))
-    throw new AppError(
-      'PermissionError',
-      `${meta.name} ${String(row.row_id)} is outside your permitted values`,
-    )
+    throw refused(`${meta.name} ${String(row.row_id)} is outside your permitted values`)
   for (const ref of scope.refs) {
     const value = Object.hasOwn(row, ref.column) ? row[ref.column] : undefined
     if (value == null || value === '') {
       if (ref.unsetPasses) continue
-      throw new AppError('PermissionError', `A ${meta.name} row must name a ${ref.table} within your permitted values`)
+      throw refused(`A ${meta.name} row must name a ${ref.table} within your permitted values`)
     }
     if (!ref.allowed.has(String(value)))
-      throw new AppError(
-        'PermissionError',
-        `${ref.table} ${String(value)} is outside your permitted values`,
-      )
+      throw refused(`${ref.table} ${String(value)} is outside your permitted values`)
   }
 }
 

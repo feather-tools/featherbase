@@ -178,7 +178,7 @@ describe('#800 row action capabilities', () => {
     await grantRole(admin, { role: 'Cap800 Own Reader', table: ['ToDo', 'Comment', 'File'], tier: 'basic', can_create: true })
     const user = await createUser({ roles: ['Cap800 Own Reader'] })
     const row = await admin.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'Unreadable' } })
-    for (const [id, status] of [[row.row_id, 403], ['missing-cap800', 404]] as const) {
+    for (const [id, status] of [[row.row_id, 403], ['missing-cap800', 403]] as const) {
       const normal = await user.fetch(rows.rowUrl(id))
       const descriptor = await user.fetch(capabilities(id))
       expect(descriptor.status).toBe(status)
