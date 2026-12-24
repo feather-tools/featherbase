@@ -107,9 +107,9 @@ export const reads = {
     const id = words(ctx, payload(ctx, ['row_id']).row_id, 'Repair')
     const repair = await ctx.documents.get(REPAIR, id)
     const history = await ctx.documents.list(EVENT, { fields: ['row_id', 'happened', 'note', 'person', 'by', 'at'], filters: [['repair', '=', id]], order_by: 'row_id asc', limit_page_length: 500 })
-    const mayRead = isDesk(ctx) || repair.reported_by === ctx.user || await ctx.documents.isReader(REQUEST, id)
-    const details = mayRead ? (await ctx.documents.get(REQUEST, id)).details : undefined
-    return answered(ctx, { repair, history, may_move: mayMove(ctx, repair), ...(mayRead ? { details } : {}) },
+    // Read as the caller: nobody else's private report comes back. A list leaves out a row that is only shared.
+    const [request] = await ctx.documents.isReader(REQUEST, id) ? [await ctx.documents.get(REQUEST, id)] : await ctx.documents.list(REQUEST, { fields: ['row_id', 'details'], filters: [['row_id', '=', id]], limit_page_length: 1 })
+    return answered(ctx, { repair, history, may_move: mayMove(ctx, repair), ...(request ? { details: request.details } : {}) },
       [repair.reported_by, repair.assigned_to, ...history.flatMap(event => [event.person, event.by])])
   },
 }

@@ -513,15 +513,15 @@ describe('tables-and-fields', () => {
     const user = userEvent.setup()
     let manager!: TestClient
     await step('an installed app owns "SAP Plant" with explicitly mapped storage', async () => {
-      await discoverPackages([resolve('../..', 'example-apps/tickets')])
-      await admin.post('/api/install_app', { name: 'tickets' })
+      await discoverPackages([resolve('../..', 'test-apps/repairs')])
+      await admin.post('/api/install_app', { name: 'repairs' })
       manager = await createUser({ roles: ['System Manager'] })
-      await sql`update table_def set label = 'SAP Plant' where name = 'tickets.ticket'`
+      await sql`update table_def set label = 'SAP Plant' where name = 'repairs.repair'`
       invalidateMeta()
     })
-    await step(`the user opens the settings for the app's "SAP Plant"`, () => openSettings(manager, 'tickets.ticket'))
+    await step(`the user opens the settings for the app's "SAP Plant"`, () => openSettings(manager, 'repairs.repair'))
     await step("the user can copy the app's mapped storage identity rather than a name inferred from its label", () =>
-      expectCopyable(user, ['tickets', 'ticket', 'row_id']))
+      expectCopyable(user, ['repairs', 'repair', 'row_id']))
   }, 60_000)
 
   scenario('SAP Plant uses shared Settings storage', async ({ admin }, step) => {

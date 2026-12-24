@@ -51,7 +51,7 @@ const read = (css: string) => new Set([...css.matchAll(/var\((--[\w-]+)\)/g)].ma
 const platform = compileCss(join(uiKit, 'src/styles.css'), [])
 
 const MADE_UP = join(repo, 'test-apps/fixtures/styled-page/src')
-const APPS = { 'a made-up app (test-apps/fixtures/styled-page)': MADE_UP, Tickets: join(repo, 'example-apps/tickets/src') }
+const APPS = { 'a made-up app (test-apps/fixtures/styled-page)': MADE_UP, Repairs: join(repo, 'test-apps/repairs/src') }
 
 describe("every value an app's classes read is in the platform's stylesheet", () => {
   for (const [app, dir] of Object.entries(APPS)) {

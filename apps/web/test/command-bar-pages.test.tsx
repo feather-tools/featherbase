@@ -118,12 +118,12 @@ test("Ctrl-click on a page in the command bar is left to the browser, a new tab"
 })
 
 test("an app's page chosen in the command bar loads in full", async ({ admin }) => {
-  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
-  if (await isInstalled('tickets')) await uninstallApp('tickets')
-  await installApp('tickets')
+  expect(await discoverPackages([resolve('../..', 'test-apps/repairs')])).toEqual([])
+  if (await isInstalled('repairs')) await uninstallApp('repairs')
+  await installApp('repairs')
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   const { bar } = await openBar(admin)
-  fireEvent.change(bar, { target: { value: 'Tickets' } })
+  fireEvent.change(bar, { target: { value: 'Repairs' } })
   const pages = await screen.findAllByTestId('awesomebar-page', {}, T)
   fireEvent.click(pages[0])
   // jsdom cannot load another document; it reports the attempt instead.

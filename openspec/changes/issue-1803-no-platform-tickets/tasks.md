@@ -2,7 +2,7 @@
 
 - [x] 1.1 Repairs, and a stand-in for a client's Tickets, in `test-apps`
 - [x] 1.2 The server's tests of platform promises use them
-- [ ] 1.3 The web app's tests of platform promises use them
+- [x] 1.3 The web app's tests of platform promises use them
 
 ## 2. Tickets goes
 

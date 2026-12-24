@@ -75,8 +75,8 @@ async function health(admin: Client) {
   return r
 }
 
-async function install(admin: Client, name: 'tickets' | 'dash') {
-  await discoverAppLibrary([resolve(REPO, name === 'tickets' ? 'example-apps/tickets' : 'test-apps/fixtures/client-dash-stand-in')])
+async function install(admin: Client, name: 'repairs' | 'dash') {
+  await discoverAppLibrary([resolve(REPO, name === 'repairs' ? 'test-apps/repairs' : 'test-apps/fixtures/client-dash-stand-in')])
   await admin.post('/api/install_app', { name })
 }
 
@@ -128,7 +128,7 @@ async function signIn(next?: string) {
 async function noInstalledApps(admin: Client) {
   expect((await admin.get<{ installed: unknown[] }>('/api/apps')).installed).toEqual([])
   expect(await sql`select table_name from information_schema.tables where table_schema = 'featherbase'
-    and (table_name like 'tickets.%' or table_name like 'dash.%')`).toHaveLength(0)
+    and (table_name like 'repairs.%' or table_name like 'dash.%')`).toHaveLength(0)
 }
 
 async function configurationFinding(r: Report, key: string) {
@@ -275,7 +275,7 @@ describe('instance-health', () => {
   scenario('Setup can be resumed', async ({ admin }, step) => {
     await step('the user has deferred optional first-time setup', async () => {
       await fresh()
-      await install(admin, 'tickets')
+      await install(admin, 'repairs')
       await skip(admin)
     })
     await step('the user returns to the setup guide', () => welcome(admin))
@@ -322,12 +322,12 @@ describe('instance-health', () => {
   })
 
   scenario('A deep link is not taken over', async ({ admin }, step) => {
-    const destination = '/tickets/'
+    const destination = '/repairs/'
     let view!: Rendered
     let navigations: string[] = []
     await step('the user is the first administrator with setup unfinished', () => fresh())
     await step('the user signs in to follow a saved app link', async () => {
-      await install(admin, 'tickets')
+      await install(admin, 'repairs')
       // jsdom reports a full page load it cannot make; the browser makes it.
       navigations = []
       const error = console.error

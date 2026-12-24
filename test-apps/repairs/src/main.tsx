@@ -4,8 +4,8 @@
 import { createElement, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Button, Card, Comments, cx, EmptyState, Field, Notice, PersonPicker, RecordLink, RecordStar, Select, ShareButton,
-  SharedWithYou, StatusPill, TextInput, THEME_CHANGE_EVENT, fmtDate, inputClasses, paintTheme, useSidebarRows, type StatusTone,
+  Button, Card, Comments, cx, EmptyState, Field, Notice, PersonPicker, RecordLink, RecordStar, STARS_TOPIC, Select, ShareButton,
+  SharedWithYou, StatusPill, TextInput, THEME_CHANGE_EVENT, fmtDate, inputClasses, paintTheme, usePlatformChange, useSidebarRows, type StatusTone,
 } from '@featherbase/ui-kit'
 import { appClient } from '@featherbase/sdk'
 import { version } from '../featherbase.json'
@@ -45,6 +45,7 @@ function App() {
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const changed = usePlatformChange()
   const said = (err: unknown) => setProblem((err as Error).message)
 
   const loadList = useCallback(() => read<typeof list>('list').then(setList).catch(said), [])
@@ -80,6 +81,8 @@ function App() {
     setProblem('')
     try {
       const { repair } = await app.act<{ repair: Repair }>(name, payload)
+      // A starred repair's title and whether it is finished show in the sidebar's Starred row too.
+      void changed(STARS_TOPIC)
       await Promise.all([loadList(), name === 'report' ? open(repair.row_id) : loadDetail(repair.row_id)])
       return true
     } catch (err) { said(err); return false } finally { setBusy(false) }
