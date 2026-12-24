@@ -80,6 +80,39 @@ describe('an app that declares nothing', () => {
   })
 })
 
+describe('an app that is removed (#1765)', () => {
+  test('takes who had it, what they were also allowed and the changed levels with it, and gives nobody access when it is installed again', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const chitra = await createUser({ email: 'chitra@example.test', roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    await give(admin, chitra, 'claims', 'approver')
+    await give(admin, asha, 'lending')
+    await admin.post('/api/app_rights/allow', { person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', verb: 'view', reason: 'Audit week' })
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', kind: 'record', thing: 'claims.claim', verb: 'delete', value: 'no' })
+    await admin.post('/api/set_app_enabled', { name: 'claims', enabled: false })
+
+    const seen = await admin.post<{ planId: string; goes: { what: string; count: number }[]; roles: unknown[] }>('/api/preview_app_removal', { name: 'claims' })
+    expect(seen.goes).toEqual(expect.arrayContaining([
+      { what: 'People given the app', count: 2 }, { what: 'Extra rights given to one person', count: 1 }, { what: 'Changes to a level', count: 1 }]))
+    expect(seen.roles).toEqual([])
+    await admin.post('/api/remove_app', { name: 'claims', planId: seen.planId, confirm: 'claims' })
+
+    for (const relation of ['app_access', 'app_access_extra', 'app_level_change'])
+      expect(await sql`select app from ${sql(`featherbase.${relation}`)} where app = 'claims'`).toEqual([])
+    expect(await sql`select row_id from role where starts_with(row_id, 'claims:')`).toEqual([])
+    const [entry] = await sql`select snapshot from access_log where operation = 'remove_app' and reference_name = 'claims'`
+    expect((entry.snapshot as { given: unknown }).given).toEqual([{ person: asha.user, level: 'claimant' }, { person: chitra.user, level: 'approver' }].sort((a, b) => a.person < b.person ? -1 : 1))
+    // Another app's people keep it.
+    expect(await status(asha, '/api/table/lending.item')).toBe(200)
+
+    await admin.post('/api/install_app', { name: 'claims' })
+    await loadInstalledApps()
+    expect(await status(asha, '/api/table/claims.claim')).toBe(403)
+    expect(await status(chitra, '/api/table/claims.claim')).toBe(403)
+  })
+})
+
 describe('an app with levels', () => {
   test('a Claimant sees and changes only their own claims; an Approver sees them all', async ({ admin, createUser }) => {
     await installBoth(admin)
