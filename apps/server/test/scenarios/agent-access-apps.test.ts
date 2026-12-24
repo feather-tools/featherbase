@@ -73,6 +73,23 @@ describe('agent-access', () => {
     })
   })
 
+  scenario('A Table names the app that changes its rows', async ({ admin, createUser }, step) => {
+    type Described = { changed_through?: { app: string; how: string } }
+    let agent!: Agent, requests!: Described
+    await step('the user can use the app "Reception"', async () => {
+      await installReception(admin)
+      ;({ agent } = await receptionUser(createUser, ['System Manager']))
+    })
+    await step('the agent reads what the Table of Reception\'s requests holds', async () => { requests = await agent.ok<Described>('describe_table', { table: 'reception.request' }) })
+    await step('it is told that Reception changes them through its own actions, and where to find those', () => {
+      expect(requests.changed_through?.app).toBe('reception')
+      expect(requests.changed_through?.how).toMatch(/list_app_actions/)
+    })
+    await step('a Table no app has actions for says nothing of the kind', async () => {
+      expect(await agent.ok<Described>('describe_table', { table: 'Person' })).not.toHaveProperty('changed_through')
+    })
+  })
+
   scenario('An app the user cannot use is not listed', async ({ admin, createUser }, step) => {
     let agent!: Agent, offered!: Offered
     await step('the user cannot use the app "Reception"', async () => {

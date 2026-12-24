@@ -101,6 +101,26 @@ describe('#1806 what an app offers, and to whom', () => {
   })
 })
 
+describe('#1806 an agent that starts from a Table finds the app', () => {
+  test('the server says so when an agent connects, and the tools that would go past the app point to it', async ({ admin }) => {
+    const { client } = await connectAgent(await issueToken(admin))
+    expect(client.getInstructions()).toMatch(/list_app_actions/)
+    const said = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t.description ?? '']))
+    for (const name of ['create_row', 'update_row', 'assign_row']) expect(said[name], name).toMatch(/list_app_actions/)
+  })
+
+  test('an app names only its own Tables, and only those the person may read', async ({ admin, createUser }) => {
+    // Its actions also work on a Table that is not Reception's, and on one of its own nobody but an administrator reads.
+    const done = await reception(admin, (manifest) => {
+      manifest.tables.push({ ...manifest.tables[0], name: 'reception.ledger', label: 'Ledger' })
+      manifest.actions.tables.push('Person', 'reception.ledger')
+    })
+    const { apps } = await (await createUser()).get<{ apps: { tables: string[] }[] }>('/api/app_operations')
+    expect(apps[0]!.tables).toEqual(['reception.request'])
+    await done()
+  })
+})
+
 describe('#1806 running an app\'s action', () => {
   test('a call without its key is refused before the app is reached', async ({ admin, createUser }) => {
     await reception(admin)
