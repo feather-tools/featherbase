@@ -19,6 +19,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { afterAll, afterEach, beforeAll, describe, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
+import { ToastProvider } from '@featherbase/ui-kit'
 import { rowHref } from 'shared'
 import { scenarioFor } from 'server/test/scenario'
 import { sandboxRequest } from 'server/test/pg-test-shared'
@@ -116,7 +117,7 @@ async function load(path: string) {
   const router = createPrototypeRouter(<PrototypeLibrary />)
   history = router.history
   await act(async () => {
-    page = render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+    page = render(<QueryClientProvider client={client}><ToastProvider><RouterProvider router={router} /></ToastProvider></QueryClientProvider>)
   })
 }
 const reload = () => load(window.location.pathname + window.location.search)
@@ -164,7 +165,7 @@ describe('native-prototype-library', () => {
     })
     await step('the user sees matching working examples and their reuse locations', async () => {
       expect(await screen.findByRole('heading', { name: 'List (a table when wide, cards on a phone)' }, WAIT)).toBeInTheDocument()
-      expect(screen.getByText('packages/shop-floor/src/DataList.tsx', { exact: true })).toBeVisible()
+      expect(screen.getByText('packages/ui-kit/src/DataList.tsx', { exact: true })).toBeVisible()
     })
     await step('unrelated examples are excluded', () => expect(screen.queryByRole('heading', { name: 'Buttons' })).toBeNull())
   })

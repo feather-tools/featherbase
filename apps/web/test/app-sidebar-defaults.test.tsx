@@ -6,18 +6,20 @@
 // Mounted the way an app's served document mounts the bar and its sidebar
 // (app-command-bar.test.tsx).
 import { resolve } from 'node:path'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { tableHref } from 'shared'
+import { tableHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
+import { grantRole } from 'server/test/fixtures'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
-import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
+import { PlatformProvider, RecordStar, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 
@@ -48,6 +50,13 @@ afterEach(() => {
 async function installBarProof(admin: TestClient) {
   expect(await discoverPackages([BAR_PROOF])).toEqual([])
   await admin.post('/api/install_app', { name: 'barproof' })
+}
+
+/** ADR 0030: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
+ *  grant that never opens the Admin; a grant to a role of their own, Bar Reader's included, would open it. */
+async function appOnlyReader(admin: TestClient, createUser: (opts: { roles: string[] }) => Promise<TestClient>) {
+  await grantRole(admin, { table: 'barproof.note', role: 'All', can_read: true })
+  return createUser({ roles: [] })
 }
 
 /** bar-proof's page, signed in as `as`: the bar first, then the app's sidebar with one row of its own. */
@@ -140,25 +149,25 @@ function recordCalls(): string[] {
   return urls
 }
 
-test("someone who cannot use the Admin gets no bell, recall or saved views on an app's page", async ({ admin, createUser }) => {
+// #1549: Recently Opened and Frequent are everyone's (app-recents.test.tsx); the bell and Saved Views are the Admin's.
+test("someone who cannot use the Admin gets no bell or saved views on an app's page", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
-  await reader.post('/api/events', { events: [openedTable('barproof.note')] })
+  const reader = await appOnlyReader(admin, createUser)
   const { inside } = openAppPage(reader)
   // The page is drawn: its Search or Command field is there.
   await inside.findByTestId('command-field', {}, WAIT)
   await new Promise((done) => setTimeout(done, 300))
-  for (const id of ['notif-bell', 'sidebar-recents', 'sidebar-saved-views']) expect(inside.queryByTestId(id)).not.toBeInTheDocument()
+  for (const id of ['notif-bell', 'sidebar-saved-views']) expect(inside.queryByTestId(id)).not.toBeInTheDocument()
 })
 
-test("an app's page asks nothing for the defaults of someone who cannot use the Admin", async ({ admin, createUser }) => {
+test("an app's page asks nothing for the bell or saved views of someone who cannot use the Admin", async ({ admin, createUser }) => {
   await installBarProof(admin)
-  const reader = await createUser({ roles: ['Bar Reader'] })
+  const reader = await appOnlyReader(admin, createUser)
   const urls = recordCalls()
   const { inside } = openAppPage(reader)
   await inside.findByTestId('command-field', {}, WAIT)
   await new Promise((done) => setTimeout(done, 300))
-  expect(urls.filter((u) => /\/api\/(saved_views\/sidebar|events\/summary|unread_count)/.test(u))).toEqual([])
+  expect(urls.filter((u) => /\/api\/(saved_views\/sidebar|unread_count)/.test(u))).toEqual([])
 })
 
 // On an app's own address the Admin is another address (app-command-bar.test.tsx): a sidebar row opens through
@@ -192,8 +201,13 @@ test("a record in an app's Recently Opened is a RecordLink", async ({ admin }) =
   const path = `/featherbase/admin/table/person/row/${encodeURIComponent(admin.user!)}`
   await admin.post('/api/events', { events: [{ kind: 'row', key: `row:Person/${admin.user}`, label: admin.user, sub: 'Person', path, at: Date.now() }] })
   const { inside } = openAppPage(admin)
-  const row = await within(await inside.findByTestId('sidebar-recents', {}, WAIT)).findByTestId('sidebar-recent', {}, WAIT)
-  expect(row).toHaveAttribute('href', path)
+  // #1549: the app's own page is listed too; the record is the row that opens it, inside the app (#1744).
+  const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+  const row = await waitFor(() => {
+    const found = within(recents).getAllByTestId('sidebar-recent').find((entry) => entry.getAttribute('href') === withOpenRecord('/barproof/', { table: 'Person', row: admin.user! }))
+    expect(found).toBeDefined()
+    return found!
+  }, WAIT)
   const record = row.querySelector('[data-record-link]')
   expect(record).toHaveAttribute('data-table', 'Person')
   expect(record).toHaveAttribute('data-row', admin.user)
@@ -237,7 +251,8 @@ test("the arrow keys move through a rail menu's items on an app's page", async (
   const menu = inside.getByRole('menu', { name: 'Recently Opened' })
   const [first, second] = await waitFor(() => {
     const all = within(menu).getAllByRole('menuitem')
-    expect(all).toHaveLength(2)
+    // The app's own page (#1549), then the two Tables opened before it.
+    expect(all).toHaveLength(3)
     return all
   }, WAIT)
   const shadow = fold.getRootNode() as ShadowRoot
@@ -277,5 +292,33 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
   await within(aside).findByTestId('sidebar-saved-views', {}, WAIT)
   const groups = [...aside.querySelectorAll('[data-testid="home-page-nav"], [data-testid^="sidebar-recents"], [data-testid="sidebar-saved-views"], [data-testid^="sidebar-group-"]')]
     .map((el) => el.getAttribute('data-testid')).filter((id) => id !== 'sidebar-recents-heading' && id !== 'sidebar-group-heading')
-  expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-sources', 'sidebar-group-access', 'sidebar-group-instance'])
+  expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
+})
+
+test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', body: 'Call the electrician' } })
+  const reader = await appOnlyReader(admin, createUser)
+  await reader.put('/api/stars', { table: 'barproof.note', row_id: 'asd-note' })
+  const left: string[] = []
+  const { inside } = openAppPage(reader, (href) => left.push(href))
+  fireEvent.click(await inside.findByRole('link', { name: 'Starred 1' }, WAIT))
+  await waitFor(() => expect(left).toEqual(['/featherbase/starred']), WAIT)
+})
+
+test("#1683: a star changed on an app's page shows at once in its sidebar", async ({ admin, createUser }) => {
+  await installBarProof(admin)
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'asd-note', body: 'Call the electrician' } })
+  const { inside } = openAppPage(await appOnlyReader(admin, createUser))
+  // The page's own client, which is not the bar's (this process also loads the Admin's, which would be the default).
+  signPageCallsAs({ storedSignIn: true })
+  render(<PlatformProvider calls={pageCalls}><RecordStar table="barproof.note" row="asd-note" name="Call the electrician" /></PlatformProvider>)
+  const star = await screen.findByRole('button', { name: 'Star: Call the electrician' }, WAIT)
+  await waitFor(() => expect(star).toBeEnabled(), WAIT)
+  expect(inside.queryByRole('link', { name: /^Starred/ })).toBeNull()
+  fireEvent.click(star)
+  await inside.findByRole('link', { name: 'Starred 1' }, WAIT)
+  fireEvent.click(star)
+  await waitFor(() => expect(inside.queryByRole('link', { name: /^Starred/ })).toBeNull(), WAIT)
+  signPageCallsAs({})
 })

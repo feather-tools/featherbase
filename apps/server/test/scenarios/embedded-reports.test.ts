@@ -1,0 +1,123 @@
+// embedded-reports' scenarios (#1555, slice 1): a reader's places become a report's filters, never wider.
+// Each test is one fenced scenario of the spec, step by step. Made-up branches and product lines.
+import { describe, expect, vi } from 'vitest'
+import { test } from '../pg-test'
+import { scenarioFor } from '../scenario'
+import { REPORT_OPEN_TIMEOUT_MS, reportsFor, type ReportFilterSpec, type ReportFilters, type ReportOpened, type ReportPlace } from 'shared'
+
+const scenario = scenarioFor(test, 'embedded-reports')
+
+const REACH = { outer: 'branch', inner: 'product_line', innerPrefixes: [2] }
+const spec = (over: Partial<ReportFilterSpec>): ReportFilterSpec => ({
+  reach: REACH, shape: 'none', outerKey: null, innerKey: null, wholeKey: null, periodKey: null, originKey: null, ownPickers: null, ...over })
+const ONE_BRANCH = spec({ shape: 'one', outerKey: 'branch', innerKey: 'lines', wholeKey: 'whole_branch' })
+const WHOLE_BRANCHES = spec({ shape: 'whole', outerKey: 'branches' })
+const EACH_BRANCH = spec({ shape: 'each', outerKey: 'reach' })
+
+const whole = (branch: string): ReportPlace => ({ filters: { branch: [branch] } })
+const part = (branch: string, ...lines: string[]): ReportPlace => ({ filters: { branch: [branch], product_line: lines } })
+const opening = (over: object = {}) => ({ periodEnd: '2026-11-30', origin: null, ...over })
+
+describe('embedded-reports', () => {
+  scenario('Asha sees only her part of a branch', async ({}, step) => {
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('Asha covers the whole of branch "B1" and only product lines "1001" and "1002" of branch "B2"', () => { places = [whole('B1'), part('B2', '1002', '1001')] })
+    await step('a report that takes one branch is opened for her on branch "B2"', () => { sent = reportsFor(places).filters(ONE_BRANCH, opening({ outer: 'B2' })) })
+    await step('the report is sent branch "B2" with product lines "1001" and "1002", and nothing about branch "B1"', () =>
+      expect(sent).toEqual({ state: { branch: 'B2', lines: ['1001', '1002'] } }))
+  })
+
+  scenario('Asha sees the whole of a branch she covers whole', async ({}, step) => {
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('Asha covers the whole of branch "B1" and only product lines "1001" and "1002" of branch "B2"', () => { places = [whole('B1'), part('B2', '1001', '1002')] })
+    await step('a report that takes one branch is opened for her on branch "B1"', () => { sent = reportsFor(places).filters(ONE_BRANCH, opening({ outer: 'B1' })) })
+    await step('the report is sent branch "B1" as a whole branch', () => expect(sent).toEqual({ state: { branch: 'B1', whole_branch: true } }))
+  })
+
+  scenario('A whole-branch report for someone with only part of one', async ({}, step) => {
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('Asha covers only product lines "1001" and "1002" of branch "B2"', () => { places = [part('B2', '1001', '1002')] })
+    await step('a report that shows whole branches is opened for her', () => { sent = reportsFor(places).filters(WHOLE_BRANCHES, opening()) })
+    await step('it is refused because it covers whole branches only, and nothing is sent', () => expect(sent).toEqual({ refused: 'whole_only' }))
+  })
+
+  scenario('A branch outside her reach', async ({}, step) => {
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('Asha covers only product lines "1001" and "1002" of branch "B2"', () => { places = [part('B2', '1001', '1002')] })
+    await step('a report that takes one branch is opened for her on branch "B9"', () => { sent = reportsFor(places).filters(ONE_BRANCH, opening({ outer: 'B9' })) })
+    await step('it is refused because the branch is not hers, and nothing is sent', () => expect(sent).toEqual({ refused: 'not_in_reach' }))
+  })
+
+  scenario('Asha holds every line starting with "10"', async ({}, step) => {
+    let every: string[] = []
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('the product lines are "1001", "1002" and "2001"', () => { every = ['1001', '1002', '2001'] })
+    await step('Asha covers product lines "1001" and "1002" of branch "B2"', () => { places = [part('B2', '1001', '1002')] })
+    await step('a report that takes each branch\'s reach is opened for her', () => { sent = reportsFor(places).filters(EACH_BRANCH, opening({ everyInner: every })) })
+    await step('branch "B2" is sent as "10"', () => expect(sent).toEqual({ state: { reach: { B2: ['10'] } } }))
+  })
+
+  scenario('One line under "10" is not hers', async ({}, step) => {
+    let every: string[] = []
+    let places: ReportPlace[] = []
+    let sent: ReportFilters | undefined
+    await step('the product lines are "1001", "1002", "1003" and "2001"', () => { every = ['1001', '1002', '1003', '2001'] })
+    await step('Asha covers product lines "1001" and "1002" of branch "B2"', () => { places = [part('B2', '1001', '1002')] })
+    await step('a report that takes each branch\'s reach is opened for her', () => { sent = reportsFor(places).filters(EACH_BRANCH, opening({ everyInner: every })) })
+    await step('branch "B2" is sent as "1001" and "1002"', () => expect(sent).toEqual({ state: { reach: { B2: ['1001', '1002'] } } }))
+  })
+})
+
+describe('embedded-reports: the engine', () => {
+  const ASK = { engine: 'motherduck_dive', id: 'made-up-dive', account: 'svc-made-up', token: 'token-made-up', state: { branch: 'B2' } }
+  type Call = { url: string; init: RequestInit }
+
+  scenario('Asha\'s report opens in a frame', async ({}, step) => {
+    const calls: Call[] = []
+    let answer: ReportOpened | undefined
+    let reports = reportsFor([])
+    await step('a report built in an engine that answers', () => {
+      reports = reportsFor([], { fetch: async (url, init) => { calls.push({ url: String(url), init: init! }); return new Response(JSON.stringify({ session: 'made up/session' }), { status: 200 }) } })
+    })
+    await step('the report is opened for Asha with branch "B2"', async () => { answer = await reports.open(ASK) })
+    await step('the engine is asked once, with branch "B2" and the account the report opens as', () => {
+      expect(calls.map(call => [call.url, JSON.parse(String(call.init.body)), (call.init.headers as Record<string, string>).authorization]))
+        .toEqual([['https://api.motherduck.com/v1/dives/made-up-dive/embed-session', { username: 'svc-made-up', initial_state: { branch: 'B2' } }, 'Bearer token-made-up']])
+    })
+    await step('the report comes back as a frame to show', () =>
+      expect(answer).toEqual({ frame: 'https://embed-motherduck.com/sandbox/#session=made%20up%2Fsession', bytes: 58 }))
+  })
+
+  scenario('The engine refuses, and its answer names a secret', async ({}, step) => {
+    let answer: ReportOpened | undefined
+    let reports = reportsFor([])
+    await step('a report built in an engine that refuses and repeats the token it was sent', () => {
+      reports = reportsFor([], { secrets: { EMBED: 'token-made-up' }, fetch: async () => new Response('no session for token-made-up', { status: 403 }) })
+    })
+    await step('the report is opened for Asha with branch "B2"', async () => { answer = await reports.open(ASK) })
+    await step('the report does not open', () => expect(answer).not.toHaveProperty('frame'))
+    await step('the reason kept for whoever runs the system holds the engine\'s answer without the token', () =>
+      expect(answer).toEqual({ failed: 'embed API answered HTTP 403', answer: 'no session for [secret]', tooLarge: false, bytes: 58 }))
+  })
+
+  scenario('The engine does not answer in time', async ({}, step) => {
+    let opening: Promise<ReportOpened> | undefined
+    let reports = reportsFor([])
+    await step('a report built in an engine that never answers', () => {
+      reports = reportsFor([], { fetch: (_url, init) => new Promise<Response>((_resolve, reject) =>
+        init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))) })
+    })
+    await step('the report is opened for Asha with branch "B2"', () => { vi.useFakeTimers(); opening = reports.open(ASK) })
+    await step('after the time allowed the report does not open, and the reason says the engine gave no answer', async () => {
+      try {
+        await vi.advanceTimersByTimeAsync(REPORT_OPEN_TIMEOUT_MS)
+        expect(await opening).toEqual({ failed: `embed API gave no answer in ${REPORT_OPEN_TIMEOUT_MS} ms`, tooLarge: false, bytes: 58 })
+      } finally { vi.useRealTimers() }
+    })
+  })
+})

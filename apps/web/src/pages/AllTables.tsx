@@ -5,7 +5,7 @@ import { adminPageTitle } from 'shared'
 import { useCapabilities, useShellTables, type TableSummary } from '../lib/session'
 import { metaQuery, tableLabel } from '../lib/meta'
 import { api } from '../lib/api'
-import { SearchInput, fmtCount, touchRowClasses } from '@featherbase/shop-floor'
+import { SearchInput, fmtCount, touchRowClasses, useSavedChoice } from '@featherbase/ui-kit'
 
 /** #1253 (minimal lines): a module's card is a soft fill on the white page, no outline. */
 const MODULE_CARD = 'rounded-card bg-canvas/70 px-2 py-3'
@@ -43,25 +43,7 @@ export function AllTablesPage() {
   const [find, setFind] = useState('')
   usePageTitle(adminPageTitle('all-tables'))
 
-  // The System group's open/closed choice sticks per browser (#74 — the
-  // same localStorage-mirror pattern as lib/theme.ts).
-  const [systemOpen, setSystemOpen] = useState(() => {
-    try {
-      return localStorage.getItem('fc_sidebar_system_open') === '1'
-    } catch {
-      return false
-    }
-  })
-  function toggleSystemGroup() {
-    setSystemOpen((open) => {
-      try {
-        localStorage.setItem('fc_sidebar_system_open', open ? '0' : '1')
-      } catch {
-        /* ignore */
-      }
-      return !open
-    })
-  }
+  const [systemOpen, setSystemOpen] = useSavedChoice('all-tables.system-open', false)
 
   // Search narrows by what people read (the label), the name and the module.
   const words = find.trim().toLowerCase()
@@ -149,7 +131,7 @@ export function AllTablesPage() {
             <section aria-label="System" className={MODULE_CARD}>
               <button
                 type="button"
-                onClick={toggleSystemGroup}
+                onClick={() => setSystemOpen((open) => !open)}
                 aria-expanded={showSystem}
                 data-testid="system-group-toggle"
                 className={touchRowClasses(`flex w-full items-center gap-1.5 rounded-md ${heading} hover:text-ink`)}

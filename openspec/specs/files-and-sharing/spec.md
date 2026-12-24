@@ -102,20 +102,6 @@ among them, SHALL download instead.
 - **WHEN** someone uploads a file declared as a kind of sound or video that is not a common format
 - **THEN** the file downloads instead of opening
 
-### Requirement: A private file opens through a short-lived link
-
-Opening a private file SHALL check the viewer's access at that moment and
-hand back a link that keeps working on its own, without asking them to sign
-in again, only for a short time. Once handed out, that link keeps working
-until it expires even if the viewer's access to the file is taken away in
-the meantime.
-
-#### Scenario: A link outlives a revoked share
-
-- **WHEN** a user opens a private file while they still have access, and
-  that access is removed moments later
-- **THEN** the link they already have keeps working until it expires
-
 ### Requirement: A file on a row follows the row's access
 
 A file attached to a row SHALL be listed, opened and removed only by someone
@@ -128,7 +114,8 @@ It SHALL be attached to, or moved onto, a row only by
 someone who can open that row, and taken off its row only by a System
 Manager. A file or comment MAY sit on a file, comment or edit that is itself
 on a row, one level deep and no further. A file attached to a whole table, or to nothing, SHALL follow the
-access to files. On a table whose rows live in an outside source, the files
+access to files, except that its uploader may open one they uploaded for a table
+("The uploader sees a file before the record is saved"). On a table whose rows live in an outside source, the files
 on its rows SHALL be listed for someone who may read every row of it.
 
 #### Scenario: Files on someone else's row
@@ -184,3 +171,167 @@ Given the user may read the order "SO-0001" but not change it, and has no access
 When the user tries to attach a photo to the order
 Then the upload is refused and nothing is stored
 ```
+
+### Requirement: A private file's link works for a short time
+
+Opening a private file SHALL check the viewer's access at that moment and
+hand back a link that keeps working on its own, without asking them to sign
+in again, only for a short time. That link works until it expires, even if
+the viewer's role loses the file in the meantime.
+
+#### Scenario: A link outlives a role's access
+
+- **WHEN** a user opens a private file through their role, and the role
+  loses that access moments later
+- **THEN** the link they already have keeps working until it expires
+
+### Requirement: A shared record's files close with the share
+
+Someone who reaches a private file only because its record is shared with
+them SHALL be checked each time they open it, so it closes the moment the
+share is taken back or ends.
+
+#### Scenario: The address in hand stops opening the file
+
+- **WHEN** a user opens a private file on a record that is only shared with
+  them, and the share is taken back moments later
+- **THEN** the address they already have no longer opens the file
+
+### Requirement: Everyone who can open a record sees its files
+
+Whoever can open a record SHALL see the files on it and open them, without any access to files in general. Someone who can't open the record SHALL be able to neither list its files nor open a private one, even with its address. A file kept in one of the record's fields that the user may not read SHALL be left out of the list.
+
+#### Scenario: A reader of the record sees its files
+
+```gherkin
+Given the private file "quote.pdf" on the order "SO-0001"
+And the user may read the order but has no access to files in general
+When the user looks at the order's files
+Then "quote.pdf" is listed and opens
+And the user is not offered to add or remove a file
+```
+
+#### Scenario: Someone who can't open the record
+
+```gherkin
+Given the private file "quote.pdf" on the order "SO-0001"
+And the user can't open the order
+When the user asks for the order's files, and for "quote.pdf" by its address
+Then both are refused
+```
+
+### Requirement: A record's files are the same on every page
+
+An app's page SHALL be able to show a record's files with the platform's own component, and declare nothing to do it. The files it shows and the changes made there SHALL be the same as in the Admin.
+
+#### Scenario: A file added on an app's page and one added in the Admin
+
+```gherkin
+Given a Task of the app "other", whose Table offers files
+When "photo.png" is added to the Task on the app's page
+Then the Admin's form for the Task lists "photo.png"
+When "notes.txt" is added to the Task in the Admin
+Then the app's page lists "photo.png" and "notes.txt"
+When "photo.png" is removed on the app's page
+Then the Admin's form for the Task lists only "notes.txt"
+```
+
+### Requirement: A file added to a record is private
+
+A file added from a record's list of files SHALL be private, so it opens only for someone who can open the record.
+
+#### Scenario: Following the address signed out
+
+```gherkin
+Given the user added "notes.txt" to a Task from its list of files
+When someone who is not signed in follows the file's address
+Then it does not open
+```
+
+### Requirement: A file put in a record's column is private unless its column says otherwise
+
+A file put in a record's file column SHALL be private, in the Admin and on any app's page, so it opens for whoever may open the record. A column whose files people see without opening its record SHALL say so in its metadata; only the platform and an app's manifest SHALL say it, and only on a file column. The Admin SHALL show which a column is and offer no way to change it.
+
+#### Scenario: A photo on a record is private
+
+- **WHEN** someone attaches a photo to a record in the Admin, and a person who may not open that record follows the photo's link
+- **THEN** it does not open for them, and it opens for everyone who may open the record
+
+#### Scenario: The site's logo stays public
+
+- **WHEN** someone uploads the site's logo in System Settings
+- **THEN** it shows on the sign-in page, before anyone signs in
+
+#### Scenario: An app may make only a file column public
+
+- **WHEN** an app's manifest says a text column's files are public
+- **THEN** the app is refused, saying only a file column's files can be public
+
+### Requirement: A file chosen on a record opens with the record once it is saved
+
+Saving a record, new or changed, SHALL tie to it, in the same change, each private file its own file columns or its sub-table rows point to that the person saving uploaded for that Table, for that sub-table or for that very row, and that no other record or row holds yet. No other file SHALL be tied, and a refused save SHALL tie none.
+
+#### Scenario: A new note's photo
+
+- **WHEN** a writer chooses a photo for a new inspection note and saves it
+- **THEN** everyone who may read the note opens the photo
+
+#### Scenario: A photo a page chose for a saved note
+
+- **WHEN** an app's page uploads a photo for the notes Table without naming the note, and saves it onto an existing note
+- **THEN** everyone who may read the note opens the photo
+
+#### Scenario: A note that could not be saved
+
+- **WHEN** a writer chooses a photo for a new note and the save is refused
+- **THEN** nobody else can open the photo
+
+#### Scenario: An abandoned upload stays apart
+
+- **WHEN** a writer uploaded a photo on a form they left, then saves another note with a different photo
+- **THEN** only the saved note's photo is tied to it
+
+### Requirement: A sub-table row's file belongs to the record
+
+A private file in a sub-table row's file column SHALL belong to the row's record: it opens for whoever may open that record, and for nobody else. Moving or deleting the row SHALL leave the file on the record. A file put on a row itself, in none of its columns, SHALL stay with the row and open as the record does. A record's list of files SHALL leave out a file kept in a sub-table, or a sub-table column, that the reader may not read.
+
+#### Scenario: A photo in a new inspection's line
+
+- **WHEN** a writer adds a line with a photo to a new inspection and saves it
+- **THEN** everyone who may read the inspection opens the photo
+- **AND** someone who may not read the inspection can't
+
+#### Scenario: Naming someone else's file in one's own row
+
+- **WHEN** a writer puts the address of another person's private file in a line of their own inspection and saves it
+- **THEN** the file is not tied to that inspection, and the writer still can't open it
+
+#### Scenario: The line is deleted
+
+- **WHEN** a line with a photo is deleted from an inspection
+- **THEN** the photo stays among the inspection's files, and opens for the same people as before
+
+#### Scenario: A photo put on the line itself
+
+- **WHEN** an app's page puts a photo on a saved line, in none of the line's columns
+- **THEN** the page finds it on that line, and it opens for whoever may open the inspection
+
+#### Scenario: The inspection's share is taken back
+
+- **WHEN** an inspection shared with someone is no longer shared with them
+- **THEN** the photo in its line no longer opens for them
+
+### Requirement: The uploader sees a file before the record is saved
+
+Until a private file uploaded for a Table is on a record, the person who uploaded it SHALL be able to open it while they may read that Table, even without access to read files in general. Nobody else SHALL gain access by this, and the uploader SHALL be given no link that works without being checked. Once the file is on a record, it SHALL open only as that record does.
+
+#### Scenario: A photo on a record not saved yet
+
+- **WHEN** someone whose role may add files but not read them chooses a photo on a new record
+- **THEN** the form shows the photo before the record is saved
+- **AND** nobody else without access to files can open it
+
+#### Scenario: Once it is on a record
+
+- **WHEN** a file is on a record that its uploader may not open
+- **THEN** it does not open for the uploader

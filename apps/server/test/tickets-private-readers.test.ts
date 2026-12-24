@@ -12,7 +12,7 @@ import { sql } from '../src/db'
 // #925: a private ticket's assignee and the person it is raised for read its
 // request as its raiser does, and stop when they are no longer named.
 const directory = resolve('../..', 'example-apps/tickets')
-const { version } = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as { version: string }
+const { version } = JSON.parse(readFileSync(resolve(directory, 'featherbase.json'), 'utf8')) as { version: string }
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
   ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${version}` },
 }) }, client.token, client.user)
@@ -130,7 +130,7 @@ describe('Tickets: the assignee and raised-for person of a private ticket read i
     expect(await shares(ticket)).toEqual([])
   })
 
-  test('setReaders is for rows of the app\'s own Tables the caller reads, keeps only enabled people, and leaves other shares', async ({ admin, createUser }) => {
+  test('setReaders is for rows of declared Tables the caller reads, keeps only enabled people, and leaves other shares', async ({ admin, createUser }) => {
     const w = await world(admin, createUser)
     const ticket = await w.raise({ current_value: 'x' })
     const docs = (person: Person, tables = ['tickets.request']) => callerDocuments('tickets', tables, person.user).documents
@@ -138,17 +138,18 @@ describe('Tickets: the assignee and raised-for person of a private ticket read i
     await expect(docs(w.colleague).setReaders('tickets.request', ticket.row_id, [w.colleague.user])).rejects.toMatchObject({ type: 'PermissionError' })
     await makeTable(admin, { name: 'Example Elsewhere', columns: ['label'] })
     const other = await save(admin, 'Example Elsewhere', { label: 'x' })
-    await expect(docs(w.support, ['Example Elsewhere']).setReaders('Example Elsewhere', other.row_id, [w.next.user])).rejects.toThrow(/owned rows/)
+    // #1523: a declared Table the app does not own is judged by the caller's own access, not refused for its owner.
+    await expect(docs(w.support, ['Example Elsewhere']).setReaders('Example Elsewhere', other.row_id, [w.next.user])).rejects.toMatchObject({ type: 'PermissionError' })
     await expect(docs(w.support).setReaders('tickets.request', ticket.row_id, [''])).rejects.toThrow(/Person IDs/)
     await sql`update person set enabled = false where row_id = ${w.otherFor.user}`
-    // A share that lets someone change the row is not the app's to take away.
+    // A share a person gave is not the app's to take away, and makes its holder a reader too (#1661).
     await sql`insert into share (row_id, share_table, share_name, person, read, write) values ('shr-925', 'tickets.request', ${ticket.row_id}, ${w.colleague.user}, true, true)`
     await docs(w.support).setReaders('tickets.request', ticket.row_id, [w.next.user, w.next.user, w.otherFor.user, 'psn_nope'])
     expect(await shares(ticket)).toEqual([w.colleague.user, w.next.user].sort())
     const [logged] = await sql`select operation from activity_log where operation like ${`row_readers_set tickets.request ${ticket.row_id}%`}`
     expect(logged.operation).toMatch(/\+1 -0$/)
     expect(await docs(w.next).isReader('tickets.request', ticket.row_id)).toBe(true)
-    expect(await docs(w.colleague).isReader('tickets.request', ticket.row_id)).toBe(false)
+    expect(await docs(w.colleague).isReader('tickets.request', ticket.row_id)).toBe(true)
     expect(await docs(w.raiser).isReader('tickets.request', ticket.row_id)).toBe(false)
     await docs(w.support).setReaders('tickets.request', ticket.row_id, [])
     expect(await shares(ticket)).toEqual([w.colleague.user])

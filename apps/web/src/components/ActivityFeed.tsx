@@ -1,14 +1,15 @@
-import { useState } from 'react'
 import { ACTING_WORD, actingTitle } from 'shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { api, getSessionUser } from '../lib/api'
-import { fmtClockTime, fmtTimelineDay, timelineDayKey } from '@featherbase/shop-floor'
+import { fmtClockTime, fmtTimelineDay, timelineDayKey } from '@featherbase/ui-kit'
 import { KindIcon } from '../lib/kind-icons'
 import { useRealtime } from '../lib/realtime'
 import { useIsSystemManager } from '../lib/session'
+import { pageNameOf } from '../lib/recents'
+import { PageName } from '../lib/row-titles'
 import { undoTableDefault } from './TableDefaultDialog'
-import { cardClasses, touchLinkClasses, touchRowClasses } from '@featherbase/shop-floor'
+import { cardClasses, touchLinkClasses, touchRowClasses, useSavedChoice } from '@featherbase/ui-kit'
 
 interface FeedItem {
   /** Display name (#440). The feed carries no person id, by design. */
@@ -30,6 +31,13 @@ interface FeedItem {
   count?: number
   /** #1282 A4: a Table default save still in force, which this line can undo. */
   undo?: string
+}
+
+/** What a line of the trail is about, as a person reads it: a row by the title the server read for it, and a
+ *  runtime page (#1410) by its title, since the trail remembers a page by its name, which is its address. */
+function ObjectName({ item }: { item: FeedItem }) {
+  const page = item.kind === 'page' ? pageNameOf(item.path) : undefined
+  return page ? <PageName name={page} fallback={item.label} /> : <>{item.title ?? item.label}</>
 }
 
 // #101 Phase 4: the homepage activity feed. Two tabs with a deliberate
@@ -71,7 +79,8 @@ export function groupByDay<T extends { at: string }>(items: T[], now = new Date(
 
 export function ActivityFeed() {
   const isSystemManager = useIsSystemManager()
-  const [scope, setScope] = useState<'mine' | 'team'>('mine')
+  // The team's is for a System Manager: someone who no longer is one sees their own.
+  const [scope, setScope] = useSavedChoice<'mine' | 'team'>('home.activity', 'mine', { valid: isSystemManager ? ['mine', 'team'] : ['mine'] })
   const router = useRouter()
   const queryClient = useQueryClient()
 
@@ -150,7 +159,7 @@ export function ActivityFeed() {
                     className="min-w-[4ch] truncate text-left font-medium text-action hover:underline pointer-coarse:before:absolute pointer-coarse:before:inset-0 pointer-coarse:before:content-['']"
                     data-testid="feed-object"
                   >
-                    {item.title ?? item.label}
+                    <ObjectName item={item} />
                   </button>
                 ) : (
                   (item.title ?? item.label) && (

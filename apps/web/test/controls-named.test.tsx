@@ -91,13 +91,12 @@ test('Controls are clearly named: no two controls in a Table\'s list toolbar sha
   await renderApp('/featherbase/admin/table/named-thing', admin)
   await screen.findByTestId('list-view', {}, { timeout: 8000 })
   const toolbar = screen.getByTestId('list-toolbar')
-  await openListMenu('Table administration', within(toolbar))
-  await within(toolbar).findByRole('link', { name: 'Edit columns' })
+  await openListMenu('List actions', within(toolbar))
   // #1242: the header's controls and the toolbar's view controls, together.
   const tools = screen.getByTestId('list-view-tools')
   const names = [toolbar, tools].flatMap((root) => Array.from(root.querySelectorAll('button, a[href]')))
     .map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '')
   expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
-  expect(within(tools).getByRole('button', { name: 'Show Columns' })).toBeInTheDocument()
-  expect(within(toolbar).getByRole('link', { name: 'Edit columns' })).toBeInTheDocument()
+  // #1623: choosing columns is in Views; the Table's own columns are on Table Settings.
+  expect((await openListMenu('Views')).getByRole('button', { name: 'Choose Columns…' })).toBeInTheDocument()
 })

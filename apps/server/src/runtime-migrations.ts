@@ -6,12 +6,14 @@ import { AppError, errorMessage } from './errors'
 import { sql, withTransaction } from './db'
 import { provisionApp } from './app-lifecycle'
 import { namingColumn, renameNamingColumn, tableSchemaToZod } from 'shared'
-import { changeColumnType, columnSchema, createTable, deleteTable, isLinkTypeChange, isSafeTypeChange, pgType, quoteRelation, RESERVED_COLUMNS, storedRelation, tableDefSchema, updateTable, type TableDef } from './table-engine'
+import { changeColumnType, columnSchema, deleteTable, isLinkTypeChange, isSafeTypeChange, pgType, quoteRelation, RESERVED_COLUMNS, storedRelation, tableDefSchema, updateTable, type TableDef } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { ensureHomePageForTable } from './home-pages'
 import { retireDeclaredRow, syncDeclaredRows } from './app-reference-rows'
 import { discardingEffects } from './action-transaction'
 import { COLUMN_TYPE_VALUES, defaultValueFor, invalidateMeta, physicalRowKey } from './meta'
+import { declareAppTable, type Adoption } from './table-adoption'
+import { asCreatedNow } from './optional-links'
 
 export const packageVersion = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
 export function compareVersions(a: string, b: string): number {
@@ -33,7 +35,18 @@ export function refuse(message: string): never { throw new AppError('ValidationE
 
 const columnName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)
 const ownedTableName = z.string().regex(/^[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0,30}$/, 'An app Table is named <app>.<table>')
-const column = columnSchema.extend({ column_name: columnName }).strict()
+// #1587: a link to another app's Table may be optional (optional-links.ts):
+// plain values until that Table exists.
+const optionalLink = z.boolean().optional()
+const onlyOnALink = (c: { column_type: string; reference_table?: string | null; optional_link?: boolean; public_files?: boolean }, ctx: z.RefinementCtx) => {
+  if (c.optional_link && (c.column_type !== 'Reference' || !c.reference_table))
+    ctx.addIssue({ code: 'custom', path: ['optional_link'], message: 'Only a link to a Table can be optional' })
+  // #1728: a file column may say its files are public; no other column has files.
+  if (c.public_files && c.column_type !== 'Attach' && c.column_type !== 'Attach Image')
+    ctx.addIssue({ code: 'custom', path: ['public_files'], message: "Only a file column's files can be public" })
+}
+const column = columnSchema.extend({ column_name: columnName, optional_link: optionalLink }).strict().superRefine(onlyOnALink)
+const declaredColumn = columnSchema.extend({ optional_link: optionalLink }).superRefine(onlyOnALink)
 const fill = z.union([z.string(), z.number(), z.boolean()])
 // The properties alterColumn may change. `null` in `from` means "not set
 // before"; `null` in `to` removes the property.
@@ -52,6 +65,15 @@ const alterable = z.object({
   // #911: named only when a text column becomes a link, or a link text.
   reference_table: z.string().nullable(),
 }).partial().strict()
+// #1587: the Table settings alterTable may change. `null` in `from` means
+// "not declared before"; `null` in `to` gives back the default.
+const tableSettings = z.object({
+  sort_column: z.string().nullable(),
+  sort_order: z.enum(['asc', 'desc']).nullable(),
+  track_changes: z.boolean().nullable(),
+}).partial().strict()
+type TableSettings = z.infer<typeof tableSettings>
+
 // What only changes what people read: a step naming nothing else writes the
 // definition and no row (#663).
 const DISPLAY_ONLY = new Set(['label', 'description', 'hidden', 'choice_labels', 'in_list_view'])
@@ -77,6 +99,7 @@ export type DeclaredRow = z.infer<typeof declaredRowSchema>
 // (wording, order) are filled once, when the row is made or while the
 // instance's row holds none, and are then people's to edit.
 export const declaredTableSchema = tableDefSchema.extend({
+  columns: z.array(declaredColumn).min(1),
   rows: z.array(declaredRowSchema).optional(),
   seeded_columns: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).optional(),
 })
@@ -97,6 +120,7 @@ export const operationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('renameTable'), from: z.string(), to: ownedTableName }).strict(),
   // #1256: what people call a Table; no row and no storage changes.
   z.object({ kind: z.literal('relabelTable'), table: z.string(), from: tableLabel, to: tableLabel }).strict(),
+  z.object({ kind: z.literal('alterTable'), table: z.string(), from: tableSettings, to: tableSettings }).strict(),
   // #1340: the module a Table is listed under in the sidebar; no row and no storage changes.
   z.object({ kind: z.literal('moveTable'), table: z.string(), from: tableLabel, to: tableLabel }).strict(),
   // #1277: an app's own Table its scope provider comes to read is marked as deciding scope, which makes it a
@@ -146,9 +170,55 @@ export const migrationSchema = z.object({
   })
 })
 export type PackageMigration = z.infer<typeof migrationSchema>
-type MigrationEntry = { id: string; checksum: string }
+// #1694: `written` marks an entry taken over the step as written (this platform's); an entry without it was
+// made by an older platform, from the step as its parser took it.
+type MigrationEntry = { id: string; checksum: string; written?: true }
+
+// #1694: a step's checksum is taken over the step as its featherbase.json
+// writes it, not as the parser takes it, so a field the parser learns later
+// never moves the checksum of a step an instance already holds.
+// parseManifest records each parsed step's written form here; a step made in
+// code, never parsed, is its own written form.
+const written = new WeakMap<PackageMigration, string>()
+export function recordWritten(steps: PackageMigration[], asWritten: unknown) {
+  if (Array.isArray(asWritten)) steps.forEach((step, index) => written.set(step, checksum(asWritten[index])))
+}
+const stepChecksum = (step: PackageMigration) => written.get(step) ?? checksum(step)
 export const migrationLedger = (migrations: PackageMigration[]): MigrationEntry[] =>
-  migrations.map(m => ({ id: m.id, checksum: checksum(m) }))
+  migrations.map(m => ({ id: m.id, checksum: stepChecksum(m), written: true as const }))
+
+// #1694: until #1694 a ledger held each step as the parser of the day took it.
+// The parser drops the keys it does not know, and it learned these after the
+// steps were written: on a Table an addTable or dropTable step declares,
+// sort_column, sort_order and track_changes (#1587), and on its columns,
+// optional_link (#1587). Every other step kind refuses keys it does not know,
+// so it parsed as it does today. Each form below is a platform's parser
+// before #1694, frozen: never add a key to them.
+const PARSED_TABLE_KEYS = ['access_policy', 'name', 'label', 'module', 'kind', 'is_submittable', 'id_pattern', 'title_column',
+  'reading_presentation', 'description', 'system', 'decides_scope', 'scope_on', 'scope_required', 'queue', 'correction_path',
+  'search_columns', 'person_column', 'data_source', 'external_schema', 'external_table', 'external_pk', 'external_modified',
+  'columns', 'rows', 'seeded_columns']
+const PARSED_COLUMN_KEYS = ['column_name', 'label', 'column_type', 'reference_table', 'table_column', 'choices', 'choice_labels',
+  'row_table', 'reqd', 'unique', 'default_value', 'read_only', 'hidden', 'in_list_view', 'tier', 'description', 'source_column']
+const PARSER_FORMS = [
+  // From #1587 to #1694.
+  { table: [...PARSED_TABLE_KEYS, 'sort_column', 'sort_order', 'track_changes'], column: [...PARSED_COLUMN_KEYS, 'optional_link'] },
+  // Before #1587.
+  { table: PARSED_TABLE_KEYS, column: PARSED_COLUMN_KEYS },
+]
+const only = <T extends object>(value: T, keys: string[]) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) as T
+function asParsedBy(step: PackageMigration, form: (typeof PARSER_FORMS)[number]): PackageMigration {
+  return { ...step, operations: step.operations.map(op => op.kind !== 'addTable' && op.kind !== 'dropTable' ? op
+    : { ...op, table: { ...only(op.table, form.table), columns: op.table.columns.map(column => only(column, form.column)) } }) }
+}
+
+/** #1694: whether an installed ledger entry records this step, unedited: as written for an entry this platform
+ *  made, or as the parser of a platform before #1694 took it for one an older platform made. Nothing else
+ *  matches, so a step edited since it was recorded is refused. */
+export const recordsStep = (entry: MigrationEntry, step: PackageMigration) => entry.id === step.id &&
+  (entry.written ? entry.checksum === stepChecksum(step)
+    : PARSER_FORMS.some(form => entry.checksum === checksum(asParsedBy(step, form))))
 
 type Column = TableDef['columns'][number]
 type State = DeclaredTable[]
@@ -172,13 +242,16 @@ const byName = (tables: State) => [...tables].sort((a, b) => a.name.localeCompar
 /** Do two declarations describe the same Tables (in any order)? */
 export const sameDeclaration = (a: State, b: State) => same(byName(a), byName(b))
 
+// #1524: the app's own Tables are its prefixed ones and its plainly named ones
+// (taken over or created on install); never another app's.
 function mustOwn(app: string, ...names: string[]) {
   for (const name of names)
-    if (!name.startsWith(`${app}.`)) refuse(`An app's migrations change only its own Tables (${app}.*); ${name} is not one`)
+    if (name.includes('.') && !name.startsWith(`${app}.`)) refuse(`An app's migrations change only its own Tables (${app}.*); ${name} is not one`)
 }
 function tableIn(state: State, name: string, what: string): DeclaredTable {
   const table = state.find(t => t.name === name)
-  if (!table) refuse(`${what}: ${name} is not one of the app's Tables at this point in its history`)
+  // #1524: a plain name the app does not declare is the instance's or Featherbase's.
+  if (!table) refuse(`${what}: ${name} is not one of the app's Tables at this point in its history${name.includes('.') ? '' : ` (an app's migrations change only its own Tables)`}`)
   return table
 }
 function columnIn(table: TableDef, name: string, what: string): Column {
@@ -294,6 +367,20 @@ export function validateDeclaredRows(app: string, tables: State) {
   }
 }
 
+// #1587: an alterTable step names the same settings on both sides, and the
+// Table must hold `from` (absent reads as null) before it takes `to`.
+function setTableSettings(table: State[number], from: TableSettings, to: TableSettings, what: string, holds: string) {
+  const keys = Object.keys(to) as (keyof TableSettings)[]
+  if (!keys.length || keys.length !== Object.keys(from).length || keys.some((key) => !Object.hasOwn(from, key)))
+    refuse(`${what} names the same settings in from and to`)
+  const settings = table as unknown as Record<string, unknown>
+  for (const key of keys)
+    if ((settings[key] ?? null) !== from[key]) refuse(`${what} ${holds} ${key} ${JSON.stringify(from[key])}`)
+  for (const key of keys)
+    if (to[key] === null) delete settings[key]
+    else settings[key] = to[key]
+}
+
 function forward(app: string, state: State, op: Operation) {
   switch (op.kind) {
     case 'addAccessPolicy': {
@@ -395,10 +482,18 @@ function forward(app: string, state: State, op: Operation) {
     case 'renameTable': {
       const what = `renameTable ${op.from}`
       mustOwn(app, op.from, op.to)
+      // A prefixed Table lives in the app's storage, a plainly named one in the instance's.
+      if (op.from.includes('.') !== op.to.includes('.')) refuse(`${what}: a Table keeps its prefix, or its plain name`)
       const table = tableIn(state, op.from, what)
       if (state.some(t => t.name === op.to)) refuse(`${what}: ${op.to} already exists`)
       table.name = op.to
       renameLinks(state, op.from, op.to)
+      return
+    }
+    case 'alterTable': {
+      const what = `alterTable ${op.table}`
+      mustOwn(app, op.table)
+      setTableSettings(tableIn(state, op.table, what), op.from, op.to, what, 'does not hold')
       return
     }
     case 'relabelTable': {
@@ -529,6 +624,11 @@ function backward(state: State, op: Operation) {
       tableIn(state, op.to, `renameTable ${op.to}`).name = op.from
       renameLinks(state, op.to, op.from)
       return
+    case 'alterTable': {
+      const what = `alterTable ${op.table}`
+      setTableSettings(tableIn(state, op.table, what), op.to, op.from, what, 'as declared after it does not hold')
+      return
+    }
     case 'relabelTable': {
       const what = `relabelTable ${op.table}`
       const table = tableIn(state, op.table, what)
@@ -610,10 +710,14 @@ export function validateMigrations(name: string, version: string, tables: State,
     ids.add(migration.id)
     previous = migration.toVersion
   }
-  if (previous && previous !== version) refuse('Migration history does not reach the package version')
+  if (previous && previous !== version) refuse('Migration history does not reach the app\'s version')
   const operations = migrations.flatMap(m => m.operations)
   const baseline = structuredClone(tables)
-  for (const op of [...operations].reverse()) backward(baseline, op)
+  // A refusal names the step it is in, so whoever ships the app knows which one to look at.
+  for (const migration of [...migrations].reverse())
+    for (const op of [...migration.operations].reverse()) {
+      try { backward(baseline, op) } catch (error) { refuse(`step ${migration.id}: ${errorMessage(error)}`) }
+    }
   if (!sameDeclaration(replayForward(name, baseline, operations), tables))
     refuse('Migration history does not replay to the final declaration')
   return baseline
@@ -644,7 +748,7 @@ export function describeLoss(loss: Loss): string {
 const choiceList = (choices: string | null | undefined) =>
   (choices ?? '').split('\n').map(o => o.trim()).filter(Boolean)
 
-interface Stored { relation: string; kind: string; columns: Map<string, { column_type: string; choices: string | null; row_table: string | null }> }
+interface Stored { relation: string; schema: string; name: string; kind: string; columns: Map<string, { column_type: string; choices: string | null; row_table: string | null }> }
 
 // Read straight from the stored definition: no metadata overrides, no app
 // availability check (the release guard runs outside any app lifecycle).
@@ -654,6 +758,7 @@ async function stored(name: string, owner: string): Promise<Stored | null> {
   const columns = await sql<{ column_name: string; column_type: string; choices: string | null; row_table: string | null }[]>`
     select column_name, column_type, choices, row_table from column_def where parent = ${name}`
   return { relation: quoteRelation(`${table.physical_schema}.${table.physical_relation}`), kind: String(table.kind),
+    schema: String(table.physical_schema), name: String(table.physical_relation),
     columns: new Map(columns.map(c => [c.column_name, c])) }
 }
 
@@ -688,10 +793,11 @@ const DRY_RUN = new Error('counting what an upgrade removes')
 /** #1505: the declared rows an upgrade brings in step after its steps run. */
 export interface RowSync { version: string; target: DeclaredTable[]; prior?: DeclaredTable[] }
 
-export async function countLosses(owner: string, migrations: PackageMigration[], opts: { ownsClient?: boolean; featherbase?: string[]; rows?: RowSync } = {}): Promise<Loss[]> {
+export async function countLosses(owner: string, migrations: PackageMigration[], opts: { ownsClient?: boolean; featherbase?: string[]; rows?: RowSync; adopted?: Adoption[] } = {}): Promise<Loss[]> {
   let losses: Loss[] = []
   try {
     await discardingEffects(() => withTransaction(() => provisionApp(owner, async () => {
+      // #1524: what the steps take over is told to opts.adopted, as found in the dry run.
       losses = await applyMigrations(migrations, owner, 'Administrator', opts)
       // A declared row the save would refuse is refused here too.
       if (opts.rows) await syncDeclaredRows(owner, opts.rows.version, opts.rows.target,
@@ -749,7 +855,7 @@ async function writeFill(found: Stored, table: string, column: Column, value: un
   await sql.unsafe(`update ${found.relation} set ${quoteIdent(name)} = $1 where ${isEmpty(name)}`, [(parsed.data as Record<string, never>)[name]])
 }
 
-async function applyOperation(owner: string, op: Operation, actor: string, base: Omit<Loss, 'table'>, ownsClient: boolean, featherbase: string[], version: string): Promise<Loss | null> {
+async function applyOperation(owner: string, op: Operation, actor: string, base: Omit<Loss, 'table'>, ownsClient: boolean, featherbase: string[], version: string, adopted: Adoption[]): Promise<Loss | null> {
   switch (op.kind) {
     case 'addAccessPolicy': {
       await owned(op.table, owner, 'addAccessPolicy')
@@ -761,7 +867,12 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
 
     case 'addTable': {
       const { rows: _rows, seeded_columns: _seeded, ...def } = op.table
-      const meta = await createTable(def, owner)
+      // #1524: a plainly named Table the instance already has, and no app holds, is taken over.
+      const [meta, adoption] = await declareAppTable(def, owner)
+      if (adoption) {
+        adopted.push(adoption)
+        await sql`update installed_app set adopted_tables = adopted_tables || ${sql.json([meta.name])} where name = ${owner}`
+      }
       await sql`update installed_app set tables = tables || ${sql.json([meta.name])} where name = ${owner}`
       // As an install does: an app without its own client keeps the
       // generated Table home page as its usable UI.
@@ -774,24 +885,22 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
       const found = await owned(op.table.name, owner, what)
       const loss = { ...base, table: op.table.name, rows: await count(`select count(*)::int as n from ${found.relation}`),
         childRows: await childRows(op.table.name, owner, found) }
-      await deleteTable(op.table.name, actor, { ownerApp: owner })
-      // The grants and links that went with it leave the registry too.
-      await sql`update installed_app set tables = coalesce((select jsonb_agg(value order by ordinality)
-          from jsonb_array_elements(tables) with ordinality where value <> to_jsonb(${op.table.name}::text)), '[]'::jsonb),
-        perms = coalesce((select jsonb_agg(value order by ordinality) from jsonb_array_elements(perms) with ordinality
-          where exists (select 1 from permission where row_id = value #>> '{}')), '[]'::jsonb)
-        where name = ${owner}`
+      // deleteTable takes the Table and its grants out of the app's record too.
+      await deleteTable(op.table.name, actor)
       return loss
     }
     case 'addColumn': {
       const what = `addColumn ${op.table}.${op.column.column_name}`
       const found = await owned(op.table, owner, what)
+      // #1524: a column a taken-over Table already defines stays the instance's, as it is.
+      if (found.columns.has(op.column.column_name)) return null
       // No adoption: a stored column the definition does not know is drift.
       const [stray] = await sql`select 1 from information_schema.columns
-        where table_schema = ${owner} and table_name = ${op.table.split('.')[1]} and column_name = ${op.column.column_name}`
+        where table_schema = ${found.schema} and table_name = ${found.name} and column_name = ${op.column.column_name}`
       if (stray) refuse(`${what}: ${op.table} already stores a ${op.column.column_name} column outside its definition, so the prior version and data are unchanged. Remove that column before retrying`)
       const def = await definition(op.table)
-      def.columns.splice((op.position ?? def.columns.length + 1) - 1, 0, op.column)
+      // #1587: an optional link to a Table not here yet starts as a plain column.
+      def.columns.splice((op.position ?? def.columns.length + 1) - 1, 0, await asCreatedNow(op.column))
       await updateTable(op.table, def)
       // An explicit backfill is checked as written; the default as a save converts it.
       await writeFill(found, op.table, op.column, op.backfill ?? automaticFill(op.column), what)
@@ -868,8 +977,14 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
     }
     case 'renameTable':
       await owned(op.from, owner, `renameTable ${op.from}`)
-      await renameTable(op.from, op.to, owner, actor)
+      await renameTable(op.from, op.to, actor)
       return null
+    case 'alterTable': {
+      await owned(op.table, owner, `alterTable ${op.table}`)
+      // Through updateTable, so a sort column is checked as any Table's is.
+      await updateTable(op.table, { ...(await definition(op.table)), ...op.to })
+      return null
+    }
     case 'relabelTable': {
       await owned(op.table, owner, `relabelTable ${op.table}`)
       // The app's own declared label: an Admin relabel is a Metadata
@@ -910,12 +1025,12 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
  *  inside the caller's transaction (a failing step rolls back the whole
  *  upgrade). Answers what the destructive steps removed. */
 export async function applyMigrations(migrations: PackageMigration[], owner: string, actor = 'Administrator',
-  opts: { ownsClient?: boolean; featherbase?: string[] } = {}): Promise<Loss[]> {
+  opts: { ownsClient?: boolean; featherbase?: string[]; adopted?: Adoption[] } = {}): Promise<Loss[]> {
   const losses: Loss[] = []
   try {
     for (const migration of migrations) for (const [index, op] of migration.operations.entries()) {
       const base = { migration: migration.id, operation: index + 1, kind: op.kind, destructive: 'destructive' in op && op.destructive === true }
-      const loss = await applyOperation(owner, op, actor, base, opts.ownsClient ?? false, opts.featherbase ?? [], migration.toVersion)
+      const loss = await applyOperation(owner, op, actor, base, opts.ownsClient ?? false, opts.featherbase ?? [], migration.toVersion, opts.adopted ?? [])
       if (loss) losses.push(loss)
     }
   } finally {

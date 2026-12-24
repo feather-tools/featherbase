@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
-import { fmtDate } from '@featherbase/shop-floor'
+import { fmtDate } from '@featherbase/ui-kit'
 import { PrincipalLink } from '../lib/people'
-import { Button, Notice, Select, TextInput, cardClasses } from '@featherbase/shop-floor'
+import { Button, Notice, Select, TextInput, cardClasses } from '@featherbase/ui-kit'
 import { Plus } from 'lucide-react'
 import { RowMenu } from './RowMenu'
 import { NO_AUTOFILL_FIELD, NO_AUTOFILL_FORM } from '../lib/no-autofill'
@@ -179,7 +179,7 @@ export function PersonIdentifiers({ person, replacedBy }: { person: string; repl
       {!replacedBy && addable.length > 0 && adding && (
         <form className="mt-2 space-y-2" onSubmit={onAdd} data-testid="add-identifier-form" {...NO_AUTOFILL_FORM}>
           <div className="flex flex-wrap items-center gap-2" data-testid="add-identifier-row">
-            <Select name="system" aria-label="Identifier" value={system} onChange={(e) => setChosen(e.target.value)} wrapperClassName="w-48 shrink-0">
+            <Select name="system" aria-label="Identifier" value={system} onChange={(e) => setChosen(e.target.value)} className="w-48 shrink-0">
               {addable.map((s) => (
                 <option key={s.row_id} value={s.row_id}>{s.label}</option>
               ))}

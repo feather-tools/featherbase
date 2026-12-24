@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { askedAddress } from 'shared'
-import { Card, ProblemPage, Skeleton, buttonClasses } from '@featherbase/shop-floor'
+import { Card, ProblemPage, Skeleton, buttonClasses } from '@featherbase/ui-kit'
 import { api, getSessionUser, getToken } from '../lib/api'
 import { usePageTitle } from '../lib/page-title'
 import { useShellKind } from '../lib/session'

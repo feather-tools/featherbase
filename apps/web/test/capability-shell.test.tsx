@@ -14,7 +14,7 @@ import { setSession } from '../src/lib/api'
 import { ManageOnly } from '../src/pages/RestrictedShell'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
-import { hasListMenu, openListMenu, openSidebarNew } from './list-menus'
+import { hasListMenu, openListMenu, openSettings } from './list-menus'
 
 type Admin = Parameters<typeof renderApp>[1]
 
@@ -53,7 +53,7 @@ test('management content stays hidden until the server confirms the current pers
 test('a System Manager keeps the whole Admin shell', async ({ admin }) => {
   await seed(admin)
   await renderApp('/featherbase/admin/all-tables', admin)
-  await openSidebarNew({ timeout: 8000 })
+  await openSettings({ timeout: 8000 })
   for (const id of ADMIN_ONLY_TESTIDS) expect(await screen.findByTestId(id)).toBeInTheDocument()
   expect(screen.getByTestId('all-tables-link')).toBeInTheDocument()
   expect(screen.getByTestId('access-tokens-link')).toBeInTheDocument()
@@ -65,12 +65,14 @@ test('a person with a Table grant sees no management tools and only the Tables t
   const urls = recordCalls()
   await renderApp('/featherbase/admin/all-tables', clerk)
   await screen.findByTestId('all-tables-link')
-  for (const id of ADMIN_ONLY_TESTIDS) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
-  expect(screen.getByTestId('access-tokens-link')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: 'Shelf Note' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Back Office' })).not.toBeInTheDocument()
   // The Table list itself is refused to this person; the shell must not ask.
   expect(urls.filter((u) => u.startsWith('/api/table/Table'))).toEqual([])
+  // #1623: the tools are on Settings, where this person finds only their own.
+  await openSettings({ timeout: 8000 })
+  for (const id of ADMIN_ONLY_TESTIDS) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
+  expect(screen.getByTestId('access-tokens-link')).toBeInTheDocument()
 })
 
 test('a Person reader without management access cannot see administrative sign-in controls', async ({ admin, createUser }) => {
@@ -95,7 +97,8 @@ test('a person whose role opens no Admin reaches their sign-in methods on the ac
   for (const id of [...ADMIN_ONLY_TESTIDS, 'all-tables-link', 'admin-sidebar']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
   // #1227: the shared switcher reads the open app catalog on every signed-in page
   // (only the apps this person can open); the closed-app list stays a System Manager's.
-  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|unread_count|events|navigable_tables)/.test(u))).toEqual([])
+  // #1549: the command bar reads the person's own history; nothing else of the Admin's is asked.
+  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|unread_count|events|navigable_tables)/.test(u))).toEqual(['/api/events/summary'])
 })
 
 test('a person with no Table grant lands on a plain no-access page, which asks for access', async ({ admin, createUser }) => {
@@ -177,13 +180,13 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
   // Import is a System Manager tool (its route and wizard are), even for someone who can create rows.
   await openListMenu('List actions')
   expect(screen.queryByTestId('open-import')).not.toBeInTheDocument()
-  expect(await hasListMenu('Table administration')).toBe(false)
-  expect(screen.queryByTestId('open-columns')).not.toBeInTheDocument()
+  expect(await hasListMenu('Table Settings')).toBe(false)
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
   expect(screen.queryByTestId('open-merge')).not.toBeInTheDocument()
   cleanup()
 
   await renderApp('/featherbase/admin/table/shelf-note', clerk)
-  await screen.findByTestId('list-columns')
+  await screen.findByRole('button', { name: 'Views' })
   // A read-only clerk gets no way to add rows, in the toolbar or the empty list.
   expect(screen.queryByTestId('list-new')).not.toBeInTheDocument()
   expect(await screen.findByText('No rows')).toBeInTheDocument()
@@ -191,9 +194,6 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
   cleanup()
 
   await renderApp('/featherbase/admin/table/back-office', admin)
-  await openListMenu('Table administration')
-  expect(await screen.findByTestId('open-columns')).toBeInTheDocument()
-  expect(screen.getByTestId('open-merge')).toBeInTheDocument()
   await openListMenu('List actions')
   expect(screen.getByTestId('open-import')).toBeInTheDocument()
   // Escape from a menu item dismisses the disclosure and returns focus to
@@ -204,18 +204,31 @@ test('a Table list offers Columns, Merge and Import only to a System Manager, an
   expect(actions).toHaveAttribute('aria-expanded', 'false')
   expect(actions).toHaveFocus()
   expect(screen.queryByTestId('open-import')).not.toBeInTheDocument()
+  // #1623: Columns and Merge are on Table Settings, reached from More.
+  await openListMenu('Table Settings')
+  expect(await screen.findByTestId('add-column')).toBeInTheDocument()
+  expect(screen.getByTestId('open-merge')).toBeInTheDocument()
 })
 
 // (6) Manage-only routes bounce everyone else to the admin home.
 test('typing a management address as a non-manager lands on the admin home instead', async ({ admin, createUser }) => {
   await seed(admin)
   const clerk = await createUser({ email: 'clerk-route@example.com', roles: ['Shelf Clerk'] })
-  for (const path of ['/featherbase/admin/new-table', '/featherbase/admin/imports', '/featherbase/admin/table/shelf-note/columns', '/featherbase/admin/table/shelf-note/merge']) {
+  for (const path of ['/featherbase/admin/new-table', '/featherbase/admin/imports', '/featherbase/admin/table/shelf-note/merge']) {
     await renderApp(path, clerk)
     await screen.findByTestId('admin-sidebar')
     await waitFor(() => expect(screen.queryByTestId('table-page')).not.toBeInTheDocument())
     cleanup()
   }
+})
+
+// #1623: a Table's columns are changed on its Table Settings, which tells someone without manage what they may do.
+test("a Table's Settings tells a non-manager they may read it but not change how it is built", async ({ admin, createUser }) => {
+  await seed(admin)
+  const clerk = await createUser({ email: 'clerk-settings@example.com', roles: ['Shelf Clerk'] })
+  await renderApp('/featherbase/admin/table/shelf-note/settings', clerk)
+  expect(await screen.findByText('You may read Shelf Note, but not change how it is built.')).toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 // (8) Only a shared row: the admin home says how rows reach them, not an empty shell.

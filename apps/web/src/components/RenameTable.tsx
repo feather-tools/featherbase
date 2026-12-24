@@ -1,20 +1,28 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/shop-floor'
+import { buttonClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { tableSlug } from 'shared'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { renameTableInRecents } from '../lib/recents'
 
-// #871: rename a custom Table. The server carries its rows, history, links,
+// #871, #1523: rename a custom or an app's Table. The server carries its rows, history, links,
 // permissions and saved views; the list reopens under the new name.
-export function RenameTable({ table, noun }: { table: string; noun: 'Table' | 'view' }) {
+/** `className` styles the trigger: a button by default, an action on Table Settings' This Table list (#1623). */
+export function RenameTable({ table, noun, className = buttonClasses() }: { table: string; noun: 'Table' | 'view'; className?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(table)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // ADR 0030: other apps' rules on this Table name it by its old name, so a rename stops them.
+  const rules = useQuery({
+    queryKey: ['table-rules', table],
+    queryFn: () => api.get<{ rules: { app: string; title: string; validate?: string; guard?: string }[] }>(`/api/table_def/${encodeURIComponent(table)}/rules`),
+    enabled: open,
+  })
+  const stopping = rules.data?.rules ?? []
 
   function close() {
     if (busy) return
@@ -47,7 +55,7 @@ export function RenameTable({ table, noun }: { table: string; noun: 'Table' | 'v
           setName(table)
           setOpen(true)
         }}
-        className={menuItemClasses()}
+        className={className}
         data-testid="rename-table"
       >
         Rename {noun}
@@ -76,6 +84,16 @@ export function RenameTable({ table, noun }: { table: string; noun: 'Table' | 'v
             <p className="mb-3 text-sm text-ink-muted">
               Its rows, history, comments, permissions and links from other Tables move to the new name. Its address changes too.
             </p>
+            {stopping.length > 0 && (
+              <div className="mb-3 text-sm text-ink" data-testid="rename-table-rules">
+                <p id="rename-table-rules-title" className="mb-1">These rules from other apps stop running under the new name:</p>
+                <ul aria-label="Rules that stop running" className="list-disc pl-5 text-ink-muted">
+                  {stopping.map((rule) => (
+                    <li key={rule.app}>{`${rule.title}: ${[rule.validate, rule.guard].filter(Boolean).join(' · ')}`}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <label className="mb-1 block text-sm text-ink" htmlFor="rename-table-input">
               New name
             </label>

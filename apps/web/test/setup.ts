@@ -1,7 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
+import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { act, cleanup, configure } from '@testing-library/react'
 import { unmountPages } from './page-roots'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
+
+// #1703: these tests draw the Admin's screens, as its entry (src/main.tsx) does: a record link opens in the Admin its
+// viewer is using. A test of a package's page says otherwise for itself (tickets-page.ts, say).
+thisPageIsTheAdmin()
 
 // Records every root a page makes for itself (test/page-roots.ts).
 vi.mock('react-dom/client', async (importOriginal) => {
@@ -11,9 +17,12 @@ vi.mock('react-dom/client', async (importOriginal) => {
 })
 
 // #527: a first render warms the in-process server and Vite's transform cache,
-// which on a busy machine (CI shards, parallel agents) takes longer than
-// Testing Library's 1s default. A missing element still fails, after 5s.
-configure({ asyncUtilTimeout: 5000 })
+// which on a busy machine takes longer than Testing Library's 1s default. CI's
+// component lanes run three to a runner (tools/ci-lanes.mjs), where a lane
+// planned at 88 s takes up to 210 s and a screen can take past 5 s to appear,
+// so every find*/waitFor waits up to 10 s. A missing element still fails then.
+// A call that passes its own shorter `timeout` opts out of this.
+configure({ asyncUtilTimeout: 10_000 })
 
 // The Admin opens a realtime WebSocket on mount. In jsdom that would attempt
 // a real TCP connection (refused → close → 1s reconnect loop). This stub
@@ -62,7 +71,14 @@ window.matchMedia = (query: string) =>
 afterEach(() => {
   cleanup()
   act(() => unmountPages())
+  // Each test is a page of its own: the kit's answers from the last one are not this one's.
+  window.dispatchEvent(new Event('featherbase:platform-data-forget'))
   localStorage.clear()
+  sessionStorage.clear()
+  // The UI kit holds its answers apart from react-query, one store per client for the whole run: like each test's
+  // fresh QueryClient, one test's answers must not be drawn first by the next, whose Table may share a name (#1663).
+  forgetPlatformReads()
+  thisPageIsTheAdmin()
   // A spy one test leaves on would be the next test's "real" function, and
   // Vitest 4+ re-spies a spy in place instead of wrapping it, so a pass-through
   // spy (`real = globalThis.fetch; spyOn(...)(() => real(...))`) calls itself.

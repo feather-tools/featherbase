@@ -15,7 +15,7 @@ import { scenarioFor } from 'server/test/scenario'
 import { clearSession } from '../../src/lib/import-session'
 import { test, expect, renderApp, onScreen, byTestId } from '../pg-test'
 import { openListMenu } from '../list-menus'
-import { openSidebarNew } from '../list-menus'
+import { openSettings } from '../list-menus'
 
 const scenario = scenarioFor(test, 'table-addresses')
 const WAIT = { timeout: 8000 }
@@ -129,7 +129,7 @@ async function upload(csv: string, name: string) {
 async function importAsNewTable(admin: TestClient, csv: string, file: string, name: string) {
   clearSession()
   await visit('/featherbase/admin', admin)
-  await openSidebarNew({ timeout: 8000 })
+  await openSettings({ timeout: 8000 })
   await userEvent.click(await screen.findByTestId('import-data-link', {}, WAIT))
   await screen.findByTestId('import-wizard', {}, WAIT)
   await upload(csv, file)
@@ -244,14 +244,15 @@ describe('table-addresses', () => {
       await waitFor(() => expect(screen.getByTestId('list-rows').querySelectorAll('tr')).toHaveLength(1), WAIT)
       // Generated links, not just successful direct loads.
       await linksTo('list-new', ROOT + '/new')
-      await openListMenu('Table administration')
-      for (const [control, path] of [
-        ['open-columns', ROOT + '/columns'], ['open-merge', ROOT + '/merge'],
-        ['open-naming', ROOT + '/naming'], ['open-permissions', ROOT + '/permissions'],
-      ] as const) await linksTo(control, path)
-      await onScreen().pressKey('Escape')
-      await openListMenu('View')
+      await openListMenu('Views')
       await linksTo('open-report', ROOT + '/view/report')
+      await onScreen().pressKey('Escape')
+      // #1623: the Table's design is on Table Settings, at the same spelling.
+      await openListMenu('List actions')
+      await linksTo('open-table-settings', ROOT + '/settings')
+      await openListMenu('Table Settings')
+      for (const [control, path] of [['open-merge', ROOT + '/merge'], ['open-naming', ROOT + '/naming']] as const)
+        await linksTo(control, path)
 
       await visit(ROOT + '/new?prefill=' + enc(JSON.stringify(PREFILL)), admin)
       await formReady()
@@ -283,11 +284,11 @@ describe('table-addresses', () => {
       await visit(ROOT + '/view/report', admin)
       expect(await screen.findByTestId('report-view', {}, WAIT)).toBeVisible()
       await linksTo('report-to-list', ROOT)
-      await visit(ROOT + '/permissions', admin)
-      await onScreen().within(byTestId('permission-manager'), (el) => el.assertText('Route Probe'))
-      // Named only by their test ids: the DSL's checked verbs find a box by its label.
-      expect(await screen.findByTestId('perm-Route Probe Reader-can_read', {}, WAIT)).toBeChecked()
-      expect(screen.getByTestId('perm-Route Probe Reader-can_write')).not.toBeChecked()
+      // #1623: who may use the Table is on its Table Settings.
+      await visit(ROOT + '/settings', admin)
+      const access = within(await screen.findByRole('region', { name: 'Who Can Use It' }, WAIT))
+      expect(await access.findByRole('checkbox', { name: 'Read: Route Probe Reader' }, WAIT)).toBeChecked()
+      expect(access.getByRole('checkbox', { name: 'Change: Route Probe Reader' })).not.toBeChecked()
     })
     await step('the destinations retain their selected work and unchanged row identity', async () => {
       expect((await row(admin, 'Route Probe', 'Stock review')).subject).toBe('Stock review')

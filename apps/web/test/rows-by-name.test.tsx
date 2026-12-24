@@ -5,6 +5,7 @@ import { configure, fireEvent, screen, waitFor, within } from '@testing-library/
 import { recordAction } from '../src/lib/recents'
 import { test, expect, renderApp } from './pg-test'
 import { tableHref } from 'shared'
+import { openColumns } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 const enc = encodeURIComponent
@@ -39,7 +40,8 @@ test('a titled list leads with the title as the link, with no Row ID', async ({ 
   const link = await screen.findByRole('link', { name: 'Globex Ltd' })
   expect(link.getAttribute('href')).toContain('/cust-1')
   expect(headers()).not.toContain('Row ID')
-  expect(headers().find((h) => h && h !== '')).toBe('Customer Name')
+  // The star (#1650) comes before it, as the checkbox does.
+  expect(headers().filter(Boolean).slice(0, 2)).toEqual(['Star', 'Customer Name'])
 })
 
 test('a blank title leads with the row id, never a blank', async ({ admin }) => {
@@ -55,8 +57,8 @@ test('the columns menu keeps the title always on, in place of Row ID', async ({ 
   await seed(admin)
   await renderApp(`${tableHref(CUSTOMER)}`, admin)
   await screen.findByRole('link', { name: 'Globex Ltd' })
-  fireEvent.click(screen.getByTestId('list-columns'))
-  const menu = await screen.findByTestId('list-columns-popup')
+  await openColumns()
+  const menu = screen.getByTestId('list-columns-popup')
   expect(within(menu).getByRole('checkbox', { name: 'Customer Name' })).toBeDisabled()
   expect(within(menu).queryByRole('checkbox', { name: 'Row ID' })).toBeNull()
   expect(within(menu).getByRole('checkbox', { name: 'City' })).toBeEnabled()

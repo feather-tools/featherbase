@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, api } from '../lib/api'
-import { buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/shop-floor'
+import { buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
 
 // #72: change the signed-in person's own password. Posts { password } to
 // /api/set_password (the endpoint scopes to the caller when no user is given).

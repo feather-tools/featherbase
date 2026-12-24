@@ -1,7 +1,9 @@
 // #1222: View as. A tester sees what another person sees, read-only, without
 // their password. An app declares who may (`viewAs.role`, one of its own
 // roles) and how its people are found and described (`viewAs.people`, one of
-// its reads). The platform keeps the state and swaps the person for reads
+// its reads). #1611: a System Manager acts as others on any instance, with no
+// app declaring it; with no app to describe people, the platform finds them by
+// name or email. The platform keeps the state and swaps the person for reads
 // (index.ts); any other request runs as the tester themself, and screens offer
 // no change while viewing (permissions.ts).
 //
@@ -12,6 +14,7 @@
 // tester naming the person; Recent and Frequently used are read from them.
 import { randomUUID } from 'node:crypto'
 import { sql, type TxSql } from './db'
+import { UNNAMED, nameIn, nameOfPerson } from './person-name'
 import { AppError } from './errors'
 import { logAccess } from './audit'
 import { getRoles, hasPermission, isPrivileged } from './permissions'
@@ -23,6 +26,10 @@ const closeSockets = async (session: string) => (await import('./realtime')).clo
 import { activeApps } from './app-lifecycle'
 import type { SessionUser } from './auth'
 import { NOT_WHILE_ACTING, type ViewingAs } from './view-as-context'
+import type { PersonLabel } from 'shared'
+import { knownBy } from './people-directory'
+import { personLabels } from './person-labels'
+
 export { NOT_WHILE_ACTING }
 
 /** The answer to the one request that finds its View as has just ended. */
@@ -39,29 +46,33 @@ const SEARCH_LIMIT = 20
 
 const STARTED = ['view_as_start', 'view_as_switch', 'act_as_start', 'act_as_switch']
 
-/** What a person is in the picker: their name and, when the app knows, who they are. */
+/** What a person is in the picker and on the bar: their name and who they are, as everywhere (#1810). */
 export interface ViewAsPerson {
   person: string
   name: string
-  code?: string | null
-  jobs?: string[]
+  label?: PersonLabel
 }
+
+/** Who grants this tester View as or Act as, and which app's read finds people (`null`: the platform's own, #1611). */
+interface TesterGrant { app: string | null; people: string | null; acts: boolean }
 
 /**
  * The View as app this tester may use: the first that is switched on and whose View as or Act as
  * role they hold. `acts` says they hold its Act as role (#1469), so they act instead of viewing.
+ * #1611: a System Manager always acts, with or without an app's grant; with none, the platform
+ * finds and describes people itself.
  */
-async function testerApp(tester: string) {
+async function testerApp(tester: string): Promise<TesterGrant | null> {
   const declared = (await packages()).viewAsApps()
-  if (!declared.length) return null
   // An app turned off (or not yet activated) gives no one View as.
-  const on = new Set((await sql`select name from installed_app where enabled and not activation_pending and name in ${sql(declared.map((d) => d.app))}`)
+  const on = !declared.length ? new Set<string>() : new Set((await sql`select name from installed_app where enabled and not activation_pending and name in ${sql(declared.map((d) => d.app))}`)
     .map((r) => String(r.name)).filter((name) => activeApps.has(name)))
   const roles = new Set(await getRoles(tester))
   const acting = declared.find((entry) => on.has(entry.app) && entry.actRole && roles.has(entry.actRole))
-  if (acting) return { ...acting, acts: true }
+  if (acting) return { app: acting.app, people: acting.people, acts: true }
   const viewing = declared.find((entry) => on.has(entry.app) && roles.has(entry.role))
-  return viewing ? { ...viewing, acts: false } : null
+  if (await isPrivileged(tester)) return { app: viewing?.app ?? null, people: viewing?.people ?? null, acts: true }
+  return viewing ? { app: viewing.app, people: viewing.people, acts: false } : null
 }
 
 export async function mayViewAs(user: SessionUser): Promise<boolean> {
@@ -90,10 +101,7 @@ async function unviewable(tester: string, person: string, acting = false): Promi
   return null
 }
 
-async function nameOf(person: string): Promise<string> {
-  const [row] = await sql`select coalesce(nullif(trim(full_name), ''), '@' || nullif(username, ''), 'Unnamed person') as name from person where row_id = ${person}`
-  return String(row?.name ?? 'Unnamed person')
-}
+const nameOf = async (person: string) => (await nameOfPerson(person)) ?? UNNAMED
 
 /**
  * The View as this request runs under, checked afresh: a live row for this
@@ -131,12 +139,12 @@ export async function activeViewAs(user: SessionUser, { told = true }: { told?: 
     await closeSockets(session)
     throw new AppError('ConflictError', VIEW_AS_ENDED)
   }
-  const [viewed] = await sql`select row_id, email, full_name from person where row_id = ${person}`
+  const [viewed] = await sql`select row_id, email, full_name, display_name from person where row_id = ${person}`
   const name = await nameOf(person)
   return {
     as: { tester: user.row_id, person, name, ...(acting ? { acting: true, session: String(row.act_session) } : {}) },
     // The tester's sign-in claims stay: they are this session's, and sign-out ends it.
-    user: { row_id: person, kind: 'person', email: (viewed.email as string | null) ?? null, full_name: (viewed.full_name as string | null) ?? null, sign_in: user.sign_in },
+    user: { row_id: person, kind: 'person', email: (viewed.email as string | null) ?? null, full_name: nameIn(viewed) || null, sign_in: user.sign_in },
   }
 }
 
@@ -267,31 +275,36 @@ export async function sweepExpiredViewAs(now = false): Promise<void> {
   if (due) await sql.begin(endExpired)
 }
 
-/** The people the app describes, in the order asked; a name only where it can't. */
-async function describe(tester: string, persons: string[]): Promise<ViewAsPerson[]> {
+/** These people as the picker shows them, in the order asked: who each is as this tester may be told (person-labels.ts).
+ *  Of someone the platform can say nothing of, it is what the tester's app says (`told`, or asked here as the tester). */
+async function describe(tester: string, persons: string[], told: Map<string, ViewAsPerson> = new Map()): Promise<ViewAsPerson[]> {
   if (!persons.length) return []
-  const app = await testerApp(tester)
-  const described = new Map<string, ViewAsPerson>()
-  if (app) {
-    const answer = await (await packages()).runGrant(app.app, 'read', app.people, { payload: { persons } }, tester).catch(() => null)
-    for (const entry of peopleOf(answer)) described.set(entry.person, entry)
+  const labels = await personLabels(persons, tester)
+  const said = new Map(told)
+  const unsaid = persons.filter((id) => !labels.has(id) && !said.has(id))
+  const app = unsaid.length ? await testerApp(tester) : null
+  if (app?.app && app.people) {
+    const answer = await (await packages()).runGrant(app.app, 'read', app.people, { payload: { persons: unsaid } }, tester).catch(() => null)
+    for (const entry of peopleOf(answer)) said.set(entry.person, entry)
   }
-  const out: ViewAsPerson[] = []
-  for (const person of persons) {
-    const entry = described.get(person) ?? { person, name: '' }
-    out.push(entry.name ? entry : { ...entry, name: await nameOf(person) })
-  }
-  return out
+  const names = new Map((await sql`select row_id, full_name, display_name, username from person where row_id = any(${persons})`)
+    .map((r) => [String(r.row_id), nameIn(r) || (r.username ? `@${r.username}` : null)]))
+  return persons.map((person) => {
+    const label = labels.get(person) ?? said.get(person)?.label
+    return { person, name: names.get(person) ?? (said.get(person)?.name || 'Unnamed person'), ...(label ? { label } : {}) }
+  })
 }
 
-/** The app's answer, kept to the shape the picker shows: never an email or anything else. */
+/** The app's answer, kept to who a person is: their code and top job, never an email or anything else. */
 function peopleOf(answer: unknown): ViewAsPerson[] {
   if (!Array.isArray(answer)) return []
   return answer.flatMap((entry) => {
     const e = entry as Record<string, unknown>
     if (typeof e?.person !== 'string' || typeof e.name !== 'string') return []
-    return [{ person: e.person, name: e.name.trim(), code: typeof e.code === 'string' ? e.code : null,
-      jobs: Array.isArray(e.jobs) ? e.jobs.filter((job): job is string => typeof job === 'string') : [] }]
+    // An app's job reads "Team Leader · Lakeside".
+    const [role, ...place] = Array.isArray(e.jobs) && typeof e.jobs[0] === 'string' ? e.jobs[0].split(' · ') : []
+    const label = { ...(typeof e.code === 'string' && e.code ? { code: e.code } : {}), ...(role ? { role } : {}), ...(place.length ? { place: place.join(' · ') } : {}) }
+    return [{ person: e.person, name: e.name.trim(), ...(Object.keys(label).length ? { label } : {}) }]
   })
 }
 
@@ -308,13 +321,17 @@ export async function searchViewAs(user: SessionUser, q: unknown): Promise<ViewA
   const typed = typeof q === 'string' ? q.trim() : ''
   if (typed.length < 2) return []
   const app = (await testerApp(user.row_id))!
-  const answer = peopleOf(await (await packages()).runGrant(app.app, 'read', app.people, { payload: { q: typed } }, user.row_id))
-  // Someone the app doesn't list (not on its staff list, say) is still found by their name.
+  const answer = app.app && app.people ? peopleOf(await (await packages()).runGrant(app.app, 'read', app.people, { payload: { q: typed } }, user.row_id)) : []
+  // Someone the app doesn't list (not on its staff list, say) is still found by their name;
+  // #1611: with no app, by name or email.
   const listed = new Set(answer.map((entry) => entry.person))
+  const like = `%${typed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  // #1810: and by a code or @username, where the tester may read it.
+  const known = [...(await knownBy(like, user.row_id)).keys()]
   const named = (await sql`select row_id from person
-    where enabled and not built_in and full_name ilike ${`%${typed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}
+    where enabled and not built_in and (full_name ilike ${like} or display_name ilike ${like} or row_id = any(${known}) ${app.app ? sql`` : sql`or email ilike ${like}`})
     order by full_name, row_id limit ${SEARCH_LIMIT}`).map((r) => String(r.row_id)).filter((id) => !listed.has(id))
-  const people = [...answer, ...(await describe(user.row_id, named))]
+  const people = await describe(user.row_id, [...listed, ...named], new Map(answer.map((entry) => [entry.person, entry])))
   return (await viewableOnly(user.row_id, people, app.acts)).slice(0, SEARCH_LIMIT)
 }
 
@@ -322,7 +339,8 @@ export async function searchViewAs(user: SessionUser, q: unknown): Promise<ViewA
 export async function viewAsState(user: SessionUser) {
   if (!(await mayViewAs(user))) return { may: false as const }
   const tester = user.row_id
-  const mode = (await testerApp(tester))!.acts ? 'act' as const : 'view' as const
+  const grant = (await testerApp(tester))!
+  const mode = grant.acts ? 'act' as const : 'view' as const
   const [row] = await sql`select person, expires_at, acting, act_session from view_as_session where session_id = ${user.sign_in!.session_id} and expires_at > now() and ended_at is null`
   const [made] = row?.acting ? await sql`select count(*)::int as n from act_as_change where session = ${String(row.act_session)}` : []
   const recentIds = (await sql`
@@ -342,6 +360,8 @@ export async function viewAsState(user: SessionUser) {
     may: true as const,
     // #1469: what the one button offers this tester: acting, or only viewing.
     mode,
+    // #1611: who finds and describes people in the picker: an app's read, or the platform (name and email).
+    people: grant.app ? 'app' as const : 'platform' as const,
     viewing: row ? { ...described.get(String(row.person))!, expires_at: new Date(row.expires_at as string).toISOString(),
       ...(row.acting ? { acting: true, tester_name: await nameOf(tester), session: String(row.act_session), changes: Number(made!.n) } : {}) } : null,
     recent: await usable(recentIds, RECENT),
@@ -353,7 +373,7 @@ export async function viewAsState(user: SessionUser) {
 }
 
 /** Featherbase's reads that are sent as POST (a body too large for an address), and the record of an export, which is a read's own audit row. */
-const READ_POSTS = new Set(['/api/access_request', '/api/access_log', '/api/acting_marks', '/api/row_people', '/api/dashboard/count', '/api/dashboard/chart', '/api/report_chart', '/api/run_script_report', '/api/row_titles', '/api/people/names', '/api/people/actor_names'])
+const READ_POSTS = new Set(['/api/access_request', '/api/access_log', '/api/acting_marks', '/api/row_people', '/api/dashboard/count', '/api/dashboard/chart', '/api/run_script_report', '/api/row_titles', '/api/people/names', '/api/people/labels', '/api/people/actor_names'])
 
 /** #1469: the tester's own preferences: theirs in either mode, never the person's. */
 const OWN_PREFERENCE = /^\/api\/(?:set_theme|set_language|user_settings\/[^/]+(?:\/reset)?)$/
@@ -377,6 +397,8 @@ export function viewAsRoute(method: string, path: string, tester?: string, actin
   if (path.startsWith('/api/agent-auth/') || path === '/api/agent-connections' || path.startsWith('/api/agent-connections/')) return 'tester'
   // So are the parts of those pages about the tester's own person record.
   if (tester && path.startsWith(`/api/people/${encodeURIComponent(tester)}/`)) return 'tester'
+  // #1673: so are their choices in an app, read as well as saved: a page never shows one person's and saves another's.
+  if (path.startsWith('/api/app_choices/')) return 'tester'
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return 'read'
   // #1340: an app's facts about rows of its Table are a read sent as POST, answered as the person viewed.
   if (method === 'POST' && (/^\/api\/app_reads\/[^/]+\/[^/]+$/.test(path) || /^\/api\/records\/[^/]+\/describe$/.test(path) || READ_POSTS.has(path))) return 'read'

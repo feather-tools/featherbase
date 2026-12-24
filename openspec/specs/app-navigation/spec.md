@@ -9,44 +9,60 @@ state intact.
 
 ### Requirement: Change applications from the shared navigation
 
-The user SHALL change between accessible applications and Featherbase through the existing application-name dropdown on both Tasker and Dash, without a separate administration control or duplicate platform link. Unavailable applications and destinations the user cannot access SHALL NOT be offered.
+The user SHALL change between accessible applications and Featherbase through the existing application-name dropdown in every application, Tickets and Dash among them, without a separate administration control or duplicate platform link. Unavailable applications and destinations the user cannot access SHALL NOT be offered. Signing in SHALL still take Dash's reader to Dash.
 
 #### Scenario: Featherbase is a destination alongside the applications
 
 ```gherkin
-Given the user can open Featherbase, Tasker and Dash
-When the user chooses Featherbase from Tasker's application name
+Given the user can open Featherbase, Tickets and Dash
+When the user chooses Featherbase from Tickets' application name
 Then Featherbase opens
-And no separate administration control is offered on Tasker
+And no separate administration control is offered on Tickets
 ```
 
 #### Scenario: A reader sees only accessible destinations
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user opens the application choices in Dash
-Then Tasker and Dash are offered
-But Featherbase is not offered
+Then Dash, Featherbase and Tickets are offered
+```
+
+#### Scenario: Someone with no grant of their own is offered only Tickets
+
+```gherkin
+Given the user holds no grant of their own
+When the user opens the application choices in Tickets
+Then only Tickets is offered
+```
+
+#### Scenario: Dash's reader lands in Dash
+
+```gherkin
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+When the user signs in
+Then Dash opens
+And Featherbase lists only the tables their roles reach
 ```
 
 ### Requirement: Applications share app-focused navigation
 
-Tasker and Dash SHALL each use one app-focused sidebar with Featherbase's shared navigation presentation rather than competing platform menus. Tasker SHALL retain its task views, counts and project navigation; Dash SHALL retain its store selection alongside the application choice and its report destination in the shared navigation.
+Every application SHALL use one app-focused sidebar with Featherbase's shared navigation presentation rather than competing platform menus, and keep its own navigation there. Tickets SHALL retain its ticket views; Dash SHALL retain its store selection alongside the application choice and its report destination in the shared navigation.
 
-#### Scenario: Tasker keeps its project work
+#### Scenario: Tickets keeps its ticket views
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
-And Tasker has a project named September stock review with two tasks
-When the user opens September stock review through the shared navigation
-Then the project's two tasks are shown
-And the shared navigation identifies September stock review as current
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+And the user has raised a ticket titled Count the blue shirts
+When the user opens My Requests through the shared navigation
+Then the ticket Count the blue shirts is shown
+And the shared navigation identifies My Requests as current
 ```
 
 #### Scenario: Dash keeps the selected store
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 And the user has selected Lakeside in Dash
 When the user opens the report through the shared navigation
 Then Lakeside remains selected
@@ -55,14 +71,14 @@ And Dash shows the report state for Lakeside
 
 ### Requirement: Every page shares one sidebar chrome
 
-Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered per person in that browser across applications. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
+Featherbase Admin, the account pages and every app SHALL share one chrome, the sidebar, with no top bar beside it on a wide window. Its top SHALL hold the application switcher and its foot the account. Every sidebar SHALL collapse to a rail of its icons by its own control or `Ctrl+B` / `Cmd+B`, never while the user types in a field, remembered for the person across applications and devices. At phone width it SHALL be a drawer opened from a slim header holding only its menu button.
 
 #### Scenario: The sidebar collapses the same way in every application
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
-When the user presses Ctrl+B in Tasker
-Then Tasker's navigation shows only its icons
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+When the user presses Ctrl+B in Tickets
+Then Tickets' navigation shows only its icons
 When the user opens Dash
 Then Dash's navigation shows only its icons too
 When the user expands the sidebar from the sidebar itself
@@ -72,18 +88,28 @@ Then Dash's navigation is shown in full
 #### Scenario: Typing keeps the shortcut for the field
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
-When the user presses Ctrl+B while typing in Tasker's search
-Then Tasker's navigation stays shown
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+When the user presses Ctrl+B while typing in Tickets' search
+Then Tickets' navigation stays shown
 ```
 
 #### Scenario: The account pages carry the application switcher
 
 ```gherkin
-Given the user can open Tasker and Dash but cannot open Featherbase
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
 When the user opens Sign-in methods from Dash's account menu
+Then the application name shows Featherbase
+And Tickets and Dash are offered beside it
+```
+
+#### Scenario: The account pages on Dash's own address
+
+```gherkin
+Given the user is a Dash reader who can open Tickets, Dash and Featherbase
+And Dash has an address of its own
+When the user opens Sign-in methods from Dash's account menu on that address
 Then the application name shows Dash
-And Tasker is offered beside it
+And Tickets is offered beside it
 ```
 
 ### Requirement: An address nothing answers says so
@@ -131,7 +157,7 @@ Every signed-in page with a sidebar, the Admin's and every app's, SHALL offer th
 
 ### Requirement: Every sidebar carries the platform's defaults
 
-For someone who can use the Admin, the Admin's sidebar, the account pages' and every app's SHALL carry the platform's defaults: the bell, Recently Opened, Frequent and Saved Views, in an app drawn by the platform below the app's own rows, each opening by address. No app SHALL hide them. Someone who cannot use the Admin SHALL get none of them, and the page SHALL ask for none of them (#1385).
+The Admin's sidebar, the account pages' and every app's SHALL carry the platform's defaults, in an app drawn by the platform below the app's own rows, each opening by address. No app SHALL hide them. Everyone signed in SHALL get Recently Opened and Frequent. Only someone who can use the Admin SHALL get the bell and Saved Views; for anyone else the page SHALL ask for neither (#1385, #1549).
 
 #### Scenario: Recently Opened on an app's page
 
@@ -141,14 +167,19 @@ For someone who can use the Admin, the Admin's sidebar, the account pages' and e
 #### Scenario: No defaults without the Admin
 
 - **WHEN** someone who can open only an app opens its page
-- **THEN** its sidebar has no bell, no Recently Opened and no Saved Views, and the page asks for neither list
+- **THEN** its sidebar has no bell and no Saved Views, and the page asks for neither
+
+#### Scenario: Recently Opened without the Admin
+
+- **WHEN** someone who can open only an app opens one of its pages that a sidebar row names
+- **THEN** the app's sidebar lists that page under Recently Opened
 
 ### Requirement: An app gives its sidebar rows as data
 
 An app SHALL give its own sidebar rows as data, never markup: fixed sections in its manifest's `sidebar`, and
-changing rows through one runtime call. The platform SHALL draw both above its defaults, as it draws the Admin's own
-groups, marking the open row. A row named after a platform piece, or going to another site, SHALL never be drawn, and
-nothing an app puts inside the sidebar element SHALL be drawn (#1385).
+changing rows through one runtime call. The platform SHALL draw both above its defaults, marking the open row, and
+nothing an app puts inside the sidebar element (#1385). A manifest SHALL NOT name a row after a platform piece; a row
+given at run time SHALL be drawn whatever its name (#1830). A row going to another site SHALL never be drawn.
 
 #### Scenario: Declared rows open under the app
 
@@ -170,6 +201,12 @@ nothing an app puts inside the sidebar element SHALL be drawn (#1385).
 - **WHEN** an app's manifest names a row Recently Opened
 - **THEN** Featherbase refuses the app when it is found, saying the row is one of the platform's own pieces
 
+#### Scenario: A project people called Help
+
+- **WHEN** an app's page gives a row for a project named Help
+- **THEN** its sidebar shows that row, the command bar finds it, and choosing it opens the project
+- **AND** the platform's own Help still opens the platform's help
+
 ### Requirement: Every sidebar reads in Title Case
 
 Every section title and row label in a sidebar SHALL read in Title Case, "and" as "&", the words an app's data gives
@@ -188,42 +225,301 @@ sidebar there. Choosing one SHALL open that page of the app (#1385).
 
 #### Scenario: A declared page from anywhere
 
-- **WHEN** someone who can open Tasker types "My Work" in the command bar on another app's page
-- **THEN** it lists "Tasker — My Work", and choosing it opens Tasker's My Work page
+- **WHEN** someone who can open Dash types "Your Sections" in the command bar on another app's page
+- **THEN** it lists "Dash — Your Sections", and choosing it opens Dash's Your Sections page
 
 #### Scenario: A row the app's page gives
 
-- **WHEN** someone on Tasker's page types the name of a project Tasker lists in its sidebar
-- **THEN** the command bar lists that project's page, and choosing it opens the project in Tasker
+- **WHEN** someone on Tickets' page types the name of a ticket type Tickets lists in its sidebar
+- **THEN** the command bar lists that type's page, and choosing it opens that type's tickets in Tickets
 
 ### Requirement: A declared sidebar row can be for some roles
 
-A row an app declares in its sidebar MAY name some of the app's own roles. Only someone holding one of them SHALL
-see it, in the sidebar and in the command bar. A row naming a role that is not the app's own SHALL be refused when
-the app is found (#1385).
+A row an app declares in its sidebar MAY name some roles, the app's own or any other. Only someone holding one of
+them SHALL see it, in the sidebar and in the command bar.
 
 #### Scenario: A row for leads
 
 - **WHEN** an app declares a Team Board row for its Lead role, and a member without that role opens the app
 - **THEN** the member's sidebar and command bar have no Team Board, and a lead's have it
 
+#### Scenario: A row for a role another app gives
+
+- **WHEN** an app declares a row for Store Lead, a role it does not declare itself
+- **THEN** the app is accepted, and only people holding Store Lead see the row
+
 ### Requirement: The sidebar holds still between apps
 
 Moving from one Featherbase page to another (an app, another app, the Admin) SHALL be a cross-page view transition
-in which the sidebar keeps its place. The next page's sidebar SHALL draw what the tab last showed before the server
-answers, and signing out SHALL forget it (#1385).
+in which the sidebar keeps its place and is not faded. The next page's first painted frame SHALL hold the sidebar as the
+tab last showed it, whether or not the app has drawn its page yet, and the app's page SHALL take over that same sidebar.
+The server's answers then change only what differs. Signing out SHALL forget what the tab remembers (#1385, #1768).
 
 #### Scenario: Switching apps on a slow connection
 
-- **WHEN** someone moves from Tickets to Tasker and the server is slow to answer
-- **THEN** Tasker's sidebar shows their account and Tasker's rows from the tab's memory at once
+- **WHEN** someone moves from Dash to Tickets and the server is slow to answer
+- **THEN** Tickets' sidebar shows their account and Tickets' rows from the tab's memory at once
+
+#### Scenario: The app's page is slow to draw
+
+- **WHEN** someone moves to an app they have opened in this tab, and its page has not drawn yet
+- **THEN** the sidebar is already in its place, and stays the same sidebar when the app's page arrives
+
+#### Scenario: The dark theme
+
+- **WHEN** someone whose theme is dark moves to an app, and its page has not drawn yet
+- **THEN** the window is already dark, sidebar and page alike
+
+#### Scenario: Recently Opened on the next page
+
+- **WHEN** someone moves from an app to the Admin and the server is slow to answer
+- **THEN** the Admin's sidebar shows its modules and Recently Opened from the tab's memory at once
+
+#### Scenario: A notice comes after the page
+
+- **WHEN** the Admin shows a health or setup notice once the server has answered
+- **THEN** the notice is over the page alone, and nothing in the sidebar moves
 
 ### Requirement: The open row and counts read quietly
 
 On an app's page the open row SHALL wear the app's own colour. A count of zero SHALL not be drawn. An item with
 more than eight nested rows SHALL show the first eight and the open one, then Show More (#1385).
 
-#### Scenario: Fifty projects
+#### Scenario: Twelve nested rows
 
-- **WHEN** Tasker lists twelve projects under Projects
+- **WHEN** an app lists twelve rows under one of its sidebar items
 - **THEN** the sidebar shows eight, and Show 4 More shows the rest
+
+### Requirement: An app's pages are recent places
+
+On an app's page the platform SHALL record the page the app's open sidebar rows name, with nothing declared by the app: the rows' words, the app's title and the row's address. Its identity SHALL be the app and those words, so it stays one entry when the app rewrites the row's address. A page no sidebar row names SHALL NOT be recorded. Recently Opened, Frequent and the command bar SHALL offer it like any other place (#1549).
+
+#### Scenario: An app's page is recorded
+
+- **WHEN** someone opens an app page that the app's sidebar row "Notes" names
+- **THEN** Recently Opened lists Notes, and choosing it opens that page in that app
+
+#### Scenario: Several open rows
+
+- **WHEN** someone opens an app page on which two sidebar rows are open, "All Tickets" and the type "Backfill"
+- **THEN** Recently Opened lists one place, "All Tickets · Backfill", which opens that page
+
+#### Scenario: Frequent counts an app's page
+
+- **WHEN** someone has opened an app's page twice and five other places since
+- **THEN** Frequent lists the page
+
+#### Scenario: A page no sidebar row names
+
+- **WHEN** someone opens an app page that no sidebar row names
+- **THEN** nothing is added to Recently Opened
+
+### Requirement: A record opened inside an app is a recent place
+
+A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry. On an app's page it SHALL open inside that app; elsewhere, on the app's own page where it was last opened on one, else in the Admin for someone who can use it. A link to the Admin or another site SHALL be left to where it goes. A record the server gives no title SHALL be listed under the name its link showed (#1549).
+
+#### Scenario: A record opened inside an app
+
+- **WHEN** someone clicks a record link that opens the record on the app's own page
+- **THEN** Recently Opened lists the record by its title, and choosing it opens the app's page for it
+
+#### Scenario: A record only the app shows
+
+- **WHEN** someone clicks the link of a record that only the app lets them read
+- **THEN** Recently Opened lists it under the name the link showed
+
+#### Scenario: One entry per record
+
+- **WHEN** someone opens a record in the Admin, then clicks its link inside an app
+- **THEN** Recently Opened has one entry for the record, which opens the app's page for it
+
+### Requirement: A recent place is offered only where the person may open it
+
+Recently Opened, Frequent and the command bar's recents SHALL offer an Admin address only to someone who can use the Admin, and an app's page or record only while the person can still open that app. A place the person may no longer open SHALL drop out, never shown as a dead link (#1549).
+
+#### Scenario: Only places the person may open
+
+- **WHEN** someone who cannot use the Admin has an Admin address and a page of an app they can no longer open in their history
+- **THEN** Recently Opened and the command bar list neither, only the app pages and records they may open
+
+### Requirement: Opening a record keeps the person in the app
+
+A record shown on an app's page SHALL open on the app's own page for it, where the app has one. Otherwise it SHALL open inside the app the person is in, whoever made its Table, with what they were looking at still there; from a dialog that covers the page, in a new tab of that app. An app declares nothing for this.
+
+#### Scenario: Open a person from a ticket
+
+```gherkin
+Given Anjali has raised a ticket, and a System Manager is reading it in Tickets
+When the System Manager opens Anjali's name
+Then Anjali's record is shown
+And the System Manager is still in Tickets, with the ticket as it was
+```
+
+#### Scenario: Close the record
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they close the record
+Then only the ticket is shown
+And the keyboard is back on Anjali's name
+```
+
+### Requirement: Only a person's permissions decide whether a record opens
+
+A record's name on an app's page SHALL be a link for everyone who may read the record, whether or not they can use the Admin. For anyone else it SHALL be plain text. An opened record shows only what the person may read.
+
+#### Scenario: Someone who can't use the Admin opens a person from a ticket
+
+```gherkin
+Given Anjali has raised a ticket, everyone may read people, and Anjali can't use the Admin
+When Anjali opens her own name from the ticket in Tickets
+Then her record is shown, still in Tickets
+And nothing there leads to the Admin
+```
+
+#### Scenario: Someone who may not read people sees a name as plain text
+
+```gherkin
+Given Anjali has raised a ticket, and may not read people
+When Anjali opens the ticket in Tickets
+Then the requester's name is plain text
+```
+
+#### Scenario: A link from a colleague to a record the person may not read
+
+```gherkin
+Given Anjali may not read people
+When Anjali follows a colleague's link to a person's record in Tickets
+Then she is told she can't see the record, and not whose it is
+```
+
+### Requirement: Follow a record's links and come back
+
+A record opened from another record SHALL take its place, still inside the app, and the person SHALL be able to go back one record at a time, with the browser's own Back too.
+
+#### Scenario: From one person's record to another and back
+
+```gherkin
+Given Anjali's record says Bala's replaced it, and a System Manager has opened it from her ticket in Tickets
+When they open Bala's record from Anjali's
+Then Bala's record is shown, still in Tickets
+When they go back
+Then Anjali's record is shown
+When they go back with the browser
+Then only the ticket is shown
+```
+
+### Requirement: Give the record the whole page
+
+The user SHALL be able to give an open record the app's whole page, with the app's own navigation still there. Going back returns them to where they were.
+
+#### Scenario: Read a person on the whole page
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they give the record the whole page
+Then Anjali's record has the page, still in Tickets
+When they go back
+Then the ticket is shown as it was
+```
+
+### Requirement: An open record has an address
+
+An open record SHALL stay open when the page is loaded again, and its address SHALL open the same record in the same app for anyone who may read it. A new tab or window opens the same address.
+
+#### Scenario: Load the page again
+
+```gherkin
+Given a System Manager has opened Anjali's record from her ticket in Tickets
+When they load the page again
+Then Anjali's record is still open beside her ticket
+```
+
+### Requirement: Change an open record only with the right to
+
+The user SHALL be able to change an open record in place only if they may change it. Leaving with changes not saved SHALL ask first.
+
+#### Scenario: Correct a store's phone number
+
+```gherkin
+Given the store "Lakeside" is open in an app, and the user may change stores
+When they correct its phone number and save
+Then the store has the new number
+```
+
+#### Scenario: Someone who may only read the store
+
+```gherkin
+Given the store "Lakeside" is open in an app, and the user may only read stores
+When they look for a way to change it
+Then there is none
+```
+
+### Requirement: The platform's own links keep the person in the app
+
+On an app's page, a record chosen in the platform's search, Recently Opened or Starred SHALL open inside that app.
+
+#### Scenario: Open a record from the search
+
+```gherkin
+Given a System Manager is in Tickets
+When they search for "Lakeside" and choose the store
+Then the store's record is shown, still in Tickets
+```
+
+### Requirement: The sidebar moves an app without loading its page
+
+An app MAY say its page follows its address, as it does on Back and Forward. Every address under that app's root SHALL
+then open in the page that is open, as one new step of the browser's history, wherever the sidebar or the command bar
+offers it. The page SHALL NOT load again, and the sidebar SHALL keep its elements, scroll position and focus (#1768).
+
+#### Scenario: A row whose address uses a question mark
+
+- **WHEN** someone clicks the row "On Shelves" (`?page=Shelves`) in an app whose page follows its address
+- **THEN** the app shows On Shelves without a page load, the row is marked open and keeps the focus, and Back returns to where they were
+
+#### Scenario: A recent page of the same app
+
+- **WHEN** someone chooses a page of the app they are in from Recently Opened or the command bar
+- **THEN** the app shows it without a page load
+
+#### Scenario: A record with unsaved changes is open
+
+- **WHEN** someone clicks a row while a record open beside the page holds changes nobody saved
+- **THEN** they are asked first, and the app moves only if they leave the record
+
+### Requirement: A click that is not the platform's stays as it is
+
+A click with a modifier key or the middle button SHALL stay the browser's, a click the app has already handled SHALL be
+left alone, and a row of an app that has not said its page follows its address SHALL be an ordinary link (#1768).
+
+#### Scenario: An app that says nothing
+
+- **WHEN** someone clicks a row of an app that has not said its page follows its address
+- **THEN** the browser follows the link itself
+
+#### Scenario: A new tab
+
+- **WHEN** someone clicks a row with Cmd or Ctrl held
+- **THEN** the browser opens it in a new tab, and the page they are on stays where it is
+
+#### Scenario: A new tab from the collapsed sidebar
+
+- **WHEN** someone opens the menu of a folded section and clicks a row in it with Cmd or Ctrl held
+- **THEN** the browser opens it in a new tab, as for a row of the open sidebar
+
+### Requirement: An app can say its rows are not known yet
+
+An app SHALL be able to give nothing (`null`) in place of its rows until it knows them. The sidebar SHALL then keep what
+it shows: the rows given last, on this page or remembered in this tab. An app that gives an empty list has no rows, and
+the sidebar SHALL show none (#1768).
+
+#### Scenario: Rows that wait for data
+
+- **WHEN** an app's page opens again and its counts have not arrived
+- **THEN** its sidebar shows the rows it showed last, until the app gives them again
+
+#### Scenario: No rows
+
+- **WHEN** an app gives an empty list of sections
+- **THEN** its sidebar shows no rows of the app's

@@ -25,19 +25,20 @@ async function seed(admin: Admin) {
 
 const rows = () => screen.getAllByRole('row').slice(1)
 
-// #1288: the one primary (New <thing>) comes before More, which is last (the UI owner's PageHeader rule, 18-Nov-2026).
-test('the title line: <Module> / <label>, the label and its total, then New <thing>, then More last', async ({ admin }) => {
+// #1288: the one primary (New) comes before More, which is last (the UI owner's PageHeader rule, 18-Nov-2026).
+// #1623: the label stands alone, with no "<Module> / <label>" above it, and New says only "New".
+test('the title line: the label and its total, then New, then More last', async ({ admin }) => {
   await seed(admin)
   await renderApp(tableHref(DEPT), admin)
-  expect(await screen.findByTestId('list-breadcrumb', {}, T)).toHaveTextContent(/^Store Layout \/ Job Assignment$/)
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Job Assignment')
+  expect(await screen.findByRole('heading', { level: 1 }, T)).toHaveTextContent('Job Assignment')
+  expect(screen.queryByTestId('list-breadcrumb')).toBeNull()
   const header = screen.getByTestId('list-toolbar')
   const controls = [...header.querySelectorAll('a, button')].map((el) => el.textContent?.trim())
-  expect(controls.indexOf('New Job Assignment')).toBeGreaterThanOrEqual(0)
-  expect(controls.indexOf('New Job Assignment')).toBeLessThan(controls.indexOf('More'))
+  expect(controls.indexOf('New')).toBeGreaterThanOrEqual(0)
+  expect(controls.indexOf('New')).toBeLessThan(controls.indexOf('More'))
   // The other views are not on the title's line.
   expect(within(header).queryByRole('button', { name: /^View/ })).toBeNull()
-  const view = await openListMenu('View')
+  const view = await openListMenu('Views')
   expect(view.getByTestId('open-report')).toBeInTheDocument()
   // #1276: Explore is retired; a list follows links with Linked to… instead.
   expect(view.queryByTestId('open-explore')).not.toBeInTheDocument()
@@ -63,26 +64,43 @@ test('Search finds rows by their title, as a remembered filter shown in the box;
   expect(screen.queryAllByTestId('filter-chip')).toHaveLength(0)
 })
 
-test('Show Retired is a toggle chip in the toolbar', async ({ admin }) => {
+// #1623: Status reads Active, Retired or All beside the boxes, and starts on Active.
+test('Status is a labelled choice in the filter row, not on the title line', async ({ admin }) => {
   await seed(admin)
-  await admin.post('/api/retire_row', { table: DEPT, name: 'D2', reason: 'Merged into Silk' }).catch(() => undefined)
+  await admin.post(`/api/table/${encodeURIComponent(DEPT)}/D2:retire`, { reason: 'Merged into Silk' })
   await renderApp(tableHref(DEPT), admin)
-  const chip = await screen.findByRole('checkbox', { name: 'Show Retired' }, T)
-  expect(chip).not.toBeChecked()
-  // In the toolbar, not on the title's line.
-  expect(within(screen.getByTestId('list-toolbar')).queryByTestId('list-show-retired-toggle')).toBeNull()
+  const status = await screen.findByRole('group', { name: 'Status' }, T)
+  expect(within(status).getAllByRole('button').map((b) => b.textContent)).toEqual(['Active', 'Retired', 'All'])
+  expect(within(status).getByRole('button', { name: 'Active' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(screen.getByTestId('list-toolbar')).queryByRole('group', { name: 'Status' })).toBeNull()
   // #1282 A4: it is offered once the person's saved list settings are here.
-  await waitFor(() => expect(chip).toBeEnabled(), T)
-  await userEvent.click(chip)
-  expect(chip).toBeChecked()
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), T)
+  await waitFor(() => expect(rows()).toHaveLength(2), T)
+  await userEvent.click(within(status).getByRole('button', { name: 'Retired' }))
+  await waitFor(() => expect(rows()).toHaveLength(1), T)
+  expect(within(status).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
 })
 
-// #1242 (admin-lists 6, 9).
-test('one page of rows reads "1–3 of 3" with no Prev or Next', async ({ admin }) => {
+// #1665: what is picked is what the person sees picked, so another Status starts with nothing picked.
+test('changing Status lets the picked rows go', async ({ admin }) => {
+  await seed(admin)
+  await admin.post(`/api/table/${encodeURIComponent(DEPT)}/D2:retire`, { reason: 'Merged into Silk' })
+  await renderApp(tableHref(DEPT), admin)
+  await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), T)
+  await waitFor(() => expect(rows()).toHaveLength(2), T)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows' }))
+  expect(screen.getByTestId('bulk-count')).toHaveTextContent('2 selected')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+  await waitFor(() => expect(rows()).toHaveLength(3), T)
+  expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument()
+})
+
+// #1242 (admin-lists 6, 9); #1623: one page needs no "1–3 of 3" either.
+test('one page of rows shows no page controls', async ({ admin }) => {
   await seed(admin)
   await renderApp(tableHref(DEPT), admin)
   await waitFor(() => expect(rows()).toHaveLength(3), T)
-  expect(screen.getByTestId('page-info')).toHaveTextContent('1–3 of 3')
+  expect(screen.queryByTestId('page-info')).toBeNull()
   expect(screen.queryByTestId('prev-page')).toBeNull()
   expect(screen.queryByTestId('next-page')).toBeNull()
 })
@@ -91,7 +109,8 @@ test('an empty Table shows the way forward: New and Import data', async ({ admin
   await admin.post('/api/table_def', { name: 'alh empty raw', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data', in_list_view: true }] })
   await renderApp(tableHref('alh empty raw'), admin)
   expect(await screen.findByRole('heading', { level: 3, name: 'No rows' }, T)).toBeInTheDocument()
-  expect(screen.getByTestId('list-empty-new')).toHaveTextContent(/^New Alh Empty Raw$/)
+  // #1623 checklist 5: New, as in the header.
+  expect(screen.getByTestId('list-empty-new')).toHaveTextContent(/^New$/)
   expect(screen.getByTestId('list-empty-import')).toHaveTextContent('Import data')
 })
 // A linked cell's code, muted inside the link: drill-pane.test.tsx ("Kerala · KL").

@@ -3,7 +3,7 @@ import { render as draw, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, test } from 'vitest'
-import { ContentTabs, GroupChip, labelClasses } from '@featherbase/shop-floor'
+import { ContentTabs, GroupChip, labelClasses } from '@featherbase/ui-kit'
 import { RecordChips } from '../src/components/RecordChips'
 import type { TableMeta } from '../src/lib/meta'
 

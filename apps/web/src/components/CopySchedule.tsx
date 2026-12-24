@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { COPY_CADENCES } from 'shared'
 import { ApiError, api } from '../lib/api'
-import { Button, Notice, Select } from '@featherbase/shop-floor'
+import { Button, Notice, Select } from '@featherbase/ui-kit'
 
 interface Schedule { row_id: string; cadence: string; enabled: boolean; last_outcome: string | null; last_result: string | null }
 
@@ -30,7 +30,7 @@ export function CopySchedule({ table }: { table: string }) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-2">
           Refresh automatically
-          <Select aria-label="Refresh automatically" disabled={busy || schedule.isPending || schedule.isError}
+          <Select className="w-auto" aria-label="Refresh automatically" disabled={busy || schedule.isPending || schedule.isError}
             value={current?.enabled ? current.cadence : 'off'}
             onChange={(e) => { const value = e.target.value; void save(value === 'off' ? current?.cadence ?? 'hourly' : value, value !== 'off') }}>
             <option value="off">Off</option>

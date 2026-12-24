@@ -6,8 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { THEME_CHANGE_EVENT, paintTheme } from '@featherbase/shop-floor/theme'
-import { useSidebarRows, type SidebarIcon, type SidebarItem } from '@featherbase/shop-floor/sidebar'
+import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -44,6 +43,9 @@ function listInHash(): { view: string; kind: string } {
   return { view: VIEW_KEYS.includes(view) ? view : 'all', kind: hash.get('type') ?? '' }
 }
 
+/** The ticket the page's address names: an emailed link's (#1001), or the one open when the page is loaded again. */
+const ticketInAddress = () => new URLSearchParams(window.location.search).get('ticket') ?? ''
+
 /** #1233: what an empty view says, to the person it belongs to. "Assigned to me" lists open work only
  *  (its count and its default filter agree), so its empty state speaks of what is still to do. */
 const EMPTY: Record<string, [string, string]> = {
@@ -59,8 +61,7 @@ function App() {
     // #1397: which parent each sub-ticket sits under; the queue lists only the parent.
     [under, setUnder] = useState<Record<string, string>>({}),
     [detail, setDetail] = useState<Detail | null>(null)
-  // #1001: an emailed link opens its ticket.
-  const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('ticket') ?? ''),
+  const [selected, setSelected] = useState(ticketInAddress),
     [search, setSearch] = useState(''),
     [kind, setKind] = useState(() => listInHash().kind),
     [state, setState] = useState(''),
@@ -72,8 +73,9 @@ function App() {
     [create, setCreate] = useState(false),
     [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
-  const [phone, setPhone] = useState<'list' | 'ticket'>(() => (new URLSearchParams(window.location.search).get('ticket') ? 'ticket' : 'list'))
+  const [phone, setPhone] = useState<'list' | 'ticket'>(() => (ticketInAddress() ? 'ticket' : 'list'))
   const queueSequence = useRef(0),
     detailSequence = useRef(0)
   const userId = session
@@ -184,6 +186,8 @@ function App() {
         updated_at: detail.ticket.updated_at,
       })
       setNotice('Saved.')
+      // A starred ticket's title and whether it is finished show in the sidebar's Starred row too (#1683).
+      void changed(STARS_TOPIC)
       setReload((n) => n + 1)
       return true
     } catch (e) {
@@ -211,6 +215,25 @@ function App() {
       visible.some((ticket) => ticket.row_id === id || ticket.row_id === under[id]) ? id : (visible[0]?.row_id ?? ''),
     )
   }, [visibleIds, loading])
+  // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
+  // An address that names none (a recent view, #1768) keeps the open ticket, and names it from then on.
+  useEffect(() => {
+    const name = () => {
+      if (selected === ticketInAddress()) return
+      const address = new URL(window.location.href)
+      if (selected) address.searchParams.set('ticket', selected)
+      else address.searchParams.delete('ticket')
+      window.history.replaceState(window.history.state, '', address)
+    }
+    name()
+    const back = () => {
+      const named = ticketInAddress()
+      if (named) setSelected(named)
+      else name()
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [selected])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
     name === 'mine'
@@ -262,8 +285,10 @@ function App() {
       setView(named.view)
       setKind(named.kind)
     }
+    // Going back between two addresses that name different tickets says popstate alone.
     window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
+    window.addEventListener('popstate', follow)
+    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow) }
   }, [])
   const viewRows: SidebarItem[] = views.map(([key, name]) => ({
     id: key,
@@ -280,6 +305,8 @@ function App() {
     count: typeCounts.get(key) ?? 0,
   }))
   useSidebarRows({
+    // #1768: the page follows Back and Forward (above), so the platform opens a view or a ticket in it, never loading it again.
+    followsAddress: true,
     current: [listAddress(view, kind), ...(kind ? [listAddress(view, '')] : [])],
     sections: [
       { id: 'views', items: viewRows },
@@ -335,7 +362,7 @@ function App() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select
+          <Dropdown
             aria-label="Filter by state"
             value={state}
             onChange={(e) => setState(e.target.value)}
@@ -348,7 +375,7 @@ function App() {
                 {value}
               </option>
             ))}
-          </select>
+          </Dropdown>
           <span className="toolbar-end">{connectionStatus}{newTicket}</span>
         </div>
         {error && (
@@ -391,8 +418,10 @@ function App() {
               </div>
             )}
             {visible.map((ticket) => (
+              // The star stands beside the button that opens the ticket: a button may not hold another.
+              <div className="ticket-row" key={ticket.row_id}>
+              <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} /></span>
               <button
-                key={ticket.row_id}
                 className={`ticket${selected === ticket.row_id || under[selected] === ticket.row_id ? ' selected' : ''}${isDone(ticket) ? ' done' : ''}`}
                 aria-pressed={selected === ticket.row_id || under[selected] === ticket.row_id}
                 onClick={() => {
@@ -416,6 +445,7 @@ function App() {
                     .map((part, i) => <span key={i}>{i > 0 && ' · '}<span className={i === 2 && !ticket.assigned_to ? 'meta-part unassigned' : 'meta-part'}>{part}</span></span>)}
                 </span>
               </button>
+              </div>
             ))}
           </div>
           <article className="detail" aria-busy={detailLoading || busy}>
@@ -432,6 +462,7 @@ function App() {
                 mutate={mutate}
                 busy={busy || detailLoading}
                 open={(id) => { setSelected(id); setNotice('') }}
+                refresh={() => setReload((n) => n + 1)}
               />
             ) : (
               <div className="empty detail-empty">

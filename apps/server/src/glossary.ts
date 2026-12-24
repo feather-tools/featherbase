@@ -16,6 +16,7 @@ import { saveDoc } from './document'
 import { AppError } from './errors'
 import { hasPermission } from './permissions'
 import { activeApps } from './app-lifecycle'
+import { rowTitles } from './row-titles'
 import { canonical } from './runtime-migrations'
 
 const text = z.string().trim().min(1)
@@ -173,6 +174,8 @@ export async function readGlossary(user: string) {
   const tables = [...new Set([...wordings.values()].flatMap(w => w.describes.filter(d => d.column).map(d => d.table)))]
   const labels = new Map((tables.length ? await sql`select parent, column_name, label from column_def where parent in ${sql(tables)}` : [])
     .map(c => [`${String(c.parent)}\u0000${String(c.column_name)}`, c.label == null ? null : String(c.label)]))
+  // #1737: everyone who may read the glossary reads every word; a term's record opens as any record does.
+  const opens = new Set((await rowTitles(user, rows.map(row => ({ table: 'Glossary Term', row_id: String(row.row_id) })))).map(term => term.row_id))
   const terms = rows.map((row) => {
     const wording = wordings.get(String(row.row_id))!
     const app = row.app == null ? null : String(row.app)
@@ -181,7 +184,7 @@ export async function readGlossary(user: string) {
     // #1037: a picture is not wording. The instance adds it, so it is never
     // compared with the app's and survives every upgrade.
     const picture = blank(row.picture) ? null : String(row.picture)
-    return { id: String(row.row_id), ...wording, describes, picture, app, appTitle: app && apps.get(app)!.title,
+    return { id: String(row.row_id), canOpen: opens.has(String(row.row_id)), ...wording, describes, picture, app, appTitle: app && apps.get(app)!.title,
       editedHere, appWordingChanged: editedHere && row.app_wording_changed === true }
   })
   // The instance's own terms come after every app's.

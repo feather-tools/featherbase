@@ -42,6 +42,36 @@ describe('#1282 A4: a Table\'s default view', () => {
     expect(await current(admin, table.name)).toBeNull()
   })
 
+  // #1819: a page of an app that shows the Table has a default of its own.
+  test('a page\'s default holds how its list opens, in the page\'s own words, and nothing else; only a System Manager sets it', async ({ admin, createUser }) => {
+    const table = await floorTable(admin)
+    const reader = await createUserWithRole(admin, createUser, { role: 'Tvd Reader', table: table.name, can_read: true })
+    const at = `/api/table_view_default/${encodeURIComponent(table.name)}`
+    const set = (client: TestClient, settings: unknown, page: unknown = 'planner:mine') => client.fetch(at, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, page }) })
+    // "who" is the page's own word for a group and a sort, not a column of the Table.
+    const view = { layout: 'cards', group: 'who', sort: { field: 'who', dir: 'desc' }, beside: false, width: 55, cardsWidth: 70 }
+    await expectStatus(await set(admin, view), 200)
+    const got = await (await reader.fetch(`${at}?page=planner%3Amine`)).json() as { default: { settings: unknown } }
+    expect(got.default.settings).toEqual(view)
+    expect(await current(reader, table.name)).toBeNull()
+    await expectStatus(await set(reader, { layout: 'board' }), 403)
+    for (const wrong of [{ layout: 'split' }, { compact: true }, { width: 400 }, { beside: 'yes' }]) await expectStatus(await set(admin, wrong), 417)
+    for (const page of [7, 'x'.repeat(300)]) await expectStatus(await set(admin, view, page), 417)
+  })
+
+  test('a default for a plain list, which groups and sorts by the Table\'s own columns, names only those', async ({ admin }) => {
+    const table = await makeTable(admin, { name: 'Tvd Job', id_pattern: 'hash', title_column: 'title', columns: ['title', { column_name: 'stage', label: 'Stage', column_type: 'Choice', choices: 'Open\nDone' }] })
+    // A list that is given no name of its own goes by its Table's.
+    const set = (settings: unknown) => admin.fetch(`/api/table_view_default/${encodeURIComponent(table.name)}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, page: `planner:${table.name}` }) })
+    const refused = async (settings: unknown) => { const answer = await set(settings); await expectStatus(answer, 417); return (await answer.json() as { error: { message: string } }).error.message }
+    for (const good of [{ group: 'stage' }, { group: 'none' }, { sort: { field: 'title', dir: 'asc' } }, { sort: { field: 'updated_at', dir: 'desc' } }]) await expectStatus(await set(good), 200)
+    expect(await refused({ group: 'who' })).toBe(`${table.name} can't be grouped by "who". It can be by: stage`)
+    expect(await refused({ group: 'title' })).toBe(`${table.name} can't be grouped by "title". It can be by: stage`)
+    expect(await refused({ sort: { field: 'who', dir: 'asc' } })).toBe(`who is not a column of ${table.name}`)
+  })
+
   test('a body that is not JSON saves nothing and undoes nothing', async ({ admin }) => {
     const table = await floorTable(admin)
     const saved = await (await put(admin, table.name, { compact: true })).json() as { id: string }
@@ -86,7 +116,7 @@ describe('#1282 A4: a Table\'s default view', () => {
     const table = await floorTable(admin)
     const one = await createUserWithRole(admin, createUser, { role: 'Tvd Reset', table: table.name, can_read: true })
     const two = await createUser({ roles: ['Tvd Reset'] })
-    const mine = { sort: { field: 'section_name', dir: 'asc' }, compact: true, showRetired: true, groupBy: 'floor', narrowHidden: true, form: { order: ['floor'] } }
+    const mine = { sort: { field: 'section_name', dir: 'asc' }, compact: true, status: 'all', groupBy: 'floor', form: { order: ['floor'] } }
     for (const who of [one, two]) await who.fetch(`/api/user_settings/${encodeURIComponent(table.name)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(mine) })
     await expectStatus(await one.fetch(`/api/user_settings/${encodeURIComponent(table.name)}/reset`, { method: 'POST' }), 200)
     const settingsOf = async (who: TestClient) => (await (await who.fetch(`/api/user_settings/${encodeURIComponent(table.name)}`)).json() as { settings: unknown }).settings

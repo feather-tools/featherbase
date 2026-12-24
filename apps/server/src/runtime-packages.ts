@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, syncAppJobs, type AppManifest } from './apps'
+import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
 import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
@@ -25,12 +25,16 @@ import { appCopyTables, forgetAppCopies, registerAppCopies, syncAppCopies, valid
 import { glossaryDeclaration, syncAppGlossary, validateGlossary } from './glossary'
 import { sql, withTransaction, usingTransaction } from './db'
 import { logActivity } from './audit'
+import { appTableDifferences } from './app-differences'
+import { linkOptionalColumns } from './optional-links'
+import { appDeclaring, registerAppTables } from './app-own-tables'
+import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
-import { migrationSchema, migrationLedger, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
+import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
-// Public v1 hook contract is structural: packages never import core classes.
+// Public v1 hook contract is structural: apps never import core classes.
 interface PackageHookContext {
   readonly now: string
   readonly timeZone: string
@@ -63,7 +67,7 @@ const tabsDeclaration = z.object({
     // Visible characters only: no zero-width or direction-control marks.
     label: z.string().trim().min(1).max(APP_TAB_LABEL_MAX).regex(/^[^\p{C}]*$/u, 'a tab label is visible text').refine(label => /[^\p{Z}]/u.test(label), 'a tab label is visible text'),
     icon: z.enum(APP_TAB_ICONS),
-    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root'),
+    path: z.string().regex(APP_TAB_PATH, 'a tab path is lower-case segments under the app, like "targets" or "" for its root, or a page of this site, like "/tickets/"'),
   }).strict()).min(2).max(5)
     .refine(items => new Set(items.map(item => item.path)).size === items.length, 'each tab opens a path of its own'),
 }).strict()
@@ -162,6 +166,13 @@ const manifestSchema = z.object({
   // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
+  // ADR 0030 §1: rules on another app's (or the instance's) Table, declared so the Table's settings
+  // page can list them: for each such Table, what its validator checks and what its destructive guard
+  // refuses, in a line each. The server module exports the functions under the same Table names.
+  rules: z.record(z.string().min(1), z.object({
+    validate: z.string().trim().min(1).max(200).optional(),
+    guard: z.string().trim().min(1).max(200).optional(),
+  }).strict().refine(rule => rule.validate || rule.guard, 'a rule says what its validator checks, what its guard refuses, or both')).optional(),
   // #1282 (Why mode): the app explains a record of a Table on its Map, by two of
   // its reads, run as the viewer with { table, row }: `may` answers exactly true
   // when this viewer may have it explained, and `explain` answers the chain.
@@ -296,10 +307,10 @@ export const packageFailures: { path: string; error: string }[] = []
 
 function namedFunctions<H>(value: unknown, names: string[]): Map<string, H> {
   const exported = value ?? {}
-  if (!exported || typeof exported !== 'object' || Array.isArray(exported)) throw new Error('Expected named package functions')
+  if (!exported || typeof exported !== 'object' || Array.isArray(exported)) throw new Error('Expected named app functions')
   const entries = Object.entries(exported)
   if (entries.length !== new Set(names).size || entries.some(([name, handler]) => !names.includes(name) || typeof handler !== 'function'))
-    throw new Error('Package handlers and authorization callbacks must match declared names')
+    throw new Error('App handlers and authorization callbacks must match declared names')
   return new Map(entries as [string, H][])
 }
 
@@ -309,11 +320,11 @@ export function availableRuntimeVersions() {
 }
 
 async function contained(root: string, name: string): Promise<string> {
-  if (isAbsolute(name)) throw new Error('Package paths must be relative')
+  if (isAbsolute(name)) throw new Error('App paths must be relative')
   const target = await realpath(resolve(root, name))
   const rel = relative(root, target)
   if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-    throw new Error('Package path escapes its declared root')
+    throw new Error('App path escapes its declared root')
   return target
 }
 
@@ -349,6 +360,7 @@ async function verifyArtifact(pkg: RuntimePackage | undefined): Promise<RuntimeP
 
 function selectPackage(pkg: RuntimePackage) {
   registerApp(pkg.app)
+  registerAppTables(pkg.name, pkg.manifest.tables.map((t) => t.name))
   packages.set(pkg.name, pkg)
   registerAppDatasets(pkg.name, pkg.manifest.datasets)
   registerAppCopies(pkg.name, pkg.manifest.datasets)
@@ -368,7 +380,7 @@ export async function repinToFolder(name: string, development: boolean): Promise
   return 'repinned'
 }
 
-/** #912: why the installed package row is not the one this server holds,
+/** #912: why the installed app row is not the one this server holds,
  *  from the artifacts already loaded (no disk read): null when it matches. */
 export function installedPackageDifference(row: Record<string, unknown>): 'files' | 'manifest' | 'version' | 'absent' | null {
   const name = String(row.name)
@@ -440,7 +452,8 @@ export function isAppLoaded(app: string): boolean {
 /** #1454: how an active app's Table is narrowed by places (scope filter → column), or null. A read-only copy maps
  *  its dataset's filters (an unscoped one is read whole); one of the app's own Tables its `scopedTables` entry. */
 export function tablePlaceScope(table: string): Readonly<Record<string, string>> | null {
-  const app = table.includes('.') ? packages.get(table.slice(0, table.indexOf('.'))) : undefined
+  // #1524: a plainly named Table is found by the app that declares it.
+  const app = packages.get(table.includes('.') ? table.slice(0, table.indexOf('.')) : appDeclaring(table) ?? '')
   if (!app) return null
   const name = table.slice(table.indexOf('.') + 1)
   const copy = app.manifest.datasets?.find((d) => d.name === name && d.store !== 'json')
@@ -467,15 +480,18 @@ function matchesInstalled(pkg: RuntimePackage, row: Record<string, unknown>) {
   return sameManifest(pkg, row)
 }
 
-// An app's directory: its npm identity and its parsed manifest.
+// An app's directory: its npm name, its version (from featherbase.json, ADR
+// 0030 §3) and its parsed manifest, which is stored without the version.
 export async function readPackageDeclaration(directory: string) {
   const root = await realpath(directory)
-  const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
-  if (typeof pkg.name !== 'string' || typeof pkg.version !== 'string')
-    throw new Error('Expected npm package name and version')
-  packageVersion.parse(pkg.version)
-  const manifestPath = await contained(root, pkg.featherbase ?? 'featherbase.json')
-  const manifest = manifestSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')))
+  const npm = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+  if (typeof npm.name !== 'string') throw new Error('Expected npm package name')
+  if ('version' in npm) throw new Error('The version lives in featherbase.json ("version"); remove "version" from package.json')
+  const manifestPath = await contained(root, npm.featherbase ?? 'featherbase.json')
+  const { version, ...declared } = JSON.parse(await readFile(manifestPath, 'utf8'))
+  if (typeof version !== 'string') throw new Error('Expected "version" in featherbase.json')
+  const pkg = { ...npm, version: packageVersion.parse(version) }
+  const manifest = parseManifest(declared)
   if (!SUPPORTED_PLATFORM_VERSIONS.includes(manifest.platformVersion))
     throw new Error(`App ${manifest.name} was built for platform version ${manifest.platformVersion}; this Featherbase supports ${SUPPORTED_PLATFORM_VERSIONS.join(', ')}`)
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))
@@ -486,9 +502,11 @@ export async function readPackageDeclaration(directory: string) {
   const names = new Set(manifest.tables.map((t) => t.name))
   if (names.size !== manifest.tables.length || !names.has(manifest.entryTable))
     throw new Error('Duplicate Tables or unknown entryTable')
+  // #1524: a Table is the app's by its prefix, or by a plain name as it
+  // stands on an instance ("Site"), which installing takes over if present.
   for (const table of manifest.tables) {
-    if (!table.name.startsWith(`${manifest.name}.`) || !table.label || table.system || table.data_source)
-      throw new Error('Package Tables require qualified ownership, label and local storage')
+    if ((table.name.includes('.') && !table.name.startsWith(`${manifest.name}.`)) || !table.label || table.system || table.data_source)
+      throw new Error('App Tables require the app\'s own prefix or a plain name, a label and local storage')
   }
   return { root, pkg: pkg as { name: string; version: string }, manifest }
 }
@@ -506,25 +524,10 @@ export async function installedPackageDeclarations() {
   })
 }
 
-// One app directory, validated and loaded: its manifest, fingerprint and
-// server module. Registers nothing.
-async function loadArtifact(directory: string): Promise<RuntimePackage> {
-  const { root, pkg, manifest } = await readPackageDeclaration(directory)
-  const digest = await artifactDigest(root)
+/** What an app's declaration must satisfy beyond its shape, checked from the
+ *  manifest alone as its files are loaded: no file read, no code run. */
+export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   const names = new Set(manifest.tables.map(t => t.name))
-  let clientRoot: string | undefined
-  if (manifest.client) {
-    clientRoot = await contained(root, manifest.client)
-    if (!(await stat(clientRoot)).isDirectory()) throw new Error('Client root is not a directory')
-    await contained(clientRoot, 'index.html')
-  }
-  const doc_events: AppManifest['doc_events'] = {}
-  let handlers = new Map<string, RuntimeActionHandler>()
-  let readHandlers = new Map<string, RuntimeReadHandler>()
-  let resolvers = new Map<string, AppScopeResolver>()
-  let authorizers = new Map<string, AppProductAuthorizer>()
-  let providers = new Map<string, AppScopeProvider>()
-  let jobHandlers = new Map<string, RuntimeJobHandler>()
   const provider = manifest.scopeProvider
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
@@ -562,12 +565,17 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     if (barKeys.has(control.sets)) throw new Error(`Two bar controls set ${control.sets}; each sets its own key`)
     barKeys.add(control.sets)
   }
-  // #1237: an app opens only its own rows, on its own pages.
+  // ADR 0030: an app may show a row of any Table on any page of this site; whether the person
+  // may open the row is their permissions' answer. A page on another site is never one.
   for (const [table, address] of Object.entries(manifest.recordPages ?? {})) {
-    if (!manifest.tables.some((declared) => declared.name === table))
-      throw new Error(`The app's record page for ${table} is for a Table that is not one of the app's`)
-    if (!address.startsWith(appHref(manifest.name)))
-      throw new Error(`The app's record page for ${table} is ${address}, which is not one of the app's own pages (${appHref(manifest.name)}…)`)
+    if (!isSidebarAddress(address))
+      throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
+  }
+  // ADR 0030 §1: rules are for Tables that are not the app's own; its own Tables' validators need no line.
+  for (const table of Object.keys(manifest.rules ?? {})) {
+    if (table === '*') throw new Error("The app's rules name *, every Table: a rule names the one Table it checks")
+    if (names.has(table) || table.startsWith(`${manifest.name}.`))
+      throw new Error(`The app's rules name ${table}, one of its own Tables, whose validators and guards need no rule`)
   }
   // #1282 G1–G6: each level of an area hangs from the one above it, and the first from none.
   for (const area of manifest.areas ?? []) {
@@ -606,17 +614,13 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
   }
   if (manifest.access?.gate && !Object.hasOwn(readOperations, manifest.access.gate))
     throw new Error(`The app's gate is its read ${manifest.access.gate}, which is not one of the app's reads`)
-  const strangers = (manifest.access?.approvers ?? []).filter(role => !(manifest.roles ?? []).includes(role))
-  if (strangers.length) throw new Error(`The app's access approvers must be its own roles: ${strangers.join(', ')}`)
+  // ADR 0030: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
+  // another app's: holding the role is what decides. The opener is different: it is given to people,
+  // and an app never hands out a platform role.
   const opener = manifest.access?.grant?.opener
-  if (opener && !(manifest.roles ?? []).includes(opener)) throw new Error(`The app's access opener must be one of its own roles: ${opener}`)
-  const sidebarStrangers = (manifest.sidebar?.sections ?? []).flatMap(section => section.items.flatMap(item => item.roles ?? []))
-    .filter(role => !(manifest.roles ?? []).includes(role))
-  if (sidebarStrangers.length) throw new Error(`A sidebar row may be for the app's own roles only: ${[...new Set(sidebarStrangers)].join(', ')}`)
-  if (manifest.viewAs && !(manifest.roles ?? []).includes(manifest.viewAs.role))
-    throw new Error(`The app's View as role must be one of its own roles: ${manifest.viewAs.role}`)
-  if (manifest.viewAs?.actRole && (manifest.viewAs.actRole === manifest.viewAs.role || !(manifest.roles ?? []).includes(manifest.viewAs.actRole)))
-    throw new Error(`The app's Act as role must be another of its own roles: ${manifest.viewAs.actRole}`)
+  if (opener && PLATFORM_ROLES.includes(opener)) throw new Error(`The app's access opener is given to people, so it cannot be the platform role ${opener}`)
+  if (manifest.viewAs?.actRole && manifest.viewAs.actRole === manifest.viewAs.role)
+    throw new Error(`The app's Act as role must be another role than its View as role: ${manifest.viewAs.actRole}`)
   const unknownActing = (manifest.actAsActions ?? []).filter(action => !Object.hasOwn(actionOperations, action))
   if (unknownActing.length) throw new Error(`An action open to acting must be one of the app's actions: ${unknownActing.join(', ')}`)
   if (manifest.people?.describe && !Object.hasOwn(readOperations, manifest.people.describe))
@@ -636,14 +640,38 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
   for (const role of manifest.orgChartRoles ?? [])
     if (!(manifest.roles ?? []).includes(role) || PLATFORM_ROLES.includes(role))
       throw new Error(`orgChartRoles names ${role}, which is not one of the app's own roles`)
-  for (const declaration of [manifest.actions, manifest.reads]) {
-    if (!declaration) continue
-    if (!manifest.server) throw new Error('Declared operations require a server module')
-    for (const table of declaration.tables) {
-      if (!names.has(table) && (!manifest.permissions.some(permission => permission.table === table) || table.includes('.')))
-        throw new Error('Shared action Tables require declared permissions; other apps are not allowed')
-    }
+  // #1523, ADR 0030: any Table an operation names, the platform's or another app's, is reached as the
+  // person acting, under their own permissions. The app declares no permission for it.
+  for (const declaration of [manifest.actions, manifest.reads])
+    if (declaration && !manifest.server) throw new Error('Declared operations require a server module')
+}
+
+// One app directory, validated and loaded: its manifest, fingerprint and
+// server module. Registers nothing.
+async function loadArtifact(directory: string): Promise<RuntimePackage> {
+  const { root, pkg, manifest } = await readPackageDeclaration(directory)
+  const digest = await artifactDigest(root)
+  const names = new Set(manifest.tables.map(t => t.name))
+  let clientRoot: string | undefined
+  if (manifest.client) {
+    clientRoot = await contained(root, manifest.client)
+    if (!(await stat(clientRoot)).isDirectory()) throw new Error('Client root is not a directory')
+    await contained(clientRoot, 'index.html')
   }
+  const doc_events: AppManifest['doc_events'] = {}
+  // ADR 0030 §1: the Tables whose hooks here are rules on another's Table, run after the Table's own.
+  const ruleTables = new Set<string>()
+  let handlers = new Map<string, RuntimeActionHandler>()
+  let readHandlers = new Map<string, RuntimeReadHandler>()
+  let resolvers = new Map<string, AppScopeResolver>()
+  let authorizers = new Map<string, AppProductAuthorizer>()
+  let providers = new Map<string, AppScopeProvider>()
+  let jobHandlers = new Map<string, RuntimeJobHandler>()
+  const provider = manifest.scopeProvider
+  checkDeclaration(manifest)
+  const actionOperations = manifest.actions?.version === 2 ? manifest.actions.operations : {}
+  const readOperations = manifest.reads?.operations ?? {}
+  const allOperations = [...Object.values(actionOperations), ...Object.values(readOperations)]
   if (manifest.server) {
     const modulePath = await contained(root, manifest.server)
     if (!/\.(mjs|js)$/.test(modulePath)) throw new Error('Server module must be compiled JavaScript')
@@ -656,9 +684,22 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     authorizers = namedFunctions(module.authorizers, allOperations.flatMap(o => o.authorization.kind === 'product' ? [o.authorization.name] : []))
     providers = namedFunctions(module.scopeProviders, provider ? [provider.name] : [])
     jobHandlers = namedFunctions(module.jobs, (manifest.jobs ?? []).map(job => job.name))
+    // ADR 0030 §1: a validator or guard on a Table that is not the app's own is a rule, declared in `rules`.
+    const rules = manifest.rules ?? {}
+    const declaredRule = (kind: 'validate' | 'guard', table: string) => {
+      if (names.has(table)) return false
+      if (!rules[table]?.[kind]) throw new Error(`The app's ${kind === 'validate' ? 'validator' : 'destructive guard'} on ${table} is a rule on a Table that is not its own: declare it in rules, saying what it ${kind === 'validate' ? 'checks' : 'refuses'}`)
+      return true
+    }
+    for (const [table, kind] of Object.entries(rules).flatMap(([table, rule]) => [...(rule.validate ? [[table, 'validate'] as const] : []), ...(rule.guard ? [[table, 'guard'] as const] : [])]))
+      if (typeof (kind === 'validate' ? module.validators : module.destructiveGuards)?.[table] !== 'function')
+        throw new Error(`The app's rules say it ${kind === 'validate' ? 'validates' : 'guards'} ${table}, but its server module exports no ${kind === 'validate' ? 'validator' : 'destructive guard'} for it`)
+    // Every refusal a rule causes names its app.
+    const refusal = (rule: boolean, message: string) => rule ? `Rule from ${manifest.title}: ${message}` : message
     for (const [table, validator] of Object.entries(module.validators ?? {})) {
-      if (!names.has(table) || typeof validator !== 'function')
-        throw new Error('Validators must target owned Tables')
+      if (typeof validator !== 'function') throw new Error('Validators must be functions')
+      const rule = declaredRule('validate', table)
+      if (rule) ruleTables.add(table)
       doc_events[table] = { before_validate: (ctx) => usingTransaction(ctx.tx, async () => {
         // #1418: a validator reads the app's read-only copies too (the current load), never writes them.
         const access = callerDocuments(manifest.name, [...names], ctx.user, appCopyTables(manifest.name))
@@ -672,7 +713,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
             documents: Object.freeze({ get: access.documents.get, list: access.documents.list, members: access.documents.members }),
             reject(message, fields) {
               // #1468: the refusal is traced in the Request Log (who, the Table, the row, this message), not in a log line.
-              throw new AppError('ValidationError', message, fields)
+              throw new AppError('ValidationError', refusal(rule, message), fields)
             },
           })
         } finally { await access.close(); await base.close() }
@@ -681,12 +722,13 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     // Destructive operations do not run save validation. Opt in separately
     // without changing existing validators or pre-row lock acquisition.
     for (const [table, guard] of Object.entries(module.destructiveGuards ?? {})) {
-      if (!names.has(table) || typeof guard !== 'function')
-        throw new Error('Destructive guards must target owned Tables')
+      if (typeof guard !== 'function') throw new Error('Destructive guards must be functions')
+      const rule = declaredRule('guard', table)
+      if (rule) ruleTables.add(table)
       for (const event of ['on_trash', 'before_rename'] as const) {
         (doc_events[table] ??= {})[event] = (ctx) => (guard as DestructiveGuard)({
           row: ctx.row, user: ctx.user, isNew: false,
-          reject(message, fields) { throw new AppError('ValidationError', message, fields) },
+          reject(message, fields) { throw new AppError('ValidationError', refusal(rule, message), fields) },
         })
       }
     }
@@ -698,7 +740,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
   const setup = () => loadAppSetup(manifest.name, manifest)
   // #1505: the engine creates the Tables; their declared rows are written after (app-reference-rows.ts).
   const app: AppManifest = { name: manifest.name, tables: manifest.tables.map(({ rows: _rows, seeded_columns: _seeded, ...table }) => table),
-    roles: manifest.roles, permissions: manifest.permissions, doc_events, runtime_package: true,
+    roles: manifest.roles, permissions: manifest.permissions, doc_events, rule_tables: [...ruleTables], runtime_package: true,
     scheduler_events: bindAppJobs({ app: manifest.name, jobs: manifest.jobs ?? [], handlers: jobHandlers, setup, datasets: manifest.datasets ?? [], baseTables: manifest.baseTables }),
     runtime_identity: { version: pkg.version, digest, ledger: migrationLedger(manifest.migrations) },
     runtime_manifest: { ...manifest, packageName: pkg.name, packageVersion: pkg.version } }
@@ -714,9 +756,26 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
 // validated, and a version shipped twice with different files dropped as a
 // conflict (Codex round 1 on #643: the release guard must agree with boot).
 // Registers nothing.
+/** A folder the loader refused, and the app and version it declares where its featherbase.json still reads. */
+export interface LoadFailure { path: string; error: string; name?: string; version?: string }
+async function declaredIn(directory: string): Promise<{ name?: string; version?: string }> {
+  try {
+    const { name, version } = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8')) as Record<string, unknown>
+    return { ...(typeof name === 'string' ? { name } : {}), ...(typeof version === 'string' ? { version } : {}) }
+  } catch {
+    return {}
+  }
+}
+
+/** Jeyarama's rehearsal of #1694: the folders on `paths` declaring app `name` that the loader refused, with its reason,
+ *  so a release says why an app can't be served instead of calling it not shipped. */
+export async function refusedFolders(paths: string[], name: string): Promise<LoadFailure[]> {
+  return (await loadArtifacts(paths)).failures.filter(failure => failure.name === name)
+}
+
 async function loadArtifacts(paths: string[]) {
   const loaded = new Map<string, RuntimePackage>()
-  const failures: { path: string; error: string }[] = []
+  const failures: LoadFailure[] = []
   const duplicates = new Set<string>()
   // `<folder>/*` is every folder in it: an image can set this variable once
   // though the apps it holds depend on the instance it was built for (#703).
@@ -736,7 +795,7 @@ async function loadArtifacts(paths: string[]) {
     try {
       const pkg = await loadArtifact(directory)
       const key = `${pkg.name}@${pkg.version}`
-      if (duplicates.has(key)) refuse('Duplicate different artifacts for one package version')
+      if (duplicates.has(key)) refuse('Duplicate different artifacts for one app version')
       const duplicate = loaded.get(key)
       if (duplicate) {
         if (duplicate.digest === pkg.digest) continue
@@ -752,11 +811,11 @@ async function loadArtifacts(paths: string[]) {
         }
         loaded.delete(key)
         duplicates.add(key)
-        refuse('Duplicate different artifacts for one package version')
+        refuse('Duplicate different artifacts for one app version')
       }
       loaded.set(key, pkg)
     } catch (error) {
-      failures.push({ path: directory, error: errorMessage(error) })
+      failures.push({ path: directory, error: errorMessage(error), ...(await declaredIn(directory)) })
     }
   }
   return { loaded, failures }
@@ -799,7 +858,7 @@ export function discoverPackages(paths: string[]) {
     const { loaded, failures } = await loadArtifacts(paths)
     for (const [key, pkg] of loaded) artifacts.set(key, pkg)
     for (const failure of failures) {
-      packageFailures.push(failure)
+      packageFailures.push({ path: failure.path, error: failure.error })
       console.warn('[runtime-packages] Artifact rejected:', failure.path, failure.error)
     }
     const installed = await sql`select * from installed_app where runtime_package`
@@ -812,10 +871,10 @@ export function discoverPackages(paths: string[]) {
   }, true)
 }
 
-/** Add only the explicitly chosen package. Boot discovery clears the registry;
+/** Add only the explicitly chosen app. Boot discovery clears the registry;
  *  using it during preparation would unwire every already-running app. Its one
  *  caller has just checked, in the same operation, that the declaration is the
- *  reviewed one, so the package is `name`. */
+ *  reviewed one, so the app is `name`. */
 export function registerPreparedPackage(directory: string, name: string) {
   return appOperation(async () => {
     if ((await listInstalledApps()).some(app => app.name === name))
@@ -832,6 +891,11 @@ export function runPackageAction(app: string, action: string, input: unknown, us
   if (actingAs() && !packages.get(app)?.manifest.actAsActions?.includes(action))
     throw new AppError('PermissionError', NOT_WHILE_ACTING)
   return executeRuntimeAction(app, action, input, user, () => packages.get(app)?.actions)
+}
+
+/** The page an app shows a row of its own Table on; undefined where it declares none. */
+export function ownRecordPage(table: string, row: string): string | undefined {
+  return packages.get(table.split('.')[0]!)?.manifest.recordPages?.[table]?.replace('{row}', encodeURIComponent(row))
 }
 
 export function runPackageRead(app: string, read: string, input: unknown, user: string, discovery = false) {
@@ -866,27 +930,27 @@ function installedRecord(row: Record<string, unknown>) {
     manifest: declared, app: { runtime_manifest: declared as unknown } }
 }
 
-/** #1169: a grant an upgrade may make on its own: to a role the version declares (never All, Guest or a platform role)
- *  on one of the app's own Tables, never a platform Table (such as Comment) or another app's. Any other grant is made
- *  by hand on each instance; an upgrade declaring one is refused. */
-export const upgradeMayGrant = (name: string, manifest: { roles?: string[] }, permission: { role: string; table: string }) =>
-  (manifest.roles ?? []).includes(permission.role) && !PLATFORM_ROLES.includes(permission.role) && permission.table.startsWith(`${name}.`)
-
 /** An app's featherbase.json, parsed as an instance reads it (no files checked, no platform version required). */
-export const parseManifest = (value: unknown) => manifestSchema.parse(value)
+export function parseManifest(value: unknown) {
+  const manifest = manifestSchema.parse(value)
+  // #1694: each step's checksum is taken over it as written.
+  recordWritten(manifest.migrations, (value as { migrations?: unknown }).migrations)
+  return manifest
+}
 
 /** One side of an upgrade, as its declaration alone says it: the version, the parsed manifest and the npm name. */
 export interface DeclaredVersion { version: string; manifest: z.infer<typeof manifestSchema>; packageName: string }
 
 /** #1465: what an upgrade checks on the two declarations alone, with no database: the version moves forward, the
  *  installed migration ledger is the start of the target's, the pending steps replay the installed Tables into the
- *  target's, no dataset is widened, and every grant is one an upgrade may apply. Refuses as the upgrade would; CI runs
- *  it from each Jeyarama app's released version to the branch's (runtime-upgrade-chain.test.ts). */
-export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string }[]) {
+ *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; a client's
+ *  repository runs it in CI from each of its apps' released version to the branch's. */
+export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string; written?: true }[]) {
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
   const history = target.manifest.migrations
   const ledger = migrationLedger(history)
-  if (canonical(installedLedger) !== canonical(ledger.slice(0, installedLedger.length)))
+  // #1694: an entry an older platform recorded is accepted for the same step, unedited, as its parser took it.
+  if (installedLedger.length > history.length || !installedLedger.every((entry, index) => recordsStep(entry, history[index])))
     refuse('Migration checksum history changed or was omitted')
   const pending = history.slice(installedLedger.length)
   if (!pending.length || pending[0].fromVersion !== prior.version)
@@ -896,9 +960,8 @@ export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, t
   const operations = pending.flatMap(m => m.operations)
   if (!sameDeclaration(replayForward(name, prior.manifest.tables, operations), target.manifest.tables))
     refuse('Unsupported destructive or undeclared schema change')
-  // #437: an upgrade may withdraw grants (narrowing access is always safe to
-  // apply); since #1169 it may also add or widen them for its own roles (see
-  // ownRole below). #651: a renamed Table's grants follow it,
+  // #437: an upgrade may withdraw grants; since #1523 it adds or widens any
+  // (see below). #651: a renamed Table's grants follow it,
   // a dropped Table's grants end with it (a Table later given its name does
   // not inherit them), and a Table the upgrade adds arrives with exactly the
   // grants this version declares for it, listed in the preview.
@@ -909,30 +972,30 @@ export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, t
   const { added, follow } = tableFates(prior.manifest.tables.map(t => t.name), operations)
   const priorGrants = prior.manifest.permissions.map(p => ({ prior: p, now: follow(p.table) === undefined ? null : { ...p, table: follow(p.table)! } }))
   const held = new Set(priorGrants.flatMap(g => g.now ? [canonical(g.now)] : []))
-  // Replacing an All grant with the identical app-member grant narrows its
-  // audience. No flag, tier, or row-scope expansion is admitted here.
-  const narrowsAudience = (permission: typeof target.manifest.permissions[number]) => {
-    if (!target.manifest.roles?.includes(permission.role) || ['All', 'Guest'].includes(permission.role)) return false
-    const { role: _role, ...scope } = permission
-    return priorGrants.some(({ now }) => {
-      if (!now || now.role !== 'All') return false
-      const { role: _priorRole, ...priorScope } = now
-      return canonical(scope) === canonical(priorScope)
-    })
-  }
-  // #1169 (owner, 14-Nov-2026): an upgrade applies the access its version
-  // declares, new or wider, so a fix reaches production without the owner
-  // present. Only to a role the version itself declares (never All or Guest,
-  // never a platform role, never another app's or the instance's own), and
-  // only on the app's own Tables, never a platform or another app's Table. Each
-  // grant is in the preview, and the activity log names it once applied.
-  const ownRole = (permission: typeof target.manifest.permissions[number]) => upgradeMayGrant(name, target.manifest, permission)
-  if (!target.manifest.permissions.every((p) => added.has(p.table) || held.has(canonical(p)) || narrowsAudience(p) || ownRole(p)) || prior.packageName !== target.packageName)
-    refuse('Permission or package identity changes are unsupported')
-  return { ledger, pending, operations, added, priorGrants, held, narrowsAudience, ownRole }
+  // #1523 (owner, 04-Dec-2026): an upgrade applies every rule its version adds, for any role on any
+  // Table (everyone, signed-out visitors and platform roles included). Each is in the preview, the
+  // deploy's log and the activity log; nothing is refused for being wide.
+  if (prior.packageName !== target.packageName) refuse('Package identity changes are unsupported')
+  return { ledger, pending, operations, added, priorGrants, held }
 }
 
+/** #1523: the upgrade's plan, with how this instance's Tables of the app differ from what its installed version
+ *  declares (changed by hand). They are listed outside the plan's identity, as losses are, and a refused preview
+ *  names them too, since a step meeting a renamed or deleted Table is the usual reason. */
 async function upgradePlan(name: string, version: string, preview = true) {
+  const [installed] = await sql`select manifest from installed_app where name = ${name} and runtime_package`
+  const differences = installed ? await appTableDifferences(name, (installed.manifest as { tables?: { name: string; columns: { column_name: string }[] }[] } | null)?.tables ?? []) : []
+  try {
+    const planned = await planUpgrade(name, version, preview)
+    return { ...planned, plan: { ...planned.plan, differences } }
+  } catch (error) {
+    if (differences.length && error instanceof AppError)
+      throw new AppError(error.type, `${error.message}. This instance differs from what ${name} declares: ${differences.join('; ')}`, error.fields)
+    throw error
+  }
+}
+
+async function planUpgrade(name: string, version: string, preview: boolean) {
   const [row] = await sql`select * from installed_app where name = ${name} and runtime_package`
   if (!row) refuse('Upgrade requires an installed runtime application')
   const target = await verifyArtifact(artifacts.get(`${name}@${version}`))
@@ -941,22 +1004,21 @@ async function upgradePlan(name: string, version: string, preview = true) {
   if (row.activation_pending) throw new AppError('ConflictError', 'Activate the committed upgrade before previewing another version')
   const declared = (pkg: { version: string; manifest: z.infer<typeof manifestSchema>; app: { runtime_manifest?: unknown } }): DeclaredVersion =>
     ({ version: pkg.version, manifest: pkg.manifest, packageName: (pkg.app.runtime_manifest as { packageName: string }).packageName })
-  const { ledger, pending, operations, added, priorGrants, held, narrowsAudience, ownRole } =
-    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string }[])
+  const { ledger, pending, operations, added, priorGrants, held } =
+    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string; written?: true }[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
-  // any of the app's Tables). Only a role the instance does not have yet: it
-  // starts with no holders. A
-  // same-named role already there is refused rather than merged, and checked
-  // again when the upgrade is applied. A platform role is never new.
+  // any of the app's Tables), and starts with no holders. #1589: a role of
+  // that name the instance already has is used as it is, as install does: its
+  // grants are added, it is not the app's creation (uninstall leaves it), and
+  // the preview says so. A platform role is never new.
   const priorRoles = new Set(prior.manifest.roles ?? [])
-  const newRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
-  const taken = newRoles.length ? await sql`select row_id from role where row_id in ${sql(newRoles)} order by row_id` : []
-  if (taken.length)
-    refuse(`The role ${taken.map(row => String(row.row_id)).join(', ')} already exists on this instance; this version declares it as new. Rename or remove that role, then upgrade`)
+  const declaredRoles = (target.manifest.roles ?? []).filter(role => !priorRoles.has(role) && !PLATFORM_ROLES.includes(role))
+  const usedRoles = declaredRoles.length ? (await sql`select row_id from role where row_id in ${sql(declaredRoles)} order by row_id`).map(row => String(row.row_id)) : []
+  const newRoles = declaredRoles.filter(role => !usedRoles.includes(role))
   const kept = new Set(target.manifest.permissions.map(canonical))
   const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now))).map(g => g.prior)
-  const granted = target.manifest.permissions.filter(p => added.has(p.table) || (!held.has(canonical(p)) && (narrowsAudience(p) || ownRole(p))))
+  const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)))
   const destructive = operations.some(op => 'destructive' in op && op.destructive === true)
   // #700: what the upgrade does to the app's scheduled jobs.
   const jobs = planJobChanges(name, prior.manifest.jobs ?? [], target.manifest.jobs ?? [])
@@ -964,7 +1026,7 @@ async function upgradePlan(name: string, version: string, preview = true) {
     currentArtifact: prior.digest, targetArtifact: target.digest, enabled: row.enabled,
     migrations: pending.map(m => ({ id: m.id, checksum: checksum(m), operations: m.operations })),
     tables: [...new Set(operations.flatMap(op => op.kind === 'renameTable' ? [op.from, op.to] : [typeof op.table === 'string' ? op.table : op.table.name]))],
-    roles: newRoles.map(role => ({ create: role })),
+    roles: [...newRoles.map(role => ({ create: role })), ...usedRoles.map(role => ({ use: role }))],
     // #1453: roles the org chart may give: listed so an upgrade never adds one unseen (each still needs its rule)
     orgChartRoles: {
       added: (target.manifest.orgChartRoles ?? []).filter(role => !(prior.manifest.orgChartRoles ?? []).includes(role)),
@@ -983,10 +1045,13 @@ async function upgradePlan(name: string, version: string, preview = true) {
   // now. Kept outside the plan's identity: rows written between preview and
   // apply must not make the review stale. Applying runs the steps for real
   // in its own transaction, so it does not count them first.
+  // #1524: and the instance's Tables its steps would take over, with their
+  // differences, outside the plan's identity for the same reason.
+  const adoption: Adoption[] = []
   const losses = preview ? await countLosses(name, pending, { ownsClient: typeof target.manifest.client === 'string',
-    rows: { version: target.version, target: target.manifest.tables, prior: prior.manifest.tables } }) : []
-  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, jobs,
-    plan: { ...plan, planId: checksum(plan), losses: losses.map(describeLoss) } }
+    rows: { version: target.version, target: target.manifest.tables, prior: prior.manifest.tables }, adopted: adoption }) : []
+  return { row, target, prior, pending, ledger, withdrawn, granted, newRoles, usedRoles, jobs,
+    plan: { ...plan, planId: checksum(plan), losses: losses.map(describeLoss), adoption } }
 }
 
 // #651: where an upgrade's operations take the app's Tables, by identity,
@@ -1059,19 +1124,24 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
           if (gone.length)
             await logActivity(actor, `app_grant_withdrawn ${name}@${version}: ${p.role} on ${p.table} (${gone.length} contributions)`.slice(0, 140))
         }
-        const losses = await applyMigrations(prepared.pending, name, actor, { ownsClient: typeof prepared.target.manifest.client === 'string', featherbase: Object.keys(prepared.target.manifest.records ?? {}) })
+        const adopted: Adoption[] = []
+        const losses = await applyMigrations(prepared.pending, name, actor, { ownsClient: typeof prepared.target.manifest.client === 'string', featherbase: Object.keys(prepared.target.manifest.records ?? {}), adopted })
+        for (const adoption of adopted) await logActivity(actor, adoptionLine(name, version, adoption))
         // #1418: its read-only copies follow its declaration, before its grants, so a grant may name one.
         await syncAppCopies(name, prepared.target.manifest.datasets)
         // Counts only, never values: what each destructive step removed.
         for (const loss of losses)
           await logActivity(actor, `app_data_removed ${name}@${version}: ${describeLoss(loss)}`.slice(0, 140))
-        if (prepared.granted.length || prepared.newRoles.length) {
+        if (prepared.granted.length || prepared.newRoles.length || prepared.usedRoles.length) {
           const created = await provisionGrants({ name, roles: prepared.target.manifest.roles, runtime_package: true }, prepared.granted)
-          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)} where name = ${name}`
+          await sql`update installed_app set roles = roles || ${sql.json(created.roles)}, perms = perms || ${sql.json(created.perms)},
+            waiting_grants = waiting_grants || ${sql.json(created.waiting as never)} where name = ${name}`
           for (const role of created.roles)
             await logActivity(actor, `app_role_added ${name}@${version}: ${role}`.slice(0, 140))
+          for (const role of prepared.usedRoles)
+            await logActivity(actor, `app_role_used ${name}@${version}: ${role}, already on this instance`.slice(0, 140))
           for (const p of prepared.granted)
-            await logActivity(actor, `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
+            await logActivity(actor, created.waiting.includes(p) ? waitingLine(name, version, p) : `app_grant_added ${name}@${version}: ${grantWords(p)}`.slice(0, 140))
         }
         // #1453: roles this version first declares the org chart gives are turned on (ships on), as its preview said
         if (prepared.plan.orgChartRoles.added.length)
@@ -1085,7 +1155,11 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         // #1505: its declared rows, in step with this version's declaration.
         await syncDeclaredRows(name, version, prepared.target.manifest.tables,
           { prior: prepared.prior.manifest.tables, operations: prepared.pending.flatMap(m => m.operations), actor })
-        await applyJobPlan(name, prepared.jobs, prepared.prior.manifest.jobs ?? [], actor)
+        await applyJobPlan(name, version, prepared.jobs, prepared.prior.manifest.jobs ?? [], actor)
+        // #1587: a Table this version adds may be the one another app's optional link waits for.
+        await linkOptionalColumns(actor)
+        // #1589: and the one another app's waiting grants wait for.
+        await applyWaitingGrants(actor)
       })))
     } catch (error) {
       invalidateMeta()
@@ -1103,7 +1177,7 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
 export function activateAppUpgrade(name: string, version: string) {
   return appOperation(async () => {
     const [row] = await sql`select * from installed_app where name = ${name} and runtime_package`
-    if (!row || row.package_version !== version) refuse('Activate requires the committed package version')
+    if (!row || row.package_version !== version) refuse('Activate requires the committed app version')
     const target = await verifyArtifact(artifacts.get(`${name}@${version}`))
     if (!matchesInstalled(target, row)) refuse('Restore the exact committed artifact before activation')
     if (row.enabled) await assertOnlyScopeProvider(target)
@@ -1127,6 +1201,11 @@ export async function shippedUpgrades(installed: Record<string, unknown>[], path
       ownsClient: typeof newest.manifest.client === 'string',
       featherbase: Object.keys(newest.manifest.records ?? {}),
       migrations: newest.manifest.migrations.slice((row.migration_ledger as unknown[]).length),
+      // #1694: the installed steps the shipped version no longer describes as they were applied.
+      changedSteps: (row.migration_ledger as { id: string; checksum: string; written?: true }[]).filter((entry, index) => {
+        const step = newest.manifest.migrations[index]
+        return !step || !recordsStep(entry, step)
+      }).map(entry => entry.id),
       rows: { version: newest.version, target: newest.manifest.tables, prior: (row.manifest as { tables?: DeclaredTable[] } | null)?.tables } }]
   })
 }
@@ -1180,8 +1259,8 @@ export async function installedAppDatasets(name: string) {
   return row && pkg ? pkg.manifest.datasets ?? [] : undefined
 }
 
-/** A discovered app package's title, for an address that opens it (#488). */
-/** #1418: the selected package's declared datasets, parsed. */
+/** A discovered app's title, for an address that opens it (#488). */
+/** #1418: the selected app's declared datasets, parsed. */
 export function selectedDatasets(name: string) {
   return packages.get(name)?.manifest.datasets ?? []
 }
@@ -1190,7 +1269,7 @@ export function packageTitle(name: string): string | undefined {
   return packages.get(name)?.title
 }
 
-/** The Table that opens an app (its catalog gate), for a loaded package. */
+/** The Table that opens an app (its catalog gate), for a loaded app. */
 export function appEntryTable(name: string): string | undefined {
   return packages.get(name)?.entryTable
 }

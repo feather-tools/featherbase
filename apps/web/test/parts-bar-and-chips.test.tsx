@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ChipButton, ChoiceChip, PartsBar, partsText, type Part } from '@featherbase/shop-floor'
+import { ChipButton, ChoiceChip, PartsBar, partsText, type Part } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 

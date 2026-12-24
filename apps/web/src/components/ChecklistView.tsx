@@ -5,8 +5,8 @@ import { choiceLabel } from 'shared'
 import { ApiError, api, getToken, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { isRowsReadOnly, useMeta, type ColumnDef, type TableMeta } from '../lib/meta'
-import { buttonClasses, menuItemClasses, cardClasses, inputClasses, pillClasses } from '@featherbase/shop-floor'
-import { fmtCount, fmtDate, timelineDayKey } from '@featherbase/shop-floor'
+import { buttonClasses, menuItemClasses, cardClasses, inputClasses, pillClasses } from '@featherbase/ui-kit'
+import { fmtCount, fmtDate, timelineDayKey } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 

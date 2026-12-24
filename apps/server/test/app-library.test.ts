@@ -3,12 +3,14 @@ import { test } from './pg-test'
 import { committedTest } from './pg-test-shared'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { discoverAppLibrary } from '../src/app-library'
+import { execFileSync } from 'node:child_process'
+import { appLibraryPaths, discoverAppLibrary } from '../src/app-library'
+import { discoverPackages } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { installedAppsAtStart } from '../src/release-preflight'
 import { sql } from '../src/db'
 import { withNamedVariable } from '../src/env'
-import { makeClient } from 'feather-testing-postgres'
+import { makeClient, type TestClient } from 'feather-testing-postgres'
 import { main } from '../src/cli'
 import { runMain } from './command-io'
 import { expectRefused, expectStatus } from './fixtures'
@@ -21,16 +23,41 @@ async function sourceRepository(build = `node -e "require('fs').copyFileSync('se
   const file = resolve(source, 'featherbase.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
   await writeFile(file, JSON.stringify({ ...manifest, server: 'built.mjs', secrets: ['CATALOG_TEST_SECRET'] }))
-  await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'catalog-test', version: '0.0.1', type: 'module', scripts: { build } }))
+  await writeFile(resolve(source, 'package.json'), JSON.stringify({ name: 'catalog-test', type: 'module', scripts: { build } }))
   return root
+}
+
+// A build that waits, once begun, until the test lets it finish or fail: what happens
+// meanwhile happens while the app is being prepared, however slow the machine.
+const HELD_BUILD = `node -e "const fs = require('fs'); fs.writeFileSync('../../building', ''); const wait = () => fs.existsSync('../../finish') ? fs.copyFileSync('server.mjs', 'built.mjs') : fs.existsSync('../../fail') ? process.exit(1) : setTimeout(wait, 20); wait()"`
+const finishBuild = (root: string) => writeFile(resolve(root, 'finish'), '')
+
+/** An app this server has read, whose first preparation built it but could not install it, for a role the instance lacked then. */
+async function preparedButNotInstalled(admin: TestClient, root: string) {
+  const file = resolve(root, 'example-apps/other/featherbase.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  manifest.permissions[0].role = 'Catalog reviewer'
+  await writeFile(file, JSON.stringify(manifest))
+  await finishBuild(root)
+  await discoverAppLibrary([], root)
+  await expectRefused(admin.post('/api/apps/prepare-install', { name: 'other' }), 417, 'unknown role Catalog reviewer')
+  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Catalog reviewer' } })
+  await rm(resolve(root, 'finish'))
+  await rm(resolve(root, 'building'), { force: true })
+}
+
+/** Starts preparing the app again, and returns once its build has begun. */
+async function startPreparing(admin: TestClient, root: string) {
+  const answer = admin.fetch('/api/apps/prepare-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'other' }) })
+  await expect.poll(() => readFile(resolve(root, 'building')).then(() => true, () => false), { timeout: 10_000 }).toBe(true)
+  return { answer }
 }
 
 test('the manager catalog offers repository apps without registering their code', async ({ admin }) => {
   const result = await admin.get<{ available: string[]; catalog: { name: string; title: string; preparation: { state: string }; installed: boolean }[] }>('/api/apps')
-  expect(result.catalog).toContainEqual(expect.objectContaining({ name: 'tasker', title: 'Tasker', installed: false, preparation: { state: 'needed' } }))
-  expect(result.catalog).toContainEqual(expect.objectContaining({ name: 'dash', title: 'Dash', installed: false }))
+  expect(result.catalog).toContainEqual(expect.objectContaining({ name: 'tickets', title: 'Tickets', installed: false, preparation: { state: 'needed' } }))
   expect(result.catalog.map(app => app.name)).not.toContain('other')
-  expect(result.available).not.toContain('tasker')
+  expect(result.available).not.toContain('tickets')
 })
 
 test('ambiguous source packages and folders without repository metadata are not offered', async ({ admin }) => {
@@ -107,6 +134,39 @@ test('an explicit choice builds a trusted source app before installing it', asyn
   }
 })
 
+// #1625: a client's repository may hold its own copy of a package the
+// checkout also has (BIsquared's tickets beside example-apps/tickets). The
+// site's own path is the one used; the checkout's copy is not added beside it.
+test('a package an explicit path supplies is taken from there, not also from the checkout', async ({ admin }) => {
+  const root = await sourceRepository()
+  const own = (n: string) => resolve(root, `client-repo-${n}/other`)
+  try {
+    await discoverAppLibrary([], root)
+    await admin.post('/api/apps/prepare-install', { name: 'other' })
+    // The same name and version, other files.
+    for (const n of ['a', 'b']) {
+      await cp(resolve(root, 'example-apps/other'), own(n), { recursive: true })
+      await writeFile(resolve(own(n), 'built.mjs'), `${await readFile(resolve(own(n), 'built.mjs'), 'utf8')}\n// copy ${n}\n`)
+    }
+    expect(await appLibraryPaths([own('a')])).toEqual([own('a')])
+    // A client copy whose declaration is broken still claims its name, and shows its own error.
+    await cp(own('a'), own('bad'), { recursive: true })
+    await writeFile(resolve(own('bad'), 'featherbase.json'), JSON.stringify({ name: 'other', tables: 'not a list' }))
+    expect(await appLibraryPaths([own('bad')])).toEqual([own('bad')])
+    expect(await appLibraryPaths([`${resolve(root, 'client-repo-a')}/*`])).toEqual([`${resolve(root, 'client-repo-a')}/*`])
+    expect(await discoverPackages(await appLibraryPaths([own('a')]))).toEqual([])
+    await discoverAppLibrary([own('a')], root)
+    // With no explicit copy, the checkout's still serves it.
+    expect(await appLibraryPaths([])).toEqual([resolve(root, 'example-apps/other')])
+    // Two explicit copies of one version are still refused.
+    expect(await discoverPackages([own('a'), own('b')])).toContainEqual(expect.objectContaining({ error: 'Duplicate different artifacts for one app version' }))
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('an unavailable installed app retains its catalog details', async ({ admin }) => {
   const root = await sourceRepository()
   try {
@@ -166,6 +226,26 @@ test('simultaneous prepare requests build the app only once', async ({ admin }) 
       admin.fetch('/api/apps/prepare-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'other' }) }),
     ])
     expect(responses.map(response => response.status).sort()).toEqual([201, 409])
+  } finally {
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// #1625: a client's package is installed with its repository, from the Apps page too.
+test('a client package prepared from the Apps page goes through its repository\'s one install', async ({ admin }) => {
+  const root = await sourceRepository()
+  try {
+    const client = resolve(root, 'client-apps/customer')
+    await mkdir(client, { recursive: true })
+    await cp(resolve(root, 'example-apps/other'), resolve(client, 'other'), { recursive: true })
+    await rm(resolve(root, 'example-apps/other'), { recursive: true })
+    // Workspaces, but no lockfile at the root: the repository's install refuses it.
+    await writeFile(resolve(client, 'package.json'), JSON.stringify({ private: true, workspaces: ['other'] }))
+    await discoverAppLibrary([], root)
+    await expectRefused(admin.post('/api/apps/prepare-install', { name: 'other' }), 417, 'build dependencies')
+    expect(await sql`select name from installed_app where name = 'other'`).toHaveLength(0)
   } finally {
     await discoverAppLibrary([], null)
     await loadInstalledApps()
@@ -289,6 +369,9 @@ test('preparing a second app preserves the running first app registration', asyn
     const path = resolve(second, file)
     await writeFile(path, (await readFile(path, 'utf8')).replaceAll('other', 'second'))
   }
+  // A client's repository is one install (#1625): its packages are workspaces, with one lockfile.
+  await writeFile(resolve(root, 'client-apps/customer/package.json'), JSON.stringify({ name: 'customer', private: true, workspaces: ['second'] }))
+  execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'], { cwd: resolve(root, 'client-apps/customer'), stdio: 'ignore' })
   const client = makeClient({ request: (path, init) => admin.fetch(String(path), { ...init, headers: { 'X-Featherbase-App-Version': 'other@0.0.1', ...init?.headers } }) }, admin.token, admin.user)
   try {
     await discoverAppLibrary([], root)
@@ -401,12 +484,12 @@ copyFileSync('server.mjs', 'built.mjs')
   }
 })
 
-for (const edit of ['permissions', 'package version']) test(`a changed ${edit} after catalog discovery refuses before building`, async ({ admin }) => {
+for (const edit of ['permissions', 'version']) test(`a changed ${edit} after catalog discovery refuses before building`, async ({ admin }) => {
   const root = await sourceRepository()
   const source = resolve(root, 'example-apps/other')
   try {
     await discoverAppLibrary([], root)
-    const file = resolve(source, edit === 'permissions' ? 'featherbase.json' : 'package.json')
+    const file = resolve(source, 'featherbase.json')
     const declaration = JSON.parse(await readFile(file, 'utf8'))
     if (edit === 'permissions') declaration.permissions[0].can_write = true
     else declaration.version = '0.0.2'
@@ -442,24 +525,98 @@ copyFileSync('server.mjs', 'built.mjs')
   }
 })
 
-committedTest('a concurrent successful installation is not reported as failed preparation', async ({ admin }) => {
-  const root = await sourceRepository(`node -e "setTimeout(() => require('fs').copyFileSync('server.mjs','built.mjs'), 250)"`)
-  const file = resolve(root, 'example-apps/other/featherbase.json')
-  const manifest = JSON.parse(await readFile(file, 'utf8'))
-  manifest.permissions[0].role = 'Catalog reviewer'
-  await writeFile(file, JSON.stringify(manifest))
-  let retry: Promise<Response> | undefined
+committedTest('a direct install of an app being prepared is refused, and the preparation installs it', async ({ admin }) => {
+  const root = await sourceRepository(HELD_BUILD)
+  let preparation: { answer: Promise<Response> } | undefined
   try {
-    await discoverAppLibrary([], root)
-    await expectRefused(admin.post('/api/apps/prepare-install', { name: 'other' }), 417)
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Catalog reviewer' } })
-    retry = admin.fetch('/api/apps/prepare-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'other' }) })
-    await expect.poll(async () => (await admin.get<{ catalog: { preparation: { state: string } }[] }>('/api/apps')).catalog[0].preparation.state).toBe('preparing')
-    await admin.post('/api/install_app', { name: 'other' })
-    await expectStatus(await retry, 409)
+    await preparedButNotInstalled(admin, root)
+    preparation = await startPreparing(admin, root)
+    await expectRefused(admin.post('/api/install_app', { name: 'other' }), 409, 'App other is already being prepared')
+    await finishBuild(root)
+    await expectStatus(await preparation.answer, 201)
     expect(await admin.get('/api/apps')).toMatchObject({ catalog: [expect.objectContaining({ name: 'other', installed: true, active: true, preparation: { state: 'ready' } })] })
   } finally {
-    await retry
+    await finishBuild(root)
+    await preparation?.answer
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+committedTest('another app installs directly while one is being prepared', async ({ admin }) => {
+  const root = await sourceRepository(HELD_BUILD)
+  let preparation: { answer: Promise<Response> } | undefined
+  try {
+    await discoverAppLibrary([], root)
+    preparation = await startPreparing(admin, root)
+    expect(await admin.post('/api/install_app', { name: 'checklists' })).toMatchObject({ name: 'checklists' })
+    await finishBuild(root)
+    await expectStatus(await preparation.answer, 201)
+  } finally {
+    await finishBuild(root)
+    await preparation?.answer
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// A deploy installs with the command's own install, not the Apps page's request.
+committedTest('a concurrent successful installation is not reported as failed preparation', async ({ admin }) => {
+  const root = await sourceRepository(HELD_BUILD)
+  const source = resolve(root, 'example-apps/other')
+  let preparation: { answer: Promise<Response> } | undefined
+  try {
+    await preparedButNotInstalled(admin, root)
+    preparation = await startPreparing(admin, root)
+    const deployed = await withNamedVariable('FEATHERBASE_APP_PATHS', JSON.stringify([source]), () => runMain(main, ['install-app', 'other']))
+    expect(deployed).toMatchObject({ code: 0, stdout: expect.stringContaining('installed other') })
+    await finishBuild(root)
+    await expectStatus(await preparation.answer, 409)
+    expect(await admin.get('/api/apps')).toMatchObject({ catalog: [expect.objectContaining({ name: 'other', installed: true, active: true, preparation: { state: 'ready' } })] })
+  } finally {
+    await finishBuild(root)
+    await preparation?.answer
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+committedTest('a preparation that failed does not block a direct install', async ({ admin }) => {
+  const root = await sourceRepository(HELD_BUILD)
+  const source = resolve(root, 'example-apps/other')
+  try {
+    await preparedButNotInstalled(admin, root)
+    const preparation = await startPreparing(admin, root)
+    await writeFile(resolve(root, 'fail'), '')
+    await expectStatus(await preparation.answer, 417)
+    // The failed build left other files than the server read, so that is the answer now.
+    await expectRefused(admin.post('/api/install_app', { name: 'other' }), 417, 'Package artifact changed')
+    // Restarted, the server reads them as they are.
+    await discoverAppLibrary([source], root)
+    expect(await admin.post('/api/install_app', { name: 'other' })).toMatchObject({ name: 'other' })
+  } finally {
+    await finishBuild(root)
+    await discoverAppLibrary([], null)
+    await loadInstalledApps()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+committedTest('a preparation a restart ended does not block a direct install', async ({ admin }) => {
+  const root = await sourceRepository(HELD_BUILD)
+  const source = resolve(root, 'example-apps/other')
+  let preparation: { answer: Promise<Response> } | undefined
+  try {
+    await preparedButNotInstalled(admin, root)
+    preparation = await startPreparing(admin, root)
+    await discoverAppLibrary([source], root)
+    expect(await admin.post('/api/install_app', { name: 'other' })).toMatchObject({ name: 'other' })
+  } finally {
+    await finishBuild(root)
+    await preparation?.answer
     await discoverAppLibrary([], null)
     await loadInstalledApps()
     await rm(root, { recursive: true, force: true })

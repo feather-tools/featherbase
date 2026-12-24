@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, inputClasses } from '@featherbase/shop-floor'
+import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, TextArea } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 
 // #1173: one waiting request in a drawer beside the Waiting for access list.
@@ -170,7 +170,7 @@ export function AccessRequestDrawer({ id, onClose, onDone, wide = false }: {
                 <div className="flex flex-col gap-2" data-testid="decline-form">
                   <label className="flex flex-col gap-1 text-sm font-semibold">
                     Why is it declined?
-                    <textarea className={inputClasses()} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="decline-reason"
+                    <TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="decline-reason"
                       placeholder="Only admins see the reason" />
                   </label>
                   <div className="flex gap-2">

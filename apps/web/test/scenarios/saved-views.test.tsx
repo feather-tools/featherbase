@@ -7,6 +7,7 @@ import { tableSlug } from 'shared'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
+import { layoutSwitch, pressedLayouts } from '../list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -42,8 +43,8 @@ async function openList(as: Client, name: string, query = '') {
   return view
 }
 
-const switcher = () => within(screen.getByTestId('layout-switch'))
-const pressed = () => switcher().getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label'))
+const switcher = layoutSwitch
+const pressed = pressedLayouts
 
 describe('saved-views', () => {
   scenario('A queue view opens as cards', async ({ admin, createUser }, step) => {

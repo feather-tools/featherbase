@@ -38,15 +38,16 @@ export const FEATHERBASE_ADMIN_DESTINATION = {
 // ships its own artwork into the bar.
 export const APP_TAB_ICONS = ['home', 'report', 'target', 'list', 'checklist', 'calendar', 'inbox', 'person'] as const
 export type AppTabIcon = (typeof APP_TAB_ICONS)[number]
-/** One tab as an app declares it: `path` is under the app's own root, '' for the root itself. */
+/** One tab as an app declares it: `path` is under the app's own root ('' for the root itself), or, starting
+ *  with `/`, any page of this site, another package's included (ADR 0030). */
 export interface AppTab { label: string; icon: AppTabIcon; path: string }
 /** One tab as the bar draws it. */
 export interface AppTabLink { label: string; icon: AppTabIcon; href: string }
-/** A tab's path: lower-case segments under the app's root, never a way out of it. */
-export const APP_TAB_PATH = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/
+/** A tab's path: lower-case segments under the app's root, or a path on this site; never another site's. */
+export const APP_TAB_PATH = /^(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*|\/(?![/\\])[^\s]*)?$/
 export const APP_TAB_LABEL_MAX = 12
 export function appTabLinks(root: string, tabs: readonly AppTab[]): AppTabLink[] {
-  return tabs.map(({ label, icon, path }) => ({ label, icon, href: path ? `${root.replace(/\/$/, '')}/${path}` : root }))
+  return tabs.map(({ label, icon, path }) => ({ label, icon, href: path.startsWith('/') ? path : path ? `${root.replace(/\/$/, '')}/${path}` : root }))
 }
 
 // #489: the person's own account pages live outside the Admin screens, so
@@ -55,6 +56,10 @@ export const ACCOUNT_ROOT = '/featherbase/account'
 export const ACCOUNT_SIGN_IN_METHODS_PATH = `${ACCOUNT_ROOT}/sign-in-methods`
 // mcp-oauth-connect (#1207): the agents a person connected.
 export const ACCOUNT_CONNECTED_APPS_PATH = `${ACCOUNT_ROOT}/connected-apps`
+/** #1650: the person's starred records, on every address, with or without the Admin. */
+export const STARRED_PATH = '/featherbase/starred'
+/** #1654: the questions to and from the person, their notes, and decisions, from every record they can open. */
+export const QUESTIONS_AND_NOTES_PATH = '/featherbase/questions-and-notes'
 /** #1508: the signed-in tester's own Act as sessions, each with its changes and Undo. */
 export const ACCOUNT_ACT_AS_SESSIONS_PATH = `${ACCOUNT_ROOT}/act-as-sessions`
 
@@ -78,6 +83,8 @@ export const ADMIN_PAGES: readonly { slug: string; title: string; manage?: true;
   { slug: 'instance-health', title: 'Instance Health', manage: true },
   { slug: 'jobs', title: 'Jobs', manage: true, unrecorded: true },
   { slug: 'all-tables', title: 'All tables', unrecorded: true },
+  // #1623: the Admin's tools, gathered from the sidebar; a hub like All tables, so not a recent of its own.
+  { slug: 'settings', title: 'Settings', unrecorded: true },
   { slug: 'import', title: 'Import Data', manage: true, unrecorded: true },
   { slug: 'setup', title: 'Welcome', manage: true, unrecorded: true },
   { slug: 'setup/person', title: 'Set up administrators', administrator: true, unrecorded: true },
@@ -95,13 +102,15 @@ export function adminPageNeedsManage(slug: string): boolean {
  *  (home, builders, browsers) — never logged as a Table's list. */
 // `explore` only redirects to a filtered list since Explore retired (#1276).
 export const ADMIN_UNRECORDED_ROOTS = [
-  'new-table', 'import', 'jobs', 'setup', 'all-tables', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
+  'new-table', 'import', 'jobs', 'setup', 'all-tables', 'settings', 'naming', 'permissions', 'home', 'source', 'map', 'explore',
 ] as const
 
 /** Admin first segments whose second segment names the page (`/dashboard/Sales`). */
 export const ADMIN_NAMED_PAGE_KINDS: Record<string, string> = {
   'script-report': 'Report',
   dashboard: 'Dashboard',
+  // #1410: a runtime page (`/page/reorder-plan`).
+  page: 'Page',
 }
 
 /** The title of a static admin page, or undefined for any other slug. */

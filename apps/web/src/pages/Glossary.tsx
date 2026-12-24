@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useRouterState } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
 import { adminPageTitle } from 'shared'
 import { api } from '../lib/api'
-import { GLOSSARY_QUERY_KEY, GLOSSARY_TABLE, groupTerms, termAnchor, termMatches, useGlossary, type GlossaryTerm } from '../lib/glossary'
-import { Button, Card, EmptyState, Notice, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/shop-floor'
-import { BookOpen, Pencil, Plus } from '@featherbase/shop-floor'
+import { GLOSSARY_TABLE, GLOSSARY_TOPIC, groupTerms, termAnchor, termMatches, useGlossary } from '../lib/glossary'
+import { Button, Card, EmptyState, Notice, RecordLink, SearchInput, Skeleton, StatusPill, buttonClasses, labelClasses } from '@featherbase/ui-kit'
+import { BookOpen, Pencil, Plus, usePlatformChange, type GlossaryTerm } from '@featherbase/ui-kit'
 
 // #629: the glossary. Everyone signed in reads it: the words this instance's
 // apps use, grouped by app, then the instance's own. An editor (a write grant
@@ -13,15 +13,18 @@ import { BookOpen, Pencil, Plus } from '@featherbase/shop-floor'
 // an app's newer wording back for a term reworded here.
 
 function TermCard({ term, canEdit }: { term: GlossaryTerm; canEdit: boolean }) {
-  const qc = useQueryClient()
+  const changed = usePlatformChange()
+  const navigate = useNavigate()
   const take = useMutation({
     mutationFn: () => api.post('/api/glossary/take_app_wording', { id: term.id }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: GLOSSARY_QUERY_KEY }),
+    onSuccess: () => changed(GLOSSARY_TOPIC),
   })
   return (
     <Card id={termAnchor(term.id)} data-testid="glossary-term" className="scroll-mt-4 p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <h3 className="min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">{term.term}</h3>
+        <h3 className="min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">
+          <RecordLink table={GLOSSARY_TABLE} rowId={term.id} name={term.term} canOpen={term.canOpen} className="[&>span]:font-semibold" onNavigate={(href) => void navigate({ href })} />
+        </h3>
         <div className="flex items-center gap-2">
           {term.editedHere && <StatusPill tone="neutral">Edited here</StatusPill>}
           {canEdit && (
@@ -153,11 +156,11 @@ export function GlossaryPage() {
         <label htmlFor="glossary-search" className={labelClasses()}>Search terms</label>
         <SearchInput id="glossary-search" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      {glossary.isPending && <Skeleton label="Loading the glossary" className="w-full" />}
-      {glossary.isError && !data && (
+      {!data && glossary.loading && <Skeleton label="Loading the glossary" className="w-full" />}
+      {glossary.error && !data && !glossary.loading && (
         <Notice tone="negative">
           <p>The glossary could not be loaded.</p>
-          <Button variant="secondary" className="mt-2" onClick={() => void glossary.refetch()}>Try again</Button>
+          <Button variant="secondary" className="mt-2" onClick={() => void glossary.refresh()}>Try again</Button>
         </Notice>
       )}
       {data && data.terms.length === 0 && (

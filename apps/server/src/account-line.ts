@@ -4,6 +4,7 @@
 // person reads those records, as the Person Label names them (#1345).
 import { sql } from './db'
 import { everyoneRoles } from './everyone-roles'
+import { ownCodes, shownCodes } from './person-codes'
 import { describePeople } from './person-standing'
 import { readableTitles, recordKey } from './record-titles'
 
@@ -11,6 +12,8 @@ import { readableTitles, recordKey } from './record-titles'
 export interface AccountRecord { table: string; id: string; name: string }
 
 export interface AccountJob {
+  /** The person's own code, as the Person Label shows it (#1810). */
+  code?: string
   /** The business role's title, else the job's own words. */
   role: string
   /** The business role's record, where the person may read it. */
@@ -39,7 +42,8 @@ export async function topJob(person: string): Promise<AccountJob | null> {
     return r && name ? { table: r.table, id: r.id, name } : undefined
   }
   const role = named(job.business_role), site = named(job.site)
-  return { role: role?.name ?? job.job, ...(role ? { role_record: role } : {}), ...(site ? { site } : {}) }
+  const code = (await shownCodes([person], person, await ownCodes([person], person), new Map(standing.code ? [[person, standing.code]] : []))).get(person)?.code
+  return { ...(code ? { code } : {}), role: role?.name ?? job.job, ...(role ? { role_record: role } : {}), ...(site ? { site } : {}) }
 }
 
 export async function accountFacts(person: string): Promise<AccountFacts> {

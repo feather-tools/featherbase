@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { describe, expect, vi } from 'vitest'
+import { afterEach, describe, expect, vi } from 'vitest'
 import { makeClient, type CreateUserFn, type TestClient } from 'feather-testing-postgres'
 import { APP_ACCENTS } from 'shared'
 import { loadInstalledApps, setAppEnabled } from '../../src/apps'
@@ -17,16 +17,15 @@ import { artifactDigest, discoverPackages, repinToFolder, shippedDigest } from '
 import { appLibraryPaths } from '../../src/app-library'
 import { appPathsFromEnvironment } from '../../src/app-delivery'
 import { expectRefused, expectStatus, grantRole, makeTable } from '../fixtures'
+import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { test as pgTest } from '../pg-test'
 import { scenarioFor } from '../scenario'
-import { admitTasker } from '../tasker-client'
 
 const REPO = resolve(__dirname, '../../../..')
-const TASKER = join(REPO, 'example-apps/tasker')
 const TICKETS = join(REPO, 'example-apps/tickets')
 const PLUM = join(REPO, 'test-apps/fixtures/plum-accent')
 const OTHER = join(REPO, 'test-apps/other')
-const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'package.json'), 'utf8')) as { version: string }).version
+const TICKETS_VERSION = (JSON.parse(await readFile(join(TICKETS, 'featherbase.json'), 'utf8')) as { version: string }).version
 
 // Tickets records an upgrade step: its Tables and actions answer only a client
 // that names the installed version, as its own page does.
@@ -117,11 +116,10 @@ async function dataQualityType(admin: TestClient, w: World, readers = 'All') {
   return systems
 }
 
-/** Tasker installed from `directory`, the scenario's System Manager admitted. */
-async function installTasker(admin: TestClient, directory = TASKER) {
+/** Tickets installed from `directory`; it opens for everyone. */
+async function installTickets(admin: TestClient, directory = TICKETS) {
   expect(await discoverPackages([directory])).toEqual([])
-  await admin.post('/api/install_app', { name: 'tasker' })
-  await admitTasker(admin)
+  await admin.post('/api/install_app', { name: 'tickets' })
 }
 const page = (client: TestClient, path: string) => client.fetch(path, { headers: { accept: 'text/html' } })
 
@@ -260,13 +258,11 @@ describe('trusted-runtime-packages', () => {
         // Version 2 adds a Notes column, with the step that moves version 1 to it.
         await cp(OTHER, second, { recursive: true })
         const manifest = JSON.parse(await readFile(join(second, 'featherbase.json'), 'utf8'))
-        const pkg = JSON.parse(await readFile(join(second, 'package.json'), 'utf8'))
         const column = { column_name: 'notes', label: 'Notes', column_type: 'Text' }
         manifest.tables[0].columns.push(column)
-        manifest.migrations = [{ id: 'add_notes', fromVersion: pkg.version, toVersion: '2.0.0',
+        manifest.migrations = [{ id: 'add_notes', fromVersion: manifest.version, toVersion: '2.0.0',
           operations: [{ kind: 'addColumn', table: 'other.task', column }] }]
-        await writeFile(join(second, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
-        await writeFile(join(second, 'featherbase.json'), JSON.stringify(manifest))
+        await writeFile(join(second, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
         await rm(first, { recursive: true, force: true })
         expect(await discoverPackages([second])).toEqual([])
       })
@@ -291,15 +287,15 @@ describe('trusted-runtime-packages', () => {
 
   scenario('A missing piece stays missing', async ({ admin }, step) => {
     let missing!: Response
-    await step('the user is using Tasker', async () => {
-      await installTasker(admin)
-      const home = await page(admin, '/tasker/')
+    await step('the user is using Tickets', async () => {
+      await installTickets(admin)
+      const home = await page(admin, '/tickets/')
       await expectStatus(home, 200)
-      expect(await home.text()).toContain('<featherbase-bar data-app="tasker"')
+      expect(await home.text()).toContain('<featherbase-bar data-app="tickets"')
     })
-    await step("a piece of Tasker's content cannot load", async () => { missing = await admin.fetch('/tasker/missing-navigation-proof.js') })
+    await step("a piece of Tickets' content cannot load", async () => { missing = await admin.fetch('/tickets/missing-navigation-proof.js') })
     await step('that piece is shown as missing', () => expectStatus(missing, 404))
-    await step("neither Tasker's home nor Featherbase replaces it", async () => {
+    await step("neither Tickets' home nor Featherbase replaces it", async () => {
       expect(missing.headers.get('content-type') ?? '').not.toContain('text/html')
       const body = await missing.text()
       expect(body).not.toContain('<featherbase-bar')
@@ -310,25 +306,25 @@ describe('trusted-runtime-packages', () => {
   scenario('An app can be delivered without rebuilding core', async ({ admin }, step) => {
     let delivered = ''
     try {
-      await step("Featherbase has been built without Tasker's client files", async () => {
-        // The platform's own pages name no app: none of its routes is Tasker's.
+      await step("Featherbase has been built without Tickets' client files", async () => {
+        // The platform's own pages name no app: none of its routes is Tickets'.
         const routes = await readFile(join(REPO, 'apps/web/src/router.tsx'), 'utf8')
-        expect(routes.toLowerCase()).not.toContain('tasker')
+        expect(routes.toLowerCase()).not.toContain('tickets')
       })
-      await step('built Tasker is installed', async () => {
+      await step('built Tickets is installed', async () => {
         // Its built package, delivered on its own beside the platform.
-        delivered = await mkdtemp(resolve('test/.delivered-tasker-'))
-        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(TASKER, file), join(delivered, file), { recursive: true })
-        await installTasker(admin, delivered)
+        delivered = await mkdtemp(resolve('test/.delivered-tickets-'))
+        for (const file of ['featherbase.json', 'package.json', 'dist']) await cp(join(TICKETS, file), join(delivered, file), { recursive: true })
+        await installTickets(admin, delivered)
       })
-      await step('Tasker opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
-        const home = await page(admin, '/tasker/')
+      await step('Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route', async () => {
+        const home = await page(admin, '/tickets/')
         await expectStatus(home, 200)
         const html = await home.text()
-        expect(html).toContain('<featherbase-bar data-app="tasker" data-title="Tasker"')
-        expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
-        const script = /src="(\/tasker\/[^"]+\.js)"/.exec(html)?.[1]
-        expect(script, "the page loads Tasker's own built script").toBeDefined()
+        expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets"')
+        expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
+        const script = /src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
+        expect(script, "the page loads Tickets' own built script").toBeDefined()
         const served = await admin.fetch(script!)
         await expectStatus(served, 200)
         expect(served.headers.get('content-type')).toContain('javascript')
@@ -517,6 +513,77 @@ describe('trusted-runtime-packages', () => {
       const options = (form: any) => form.fields.find((f: { name: string }) => f.name === 'source_system').options.map((o: { label: string }) => o.label).sort()
       expect(options(forms.Pat)).toEqual(['SAP', 'StyleHR'])
       expect(options(forms.Anjali)).toEqual([])
+    })
+  })
+
+  // ---- #1764: an app that is off stops only itself ----
+
+  describe('beside "Depot", which is off', () => {
+    afterEach(removeDepotAndShop)
+    type Order = { updated_at: string; title: string; place: string | null }
+    const O1 = '/api/table/Order/O1'
+    let world!: Awaited<ReturnType<typeof depotAndShop>>
+    const off = () => world.stop('switched off')
+
+    scenario('Another app\'s order still opens and saves', async ({ admin }, step) => {
+      await step('an order of the app "Shop" that links to a place of the app "Depot"', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens', place: 'P1', north: 'P1' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user opens the order and changes its title', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        await save(admin, 'Order', { row_id: 'O1', updated_at, title: 'Pens and ink' })
+      })
+      await step('the order has the new title', async () => expect((await admin.get<Order>(O1)).title).toBe('Pens and ink'))
+      await step('it still links to the same place', async () => expect(await admin.get(O1)).toMatchObject({ place: 'P1', north: 'P1' }))
+    })
+
+    scenario('A new link to a place waits for the app', async ({ admin }, step) => {
+      let refused!: Promise<unknown>
+      await step('an order of the app "Shop" that links to no place', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user links the order to a place of "Depot"', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        refused = save(admin, 'Order', { row_id: 'O1', updated_at, place: 'P1' })
+        refused.catch(() => {})
+      })
+      await step('the save is refused', () => expectRefused(refused, 403, 'App depot is disabled or unavailable'))
+    })
+
+    scenario('Nested rows of the other app are still listed', async ({ admin }, step) => {
+      let items: string[] = []
+      await step('the orders of "Shop" and the trips of "Depot" both hold packing lines', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens', lines: [{ item: 'box' }] })
+        await world.add('Trip', { row_id: 'T1', title: 'Morning run', lines: [{ item: 'crate' }] })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user lists the packing lines', async () => {
+        items = (await admin.get<{ data: { item: string }[] }>(`/api/table/Packing Line?fields=${encodeURIComponent('["item"]')}`)).data.map((line) => line.item)
+      })
+      await step('the lines of the orders are listed', () => expect(items).toContain('box'))
+      await step('the lines of the trips are not', () => expect(items).not.toContain('crate'))
+    })
+
+    scenario('An order a trip points at is kept', async ({ admin }, step) => {
+      const refusals: number[] = []
+      await step('a trip of the app "Depot" that links to an order of the app "Shop"', async () => {
+        world = await depotAndShop(admin)
+        await world.add('Order', { row_id: 'O1', title: 'Pens' })
+        await world.add('Trip', { row_id: 'T1', title: 'Morning run', order: 'O1' })
+      })
+      await step('the app "Depot" is switched off', off)
+      await step('the user deletes the order, for good or not', async () => {
+        const { updated_at } = await admin.get<Order>(O1)
+        refusals.push((await admin.fetch(`${O1}?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' })).status)
+        refusals.push((await admin.fetch('/api/table/Order:purge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['O1'], reason: 'Made by mistake', confirm: true }) })).status)
+      })
+      await step('the delete is refused', () => expect(refusals).toEqual([403, 403]))
+      await step('the order is still there', async () => expect((await admin.get<Order>(O1)).title).toBe('Pens'))
     })
   })
 })

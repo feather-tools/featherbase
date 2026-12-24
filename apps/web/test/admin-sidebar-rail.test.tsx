@@ -99,13 +99,13 @@ test("the sidebar's top and foot hold the switcher, the command field and the ac
 test('in the rail a link is named at once by a tooltip; open, it is not', async ({ admin }) => {
   await renderApp('/featherbase/admin/all-tables', admin)
   await screen.findByTestId('sidebar-collapse', {}, T)
-  const link = within(aside()).getByRole('link', { name: 'Glossary' })
+  const link = within(aside()).getByRole('link', { name: 'All Tables' })
   fireEvent.pointerOver(link)
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByTestId('sidebar-collapse'))
   fireEvent.pointerOver(link)
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Glossary')
+  expect(screen.getByRole('tooltip')).toHaveTextContent('All Tables')
   fireEvent.pointerOut(link)
   await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
 })
@@ -202,15 +202,16 @@ test("a module's tooltip is its name alone, not its initials too", async ({ admi
   expect(system).toHaveAccessibleName('System')
 })
 
-// Owner's review (17-Nov): New Table and Import Data are two links in the Data
-// group (no "+ New" menu); in the rail they are icons like any other row.
-test('New Table and Import Data are links in the Data group, also in the rail', async ({ admin }) => {
+// Owner's review (17-Nov): New Table and Import Data are links (no "+ New" menu). Since #1623 the sidebar is for
+// moving around: its Data group holds All Tables, and New Table is on Settings, reached from the rail too.
+test('the Data group holds All Tables; New Table is on Settings, also from the rail', async ({ admin }) => {
   const { router } = await renderApp('/featherbase/admin/all-tables', admin)
   const data = await screen.findByTestId('sidebar-group-data', {}, T)
-  expect(within(data).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['All Tables', 'New Table', 'Import Data', 'Glossary', 'Past Imports'])
+  expect(within(data).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['All Tables'])
   expect(screen.queryByTestId('sidebar-new')).not.toBeInTheDocument()
   await userEvent.click(screen.getByTestId('sidebar-collapse'))
-  await userEvent.click(within(screen.getByTestId('sidebar-group-data')).getByRole('link', { name: 'New Table' }))
+  await userEvent.click(within(aside()).getByTestId('settings-link'))
+  await userEvent.click(await screen.findByTestId('new-table-link', {}, T))
   await waitFor(() => expect((router as unknown as { state: { location: { pathname: string } } }).state.location.pathname).toBe('/featherbase/admin/new-table'), T)
 })
 
@@ -218,4 +219,14 @@ test('New Table and Import Data are links in the Data group, also in the rail', 
 test("the Admin's sidebar is the one the browser holds still between Featherbase pages", async ({ admin }) => {
   await renderApp('/featherbase/admin/all-tables', admin)
   await waitFor(() => expect(aside().style.viewTransitionName).toBe('featherbase-sidebar'))
+})
+
+test('in the rail Starred is an icon with how many are to do, and it opens the Starred page', async ({ admin }) => {
+  await admin.put('/api/stars', { table: 'Role', row_id: 'System Manager' })
+  await renderApp('/featherbase/admin/all-tables', admin)
+  await userEvent.click(await screen.findByTestId('sidebar-collapse', {}, T))
+  const starred = within(await screen.findByTestId('sidebar-starred', {}, T)).getByRole('link', { name: /^Starred/ })
+  await waitFor(() => expect(starred).toHaveTextContent('1'))
+  fireEvent.click(starred)
+  expect(await screen.findByTestId('starred-page', {}, T)).toBeInTheDocument()
 })

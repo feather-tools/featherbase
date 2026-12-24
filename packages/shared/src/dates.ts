@@ -1,6 +1,6 @@
 // Reading a JS Date as a calendar day without shifting it (#387).
 //
-// A spreadsheet date cell becomes a local-midnight Date (apps/web parse-file
+// A spreadsheet date cell becomes a local-midnight Date (ui-kit parse-file
 // builds it from the cell's y/m/d), while a date-only string such as
 // "2026-01-15" parses to UTC midnight. Either way the day is the one written:
 // read it off whichever clock says midnight. Never format a day through
@@ -90,4 +90,15 @@ export function fmtInstantIST(value: string | Date | null | undefined): string {
 /** The same instant as just its day, `DD-Mon-YYYY`, on India's calendar. */
 export function fmtDayIST(value: string | Date | null | undefined): string {
   return fmtInstantIST(value).slice(0, 11)
+}
+
+/**
+ * A Date column's value as `DD-Mon-YYYY` (ADR 844): a day string, its
+ * UTC-midnight timestamp, or a Date from the database driver. Reads the day
+ * without moving it across timezones; anything else comes back as written.
+ */
+export function fmtCalendarDay(value: string | Date): string {
+  const day = value instanceof Date ? calendarDay(value) : value
+  const m = day.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m ? `${m[3]}-${SHORT_MONTHS[Number(m[2]) - 1]}-${m[1]}` : day
 }

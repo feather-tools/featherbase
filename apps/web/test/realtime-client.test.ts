@@ -4,7 +4,7 @@
 // a few hundred rows was refused, reconnected, sent the same frame, and never
 // had realtime again. Channels now leave with their last subscriber, and every
 // frame stays under the limit.
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { REALTIME_MAX_FRAME_BYTES } from 'shared'
 import { RealtimeClient } from '../src/lib/realtime'
 
@@ -104,4 +104,56 @@ test('a socket that errors is closed', () => {
   socket.open()
   ;(socket.onerror as () => void)()
   expect(socket.readyState).toBe(RecordingSocket.CLOSED)
+})
+
+test('watching nothing opens no connection', () => {
+  const client = new RealtimeClient()
+  client.subscribe([], () => {})
+  expect(RecordingSocket.all).toHaveLength(0)
+  client.subscribe(['list:Task'], () => {})
+  expect(RecordingSocket.all).toHaveLength(1)
+})
+
+// #1672: a dropped connection hears nothing while it is down, so once it is back, and the server has its channels
+// again, every subscriber is told to read again.
+test('back after a drop, subscribers are told once the server has their channels again', () => {
+  vi.useFakeTimers()
+  try {
+    const client = new RealtimeClient()
+    const heard: string[] = []
+    client.subscribe(['row:Item:IT-1'], (e) => heard.push(`${e.channel}/${e.event}`))
+    const first = RecordingSocket.all[0]
+    first.open()
+    const ack = (socket: RecordingSocket) => (socket.onmessage as (ev: { data: string }) => void)({ data: JSON.stringify({ channel: 'system', event: 'subscribed', payload: { channels: ['row:Item:IT-1'] } }) })
+    ack(first)
+    expect(heard).toEqual(['system/subscribed'])
+
+    first.readyState = RecordingSocket.CLOSED
+    first.onclose?.()
+    vi.advanceTimersByTime(1000)
+    const next = RecordingSocket.all.at(-1)!
+    expect(next).not.toBe(first)
+    next.open()
+    expect(heard).toEqual(['system/subscribed'])
+    ack(next)
+    expect(heard).toEqual(['system/subscribed', 'system/subscribed', 'system/reconnected'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+// #1672: a page the server turns away (not signed in, or signed out) is not knocked on again every second.
+test('a socket the server refuses as signed out is not reopened', () => {
+  vi.useFakeTimers()
+  try {
+    const client = new RealtimeClient()
+    client.subscribe(['list:Item'], () => {})
+    const socket = RecordingSocket.all[0]
+    socket.readyState = RecordingSocket.CLOSED
+    ;(socket.onclose as unknown as (ev: { code: number }) => void)({ code: 4001 })
+    vi.advanceTimersByTime(5000)
+    expect(RecordingSocket.all).toHaveLength(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

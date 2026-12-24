@@ -161,7 +161,7 @@ Then they see how many rows and columns "stores" has, its first rows and its col
 ```gherkin
 Given a MotherDuck source reading the databases "sales" and "stock"
 When a user who is not a System Manager looks for it
-Then the sidebar lists no data source, and opening the source's browser is refused
+Then Settings lists no data source, and opening the source's browser is refused
 ```
 
 ### Requirement: Browsing shows what is already connected
@@ -656,19 +656,6 @@ When the user has ticked no database
 Then the source cannot be saved
 ```
 
-### Requirement: Find a source and its databases from the sidebar
-
-The sidebar SHALL list each data source and, under it, the databases it
-reads, and choosing a database opens it in the browser.
-
-#### Scenario: The source and its two databases are listed
-
-```gherkin
-Given a MotherDuck source reading the databases "sales" and "stock"
-When the user looks at the sidebar
-Then it shows the source with "sales" and "stock" under it
-```
-
 ### Requirement: Return to the same warehouse context
 
 Moving between the catalog and a preview, or returning from copy setup,
@@ -819,7 +806,8 @@ And store "S002" still has the person's correction
 ### Requirement: Browsing reopens where each person left off
 
 Opening a source's browser SHALL return each person to the database and
-schema they last had open there.
+schema they last picked there, on every device. A link to another place
+SHALL open that place and change nothing they picked.
 
 #### Scenario: The browser opens on the last schema
 
@@ -963,4 +951,17 @@ A data source saved on an engine Featherbase no longer supports SHALL be refused
 Given a data source "legacy-shop" was saved with the engine "mysql"
 When the user tests "legacy-shop"
 Then the test is refused, saying MySQL is no longer a supported data source and to delete "legacy-shop"
+```
+
+### Requirement: Find a source and its databases from Settings
+
+The Settings page SHALL list each data source under Data Sources (#1623) and, under it, the databases it
+reads, and choosing a database opens it in the browser.
+
+#### Scenario: The source and its two databases are listed
+
+```gherkin
+Given a MotherDuck source reading the databases "sales" and "stock"
+When the user opens Settings
+Then it shows the source with "sales" and "stock" under it
 ```

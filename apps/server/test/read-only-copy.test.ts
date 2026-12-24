@@ -77,9 +77,14 @@ describe('the declaration', () => {
     expect(parse([lines({ guard: [{ kind: 'source_total', column: 'value', value: 5 }] })])).toEqual(['A source_total guard takes no value'])
   })
 
-  test('a copy lets only the app’s own roles load it', async () => {
-    expect(JSON.stringify(await discoverPackages([await writeApp([lines({ loadRoles: ['Somebody Else'] })])])))
-      .toContain("Dataset forecast_line_day lets Somebody Else load it, which is not one of the app's roles")
+  // ADR 0030: a load role may be any role, one the app does not create included; holding it decides who may load.
+  test('a copy may let a role the app does not create load it, and only its holders may', async ({ admin, createUser }) => {
+    await installed(admin, [lines({ loadRoles: ['Somebody Else'] })])
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Somebody Else' } })
+    const holder = await createUser({ email: 'somebody-else@example.test', roles: ['Somebody Else'] })
+    const other = await createUser({ email: 'not-a-loader@example.test', roles: ['Forecast Loader'] })
+    expect(await loadState(holder, LINES)).toMatchObject({ app: APP })
+    expect(await loadState(other, LINES)).toBeNull()
   })
 
   test('a new-load job is one the app declares, and a copy is not also one of its Tables', async () => {
@@ -166,8 +171,10 @@ describe('a copy follows its app', () => {
   test('a dataset the app stops declaring goes', async ({ admin }) => {
     const first = await installed(admin, [lines(), dailySales(warehouse.schema)])
     expect(await load(LINES)).toMatchObject({ status: 'loaded' })
+    await sql`insert into starred_record ${sql({ person: 'Administrator', ref_table: LINES, ref_name: 'any', place: 1 })}`
     await upgrade(admin, first, await writeApp([dailySales(warehouse.schema)], '1.1.0'), '1.1.0')
     expect(await sql`select 1 from table_def where name = ${LINES}`).toEqual([])
+    expect(await sql`select 1 from starred_record where ref_table = ${LINES}`).toEqual([])
     expect(await sql`select 1 from pg_class where relname = 'copyproof__forecast_line_day'`).toEqual([])
     expect(await parts()).toBe(0)
     expect(await sql`select 1 from scheduled_job where description like '%copyproof.forecast_line_day%'`).toEqual([])

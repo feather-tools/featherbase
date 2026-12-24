@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { whyAnswerSchema, type WhyAnswer, type WhyBox, type WhyExplained, type WhyOffer } from 'shared'
-import { RecordLink } from '@featherbase/shop-floor'
+import { RecordLink } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 
 // #1282 Why mode (E6–E8): the record Map's second view, an installed app's

@@ -1,14 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
+import { RouterContextProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { TopBar } from '../components/TopBar'
-import { ApiError, getSessionUser } from '../lib/api'
+import { askAgain, getSessionUser } from '../lib/api'
 import { warmFrame } from '../lib/frame-memory'
+import { moveInApp } from '../lib/app-moves'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
+import { followOpenRecord, type OpenRecords } from './open-record'
+import { RecordPane } from './RecordPane'
 import { paintSavedTheme } from '../lib/theme'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
-import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/shop-floor/theme'
+import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
 
@@ -21,11 +25,13 @@ import { shadowCss } from './style'
 // - styles live in the shadow root, and the theme is painted on the bar's own
 //   root, never on the app's <html data-theme>; the app is told the painted
 //   theme as `data-featherbase-theme` on its root and the
-//   `featherbase:theme-change` event (@featherbase/shop-floor/theme, #668);
+//   `featherbase:theme-change` event (@featherbase/ui-kit/theme, #668);
 // - the bar's router is a private one in memory: it never reads or rewrites
-//   the app's address or history state. Its only route is the bar, so every
+//   the app's address or history state. It has no routes, so every
 //   navigation from the bar (Sign-in methods, Log out, Open Admin) leaves the
-//   app's page for a full platform page;
+//   app's page for a full platform page, but for a record: it opens beside the
+//   app's page (#1744, RecordPane.tsx), and a page of an app that follows its
+//   address opens in it (#1768, lib/app-moves.ts);
 // - a bar control keeps its value in the document's own address and announces
 //   each choice (lib/bar-address.ts);
 // - the bar's height is published on the app's root as
@@ -66,23 +72,28 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', repeatTheme, { once: true })
 
   const history = createMemoryHistory({ initialEntries: ['/'] })
-  history.push = (href) => leave(href)
-  const router = createRouter({ routeTree: createRootRoute({ component: () => <Bar app={app} /> }), history })
+  const records = followOpenRecord()
+  history.push = (href) => { if (!records.follow(href) && !moveInApp(app.name, href, records.leaving)) leave(href) }
+  const router = createRouter({ routeTree: createRootRoute(), history })
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 2 },
+      queries: { retry: askAgain },
     },
   })
   // #1385 (slice 5): the frame draws what this tab last showed, at once, and the server's answers replace it.
   const forgetWarmth = warmFrame(queryClient, getSessionUser()?.row_id)
   const reactRoot = createRoot(root)
-  reactRoot.render(
+  // #1768: drawn at once, so the page's first paint has it: the page waits for this script (runtime-shell.ts), and a
+  // router that draws its own routes would load them first.
+  flushSync(() => reactRoot.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <RouterContextProvider router={router}>
+          <Bar app={app} records={records} accent={host.dataset.accent} />
+        </RouterContextProvider>
       </QueryClientProvider>
     </StrictMode>,
-  )
+  ))
 
   const observer = typeof ResizeObserver === 'function'
     ? new ResizeObserver(([entry]) => {
@@ -95,18 +106,20 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
     unmount() {
       document.removeEventListener('DOMContentLoaded', repeatTheme)
       observer?.disconnect()
+      records.stop()
       forgetWarmth()
       reactRoot.unmount()
     },
   }
 }
 
-function Bar({ app }: { app: { name: string; title: string } }) {
+function Bar({ app, records, accent }: { app: { name: string; title: string }; records: OpenRecords; accent?: string }) {
   const address = useDocumentAddress()
   return (
     <BarAddressContext.Provider value={address}>
       <ThemeChoiceProvider>
         <TopBar app={app} />
+        <RecordPane app={app.title} records={records} accent={accent} />
       </ThemeChoiceProvider>
     </BarAddressContext.Provider>
   )

@@ -9,9 +9,10 @@
 // configuration: a request's Host header can only SELECT one of its entries,
 // never add one, and every absolute URL the server builds comes from here.
 
-import { ACCOUNT_ROOT, APP_ROOT_PATTERN, RESERVED_APP_ROOTS, UNAVAILABLE_PATH, appHref } from 'shared'
+import { ACCOUNT_ROOT, APP_ROOT_PATTERN, RESERVED_APP_ROOTS, STARRED_PATH, UNAVAILABLE_PATH, appHref } from 'shared'
 import { DEV_ENVIRONMENTS } from './env'
 import { BAR_SCRIPT } from './runtime-shell'
+import { MODULES_ROUTE } from './platform-modules'
 
 /** What an address opens: the Admin screens, or one app by name. */
 export const ADMIN = 'admin'
@@ -164,7 +165,10 @@ const SERVED_EVERYWHERE = [
   // #1207: an agent connecting by this address signs in and allows it here.
   '/featherbase/connect',
   ACCOUNT_ROOT,
+  STARRED_PATH,
   BAR_SCRIPT,
+  // ADR 0030 §4: the platform's modules, which an app's page on its own address imports.
+  MODULES_ROUTE,
   // #1328: where an address nothing answers is sent; sending it back to the app's root would loop (Codex).
   UNAVAILABLE_PATH,
 ]

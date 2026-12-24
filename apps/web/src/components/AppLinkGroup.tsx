@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { LinkLine, LinkSection, Sentence, ToneChip, fmtCount } from '@featherbase/shop-floor'
+import { LinkLine, LinkSection, Sentence, ToneChip, fmtCount } from '@featherbase/ui-kit'
 import type { RecordGroup, RecordLine } from 'shared'
 
 // #1340: what an app says on a record's Links tab, drawn with the Links tab's own pieces: a line as a sentence (its

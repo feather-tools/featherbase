@@ -1,12 +1,17 @@
 # CLAUDE.md
 
-@AGENTS.md
+- For OpenSpec propose/apply/verify/archive workflows, use the `change-modes` skill: one worktree,
+  branch and PR per change, from proposal to archive. It overrides the two-PR flow of the
+  upstream `openspec-git-discipline` skill.
+- Work starts from a GitHub issue and goes one issue at a time per worker; the manager session
+  stays on `main`. See the `issue-workflow` skill (issue body, red/yellow/green rating, blocked by,
+  task sessions and worktrees, the UI route).
 
 The shared process comes from the template
 [siraj-samsudeen/intent-driven-with-human-control](https://github.com/siraj-samsudeen/intent-driven-with-human-control),
 through Copier. Change it in the template and pull it with `copier update`, not here; the
 project's own values are in `.copier-answers.yml`. Add the project's own rules under `## Project`
-at the end of `AGENTS.md`, which every agent reads, Codex included.
+at the end of this file. There is no `AGENTS.md` (owner, 22-Dec-2026): every rule is here.
 
 ## Where the process lives
 
@@ -17,7 +22,7 @@ at the end of `AGENTS.md`, which every agent reads, Codex included.
 | Issues, ratings, blocked by, manager and task sessions, worktrees, the UI route | `issue-workflow` skill |
 | Creating the repo's labels | `scripts/create-labels.sh` |
 | Per-artifact rules (proposal, specs, design, adr, tasks) | `openspec/config.yaml` |
-| Reviews and finding triage | `AGENTS.md` § Review guidelines |
+| Reviews and finding triage | § Review guidelines, below |
 
 ## Claude Code wiring
 
@@ -28,9 +33,280 @@ The template was built for OpenCode; these files adapt it without moving any:
   `adversarial-authoring` is the exception: a Claude Code version of the OpenCode skill.
 - `.claude/agents/` holds Claude Code versions of the template's `.opencode/agent/` subagents.
 
-On Claude Code, `adversarial-authoring` uses the Codex CLI as the reviewer when it is installed,
-otherwise a different Claude model than the author, and runs only when the human agrees to it.
+**Reviews run on Opus or Fable, never Codex** (owner, 22-Dec-2026: there is no Codex subscription
+any more, though the `codex` command may still be installed). § Review guidelines, below, says
+which one when. `adversarial-authoring` follows the same rule, and runs only when the human agrees
+to it.
+
+## Review guidelines
+
+These apply to every review of a change: local reviews before a PR, and PR reviews.
+
+**Stance.** The product evolves fast. Getting the functionality to fit the need matters more than
+perfect code. Do not add code, or follow-up issues, for things unlikely to happen.
+
+**Who reviews locally.** A fresh Claude agent that did not write the code and has not seen the
+author's reasoning. Pick the model by how complex the task is: **Opus** for ordinary changes,
+**Fable** for complex or critical ones (permissions, security, data, architecture). Don't use
+Codex, even where the `codex` command is installed: there is no subscription any more.
+
+**UI changes take the UI route** (the `issue-workflow` skill): mockups, a numbered checklist in
+the issue, then an independent verifier against the real UI, before the owner sees code. A code
+review covers only what a person can't see when testing: security, permissions, data, server
+logic. No review for docs, cosmetic changes or very minor fixes.
+
+**Adversarial review only with the human's consent.** When the agent judges the work complex or
+critical — security, permissions, data — it proposes an adversarial review (or the
+`adversarial-authoring` skill for a planning artifact) in one line, with the reason, and runs it
+only if the human says yes. It is never mandatory.
+
+**At most 3 review rounds.** After the third, stop and propose the next step to the human instead
+of starting a fourth.
+
+**Triage every finding before presenting it:**
+
+1. **Breaks core functionality** — wrong results, data loss, a security hole → fix now.
+2. **Plausible in real use, limited impact** → fix it if cheap; otherwise file **one** issue for
+   all such findings, not one per finding.
+3. **Rare or theoretical edge case** → one line in the PR body under "Deliberately not handled".
+   No code, no issue.
+
+Present the findings grouped by these three levels. In a PR review, report level 3 findings as
+level 3, not as requests for changes.
 
 ## Project
 
-The project's own rules are in `AGENTS.md` § Project, so Codex reads them too.
+Featherbase is a metadata-driven low-code app platform on a JS/TS stack. It
+began as a faithful replication of [Frappe Framework](https://frappe.io/framework)
+and now diverges from Frappe wherever Frappe doesn't serve this platform's own
+users. This section is featherbase's own standing rules; the shared process
+above comes from the template through Copier.
+
+### Default change mode
+
+Use **autopilot** for new and resumed changes unless the owner explicitly selects
+build or learning mode. This overrides the `change-modes` skill's build default
+for this repository. Autopilot removes per-test stops, not required owner decisions
+or approvals for reviews, merges, deployments or destructive actions.
+
+### Project stage
+
+Pre-release: every interface is provisional and nothing outside this repo
+depends on a name, route, schema or wire format. When one is wrong, **change it
+outright**. Add no redirects, aliases, shims or compatibility flags. Migrations
+that converge a developer's local database are still expected. A migration that
+rewrites a live instance's data is rehearsed on a restored snapshot first
+(`docs/DEPLOY.md`). Revisit this section after the first real deployment.
+
+### Where things live
+
+| What | Where |
+|---|---|
+| Setup, commands, source map | `README.md` (one site: `pnpm dev made_up_client/tickets-only`; boot and smoke-test: `./init.sh`) |
+| Behaviour: what the system promises | `openspec/specs/`, the sole authority |
+| Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
+| Words and the words they retire | `CONTEXT.md` |
+| How tests are built and run | `docs/TESTING.md` |
+| Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
+| Issues, ratings and labels | the `issue-workflow` skill; `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
+| Apps shipped with the platform (Tickets); apps the tests install | `example-apps/`; `test-apps/` (never imported by platform source: `pnpm check:platform-imports`) |
+| What an app may use from the platform | `@featherbase/ui-kit` (the names in `packages/ui-kit/src/index.ts`) and `@featherbase/sdk` (the names in `packages/sdk/src/index.ts`), by package name, never by a path out of the app (`pnpm check:app-imports`); `featherbase validate` refuses any other name. A page gets both, and React, from the platform at run time: its build uses the preset `@featherbase/sdk/vite`, and the server writes the import map ([ADR 0030](adr/0030-packages-and-modules.md) §4). Another repository typechecks against their types only, packed by `pnpm apps:pack <folder>` |
+| Apps built for one client | the client's own repository (Jeyarama's apps live in theirs), laid out as `client-apps/<client>/<app>/` is here and run with `pnpm dev <client>/<site>`, each site one file, `sites/<site>.json` ([ADR 0031](adr/0031-one-file-per-site.md)). This repository keeps only `client-apps/made_up_client/`, the site `made_up_client/tickets-only` |
+| A client's own tests that need the platform's test harness | `client-apps/<client>/platform-suite/{server,web}`: run by the server's and the web app's suites when a client's folder is in the checkout, and they live with the client. The platform's own tests use made-up apps from `test-apps/` and the site `made_up_client/tickets-only`, never a client's folder |
+
+Don't add a document when a spec, test, ADR or PR body can carry it. A claim
+about the code that no check can verify drifts; don't write it down as fact.
+
+### Architecture invariants
+
+1. **Everything derives from Table metadata.** Never hand-write a per-model
+   table, endpoint or form.
+2. **All reads and writes go through the server**, and every mutation runs the
+   full trigger chain in one transaction.
+3. **The Admin UI is generic**: one list view and one form view render every
+   Table.
+4. **No Frappe wire shapes.** They were removed on purpose.
+5. **Platform, apps and sites are separate layers.** Where each lives is
+   [ADR 0014](adr/0014-one-repo-for-platform-and-apps.md). Checks enforce
+   the boundaries.
+6. **An app is not a wall** ([ADR 0033](adr/0033-app-is-the-one-word-and-not-a-wall.md)).
+   Apps are trusted, not sandboxed. An app can show any Table or page, whoever
+   made it. Who may read or change what is decided by the person's roles, never
+   by which app asks. Don't add a wall that only keeps one app from another's
+   data, screens or roles. A wall stays only if it stops two apps breaking each
+   other on install or upgrade ([ADR 0030](adr/0030-packages-and-modules.md)).
+7. **A person stays in the app they're in.** Opening a record keeps them there,
+   whoever owns its Table: a record the app has no page for opens inside the app
+   too. A known gap, not a pattern to copy: the sidebar's word "Starred" opens
+   the platform's own Starred page, whose records open in the Admin.
+8. **The word is "app"**, in documents, specs and screens: not "package" or
+   "module". A heading in an app's sidebar is a section. Names in code stay as
+   they are, and so does a Table's Module field.
+
+### Design principles
+
+Use these principles when you design or change anything here:
+
+1. **Make the common case easy.** Intelligent defaults, so the usual case needs
+   nothing said, with a clean override for the exception. The override lives
+   where the default lives.
+2. **Easy to change.** Protect by showing, not by refusing: declare, count,
+   preview and record what a change does, and let it happen. Refuse only what
+   can't be undone. Pre-release, easy to change wins over protection.
+3. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
+   wide interface over little.
+
+### Landing a change: the merge queue (#1596)
+
+Since 17-Dec-2026 every change reaches `main` through GitHub's merge queue, and
+nothing else can: the ruleset "main requires CI" refuses direct pushes. This
+replaces the push-to-main trial. It overrides the PR-review steps elsewhere
+(the `change-modes` and `issue-workflow` skills, step 5 below) only in how a
+change lands:
+
+1. **A branch and a worktree per issue**, as before. Push to the branch and
+   its PR as often as you like, alone or with collaborators. A PR push runs no
+   real CI: `test` passes through in seconds so the PR can enter the queue.
+   Mark unfinished work as a **draft PR**; a draft cannot enter the queue.
+2. **Before queueing**, run the fast checks for what you changed: both
+   typechecks, the test files you touched, `pnpm check:scenarios`, and
+   `pnpm check:specs` / `pnpm check:unarchived-changes` when specs changed.
+   Archive a finished OpenSpec change first. For CI feedback while
+   iterating, add the `run-ci` label: it runs the merge path, the same as the
+   queue. The guards and coverage run nightly; a red nightly opens an issue.
+3. **Queue it**: `gh pr merge <n> --merge --auto`. The queue runs `test` once,
+   with everything, on latest `main` plus the change, and lands it only if
+   green. A red run drops it from the queue; fix it and queue it again. `main`
+   gets no run of its own: each commit there was tested at the same SHA.
+4. **The image follows**: `publish-image` publishes each commit that landed
+   with green `unit` and `e2e`.
+5. **Hand off in the PR body**: what was done, the commands that verify it,
+   how to try it.
+6. **Still the owner's call**: merging client work to a release branch,
+   deployments, and anything destructive.
+
+### How a piece of work goes
+
+Changes are explained with the `explain-diff` skill, which has two modes.
+**Small** is the default: once the change is built, one page explains it. For
+work that shapes the design, recommend **big**: the page starts before any code
+as a brief. It turns the owner's problem into the problem, the final output and
+the done-when checks, and writes them into the issue and its OpenSpec change. It
+is the front door to those, not a second plan, and the same page becomes the
+hand-off at the end. Pages go in `~/explanations/`. They leave the code
+out unless the reader is a developer who wants it.
+
+1. **Orient.** Read the issue and its OpenSpec change, `git log --oneline -20`
+   and the relevant specs. Don't re-derive what an ADR already decided.
+2. **Boot.** Run `./init.sh`. If the app is broken, fixing it is the task.
+3. **One piece of work per session**, done fully: small, complete and working.
+   Work goes one issue at a time per worker. The manager session stays on
+   `main`; each issue is built in its own worktree, on branch
+   `issue-<n>-<change-name>` (the `change-modes` skill). Give the worktree its
+   own `.env` from `.env.example`, with its own `DATABASE_URL`, `API_PORT` and
+   `WEB_PORT`, so it runs beside the main checkout and other worktrees.
+4. **Verify the way a user would**: HTTP against the running server, and the
+   browser for UI. Unit tests alone don't count.
+5. **Record and hand off** in the PR body: what was done, the commands that
+   verify it, and how the owner can try it.
+
+Behaviour changes go through OpenSpec; every change starts from an issue. Run
+OpenSpec as `pnpm exec openspec`. `pnpm check:specs` reports a finished change
+that hasn't been archived yet.
+
+### Issue ownership
+
+- The GitHub assignee is the responsible person. Before starting an issue,
+  assign it to that person (yourself for human work; the person you act for
+  when using an agent).
+- The issue body identifies the worker with one `Claimed by: <person> / <agent>`
+  line, for example `Claimed by: Siraj / Claude Code` or
+  `Claimed by: Siraj / Amp`. For direct human work, use `Claimed by: Mohammad`.
+  Add the working thread and branch links when available.
+- Before pickup, read the current body, comments, assignees, dependencies and
+  linked/open PRs. An existing assignment, unreleased claim or active PR means
+  the issue is owned: do not start competing work, even if the assignee is the
+  same person you act for. Require an explicit handoff. Never expire a claim
+  merely because it is old.
+- Claim before building, then re-read the issue to detect competing claims;
+  GitHub assignment and body edits are not an atomic lock. Stop and resolve
+  conflicting ownership rather than proceeding in parallel.
+- On handoff, update the claim in place. On release, mark it released and
+  record unfinished work. Preserve the rest of the issue body and never clear
+  another person's assignment or claim without authorization.
+
+### Amp issue watcher
+
+The manager queue and owner-approved operating process live in
+[#770](https://github.com/feather-tools/featherbase/issues/770). New-issue events
+go to its manager thread, not directly to unlimited workers. The manager may
+dispatch at most three active issue workers and presents only one unresolved
+design question to the owner at a time. Other questions wait in the durable
+queue; workers report to the manager rather than prompting the owner directly.
+This watcher-specific reporting route overrides the task-session route in the
+`issue-workflow` skill. Clear requirements may proceed through implementation,
+testing and a PR; merge and deployment still require explicit approval. Existing
+backlog is excluded unless the owner opts it in.
+
+### UI rules
+
+- **Every Featherbase record shown on any screen is a RecordLink. A plain-text
+  record name is a bug.** The owner's navigation rule (16-Nov-2026, #1227):
+  "everything that is a record in FB has to be presented as a link". Use
+  `RecordLink` from `@featherbase/ui-kit`, in the Admin, the account pages
+  and every app. It takes the record's name, its identity line (#1216) and
+  whether the viewer may open it. Plain text is drawn only when the viewer may
+  not open the record. An app maps its own Tables to its own pages with
+  `RecordPagesProvider`. The component's story documents its forms.
+- **Every UI verifier checklist carries this line:** "Every record shown (person,
+  store, section, department, ticket, and so on) is a link that opens it, or
+  plain text only where the viewer may not open it."
+- **A record link built by hand is a bug, not a variant.**
+  `apps/web/test/record-links-guard.test.ts` (part of the web suite, beside the
+  design guards) counts, per file, the record links still built by hand: the
+  row route and `rowHref(`. Each count may only go down, and a new file must use
+  RecordLink. When you convert a file, lower its count in the same commit.
+- **A person's choice is kept with `useSavedChoice`** (#1800): how a list is laid out, a panel's width, whether a group
+  is open. One line from `@featherbase/ui-kit`, like `useState`, and it follows the person to every device. Never write
+  one to the browser's storage by hand: `apps/web/test/saved-choices-guard.test.ts` lists the few files that may, each
+  with its reason, and `featherbase validate` shows an app where it does.
+- **One chrome** (#1227): the top bar (`TopBar`) and the sidebar (Admin's own,
+  or `<featherbase-sidebar>` in an app) are the platform's. An app supplies
+  only its nav items and page content, and gives the sidebar an `auto` column.
+- **Every prototype or mockup of a Featherbase screen is drawn with the look
+  kit** (#1408): `packages/ui-kit/look-kit/`. Start from its `README.md` and
+  copy `starter.html`. The kit is plain HTML in the shared components' look, so
+  the screen agreed with users is the screen that gets built. A prototype with
+  its own colours, sidebar or control styles is not ready to be agreed. What
+  the kit lacks is marked "not in the kit" on the prototype and listed in the
+  hand-over, never styled by hand.
+
+### Hard rules
+
+- **Nothing is done on an agent's word.** It is done when a command someone
+  else can run says so. This includes work handed back by another agent:
+  rerun its verification yourself.
+- Never end a session with the app failing to boot. Keep `./init.sh` working,
+  and change it in the same commit as the setup it reflects.
+- **No expectation laundering.** Never weaken an expected outcome just to get
+  a pass. A known defect is pinned with `it.fails` and its issue number.
+- **A discovered behaviour is not a requirement.** Ratifying it, filing it as a
+  defect or raising it as a question is the owner's call.
+- **Small problems are fixed at once**, inline or by a subagent. Nothing goes on
+  a "later" list.
+- Fix `feather-testing-postgres` in its own repo and release it; never vendor
+  it here.
+- **Browser checks run headless**, including e2e and verifier runs. No visible
+  windows on someone's machine.
+- **Desktop first.** UI is built and checked for desktop. Phone work happens
+  only when the owner asks for it in that piece of work.
+- **Merge PRs with a merge commit** (`gh pr merge --merge`). Squash and rebase are
+  off, so keep each commit meaningful: a test, then its fix.
+- **Tidy in separate commits.** Structure-only moves go in their own commits,
+  before or after a behaviour change, never mixed into it. Split a file at its
+  natural seams, not to reach a size.
+
+### Code review here
+
+Code review uses the `feather-code-review` skill, on top of the review
+guidelines above.

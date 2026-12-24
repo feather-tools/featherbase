@@ -3,7 +3,7 @@
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
-import { RowDensityContext } from '@featherbase/shop-floor'
+import { RowDensityContext } from '@featherbase/ui-kit'
 import { ListCell } from '../src/components/ListRows'
 import type { ListColumn } from '../src/lib/list-view-columns'
 import { DEFAULT_SETTINGS } from '../src/lib/settings'
@@ -30,10 +30,14 @@ describe('a list cell in the calmer look', () => {
   test('a code is small mono grey, never blue', () => {
     expect(draw('code', 'Data', 'BAY').querySelector('span')?.className).toMatch(/font-mono.*text-ink-subtle/)
   })
-  test('a yes/no reads Yes or No in muted grey', () => {
-    const cell = draw('store', 'Check', true)
-    expect(cell.textContent).toBe('Yes')
-    expect(cell.className).toMatch(/\btext-ink-subtle\b/)
+  // #1623: every yes/no is a round tick in the list (the owner's call, replacing the muted words).
+  test('a yes/no is a round tick', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ListCell row={{ row_id: 'r1', store: true }} col={col('store', 'Check')} table="Site" settings={DEFAULT_SETTINGS} first={false} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('checkbox', { name: 'store: r1' })).toBeChecked()
   })
   test('an empty field stays blank: no dash', () => {
     expect(draw('postal_code', 'Data', '').textContent).toBe('')

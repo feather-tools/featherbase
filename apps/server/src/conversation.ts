@@ -1,0 +1,373 @@
+// #1654: the conversation on a record. A comment is plain, a question, a note or a decision; a reply sits in one
+// thread under a comment; a question is with one person and is open, answered or closed. Every comment, whoever makes
+// it (the Admin, an app's page or its action), is saved by saveDoc, and the Comment controller runs these rules
+// inside that save. Passing a question on and closing it add no comment, so they are the two calls here.
+import { randomBytes } from 'node:crypto'
+import { actingNames } from './acting-note'
+import { actionTransaction, afterDocumentCommit } from './action-transaction'
+import { actorNames, namesFor } from './actor-names'
+import { withAppIdentity } from './app-lifecycle'
+import type { HookContext } from './controllers'
+import { sql } from './db'
+import { nameOfPerson } from './person-name'
+import { getDoc } from './document'
+import { AppError, orWhenRefused } from './errors'
+import { mentionedPeople } from './mentions'
+import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
+import { assertPermission, hasPermission } from './permissions'
+import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
+import { publishDocEvent, publishUserEvent } from './realtime'
+import { readsRow } from './runtime-mail'
+import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
+
+type Row = Record<string, unknown>
+type Db = typeof sql
+type Record_ = { table: string; row_id: string }
+
+export const FOLLOW_MODES = ['Following', 'Only When Named', 'Muted'] as const
+export type FollowMode = (typeof FOLLOW_MODES)[number]
+
+const wrong = (message: string, column?: string) => new AppError('ValidationError', message, column ? { [column]: message } : undefined)
+const given = (value: unknown) => value != null && value !== ''
+const recordOf = (comment: Row): Record_ => ({ table: String(comment.ref_table), row_id: String(comment.ref_name) })
+const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING) }
+const overdue = () => sql`(question_state = 'Open' and needed_by < (now() at time zone 'Asia/Kolkata')::date)`
+
+export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
+
+/** Someone a question can be with: a working account that can open the record and comment on it. */
+async function canBeAsked(person: string, record: Record_): Promise<boolean> {
+  const [found] = await sql`select 1 from person where row_id = ${person} and ${offered()}`
+  return found !== undefined && await readsRow(person, record.table, record.row_id) && await mayComment(person)
+}
+async function assertCanBeAsked(person: string, record: Record_, column: string) {
+  if (!(await canBeAsked(person, record))) throw wrong('That person can\'t open this record and comment on it, so they can\'t be asked. Choose someone who can.', column)
+}
+
+// ---- The rules of a comment, run inside its save ----
+
+/** A new comment, before it is written. Its record was already opened as the writer. */
+export async function checkNewComment({ row, user, tx }: HookContext): Promise<void> {
+  row.kind = given(row.kind) ? row.kind : 'Comment'
+  row.only_me = row.only_me === true
+  row.question_state = null
+  if (given(row.reply_to)) await checkReply(row, user, tx)
+  else if (given(row.reply_as)) throw wrong('An answer names the question it answers', 'reply_to')
+  if (row.only_me) {
+    if (row.kind !== 'Note' && !given(row.reply_to)) throw wrong('Only a note can be kept to yourself', 'only_me')
+    notWhileActing()
+  }
+  if (row.kind !== 'Question') {
+    if (given(row.asked_of) || given(row.needed_by)) throw wrong('Only a question names a person and a date', 'kind')
+    return
+  }
+  if (!given(row.asked_of)) throw wrong('Say who the question is for', 'asked_of')
+  if (String(row.asked_of) === user) throw wrong('A question is for someone else', 'asked_of')
+  await assertCanBeAsked(String(row.asked_of), recordOf(row), 'asked_of')
+  row.question_state = 'Open'
+}
+
+/** A reply joins the thread's first comment, held until the save ends, so two answers can't both be the one. */
+async function checkReply(row: Row, user: string, tx: Db) {
+  const find = async (id: string) => (await tx`select * from comment where row_id = ${id} for update`)[0] as Row | undefined
+  let first = await find(String(row.reply_to))
+  if (first?.reply_to) first = await find(String(first.reply_to))
+  if (!first || first.ref_table !== row.ref_table || first.ref_name !== row.ref_name || noteHiddenFrom(first, user))
+    throw wrong('The comment you are replying to is not on this record', 'reply_to')
+  row.reply_to = first.row_id
+  if (row.kind !== 'Comment') throw wrong('A reply is a plain comment', 'kind')
+  if (row.only_me && first.only_me !== true) throw wrong('Only a note can be kept to yourself', 'only_me')
+  // A thread under a private note is as private as the note.
+  row.only_me = first.only_me === true
+  if (!given(row.reply_as)) return
+  notWhileActing()
+  if (first.kind !== 'Question') throw wrong('Only a question can be answered', 'reply_as')
+  if (row.reply_as === 'Answer') {
+    if (first.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered. Reply to it instead.')
+    return
+  }
+  if (String(first.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can ask again')
+  if (first.question_state !== 'Answered') throw new AppError('ConflictError', 'Only an answered question can be asked again')
+}
+
+const SETTLED = ['reply_to', 'reply_as', 'asked_of', 'needed_by', 'question_state', 'only_me'] as const
+const plain = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : given(value) ? String(value) : ''
+
+/** An edit changes a comment's words, and its writer may change what it is; the rest is settled when it is written. */
+export async function checkEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
+  const was = old!
+  for (const column of SETTLED)
+    if (plain(row[column] ?? (column === 'only_me' ? false : null)) !== plain(was[column])) throw wrong('This can\'t be changed once the comment is written', column)
+  if (row.kind !== was.kind) {
+    if (String(was.created_by) !== user) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
+    if (was.kind === 'Question' || row.kind === 'Question') throw wrong('A question stays a question, and nothing becomes one later', 'kind')
+    if (given(was.reply_to)) throw wrong('A reply is a plain comment', 'kind')
+    if (was.only_me) throw wrong('A note kept to yourself stays a note', 'kind')
+  }
+  if (row.ref_table !== was.ref_table || row.ref_name !== was.ref_name) {
+    const [reply] = await tx`select 1 from comment where reply_to = ${String(was.row_id)} limit 1`
+    if (reply || given(was.reply_to) || was.kind === 'Question') throw wrong('A thread stays on its record', 'ref_name')
+  }
+}
+
+/** A thread never loses its start. Removing a question's only answer opens it again. */
+export async function checkDeletedComment({ row, user, tx }: HookContext): Promise<void> {
+  const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
+  if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
+  if (row.reply_as !== 'Answer') return
+  notWhileActing()
+  const [reopened] = await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
+    and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})
+    returning asked_of, created_by`
+  if (reopened) await questionMoved([reopened.created_by, reopened.asked_of], user)
+}
+
+/** After a comment is written: move its question on, follow the record, and tell the people it concerns.
+ *  `mentioned` are the people its words name. */
+export async function settleNewComment({ row, user, tx }: HookContext, mentioned: string[]): Promise<void> {
+  const record = recordOf(row)
+  if (!actingAs())
+    await tx`insert into conversation_follow ${tx({ ref_table: record.table, ref_name: record.row_id, person: user, mode: 'Following' })} on conflict do nothing`
+  const who = await writerName(user, tx)
+  // One notice a person, the most telling first. A question reaches its people whatever they follow or mute.
+  const told = new Map<string, string>()
+  if (row.kind === 'Question') told.set(String(row.asked_of), `${who} has a question for you`)
+  if (row.reply_as) {
+    const answered = row.reply_as === 'Answer'
+    const [question] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
+    const to = String(answered ? question!.created_by : question!.asked_of)
+    if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
+    await questionMoved([question!.created_by, question!.asked_of], user)
+  }
+  if (row.only_me !== true) {
+    const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
+      .map((f) => [String(f.person), f.mode as FollowMode]))
+    for (const person of mentioned)
+      if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, `${who} mentioned you in a comment`)
+    const followers = [...modes].filter(([person, mode]) => mode === 'Following' && person !== user && !told.has(person)).map(([person]) => person)
+    // Each follower is asked whether they still open the record, so not while the record and its thread are held.
+    if (followers.length) await afterDocumentCommit(async () => {
+      const still = new Map<string, string>()
+      for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, `${who} commented on a record you follow`)
+      await tell(still, record, user, sql)
+    })
+  }
+  await tell(told, record, user, tx)
+}
+
+/** #1469: a notice about something done while acting names the tester, acting as the person. */
+async function writerName(user: string, tx: Db): Promise<string> {
+  const acting = await actingNames(tx)
+  if (acting) return `${acting.tester}, acting as ${acting.person},`
+  const [account] = await tx`select label from service_account where row_id = ${user}`
+  return String((await nameOfPerson(user, tx as typeof sql)) ?? account?.label ?? user)
+}
+
+/** Whoever has a question in a list sees it move, once it has; the event itself says nothing. */
+const questionMoved = (people: unknown[], by: string) => afterDocumentCommit(async () => {
+  for (const person of new Set(people.map(String))) if (person !== by) publishUserEvent(person, 'conversation')
+})
+
+async function tell(told: Map<string, string>, record: Record_, by: string, tx: Db) {
+  const notices = [...told].map(([person, words]) => ({ person, subject: words.length > 140 ? `${words.slice(0, 139)}…` : words }))
+  for (const { person, subject } of notices)
+    await tx`insert into notification_log (row_id, created_by, updated_by, for_user, subject, ref_table, ref_name, read)
+      values (${randomBytes(5).toString('hex')}, ${by}, ${by}, ${person}, ${subject}, ${record.table}, ${record.row_id}, false)`
+  // RT-003: once the notice exists, so the unread count the event asks for includes it.
+  if (notices.length) await afterDocumentCommit(async () => { for (const { person, subject } of notices) publishUserEvent(person, 'notification', { subject }) })
+}
+
+// ---- Passing on, closing, following ----
+
+/** Runs `change` on a question the user can open, held until it is done. */
+async function onQuestion(id: string, user: string, change: (question: Row) => Promise<void>): Promise<{ row_id: string }> {
+  notWhileActing()
+  await actionTransaction(async () => {
+    await getDoc('Comment', id, user)
+    const [question] = await sql`select * from comment where row_id = ${id} for update`
+    if (question?.kind !== 'Question' || question.retired_at) throw wrong('This is not a question')
+    await change(question)
+    const [after] = await sql`select asked_of from comment where row_id = ${id}`
+    await afterDocumentCommit(async () => publishDocEvent('Comment', id, 'updated'))
+    await questionMoved([question.created_by, question.asked_of, after!.asked_of], user)
+  })
+  return { row_id: id }
+}
+
+export function passQuestionOn(id: string, input: { to?: unknown; words?: unknown }, user: string) {
+  const to = typeof input.to === 'string' ? input.to : ''
+  const words = typeof input.words === 'string' ? input.words.trim() : ''
+  if (!to) throw wrong('Say who to pass the question to', 'to')
+  return onQuestion(id, user, async (question) => {
+    if (String(question.asked_of) !== user) throw new AppError('PermissionError', 'Only the person the question is with can pass it on')
+    if (question.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered')
+    if (to === user) throw wrong('The question is already with you', 'to')
+    if (to === String(question.created_by)) throw wrong('That person asked the question. Reply to them instead.', 'to')
+    const record = recordOf(question)
+    await assertCanBeAsked(to, record, 'to')
+    await sql`insert into question_pass ${sql({ comment: id, from_person: user, to_person: to, words: words || null })}`
+    await sql`update comment set asked_of = ${to} where row_id = ${id}`
+    await tell(new Map([[to, `${await writerName(user, sql)} passed a question on to you`]]), record, user, sql)
+  })
+}
+
+export function closeQuestion(id: string, user: string) {
+  return onQuestion(id, user, async (question) => {
+    if (String(question.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can close the question')
+    if (question.question_state !== 'Answered') throw new AppError('ConflictError', question.question_state === 'Closed' ? 'This question is already closed' : 'This question has no answer yet')
+    await sql`update comment set question_state = 'Closed' where row_id = ${id}`
+  })
+}
+
+export async function followConversation(record: Record_, mode: unknown, user: string): Promise<{ follow: FollowMode }> {
+  if (!FOLLOW_MODES.includes(mode as FollowMode)) throw wrong(`Choose one of: ${FOLLOW_MODES.join(', ')}`, 'mode')
+  await getDoc(record.table, record.row_id, user)
+  await sql`insert into conversation_follow ${sql({ ref_table: record.table, ref_name: record.row_id, person: user, mode: mode as string })}
+    on conflict (ref_table, ref_name, person) do update set mode = excluded.mode, updated_at = now()`
+  return { follow: mode as FollowMode }
+}
+
+export async function followOf(record: Record_, user: string): Promise<FollowMode> {
+  const [found] = await sql`select mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id} and person = ${user}`
+  return (found?.mode as FollowMode | undefined) ?? 'Only When Named'
+}
+
+/** People to ask on this record: those the user may find who can open it and comment on it. */
+export async function peopleToAsk(record: Record_, q: string, user: string) {
+  await getDoc(record.table, record.row_id, user)
+  const people: FoundPerson[] = []
+  for (const person of await findPeople(q, user, 50)) {
+    if (people.length === 10) break
+    if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push(person)
+  }
+  return personLines(people, user)
+}
+
+/** People to name with an @. `mention` is what to write after the @: their Full Name, with their email address where others
+ *  share it. `sharing` is how many people that still leaves: a mention that could mean several reaches nobody
+ *  (controllers/comment.ts). Nobody is offered by an address alone. */
+export async function peopleToMention(record: Record_, q: string, user: string) {
+  await getDoc(record.table, record.row_id, user)
+  const people = (await findPeople(q, user, 50)).filter((person) => person.full_name).slice(0, 6)
+  const lines = await personLines(people, user)
+  return people.map((person, i) => {
+    const apart = person.sharing > 1 && person.email
+    return { ...lines[i]!, mention: `[${person.full_name}${apart ? ` (${person.email})` : ''}]`, sharing: apart ? 1 : person.sharing }
+  })
+}
+
+// ---- What a reader is shown ----
+
+/** The columns shapeComments needs, whatever else a query adds. */
+export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
+  comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, ${overdue()} as overdue`
+
+export const TICKETS_APP = 'tickets'
+const TICKET = 'tickets.ticket'
+
+/** Runs `work` on Tickets' records as its installed version, since a comment's page may be any app's and names only
+ *  its own; `without` is the answer where Tickets isn't installed and on. */
+export async function withTickets<T>(work: () => Promise<T>, without: T): Promise<T> {
+  const [on] = await sql`select package_version from installed_app where name = ${TICKETS_APP} and enabled and not activation_pending`
+  return on ? withAppIdentity(TICKETS_APP, String(on.package_version), work) : without
+}
+
+/** Whether this person can turn a comment into a ticket: they may comment and raise tickets, and Tickets is on. */
+export const mayMakeTickets = (user: string): Promise<boolean> => actingAs() ? Promise.resolve(false)
+  : withTickets(async () => await mayComment(user) && await hasPermission(user, TICKET, 'create'), false)
+
+/** The tickets each comment became, of those this person may open. */
+async function ticketsFrom(comments: string[], user: string) {
+  const made = comments.length ? await sql`select comment, ticket from comment_ticket where comment = any(${comments}) order by made_at, ticket` : []
+  const found = new Map<string, { table: string; row_id: string; name: string; status: string }[]>()
+  if (made.length) await withTickets(async () => { for (const { comment, ticket } of made) {
+    if (!await readsRow(user, TICKET, String(ticket))) continue
+    const doc = await getDoc(TICKET, String(ticket), user)
+    found.set(String(comment), [...(found.get(String(comment)) ?? []), { table: TICKET, row_id: String(ticket), name: String(doc.title), status: String(doc.ticket_state) }])
+  } }, undefined)
+  return found
+}
+
+/** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. While
+ *  only viewing as someone that is nothing, as for every Table (#1222). */
+export async function shapeComments(rows: readonly Row[], user: string) {
+  const questions = rows.filter((row) => row.kind === 'Question').map((row) => String(row.row_id))
+  const passes = questions.length ? await sql`select comment, from_person, to_person, words, passed_at from question_pass where comment = any(${questions}) order by id` : []
+  // An @ with a name says whom it names to everyone. One with a username says so only of people this reader may open; to
+  // anyone else it stays the words as written, so a comment is no way to find out who has a username.
+  const mentioned = await mentionedPeople(rows.map((row) => String(row.content)))
+  const open = await openablePeople([...mentioned.values()], user)
+  const mentions = (content: string) => [...mentioned].filter(([text, id]) => (text.startsWith('@[') || open.has(id)) && content.includes(text))
+    .map(([text, id]) => ({ text, ...person(id), can_open: open.has(id) }))
+  const names = await namesFor(user, [...rows.map((row) => row.created_by), ...passes.map((pass) => pass.from_person)],
+    [...mentioned.values(), ...rows.map((row) => row.asked_of), ...passes.map((pass) => pass.to_person)])
+  // #1469: who really wrote one made by a tester acting as its author.
+  const acted = rows.length ? await sql`select ref_name, tester, person from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
+  const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
+  const nameOf = (id: string) => actedNames.get(id) ?? 'Unknown person'
+  const acting = new Map(acted.map((mark) => [String(mark.ref_name), { tester: String(mark.tester), tester_name: nameOf(String(mark.tester)), person: String(mark.person), person_name: nameOf(String(mark.person)) }]))
+  const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
+  const looking = viewingAs() !== null && !actingAs()
+  const commenter = await mayComment(user)
+  const [ticketer, became] = await Promise.all([mayMakeTickets(user), ticketsFrom(rows.map((row) => String(row.row_id)), user)])
+  const editor = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
+  const may = (row: Row) => {
+    const mine = String(row.created_by) === user
+    const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()
+    return [
+      ...(commenter ? ['reply'] : []),
+      ...(commenter && is('Open') ? ['answer'] : []),
+      ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
+      ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
+      ...(editor && mine ? ['edit'] : []),
+      ...(ticketer ? ['make_ticket'] : []),
+    ]
+  }
+  return rows.map((row) => ({
+    row_id: String(row.row_id), content: row.content, created_by: row.created_by, created_at: row.created_at, updated_at: row.updated_at,
+    author_name: person(row.created_by).name,
+    mentions: mentions(String(row.content)),
+    kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as, only_me: row.only_me,
+    question: row.kind !== 'Question' ? null : {
+      state: row.question_state, with: person(row.asked_of), needed_by: row.needed_by, overdue: row.overdue,
+      passes: passes.filter((pass) => pass.comment === row.row_id)
+        .map((pass) => ({ from: person(pass.from_person), to: person(pass.to_person), words: pass.words, at: pass.passed_at })),
+    },
+    may: may(row),
+    ...(became.has(String(row.row_id)) ? { became: became.get(String(row.row_id)) } : {}),
+    ...(acting.has(String(row.row_id)) ? { acting: acting.get(String(row.row_id)) } : {}),
+  }))
+}
+
+/** Everyone these comments show, for the labels beside their names. */
+export const peopleIn = (comments: Awaited<ReturnType<typeof shapeComments>>): string[] => comments.flatMap(({ created_by, question, acting }) => [
+  String(created_by), ...(acting ? [acting.tester, acting.person] : []),
+  ...(question ? [question.with.row_id, ...question.passes.flatMap((pass) => [pass.from.row_id, pass.to.row_id])] : []),
+])
+
+/** What was replied under these comments, for the same reader. */
+export async function repliesTo(ids: string[], user: string) {
+  return ids.length ? sql`select ${COMMENT_COLUMNS()} from comment where reply_to = any(${ids}) and retired_at is null
+    and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by created_at, row_id` : []
+}
+
+// ---- The reminder ----
+
+/** Reminds the asker and the person asked, once, of each question whose day passed without an answer. */
+export async function remindUnansweredQuestions(): Promise<number> {
+  return actionTransaction(async () => {
+    const late = await sql`update comment set reminded_at = now()
+      where row_id in (select row_id from comment where kind = 'Question' and ${overdue()} and reminded_at is null and retired_at is null for update skip locked)
+      returning ref_table, ref_name, created_by, asked_of`
+    for (const question of late) {
+      const record = recordOf(question)
+      const [asker, asked] = [String(question.created_by), String(question.asked_of)]
+      const names = await namesFor(asker, [asker], [asked])
+      const told = new Map<string, string>()
+      if (await readsRow(asker, record.table, record.row_id)) told.set(asker, `${names.get(asked) ?? 'Nobody'} has not answered your question yet`)
+      if (await readsRow(asked, record.table, record.row_id)) told.set(asked, `${names.get(asker) ?? 'Someone'} still waits for your answer to a question`)
+      await tell(told, record, 'Administrator', sql)
+    }
+    return late.length
+  })
+}

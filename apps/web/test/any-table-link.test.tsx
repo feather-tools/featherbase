@@ -6,7 +6,7 @@ import { fireEvent } from '@testing-library/dom'
 import { rowHref, tableHref } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
-import { columnsToAdd, ANY_TABLE_LINK } from '../src/pages/ColumnEditor'
+import { columnsToAdd, ANY_TABLE_LINK } from '../src/components/ColumnParts'
 
 type Admin = Parameters<typeof renderApp>[1]
 const PLANT = 'Atw Plant'

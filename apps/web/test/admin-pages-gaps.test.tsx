@@ -1,5 +1,5 @@
 // Small Admin page paths the merged web coverage report (ADR 0012) showed red:
-// backing out of a column rename, the column editor and an old Explore address for a Table
+// backing out of a column rename, Table Settings and an old Explore address for a Table
 // that is not there (or was deleted), Find a person by another identifier and
 // a value the server refuses or a search the network drops. Each refusal is the
 // server's real answer.
@@ -14,20 +14,22 @@ const enc = encodeURIComponent
 test('a column rename can be cancelled, leaving the name as it was', async ({ admin }) => {
   const user = userEvent.setup()
   await admin.post('/api/table_def', { name: 'Apg Zone', columns: [{ column_name: 'glor', label: 'Glor', column_type: 'Data' }] })
-  await renderApp(`/featherbase/admin/table/apg-zone/columns`, admin)
-  await user.click(await screen.findByTestId('ce-rename-glor', {}, { timeout: 8000 }))
-  expect(screen.getByTestId('ce-rename-input-glor')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Cancel' }))
-  expect(screen.queryByTestId('ce-rename-input-glor')).not.toBeInTheDocument()
+  await renderApp(`/featherbase/admin/table/apg-zone/settings`, admin)
+  await user.click(await screen.findByTestId('column-open-glor', {}, { timeout: 8000 }))
+  const pane = within(await screen.findByRole('complementary', { name: 'Glor' }))
+  await user.click(pane.getByTestId('ce-rename-glor'))
+  expect(pane.getByTestId('ce-rename-input-glor')).toBeInTheDocument()
+  await user.click(pane.getByRole('button', { name: 'Cancel' }))
+  expect(pane.queryByTestId('ce-rename-input-glor')).not.toBeInTheDocument()
   const meta = (await admin.get(`/api/table/${enc('Apg Zone')}:meta`)) as { columns: { column_name: string }[] }
   expect(meta.columns.map((c) => c.column_name)).toContain('glor')
 })
 
-test('the column editor of a Table that is not there says so', async ({ admin }) => {
-  await renderApp(`/featherbase/admin/table/apg-nowhere/columns`, admin)
+test('Table Settings of a Table that is not there says so', async ({ admin }) => {
+  await renderApp(`/featherbase/admin/table/apg-nowhere/settings`, admin)
   expect(await screen.findByText('Page not found', {}, { timeout: 8000 })).toBeInTheDocument()
-  expect(screen.queryByTestId('column-editor')).not.toBeInTheDocument()
-  expect(screen.queryByTestId('ce-add-go')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('table-settings')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('add-column')).not.toBeInTheDocument()
 })
 
 test('an old Explore address of a Table deleted meanwhile opens All tables', async ({ admin }) => {

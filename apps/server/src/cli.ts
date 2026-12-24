@@ -27,17 +27,19 @@
 //                                     `cli settings:set privacy_notice --stdin < notice.md`. Break glass
 //                                     (#465 D5): it may change a field the instance settings file locked,
 //                                     and is logged with actor `cli`
-//   cli settings:apply --file <instance-settings.json> [--environment <name>] [--dry-run]
+//   cli settings:apply --file <sites/<site>.json> [--environment <name>] [--dry-run]
 //                     [--revision <sha>] [--run <id>]
-//                                     apply an instance settings file (#465): one transaction, actor
-//                                     `instance-settings`; --dry-run previews and writes nothing. A
-//                                     { "file": "x.md" } value is read from next to the settings file; a
-//                                     { "env": "NAME" } value is read from this process's environment,
-//                                     saved, and never printed
-//   cli settings:export [--dir <folder>]
-//                                     print this environment's managed settings in the file's shape
-//                                     (never a secret); --dir writes instance-settings.json and
-//                                     privacy-notice.md there instead
+//                                     apply a site file's settings and environment (#465, #1637): one
+//                                     transaction, actor `instance-settings`; --dry-run previews and
+//                                     writes nothing. A { "file": "../docs/x.md" } value is read from
+//                                     beside the site file, inside its repository; a { "env": "NAME" }
+//                                     value is read from this process's environment, saved, and never
+//                                     printed
+//   cli settings:export [--file <sites/<site>.json>]
+//                                     print this environment's managed settings in the site file's
+//                                     shape (never a secret); --file writes them as that site file's
+//                                     "settings", keeping the rest of it, and the privacy notice in
+//                                     its repository's docs/privacy-notice.md
 //   cli settings:variables --stdin  print this environment's variable report (#465 D10) for the key read
 //                                     from stdin: which declared variables are set, and a keyed
 //                                     fingerprint of each secret with a cross-environment rule; no value
@@ -47,7 +49,7 @@
 //                                     set on some environments only
 //   cli repin-apps                    on a development, dev or staging database, re-pin each installed app
 //                                     whose files changed under the same version and manifest; never on production
-//   cli install-app <name>            install an app this server ships (a registered app or a package on
+//   cli install-app <name>            install an app this server ships (a registered app or one on
 //                                     FEATHERBASE_APP_PATHS). Already installed: says so and succeeds; on a
 //                                     development database its files are re-pinned if they changed but its
 //                                     version and manifest did not
@@ -71,6 +73,9 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { format } from 'node:util'
+// One file per site (#1637): the reader local start and the image build use too.
+import { errorMessage } from './errors'
+import { filesRoot, formerLayout, readSite, referencedFile, referencedFileNames, siteSettings } from '../../../tools/site-file.mjs'
 import { sql } from './db'
 import { processIO, type CommandIO } from './command-io'
 import { createTable } from './table-engine'
@@ -360,24 +365,24 @@ async function cmdSettingsSet(io: CommandIO, positional: string[], flags: Record
 
 /** Every { "file": name } value in a settings file, read from the folder
  *  the settings file is in. A name that leaves that folder is refused. */
-async function referencedFiles(value: unknown, folder: string, out: Record<string, string> = {}): Promise<Record<string, string>> {
+/** Every { "file": name } value of a site file, read from beside it within its repository (tools/site-file.mjs). */
+async function referencedFiles(value: unknown, file: string): Promise<Record<string, string>> {
   const { readFile } = await import('node:fs/promises')
-  const path = await import('node:path')
-  if (Array.isArray(value)) {
-    for (const v of value) await referencedFiles(v, folder, out)
-  } else if (value && typeof value === 'object') {
-    const keys = Object.keys(value)
-    const name = (value as { file?: unknown }).file
-    if (keys.length === 1 && typeof name === 'string') {
-      const full = path.resolve(folder, name)
-      if (path.relative(folder, full).startsWith('..') || path.isAbsolute(name))
-        throw new Error(`${name} is outside the settings file's folder`)
-      out[name] = await readFile(full, 'utf8').catch(() => {
-        throw new Error(`the settings file names ${name}, which does not exist next to it`)
-      })
-    } else for (const v of Object.values(value)) await referencedFiles(v, folder, out)
+  const out: Record<string, string> = {}
+  for (const name of referencedFileNames(value)) {
+    const full = siteFileStep(file, () => referencedFile(file, name))
+    out[name] = await readFile(full, 'utf8').catch(() => {
+      throw new Error(`${file} names ${name}, which does not exist (looked for ${full})`)
+    })
   }
   return out
+}
+
+/** A site file's own mistake, as "<file> <what is wrong>". */
+function siteFileStep<T>(file: string, step: () => T): T {
+  try { return step() } catch (error) {
+    throw new Error(`${file} ${errorMessage(error)}`)
+  }
 }
 
 /** Every variable a settings file names with { "env": name } that is set.
@@ -415,30 +420,37 @@ async function cmdInstallApp(io: CommandIO, positional: string[]) {
   }
   if (!getAvailableApps().includes(name))
     throw new Error(`no app ${name} on this server (it has: ${getAvailableApps().join(', ')}); add its folder to FEATHERBASE_APP_PATHS`)
-  await installApp(name)
+  const { adopted } = await installApp(name)
   io.out(`installed ${name}`)
+  // #1524: each Table it took over from the instance.
+  const { describeAdoption } = await import('./table-adoption')
+  for (const adoption of adopted) io.out(`  ${name} took over ${describeAdoption(adoption)}`)
 }
 
 async function cmdSettingsApply(io: CommandIO, flags: Record<string, string | string[] | boolean>) {
   const file = flags.file
-  if (typeof file !== 'string') throw new Error('usage: cli settings:apply --file <instance-settings.json> [--environment <name>] [--dry-run]')
+  if (typeof file !== 'string') throw new Error('usage: cli settings:apply --file <sites/<site>.json> [--environment <name>] [--dry-run]')
   for (const key of ['environment', 'revision', 'run'] as const)
     if (flags[key] !== undefined && typeof flags[key] !== 'string') throw new Error(`--${key} takes a value`)
   const { readFile } = await import('node:fs/promises')
   const path = await import('node:path')
-  let settings: unknown
   try {
-    settings = JSON.parse(await readFile(file, 'utf8'))
+    JSON.parse(await readFile(file, 'utf8'))
   } catch (err) {
     throw new Error(`cannot read ${file} as JSON: ${(err as Error).message}`)
   }
+  // The layout before site files is never read (#1637): say what to change.
+  if (path.basename(file) === 'instance-settings.json')
+    throw new Error(formerLayout(path.dirname(path.dirname(path.dirname(path.resolve(file))))) ?? `${file} is a settings file of the layout before site files: apply sites/<site>.json`)
+  // Its packages were read when the site was built; an apply takes its settings.
+  const settings = siteSettings(siteFileStep(file, () => readSite(file)))
   const { applyInstanceSettings } = await import('./instance-settings')
   const result = await applyInstanceSettings(settings, {
     by: 'cli',
     environment: flags.environment as string | undefined,
     dryRun: flags['dry-run'] === true,
     source: { revision: flags.revision as string | undefined, run: flags.run as string | undefined },
-    files: await referencedFiles(settings, path.dirname(path.resolve(file))),
+    files: await referencedFiles(settings, file),
     env: referencedVariables(settings),
   })
   for (const c of result.changes)
@@ -448,25 +460,39 @@ async function cmdSettingsApply(io: CommandIO, flags: Record<string, string | st
 }
 
 async function cmdSettingsExport(io: CommandIO, flags: Record<string, string | string[] | boolean>) {
-  if (flags.dir !== undefined && typeof flags.dir !== 'string') throw new Error('--dir takes a folder')
+  if (flags.dir !== undefined) throw new Error('--dir is gone: settings:export --file sites/<site>.json writes the settings into a site file')
+  if (flags.file !== undefined && typeof flags.file !== 'string') throw new Error('--file takes a site file, as in sites/<site>.json')
   const { exportInstanceSettings } = await import('./instance-settings')
   const { file, withheld } = await exportInstanceSettings()
   // Never on stdout, which may be redirected into the settings file.
   for (const w of withheld) io.err(`settings:export: left out ${w}`)
-  if (typeof flags.dir !== 'string') {
+  const target = flags.file
+  if (typeof target !== 'string') {
     io.out(JSON.stringify(file, null, 2))
     return
   }
   const { mkdir, writeFile } = await import('node:fs/promises')
+  const { existsSync } = await import('node:fs')
   const path = await import('node:path')
-  await mkdir(flags.dir, { recursive: true })
+  // The rest of the site file (packages, environments, made-up data) is not this environment's to say.
+  const site = existsSync(target) ? siteFileStep(target, () => readSite(target)) : undefined
+  await mkdir(path.dirname(target), { recursive: true })
   const system = file.settings['System Settings'] as Record<string, unknown> | undefined
   if (typeof system?.privacy_notice === 'string') {
-    await writeFile(path.join(flags.dir, 'privacy-notice.md'), system.privacy_notice)
-    system.privacy_notice = { file: 'privacy-notice.md' }
+    // The file the site already names, else one of its own: two sites may share a docs/.
+    const named = (site?.settings['System Settings'] as Record<string, unknown> | undefined)?.privacy_notice as { file?: unknown } | undefined
+    const notice = typeof named?.file === 'string'
+      ? siteFileStep(target, () => referencedFile(target, named.file as string))
+      : path.join(filesRoot(target), 'docs', `${path.basename(target, '.json')}-privacy-notice.md`)
+    await mkdir(path.dirname(notice), { recursive: true })
+    await writeFile(notice, system.privacy_notice)
+    system.privacy_notice = { file: path.relative(path.dirname(path.resolve(target)), notice).split(path.sep).join('/') }
   }
-  await writeFile(path.join(flags.dir, 'instance-settings.json'), `${JSON.stringify(file, null, 2)}\n`)
-  io.out(`settings:export: wrote ${path.join(flags.dir, 'instance-settings.json')}`)
+  const written = site ? { ...(site.packages.length ? { packages: site.packages } : {}), settings: file.settings, ...(site.environments ? { environments: site.environments } : {}), ...(site.madeUpData ? { madeUpData: site.madeUpData } : {}) } : file
+  await writeFile(target, `${JSON.stringify(written, null, 2)}\n`)
+  io.out(`settings:export: wrote the settings of ${target}`)
+  const kept = Object.keys(site?.environments ?? {})
+  if (kept.length) io.err(`settings:export: kept ${target}'s environments (${kept.join(', ')}): a value they set still wins over the exported one`)
 }
 
 async function cmdSettingsVariables(io: CommandIO, positional: string[], flags: Record<string, string | string[] | boolean>) {

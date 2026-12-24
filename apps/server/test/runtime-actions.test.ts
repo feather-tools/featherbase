@@ -11,7 +11,6 @@ import { loadInstalledApps } from '../src/apps'
 import { sql } from '../src/db'
 import { app } from '../src/index'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
-import { callerDocuments } from '../src/runtime-actions'
 import { expectRefused, expectStatus, makeTable } from './fixtures'
 
 const directory = resolve('../..', 'test-apps/action-proof')
@@ -127,7 +126,7 @@ describe('declared transactional runtime actions', () => {
       write = admin.post(action + 'transform', request)
       await started
       disable = admin.post('/api/set_app_enabled', { name: 'actionproof', enabled: false })
-      await expect.poll(async () => Number((await sql`select count(*) as n from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted`)[0].n)).toBe(1)
+      await expect.poll(async () => Number((await sql`select count(*) as n from pg_locks where locktype = 'advisory' and classid = 296 and objid = 1 and not granted and database = (select oid from pg_database where datname = current_database())`)[0].n)).toBe(1)
       release()
       const result = await write
       await disable
@@ -183,6 +182,25 @@ describe('declared transactional runtime actions', () => {
     expect((await probe(plain, 'list', { values: { fields: ['label'] } })).result).toEqual([])
   })
 
+  test("an action lists the people a private Table is open to, and nobody for a Table it did not declare", async ({ admin, createUser }) => {
+    const copy = await mkdtemp(resolve('test/.members-'))
+    try {
+      await cp(directory, copy, { recursive: true })
+      const manifest = JSON.parse(await readFile(resolve(copy, 'featherbase.json'), 'utf8'))
+      manifest.tables.find((table: { name: string }) => table.name === 'actionproof.destination').access_policy = { version: 1, roles: ['System Manager'] }
+      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify(manifest))
+      expect(await discoverPackages([copy])).toEqual([])
+      await admin.post('/api/install_app', { name: 'actionproof' })
+      const asha = await createUser({ fullName: 'Asha Rao', roles: ['System Manager'] })
+      await createUser({ fullName: 'Ravi Nair' })
+      const members = (table: string) => admin.post<any>(action + 'probe', { idempotencyKey: randomUUID(), payload: { operation: 'members', table } })
+      const names = (await members('actionproof.destination')).result as { row_id: string; full_name: string }[]
+      expect(names).toContainEqual({ row_id: asha.user, full_name: 'Asha Rao' })
+      expect(names.map((person) => person.full_name)).not.toContain('Ravi Nair')
+      await expectRefused(members('Person'), 417)
+    } finally { await rm(copy, { recursive: true, force: true }) }
+  })
+
   test('two packages isolate the same local action and key; incomplete declarations never load', async ({ admin }) => {
     const second = await mkdtemp(resolve('test/.runtime-actions-'))
     try {
@@ -199,10 +217,14 @@ describe('declared transactional runtime actions', () => {
       expect(await sql`select title from actionproof2.destination`).toEqual([{ title: '53 / destination' }])
       const manifestPath = resolve(second, 'featherbase.json')
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
-      for (const actions of [{ ...manifest.actions, version: 3 }, { ...manifest.actions, names: ['transform'] }, { ...manifest.actions, names: ['transform', 'discard', 'probe', 'absent'] }, { ...manifest.actions, tables: ['Undeclared Shared'] }]) {
+      for (const actions of [{ ...manifest.actions, version: 3 }, { ...manifest.actions, names: ['transform'] }, { ...manifest.actions, names: ['transform', 'discard', 'probe', 'absent'] }]) {
         await writeFile(manifestPath, JSON.stringify({ ...manifest, actions }))
         expect(await discoverPackages([second])).toHaveLength(1)
       }
+      // ADR 0030: an instance Table among an action's Tables needs no permission the package declares; the
+      // acting person's grants decide when it runs (another-apps-tables.test.ts, the Shop Note action).
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, actions: { ...manifest.actions, tables: [...manifest.actions.tables, 'Undeclared Shared'] } }))
+      expect(await discoverPackages([second])).toEqual([])
     } finally { await rm(second, { recursive: true, force: true }) }
   })
 
@@ -337,22 +359,17 @@ export const reads = {
     },
   })
 
-  extensionTest('a declared shared Table with delete permission still cannot be deleted by an app action', async ({ admin, artifactDirectory }) => {
+  // #1523: an action deletes a row of a declared Table it does not own, as the person acting, under the same delete guard.
+  extensionTest('a declared shared Table with delete permission is deleted by an app action as the person acting', async ({ admin, artifactDirectory }) => {
     expect(await discoverPackages([artifactDirectory])).toEqual([])
     await admin.post('/api/install_app', { name: 'actionproof' })
     const row = await admin.post<{ row_id: string; updated_at: string }>('/api/save_row', {
-      table: 'Shared Action Note', row: { title: 'Keep this shared row' },
+      table: 'Shared Action Note', row: { title: 'A shared row to delete' },
     })
-    await expect(admin.post(action + 'delete_shared', {
+    await admin.post(action + 'delete_shared', {
       idempotencyKey: 'shared-delete', payload: { source: row.row_id, updatedAt: row.updated_at },
-    })).rejects.toMatchObject({
-      status: 417, type: 'ValidationError', message: '417 ValidationError: Actions may delete only their owned rows', fields: undefined,
     })
-    expect(await admin.get(`/api/table/Shared%20Action%20Note/${row.row_id}`)).toMatchObject({
-      title: 'Keep this shared row', updated_at: row.updated_at,
-    })
-    expect(await sql`select row_id from version where ref_table = 'Shared Action Note'`).toEqual([])
-    expect(await sql`select * from runtime_action_result`).toEqual([])
+    await expectStatus(await admin.fetch(`/api/table/Shared%20Action%20Note/${row.row_id}`), 404)
   })
 
   extensionTest('a failing unawaited operation preserves its validation error and rolls back earlier writes and history', async ({ admin, artifactDirectory }) => {
@@ -382,17 +399,5 @@ export const reads = {
       status: 417, type: 'ValidationError', message: '417 ValidationError: Expected { payload }', fields: undefined,
     })
     expect(await sql`select * from runtime_action_result`).toEqual([])
-  })
-})
-
-describe('an action\'s document access', () => {
-  pgTest('never reaches a Table another app owns, even when named', async ({ admin }) => {
-    expect(await discoverPackages([resolve('../..', 'test-apps/other')])).toEqual([])
-    await admin.post('/api/install_app', { name: 'other' })
-    const access = callerDocuments('borrower', ['other.task'], 'Administrator')
-    const refused = { message: 'Actions cannot access another application’s owned Tables' }
-    await expect(access.documents.get('other.task', 'any')).rejects.toMatchObject(refused)
-    // The refusal also fails the action as a whole, whatever the handler did with it.
-    await expect(access.close()).rejects.toMatchObject(refused)
   })
 })

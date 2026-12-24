@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { canRetire } from 'shared'
-import { Notice, buttonClasses, fmtCount, inputClasses, labelClasses, raisedClasses } from '@featherbase/shop-floor'
+import { Notice, TextArea, buttonClasses, fmtCount, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { useMeta } from '../lib/meta'
 
@@ -184,14 +184,14 @@ export function PurgeDialog({ table, ids, runId, onClose, onDone }: {
               </Notice>
             )}
             <label htmlFor="purge-reason" className={labelClasses()}>Reason</label>
-            <textarea
+            <TextArea
               id="purge-reason"
               required
               rows={2}
               maxLength={1000}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className={inputClasses('mb-2 w-full')}
+              className="mb-2"
               placeholder="Why these rows are being deleted"
               data-testid="purge-reason"
             />

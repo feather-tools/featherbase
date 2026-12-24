@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 import { AppError } from './errors'
-import { resolveTableName } from './meta'
+import { getMeta, resolveTableName } from './meta'
 import { createTable, deleteTable, setIdPattern, updateTable } from './table-engine'
-import { renameColumn, renameCustomTable } from './table-rename'
+import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
 import { archiveTable, unarchiveTable } from './table-archive'
-import { assertSystemManager } from './permissions'
+import { assertPermission, assertSystemManager } from './permissions'
+import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
 
@@ -21,10 +22,21 @@ function rejectSystemClaim(body: Record<string, unknown>) {
     })
 }
 
+// #1728: whether a column's files are public is said by the platform's migrations and an app's manifest, never over
+// the API. A change of a Table may send it back as it is stored, as the Admin's Table editor does.
+const PUBLIC_FILES_REFUSED = "Whether a column's files are public is set by the platform or an app's manifest, not here"
+function rejectPublicFiles(body: Record<string, unknown>, stored: Map<string, boolean> = new Map()) {
+  const columns = Array.isArray(body.columns) ? body.columns as Record<string, unknown>[] : []
+  for (const column of columns)
+    if (column.public_files != null && Boolean(column.public_files) !== (stored.get(String(column.column_name)) ?? false))
+      throw new AppError('ValidationError', 'Invalid Table definition', { public_files: PUBLIC_FILES_REFUSED })
+}
+
 tableDefRoutes.post('/api/table_def', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as Record<string, unknown>
   rejectSystemClaim(body)
+  rejectPublicFiles(body)
   const meta = await createTable(body)
   // #80: a table you build never vanishes from navigation — its module's
   // home page is created on demand and the table's link appended.
@@ -39,6 +51,15 @@ tableDefRoutes.put('/api/table_def/:name/id_pattern', async (c) => {
   if (typeof body.id_pattern !== 'string')
     throw new AppError('ValidationError', 'Expected { id_pattern }')
   return c.json(await setIdPattern(c.req.param('name'), body.id_pattern))
+})
+
+// ADR 0030 §1: the rules other apps add to this Table, for its settings page ("Rules from other
+// apps"), in the order they run. Anyone who may read the Table may see what refuses its saves.
+tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
+  const table = await resolveTableName(c.req.param('name'))
+  await getMeta(table)
+  await assertPermission(who(c), table, 'read')
+  return c.json({ table, rules: await packageRulesOn(table) })
 })
 
 // #206 (issue #197): the file-imports that have run, each rolled up from its
@@ -94,18 +115,23 @@ tableDefRoutes.post('/api/table_def/:name/unarchive', async (c) => {
   return c.json(await unarchiveTable(await resolveTableName(c.req.param('name')), who(c)))
 })
 
-// #871: rename a custom Table, carrying everything that names it.
+// #871, #1523: rename a Table (an app's too), carrying everything that names it.
 tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as { to?: unknown }
   if (typeof body.to !== 'string') throw new AppError('ValidationError', 'Expected { to }')
-  return c.json(await renameCustomTable(await resolveTableName(c.req.param('name')), body.to, who(c)))
+  const from = await resolveTableName(c.req.param('name'))
+  // ADR 0030: other apps' rules name the Table by its old name, so they stop; shown, not refused.
+  const stopped = await packageRulesOn(from)
+  return c.json({ ...(await renameTable(from, body.to, who(c))), stopped_rules: stopped })
 })
 
 tableDefRoutes.put('/api/table_def/:name', async (c) => {
   await assertSystemManager(who(c))
   const body = (await c.req.json()) as Record<string, unknown> & { drop_columns?: boolean; remove_columns?: unknown }
   rejectSystemClaim(body)
+  const stored = await getMeta(await resolveTableName(c.req.param('name')))
+  rejectPublicFiles(body, new Map(stored.columns.map((column) => [column.column_name, Boolean(column.public_files)])))
   const { drop_columns, remove_columns, ...def } = body
   if (remove_columns !== undefined && !(Array.isArray(remove_columns) && remove_columns.every((c) => typeof c === 'string')))
     throw new AppError('ValidationError', 'remove_columns must be a list of column names')

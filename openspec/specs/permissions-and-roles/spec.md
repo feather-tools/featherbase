@@ -105,22 +105,6 @@ Then the user sees "O-1" and "O-3"
 And the user does not see "O-2"
 ```
 
-### Requirement: A single row can be shared beyond its role grants
-
-A System Manager SHALL be able to share a specific row with a chosen person,
-giving them reading or editing, even if their roles alone wouldn't grant that
-on the table it belongs to.
-
-#### Scenario: Shared with someone outside the role grant
-
-```gherkin
-Given a table "Memos" with rows "M-1" and "M-2"
-And the user has no write grant on "Memos"
-When a System Manager shares "M-1" with the user for editing
-Then the user can edit "M-1"
-And the user cannot edit "M-2"
-```
-
 ### Requirement: A column can be marked sensitive
 
 A column SHALL be markable so that only roles with the deeper access it
@@ -397,51 +381,6 @@ When a production release runs
 Then the release stops and says to set it to refuse
 ```
 
-### Requirement: Using an app does not open the administration
-
-An installed app's tables SHALL NOT count towards the administration only when
-that app opens at its own root, with pages of its own, whether it is switched on
-or off.
-
-#### Normative details for the whole requirement
-
-Reading such an app's tables, or a row of one shared with them, does not
-by itself open the administration to a person: they reach those tables through
-the app, which keeps working for them as before, and signing in takes them to it.
-An app without pages of its own is used through the administration, so its
-tables still count, as do grants on the instance's own tables.
-
-#### Scenario: A store manager who only uses Dash
-
-```gherkin
-Given a store manager whose only grant is to read Dash's own tables
-When the user opens Dash
-Then Dash opens
-And nothing offers the user the administration
-When the user types an administration address
-Then the user is sent to Dash
-```
-
-#### Scenario: A manager who also reads an instance table
-
-```gherkin
-Given a store manager whose only grant is to read Dash's own tables
-And the user is also given a grant to read one of the instance's own tables
-When the user opens the administration
-Then it opens
-And Dash's tables are listed beside that one
-```
-
-#### Scenario: A clerk of an app without pages of its own
-
-```gherkin
-Given an installed app that has no pages of its own
-And a clerk whose only grant is on that app's tables
-When the user signs in
-Then the user can open the administration
-And the user can use that app's tables there
-```
-
 ### Requirement: A role that may only create rows keeps what it typed
 
 A new row SHALL keep every column its creator filled in that their role's
@@ -504,26 +443,26 @@ A System Manager SHALL be able to name, in System Settings, roles that every per
 #### Scenario: A newcomer holds the role everyone holds
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
+Given System Settings gives "Notes Member" to everyone who signs in
 When a person with no roles of their own signs in
-Then they can do what Tasker Member may do
+Then they can do what Notes Member may do
 ```
 
 #### Scenario: Someone who signs in later holds it too, and a service account does not
 
 ```gherkin
-Given System Settings names "Tasker Member" for everyone who signs in
+Given System Settings names "Notes Member" for everyone who signs in
 When a person signs in for the first time
-Then they hold Tasker Member
+Then they hold Notes Member
 And a service account still doesn't
 ```
 
 #### Scenario: Removing the role takes it only from those who held it that way
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
+Given System Settings gives "Notes Member" to everyone who signs in
 And one person holds it only through the setting, and another was given it directly
-When "Tasker Member" is removed from the setting
+When "Notes Member" is removed from the setting
 Then the first no longer holds it
 And the second still does
 ```
@@ -539,12 +478,12 @@ Then the save is refused with "System Manager cannot be given to everyone"
 #### Scenario: A person's pages say where the role comes from
 
 ```gherkin
-Given System Settings gives "Tasker Member" to everyone who signs in
-And a person holds Tasker Member only through the setting
+Given System Settings gives "Notes Member" to everyone who signs in
+And a person holds Notes Member only through the setting
 When a System Manager opens the person's access page
 Then it says "everyone who signs in has it"
 When a System Manager opens the person's Person form
-Then it says "Everyone who signs in also holds Tasker Member, set in System Settings."
+Then it says "Everyone who signs in also holds Notes Member, set in System Settings."
 ```
 
 ### Requirement: A table names what narrows it
@@ -604,4 +543,47 @@ And the grant's history can still be read, ending with who took it away and what
 Given a role's read grant on a table, edited before
 When a System Manager deletes that grant from its own row instead
 Then the delete is refused and the grant stays
+```
+
+### Requirement: An app's tables open the administration like any table's
+
+A grant to read an installed app's tables SHALL count towards the administration as a grant on any other
+table does, whether or not the app has pages of its own. For now, signing in SHALL still
+send a person whose own roles reach only an app with pages of its own (its tables, its read-only copies, or
+grants the app ships) to that app, handed to its address where it has one; the administration stays open to them when they choose it.
+
+#### Scenario: A store manager who reads Dash's tables
+
+```gherkin
+Given a store manager whose only grant is to read Dash's own tables
+When the user opens the administration
+Then it opens
+And Dash's tables are listed there
+And Dash still opens for the user
+```
+
+#### Scenario: Signing in still takes Dash's reader to Dash
+
+- **WHEN** a store manager whose own roles reach only Dash's tables signs in
+- **THEN** Dash opens, and the user can still open the administration from it
+- **AND** once they hold a grant of their own, not one an app ships, on one of the instance's own tables, signing in leaves them in the administration
+
+#### Scenario: A manager who also reads an instance table
+
+```gherkin
+Given a store manager whose only grant is to read Dash's own tables
+And the user is also given a grant to read one of the instance's own tables
+When the user opens the administration
+Then it opens
+And Dash's tables are listed beside that one
+```
+
+#### Scenario: A clerk of an app without pages of its own
+
+```gherkin
+Given an installed app that has no pages of its own
+And a clerk whose only grant is on that app's tables
+When the user signs in
+Then the user can open the administration
+And the user can use that app's tables there
 ```

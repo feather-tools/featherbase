@@ -84,14 +84,13 @@ export function validateAppJobs(app: string, manifest: {
   if (!jobs.length) return
   if (!manifest.server) throw new Error('Declared jobs require a server module')
   const datasets = new Set((manifest.datasets ?? []).map((d) => d.name))
-  // A job reads every row only of its own app's stored Tables and read-only copies.
-  const ownRows = new Set([
-    ...(manifest.tables ?? []).filter((t) => t.name.startsWith(`${app}.`) && !t.system && !t.data_source && (!t.kind || t.kind === 'table')).map((t) => t.name),
-    ...(manifest.datasets ?? []).filter((d) => (d as { store?: string }).store !== 'json').map((d) => `${app}.${d.name}`),
-  ])
+  // ADR 0030: a job may read every row of any stored Table, another app's included. One the app
+  // declares is checked here; any other when the job reads it (storedTable below).
+  const declared = new Map((manifest.tables ?? []).map((t) => [t.name, t]))
+  const stored = (t: { system?: boolean; data_source?: string | null; kind?: string }) => !t.system && !t.data_source && (!t.kind || t.kind === 'table')
   for (const job of jobs) {
     for (const table of job.readsAllRows ?? [])
-      if (!ownRows.has(table)) throw new Error(`The job ${job.name} may read every row only of its own app's Tables, not ${table}`)
+      if (declared.has(table) && !stored(declared.get(table)!)) throw new Error(`The job ${job.name} may read every row only of stored Tables, not ${table}`)
     if (job.identifiers?.length && !jobGrants(job).has('read_people'))
       throw new Error(`The job ${job.name} names identifier systems, which only a job granted read_people reads`)
     for (const dataset of job.datasets ?? [])
@@ -99,16 +98,15 @@ export function validateAppJobs(app: string, manifest: {
     for (const secret of job.needs ?? [])
       if (!declaredSecrets.has(secret)) throw new Error(`The job ${job.name} needs the secret ${secret}, which the app does not declare in its secrets`)
     if (job.documents) {
-      const declared = job.documents
-      const owned = new Map((manifest.tables ?? []).map(table => [table.name, table]))
-      if (!declared.tables.includes(declared.owner_table)) throw new Error('A document job must declare its owner Table')
-      for (const name of declared.tables) {
-        const table = owned.get(name)
-        if (!name.startsWith(`${app}.`) || !table || table.system || table.data_source || (table.kind && table.kind !== 'table'))
-          throw new Error('A document job may name only its app’s declared stored Tables')
+      const documents = job.documents
+      if (!documents.tables.includes(documents.owner_table)) throw new Error('A document job must declare its owner Table')
+      // ADR 0030: any app's stored Tables; one the app does not declare is checked when the job runs.
+      for (const name of documents.tables) {
+        const table = declared.get(name)
+        if (table && !stored(table)) throw new Error('A document job may name only stored Tables')
       }
-      const owner = owned.get(declared.owner_table)!
-      if (!owner.access_policy?.shared_column || owner.access_policy.inherit_column)
+      const owner = declared.get(documents.owner_table)
+      if (owner && (!owner.access_policy?.shared_column || owner.access_policy.inherit_column))
         throw new Error('A document job owner Table must declare creator privacy')
     }
     const method = appJobMethod(app, job.name)
@@ -173,8 +171,8 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
     // Recorded, then final; the first refusal is what the run ends with. Only
     // platform words go in: a grant's name or a fixed phrase, never anything
     // the app passed.
-    const refuseAccess = async (what: string, recorded: string): Promise<never> => {
-      refusedGrant ??= `The job ${actor} has not declared ${what}`
+    const refuseAccess = async (what: string, recorded: string, message = `The job ${actor} has not declared ${what}`): Promise<never> => {
+      refusedGrant ??= message
       refusedMethod ??= `${actor}:${recorded}`.slice(0, 140)
       await logAccess(actor, 'app_access_denied', { method: refusedMethod, required: true })
       throw new FinalJobFailure(refusedGrant)
@@ -207,8 +205,12 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
     let documentFailure: unknown
     // #1428: every row of a Table the job declares, read-only; anything else refused and recorded.
     const allRowsOf = new Set(job.readsAllRows ?? [])
-    const ownTable = async (table: unknown): Promise<string> => {
+    const readableTable = async (table: unknown): Promise<string> => {
       if (typeof table !== 'string' || !allRowsOf.has(table)) await refuseAccess('the Table it asked to read', 'reads_all_rows')
+      // ADR 0030: any app's Table; a platform system Table, whose people are read only through read_people, never.
+      const meta = await getMeta(table as string)
+      if (meta.system || meta.data_source || meta.kind !== 'table')
+        await refuseAccess('the Table it asked to read', 'reads_all_rows', `The job ${actor} may read every row only of stored Tables, not ${meta.name}`)
       return table as string
     }
     const forEachOwner: RuntimeJobContext['documents']['forEachOwner'] = callback => {
@@ -226,7 +228,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       const declaration = job.documents
       const work = (async () => {
         const meta = await getMeta(declaration.owner_table)
-        if (meta.owner_app !== app || !meta.access_policy?.shared_column || meta.access_policy.inherit_column)
+        if (!meta.access_policy?.shared_column || meta.access_policy.inherit_column)
           throw new AppError('PermissionError', 'The document owner Table is unavailable')
         const owners = await sql`select distinct created_by from ${sql(await tableRelation(meta.name))} order by created_by`
         for (const owner of owners) await withTransaction(async () => {
@@ -260,10 +262,10 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       now: new Date().toISOString(), timeZone,
       documents: Object.freeze({
         forEachOwner,
-        list: async (table: string, args?: unknown) => everyRow(await ownTable(table), args),
+        list: async (table: string, args?: unknown) => everyRow(await readableTable(table), args),
         get: async (table: string, rowId: string) => {
           if (typeof rowId !== 'string' || !rowId) throw new AppError('ValidationError', 'get needs a row id')
-          return (await everyRow(await ownTable(table), { filters: [['row_id', '=', rowId]], limit: 1 }))[0] ?? null
+          return (await everyRow(await readableTable(table), { filters: [['row_id', '=', rowId]], limit: 1 }))[0] ?? null
         },
       }),
       job: Object.freeze({ name: actor, run: ctx.job.row_id, trigger: ctx.job.trigger }),
@@ -285,7 +287,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
           // Read once, as an email is: what is checked is what is sent.
           const note = snapshotNote(message)
           return need('notify_people', () => {
-            const checked = validNote(app, note)
+            const checked = validNote(note)
             assertNoSecret(ready.kept, checked)
             return notifyPerson(app, actor, person, checked)
           })
@@ -456,16 +458,17 @@ function snapshotNote(message: unknown): Readonly<Record<string, unknown>> {
   return Object.freeze(Object.fromEntries(NOTE_FIELDS.map((field) => [field, (message as Record<string, unknown>)[field]])))
 }
 
-/** The snapshot as the platform's own strings, or a refusal. A link names one of the app's own Tables. */
-function validNote(app: string, note: Readonly<Record<string, unknown>>): Readonly<Note> {
+/** The snapshot as the platform's own strings, or a refusal. ADR 0030: a link names a row of any Table;
+ *  whether the person may open it is their permissions' answer. */
+function validNote(note: Readonly<Record<string, unknown>>): Readonly<Note> {
   const { subject, body, email, path, ref_table, reference_name } = note
   if (typeof subject !== 'string' || !subject.trim() || typeof body !== 'string')
     throw new AppError('ValidationError', 'A notice needs a subject and a body')
   if (email !== undefined && typeof email !== 'boolean') throw new AppError('ValidationError', 'A notice\'s email is true or false')
   if (path !== undefined && (typeof path !== 'string' || !path.startsWith('/'))) throw new AppError('ValidationError', 'A notice\'s path starts with /')
   if ((ref_table === undefined) !== (reference_name === undefined) || (ref_table !== undefined &&
-      (typeof ref_table !== 'string' || !ref_table.startsWith(`${app}.`) || typeof reference_name !== 'string' || !reference_name)))
-    throw new AppError('ValidationError', 'A notice links to a row of one of the app\'s own Tables, by ref_table and reference_name together')
+      (typeof ref_table !== 'string' || !ref_table || typeof reference_name !== 'string' || !reference_name)))
+    throw new AppError('ValidationError', 'A notice links to a row of a Table, by ref_table and reference_name together')
   return Object.freeze({ subject: subject.replace(/\s+/g, ' ').trim(), body, email: email as boolean | undefined, path: path as string | undefined,
     ref_table: ref_table as string | undefined, reference_name: reference_name as string | undefined })
 }
@@ -517,14 +520,14 @@ async function emailSystemManagers(actor: string, message: Readonly<{ subject: s
 
 export type JobPlanStep =
   | { add: { name: string; title?: string; cadence: string; description: string; grants: AppJobGrant[]; documents?: JobDeclaration['documents']; readsAllRows?: string[] } }
-  | { change: { name: string; title?: string; cadence?: string; description?: string; grants?: AppJobGrant[]; documents?: JobDeclaration['documents'] | null } }
+  | { change: { name: string; title?: string; cadence?: string; description?: string; grants?: AppJobGrant[]; documents?: JobDeclaration['documents'] | null; gains?: string[] } }
   | { remove: { name: string } }
 type JobPlanChange = Extract<JobPlanStep, { change: unknown }>['change']
 
-/** What an upgrade does to the app's jobs. A job the upgrade keeps may lose
- *  grants or identifier systems, never gain one: like a widened table grant
- *  (#437), that needs a reviewed install. A job the upgrade adds arrives with
- *  the grants its version declares, listed in the preview. */
+/** What an upgrade does to the app's jobs. #1523: a job the upgrade keeps may
+ *  gain or lose access as its version declares; each gain is listed in the
+ *  preview (`gains`) and recorded in the activity log when applied. A job the
+ *  upgrade adds arrives with the grants its version declares, listed too. */
 export function planJobChanges(app: string, prior: JobDeclaration[], target: JobDeclaration[]): JobPlanStep[] {
   const steps: JobPlanStep[] = []
   for (const job of target) {
@@ -533,8 +536,7 @@ export function planJobChanges(app: string, prior: JobDeclaration[], target: Job
       steps.push({ add: { name: job.name, ...(job.title ? { title: job.title } : {}), cadence: job.cadence, description: job.description, grants: [...jobGrants(job)], ...(job.documents ? { documents: job.documents } : {}), ...(job.readsAllRows ? { readsAllRows: job.readsAllRows } : {}) } })
       continue
     }
-    // Grants, identifier systems, datasets and optional secrets are all
-    // access: a kept job may only lose them.
+    // Grants, identifier systems, datasets and optional secrets are all access.
     const gained = (now: readonly string[] | undefined, had: readonly string[] | undefined) =>
       (now ?? []).filter((item) => !(had ?? []).includes(item))
     const wider = [
@@ -546,15 +548,13 @@ export function planJobChanges(app: string, prior: JobDeclaration[], target: Job
       ...gained(job.readsAllRows, before.readsAllRows).map(name => `every row of ${name}`),
       ...(job.documents && job.documents.owner_table !== before.documents?.owner_table ? ['a different document owner Table'] : []),
     ]
-    if (wider.length)
-      throw new AppError('ValidationError', `The job ${appJobMethod(app, job.name)} would gain ${wider.join(', ')}; ` +
-        'a job cannot gain access in an upgrade')
     const change: JobPlanChange = { name: job.name }
     if (declaredJobTitle(job) !== declaredJobTitle(before)) change.title = declaredJobTitle(job)
     if (job.cadence !== before.cadence) change.cadence = job.cadence
     if (job.description !== before.description) change.description = job.description
-    if (jobGrants(before).size !== jobGrants(job).size) change.grants = [...jobGrants(job)]
+    if (JSON.stringify([...jobGrants(before)].sort()) !== JSON.stringify([...jobGrants(job)].sort())) change.grants = [...jobGrants(job)]
     if (JSON.stringify(before.documents ?? null) !== JSON.stringify(job.documents ?? null)) change.documents = job.documents ?? null
+    if (wider.length) change.gains = wider
     if (Object.keys(change).length > 1) steps.push({ change })
   }
   for (const job of prior)
@@ -586,7 +586,7 @@ export async function jobClaimRefusal(app: string, method: string): Promise<stri
  *  a row only where the row still holds the old default and the instance
  *  settings file does not manage that field: an administrator's or the file's
  *  choice is never overwritten. */
-export async function applyJobPlan(app: string, steps: JobPlanStep[], prior: JobDeclaration[], actor: string): Promise<void> {
+export async function applyJobPlan(app: string, version: string, steps: JobPlanStep[], prior: JobDeclaration[], actor: string): Promise<void> {
   const { managedFieldsOf } = await import('./managed-settings')
   for (const step of steps) {
     if ('add' in step) {
@@ -604,6 +604,9 @@ export async function applyJobPlan(app: string, steps: JobPlanStep[], prior: Job
     } else {
       const method = appJobMethod(app, step.change.name)
       const before = prior.find((p) => p.name === step.change.name)!
+      // #1523: what the job gains reaches it when the version is turned on; the log says so now, with the upgrade.
+      if (step.change.gains?.length)
+        await logActivity(actor, `app_job_access_added ${app}@${version}: ${method} gains ${step.change.gains.join(', ')}`.slice(0, 140))
       const [row] = await sql`select row_id, title, cadence, description from scheduled_job where method = ${method} and owner_app = ${app}`
       if (!row) continue
       const locked = await managedFieldsOf('Scheduled Job', String(row.row_id))

@@ -5,6 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH } from 'shared'
 import { makeTable } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
 
@@ -26,6 +27,12 @@ function loseConnection(lost: (url: string) => boolean) {
 test('signed out, the root address goes to the sign-in page', async () => {
   const r = await renderApp('/', anonymous)
   await waitFor(() => expect(pathOf(r)).toBe('/featherbase/login'))
+})
+
+for (const address of [STARRED_PATH, QUESTIONS_AND_NOTES_PATH]) test(`signed out, ${address} goes to the sign-in page, which comes back to it`, async () => {
+  const r = await renderApp(address, anonymous)
+  await waitFor(() => expect(pathOf(r)).toBe('/featherbase/login'))
+  expect((r.router as unknown as { state: { location: { search: unknown } } }).state.location.search).toMatchObject({ next: address })
 })
 
 test('signed in, the root address goes to the Admin', async ({ admin }) => {

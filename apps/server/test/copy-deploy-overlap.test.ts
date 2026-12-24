@@ -166,24 +166,26 @@ describe('a copy and a deploy at the same time', () => {
     invalidateSources('overlap')
     const applying = stall()
     gates.apply = applying.wait
+    const relation = sql(await tableRelation('Overlap Stores'))
     const lines: string[] = []
-    const order: string[] = []
     try {
-      const copy = admin.post(AGAIN, {}).then((done) => { order.push('copy'); return done })
+      const copy = admin.post(AGAIN, {})
       await applying.reached
-      const deploy = instanceDeployOperation(async () => { order.push('deploy'); return 'deployed' }, { attemptSeconds: 0.2, pauseSeconds: 0.2, attempts: 25 }, (line) => {
+      // What the deploy finds saved, not whose answer comes back first: the copy's own answer is sent after its lock.
+      const deploy = instanceDeployOperation(async () => (await sql`select title from ${relation} where row_id = 'S001'`)[0].title, { attemptSeconds: 0.2, pauseSeconds: 0.2, attempts: 25 }, (line) => {
         lines.push(line)
         // After two tries found the apps busy, the copy's long apply ends.
         if (/try 2 of/.test(line)) applying.release()
       })
-      await expect(deploy).resolves.toBe('deployed')
+      await expect(deploy).resolves.toBe('Harbour Road North')
       await copy
-    } finally { gates.apply = undefined; applying.release() }
+    } finally {
+      gates.apply = undefined
+      applying.release()
+      await changeStandin(dir, 'sales', ["update stores set name = 'Harbour Road' where code = 'S001'"])
+    }
     expect(lines[0]).toMatch(/try 1 of 25: the live server is still busy \(1 live request or job/)
     expect(lines.at(-1)).toMatch(/lifecycle lock taken on try [3-9]/)
-    expect(order[0]).toBe('copy')
-    expect(await admin.get('/api/table/Overlap%20Stores/S001')).toMatchObject({ title: 'Harbour Road North' })
-    await changeStandin(dir, 'sales', ["update stores set name = 'Harbour Road' where code = 'S001'"])
   })
 
   test('manual and scheduled refreshes of one table take turns across the read', async ({ admin }) => {

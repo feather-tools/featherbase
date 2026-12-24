@@ -289,8 +289,7 @@ describe('refusals', () => {
     } finally { await rm(narrowed, { recursive: true, force: true }) }
   })
 
-  // #1169 (owner, 14-Nov-2026): a wider grant for the app's own role is applied, listed in the
-  // preview; one for every signed-in person is still refused.
+  // #1169, #1523: a wider grant is applied and listed in the preview, whatever its role.
   test("a wider grant on a Table the app already had is listed and applied for the app's own role", async ({ admin }) => {
     const wider = await variant(2, (m) => { m.permissions[1].operations.update = '*' })
     try {
@@ -301,12 +300,13 @@ describe('refusals', () => {
     } finally { await rm(wider, { recursive: true, force: true }) }
   })
 
-  test('a wider grant on a Table the app already had, for every signed-in person, is still refused', async ({ admin }) => {
+  test('a wider grant on a Table the app already had, for every signed-in person, is listed', async ({ admin }) => {
     const toAll = await variant(2, (m) => { m.permissions.push({ table: 'evolve.memo', role: 'All', operations: { read: '*' } }) })
     try {
       await install(admin)
       await discoverPackages([fixture(1), toAll])
-      await expectRefused(admin.post('/api/preview_app_upgrade', { name: 'evolve', version: '0.2.0' }), 417)
+      const plan = await admin.post<{ permissions: unknown[] }>('/api/preview_app_upgrade', { name: 'evolve', version: '0.2.0' })
+      expect(plan.permissions).toContainEqual({ grant: { table: 'evolve.memo', role: 'All', operations: { read: '*' } } })
     } finally { await rm(toAll, { recursive: true, force: true }) }
   })
 
@@ -402,8 +402,8 @@ describe('a dropped Table takes its grants with it', () => {
   async function version(v: string, manifest: Record<string, unknown>) {
     const directory = await mkdtemp(resolve('test/.swap-'))
     directories.push(directory)
-    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/swap', version: v }))
-    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...base, ...manifest }))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/swap' }))
+    await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...base, version: v, ...manifest }))
     return directory
   }
   const first = () => version('0.1.0', { entryTable: 'swap.a', tables: [a, b], permissions: [clerkReadsB] })
@@ -456,9 +456,9 @@ describe('#821: qualified app Table slug ownership', () => {
   const table = (name: string, label = 'Original task label') => ({ name, label, id_pattern: 'prompt', columns: [{ column_name: 'title', label: 'Title', column_type: 'Data' }] })
   async function artifact(version: string, tables: ReturnType<typeof table>[], operations: unknown[] = []) {
     const directory = await mkdtemp(resolve('test/.slugpolicy-'))
-    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/slugpolicy', version }))
+    await writeFile(resolve(directory, 'package.json'), JSON.stringify({ name: '@featherbase-fixtures/slugpolicy' }))
     await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({
-      manifestVersion: 1, platformVersion: '2026-10', name: 'slugpolicy', title: 'Slug policy',
+      manifestVersion: 1, platformVersion: '2026-10', name: 'slugpolicy', version, title: 'Slug policy',
       entryTable: tables[0].name, tables, permissions: [],
       ...(operations.length ? { migrations: [{ id: 'evolve', fromVersion: '0.1.0', toVersion: version, operations }] } : {}),
     }))

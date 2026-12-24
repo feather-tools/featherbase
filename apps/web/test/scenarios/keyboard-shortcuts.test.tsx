@@ -9,7 +9,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { DAY_MS, SHORTCUT_SETTINGS } from 'shared'
-import { fmtDay } from '@featherbase/shop-floor'
+import { fmtDay } from '@featherbase/ui-kit'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
 

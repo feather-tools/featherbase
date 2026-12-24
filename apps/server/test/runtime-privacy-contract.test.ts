@@ -27,29 +27,27 @@ describe('mandatory privacy migration declarations', () => {
   })
 })
 
+// #1523: an upgrade lists and applies any audience its version declares; none is refused for being wide.
 test.for([
-  { name: 'declared membership', role: 'Members', declared: true, write: false, allowed: true },
-  { name: 'undeclared membership', role: 'Members', declared: false, write: false, allowed: false },
-  { name: 'Guest audience', role: 'Guest', declared: true, write: false, allowed: false },
-  { name: 'expanded member writes', role: 'Members', declared: true, write: true, allowed: true },
-  { name: 'expanded All writes', role: 'All', declared: true, write: true, allowed: false },
-])('upgrade audience contract: $name', async ({ role, declared, write, allowed }, { admin }) => {
+  { name: 'declared membership', role: 'Members', declared: true, write: false },
+  { name: 'undeclared membership', role: 'Members', declared: false, write: false },
+  { name: 'Guest audience', role: 'Guest', declared: true, write: false },
+  { name: 'expanded member writes', role: 'Members', declared: true, write: true },
+  { name: 'expanded All writes', role: 'All', declared: true, write: true },
+])('upgrade audience contract: $name', async ({ role, declared, write }, { admin }) => {
   const source = resolve('../..', 'test-apps/other')
   const target = await mkdtemp(resolve('test/.privacy-grants-'))
   try {
     await cp(source, target, { recursive: true })
     const manifest = JSON.parse(await readFile(resolve(target, 'featherbase.json'), 'utf8'))
-    const pkg = JSON.parse(await readFile(resolve(target, 'package.json'), 'utf8'))
     manifest.roles = declared ? [role] : []
     manifest.permissions = [{ table: 'other.task', role, can_read: true, ...(write ? { can_write: true } : {}) }]
-    manifest.migrations = [{ id: 'member_audience', fromVersion: pkg.version, toVersion: '2.0.0', operations: [] }]
-    await writeFile(resolve(target, 'featherbase.json'), JSON.stringify(manifest))
-    await writeFile(resolve(target, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+    manifest.migrations = [{ id: 'member_audience', fromVersion: manifest.version, toVersion: '2.0.0', operations: [] }]
+    await writeFile(resolve(target, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
     expect(await discoverPackages([source])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
     expect(await discoverPackages([source, target])).toEqual([])
-    const preview = admin.post<{ permissions: unknown[] }>('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })
-    if (allowed) expect(await preview).toMatchObject({ permissions: expect.arrayContaining([{ grant: { table: 'other.task', role: 'Members', operations: expect.objectContaining({ read: '@basic' }) } }]) })
-    else await expect(preview).rejects.toMatchObject({ status: 417, message: expect.stringContaining('Permission or package identity changes are unsupported') })
+    const preview = await admin.post<{ permissions: unknown[] }>('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' })
+    expect(preview.permissions).toEqual(expect.arrayContaining([{ grant: { table: 'other.task', role, operations: expect.objectContaining({ read: '@basic' }) } }]))
   } finally { await rm(target, { recursive: true, force: true }) }
 })

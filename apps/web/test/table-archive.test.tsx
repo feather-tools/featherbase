@@ -22,7 +22,7 @@ test('archiving from the list shows the banner, takes away New, and un-archive b
   await seed(admin)
   await renderApp('/featherbase/admin/table/twa-sap-plant', admin)
   expect(await screen.findByTestId('list-new', undefined, { timeout: 10_000 })).toBeInTheDocument()
-  await openListMenu('Table administration')
+  await openListMenu('Table Settings')
   await user.click(await screen.findByTestId('archive-table'))
   const dialog = await screen.findByTestId('archive-table-dialog')
   expect(dialog).toHaveTextContent(`Archive ${OLD}?`)
@@ -34,11 +34,12 @@ test('archiving from the list shows the banner, takes away New, and un-archive b
   expect(within(banner).getByTestId('archived-note')).toHaveTextContent('Replaced by Plant')
   await waitFor(() => expect(within(banner).getByTestId('principal-name')).not.toHaveTextContent('…'))
   expect(screen.queryByTestId('archive-table-dialog')).not.toBeInTheDocument()
-  // The rows stay; nothing adds or changes one.
-  expect(await screen.findByText('Chennai')).toBeInTheDocument()
+  // Back on the list (#1623: archiving is on Table Settings), the rows stay; nothing adds or changes one.
+  await user.click(screen.getByTestId('table-settings-list'))
+  expect(await screen.findByText('Chennai', undefined, { timeout: 10_000 })).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByTestId('list-new')).not.toBeInTheDocument())
 
-  await user.click(within(banner).getByTestId('unarchive-table'))
+  await user.click(within(await screen.findByTestId('archived-banner')).getByTestId('unarchive-table'))
   await waitFor(() => expect(screen.queryByTestId('archived-banner')).not.toBeInTheDocument(), { timeout: 10_000 })
   expect(await screen.findByTestId('list-new')).toBeInTheDocument()
 })
@@ -60,7 +61,8 @@ test('no table picker offers an archived Table', async ({ admin }) => {
   await admin.post('/api/table_def', { name: 'Twa Visit', columns: [{ column_name: 'plant', column_type: 'Data', label: 'Plant' }] })
   await admin.post('/api/table_def/Twa%20SAP%20Plant/archive', { note: 'Replaced by Plant' })
   const user = userEvent.setup()
-  await renderApp('/featherbase/admin/table/twa-visit/columns', admin)
+  await renderApp('/featherbase/admin/table/twa-visit/settings', admin)
+  await user.click(await screen.findByTestId('column-open-plant', {}, { timeout: 10_000 }))
   await user.click(await screen.findByRole('button', { name: 'Turn plant into a link' }, { timeout: 10_000 }))
   const picker = await screen.findByRole('combobox', { name: 'Table plant links to' })
   await waitFor(() => expect(within(picker).getAllByRole('option').length).toBeGreaterThan(2))
@@ -84,7 +86,7 @@ test('#1041: a refusal shows in the dialog, and clicking inside the dialog leave
   const user = userEvent.setup()
   await admin.post('/api/table_def', { name: 'Twa Roster', decides_scope: true, columns: [{ column_name: 'city', column_type: 'Data' }] })
   await renderApp('/featherbase/admin/table/twa-roster', admin)
-  await openListMenu('Table administration', screen, { timeout: 10_000 })
+  await openListMenu('Table Settings', screen, { timeout: 10_000 })
   await user.click(await screen.findByTestId('archive-table'))
   const dialog = await screen.findByTestId('archive-table-dialog')
   await user.type(within(dialog).getByTestId('archive-table-note'), 'Not in use')
@@ -110,7 +112,7 @@ test("#1041: an app's table offers Archive; the platform's, a settings table and
 async function openArchive(admin: Admin) {
   await seed(admin)
   await renderApp('/featherbase/admin/table/twa-sap-plant', admin)
-  await openListMenu('Table administration', screen, { timeout: 10_000 })
+  await openListMenu('Table Settings', screen, { timeout: 10_000 })
   await userEvent.click(await screen.findByTestId('archive-table'))
   return screen.findByTestId('archive-table-dialog')
 }

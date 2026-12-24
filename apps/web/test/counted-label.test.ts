@@ -1,6 +1,6 @@
 // #1349: the count row counts a Table's label: "1 Plant", "3 Plants", "31 People", "214 Subcategories". Made-up names.
 import { describe, expect, test } from 'vitest'
-import { countedLabel } from '@featherbase/shop-floor'
+import { countedLabel } from '@featherbase/ui-kit'
 
 describe('a counted label', () => {
   test('one stays as the Table names it', () => expect(countedLabel('Store Floor', 1)).toBe('Store Floor'))

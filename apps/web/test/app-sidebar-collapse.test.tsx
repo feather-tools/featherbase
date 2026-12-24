@@ -12,7 +12,7 @@ import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect } from './pg-test'
-import { setSidebarRows } from '@featherbase/shop-floor/sidebar'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 
@@ -129,7 +129,7 @@ test("the choice is the person's own and carries from one app to the next", asyn
   openAppPage(admin, APPS[1])
   await signedIn()
   expect(collapsed()).toBe(true)
-  expect(Object.keys(localStorage).filter((key) => key === `fc-sidebar-collapsed:${admin.user}`)).toHaveLength(1)
+  await waitFor(async () => expect((await admin.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'sidebar.collapsed': true }))
 })
 
 test('a page with no sidebar has no sidebar controls, and Ctrl/Cmd+B is left alone', async ({ admin }) => {
@@ -172,7 +172,7 @@ describe('at phone width', () => {
   })
 
   test('a choice to collapse made on a wider window leaves the drawer alone, and the shortcut does nothing', async ({ admin }) => {
-    localStorage.setItem(`fc-sidebar-collapsed:${admin.user}`, '1')
+    await admin.put('/api/app_choices/featherbase/sidebar.collapsed', { value: true })
     atPhoneWidth()
     const { bar } = openAppPage(admin, APPS[3])
     await bar.findByTestId('sidebar-toggle')

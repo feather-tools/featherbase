@@ -4,18 +4,23 @@ import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
 import { readLegacyPermission, type ColumnLevel } from './app-permission-format'
-import { createTable, tableRelation, quoteRelation } from './table-engine'
+import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
+import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
+import { logActivity } from './audit'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { ensureHomePageForTable } from './home-pages'
 import { getMeta, invalidateMeta, physicalRowKey } from './meta'
 import { saveDoc, deleteDoc } from './document'
 import { reflectTables } from './sources/reflect'
 import { invalidateSources } from './sources/registry'
-import { activeApps, appOperation, provisionApp } from './app-lifecycle'
+import { activeApps, appOperation, provisionApp, ruleAppRuns } from './app-lifecycle'
 import { cadenceSeconds, jobRegistrant, registerJob, syncScheduledJobs, unregisterAppJobs, type Cadence, type JobHandler } from './jobs'
 import { assertJobClaimable, declaredJobTitle, jobClaimRefusal } from './app-jobs'
+import { linkOptionalColumns } from './optional-links'
+import { grantWords } from './app-permission-format'
 import {
   registerController,
+  setRuleGate,
   unregisterController,
   type TableController,
   type Hook,
@@ -26,7 +31,7 @@ import {
 // declare Tables and doc_events (lifecycle hooks on ANY Table, including
 // ones it doesn't own). Installing an app materializes its Tables and wires
 // its hooks. Legacy in-process samples still have a destructive test teardown.
-// Runtime packages expose disable only: remove-code and delete-data are
+// Runtime apps expose disable only: remove-code and delete-data are
 // distinct future operations, never aliases for that legacy teardown.
 //
 // App CODE (manifests + hook functions) lives in the process; the
@@ -95,7 +100,7 @@ export interface AppManifest {
   name: string
   runtime_package?: boolean
   runtime_manifest?: unknown
-  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string }[] }
+  runtime_identity?: { version: string; digest: string; ledger: { id: string; checksum: string; written?: true }[] }
   // Data Sources this app connects, and the relations it reflects from them.
   // Materialized FIRST — the app's own tables may be bound to them.
   sources?: AppSource[]
@@ -120,6 +125,9 @@ export interface AppManifest {
   // owned by this app — that is the whole point of doc_events (PLAT-002). The
   // "*" key hooks EVERY Table.
   doc_events?: Record<string, Partial<Record<HookEvent, Hook>>>
+  // ADR 0030 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
+  // They run after the Table's own hooks, in app-name order, and stop while the app is off.
+  rule_tables?: string[]
   // Recurring jobs this app schedules. Wired as
   // job handlers + a Scheduled Job row while the app is installed.
   scheduler_events?: SchedulerEvent[]
@@ -129,6 +137,18 @@ export interface AppManifest {
 const available = new Map<string, AppManifest>()
 // Controllers currently wired for each installed app, for clean removal.
 const wired = new Map<string, TableController[]>()
+
+// ADR 0030: on a Table some app known here adds rules to, each such app's rules run only while
+// its installation says it is on, wherever it was switched (the CLI, another server).
+setRuleGate((table) => {
+  const declarers = [...available.values()].filter((manifest) => manifest.rule_tables?.includes(table)).map((manifest) => manifest.name)
+  if (!declarers.length) return undefined
+  return (async () => {
+    const resting = new Set<string>()
+    for (const app of declarers) if (!(await ruleAppRuns(app))) resting.add(app)
+    return resting
+  })()
+})
 
 export function registerApp(manifest: AppManifest): void {
   available.set(manifest.name, manifest)
@@ -175,7 +195,7 @@ function wireHooks(manifest: AppManifest, claimed?: Set<string>): void {
   if (wired.has(manifest.name)) return
   const controllers: TableController[] = []
   for (const [table, hooks] of Object.entries(manifest.doc_events ?? {})) {
-    const controller: TableController = { table, hooks }
+    const controller: TableController = { table, hooks, ...(manifest.rule_tables?.includes(table) ? { ruleOf: manifest.name } : {}) }
     registerController(controller)
     controllers.push(controller)
   }
@@ -257,7 +277,7 @@ async function dropAppJobs(name: string): Promise<void> {
 // only what this install genuinely CREATED — adopted (pre-existing) roles
 // and grants are not recorded, so uninstall can never remove something that
 // predated the app.
-async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]; perms: string[] }> {
+async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]; perms: string[]; waiting: AppPermission[] }> {
   return provisionGrants(manifest, manifest.permissions ?? [])
 }
 
@@ -267,7 +287,7 @@ async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]
 export async function provisionGrants(
   manifest: Pick<AppManifest, 'name' | 'roles' | 'runtime_package'>,
   permissions: AppPermission[],
-): Promise<{ roles: string[]; perms: string[] }> {
+): Promise<{ roles: string[]; perms: string[]; waiting: AppPermission[] }> {
   const roles: string[] = []
   for (const role of manifest.roles ?? []) {
     const [have] = await sql`select 1 from role where row_id = ${role}`
@@ -276,7 +296,11 @@ export async function provisionGrants(
     roles.push(role)
   }
   const perms: string[] = []
+  // #1589: a grant on a Table not here yet (another app's) waits for it.
+  const waiting: AppPermission[] = []
   for (const p of permissions) {
+    const [here] = await sql`select 1 from table_def where name = ${p.table}`
+    if (!here) { waiting.push(p); continue }
     const [role] = await sql`select 1 from role where row_id = ${p.role}`
     if (!role)
       throw new AppError(
@@ -325,8 +349,26 @@ export async function provisionGrants(
       await provision(p.table, selection)
     }
   }
-  return { roles, perms }
+  return { roles, perms, waiting }
 }
+
+/** #1589: after an install or upgrade, each app's waiting grant whose Table is
+ *  now here is applied, recorded as the app's, and taken off its list. */
+export async function applyWaitingGrants(actor: string): Promise<void> {
+  const apps = await sql<{ name: string; waiting_grants: AppPermission[] }[]>`
+    select name, waiting_grants from installed_app where jsonb_array_length(waiting_grants) > 0 order by name`
+  for (const app of apps) {
+    const { perms, waiting } = await provisionGrants({ name: app.name, roles: [], runtime_package: true }, app.waiting_grants)
+    if (waiting.length === app.waiting_grants.length) continue
+    await sql`update installed_app set perms = perms || ${sql.json(perms)}, waiting_grants = ${sql.json(waiting as never)} where name = ${app.name}`
+    for (const p of app.waiting_grants.filter((g) => !waiting.includes(g)))
+      await logActivity(actor, `app_grant_added ${app.name}: ${grantWords(p)}`.slice(0, 140))
+  }
+}
+
+/** #1589: in words, a grant set aside until its Table is here. */
+export const waitingLine = (app: string, version: string, p: AppPermission) =>
+  `app_grant_waits ${app}@${version}: ${grantWords(p)}, until that Table is here`.slice(0, 140)
 
 // Remove the grants an install created, then any of its roles that nothing
 // references any more — a role survives while any Permission still links to
@@ -388,7 +430,7 @@ async function assertNoSettingsFixtures(manifest: AppManifest): Promise<void> {
       throw new AppError(
         'ValidationError',
         `App ${manifest.name}: a fixture cannot set ${fixture.table}. A Settings Table holds instance settings, which live in the ` +
-          `instance settings file and are applied with cli settings:apply or POST /api/instance-settings/apply (docs/DEPLOY.md, "Instance settings")`,
+          `site file (sites/<site>.json) and are applied with cli settings:apply or POST /api/instance-settings/apply (docs/DEPLOY.md, "Site settings")`,
         { fixtures: fixture.table },
       )
 }
@@ -446,7 +488,7 @@ export async function listInstalledApps() {
     version: r.package_version as string | null,
     activationPending: r.activation_pending === true,
     recovery: r.runtime_package && !r.package_version
-      ? 'Unversioned legacy installation: recover its reviewed package version and complete declaration; do not guess or reset data'
+      ? 'Unversioned legacy installation: recover its reviewed version and complete declaration; do not guess or reset data'
       : r.activation_pending ? 'Activate the committed version after restoring its exact artifact'
         : r.runtime_package && !available.get(r.name as string)?.runtime_package
           ? 'Restore the exact installed artifact in configured application paths and restart; do not downgrade or reset data'
@@ -465,6 +507,8 @@ type InstallResult = {
   fixtures: FixtureRef[]
   // Data Sources this install CREATED (adopted ones are not listed).
   sources: string[]
+  // #1524: the Tables it took over from the instance, with their differences.
+  adopted: Adoption[]
 }
 
 // Shared install path: create the app's Tables (each goes through the
@@ -528,11 +572,14 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   const ownsClientRoot = manifest.runtime_package && typeof runtimeManifest?.client === 'string'
   // Reflected Tables are the app's tables for teardown purposes.
   const created: string[] = [...provisioned.tables]
+  const adopted: Adoption[] = []
   const alongside = (manifest.tables ?? []).flatMap((t) => {
     const name = (t as { name?: unknown } | null)?.name
     return typeof name === 'string' ? [name] : []
   })
-  for (const def of manifest.tables ?? []) {
+  // #1524: Tables it takes over come after the ones it creates, so a column it
+  // adds to one may link to a Table new with the app.
+  for (const def of await existingLast(manifest.tables ?? [])) {
     // `system` marks tables created by the migration chain and is rejected on
     // POST /api/table_def — an app manifest gets the same refusal, not a
     // silent bypass.
@@ -542,8 +589,16 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
         `App table declares system: true — the system flag belongs to the migration chain, app tables are user-space`,
       )
     // An app's tables may link to each other in any order (#511).
-    const meta = await createTable(def, manifest.name, { alongside })
+    // #1524: a packaged app takes over a plainly named Table that belongs to
+    // no app; a JSON-manifest app still only creates.
+    const [meta, adoption] = manifest.runtime_package
+      ? await declareAppTable(def as Parameters<typeof declareAppTable>[0], manifest.name, { alongside })
+      : [await createTable(def, manifest.name, { alongside }), null]
     created.push(meta.name)
+    if (adoption) {
+      adopted.push(adoption)
+      await logActivity('Administrator', adoptionLine(manifest.name, manifest.runtime_identity?.version ?? '', adoption))
+    }
     // A runtime application with its own client owns normal navigation. Apps
     // without one retain the generated Table home page as their usable UI.
     // #1340: a Table such an app hands to Featherbase's own pages (its `records`) is listed on its module's home too.
@@ -557,6 +612,8 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
     await (await import('./read-only-copy')).syncAppCopies(manifest.name, selectedDatasets(manifest.name))
   }
   const access = await provisionAccess(manifest)
+  for (const p of access.waiting)
+    await logActivity('Administrator', waitingLine(manifest.name, manifest.runtime_identity?.version ?? '', p))
   // Wire its doc_events, scheduler jobs, and method overrides BEFORE the
   // fixtures materialize, so fixture saves run under the app's own hooks the
   // same way any later save would. (A declarative manifest has none of these
@@ -578,14 +635,19 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
   // Cast the JSON text to jsonb explicitly — passing a JS string to a jsonb
   // column would otherwise double-encode it as a JSON string.
   await sql`
-    insert into installed_app (name, tables, roles, perms, fixtures, sources, manifest)
-    values (${manifest.name}, ${sql.json(created)}, ${sql.json(access.roles)},
-            ${sql.json(access.perms)}, ${sql.json(fixtures as never)},
+    insert into installed_app (name, tables, adopted_tables, roles, perms, waiting_grants, fixtures, sources, manifest)
+    values (${manifest.name}, ${sql.json(created)}, ${sql.json(adopted.map((a) => a.table))}, ${sql.json(access.roles)},
+            ${sql.json(access.perms)}, ${sql.json(access.waiting as never)}, ${sql.json(fixtures as never)},
             ${sql.json(provisioned.sources)},
             ${stored == null ? null : sql.json(stored as never)})`
   // After the ledger row: a runtime app's job runs only while its app is
   // installed and enabled, so its first run is queued once the app is.
   await ensureSchedulerJobs(manifest)
+  // #1587: its Tables may be what another app's optional links wait for, and
+  // its own optional links may already find theirs.
+  await linkOptionalColumns('Administrator')
+  // #1589: its Tables may be what another app's waiting grants wait for.
+  await applyWaitingGrants('Administrator')
   return {
     name: manifest.name,
     tables: created,
@@ -593,6 +655,7 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
     perms: access.perms,
     fixtures,
     sources: provisioned.sources,
+    adopted,
   }
 }
 
@@ -620,7 +683,7 @@ export async function installApp(name: string): Promise<InstallResult> {
     // install's wiring is never in reach of a rollback.
     if (await isInstalled(name)) throw new AppError('ConflictError', `App ${name} is already installed`)
     if (!manifest.runtime_package) return installAtomically(name, () => materialize(manifest, null))
-    // A selected runtime package's manifest comes from runtime-packages.ts,
+    // A selected runtime app's manifest comes from runtime-packages.ts,
     // which always gives it its jobs, identity and runtime manifest.
     await (await import('./runtime-packages')).verifySelectedRuntimePackage(name)
     return installAtomically(name, async () => {
@@ -759,6 +822,13 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     const [view] = await viewsOf(t)
     if (view) throw new AppError('ValidationError', `Cannot uninstall ${name}: the view ${view.name} is based on ${t}. Delete that view first.`)
   }
+  // ADR 0030: the same link check deleting a Table makes. A link from a Table that stays (another
+  // app's, the platform's or a hand-made one) would break when the drop below cascades past it.
+  for (const t of tables) {
+    const blockers = await tableLinkBlockers(t, tables)
+    if (blockers.length)
+      throw new AppError('ValidationError', `Cannot uninstall ${name}: ${t} is referenced by ${blockers.map((b) => `${b.parent}.${b.column_name}`).join(', ')}. Remove those links first.`)
+  }
 
   // Unwire hooks first so no lifecycle event fires against a half-dropped table.
   unwireHooks(name)
@@ -777,6 +847,10 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     const tbl = quoteRelation(await tableRelation(t))
     await sql`delete from column_def where parent = ${t}`
     await sql`delete from table_def where name = ${t}`
+    // #1650: people's stars on its rows, which a later install's rows must not inherit.
+    await sql`delete from starred_record where ref_table = ${t}`
+    // #1661: and shares of them, which would open those rows.
+    await sql`delete from share where share_table = ${t}`
     await sql.unsafe(`drop table if exists ${tbl} cascade`)
     invalidateMeta(t)
   }
@@ -825,7 +899,7 @@ export async function loadInstalledApps(): Promise<void> {
 /** #912: an app the database says is installed and enabled, but which this
  *  process has not wired, because another process (the CLI, another server)
  *  installed or enabled it while this one ran. Wire it now, exactly as boot
- *  would, when this server holds its exact package; answer whether it runs. */
+ *  would, when this server holds its exact version; answer whether it runs. */
 export async function activateInstalledApp(name: string): Promise<boolean> {
   if (activeApps.has(name)) return true
   const [r] = await sql`select * from installed_app where name = ${name}`
@@ -848,12 +922,12 @@ export function setAppEnabled(name: string, enabled: boolean) {
   return appOperation(async () => {
     const [row] = await sql`select runtime_package, activation_pending from installed_app where name = ${name}`
     if (!row?.runtime_package)
-      throw new AppError('ValidationError', 'Enable/disable requires an installed runtime package')
+      throw new AppError('ValidationError', 'Enable/disable requires an app installed from its own files')
     if (enabled && row.activation_pending)
       throw new AppError('ConflictError', 'Activate the committed upgrade before enabling the application')
     const manifest = available.get(name)
     if (enabled && !manifest?.runtime_package)
-      throw new AppError('ValidationError', `Compatible package code for ${name} is unavailable`)
+      throw new AppError('ValidationError', `Compatible code for ${name} is unavailable`)
     if (enabled) await (await import('./runtime-packages')).verifySelectedRuntimePackage(name)
     await sql`update installed_app set enabled = ${enabled} where name = ${name}`
     // #700: enabling re-creates any of its job rows that are missing and

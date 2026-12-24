@@ -3,7 +3,7 @@ import {
   ArrowLeftRight, Building2, CircleAlert, CircleCheck, ClipboardList, Folder, Layers, LayoutGrid, Lightbulb, Link2, Package,
   RefreshCw, Rows3, Settings, Shield, SlidersHorizontal, Store, Tag, TrendingUp, TriangleAlert, Truck, UserRoundCheck, Users, Wrench,
 } from 'lucide-react'
-import { CalendarDays, ChartColumn, Check, House, Inbox, List, ListChecks, Table, Target, UserRound, type LucideIcon } from '@featherbase/shop-floor'
+import { CalendarDays, ChartColumn, Check, House, Inbox, List, ListChecks, Table, Target, UserRound, type LucideIcon } from '@featherbase/ui-kit'
 
 /** The icon each word of an app's declared icon set draws, the same for its
  *  phone tabs (#380) and its row in the app switcher's menu (#1236). */

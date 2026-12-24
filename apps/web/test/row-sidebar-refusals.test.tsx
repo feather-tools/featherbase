@@ -9,6 +9,7 @@ import { tableSlug } from 'shared'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
+import { assignTo } from './pick-person'
 import { test, expect, renderApp } from './pg-test'
 
 const DT = 'Rsr Ticket'
@@ -35,14 +36,14 @@ async function openRow(admin: Admin, rowId: string, tab = 'Activity') {
   await userEvent.click(await screen.findByRole('tab', { name: tab }))
 }
 
-test('assigning to someone who is not a person says the server could not find them', async ({ admin }) => {
+test('someone who is not a person is not found, so the row is not assigned', async ({ admin }) => {
   const user = userEvent.setup()
   const rowId = await seedRow(admin, 'enable_assignments')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
   await user.type(within(panel).getByTestId('assign-to'), 'nobody-rsr@example.com')
-  await user.click(within(panel).getByTestId('assign-submit'))
-  expect(await within(panel).findByText('Person nobody-rsr@example.com not found')).toBeInTheDocument()
+  expect(await within(panel).findByText('No matches')).toBeInTheDocument()
+  expect(within(panel).getByTestId('assign-submit')).toBeDisabled()
   const todos = (await admin.get(
     `/api/table/ToDo?filters=${encodeURIComponent(JSON.stringify([['reference_name', '=', rowId]]))}`,
   )) as { data: unknown[] }
@@ -55,7 +56,8 @@ test('a tag typed and entered on a row deleted meanwhile is refused, and nothing
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
   await waitFor(() => expect(panel).toHaveTextContent('No tags'))
-  await user.type(within(panel).getByTestId('tag-input'), '   {Enter}')
+  // the add box is offered once the server says this person may tag the row
+  await user.type(await within(panel).findByTestId('tag-input'), '   {Enter}')
   expect(within(panel).queryAllByTestId('tag-chip')).toHaveLength(0)
   expect(within(panel).queryByTestId('tag-error')).not.toBeInTheDocument()
   await user.clear(within(panel).getByTestId('tag-input'))
@@ -71,7 +73,7 @@ test('+ Attach opens the file picker', async ({ admin }) => {
   const rowId = await seedRow(admin, 'enable_files')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('attachments-panel')
-  const picker = within(panel).getByTestId('attach-file-input')
+  const picker = await within(panel).findByTestId('attach-file-input')
   let opened = 0
   picker.addEventListener('click', () => opened++)
   await user.click(within(panel).getByTestId('attach-file'))
@@ -92,14 +94,15 @@ test('removing an attachment someone else already removed says so', async ({ adm
   await admin.delete(`/api/table/File/${encodeURIComponent(file.row_id)}`)
   await user.click(remove)
   expect(await within(panel).findByTestId('attach-error')).toHaveTextContent(/not found/i)
+  await waitFor(() => expect(within(panel).queryByText('gone.txt')).not.toBeInTheDocument())
 })
 
 test('a comment on a row deleted meanwhile is refused and the draft is kept', async ({ admin }) => {
   const user = userEvent.setup()
   const rowId = await seedRow(admin, 'enable_discussion')
   await openRow(admin, rowId, 'Activity')
-  const panel = await screen.findByTestId('comments-panel')
-  await waitFor(() => expect(screen.getByTestId('activity-timeline')).toHaveTextContent('Administrator created this'))
+  const panel = await screen.findByTestId('activity-timeline')
+  await waitFor(() => expect(panel).toHaveTextContent('Administrator created this'))
   await admin.delete(`/api/table/${ENC}/${rowId}`)
   await user.type(within(panel).getByTestId('comment-input'), 'still there?')
   await user.click(within(panel).getByTestId('comment-submit'))
@@ -147,13 +150,12 @@ function dropNetwork(prefix: string) {
 }
 
 test('an assignment the network drops says the assignment failed', async ({ admin }) => {
-  const user = userEvent.setup()
+  await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Meena Rsr' } })
   const rowId = await seedRow(admin, 'enable_assignments')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('assignments-panel')
-  await user.type(within(panel).getByTestId('assign-to'), 'Administrator')
   dropNetwork('/api/assign')
-  await user.click(within(panel).getByTestId('assign-submit'))
+  await assignTo(panel, 'Meena Rsr')
   expect(await within(panel).findByTestId('assign-error')).toHaveTextContent('Assign failed')
 })
 
@@ -163,8 +165,9 @@ test('a tag the network drops says adding the tag failed', async ({ admin }) => 
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
   await waitFor(() => expect(panel).toHaveTextContent('No tags'))
+  const input = await within(panel).findByTestId('tag-input')
   dropNetwork('/api/tags')
-  await user.type(within(panel).getByTestId('tag-input'), 'urgent{Enter}')
+  await user.type(input, 'urgent{Enter}')
   expect(await within(panel).findByTestId('tag-error')).toHaveTextContent('Add tag failed')
 })
 

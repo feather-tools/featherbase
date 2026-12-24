@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
-import { buttonClasses, pillClasses } from '@featherbase/shop-floor'
+import { buttonClasses, pillClasses } from '@featherbase/ui-kit'
 
 interface WorkflowStatus {
   workflow: string | null
@@ -12,7 +12,11 @@ interface WorkflowStatus {
 // WF-002: current workflow state + transition buttons for the roles the
 // user holds. Server enforces the transition, so these buttons are just a
 // convenience over the :apply_workflow_action row action.
-export function WorkflowActions({ table, name }: { table: string; name: string }) {
+export function WorkflowActions({ table, name, onChanging, onChanged }: {
+  table: string; name: string; onChanging?: (out: boolean) => void
+  /** Once the step was taken and the row is read again. */
+  onChanged?: () => void
+}) {
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -30,6 +34,8 @@ export function WorkflowActions({ table, name }: { table: string; name: string }
   async function apply(action: string) {
     setBusy(true)
     setError(null)
+    // #1671: the form shows no "changed in another session" for its own transition
+    onChanging?.(true)
     try {
       await api.post(
         `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:apply_workflow_action`,
@@ -37,11 +43,13 @@ export function WorkflowActions({ table, name }: { table: string; name: string }
       )
       await queryClient.invalidateQueries({ queryKey: ['workflow', table, name] })
       await queryClient.invalidateQueries({ queryKey: ['doc', table, name] })
+      onChanged?.()
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Transition failed')
     } finally {
       setBusy(false)
+      onChanging?.(false)
     }
   }
 

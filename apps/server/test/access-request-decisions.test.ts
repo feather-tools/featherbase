@@ -43,8 +43,8 @@ describe('what the drawer shows', () => {
   test('who they are, how they sign in, what they asked for, the roles they hold and the roles that can be given', async ({ admin, createUser }) => {
     quiet()
     await role('Master Data Editor')
-    await role('Tasker Member')
-    const asha = await createUser({ email: 'asha.made-up@example.com', roles: ['Tasker Member'] })
+    await role('Notes Member')
+    const asha = await createUser({ email: 'asha.made-up@example.com', roles: ['Notes Member'] })
     await sql`update person set full_name = 'Asha Made-up' where row_id = ${asha.user!}`
     await sql`insert into sign_in_method (row_id, kind, label, enabled) values ('stylehr-made-up', 'delegated', 'StyleHR', true)`
     await sql`insert into sign_in_identity (id, person_id, method, subject, sign_in_name, linked_by) values ('sid-asha', ${asha.user!}, 'stylehr-made-up', 'sub-asha', 'EMP0412', 'Administrator')`
@@ -56,12 +56,12 @@ describe('what the drawer shows', () => {
     expect(body).toMatchObject({
       id, app: 'Featherbase', app_name: 'featherbase', declined: null,
       person: { id: asha.user, full_name: 'Asha Made-up', email: 'asha.made-up@example.com' },
-      roles_held: ['Tasker Member'],
+      roles_held: ['Notes Member'],
     })
     expect(body.sign_ins).toEqual(expect.arrayContaining([{ method: 'StyleHR', sign_in_name: 'EMP0412' }]))
     expect(body.sign_ins).not.toEqual(expect.arrayContaining([expect.objectContaining({ sign_in_name: 'EMP0001' })]))
     expect(typeof body.asked_at).toBe('string')
-    expect(body.role_choices).toEqual(expect.arrayContaining(['Master Data Editor', 'System Manager', 'Tasker Member']))
+    expect(body.role_choices).toEqual(expect.arrayContaining(['Master Data Editor', 'System Manager', 'Notes Member']))
     for (const automatic of ['Administrator', 'All', 'Guest']) expect(body.role_choices).not.toContain(automatic)
     expect(body.apps).toEqual([])
   })
@@ -127,15 +127,15 @@ describe('approve', () => {
   test('gives the ticked roles, keeps the ones they had, records an activity row, sends no mail and closes the request', async ({ admin, createUser }) => {
     quiet()
     await role('Master Data Editor')
-    await role('Tasker Member')
-    const asha = await createUser({ email: 'asha.three@example.com', roles: ['Tasker Member'] })
+    await role('Notes Member')
+    const asha = await createUser({ email: 'asha.three@example.com', roles: ['Notes Member'] })
     // A role with no grant does not open Featherbase, so the request stays
     // until it opens (item 9).
     const id = await waiting(asha.user!)
     const sent = mailed.length
     const res = await decide(admin, id, 'approve', { roles: ['Master Data Editor'] })
     await expectStatus(res, 200)
-    expect(await rolesOf(asha.user!)).toEqual(['Master Data Editor', 'Tasker Member'])
+    expect(await rolesOf(asha.user!)).toEqual(['Master Data Editor', 'Notes Member'])
     const rows = await activity(asha.user!)
     expect(rows.filter((r) => String(r.operation).startsWith('access_granted'))).toHaveLength(1)
     expect(rows.at(-1)).toMatchObject({ user: admin.user ?? 'Administrator' })
@@ -167,13 +167,13 @@ describe('approve', () => {
 
   test('nothing new picked, an unknown role or an automatic role is refused', async ({ admin, createUser }) => {
     quiet()
-    await role('Tasker Member')
-    const asha = await createUser({ email: 'asha.six@example.com', roles: ['Tasker Member'] })
+    await role('Notes Member')
+    const asha = await createUser({ email: 'asha.six@example.com', roles: ['Notes Member'] })
     const id = await waiting(asha.user!)
-    for (const body of [{}, { roles: [] }, { roles: ['Tasker Member'] }, { roles: ['No Such Role'] }, { roles: ['Administrator'] }, { roles: ['All'] }, { roles: 'x' },
+    for (const body of [{}, { roles: [] }, { roles: ['Notes Member'] }, { roles: ['No Such Role'] }, { roles: ['Administrator'] }, { roles: ['All'] }, { roles: 'x' },
       { grants: [{ app: 'featherbase', choice: 'anything' }] }, { grants: [{ app: 'no_such_app', choice: 'x' }] }])
       expect((await decide(admin, id, 'approve', body)).status).toBe(417)
-    expect(await rolesOf(asha.user!)).toEqual(['Tasker Member'])
+    expect(await rolesOf(asha.user!)).toEqual(['Notes Member'])
   })
 
   test('only a System Manager may approve', async ({ createUser }) => {
@@ -333,15 +333,19 @@ describe("an app's own access in the drawer (#1173)", () => {
     expect(await response.json()).toEqual({ dismissed: id })
   })
 
-  test("an opener that is not one of the app's own roles is refused", async () => {
+  // ADR 0030: the opener may be any role, another package's included, but it is given to people, so never a platform role.
+  test.each([
+    ['System Manager', "The app's access opener is given to people, so it cannot be the platform role System Manager"],
+    ['Tickets Support', undefined],
+  ])('an opener of %s: refused only when it is a platform role', async (opener, error) => {
     const copy = await mkdtemp(join(tmpdir(), 'grant-opener-'))
     try {
       await cp(resolve('../..', 'test-apps/grant-proof'), copy, { recursive: true })
       const manifest = JSON.parse(await readFile(join(copy, 'featherbase.json'), 'utf8'))
-      manifest.access.grant.opener = 'System Manager'
+      manifest.access.grant.opener = opener
       await writeFile(join(copy, 'featherbase.json'), JSON.stringify(manifest))
-      expect(await discoverPackages([copy])).toEqual([
-        expect.objectContaining({ error: "The app's access opener must be one of its own roles: System Manager" })])
+      const [found] = await discoverPackages([copy])
+      expect((found as { error?: string } | undefined)?.error).toBe(error)
     } finally { await rm(copy, { recursive: true, force: true }) }
   })
 

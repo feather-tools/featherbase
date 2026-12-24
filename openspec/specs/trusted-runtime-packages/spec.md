@@ -1,8 +1,8 @@
-# Trusted Runtime Packages
+# Trusted Runtime Apps
 
 ## Purpose
 
-An app such as Tasker is built and delivered on its own, separately from
+An app such as Tickets is built and delivered on its own, separately from
 Featherbase itself. Installing it, opening it, upgrading it, and turning it
 off keeps its data safe, keeps it out of every other app's way, and never
 requires rebuilding Featherbase. Featherbase only installs apps that have
@@ -18,8 +18,8 @@ access to, SHALL NOT appear in anyone's app catalog.
 
 #### Scenario: Only the accessible apps show up
 
-- **WHEN** an admin installs Tasker and gives a colleague access to it
-- **THEN** the colleague sees Tasker in their app catalog and can open it
+- **WHEN** an admin installs an app and gives a colleague access to it
+- **THEN** the colleague sees the app in their app catalog and can open it
 - **AND** someone without access does not see it there
 
 ### Requirement: Disabling keeps the data safe
@@ -30,16 +30,16 @@ it holds untouched.
 
 #### Scenario: A stale tab can't sneak a write through
 
-- **WHEN** an admin disables Tasker while a colleague still has it open, and
+- **WHEN** an admin disables an app while a colleague still has it open, and
   that colleague tries to save a change
 - **THEN** the save is refused
-- **AND** every row Tasker held before is still there afterward
+- **AND** every row the app held before is still there afterward
 
 #### Scenario: A turned-off app can't be opened
 
-- **WHEN** an admin turns Tasker off and a colleague then opens its address
+- **WHEN** an admin turns an app off and a colleague then opens its address
 - **THEN** they are told it is unavailable and that its data is kept
-- **AND** Tasker is no longer in their app catalog
+- **AND** the app is no longer in their app catalog
 
 ### Requirement: Re-enabling needs the app's code in place
 
@@ -49,23 +49,10 @@ and its data SHALL stay intact and untouched until it's restored.
 
 #### Scenario: Code goes missing and comes back
 
-- **WHEN** Tasker's code is unavailable during a restart and is restored on
+- **WHEN** an app's code is unavailable during a restart and is restored on
   the next one
-- **THEN** Tasker stays unavailable in between
+- **THEN** the app stays unavailable in between
 - **AND** once restored, its work is exactly as it was, with nothing run twice
-
-### Requirement: Removing an app isn't offered yet
-
-Featherbase SHALL only let an admin disable or re-enable an app that has its
-own separately delivered code — never remove it or delete its data. Only an
-older, simpler kind of add-on (plain data with no separate code) can be
-removed this way, and it SHALL refuse to remove one of these more capable
-apps.
-
-#### Scenario: Removal is refused
-
-- **WHEN** an admin tries to remove an installed app that has its own code
-- **THEN** Featherbase refuses and says to disable it instead
 
 ### Requirement: Preview an upgrade before applying it
 
@@ -91,9 +78,9 @@ previous version — until the admin explicitly activates the new one.
 
 #### Scenario: Existing rows survive, extra fields start empty
 
-- **WHEN** Tasker is upgraded to a version that adds an optional project
-  description
-- **THEN** every existing project keeps its data
+- **WHEN** an app is upgraded to a version that adds an optional description
+  to one of its tables
+- **THEN** every existing row of that table keeps its data
 - **AND** the new description starts empty until someone fills it in
 
 #### Scenario: Turning it on is a separate, explicit step
@@ -152,53 +139,6 @@ current address and keeping the rest of what was being looked at intact.
 - **THEN** it lands on the same screen at the current address, showing the
   same thing that link pointed to
 
-### Requirement: A new access rule needs a new, reviewed version
-
-An app SHALL only gain a new access rule — such as who may read or act on
-one of its tables — by shipping a new version; Featherbase SHALL NOT let an
-already-installed version quietly pick up a rule it didn't originally
-declare. Deploying a version is its review: an upgrade SHALL apply the new or
-wider access that version declares for the roles it declares, and SHALL
-refuse any for everyone, for signed-out visitors, for a platform role or for
-a role the app doesn't declare.
-
-#### Normative details for the whole requirement
-
-A new version MAY withdraw a rule its predecessor
-declared; applying it SHALL remove only the grant that app created, and
-record the withdrawal in the activity log. Every rule an upgrade adds SHALL be
-listed in its preview and the deploy's log, and recorded in the activity log.
-This holds while Featherbase serves one client with one System Manager, and is
-to be revisited before a second.
-
-#### Scenario: An old version can't gain a new rule for free
-
-- **WHEN** an app adds an access rule that its currently installed version
-  never declared
-- **THEN** using it requires installing that new version, previewed and
-  turned on like any other upgrade
-
-#### Scenario: A new version lets an existing role edit
-
-- **WHEN** an upgrade's version lets the app's Reviewers role, which could
-  only read tasks, also edit them
-- **THEN** the preview lists that access, and after the upgrade reviewers can
-  edit tasks
-- **AND** the activity log records the access added
-
-#### Scenario: A new version can't open a table to everyone
-
-- **WHEN** an upgrade's version lets every signed-in person edit tasks
-- **THEN** the preview is refused, and the installed version is unchanged
-
-#### Scenario: A new version can withdraw a rule
-
-- **WHEN** an upgrade's new version no longer declares an access rule its
-  installed version declared
-- **THEN** the preview lists the rule as withdrawn
-- **AND** applying the upgrade removes the grant the app created, and no other
-- **AND** the activity log records the withdrawal
-
 ### Requirement: A row with retained activity or an outdated view resists deletion
 
 A row in an installed app's table SHALL NOT be deleted while it has a
@@ -219,7 +159,7 @@ delete was made against an out-of-date view of it.
 
 ### Requirement: explicit_runtime_policy_upgrade
 
-Package discovery SHALL validate read/action policy and required callback
+App discovery SHALL validate read/action policy and required callback
 declarations as immutable artifact contents.
 
 #### Normative details for the whole requirement
@@ -229,15 +169,9 @@ implicit unscoped grants. The host SHALL recognize exact historical version-1
 artifacts for predecessor verification and reviewed upgrade planning without
 executing undeclared actions. Install/restart SHALL expose their policy-upgrade
 diagnostic while preserving data and unaffected contributions. Adding explicit
-policies SHALL require a new package version and ordinary preview, upgrade and
+policies SHALL require a new app version and ordinary preview, upgrade and
 activation; stored artifacts SHALL NOT be rewritten or automatically upgraded.
 Pending/obsolete clients SHALL retain existing fail-closed identity behavior.
-
-#### Scenario: tasker_policy_upgrade_preserves_work
-- **WHEN** exact Tasker 2.0.0 is upgraded to a new artifact with explicit Table
-  policies through a code-only cumulative migration and activated
-- **THEN** existing work and retry identities remain intact and actions execute
-  under current Table permissions, without imposing store roles on Tasker
 
 #### Scenario: historical_artifact_is_not_relabelled
 - **WHEN** a policy is inserted into an installed artifact without a new version
@@ -280,24 +214,10 @@ only to administrators. An ordinary member sees only the apps they may open.
 
 #### Scenario: A member can't turn an app off
 
-- **WHEN** an ordinary member tries to turn Tasker off or preview an upgrade
+- **WHEN** an ordinary member tries to turn an app off or preview an upgrade
   of it
 - **THEN** it is refused
-- **AND** Tasker stays on
-
-### Requirement: Customizing an app's table can't change what it is
-
-An admin SHALL be able to adjust how an app's table is presented, such as its
-label, but SHALL NOT be able to change its name, where its data is kept or
-which app it belongs to. A change of that kind already on record SHALL be
-refused rather than applied.
-
-#### Scenario: Relabel, but not rename
-
-- **WHEN** an admin gives one of an app's tables a new label and also tries
-  to rename it
-- **THEN** the new label shows
-- **AND** the rename is refused and the table keeps its name
+- **AND** the app stays on
 
 ### Requirement: Access an app grants lasts only while it is on
 
@@ -307,10 +227,10 @@ withdraw that access, unless another app that is still on grants the same.
 
 #### Scenario: Turning off the only app that grants it
 
-- **WHEN** Tasker is the only app letting members read comments and an admin
-  turns Tasker off
+- **WHEN** an app is the only app letting members read comments and an admin
+  turns it off
 - **THEN** members can no longer read comments
-- **AND** turning Tasker back on gives that access back
+- **AND** turning the app back on gives that access back
 
 ### Requirement: Changing an app waits for work already under way
 
@@ -367,13 +287,12 @@ activated; the admin turns it back on separately.
 
 ### Requirement: An app can give its staff tabs on a phone
 
-An app MAY name the few places its staff move between, each with a short label
-and one of Featherbase's icons. On a phone, Featherbase SHALL show them as a
-row of tabs within reach of a thumb on that app's pages, with the open one
-marked, and SHALL show none for an app that names none or on a wider screen.
-An app SHALL NOT be accepted when its tabs could not be shown safely: fewer than
-two or more than five, a label too long to fit, or a tab that leads outside the
-app.
+An app MAY name the few pages of this site its staff move between, each with a
+short label and one of Featherbase's icons. On a phone, Featherbase SHALL show
+them as a row of tabs within thumb's reach on that app's pages, the open one
+marked, and none for an app that names none or on a wider screen. An app SHALL
+NOT be accepted with fewer than two tabs or more than five, a label too long to
+fit, or a tab that leads to another site.
 
 #### Scenario: A store app's tabs on a phone
 
@@ -384,8 +303,7 @@ app.
 
 #### Scenario: A tab that leads outside the app is refused
 
-- **WHEN** an administrator installs an app whose tab leads to the Admin screens
-  or to another site
+- **WHEN** an administrator installs an app whose tab leads outside the app to another site (a page of this site, the Admin screens included, is fine)
 - **THEN** the app is not accepted, and nothing of it is installed
 
 ### Requirement: An upgrade can reshape the app's own tables
@@ -476,11 +394,26 @@ Installing a version of an app directly and upgrading to it from an earlier
 version, one version at a time, SHALL give exactly the same tables, columns,
 rules and access.
 
+#### Normative details for the whole requirement
+
+A Table the app took over from the instance is the one exception: it SHALL
+also keep the columns and property values the instance gave it that the app
+does not declare or declares differently, listed as differences. Every other
+column, rule and access is the same by either route.
+
 #### Scenario: Two routes, one result
 
 - **WHEN** one instance installs version 0.3.0 of an app and another installs
   0.1.0 and upgrades to 0.2.0 and then 0.3.0
 - **THEN** both have the same tables, columns, rules and access
+
+#### Scenario: An adopted Table keeps what the instance added
+
+- **WHEN** one instance installs an app that declares Site with nothing there
+  before, and another installs it over a hand-made Site with an extra column
+  "region"
+- **THEN** both Site Tables have every column the app declares
+- **AND** only the second also has "region", listed as the instance's own
 
 ### Requirement: A new table arrives with the access its version declares
 
@@ -500,9 +433,11 @@ Featherbase-owned relations and functions SHALL live in PostgreSQL schema
 #### Normative details for the whole requirement
 
 A fresh install SHALL create them there. Core logical identities
-SHALL remain compatible and unqualified; application logical and physical
-identities SHALL remain scoped. Runtime and migration paths SHALL resolve physical
-relations deterministically without pooled mutable `search_path` routing.
+SHALL remain compatible and unqualified; an app's prefixed logical and
+physical identities SHALL remain scoped to the app. A Table an app declares by
+a plain name SHALL be stored as the instance's own Tables are, under that
+name. Runtime and migration paths SHALL resolve physical relations
+deterministically without pooled mutable `search_path` routing.
 Security-definer functions SHALL restrict name resolution and explicitly address
 their dependencies.
 
@@ -568,17 +503,6 @@ SHALL keep a cadence an admin chose.
 - **THEN** the upgrade preview lists all three changes, and once the new
   version is turned on the scheduled jobs page matches it
 
-### Requirement: An upgrade can't give a job new access
-
-An upgrade SHALL NOT let a job do something its installed version was not
-allowed to do; a job that would gain access SHALL need a reviewed install.
-
-#### Scenario: A job that would gain the right to disable people
-
-- **WHEN** the new version of an app lets a job disable people when the
-  installed version only let it see them
-- **THEN** the upgrade preview is refused and says why
-
 ### Requirement: A job name belongs to one owner
 
 An app SHALL NOT take the name of a scheduled job that Featherbase or another
@@ -607,10 +531,10 @@ Then the platform destination is named "Featherbase"
 #### Scenario: An installed app preserves the platform name
 
 ```gherkin
-Given the user is a System Manager with Tasker installed
-When the user inspects the destination switcher while using Tasker
+Given the user is a System Manager with Tickets installed
+When the user inspects the destination switcher while using Tickets
 Then the platform destination is named "Featherbase"
-And Tasker retains its own app name
+And Tickets retains its own app name
 ```
 
 ### Requirement: An app owns its screen under the shared top bar
@@ -620,26 +544,26 @@ An app SHALL own its address, document, state, content and styling outside share
 #### Scenario: A missing piece stays missing
 
 ```gherkin
-Given the user is using Tasker
-When a piece of Tasker's content cannot load
+Given the user is using Tickets
+When a piece of Tickets' content cannot load
 Then that piece is shown as missing
-And neither Tasker's home nor Featherbase replaces it
+And neither Tickets' home nor Featherbase replaces it
 ```
 
 #### Scenario: Signing in returns to the app that was opened
 
 ```gherkin
 Given the user is signed out
-When the user opens a nested Tasker address with a selected task and signs in
-Then the same address and selected task survive refreshing the page
+When the user opens a nested Tickets address with a selected ticket and signs in
+Then the same address and selected ticket survive refreshing the page
 ```
 
 #### Scenario: An app can be delivered without rebuilding core
 
 ```gherkin
-Given Featherbase has been built without Tasker's client files
-When built Tasker is installed
-Then Tasker opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
+Given Featherbase has been built without Tickets' client files
+When built Tickets is installed
+Then Tickets opens with the shared navigation without rebuilding Featherbase or adding an app-specific platform route
 ```
 
 ### Requirement: An app's page follows the person's theme
@@ -701,9 +625,9 @@ Then they are the dark theme's green
 #### Scenario: An app that names no accent keeps Featherbase's
 
 ```gherkin
-Given Tasker names no accent
-When the user opens Tasker
-Then Tasker's selected view in the shared navigation is Featherbase's own blue
+Given an app names no accent
+When the user opens that app
+Then the app's selected view in the shared navigation is Featherbase's own blue
 ```
 
 #### Scenario: An accent Featherbase does not provide is refused
@@ -759,29 +683,6 @@ When the deploy pipeline delivers version 1 with a changed declaration
 Then the delivery is refused, asks for an ordinary deploy, and the app's page is unchanged
 ```
 
-### Requirement: An upgrade can create a role the instance doesn't have
-An upgrade SHALL create each role its new version declares and its installed version did not, with the access the
-version declares for it, and the preview SHALL list it. Only a role new to the instance qualifies, never a platform
-role, so the new role starts with nobody holding it. When a role of that name already exists, the upgrade SHALL be
-refused, naming it, and change nothing.
-
-#### Scenario: A new reader role arrives with its access
-
-- **WHEN** an upgrade's version declares a new Auditor role that may read the app's existing Tasks table
-- **THEN** the preview lists the role and its access
-- **AND** after the upgrade the role exists, held by nobody, and anyone later given it can read tasks
-
-#### Scenario: A role of the same name already exists
-
-- **WHEN** an upgrade's version declares a new Auditor role and the instance already has a role called Auditor
-- **THEN** the preview and the upgrade are refused, naming the role
-- **AND** the installed version and its access are unchanged
-
-#### Scenario: A new role can bring write access to an existing table
-
-- **WHEN** an upgrade's version declares a new Auditor role that may edit the app's existing Tasks table
-- **THEN** after the upgrade the Auditor role exists and anyone given it can edit tasks
-
 ### Requirement: A save rule knows the writer's roles
 An app's save rule (validator) SHALL be told the roles the writer holds, read fresh for that save, so the rule can treat writers differently.
 
@@ -793,15 +694,16 @@ An app's save rule (validator) SHALL be told the roles the writer holds, read fr
 ### Requirement: The app that says who people are names their business role
 
 The app that says who people are (`people.describe`, #1267) MAY name, for each
-job, the business role it gives (#1218) as a record. Featherbase SHALL show a
-job's store and business role only where the viewer may read that record, by
-the record's own title, and SHALL wait about 300 ms for the app in search,
+job, the business role it gives (#1218) as a record. A person's line SHALL
+name the job's business role and store by the records' own titles, to everyone
+signed in; the Person page SHALL link each only where the viewer may read it.
+Featherbase SHALL wait about 300 ms for the app in search,
 showing its own layer alone when the app is off, failing or late (#1345).
 
 #### Scenario: A business role the viewer may read
 
 - **WHEN** Dash says a person's job gives the business role Store Manager, at a store the viewer may not read
-- **THEN** the person reads "Store Manager" and no store
+- **THEN** the person's line reads "Store Manager" at that store, and the Person page names no store
 
 #### Scenario: A slow app
 
@@ -864,8 +766,547 @@ An app SHALL fix rows only in its own tables, never Featherbase's, another app's
 - **WHEN** a new version changes a reason's direction but has no step that says so
 - **THEN** the upgrade is refused before anything runs
 
+### Requirement: An upgrade applies the access its version declares
+
+An app SHALL only gain a new access rule — such as who may read or act on
+one of its tables — by shipping a new version; Featherbase SHALL NOT let an
+already-installed version quietly pick up a rule it didn't originally
+declare. Deploying a version is its review: an upgrade SHALL apply every rule
+that version adds, for any role on any table.
+
+#### Normative details for the whole requirement
+
+A new version MAY withdraw a rule its predecessor
+declared; applying it SHALL remove only the grant that app created, and
+record the withdrawal in the activity log. Every rule an upgrade adds SHALL be
+listed in its preview and the deploy's log, and recorded in the activity log.
+
+#### Scenario: An old version can't gain a new rule for free
+
+- **WHEN** an app adds an access rule that its currently installed version
+  never declared
+- **THEN** using it requires installing that new version, previewed and
+  turned on like any other upgrade
+
+#### Scenario: A new version lets an existing role edit
+
+- **WHEN** an upgrade's version lets the app's Reviewers role, which could
+  only read tasks, also edit them
+- **THEN** the preview lists that access, and after the upgrade reviewers can
+  edit tasks
+- **AND** the activity log records the access added
+
+#### Scenario: A rule for everyone shows before it applies
+
+```gherkin
+Given an installed app whose version lets every signed-in person read its tasks
+When the user previews a version that lets every signed-in person edit them
+Then the preview lists that rule
+And after the upgrade every signed-in person can edit the tasks
+And the activity log records the rule added
+```
+
+#### Scenario: A new version can withdraw a rule
+
+- **WHEN** an upgrade's new version no longer declares an access rule its
+  installed version declared
+- **THEN** the preview lists the rule as withdrawn
+- **AND** applying the upgrade removes the grant the app created, and no other
+- **AND** the activity log records the withdrawal
+
+### Requirement: An admin can rename an app's table
+
+An admin SHALL be able to rename an app's table. It stays the app's table, its rows, history, links (another app's included) and access follow it, and the access log records who renamed it. A table named with the app's prefix keeps that prefix; a plainly named table the app took over keeps a plain name.
+
+#### Scenario: A renamed master table keeps another app's links
+
+```gherkin
+Given an app with a Site table, and another app whose visits each link to a site
+When the user renames Site to Location
+Then each visit still links to its site, now in Location
+And the access log records that the user renamed Site to Location
+```
+
+### Requirement: Differences from what an app declares show before its upgrade
+
+Where an instance's tables of an app no longer match what the app declares — a table renamed or deleted, a column added, renamed or removed by hand — the app's upgrade preview SHALL list each difference, and so SHALL the message of a preview that is refused.
+
+#### Scenario: A renamed table shows in the next preview
+
+```gherkin
+Given the user renamed an app's Task table to Job
+When the user previews the app's next version
+Then the preview says the app's Task table is missing
+And it says Job is a table the app does not declare
+```
+
+### Requirement: An upgrade can give a job new access, and says so
+
+An upgrade SHALL let an app's job gain the access its new version declares. The preview SHALL list each gain, and the activity log SHALL record it when the upgrade is applied.
+
+#### Scenario: A job's new right to disable people is listed
+
+```gherkin
+Given an installed app whose job may only see people
+When the user previews a version that lets the job disable people
+Then the preview lists the job gaining the right to disable people
+And once the upgrade is applied, the activity log records the gain
+```
+
+### Requirement: An app takes over an existing Table that belongs to no app
+
+An app SHALL be able to declare a Table by a plain name, as it stands on an
+instance, such as "Site". Installing or upgrading an app that declares such a
+Table, when a Table of that name already exists and belongs to no app, SHALL
+make it the app's Table without changing, moving or deleting a single row.
+Its links, comments, history and grants SHALL stay as they were.
+
+#### Normative details for the whole requirement
+
+- A column the app declares and the Table lacks SHALL be added.
+- A column the Table has and the app does not declare SHALL be kept, as the
+  instance's own column.
+- A property the app declares (of the Table or of a column it shares with the
+  Table) and the Table holds differently SHALL keep the instance's value, and
+  the difference SHALL be listed. A property the app does not declare is never
+  a difference.
+- The Table's module, the order of its list and whether it keeps history are
+  the exception: when the app declares them, they SHALL take the app's value,
+  and the difference SHALL still be listed.
+- A difference SHALL never refuse the install. A Table that belongs to
+  another app, one of Featherbase's own Tables, or a Table of another kind (a
+  view, a Settings Table, a Table read from an outside source) SHALL still be
+  refused, naming the Table and why.
+- Before an install, the app's catalog entry SHALL list each Table it would
+  take over with its differences; an upgrade's preview SHALL do the same for
+  a Table the upgrade adds. Each takeover SHALL be written to the activity
+  log, and a deploy SHALL print it.
+- A plainly named app Table SHALL stay readable and writable while its app is
+  turned off: it is the instance's Table that the app maintains.
+
+#### Scenario: A hand-made Site becomes the app's
+
+- **WHEN** an instance has a hand-made Site Table with 3 rows, a column
+  "region" and a link from Employee, and an app declaring Site with columns
+  "site_name" and "opened_on" is installed
+- **THEN** Site belongs to the app and still holds the same 3 rows
+- **AND** "opened_on" is added, "region" is kept as the instance's own column,
+  and the link from Employee and the grants on Site still work
+
+#### Scenario: A different label is shown, not refused
+
+- **WHEN** the hand-made Site column "site_name" is labelled "Site Name" and
+  the app declares it as "Name"
+- **THEN** the install succeeds and the column is still labelled "Site Name"
+- **AND** the catalog entry before the install and the activity log after it
+  both say the label differs
+
+#### Scenario: A taken-over Site takes the app's order
+
+```gherkin
+Given a hand-made Site listed newest first
+When the user installs an app that declares Site listed by name, A to Z
+Then the Site list is sorted by name, A to Z
+And the install lists the order as different here
+```
+
+#### Scenario: A taken-over Site moves into the app's module
+
+```gherkin
+Given a hand-made Site in the Organisation module
+When the user installs an app that declares Site in its Places module
+Then Site is in the Places module
+And the install lists the module as different here
+```
+
+#### Scenario: Another app's Table is refused
+
+- **WHEN** an app declares Site and Site already belongs to another app
+- **THEN** the install is refused, saying Site belongs to that app
+- **AND** nothing of the app is left behind
+
+#### Scenario: Deploying again changes nothing
+
+- **WHEN** a deploy that adopted Site runs a second time
+- **THEN** it reports the app already installed and Site is unchanged
+
+### Requirement: An app sets how its table's list is ordered and whether it keeps history
+
+An app SHALL be able to declare, for each of its tables, the column its list
+is sorted by, the order (first to last or last to first), and whether the
+table keeps a history of changes. Installing the app SHALL apply them; a new
+version SHALL change them only through a step its upgrade preview lists.
+
+#### Scenario: A declared order and history apply on install
+
+```gherkin
+Given an app that declares its visits are listed by visit date, oldest first, and keep no history
+When the user installs it
+Then the visit list shows the oldest visit first
+And editing a visit records no history
+```
+
+#### Scenario: A new version changes the order
+
+```gherkin
+Given an installed app whose visits are listed newest first
+When the user previews a version that lists them oldest first
+Then the preview lists the change of order
+And once the upgrade is applied, the visit list shows the oldest visit first
+```
+
+### Requirement: An app's link to another app's table can be optional
+
+An app SHALL be able to mark a link to another app's table as optional. The
+app SHALL install without that table, and the column SHALL hold plain values
+until the table exists; then it SHALL become a link.
+
+#### Normative details for the whole requirement
+
+- The link SHALL be made after any install or upgrade once the table exists
+  and each value in the column names one of its rows. While a value names no
+  row, the column SHALL stay plain, the activity log SHALL say how many values
+  name no row, and the next install or upgrade SHALL try again.
+- An optional link to a table that already exists SHALL be a link from the
+  start.
+
+#### Scenario: An app installs without the app it links to
+
+```gherkin
+Given an app whose visits name a store, linked optionally to another app's stores
+When the user installs it without the stores app
+Then the install succeeds
+And a visit's store is saved as plain text
+```
+
+#### Scenario: The link appears with the other app
+
+```gherkin
+Given the visits app installed without the stores app
+When the user installs the stores app
+Then a visit's store is a link to one of its stores
+```
+
+### Requirement: A grant on a table that isn't there yet waits for it
+
+An app SHALL install, and upgrade, with a grant on a table the instance doesn't
+have yet, such as another app's. The grant SHALL wait, the activity log saying
+so, and SHALL be applied after the first install or upgrade that brings the
+table.
+
+#### Scenario: An app installs before the tables its role reads
+
+```gherkin
+Given an app whose reviewer role may read another app's stores
+When the user installs it without the stores app
+Then the install succeeds
+And the activity log says the reviewers' access to stores waits for that table
+```
+
+#### Scenario: A waiting grant applies when its table arrives
+
+```gherkin
+Given the reviewing app installed without the stores app
+When the user installs the stores app
+Then a reviewer can read stores
+```
+
+### Requirement: An upgrade can create a role, or use one the instance has
+An upgrade SHALL create each role its new version declares and its installed version did not, with the access the
+version declares for it, and the preview SHALL list it. Only a role new to the instance is created, never a platform
+role, so the new role starts with nobody holding it. A role of that name the instance already has SHALL be used as it
+is, with the access the version declares added to it: the preview SHALL say it is used, and uninstalling the app SHALL
+leave it.
+
+#### Scenario: A new reader role arrives with its access
+
+- **WHEN** an upgrade's version declares a new Auditor role that may read the app's existing Tasks table
+- **THEN** the preview lists the role and its access
+- **AND** after the upgrade the role exists, held by nobody, and anyone later given it can read tasks
+
+#### Scenario: An existing role is used, not refused
+
+```gherkin
+Given an installed app, and an Auditor role the instance already has
+When the user previews a version that declares the Auditor role, who may read tasks
+Then the preview says the existing Auditor role is used
+And after the upgrade anyone holding the Auditor role can read tasks
+```
+
+#### Scenario: A new role can bring write access to an existing table
+
+- **WHEN** an upgrade's version declares a new Auditor role that may edit the app's existing Tasks table
+- **THEN** after the upgrade the Auditor role exists and anyone given it can edit tasks
+
+### Requirement: Other apps keep reading a Table an app takes over
+
+When an app takes over a plainly named Table, every other installed app that
+read it SHALL read it as before: the same read SHALL give the same answer.
+Ownership SHALL never decide whether another app may read a Table; the
+instance's `linked_tables` setting and the reading app's declaration do.
+
+#### Normative details for the whole requirement
+
+- A base-Table read of a linked Table SHALL be answered the same before and
+  after another app takes it over.
+- A scope provider SHALL read, unmarked, a Table it names as read unmarked
+  whoever owns it, except one of its own app's Tables, which must carry the
+  decides-scope mark.
+- Before an install, the app's catalog entry SHALL name, for each Table it
+  would take over, the installed apps that read that Table (as a linked base
+  Table or from their scope provider).
+
+#### Scenario: A base-Table read answers the same after another app takes the Table over
+
+```gherkin
+Given a hand-made Placement Table with one row, which an installed app reads as a linked base Table
+When another app that declares Placement is installed and takes it over
+Then the first app's read returns the same row as before
+```
+
+#### Scenario: A scope provider's unmarked Table stays available after another app takes it over
+
+```gherkin
+Given a scope provider that names a hand-made Table as read unmarked
+When another app takes that Table over
+Then the Table is still available to the provider and the person's scope is the same as before
+```
+
+#### Scenario: The preview names the apps that read a Table it would take over
+
+```gherkin
+Given an installed app that reads Placement as a linked base Table
+When the catalog lists an app not yet installed that declares Placement
+Then that app's catalog entry shows Placement as taken over and names the installed app that reads it
+```
+
+### Requirement: What an app names is decided by permissions, not by who made it
+
+An app SHALL be able to name any role, page or stored Table of the instance, not
+only its own, wherever a person's permissions then decide what happens. Only the
+walls that stop two apps breaking each other on install or upgrade remain (ADR 0030).
+
+#### Normative details for the whole requirement
+
+This covers the approvers and the opener of its access requests (never a platform
+role), the roles for its sidebar rows, View as and Act as (two different roles), the
+roles that load its datasets, a record page for a row of any Table at any page of this
+site, the Tables its authorization reads dimensions and facts from, and the Tables a
+job reads every row of (stored here, not Featherbase's own), the Tables a document job
+reads as each owner, a notice links to, or a read notes in the Request Log.
+
+#### Scenario: An approver role from elsewhere
+
+- **WHEN** an app names Store Lead, a role it does not declare, as the approver of its access requests, and someone asks for access
+- **THEN** the app is accepted, and the people holding Store Lead are asked
+
+#### Scenario: A job reads another Table only as far as each owner may
+
+- **WHEN** an app's document job reads a Table another app made, for each owner
+- **THEN** an owner without a grant on that Table gets a refusal, and once granted reads it
+
+### Requirement: An app can add visible rules to a Table that is not its own
+
+An app SHALL be able to add a save rule (a validator) and a delete-and-rename rule
+(a destructive guard) to a Table that is not its own, only by declaring each in its
+`featherbase.json` `rules`, with one line saying what it checks or refuses.
+
+#### Normative details for the whole requirement
+
+Such rules run after the Table's own rules, ordered by app name, whatever order the
+apps were installed or started in. Each refusal begins "Rule from <app title>:". While
+the app is switched off its rules do not run, wherever it was switched off. The Table's
+rules list (`GET /api/table_def/:name/rules`) gives them to anyone who may read the
+Table, in the order they run, each marked paused while its app is off. A rule SHALL name
+one Table, never `*`. Renaming the Table stops its rules from other apps: the rename
+dialog names them before the rename, and the rename's answer lists them.
+
+#### Scenario: An undeclared rule is refused
+
+- **WHEN** an app's server module exports a validator for a Table that is not its own, and its `rules` do not declare it
+- **THEN** the app is not accepted, and the refusal says to declare it in rules
+
+#### Scenario: Two apps' rules run in a fixed order and name themselves
+
+- **WHEN** two apps both add rules to Store, and a save breaks the first app's rule
+- **THEN** the save is refused with "Rule from <that app>: …", and the rules always run in app-name order
+
+#### Scenario: A switched-off app's rule pauses
+
+- **WHEN** an administrator switches off one of those apps
+- **THEN** its rule no longer refuses saves, and Store's rules list shows it as paused
+
+#### Scenario: Renaming a Table names the rules that stop
+
+- **WHEN** a System Manager opens the rename dialog of a Table two apps add rules to
+- **THEN** the dialog names both apps' rules as stopping under the new name, and after the rename they no longer run
+
+### Requirement: A Table an app took over rests while the app is off
+
+A plainly named Table an app took over (adopted) SHALL be refused while that app is
+switched off, as the app's own Tables are, and SHALL be back once it is switched on.
+
+#### Scenario: An adopted Table while its app is off
+
+- **WHEN** an app took over Store and an administrator switches the app off
+- **THEN** reading or saving Store is refused until the app is switched back on
+
+### Requirement: Uninstalling an app stops at another Table's link
+
+Uninstalling an app SHALL be refused while a Table that is not the app's links to one of
+the app's Tables, naming the Table and column that link, and SHALL remove nothing.
+
+#### Scenario: A link from the instance stops an uninstall
+
+- **WHEN** an instance Table links to one of the app's Tables and an administrator uninstalls the app
+- **THEN** the uninstall is refused, naming the link, and the app and its Tables stay
+
+### Requirement: An app's page shows a record's tags as the Admin does
+
+An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
+
+#### Scenario: A record's tags are the same on an app's page and in the Admin
+
+```gherkin
+Given a Task of the app "other", whose Table offers tags
+When the Task is tagged "cold" on the app's page
+Then the Admin's form for the Task shows the tag "cold"
+When the Task is tagged "fragile" in the Admin
+Then the app's page shows "cold" and "fragile"
+```
+
+### Requirement: Remove an app that is switched off
+
+A System Manager SHALL be able to remove an app that is switched off, even when its code is no longer there. Everything the app created goes with it, for good.
+
+#### Scenario: An app whose code is gone is removed
+
+```gherkin
+Given the user is a System Manager with an app that is switched off
+And its Table holds two rows, one with a comment and a file
+And the app's code is no longer delivered
+When the user removes the app, typing its name
+Then the app, its Table, its rows, the comment and the file are gone
+And the access log says who removed it and how many rows its Table held
+```
+
+#### Scenario: An app that is on is not removed
+
+```gherkin
+Given the user is a System Manager with an app that is switched on
+When the user asks to remove the app
+Then the user is told to switch it off first
+```
+
+#### Scenario: Installing it again starts clean
+
+```gherkin
+Given the user has removed an app whose rows were numbered 1 and 2
+When the user installs the app again and adds a row
+Then the row is numbered 1
+And nothing from before the removal is there
+```
+
+### Requirement: See what a removal does first
+
+Before removing an app, a System Manager SHALL see what goes, what stays and what stands in the way, with nothing changed. A removal SHALL only follow the exact preview it was confirmed against.
+
+#### Scenario: A row added after the preview asks for a new one
+
+```gherkin
+Given the user has previewed the removal of an app that is switched off
+And one of its rows has changed since
+When the user confirms that preview
+Then the removal is refused and asks for a new preview
+And every row is still there
+```
+
+### Requirement: A removal is refused while something depends on the app
+
+Featherbase SHALL refuse to remove an app while another app's Table, or one made by hand, links to one of its Tables, or a view stands on one. The refusal names each of them.
+
+#### Scenario: Another app links to it
+
+```gherkin
+Given the Visits app links to the Stores app's Table
+And the Stores app is switched off
+When the user previews the removal of the Stores app
+Then the preview names the Visits app's link as what stands in the way
+And removing the Stores app is refused
+```
+
+### Requirement: A removal takes only what the app created
+
+A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row.
+
+#### Scenario: A Table it took over is an ordinary Table again
+
+```gherkin
+Given the Places app took over the Table "Site", with three rows made before it
+And the Places app is switched off
+When the user removes the Places app
+Then "Site" still has its three rows
+And the user can add a fourth
+```
+
+#### Scenario: A renamed app leaves the old one behind
+
+```gherkin
+Given an app was renamed, so the old one and the new one are both installed
+And both use the role "Asset Reader"
+When the user removes the old app
+Then the new app's Table and its rows are untouched
+And people who hold "Asset Reader" can still read them
+```
+
+### Requirement: An app that is off stops only itself
+
+While an app is switched off, or can't run on this server, other apps' records that link to its
+records SHALL still open and save with those links as they are, and their nested rows SHALL still
+be listed. Its own records SHALL stay closed, and nothing they may point at SHALL be deleted. A
+link to records the app keeps private is outside this promise.
+
+#### Scenario: Another app's order still opens and saves
+
+```gherkin
+Given an order of the app "Shop" that links to a place of the app "Depot"
+And the app "Depot" is switched off
+When the user opens the order and changes its title
+Then the order has the new title
+And it still links to the same place
+```
+
+#### Scenario: A new link to a place waits for the app
+
+```gherkin
+Given an order of the app "Shop" that links to no place
+And the app "Depot" is switched off
+When the user links the order to a place of "Depot"
+Then the save is refused
+```
+
+#### Scenario: Nested rows of the other app are still listed
+
+```gherkin
+Given the orders of "Shop" and the trips of "Depot" both hold packing lines
+And the app "Depot" is switched off
+When the user lists the packing lines
+Then the lines of the orders are listed
+And the lines of the trips are not
+```
+
+#### Scenario: An order a trip points at is kept
+
+```gherkin
+Given a trip of the app "Depot" that links to an order of the app "Shop"
+And the app "Depot" is switched off
+When the user deletes the order, for good or not
+Then the delete is refused
+And the order is still there
+```
+
 ## Deferred
 
 Marketplace discovery, code signing, isolating untrusted code, running more
-than one server at once, removing an app or deleting its data outright, and
-letting an app remember its own settings are not built yet.
+than one server at once, and letting an app remember its own settings are not
+built yet.

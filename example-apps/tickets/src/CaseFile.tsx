@@ -12,18 +12,37 @@ import {
   type Detail,
   type RecordData,
 } from './api'
-import { configuredTypes, display, fields, kindLabel, person, short, stateLabel, time, type TicketAction } from './ticket-words'
+import { configuredTypes, display, fields, isPersonId, kindLabel, person, short, stateLabel, time, type TicketAction } from './ticket-words'
 import { Label, Structured, TypeSelect } from './ticket-fields'
 import { REPORT_FEEDBACK } from './report-feedback'
 import { ReportFeedbackFacts } from './report-feedback-facts'
 import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
-import { SubTicketsCard, TicketLink, subTicketsFact } from './sub-tickets'
-import { RecordLink } from '@featherbase/shop-floor'
+import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
+import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
-function Facts({ values, title }: { values: RecordData; title?: string }) {
+// State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
+// It is done while rendering, not in an effect: an effect also runs on mount, a moment after the ticket is drawn, and
+// would undo a choice made in that moment (Edit request chosen as the ticket appears stayed shut).
+function useResetWhenChanged(on: readonly unknown[], reset: () => void) {
+  const key = JSON.stringify(on)
+  const [seen, setSeen] = useState(key)
+  if (seen !== key) {
+    setSeen(key)
+    reset()
+  }
+}
+
+/** Someone the ticket's history names: a link for a viewer who may open them (#1745), plain words for one who may not or
+ *  for an actor who is not a person. */
+function Named({ id, openPeople }: { id: unknown; openPeople: Set<string> }) {
+  if (typeof id !== 'string' || !isPersonId(id)) return <>{person(id)}</>
+  return <RecordLink table="Person" rowId={id} name={person(id)} canOpen={openPeople.has(id)} />
+}
+/** `openPeople`, in a ticket's history: a value that is a person is drawn as one. */
+function Facts({ values, title, openPeople }: { values: RecordData; title?: string; openPeople?: Set<string> }) {
   const shown = Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
   // #1230: a titled set with nothing in it shows nothing, not a heading over whatever comes next.
   if (title && !shown.length) return null
@@ -34,19 +53,19 @@ function Facts({ values, title }: { values: RecordData; title?: string }) {
         {shown.map(([key, value]) => (
           <div key={key}>
             <dt>{stateLabel(key)}</dt>
-            <dd>{display(value)}</dd>
+            <dd>{openPeople && typeof value === 'string' && isPersonId(value) ? <Named id={value} openPeople={openPeople} /> : display(value)}</dd>
           </div>
         ))}
       </dl>
     </>
   )
 }
-function EventBody({ value }: { value: unknown }) {
+function EventBody({ value, openPeople }: { value: unknown; openPeople: Set<string> }) {
   if (typeof value === 'string') {
     try {
       const parsed: unknown = JSON.parse(value)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return <Facts values={parsed as RecordData} />
+        return <Facts values={parsed as RecordData} openPeople={openPeople} />
       }
     } catch {
       /* Plain public progress is text, not a structured event. */
@@ -57,9 +76,11 @@ function EventBody({ value }: { value: unknown }) {
 function History({
   events,
   privacy,
+  openPeople,
 }: {
   events: RecordData[]
   privacy: string
+  openPeople: Set<string>
 }) {
   return events.length ? (
     <div className="timeline">
@@ -71,12 +92,13 @@ function History({
               String(event.kind ?? event.operation ?? event.action ?? 'Update'),
             )}
           </h4>
-          {event.text != null && <EventBody value={event.text} />}
+          {event.text != null && <EventBody value={event.text} openPeople={openPeople} />}
           <small>
-            {person(event.actor ?? event.by ?? event.owner)} ·{' '}
+            <Named id={event.actor ?? event.by ?? event.owner} openPeople={openPeople} /> ·{' '}
             {time(event.at ?? event.created_at ?? event.creation)}
           </small>
           <Facts
+            openPeople={openPeople}
             values={Object.fromEntries(
               Object.entries(event).filter(
                 ([key]) =>
@@ -180,6 +202,15 @@ function Field({
 export const SETTINGS_HREF = `/featherbase/admin/table/app-setting?filters=${encodeURIComponent(
   JSON.stringify([['app', '=', 'tickets']]),
 )}`
+
+/** A ticket a comment became opens here, not in the Admin. */
+const ticketPage = (table: string, row: string) => (table === 'tickets.ticket' ? ticketHref(row) : undefined)
+
+/** A ticket's history says its type and state as the rest of the page does. */
+const COMMENT_WORDS = {
+  label: (column: string) => (column === 'ticket_state' ? 'Status' : undefined),
+  value: (column: string, value: unknown) => (column === 'kind' ? kindLabel(String(value)) : column === 'ticket_state' ? stateLabel(String(value)) : undefined),
+}
 
 // What this person can do on this ticket now: the same conditions that enable
 // each action's form in the tabs below.
@@ -374,10 +405,10 @@ function HandOver({ people, mutate, busy, close }: { people: Person[]; mutate: M
     <ActionForm title="Hand over" name="hand_over" mutate={mutate} disabled={busy} close={close}
       reason="The new assignee is emailed. You will no longer be assigned this ticket.">
       <Label title="New assignee">
-        <select name="to" required defaultValue="">
+        <Dropdown name="to" required defaultValue="">
           <option value="" disabled>Choose a person</option>
           {people.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
-        </select>
+        </Dropdown>
       </Label>
     </ActionForm>
   )
@@ -417,7 +448,7 @@ function TypeActions({ actions, state, mutate, busy, open, setOpen, openRules }:
   open: string; setOpen: (action: string) => void
 }) {
   const [values, setValues] = useState<RecordData>({})
-  useEffect(() => { setValues({}) }, [state, open])
+  useResetWhenChanged([state, open], () => setValues({}))
   const chosen = actions.find((a) => a.action === open)
   const take = (action: TicketAction, recorded: RecordData) =>
     mutate('transition', { action: action.action, ...(action.fields.length ? { values: recorded } : {}) })
@@ -475,12 +506,37 @@ function Reword({ original, mutate, busy, close }: { original: string; mutate: M
     </form>
   )
 }
+/** #1661: a ticket's sharing, as the platform's history has it. */
+interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; ends_on: string | null; by: string; at: string }
+const SHARING_WORDS = { shared: 'Shared with', changed: 'Share changed for', stopped: 'Share taken back from' }
+const shareWords = (ticket: Ticket): ShareWords => ({
+  noun: 'Ticket', made: 'raised it', others: 'everyone in Tickets Support',
+  named: (id) => (id === ticket.assigned_to ? 'assigned to it' : 'raised for them'),
+  caution: (name) => `This ticket is private. ${name} will read its details, comments and files. Support’s internal notes stay hidden.`,
+})
+function SharingHistory({ entries }: { entries: Sharing[] }) {
+  return (
+    <div className="timeline">
+      {entries.map((entry, i) => (
+        <div className="event" key={i}>
+          <span className="privacy">Everyone who can read the details</span>
+          <h4>
+            {SHARING_WORDS[entry.action]} <RecordLink table="Person" rowId={entry.person} name={entry.person_name} canOpen="ask" />
+            {entry.action !== 'stopped' && entry.ends_on && `, until ${fmtDate(entry.ends_on)}`}
+          </h4>
+          <small><RecordLink table="Person" rowId={entry.by} name={person(entry.by)} canOpen="ask" /> · {time(entry.at)}</small>
+        </div>
+      ))}
+    </div>
+  )
+}
 export function CaseFile({
   detail,
   session,
   mutate,
   busy,
   open,
+  refresh,
 }: {
   detail: Detail
   session: Session
@@ -488,6 +544,8 @@ export function CaseFile({
   busy: boolean
   /** Opens another ticket in place (#1397: a parent or a sub-ticket). */
   open: (id: string) => void
+  /** Reads the ticket again, after its sharing changed. */
+  refresh: () => void
 }) {
   const [tab, setTab] = useState('Request'),
     [editing, setEditing] = useState(false)
@@ -500,11 +558,12 @@ export function CaseFile({
   ) as RecordData | undefined
   const [kind, setKind] = useState(ticket.kind),
     [draft, setDraft] = useState<RecordData>(structured ?? {})
-  useEffect(() => {
+  useResetWhenChanged([ticket.updated_at, ticket.row_id], () => {
     setKind(ticket.kind)
     setDraft(structured ?? {})
     setEditing(false)
-  }, [ticket.updated_at, ticket.row_id])
+  })
+  const sharing = (detail.sharing ?? []) as Sharing[]
   const state = ticket.ticket_state.toLowerCase().replace(/ /g, '_')
   const configured = configuredTypes[ticket.kind]
   const access = ticket.kind === 'access',
@@ -527,18 +586,18 @@ export function CaseFile({
     people = session.people ?? [],
     me = typeof session.user === 'string' ? session.user : session.user.row_id
   const [picked, setPicked] = useState(current)
-  // #1230: the requester and assignee link to their Person record for a viewer who may open it.
-  const openPeople = useOpenablePeople([ticket.owner, ticket.assigned_to])
+  // #1230: the requester, the assignee and everyone else the ticket names link to their Person record for a viewer who may open it.
+  const openPeople = useOpenablePeople([ticket.owner, ticket.assigned_to, ...Object.keys(detail.names ?? {})])
   const covered = detail.coveredRows as Covered | undefined
   const link = (detail.details as RecordData | undefined)?.open as { label?: unknown; href?: unknown } | undefined
   const openLink = link && typeof link.label === 'string' && typeof link.href === 'string' && link.href.startsWith('/') && !link.href.startsWith('//')
     ? { label: link.label, href: link.href } : null
   const parent = detail.parent as Ticket | undefined,
     children = (detail.children as Ticket[] | undefined) ?? []
-  useEffect(() => setPicked(current), [current, ticket.updated_at, ticket.row_id])
+  useResetWhenChanged([current, ticket.updated_at, ticket.row_id], () => setPicked(current))
   // #1233: the assignee reads as a name; support opens the picker with Change.
   const [changing, setChanging] = useState(false)
-  useEffect(() => setChanging(false), [current, ticket.updated_at, ticket.row_id])
+  useResetWhenChanged([current, ticket.updated_at, ticket.row_id], () => setChanging(false))
   const rules = detail.rules as Rule[]
   const moves = detail.moves as Moves | undefined
   // Support assigns from the header; an assignee who is not support hands the ticket over here.
@@ -559,8 +618,8 @@ export function CaseFile({
   const [typeOpen, setTypeOpen] = useState('')
   // #1492: which move's form is open in the Workflow tab, chosen from the header.
   const [moveForm, setMoveForm] = useState('')
-  useEffect(() => setMoveForm(''), [ticket.ticket_state, ticket.row_id, ticket.assigned_to])
-  useEffect(() => setTypeOpen(''), [ticket.ticket_state, ticket.row_id])
+  useResetWhenChanged([ticket.ticket_state, ticket.row_id, ticket.assigned_to], () => setMoveForm(''))
+  useResetWhenChanged([ticket.ticket_state, ticket.row_id], () => setTypeOpen(''))
   const [focus, setFocus] = useState<{ target: string; at: number } | null>(null)
   useEffect(() => {
     if (!focus) return
@@ -579,7 +638,10 @@ export function CaseFile({
         {/* #1233: the title, with its state beside it where the eye lands first. */}
         <div className="ticket-title-row">
           <h2>{ticket.title}</h2>
+          <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} size="title" /></span>
           <StatePill ticket={ticket} />
+          {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
+          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket)} onChange={refresh} /></div>}
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">
@@ -592,7 +654,7 @@ export function CaseFile({
             <dd className="assignee-fact">
               {support && (changing || picked !== current) ? (
                 <>
-                  <select
+                  <Dropdown
                     aria-labelledby="assigned-to-label"
                     value={picked}
                     disabled={busy}
@@ -606,7 +668,7 @@ export function CaseFile({
                     {people.map((p) => (
                       <option key={p.row_id} value={p.row_id}>{p.full_name}</option>
                     ))}
-                  </select>
+                  </Dropdown>
                   {picked === current && (
                     <button type="button" className="link-button quiet" onClick={() => setChanging(false)}>Cancel</button>
                   )}
@@ -701,6 +763,7 @@ export function CaseFile({
           }}
         />
       </header>
+      {detail.private === true && <SharedWithYou table="tickets.request" row={ticket.row_id} className="shared-with-you" />}
       <div className="tabs" role="tablist" aria-label="Ticket detail">
         {['Request', 'Workflow', 'Evidence', 'Activity'].map((name) => (
           <button
@@ -729,7 +792,7 @@ export function CaseFile({
                     <span className="privacy-hint">
                       {configured?.details_visible_to === 'everyone'
                         ? 'Shown to everyone who can see the ticket'
-                        : 'Private · requester and support'}
+                        : 'Private · requester, assignee, support and people it is shared with'}
                     </span>
                   </div>
                   <p className="request-body">
@@ -820,11 +883,11 @@ export function CaseFile({
                           />
                           {configuredTypes[kind] && kind === ticket.kind && !configuredTypes[kind].transitions && (
                             <Label title="State">
-                              <select name="state" defaultValue={ticket.ticket_state}>
+                              <Dropdown name="state" defaultValue={ticket.ticket_state}>
                                 {configuredTypes[kind].states.map((option) => (
                                   <option key={option} value={option}>{option}</option>
                                 ))}
-                              </select>
+                              </Dropdown>
                             </Label>
                           )}
                           <Label title="Public progress update">
@@ -851,13 +914,10 @@ export function CaseFile({
                 )}
               </>
             ) : (
-              <div className="empty">
-                <h3>Shared summary only</h3>
-                <p>
-                  The original message and request details are visible only to
-                  the requester and authorized support.
-                </p>
-              </div>
+              <Notice className="private-notice">
+                This ticket’s details are private. Only the person who raised it, the person it is assigned to, support, and people it is
+                shared with can read them.
+              </Notice>
             )}
             <SubTicketsCard children={children} open={open} />
             <CoveredRowsCard covered={detail.coveredRows as Covered | undefined} setup={detail.coveredRowsSetup as string | undefined} />
@@ -928,10 +988,10 @@ export function CaseFile({
                         value={String(structured?.email ?? '')}
                       />
                       <Label title="Employment status">
-                        <select name="active">
+                        <Dropdown name="active">
                           <option value="true">Active employee</option>
                           <option value="false">Inactive employee</option>
-                        </select>
+                        </Dropdown>
                       </Label>
                       <Field name="region" title="Verified region" />
                       <Field
@@ -1062,11 +1122,11 @@ export function CaseFile({
                     )}
                     {!resolved && configured && (
                       <Label title="Done as">
-                        <select name="state" defaultValue={configured.done[0]}>
+                        <Dropdown name="state" defaultValue={configured.done[0]}>
                           {configured.done.map((option) => (
                             <option key={option} value={option}>{option}</option>
                           ))}
-                        </select>
+                        </Dropdown>
                       </Label>
                     )}
                   </ActionForm>
@@ -1101,6 +1161,7 @@ export function CaseFile({
                   ),
                 )}
                 privacy="Support only"
+                openPeople={openPeople}
               />
               <ActionForm
                 title="Record evidence"
@@ -1129,13 +1190,13 @@ export function CaseFile({
                   type="datetime-local"
                 />
                 <Label title="Finding">
-                  <select name="finding">
+                  <Dropdown name="finding">
                     <option value="confirmed_mismatch">
                       Confirmed mismatch
                     </option>
                     <option value="no_mismatch">No mismatch found</option>
                     <option value="inconclusive">Inconclusive</option>
-                  </select>
+                  </Dropdown>
                 </Label>
                 <Field
                   name="root_cause"
@@ -1169,18 +1230,24 @@ export function CaseFile({
         {tab === 'Activity' && (
           <>
             <div className="section-label">Public history</div>
-            <History events={detail.events ?? []} privacy="Public" />
+            <History events={detail.events ?? []} privacy="Public" openPeople={openPeople} />
             {!support && detail.privateEvents && (
               <>
                 <div className="section-label">Ticket history</div>
-                <History events={detail.privateEvents} privacy="Everyone who can see this ticket" />
+                <History events={detail.privateEvents} privacy="Everyone who can see this ticket" openPeople={openPeople} />
+              </>
+            )}
+            {sharing.length > 0 && (
+              <>
+                <div className="section-label">Sharing</div>
+                <SharingHistory entries={sharing} />
               </>
             )}
             {/* #1492: a private ticket's starts, resolutions, reopenings and hand-overs, for its raiser and assignee. */}
             {!support && Array.isArray(detail.moveHistory) && (
               <>
                 <div className="section-label">Status changes</div>
-                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, assignee and support" />
+                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, assignee and support" openPeople={openPeople} />
               </>
             )}
             {support && (
@@ -1191,6 +1258,7 @@ export function CaseFile({
                 <History
                   events={detail.privateEvents ?? []}
                   privacy={configured?.details_visible_to === 'everyone' ? 'Everyone who can see this ticket' : 'Support only'}
+                  openPeople={openPeople}
                 />
                 <ActionForm
                   title="Add internal note"
@@ -1206,6 +1274,14 @@ export function CaseFile({
             )}
           </>
         )}
+        {/* #1654: the ticket's comments, the same conversation as in the Admin: read by everyone who can open the
+            ticket. Internal notes stay on the Activity tab, for support. Kept on the page while another tab is
+            shown, so a comment being written is not lost. */}
+        <div className="platform-part mt-4" hidden={tab !== 'Request'}>
+          <RecordPagesProvider pageFor={ticketPage}>
+            <Comments table="tickets.ticket" row={ticket.row_id} changedAt={String(ticket.updated_at)} words={COMMENT_WORDS} />
+          </RecordPagesProvider>
+        </div>
       </section>
     </>
   )

@@ -9,7 +9,7 @@ test("loading the theme modules leaves the page's root untouched", async () => {
   document.documentElement.setAttribute('data-theme', 'app-owned')
   try {
     vi.resetModules()
-    await import('@featherbase/shop-floor/theme')
+    await import('@featherbase/ui-kit/theme')
     await import('../src/lib/theme')
     expect(document.documentElement.getAttribute('data-theme')).toBe('app-owned')
   } finally {
@@ -19,7 +19,7 @@ test("loading the theme modules leaves the page's root untouched", async () => {
 
 test('choosing a theme broadcasts it to an installed app without painting its root', async () => {
   vi.resetModules()
-  const { paintOnto, THEME_CHANGE_EVENT } = await import('@featherbase/shop-floor/theme')
+  const { paintOnto, THEME_CHANGE_EVENT } = await import('@featherbase/ui-kit/theme')
   const { applyTheme } = await import('../src/lib/theme')
   const bar = document.createElement('div')
   document.documentElement.dataset.theme = 'light'

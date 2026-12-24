@@ -1,8 +1,7 @@
 // #1222: View as, on the platform. An app names a role that may view as someone (`viewAs.role`)
 // and a read that finds people (`viewAs.people`); the platform swaps who a read runs as, and any
 // change is refused while viewing (#1469; acting is in act-as.test.ts). Fixture: a copy of test-apps/fixtures/bar-proof with `viewAs` declared.
-// Dash's own platform test (client-apps/jeyarama/dash/platform-test/view-as.test.ts) shows it with
-// real reach.
+// A client app's own platform test, in the client's repository, shows it with real reach.
 import { afterEach, describe, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -42,7 +41,7 @@ async function viewable(viewAs: Record<string, unknown> = { role: TESTER, people
   const file = resolve(directory, 'featherbase.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
   manifest.roles = roles
-  manifest.permissions = [...manifest.permissions, { table: 'barproof.note', role: TESTER, can_read: true }]
+  if (roles.includes(TESTER)) manifest.permissions = [...manifest.permissions, { table: 'barproof.note', role: TESTER, can_read: true }]
   manifest.reads.operations = { ...manifest.reads.operations, people: tableRead }
   manifest.viewAs = viewAs
   // #1340: an app that describes its notes, saying whose roles it was asked with.
@@ -78,10 +77,15 @@ async function install(admin: TestClient, createUser: CreateUserFn) {
 }
 
 describe('View as: what an app declares', () => {
-  test("a View as role that is not one of the app's roles is refused", async () => {
-    expect(await discoverPackages([await viewable({ role: 'System Manager', people: 'people' })])).toEqual([
-      expect.objectContaining({ error: "The app's View as role must be one of its own roles: System Manager" }),
-    ])
+  // ADR 0030: the View as role may be any role, one the package does not create included; holding it decides.
+  test("a View as role that is not one of the app's roles is anyone's who holds it", async ({ admin, createUser }) => {
+    expect(await discoverPackages([await viewable({ role: TESTER, people: 'people' }, ['Bar Reader'])])).toEqual([])
+    await admin.post('/api/install_app', { name: 'barproof' })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: TESTER } })
+    const holder = await createUser({ email: 'outside-tester@example.test', roles: [TESTER] })
+    const other = await createUser({ email: 'not-a-tester@example.test', roles: ['Bar Reader'] })
+    expect(await holder.get('/api/view_as')).toMatchObject({ may: true })
+    expect(await other.get('/api/view_as')).toMatchObject({ may: false })
   })
 
   test("a people read that is not one of the app's reads is refused", async () => {
@@ -126,9 +130,10 @@ test('the tester\'s own person record is read as the tester, anyone else\'s as t
 describe('View as on the platform', () => {
   // #1469 (ADR 0028): a change while viewing is refused as read-only. Before, it ran as the tester themself.
   test('reads run as the person; a change is refused as read-only, made as neither', async ({ admin, createUser }) => {
-    const { person } = await install(admin, createUser)
-    // This tester can also save rows themself, so a change that went through as the person would show.
-    const tester = await createUser({ email: 'tester-manager@example.test', roles: [TESTER, 'System Manager'] })
+    const { person, tester, manager } = await install(admin, createUser)
+    // #1611: a System Manager acts even when they also hold the View as role, so only a tester who is not one views.
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values ('r-1611-manager-tester', ${manager.user!}, 'Person', 'roles', ${TESTER})`
+    expect(await manager.get('/api/view_as')).toMatchObject({ may: true, mode: 'act', people: 'app' })
     expect((await tester.get<{ row_id: string }>('/api/whoami')).row_id).toBe(tester.user)
     expect((await status(start(tester, person.user)))[0]).toBe(200)
     expect((await tester.get<{ row_id: string }>('/api/whoami')).row_id).toBe(person.user)
@@ -175,13 +180,23 @@ describe('View as on the platform', () => {
     expect(lines.at(-1)).toEqual({ done: true })
   })
 
-  test('the picker shows what the app says about each person, never an email, and never yourself or a System Manager', async ({ admin, createUser }) => {
+  test('to a tester who may not read people, the picker shows what the app says of each, never an email, and never yourself or a System Manager', async ({ admin, createUser }) => {
     const { tester, person, manager } = await install(admin, createUser)
     ;(globalThis as { __viewAsPeople?: string[] }).__viewAsPeople = [person.user!, tester.user!, manager.user!]
     try {
       const found = await tester.get<Record<string, unknown>[]>('/api/view_as/people?q=made')
-      expect(found).toEqual([{ person: person.user, name: `Made-up ${person.user!.slice(-4)}`, code: `C-${person.user!.slice(-4)}`, jobs: ['Team Leader · Lakeside'] }])
+      expect(found).toEqual([{ person: person.user, name: 'person', label: { code: `C-${person.user!.slice(-4)}`, role: 'Team Leader', place: 'Lakeside' } }])
     } finally { delete (globalThis as { __viewAsPeople?: string[] }).__viewAsPeople }
+  })
+
+  // #1810: a tester who may read people reads the one line, whatever the app answers.
+  test('a tester who may read people reads who each is as everywhere, and finds them by @username', async ({ admin, createUser }) => {
+    const { person } = await install(admin, createUser)
+    await sql`update person set username = 'zzviewed' where row_id = ${person.user}`
+    const manager = await createUser({ email: 'reads-people@example.test', roles: ['System Manager'] })
+    const line = [{ person: person.user, name: 'person', label: { email: 'person@example.test' } }]
+    expect(await manager.get('/api/view_as/people?q=person')).toEqual(line)
+    expect(await manager.get('/api/view_as/people?q=zzview')).toEqual(line)
   })
 
   test('someone the app does not list is still found by name, as the app describes them', async ({ admin, createUser }) => {

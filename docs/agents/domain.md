@@ -22,7 +22,7 @@ decisions live in one root-level ADR set.
   app / instance layers. An accepted ADR is never edited; a newer ADR
   supersedes it (ADR 0015), so follow an ADR's `Supersedes:` chain to what is
   in force. ADRs before 0015 may carry dated correction notes.
-- **`AGENTS.md`** at the repo root already carries the architecture invariants
+- **`CLAUDE.md`** at the repo root already carries the architecture invariants
   and session protocol. Domain docs supplement it; they don't replace it.
 
 If any of these files don't exist, **proceed silently**. Don't flag their
@@ -34,7 +34,7 @@ them lazily when terms or decisions actually get resolved.
 
 ```
 /
-├── AGENTS.md                          ← shared process + featherbase's invariants
+├── CLAUDE.md                          ← shared process + featherbase's invariants
 ├── CONTEXT.md                         ← ubiquitous language + _Avoid_ lists
 ├── adr/                               ← all architecture decisions, never edited
 │   ├── 0006-stack-react-hono-postgres.md

@@ -7,7 +7,7 @@ import { addIdentifier, addableSystems, deleteIdentifier, findByIdentifier, iden
 import { createServiceAccount, listServiceAccounts, renameServiceAccount, setServiceAccountDisplayName, setServiceAccountEnabled, setServiceAccountRoles } from './service-accounts'
 import { principalReach } from './token-reach'
 import { explainAccess } from './access-explanation'
-import { pickPeople, principalNames, tableMembers } from './people-directory'
+import { namedPeople, pickPeople, principalNames, tableMembers } from './people-directory'
 import { actorNamesOn } from './actor-names'
 import { googleAuthorizeUrl, googleAvailable, newLoginChallenge, codeChallengeFor } from './oauth'
 import { MICROSOFT_CALLBACK_PATH, microsoftAuthorizeUrl, microsoftAvailable } from './microsoft'
@@ -76,7 +76,7 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
 // tickets now, which queues the sync that closes a linked account's ticket.
 peopleRoutes.get('/api/motherduck_accounts/linking', async (c) => {
   await assertSystemManager(who(c))
-  return c.json({ accounts: await linkingAccounts() })
+  return c.json({ accounts: await linkingAccounts(who(c)) })
 })
 peopleRoutes.post('/api/motherduck_accounts/sync', async (c) => {
   await assertSystemManager(who(c))
@@ -102,15 +102,21 @@ peopleRoutes.get('/api/people/:id/scope', async (c) => {
   return c.json(await explainPersonScope(who(c), c.req.param('id'), c.req.query('app') ?? ''))
 })
 
-// person-rename: ids are opaque, so screens ask for names (batch), and the
-// Person picker searches what people know someone by.
+// #1771: finding and naming people, for anyone signed in (people-directory.ts says what is answered). These routes take
+// ids or text, and nothing that would choose a column, a filter or an order.
 peopleRoutes.post('/api/people/names', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown }
   return c.json({ names: await principalNames(body.ids, who(c)) })
 })
 
+// #1810: who these people are, for a page that shows them (a chosen person, a linked one): one read for the whole page.
+peopleRoutes.post('/api/people/labels', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown }
+  return c.json({ people: await namedPeople(body.ids, who(c)) })
+})
+
 // #1224: who made, changed, retired or archived rows of a Table the caller
-// may read, by name, even without Person read; any other id names nobody.
+// may read, by name. A person is named to anyone signed in; an automation only by what it did there.
 peopleRoutes.post('/api/people/actor_names', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { table?: unknown; ids?: unknown }
   return c.json({ names: await actorNamesOn(who(c), body.table, body.ids) })

@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- The review board for the list view redesign: before (the real screen) beside after (the look kit mockups). -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>List View Redesign: Before And After</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+  .pair img, .one img { width: 100%; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .one { max-width: 64rem; }
+  ol.fb-text, ul.fb-text { padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+</style>
+</head>
+<body>
+<main class="fb-page fb-page--alone">
+  <header class="fb-page-header">
+    <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">List View Redesign: Before And After</h1></div></div>
+    <div class="fb-status">Left: the real screen today, 1280 px. Right: the mockup, drawn with the look kit. Open each after-*.html to try it; ?state= picks the state.</div>
+  </header>
+
+  <section class="fb-card"><header class="fb-card-header"><h2 class="fb-card-title">Agreed By Siraj, 22-Dec-2026</h2></header>
+    <div class="fb-card-body">
+      <ul class="fb-text">
+        <li>A, C, D, E, F as drawn: Columns in Views; Table Settings only from More; one Settings page of four groups; a notice above the list for an unsaved tick; a greyed tick for someone who may not change the row.</li>
+        <li><strong>B changed:</strong> Quick Filter (it was Click To Narrow, then Narrow By) starts closed. Once a person opens or closes it on a Table, that list opens the same way for them next time, and for no one else.</li>
+        <li><strong>Ticks changed:</strong> every yes/no column is a round tick (Abdullah's RoundTick, #1621). The square box only picks rows for bulk actions.</li>
+      </ul>
+    </div>
+  </section>
+
+  <h2 class="fb-section-title">1. The List View</h2>
+  <p class="fb-text">No breadcrumb. "New", not "New Task". The three layout icons, row height and tree go into Views. Show Retired becomes Status: Active, Retired, All. The side filter is closed. "1–5 of 5" is gone on one page.</p>
+  <div class="pair"><img src="before/1-list.png" alt="Before: the Task list today"><img src="shots/default.png" alt="After: the Task list"></div>
+
+  <h2 class="fb-section-title">2. Views Open</h2>
+  <p class="fb-text">Layout and rows in words, not unlabelled icons. Tree Of All appears only on a Table that links to another or that another links to; Task links to none. The old View menu's Report, Kanban, Calendar, Save View and Table default join it.</p>
+  <div class="pair"><img src="before/3-view-menu.png" alt="Before: the View menu"><img src="shots/views.png" alt="After: the Views menu"></div>
+
+  <h2 class="fb-section-title">3. More Open</h2>
+  <p class="fb-text">Table design leaves More. More keeps Import and Import Conflicts, and one link to Table Settings for the Table's managers.</p>
+  <div class="pair"><img src="before/2-more-menu.png" alt="Before: More with Table administration"><img src="shots/more.png" alt="After: More"></div>
+
+  <h2 class="fb-section-title">4. Ticking A Check Cell In Place</h2>
+  <p class="fb-text">Every yes/no column is a round tick. One click saves that one cell, with the row's version. While it saves, the box is greyed with "Saving…". If someone changed the row first, or the server refuses, the box goes back and a notice says why.</p>
+  <div class="pair"><img src="shots/saving.png" alt="Saving a tick"><img src="shots/conflict.png" alt="A tick not saved: changed by someone else"></div>
+  <div class="pair"><img src="shots/refused.png" alt="A tick not saved: refused"><img src="shots/viewer.png" alt="A viewer who may not change rows"></div>
+
+  <h2 class="fb-section-title">5. Quick Filter, Rows Selected, Status, Pages</h2>
+  <p class="fb-text">The side filter opens on demand. Row checkboxes stay, Gmail style, with bulk actions when rows are picked. Status All shows retired rows marked Retired. Prev and Next only when there is another page.</p>
+  <div class="pair"><img src="shots/narrow.png" alt="Quick Filter open"><img src="shots/selected.png" alt="Two rows selected"></div>
+  <div class="pair"><img src="shots/retired.png" alt="Status All"><img src="shots/pages.png" alt="More than one page"></div>
+
+  <h2 class="fb-section-title">6. The Sidebar And Settings</h2>
+  <p class="fb-text">The sidebar is for moving around. New Table, Import, Glossary, Access Tokens and the rest are on the Settings page. Someone who is not a System Manager sees only what is theirs: Access Tokens and Glossary.</p>
+  <div class="pair"><img src="before/1-list.png" alt="Before: the sidebar with its tools"><img src="shots/settings-manager.png" alt="After: the sidebar with Settings, and the Settings page"></div>
+  <div class="one"><img src="shots/settings-member.png" alt="After: Settings for someone who is not a System Manager"></div>
+
+  <h2 class="fb-section-title">7. Table Settings</h2>
+  <p class="fb-text">Columns, Naming, Who Can Use It, Merge, New View, Rename, Archive and Delete, each in its own group with what it does. Rules From Other Apps lists, in run order, each other app's rule on this Table: the app, the rule, what it checks, and a Paused tag when that app is off (from the walls stream's GET /api/table_def/:name/rules).</p>
+  <div class="one"><img src="shots/table-settings-manager.png" alt="After: Task Settings"></div>
+</main>
+</body>
+</html>

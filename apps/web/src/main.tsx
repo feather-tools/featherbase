@@ -5,9 +5,10 @@ import {
   defaultStringifySearch,
 } from '@tanstack/react-router'
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { routeTree } from './router'
-import { ApiError, getSessionUser } from './lib/api'
+import { askAgain, getSessionUser } from './lib/api'
 import { warmFrame } from './lib/frame-memory'
 import './index.css'
 // Paints the theme before anything renders, so even the sign-in page follows
@@ -15,21 +16,19 @@ import './index.css'
 import { paintSavedTheme } from './lib/theme'
 import { installDeployWait } from './lib/deploy-wait'
 import { installRequestTrail } from './lib/request-trail'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1260: a deploy's few seconds without a server are waited out, with a
 // notice, instead of failing whatever the page was asking for.
 installDeployWait(window, document)
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
+// #1703: a record link here opens in the Admin this person is using; the bar on an app's page asks who they are.
+thisPageIsTheAdmin()
 
-// Client errors (401/403/404/417) are definitive — retrying them just
-// leaves views stuck in loading states.
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      retry: (failureCount, error) =>
-        !(error instanceof ApiError && error.status < 500) && failureCount < 2,
-    },
+    queries: { retry: askAgain },
   },
 })
 // #1385 (slice 5): arriving from an app, the Admin's frame draws what this tab last showed, at once.
@@ -59,10 +58,13 @@ declare module '@tanstack/react-router' {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
+// #1768: the route is known before the first draw, and that draw is done at once, so the page's first paint has the
+// sidebar in it. A route that fails to load is the router's to show.
+const draw = () => flushSync(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
-)
+))
+void router.load().then(draw, draw)

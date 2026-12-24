@@ -10,7 +10,7 @@ import { discoverPackages } from '../src/runtime-packages'
 // configuration rows, not app code. The rules are checked on synthetic rows.
 const directory = resolve('../..', 'example-apps/tickets')
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.26' },
+  ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': 'tickets@0.2.37' },
 }) }, client.token, client.user)
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -131,18 +131,16 @@ describe('Tickets: instance-configured types (#912)', () => {
     await refused(submit(w.owner, { source_system: w.sap, urgency: 'Now' }))
   })
 
-  test('a person field takes any Person the requester may see, and only those, shown by name', async ({ admin, createUser }) => {
+  test('a person field takes any person, whether or not the requester may read people, shown by name', async ({ admin, createUser }) => {
     const w = await world(admin, createUser)
     // Someone who has never used Tickets.
     const outsider = await createUser({ email: 'outsider@tickets.example.test', fullName: 'Outside Owner' })
-    await grantRole(admin, { role: 'Person Reader', table: 'Person', can_read: true })
-    const reader = await createUser({ email: 'reader@tickets.example.test', fullName: 'Reader', roles: ['Person Reader'] })
     const base = { source_system: w.sap, field: 'stras', urgency: 'Now', raised_for: outsider.user }
-    await refused(submit(w.owner, base))
-    const ticket = (await submit(reader, base)).ticket as Ticket
+    await refused(submit(w.owner, { ...base, raised_for: 'psn_nobodyaaaaaaaaaaaaa' }))
+    const ticket = (await submit(w.owner, base)).ticket as Ticket
     const seen = await read(w.support, 'detail', { row_id: ticket.row_id })
     expect(seen.details.raised_for).toBe(outsider.user)
-    expect((await read(reader, 'detail', { row_id: ticket.row_id })).names[outsider.user!]).toBe('Outside Owner')
+    expect((await read(w.owner, 'detail', { row_id: ticket.row_id })).names[outsider.user!]).toBe('Outside Owner')
   })
 
   test('configuration cannot shadow the access type or name protected keys, and only a System Manager configures', async ({ admin, createUser }) => {

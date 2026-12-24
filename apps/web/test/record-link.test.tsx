@@ -1,15 +1,15 @@
 // The navigation rule (#1227): every Featherbase record shown on a screen is a
-// RecordLink (@featherbase/shop-floor). A link to the record, an app's own page
+// RecordLink (@featherbase/ui-kit). A link to the record, an app's own page
 // when it maps one, plain text only when the viewer may not open it.
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
-import { RecordLink, RecordPagesProvider } from '@featherbase/shop-floor'
+import { RecordLink, RecordPagesProvider } from '@featherbase/ui-kit'
 
 describe('RecordLink', () => {
   test("is a link to the record's Featherbase page, named, with who it is beside the name", () => {
-    render(<RecordLink table="Employee" rowId="E1001" name="Kumar" detail="E1001 · Team Leader · Lakeside" />)
-    const link = screen.getByRole('link', { name: 'Kumar · E1001 · Team Leader · Lakeside' })
+    render(<RecordLink table="Employee" rowId="E1001" name="Kumar" detail="E1001 · Team Leader at Lakeside" />)
+    const link = screen.getByRole('link', { name: 'Kumar · E1001 · Team Leader at Lakeside' })
     expect(link).toHaveAttribute('href', rowHref('Employee', 'E1001'))
     expect(link).toHaveAttribute('data-record-link', 'link')
   })

@@ -1,0 +1,7 @@
+{
+  "//": [
+    "References that still leave an app by a relative path, per file (pnpm check:app-imports, #1538).",
+    "A count may only go down."
+  ],
+  "files": {}
+}

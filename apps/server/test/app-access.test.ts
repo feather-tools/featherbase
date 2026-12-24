@@ -1,4 +1,3 @@
-import { admitTasker } from './tasker-client'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -10,14 +9,13 @@ import { loadInstalledApps } from '../src/apps'
 import { sql, withTransaction } from '../src/db'
 import { actionDeclaration, readDeclaration, validateOperationFacts, withAppAuthorization, type DeclaredAppOperation } from '../src/app-access'
 import { AppError } from '../src/errors'
-import { version as currentTaskerVersion } from '../../../example-apps/tasker/package.json'
 import { expectRefused, expectStatus } from './fixtures'
 
 const directory = resolve('../..', 'test-apps/scope-proof')
 const read = '/api/app_reads/scopeproof/'
 const action = '/api/app_actions/scopeproof/'
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { 'X-Featherbase-App-Version': `scopeproof@1.0.0,tasker@${currentTaskerVersion}`, ...init?.headers },
+  ...init, headers: { 'X-Featherbase-App-Version': 'scopeproof@1.0.0', ...init?.headers },
 }) }, client.token, client.user)
 const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -138,13 +136,17 @@ export const authorizers = {
     }
   }
 
-  test('policies cannot omit their scope, use foreign dimensions, or opt actions/table policies into discovery', async () => {
+  test('policies cannot omit their scope, use non-local dimensions, or opt actions/table policies into discovery', async () => {
     const policy = { kind: 'stores', storeTable: 'foreign.store', readRoles: ['Reader'], actionRoles: ['Writer'] }
     const operation = { policy, scope: { kind: 'request' }, authorization: { kind: 'generic' } }
     for (const invalid of [{}, { ...operation, scope: undefined }, { ...operation, policy: { ...policy, readRoles: [], actionRoles: [] } },
       { ...operation, policy: { kind: 'table' } }, { policy: { kind: 'table' }, authorization: { kind: 'generic' }, discoverStoreAccess: true }])
       expect(readDeclaration.safeParse({ version: 1, tables: [], operations: { read: invalid } }).success).toBe(false)
-    expect(() => validateOperationFacts(operation as any, [])).toThrow('owned local Tables')
+    // ADR 0030: a dimension of another package or the instance loads, and is checked to be local when used;
+    // one the package declares must already be local.
+    expect(() => validateOperationFacts(operation as any, [])).not.toThrow()
+    expect(() => validateOperationFacts({ ...operation, policy: { ...policy, storeTable: 'own.store' } } as any,
+      [{ name: 'own.store', kind: 'view', columns: [] } as any])).toThrow('Authorization dimensions and facts require local Tables')
     for (const invalid of [{ ...operation, discoverStoreAccess: true }, { ...operation, authorization: { kind: 'product', name: 'pairs', facts: [] } },
       { policy: { kind: 'table' }, authorization: { kind: 'product', name: 'pairs', facts: [] } }])
       expect(actionDeclaration.safeParse({ version: 2, tables: [], operations: { write: invalid } }).success).toBe(false)
@@ -165,7 +167,7 @@ export const authorizers = {
       const original = await readFile(server, 'utf8')
       for (const name of ['authorizers', 'scopeResolvers', 'reads']) {
         await writeFile(server, original.replace(`export const ${name} =`, `export const unused =`))
-        expect(await discoverPackages([copy])).toMatchObject([{ error: 'Package handlers and authorization callbacks must match declared names' }])
+        expect(await discoverPackages([copy])).toMatchObject([{ error: 'App handlers and authorization callbacks must match declared names' }])
         await loadInstalledApps()
         await expectRefused(user.get(read + 'product/access'), 403)
       }
@@ -176,30 +178,30 @@ export const authorizers = {
     } finally { await rm(copy, { recursive: true, force: true }) }
   })
 
-  test('historical exact Tasker refuses v1 actions, upgrades explicitly and can replay only table/generic legacy results', async ({ admin }) => {
-    const historical = resolve('../..', 'test-apps/fixtures/tasker-v2')
-    const current = resolve('../..', 'example-apps/tasker')
+  test('a historical exact version refuses v1 actions, upgrades explicitly and can replay only table/generic legacy results', async ({ admin }) => {
+    const historical = resolve('../..', 'test-apps/fixtures/action-proof-v1')
+    const current = resolve('../..', 'test-apps/action-proof')
+    const currentVersion = '1.1.0'
     expect(await discoverPackages([historical])).toEqual([])
-    await admin.post('/api/install_app', { name: 'tasker' })
-    const invoke = (version: string) => admin.fetch('/api/app_actions/tasker/promote', { method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': `tasker@${version}` }, body: JSON.stringify({ idempotencyKey: 'old', payload: { row_id: 'deleted' } }) })
-    await expectStatus(await invoke('2.0.0'), 403)
+    await admin.post('/api/install_app', { name: 'actionproof' })
+    const invoke = (version: string) => admin.fetch('/api/app_actions/actionproof/discard', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': `actionproof@${version}` }, body: JSON.stringify({ idempotencyKey: 'old', payload: { source: 'deleted' } }) })
+    await expectStatus(await invoke('1.0.0'), 403)
     await sql`insert into runtime_action_result (caller, app, action, idempotency_key, payload, result)
-      values ('Administrator', 'tasker', 'promote', 'old', '{"row_id":"deleted"}', '{"project":"original-37"}')`
+      values ('Administrator', 'actionproof', 'discard', 'old', '{"source":"deleted"}', '{"source":"original-37"}')`
     expect(await discoverPackages([historical, current])).toEqual([])
     await loadInstalledApps()
-    const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'tasker', version: currentTaskerVersion })
-    await admin.post('/api/upgrade_app', { name: 'tasker', version: currentTaskerVersion, planId: plan.planId })
-    await expectStatus(await invoke(currentTaskerVersion), 403)
-    await admin.post('/api/activate_app_upgrade', { name: 'tasker', version: currentTaskerVersion })
-    await admitTasker(admin)
-    await expectStatus(await invoke('2.0.0'), 403)
-    const replay = await invoke(currentTaskerVersion)
+    const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'actionproof', version: currentVersion })
+    await admin.post('/api/upgrade_app', { name: 'actionproof', version: currentVersion, planId: plan.planId })
+    await expectStatus(await invoke(currentVersion), 403)
+    await admin.post('/api/activate_app_upgrade', { name: 'actionproof', version: currentVersion })
+    await expectStatus(await invoke('1.0.0'), 403)
+    const replay = await invoke(currentVersion)
     await expectStatus(replay, 200)
-    expect(await replay.json()).toEqual({ result: { project: 'original-37' } })
+    expect(await replay.json()).toEqual({ result: { source: 'original-37' } })
     expect(await discoverPackages([current, historical])).toEqual([])
     await loadInstalledApps()
-    await expectStatus(await invoke(currentTaskerVersion), 200)
+    await expectStatus(await invoke(currentVersion), 200)
   })
 
   test('refusals survive rollback with fixed redacted audit reasons', async ({ admin, createUser }) => {
@@ -263,7 +265,7 @@ export const authorizers = {
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     })
     let refusals = 0
-    for (const identity of ['', 'bad private-37', 'tasker@1.0.0', 'scopeproof@9.9.9', 'scopeproof@0.9.0']) {
+    for (const identity of ['', 'bad private-37', 'other@1.0.0', 'scopeproof@9.9.9', 'scopeproof@0.9.0']) {
       for (const [path, body] of [[read + 'stores/access', undefined], [read + 'object', { payload: { id: 'missing', storeCodes: ['A'] } }],
         [action + 'product', { idempotencyKey: 'private', payload: { storeCodes: ['A'], pairs: [['A', 'X']] } }]] as const) {
         const response = await send(identity, path, body)
@@ -296,9 +298,8 @@ export const authorizers = {
     const target = await mkdtemp(resolve('test/.scope-upgrade-'))
     try {
       await cp(directory, target, { recursive: true })
-      const pkg = JSON.parse(await readFile(resolve(target, 'package.json'), 'utf8'))
-      await writeFile(resolve(target, 'package.json'), JSON.stringify({ ...pkg, version: '1.1.0' }))
       const manifest = JSON.parse(await readFile(resolve(target, 'featherbase.json'), 'utf8'))
+      manifest.version = '1.1.0'
       manifest.migrations = [{ id: 'identity_upgrade', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }]
       await writeFile(resolve(target, 'featherbase.json'), JSON.stringify(manifest))
       expect(await discoverPackages([directory, target])).toEqual([])
@@ -572,13 +573,13 @@ describe('an operation contribution the platform cannot honour is refused and au
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')
   })
 
-  test('a store dimension the app does not own is a configuration refusal', async ({ admin, createUser }) => {
+  test('a store dimension on a platform Table is a configuration refusal (ADR 0030: any local Table will do)', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     const contribution = { declaration: { policy: storesOn('Person'), scope: { kind: 'request' }, authorization: { kind: 'generic' } } } as DeclaredAppOperation
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')
   })
 
-  test('an authorizer reading a fact from a Table the app does not own is refused', async ({ admin, createUser }) => {
+  test('an authorizer reading a fact from a platform Table is refused', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     let factRefused = false
     const contribution = {

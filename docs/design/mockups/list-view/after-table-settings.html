@@ -1,0 +1,118 @@
+<!doctype html>
+<!--
+  Mockup, after: the Table Settings page, for a Table's managers. Opened from More → Table Settings on the list.
+  It holds what More's "Table administration" held: columns, naming, permissions, merge, new view, rename, archive, delete.
+  The walls stream may add "Rules From Other Apps". All names and figures are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Settings (After)</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="fb-shell">
+  <aside class="fb-shell-placeholder" aria-label="Featherbase shell">
+    <strong>Featherbase shell</strong>
+    <span>The platform draws the sidebar here.</span>
+  </aside>
+  <main class="fb-page" id="screen"></main>
+</div>
+
+<script type="application/json" id="fb-data">
+{
+  "table": "Task",
+  "module": "Tasks",
+  "package": "BIsquared Todo",
+  "rows": 5,
+  "id_example": ["TASK-0001", "TASK-0002"],
+  "columns": [
+    { "label": "Title", "column_type": "Data" },
+    { "label": "Done", "column_type": "Check" },
+    { "label": "Due On", "column_type": "Date" },
+    { "label": "State", "column_type": "Choice" },
+    { "label": "Owner", "column_type": "Reference" }
+  ],
+  "grants": [
+    { "role": "Team Lead", "read": true, "write": true, "create": true, "delete": true },
+    { "role": "Planner", "read": true, "write": "own rows", "create": true, "delete": false },
+    { "role": "Viewer", "read": true, "write": false, "create": false, "delete": false }
+  ],
+  "rules": [
+    { "app": "Dash", "title": "Due date in the plan", "validate": "Due On falls inside the plan's month", "guard": null, "order": 1, "paused": false },
+    { "app": "Approvals", "title": "Closed needs sign-off", "validate": null, "guard": "A Task is closed only after its owner's manager signs off", "order": 2, "paused": false },
+    { "app": "Reminders", "title": "Owner is set", "validate": "Every open Task has an owner", "guard": null, "order": 3, "paused": true }
+  ]
+}
+</script>
+<script src="../../../../packages/ui-kit/look-kit/featherbase-look.js"></script>
+<script>
+  const data = fbLook.data()
+  const esc = fbLook.escape
+  const yes = (v) => v === true ? 'Yes' : v === false ? '' : esc(v)
+
+  function card(id, title, body, action = '', extra = '') {
+    return `
+      <section class="fb-card ${extra}" aria-labelledby="${id}">
+        <header class="fb-card-header"><h2 class="fb-card-title" id="${id}">${title}</h2>${action}</header>
+        <div class="fb-card-body fb-stack fb-stack--tight">${body}</div>
+      </section>`
+  }
+
+  document.getElementById('screen').innerHTML = `
+    <header class="fb-page-header">
+      <div class="fb-breadcrumb"><a href="after-list.html">Task</a> / Settings</div>
+      <div class="fb-page-header-row">
+        <div class="fb-page-header-lead">
+          <h1 class="fb-title">Task Settings</h1>
+          <div class="fb-count"><span>${fbLook.count(data.rows)} rows</span></div>
+        </div>
+      </div>
+      <div class="fb-status">Module ${esc(data.module)} · from ${esc(data.package)}</div>
+    </header>
+    <div class="settings">
+      ${card('c-columns', 'Columns',
+        `<p class="fb-text">${data.columns.length} columns: ${data.columns.map((c) => esc(c.label)).join(', ')}</p>`,
+        '<a href="#columns" class="fb-button">Edit Columns</a>')}
+      ${card('c-naming', 'Naming',
+        `<p class="fb-text">New rows are named ${data.id_example.map(esc).join(', ')} and on.</p>`,
+        '<a href="#naming" class="fb-button">Change Naming</a>')}
+      ${card('c-permissions', 'Who Can Use It', `
+        <div class="fb-table-scroll" role="region" aria-label="Who can use Task" tabindex="0">
+          <table class="fb-table fb-table--compact">
+            <thead><tr><th scope="col">Role</th><th scope="col">Read</th><th scope="col">Change</th><th scope="col">Add</th><th scope="col">Delete</th></tr></thead>
+            <tbody>${data.grants.map((g) => `<tr><th scope="row"><a class="fb-record-link" href="#" data-table="Role" data-row="${esc(g.role)}"><span class="fb-record-name">${esc(g.role)}</span></a></th><td>${yes(g.read)}</td><td>${yes(g.write)}</td><td>${yes(g.create)}</td><td>${yes(g.delete)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>`,
+        '<a href="#permissions" class="fb-button">Edit Permissions</a>', 'wide')}
+      ${card('c-rules', 'Rules From Other Apps', `
+        <p class="fb-text fb-muted">Other apps check Task too, after its own rules, in this order. A paused one belongs to an app that is off.</p>
+        <div class="fb-table-scroll" role="region" aria-label="Rules from other apps" tabindex="0">
+          <table class="fb-table fb-table--compact">
+            <thead><tr><th scope="col" class="fb-num">Order</th><th scope="col">App</th><th scope="col">Rule</th><th scope="col">What It Checks</th><th scope="col"></th></tr></thead>
+            <tbody>${data.rules.map((r) => `<tr>
+              <td class="fb-num">${r.order}</td>
+              <th scope="row"><a class="fb-record-link" href="#" data-table="App" data-row="${esc(r.app)}"><span class="fb-record-name">${esc(r.app)}</span></a></th>
+              <td>${esc(r.title)}</td>
+              <td>${[r.validate, r.guard].filter(Boolean).map(esc).join('; ')}</td>
+              <td>${r.paused ? '<span class="fb-pill fb-pill--missing">Paused</span>' : ''}</td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>`, '', 'wide')}
+      ${card('c-shape', 'Make Another Table From It', `
+        <p class="fb-text">Merge its rows into another Table, or save a filtered view of it as a Table of its own.</p>
+        <div class="fb-row"><a href="#merge" class="fb-button">Merge Into…</a><a href="#new-view" class="fb-button">New View…</a></div>`)}
+      ${card('c-lifecycle', 'Rename, Archive Or Delete', `
+        <p class="fb-text">Archive hides Task from lists and menus and keeps its rows; you can bring it back. Delete removes Task and its ${fbLook.count(data.rows)} rows for good.</p>
+        <div class="fb-row"><button type="button" class="fb-button">Rename…</button><button type="button" class="fb-button">Archive</button><button type="button" class="fb-button fb-button--danger">Delete Table…</button></div>`)}
+    </div>
+    <p class="fb-small fb-muted">Who sees what: Columns for anyone who may shape this Table's columns; the rest for System Managers, as in More today. A card with nothing this person may do is left out. Rules From Other Apps shows to anyone who may read the Table, and is left out when no app has a rule on it.</p>`
+</script>
+</body>
+</html>

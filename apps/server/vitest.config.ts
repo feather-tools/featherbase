@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { clientSuite } from '../../tools/client-suite.mjs'
 
 if (process.env.SECURITY_COMMIT_PROOF === '1') {
   const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null
@@ -38,20 +39,17 @@ if (process.env.FIRST_SIGN_IN_COMMIT_PROOF === '1') {
 
 // Opt-in committed writes must reject shared/default databases before global
 // setup migrates or clears test telemetry. Each reviewer chooses their own DB.
-if (process.env.TASKER_UPGRADE_ACTION_PROOF === '1') {
-  const url = process.env.DATABASE_URL
-  const name = url ? decodeURIComponent(new URL(url).pathname.slice(1)) : ''
-  if (!/^featherbase_[a-z0-9_]+_actions_commit_e2e$/.test(name))
-    throw new Error('Tasker committed proof requires explicit DATABASE_URL naming featherbase_<worker>_actions_commit_e2e')
-}
-
 // All test files share ONE Postgres database, including the single
 // `background_job` queue. `drainJobs()` drains every queued job, so when
 // job-dependent tests (email, jobs, webhooks) run in parallel across files they
 // steal each other's jobs and flake. Run files sequentially so each file drains
 // only its own jobs. Tests within a file already run in order.
 export default defineConfig({
+  plugins: [clientSuite(import.meta.dirname)],
   test: {
+    // A client's own tests that need this suite's harness live with the client
+    // (client-apps/<client>/platform-suite/server) and leave with it (#1570).
+    include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)', '../../client-apps/*/platform-suite/server/**/*.test.ts'],
     fileParallelism: false,
     // The mock OAuth provider is opt-in (it mints a session for any typed
     // email). The suite drives it deliberately, so it opts in here; the
@@ -97,7 +95,7 @@ export default defineConfig({
       // (v8's default), which hides the numbers exactly when they are most
       // useful for diagnosing what a broken run stopped exercising.
       reportOnFailure: true,
-      // ADR 0017: negative thresholds cap uncovered counts, not percentages;
+      // Measured and enforced nightly (#1599). Negative thresholds cap uncovered counts, not percentages;
       // 100 means none uncovered (a cap of -0 would read as a 0% floor).
       // Tighten these caps as coverage improves; never exclude code to meet
       // them. An additional uncovered item fails even if % rounds up.
@@ -106,7 +104,7 @@ export default defineConfig({
       // One statement is left (collection-import.ts key analysis, `if
       // (hidden) continue`), capped as a count until it is reached or, after
       // research, marked inline (ADR 0023).
-      // Branches are reported, not gated (ADR 0024): the aggregate count
+      // Branches are reported, not gated: the aggregate count
       // moved between runs of the same code and turned main red with nothing
       // at fault. Most uncovered branches are reachable and still untested.
       thresholds: {

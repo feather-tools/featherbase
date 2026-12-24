@@ -23,8 +23,8 @@ import { ApiError, api, listResource } from '../lib/api'
 import { type TableMeta } from '../lib/meta'
 import { useCapabilities } from '../lib/session'
 import { sendImportRun, type ImportFailure } from '../lib/import-run'
-import { buttonClasses, cardClasses, inputClasses, labelClasses } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses, labelClasses, Select } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 
 // Columns a merge can carry: real storage, and not the platform's own.
 const SKIP_TYPES = ['Section Break', 'Column Break', 'Sub-table']
@@ -240,8 +240,8 @@ export function TableMerge({ table: source }: { table: string }) {
       <div className={cardClasses('mb-3 p-3')}>
         <label className={labelClasses('m-0')}>
           Merge into
-          <select
-            className={inputClasses('ml-2 w-64 py-1')}
+          <Select
+            className="ml-2 w-64 py-1"
             data-testid="tm-target"
             value={target}
             onChange={(e) => {
@@ -259,7 +259,7 @@ export function TableMerge({ table: source }: { table: string }) {
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -297,8 +297,8 @@ export function TableMerge({ table: source }: { table: string }) {
                     {sampleOf(column.column_name)}
                   </td>
                   <td>
-                    <select
-                      className={inputClasses('w-56 py-0.5')}
+                    <Select
+                      className="w-56 py-0.5"
                       aria-label={`Target column for ${column.column_name}`}
                       data-testid={`tm-map-${column.column_name}`}
                       value={effective[column.column_name] ?? ''}
@@ -310,7 +310,7 @@ export function TableMerge({ table: source }: { table: string }) {
                           {t.label || t.column_name} · {t.column_name} ({t.column_type})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </td>
                 </tr>
               ))}
@@ -327,7 +327,7 @@ export function TableMerge({ table: source }: { table: string }) {
             <p className="mt-1 text-xs text-ink-muted">
               Missing a column on {target}?{' '}
               <Link
-                to="/featherbase/admin/table/$table/columns"
+                to="/featherbase/admin/table/$table/settings"
                 params={{ table: target }}
                 className="underline"
                 data-testid="tm-add-column-link"
@@ -379,8 +379,9 @@ export function TableMerge({ table: source }: { table: string }) {
             </Link>{' '}
             from {target}&apos;s import history, or{' '}
             <Link
-              to="/featherbase/admin/table/$table/columns"
+              to="/featherbase/admin/table/$table"
               params={{ table: source }}
+              search={{ filters: undefined }}
               className="underline"
             >
               go back to {source}

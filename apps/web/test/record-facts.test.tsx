@@ -2,6 +2,7 @@
 // header line, chips and Links groups in the app's words and order, a tick list's notes, and an action's preview as an
 // ordinary page. With no facts (the app refuses), the pages draw as they always did. Fixture: record-facts-fixture.ts.
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { vi } from 'vitest'
 import { tableHref } from 'shared'
 import { sql } from 'server/src/db'
 import { test, expect, renderApp } from './pg-test'
@@ -108,14 +109,11 @@ test("the count row says the app's heading as given, and its peek names an untit
   expect(card).not.toHaveTextContent(NOTE_TAG)
 })
 
-// #1340 (verifier round 4): the first crumb is the Table's module and opens that module's home page, on the list, the
-// record and the action's preview alike.
-test("the module crumb opens the module's home page on the list, the record and the preview", async ({ admin }) => {
+// #1340 (verifier round 4): the first crumb is the Table's module and opens that module's home page, on the record
+// and the action's preview alike. #1623: the list has no crumbs; its sidebar names the module.
+test("the module crumb opens the module's home page on the record and the preview", async ({ admin }) => {
   await installFacts(admin)
   const home = /^\/featherbase\/admin\/home\/[^/?]+$/
-  const view = await renderApp(tableHref(NOTE), admin)
-  await waitFor(() => expect(within(screen.getByTestId('list-breadcrumb')).getAllByRole('link')[0]).toHaveAttribute('href', expect.stringMatching(home)))
-  view.unmount()
   const record = await openRecord(admin)
   await waitFor(() => expect(screen.getByTestId('breadcrumb-module')).toHaveAttribute('href', expect.stringMatching(home)))
   record.unmount()
@@ -283,4 +281,22 @@ test('a preview the page cannot draw is said, never half drawn', async ({ admin 
   await renderApp(`${tableHref(NOTE)}/run/tidy`, admin)
   expect(await screen.findByText("The app's preview is not one this page can draw")).toBeInTheDocument()
   expect(screen.queryByTestId('action-preview-run')).not.toBeInTheDocument()
+})
+
+test('the preview page draws before its Table is described: its path starts at Home, then at the module', async ({ admin }) => {
+  await installFacts(admin)
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  const real = globalThis.fetch
+  // The address says note-tag; the page then asks by the Table's own name.
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input).includes(`${NOTE_TAG}:meta`)) await held
+    return real(input, init)
+  })
+  await renderApp(`${tableHref(NOTE_TAG)}/run/tidy`, admin)
+  const path = await screen.findByTestId('page-header-breadcrumb')
+  expect(path.textContent).toMatch(/^Home \//)
+  answer()
+  await waitFor(() => expect(path.textContent).not.toMatch(/^Home \//))
+  wire.mockRestore()
 })

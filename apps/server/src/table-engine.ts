@@ -9,7 +9,6 @@ import { COLUMN_TYPE_VALUES, ROW_KEY, type TableMeta, getMeta, invalidateMeta } 
 import { accessPolicySchema, policyColumns } from './access-policy'
 import { logAccess } from './audit'
 import { deleteStored } from './storage'
-import { asNameList } from './installed-app-ledger'
 import { COLUMN_NAME_RE, quoteIdent } from './sql-identifier'
 import { PLATFORM_SCHEMA, platformRelation, resolvedRelation, tableName } from './platform-schema'
 import { canRetire, readingPresentationSchema } from 'shared'
@@ -40,6 +39,9 @@ export const RETIREMENT_COLUMNS = ['retired_at', 'retired_by', 'retired_reason']
 
 // Names no builder's column may take: the standard columns and the retirement ones.
 export const RESERVED_COLUMNS: readonly string[] = [...STANDARD_COLUMNS, ...RETIREMENT_COLUMNS]
+
+// #1587: a Table's list order when nothing names one (the stored defaults).
+export const DEFAULT_SORT = { sort_column: 'updated_at', sort_order: 'desc' } as const
 
 /** Whether a Table's rows can be retired (ADR 0019); one rule, in shared. */
 export { canRetire }
@@ -168,6 +170,9 @@ export const columnSchema = z.object({
   // EDS-3: true column name on a bound Table's source when the legal
   // column_name had to differ (reserved word, illegal characters).
   source_column: optionalString,
+  // #1728: a file column whose files people see without opening its record (the site's logo, a person's picture).
+  // Set only by the platform's migrations and an app's manifest; the Table routes refuse it.
+  public_files: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
 })
 
 /** #1287: "System" is the platform's own module (its built-in System page lists the platform's Tables), so no
@@ -220,6 +225,12 @@ export const tableDefSchema = z.object({
   // record; search folds such a row into its Person. Kept when an update
   // leaves it out; null or empty clears it.
   person_column: z.string().nullish(),
+  // #1587: the column the Table's list is sorted by, the order, and whether a
+  // saved change keeps a history. Kept when an update leaves them out; null
+  // gives back the default (newest change first, history kept).
+  sort_column: z.string().nullish(),
+  sort_order: z.enum(['asc', 'desc']).nullish(),
+  track_changes: z.boolean().nullish(),
   // EDS-3: binding to an external Data Source. Set only at creation (BV3) —
   // updateTable never touches these. A bound Table gets no DDL and no RLS
   // (BV1): its rows live on the source.
@@ -324,6 +335,9 @@ function validateDef(def: TableDef) {
   }
   if (def.person_column && !def.columns.some((c) => c.column_name === def.person_column && c.column_type === 'Reference' && c.reference_table === 'Person'))
     errs.person_column = `${def.person_column} is not a Reference to Person on this Table`
+  if (def.sort_column && !(STANDARD_COLUMNS as readonly string[]).includes(def.sort_column)
+    && !def.columns.some((c) => c.column_name === def.sort_column && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type)))
+    errs.sort_column = `${def.sort_column} is not a column of this Table its list can be sorted by`
   if (def.correction_path) {
     const problem = correctionPathProblem(def.correction_path, def.columns.map((c) => c.column_name))
     if (problem) errs.correction_path = problem
@@ -704,6 +718,9 @@ export async function updateTable(
       ...(def.search_columns !== undefined ? { search_columns: def.search_columns?.length ? def.search_columns : null } : {}),
       ...(def.person_column !== undefined ? { person_column: def.person_column || null } : {}),
       ...(def.access_policy !== undefined ? { access_policy: def.access_policy } : {}),
+      ...(def.sort_column !== undefined ? { sort_column: def.sort_column || DEFAULT_SORT.sort_column } : {}),
+      ...(def.sort_order !== undefined ? { sort_order: def.sort_order ?? DEFAULT_SORT.sort_order } : {}),
+      ...(def.track_changes !== undefined ? { track_changes: def.track_changes ?? true } : {}),
       updated_at: new Date(),
     })} where name = ${name}`
 
@@ -732,6 +749,8 @@ export async function updateTable(
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
       else if (opts.clear_descriptions?.includes(f.column_name)) row.description = null
+      // #1728: kept when the update leaves it out, as an Admin's save of the Table does.
+      if (f.public_files !== undefined) row.public_files = f.public_files
       if (!old) {
         await tx`insert into column_def ${tx({
           parent: name,
@@ -796,7 +815,7 @@ export async function updateTable(
 // column's in_list_view Metadata Override — otherwise the override would make
 // the "In list" tick do nothing. A flag "changes" when the one sent differs
 // from the stored definition's, or from what the column showed (definition
-// plus override, `shown`): the Edit columns page sends back the merged meta,
+// plus override, `shown`): Table Settings sends back the merged meta,
 // so an untouched column arrives with its override's value, and unticking a
 // column only an override put in the list arrives equal to the stored value.
 // Other properties' overrides, and the overrides of columns whose flag
@@ -958,7 +977,9 @@ export async function createTable(
   ownerApp?: string,
   // #1418: `storage: false` writes the definition only; a read-only copy
   // (read-only-copy.ts) builds its own storage, a view of its active load.
-  opts: { alongside?: readonly string[]; storage?: boolean } = {},
+  // #1524: `owned` makes a plainly named Table its app's (a packaged app's);
+  // a prefixed one always is.
+  opts: { alongside?: readonly string[]; storage?: boolean; owned?: boolean } = {},
 ): Promise<TableMeta> {
   // #1021: a view is defined by its base and filters, not by columns.
   if (input && typeof input === 'object' && (input as { kind?: unknown }).kind === 'view') {
@@ -1099,12 +1120,20 @@ export async function createTable(
     if (def.search_columns?.length) tableRow.search_columns = def.search_columns
     if (def.person_column) tableRow.person_column = def.person_column
     if (def.access_policy) tableRow.access_policy = def.access_policy
+    if (def.sort_column) tableRow.sort_column = def.sort_column
+    if (def.sort_order) tableRow.sort_order = def.sort_order
+    if (def.track_changes === false) tableRow.track_changes = false
     if (qualified) {
       tableRow.label = def.label ?? def.name.split('.')[1]
       tableRow.owner_app = ownerApp
       tableRow.physical_schema = ownerApp
       tableRow.physical_relation = def.name.split('.')[1]
       await tx.unsafe(`create schema if not exists ${quoteRelation(ownerApp!)}`)
+    } else if (opts.owned && ownerApp) {
+      // Stored as the instance's own Tables are, under its plain name.
+      tableRow.owner_app = ownerApp
+      tableRow.physical_schema = PLATFORM_SCHEMA
+      tableRow.physical_relation = physical
     }
     if (def.data_source) {
       tableRow.data_source = def.data_source
@@ -1136,6 +1165,7 @@ export async function createTable(
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
       if (f.description != null) columnRow.description = f.description
+      if (f.public_files) columnRow.public_files = true
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`
     }
     // BV1!: a bound Table never causes DDL — no CREATE TABLE, no RLS, no
@@ -1157,10 +1187,35 @@ export async function createTable(
   return getMeta(def.name)
 }
 
+/** DEL-R3: the links from Tables outside `going` that depend on `table`, which would break if it went.
+ *  DOC-006's reverse lookup, one level up: any other Table whose schema targets this one (a Reference
+ *  column or a Sub-table's row storage) blocks, even with zero data rows, since the column is the
+ *  dependency. #881: a link to a row of any Table that allows this one depends on it the same way, and so
+ *  does one that holds a link to a row of it. Deleting a Table and uninstalling an app both ask this. */
+export async function tableLinkBlockers(table: string, going: readonly string[]): Promise<{ parent: string; column_name: string }[]> {
+  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
+    select parent, column_name from column_def
+    where (reference_table = ${table} or row_table = ${table})
+      and parent not in ${sql(going)}
+    order by parent, column_name`]
+  for (const link of await anyTableLinkColumns(sql)) {
+    if (going.includes(link.parent)) continue
+    const [def] = await sql<{ choices: string | null }[]>`
+      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
+    const [held] = allowedTables(def?.choices).includes(table) ? [true] : await sql`
+      select 1 from ${sql(await storedRelation(link.parent))}
+      where ${sql(link.table_column)} = ${table} and ${sql(link.column_name)} is not null limit 1`
+    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
+  }
+  return blockers
+}
+
 // DEL-R2..R8 (docs/specs/0003-table-deletion.md): delete a Table outright —
 // definition, columns, physical table, and every live pointer at it.
-export async function deleteTable(name: string, user = 'Administrator', opts: { ownerApp?: string } = {}): Promise<void> {
-  const meta = await getMeta(name)
+export async function deleteTable(name: string, user = 'Administrator'): Promise<void> {
+  // #1765: a view goes by its own definition: the Table it is based on may belong to an app that is off or gone.
+  const [view] = await sql`select * from table_def where name = ${name} and view_of is not null`
+  const meta = view ? { ...view, kind: 'view', columns: [] } as unknown as TableMeta : await getMeta(name)
   assertNotSystemWritten(meta, 'deleted')
   if (meta.access_policy) throw new AppError('PermissionError', 'A protected Table must retain its access policy for private history')
   if (meta.system)
@@ -1171,42 +1226,8 @@ export async function deleteTable(name: string, user = 'Administrator', opts: { 
     throw new AppError('ValidationError',
       `Cannot delete ${meta.name}: the view${views.length === 1 ? '' : 's'} ${views.map((v) => v.name).join(', ')} ${views.length === 1 ? 'is' : 'are'} based on it. Delete ${views.length === 1 ? 'that view' : 'those views'} first.`)
 
-  // #122: an installed app owns its tables as a set — the registry records
-  // them, and uninstalling removes them and the record together. Deleting
-  // one alone would leave the app recorded as installed without it.
-  // The ledger is read as uninstall reads it, so a row stored as a JSON
-  // string counts too. #651: the owning app's own upgrade may drop one; the
-  // upgrade updates the registry in the same transaction.
-  const owner = (await sql<{ name: string; tables: unknown }[]>`select name, tables from installed_app order by name`)
-    .find((app) => asNameList(app.tables).includes(meta.name))
-  if (opts.ownerApp !== undefined && meta.owner_app !== opts.ownerApp)
-    throw new AppError('ValidationError', `${meta.name} belongs to ${meta.owner_app ?? 'the platform'}; only its own app drops it`)
-  if (owner && owner.name !== opts.ownerApp)
-    throw new AppError(
-      'ValidationError',
-      `Cannot delete ${meta.name}: it belongs to the installed app ${owner.name}. Uninstall the app to remove its tables.`,
-    )
-
-  // DEL-R3: DOC-006's reverse lookup, one level up. Any OTHER Table whose
-  // schema targets this one — a Reference column or a Sub-table's row
-  // storage — blocks, even with zero data rows: the column is the dependency.
-  const blockers = [...await sql<{ parent: string; column_name: string }[]>`
-    select parent, column_name from column_def
-    where (reference_table = ${meta.name} or row_table = ${meta.name})
-      and parent <> ${meta.name}
-    order by parent, column_name`]
-  // #881: a link to a row of any Table that allows this one depends on it the
-  // same way, and so does one that holds a link to a row of it.
+  const blockers = await tableLinkBlockers(meta.name, [meta.name])
   const anyLinks = await anyTableLinkColumns(sql)
-  for (const link of anyLinks) {
-    if (link.parent === meta.name) continue
-    const [def] = await sql<{ choices: string | null }[]>`
-      select choices from column_def where parent = ${link.parent} and column_name = ${link.column_name}`
-    const [held] = allowedTables(def?.choices).includes(meta.name) ? [true] : await sql`
-      select 1 from ${sql(await storedRelation(link.parent))}
-      where ${sql(link.table_column)} = ${meta.name} and ${sql(link.column_name)} is not null limit 1`
-    if (held) blockers.push({ parent: link.parent, column_name: link.column_name })
-  }
   if (blockers.length)
     throw new AppError(
       'ValidationError',
@@ -1261,7 +1282,23 @@ export async function deleteTable(name: string, user = 'Administrator', opts: { 
     await tx`delete from column_def where parent = ${meta.name}`
     // #1282 A4 (Codex adversarial round 1): its default view goes with it, never to a new Table of the same name.
     await tx`delete from table_view_default where ref_table = ${meta.name}`
+    // #1650: so do people's stars on its rows.
+    await tx`delete from starred_record where ref_table = ${meta.name}`
+    // #1661: and shares of them, which a later Table of this name must not inherit.
+    await tx`delete from share where share_table = ${meta.name}`
     await tx`delete from table_def where name = ${meta.name}`
+    // #122, #1523: an installed app's ledger forgets the Table, so the app
+    // stays installed without it and uninstalling acts only on what it has.
+    // A ledger stored as a JSON string (asNameList reads both) is rewritten as a list.
+    await tx`update installed_app set tables = coalesce((select jsonb_agg(value order by ordinality)
+        from jsonb_array_elements(case when jsonb_typeof(tables) = 'string' then (tables #>> '{}')::jsonb else tables end) with ordinality
+        where value <> to_jsonb(${meta.name}::text)), '[]'::jsonb)
+      where (case when jsonb_typeof(tables) = 'string' then (tables #>> '{}')::jsonb else tables end) ? ${meta.name}`
+    // Its grants went with it (the pointer sweep): an app's record of them follows.
+    await tx`update installed_app set perms = coalesce((select jsonb_agg(value order by ordinality)
+        from jsonb_array_elements(perms) with ordinality where exists (select 1 from permission where row_id = value #>> '{}')), '[]'::jsonb)
+      where jsonb_typeof(perms) = 'array'
+        and exists (select 1 from jsonb_array_elements_text(perms) v where not exists (select 1 from permission where row_id = v))`
     // DEL-R6/BV1: a bound Table sheds its binding, never its source's
     // storage; a settings Table never had a physical table. RLS policies
     // drop with the table. Series counters are deliberately untouched

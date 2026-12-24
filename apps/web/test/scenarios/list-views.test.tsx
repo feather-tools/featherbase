@@ -8,6 +8,7 @@ import { tableSlug } from 'shared'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect, renderApp } from '../pg-test'
+import { layoutSwitch, pressedLayouts } from '../list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -43,8 +44,8 @@ async function openList(as: Client, name: string, query = '') {
   return view
 }
 
-const switcher = () => within(screen.getByTestId('layout-switch'))
-const pressed = () => switcher().getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label'))
+const switcher = layoutSwitch
+const pressed = pressedLayouts
 const panel = () => screen.findByTestId('record-panel')
 const rowOf = (person: string) => [...document.querySelectorAll<HTMLElement>('[data-row-id]')].find((r) => r.textContent?.includes(person))!
 
@@ -59,7 +60,7 @@ describe('list-view', () => {
     await step("the user switches it to List And Record and chooses Anitha's card", async () => {
       await userEvent.click(switcher().getByRole('button', { name: 'List And Record' }))
       const card = (await screen.findAllByTestId('record-card')).find((c) => c.textContent?.includes('Anitha'))!
-      await userEvent.click(within(card).getAllByRole('button')[0])
+      await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
     })
     await step("Anitha's record shows beside the cards", async () => {
       await waitFor(async () => expect(await panel()).toHaveAccessibleName('Anitha'))
@@ -67,7 +68,7 @@ describe('list-view', () => {
     })
     await step('the cards stay where they were', () => {
       expect(screen.getAllByTestId('record-card').map((c) => c.textContent?.match(/Anitha|Bala|Chitra/)?.[0])).toEqual(expect.arrayContaining(PEOPLE))
-      expect(within(screen.getAllByTestId('record-card').find((c) => c.textContent?.includes('Anitha'))!).getAllByRole('button')[0]).toHaveAttribute('aria-current', 'true')
+      expect(within(screen.getAllByTestId('record-card').find((c) => c.textContent?.includes('Anitha'))!).getAllByRole('button', { name: /^(?!Star: )/ })[0]).toHaveAttribute('aria-current', 'true')
     })
   })
 

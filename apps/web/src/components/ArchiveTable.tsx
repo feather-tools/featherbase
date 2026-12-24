@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Notice, buttonClasses, menuItemClasses, fmtInstant, inputClasses, raisedClasses } from '@featherbase/shop-floor'
+import { Notice, buttonClasses, TextArea, fmtInstant, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink } from '../lib/people'
 import { isArchived, type TableMeta } from '../lib/meta'
@@ -24,7 +24,8 @@ async function refreshTable(queryClient: ReturnType<typeof useQueryClient>, tabl
   ])
 }
 
-export function ArchiveTable({ table }: { table: string }) {
+/** `className` styles the trigger: a button by default, an action on Table Settings' This Table list (#1623). */
+export function ArchiveTable({ table, className = buttonClasses() }: { table: string; className?: string }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -58,7 +59,7 @@ export function ArchiveTable({ table }: { table: string }) {
           setNote('')
           setOpen(true)
         }}
-        className={menuItemClasses()}
+        className={className}
         data-testid="archive-table"
       >
         Archive Table
@@ -91,14 +92,14 @@ export function ArchiveTable({ table }: { table: string }) {
             <label className="mb-1 block text-sm text-ink" htmlFor="archive-table-note">
               What replaced it, or why isn't it in use? (optional)
             </label>
-            <textarea
+            <TextArea
               id="archive-table-note"
               autoFocus
               rows={2}
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className={inputClasses('mb-3 w-full')}
+              className="mb-3"
               data-testid="archive-table-note"
             />
             {error && (

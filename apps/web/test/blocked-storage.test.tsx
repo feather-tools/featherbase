@@ -19,13 +19,6 @@ function blockKeys(match: (key: string) => boolean) {
   })
 }
 
-test('All tables opens with the System group closed', async ({ admin }) => {
-  localStorage.setItem('fc_sidebar_system_open', '1')
-  blockKeys((k) => k === 'fc_sidebar_system_open')
-  await renderApp('/featherbase/admin/all-tables', admin)
-  expect(await screen.findByTestId('system-group-toggle', {}, { timeout: 8000 })).toHaveAttribute('aria-expanded', 'false')
-})
-
 test('Recent actions saved in a form this version cannot read count as none', async ({ admin }) => {
   localStorage.setItem(`fc-recents:${admin.user}`, '{not json')
   const { recentActions } = await import('../src/lib/recents')
@@ -43,6 +36,6 @@ test('before React renders, a theme that cannot be read follows the device', asy
   // #650: the entry paints as it starts (main.tsx); the module never does.
   const { paintSavedTheme } = await import('../src/lib/theme')
   paintSavedTheme()
-  const { paintedChoice } = await import('@featherbase/shop-floor/theme')
+  const { paintedChoice } = await import('@featherbase/ui-kit/theme')
   vexpect(paintedChoice()).toBe('device')
 })

@@ -5,12 +5,13 @@
 // reminder a day later. A request goes once the person can open that app,
 // however they came to.
 import { sql, withTransaction } from './db'
+import { nameIn } from './person-name'
 import { logActivity } from './audit'
 import { queueEmail, type MailMessage } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
-import { canOpenApp, canUseAdmin, homeApp } from './landing'
+import { canOpenApp, canUseAdmin } from './landing'
 import { accessApprovers, appCatalog, servedApp } from './runtime-packages'
 import { errorMessage } from './errors'
 
@@ -53,12 +54,8 @@ export async function canOpen(person: string, app: string): Promise<boolean> {
  *  goes once this answers. */
 async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
   if (await canOpen(person, target.name)) return { state: 'open', title: target.title }
-  // Found on staging (10-Nov-2026): someone who belongs in an app, sent to the Admin, isn't waiting
-  // for it. Their app is named so the page sends them there; nothing is recorded or mailed.
   if (target.name === FEATHERBASE_APP.name) {
-    const home = await homeApp(person)
-    if (home) return { state: 'elsewhere', title: target.title, home }
-    // Only apps open to everyone: shown them, and nobody is told.
+    // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
     const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
     if (apps.length) return { state: 'apps', title: target.title, apps }
   }
@@ -88,11 +85,9 @@ export async function countWaitingForAccess(): Promise<number> {
 
 export interface AccessAnswer {
   /** `open`: they can open it after all. `waiting`: an admin has been told.
-   *  `elsewhere`: they belong in the app at `home`, and nobody was told.
    *  `declined`: an admin declined it (#1173); nobody is told again. */
-  state: 'open' | 'waiting' | 'elsewhere' | 'apps' | 'declined'
+  state: 'open' | 'waiting' | 'apps' | 'declined'
   title: string
-  home?: string
   /** `apps`: the apps they can open, each open to everyone (#659: none of them is theirs). */
   apps?: { name: string; title: string; href: string }[]
 }
@@ -203,11 +198,11 @@ export async function alertAccessRequest(person: string, target: AccessTarget): 
         delivered = 'no recipients'
         return
       }
-      const [p] = await sql`select full_name, email from person where row_id = ${person}`
+      const [p] = await sql`select full_name, display_name, email from person where row_id = ${person}`
       const body = [
         `Someone opened ${target.title} and has no access to it yet.`,
         '',
-        `Name: ${shownName(p.full_name as string | null) || 'not given'}`,
+        `Name: ${shownName(nameIn(p)) || 'not given'}`,
         `Email domain: ${String(p.email ?? '').split('@')[1] || 'no address'}`,
         `App: ${target.title}`,
         '',
@@ -247,8 +242,8 @@ export async function remindAccessRequests(): Promise<number | 'no recipients'> 
     }
     const due = await sql`update access_request set reminded_at = now() where ${dueWhere} returning person, app, created_at`
     if (!due.length) return 0
-    const names = await sql`select row_id, full_name, email from person where row_id in ${sql(due.map((r) => String(r.person)))}`
-    const who = new Map(names.map((p) => [String(p.row_id), shownName(p.full_name as string | null) || 'not given']))
+    const names = await sql`select row_id, full_name, display_name, email from person where row_id in ${sql(due.map((r) => String(r.person)))}`
+    const who = new Map(names.map((p) => [String(p.row_id), shownName(nameIn(p)) || 'not given']))
     const lines = [...due]
       .sort((a, b) => +new Date(a.created_at as string) - +new Date(b.created_at as string))
       .map((r) => `- ${who.get(String(r.person))}, ${r.app as string}`)

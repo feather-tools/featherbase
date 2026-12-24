@@ -1,24 +1,25 @@
-// How people are shown and found (person-rename): a person's id is opaque
-// (`psn_…`), so wherever a human reads it, the name is shown instead, and the
-// Person picker searches what people know someone by — never the id. Both
-// read Person as the viewer: the Person permission (own-rows grants
-// included) and Data Scope apply, exactly as a list read does.
+// The people directory: how a person is found and named (person-rename, #1771). A person's id is opaque (`psn_…`), so
+// wherever a human reads it the name is shown instead, and a person is found by what is shown.
+//
+// Everyone signed in finds and names anyone here, with no right to read the Person Table, so what it answers is fixed:
+// the name, who the person is in one line (#1810; person-labels.ts decides what that says), and the email where the line
+// needs it. It takes text or ids and nothing else.
+// No caller can ask it for another column, filter or order, and it matches and sorts only by what it shows. Reading
+// Person itself is the generic read path's, as the viewer; nothing here widens that. Whoever may read a person's
+// username or employee code there finds them by it here too (`knownBy`).
 import { sql } from './db'
-import { AppError } from './errors'
-import { hideRetired, scopedWhere } from './query'
+import { AppError, orWhenRefused } from './errors'
+import { scopedWhere } from './query'
 import { getMeta } from './meta'
 import { assertPermission, getRolesMany } from './permissions'
 import { serviceAccountName } from './actor-names'
+import { readsRestricted } from './person-identifiers'
+import { needsEmail, personLine, type NamedPerson, type PersonLabel } from 'shared'
+import { isSignedInPerson, knownOnRecords } from './person-codes'
+import { DESCRIBE_WAIT_MS, personLabels, readablePeople } from './person-labels'
+import { UNNAMED, displayName, nameIn, shownNames } from './person-name'
 
 const MAX_NAMES = 500
-const UNNAMED = 'Unnamed person'
-
-/** A person's display name: full name, else @username — never an address
- *  (an address is personal data the name surfaces travel to), else
- *  "Unnamed person". */
-export function displayName(r: Record<string, unknown>): string {
-  return String(r.full_name ?? '').trim() || (r.username ? `@${String(r.username)}` : UNNAMED)
-}
 
 /** #912: the caller's own name, which their session already shows them
  *  (whoami), so no Person read permission is involved. */
@@ -28,40 +29,52 @@ export async function ownDisplayName(user: string): Promise<string> {
   return person ? displayName(person) : account ? serviceAccountName(account) : UNNAMED
 }
 
-/** Person, read as `viewer` with these filters; null when the viewer may not
- *  read Person at all. Any other failure is the caller's. */
-async function readablePeople(viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
-  return readableTable('Person', viewer, filters)
+/** Which people the directory answers this viewer about. A person who is signed in: everyone. An automation, or a step
+ *  of the system: those whose name and email it may read in Person. Someone who isn't signed in: null, nobody. Wrapped, for a query that is awaited is a query that is run. */
+async function peopleFor(viewer: string) {
+  if (viewer === 'Guest') return null
+  if (await isSignedInPerson(viewer)) return { only: sql`true` }
+  const scoped = await readableTable('Person', viewer, [])
+  return scoped && ['full_name', 'email'].every((column) => scoped.cols.has(column) && !scoped.creatorColumns.has(column))
+    ? { only: sql`row_id in (select row_id from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>})` } : null
 }
+
+/** The people offered: working accounts, never a built-in, merged-away or retired one. A service account is no person. */
+export const offered = () => sql`enabled and not coalesce(built_in, false) and replaced_by is null and retired_at is null`
+/** A Full Name as two people share it, and as a mention writes it: whatever the letter case and spacing. */
+export const nameKey = () => sql`lower(regexp_replace(trim(full_name), '\\s+', ' ', 'g'))`
+/** What a list of people is in order of: the name each reads by first. */
+const listedBy = () => sql`lower(regexp_replace(trim(coalesce(nullif(trim(display_name), ''), full_name)), '\\s+', ' ', 'g'))`
 
 /** A Table read as `viewer`; null when they may not read it at all. */
 async function readableTable(table: string, viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
-  try {
-    return await scopedWhere(table, viewer, filters)
-  } catch (error) {
-    if (error instanceof AppError && error.type === 'PermissionError') return null
-    throw error
-  }
+  return orWhenRefused(() => scopedWhere(table, viewer, filters), () => null, ['PermissionError'])
 }
 
-/** Display names for principal ids, as `viewer` may see them. A person the
- *  viewer may not read, or an id that names nobody, maps to null — the
- *  caller shows a neutral placeholder, never the opaque id. A service
- *  account is shown by its name. */
+/** Of these people, those whose record the viewer may open, with their username where the viewer may read it. */
+export async function openablePeople(ids: string[], viewer: string): Promise<Map<string, string | null>> {
+  const scoped = ids.length ? await readableTable('Person', viewer, [['row_id', 'in', ids]]) : null
+  if (!scoped) return new Map()
+  const username = scoped.cols.has('username') ? scoped.readExpression('username') : sql`null::text`
+  const rows = await sql`select row_id, ${username} as username from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>}`
+  return new Map(rows.map((r) => [String(r.row_id), (r.username as string | null) || null]))
+}
+
+/** Display names for principal ids, for anyone signed in. An id that names nobody maps to null, and the caller shows a
+ *  neutral placeholder, never the opaque id. A person without a name reads as "Unnamed person", or as their @username
+ *  to a viewer who may read that. A service account is shown by its name. */
 export async function principalNames(ids: unknown, viewer: string): Promise<Record<string, string | null>> {
   if (!Array.isArray(ids) || ids.some((i) => typeof i !== 'string'))
     throw new AppError('ValidationError', 'Expected { ids: [...] }', { ids: 'a list of ids' })
   const wanted = [...new Set(ids as string[])].slice(0, MAX_NAMES)
   const out: Record<string, string | null> = Object.fromEntries(wanted.map((id) => [id, null]))
   if (!wanted.length) return out
-  const readable = await readablePeople(viewer, [['row_id', 'in', wanted]])
-  if (readable) {
-    const { table, where, cols, readExpression } = readable
-    const rows = await sql`
-      select row_id, ${cols.has('full_name') ? readExpression('full_name') : sql`null::text`} as full_name,
-        ${cols.has('username') ? readExpression('username') : sql`null::text`} as username
-      from ${sql(table)} where ${where as ReturnType<typeof sql>}`
-    for (const r of rows) out[String(r.row_id)] = displayName(r)
+  const theirs = await peopleFor(viewer)
+  if (theirs) {
+    const named = await sql`select row_id from person where row_id = any(${wanted}) and ${theirs.only}`
+    const names = await shownNames(named.map((r) => String(r.row_id)))
+    const handles = await openablePeople([...names].flatMap(([id, name]) => (name ? [] : [id])), viewer)
+    for (const [id, name] of names) out[id] = name || displayName({ username: handles.get(id) })
   }
   // #1224: the name an admin gave an account shows to those who may read
   // Service Account; anyone else gets "Automation (<label>)", no more than the
@@ -80,91 +93,108 @@ export async function principalNames(ids: unknown, viewer: string): Promise<Reco
   return out
 }
 
-/** #1097: names for people an app's own settings name (support lists, assignees,
- *  approvers). The administrator chose them for this app, so its users see them
- *  by name even without the Person permission; every other id is read as the
- *  viewer, as in `principalNames`. */
-export async function namesForApp(ids: unknown, viewer: string, settings: Readonly<Record<string, string>>) {
-  const out = await principalNames(ids, viewer)
-  const named = new Set(Object.values(settings).join(' ').match(/\bpsn_[A-Za-z0-9]+\b/g) ?? [])
-  const missing = Object.keys(out).filter((id) => out[id] === null && named.has(id))
-  if (missing.length) for (const r of await sql`select row_id, full_name, username from person
-    where row_id in ${sql(missing)} and replaced_by is null and retired_at is null and not coalesce(built_in, false)`)
-    out[String(r.row_id)] = displayName(r)
-  return out
+/** #1810: each of these people as a page that shows one person needs them: name, who they are where the viewer may be told,
+ *  and whether their record opens. Asked once for a whole page; an id that names nobody is left out. */
+export async function namedPeople(ids: unknown, viewer: string): Promise<Record<string, NamedPerson>> {
+  const names = await principalNames(ids, viewer)
+  const named = Object.entries(names).filter((entry): entry is [string, string] => entry[1] !== null)
+  const wanted = named.map(([id]) => id)
+  // Their email comes with a label only as personLabels says: two in this answer who read the same, to a viewer who may read it.
+  const [labels, openable] = await Promise.all([personLabels(wanted, viewer), openablePeople(wanted, viewer)])
+  return Object.fromEntries(named.map(([id, name]) => {
+    const label = labels.get(id)
+    return [id, { id, name, ...(label ? { label } : {}), can_open: openable.has(id) }]
+  }))
 }
 
-/** #963: which of these ids are enabled people, read as the viewer: never a
- *  built-in or merged-away account, and a service account is not a Person. */
+/** #963: which of these ids are people the viewer would be offered. */
 export async function enabledPeople(ids: string[], viewer: string): Promise<string[]> {
   const wanted = [...new Set(ids)].slice(0, MAX_NAMES)
-  if (!wanted.length) return []
-  const scoped = await readablePeople(viewer, [['row_id', 'in', wanted], ['enabled', '=', true], ['built_in', '=', false]])
-  if (!scoped) return []
-  const rows = await sql`select row_id from ${sql(scoped.table)} where ${scoped.where} and replaced_by is null order by row_id`
+  const theirs = wanted.length ? await peopleFor(viewer) : null
+  if (!theirs) return []
+  const rows = await sql`select row_id from person where row_id = any(${wanted}) and ${offered()} and ${theirs.only} order by row_id`
   return rows.map((row) => String(row.row_id))
 }
 
-/** The person an email address belongs to, read as the viewer (like the
- *  picker): never a built-in or merged-away account, and nobody when the
- *  viewer may not read Person or its email (so an address can't be probed
- *  past what the viewer could already look up). Any letter case. */
+/** The person offered whose email address this is, in any letter case. */
 export async function personByEmail(address: string, viewer: string): Promise<string | null> {
-  const scoped = await readablePeople(viewer, [])
-  if (!scoped) return null
-  if (!scoped.cols.has('email')) return null
-  const [row] = await sql`
-    select p.row_id from (
-      select row_id, replaced_by, ${scoped.readExpression('email')} as email
-      from ${sql(scoped.table)} where ${scoped.where} and not coalesce(built_in, false)
-    ) p
-    where p.replaced_by is null and lower(trim(p.email)) = lower(${address.trim()})
-    order by p.row_id
-    limit 1`
+  const theirs = await peopleFor(viewer)
+  if (!theirs) return null
+  const [row] = await sql`select row_id from person where ${offered()} and ${theirs.only} and lower(trim(email)) = lower(${address.trim()}) order by row_id limit 1`
   return row ? String(row.row_id) : null
 }
 
-interface PickedPerson {
-  row_id: string
-  label: string
+/** The people known by these words, with what matched, as it is shown: a current employee code, or a code on a record of
+ *  theirs the viewer may read (person-codes.ts), of those whose record the viewer may read; else their @username, where
+ *  the viewer may read that column in Person. */
+export async function knownBy(like: string, viewer: string): Promise<Map<string, string>> {
+  const scoped = await readableTable('Person', viewer, [])
+  if (!scoped) return new Map()
+  const handles = scoped.cols.has('username') ? await sql`select row_id, username from (select row_id, ${scoped.readExpression('username')} as username
+    from ${sql(scoped.table)} where ${scoped.where as ReturnType<typeof sql>}) p where '@' || username ilike ${like}` : []
+  // Asked about nobody in particular: a right to the restricted values of one's own people only doesn't count.
+  const plain = ['Normal', ...(await readsRestricted(viewer, '') ? ['Restricted'] : [])]
+  const own = await sql`select i.person_id, min(i.value collate "C") as code from person_identifier i join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
+    where upper_inf(i.valid) and s.sensitivity = any(${plain}) and i.value ilike ${like} group by 1`
+  const codes = new Map([...await knownOnRecords(like, viewer), ...own.map((r) => [String(r.person_id), String(r.code)] as const)])
+  const read = await readablePeople([...codes.keys()], viewer)
+  return new Map([...handles.map((r) => [String(r.row_id), `@${String(r.username)}`] as const), ...[...codes].filter(([id]) => read.has(id))])
 }
 
-/** The Person picker: search name, username, address and employee code
- *  (ignoring case); never offer a built-in account or a replaced
- *  (merged-away) one. The employee code is the person's CURRENT
- *  employee-record identifier rows (person-resolution) — the rows the joiner
- *  and correction procedures write — not the `employee_code` Custom Field.
- *  The label reads "Full Name · @username" — or the address, or the code,
- *  when there is no username. Reads Person as the viewer (scopedWhere), so a
- *  person found is a person they may read. */
-export async function pickPeople(q: string, viewer: string, limit = 10): Promise<PickedPerson[]> {
-  // #859: a retired person is not offered either (names of people already
-  // chosen resolve through the names lookup, which is unaffected).
-  const { table, where, cols, readExpression } = await scopedWhere('Person', viewer, hideRetired(await getMeta('Person'), []))
-  // Only the columns this viewer may read are shown or searched.
-  const col = (c: string) => (cols.has(c) ? sql`p.${sql(c)}` : sql`null::text`)
-  const selected = (c: string) => cols.has(c) ? readExpression(c) : sql`null::text`
+/** Someone a search found, before anything is said of who they are. */
+export interface FoundPerson {
+  row_id: string
+  /** What they read by (person-name.ts). */
+  name: string
+  /** Their Full Name alone: what a mention is written with. */
+  full_name: string
+  email: string | null
+  /** How many of the people offered have this Full Name. */
+  sharing: number
+  /** Their email address is all that has these words, so it is shown. */
+  by_email?: boolean
+  /** The employee code or @username that found them, where their name and email did not: only what the viewer may read. */
+  known?: string
+}
+
+/** The most people one search answers. */
+const MOST_FOUND = 50
+
+/** Finds people by part of their name or email address, for anyone signed in, and by username or employee code for whoever
+ *  may read those. Who is found by name or email is the same for everyone. The list is by name and then by email, in an order that doesn't hang on the database's language settings (hence "C"). */
+export async function findPeople(q: string, viewer: string, limit = 10): Promise<FoundPerson[]> {
+  const theirs = await peopleFor(viewer)
+  if (!theirs) return []
+  const all = q.trim() === ''
   const like = `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  const known = all ? new Map<string, string>() : await knownBy(like, viewer)
   const rows = await sql`
-    select p.row_id, ${col('full_name')} as full_name, ${col('username')} as username, ${col('email')} as email,
-      (select min(i.value) from person_identifier i join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
-       where i.person_id = p.row_id and upper_inf(i.valid)) as code
-    from (select row_id, replaced_by, ${selected('full_name')} as full_name,
-      ${selected('username')} as username, ${selected('email')} as email
-      from ${sql(table)} where ${where} and not coalesce(built_in, false)) p
-    where p.replaced_by is null
-      and (${q.trim() === ''}::boolean or ${col('full_name')} ilike ${like} or ${col('username')} ilike ${like}
-        or ${col('email')} ilike ${like}
-        or exists (
-          select 1 from person_identifier i join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
-          where i.person_id = p.row_id and upper_inf(i.valid) and i.value ilike ${like}))
-    order by lower(coalesce(${col('full_name')}, ${col('username')}, ${col('email')}, p.row_id))
-    limit ${Math.min(Math.max(limit, 1), 50)}`
-  return rows.map((r) => {
-    const name = String(r.full_name ?? '').trim()
-    const detail = r.username ? `@${String(r.username)}` : (r.email as string | null) || (r.code as string | null) || ''
-    return { row_id: String(r.row_id), label: [name, detail].filter(Boolean).join(' · ') || '(no name)' }
-  })
+    select row_id, full_name, display_name, email, ${nameKey()} as key,
+      (coalesce(full_name ilike ${like}, false) or coalesce(display_name ilike ${like}, false)) as named, coalesce(email ilike ${like}, false) as addressed from person
+    where ${offered()} and ${theirs.only}
+      and (${all}::boolean or full_name ilike ${like} or display_name ilike ${like} or email ilike ${like} or row_id = any(${[...known.keys()]}))
+    order by coalesce(nullif(${listedBy()}, ''), lower(email)) collate "C", lower(email) collate "C", row_id collate "C"
+    limit ${Math.min(Math.max(Math.trunc(limit) || 10, 1), MOST_FOUND)}`
+  const keys = [...new Set(rows.map((r) => r.key).filter(Boolean))]
+  const shared = new Map((keys.length ? await sql`select ${nameKey()} as key, count(*)::int as people from person
+    where ${offered()} and ${theirs.only} and ${nameKey()} = any(${keys}) group by 1` : []).map((r) => [String(r.key), Number(r.people)]))
+  return rows.map((r) => ({ row_id: String(r.row_id), name: nameIn(r), full_name: String(r.full_name ?? '').trim(), email: (r.email as string | null) || null, sharing: shared.get(String(r.key)) ?? 1,
+    ...(!all && !r.named && r.addressed ? { by_email: true } : {}),
+    ...(!r.named && !r.addressed && known.has(String(r.row_id)) ? { known: known.get(String(r.row_id))! } : {}) }))
+}
+
+/** Each person found in one line, as every list of people to choose from shows them (#1810): the same for everyone who
+ *  finds them, with the email where nothing else is known, two would read the same, or the email is what found them. */
+export async function personLines(found: FoundPerson[], viewer: string, { wait = DESCRIBE_WAIT_MS, labels: given }: { wait?: number; labels?: Map<string, PersonLabel> } = {}): Promise<{ row_id: string; label: string }[]> {
+  const labels = given ?? await personLabels(found.map((p) => p.row_id), viewer, wait)
+  const told = found.map((p) => ({ ...p, title: p.name, person: { ...labels.get(p.row_id), ...(p.email ? { email: p.email } : {}) } }))
+  const same = needsEmail(told)
+  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), choosing: true, also: p.known }) }))
+}
+
+/** The person picker's answer: a short list, however many are asked for. */
+export async function pickPeople(q: string, viewer: string, limit = 10): Promise<{ row_id: string; label: string }[]> {
+  return personLines(await findPeople(q, viewer, Math.min(limit || 10, 20)), viewer)
 }
 
 /** A protected workspace exposes only its admitted people's display names.
@@ -173,7 +203,7 @@ export async function tableMembers(table: string, viewer: string) {
   const meta = await getMeta(table)
   if (!meta.access_policy) throw new AppError('PermissionError', 'This Table has no member directory')
   await assertPermission(viewer, table, 'read')
-  const people = await sql`select row_id, full_name, username from person where enabled and replaced_by is null`
+  const people = await sql`select row_id, full_name, display_name, username from person where enabled and replaced_by is null`
   // #1298: everyone's roles in one query, exactly as getRoles gives each one.
   const held = await getRolesMany(people.map((person) => String(person.row_id)))
   const policy = meta.access_policy

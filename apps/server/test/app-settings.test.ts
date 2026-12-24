@@ -62,7 +62,7 @@ describe('declared app settings', () => {
     })
     await expectStatus(response, 417)
     expect(await response.json()).toEqual({ error: {
-      type: 'ValidationError', message: 'An app setting is named <app>.<setting>, like tasker.report_id',
+      type: 'ValidationError', message: 'An app setting is named <app>.<setting>, like tickets.report_id',
       fields: { row_id: 'app.setting' },
     } })
     expect(await state()).toEqual(before)
@@ -389,6 +389,6 @@ describe('the settings file sets app settings', () => {
     await applyInstanceSettings(file('R-9'), { by: 'Administrator' })
     const [row] = await sql`select updated_at from app_setting where row_id = 'setupproof.report_id'`
     await expectApiError(admin.post('/api/save_row', { table: 'App Setting', row: { row_id: 'setupproof.report_id', value: 'R-0', updated_at: row.updated_at } }),
-      { status: 403, message: expect.stringMatching(/set in the instance settings file/) })
+      { status: 403, message: expect.stringMatching(/set in the site file/) })
   })
 })

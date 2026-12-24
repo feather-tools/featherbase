@@ -26,11 +26,15 @@ const giveRole = (person: string, role: string) => sql`insert into has_role (row
 
 describe('Act as: what an app declares', () => {
   test.for([
-    [(m: Record<string, any>) => { m.viewAs.actRole = 'System Manager' }, "The app's Act as role must be another of its own roles: System Manager"],
-    [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another of its own roles: ${VIEWER}`],
+    // ADR 0030: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
+    [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another role than its View as role: ${VIEWER}`],
     [(m: Record<string, any>) => { m.actAsActions = ['transform', 'give_everything'] }, "An action open to acting must be one of the app's actions: give_everything"],
   ] as const)('a wrong declaration is refused (%#)', async ([change, error]) => {
     expect(await discoverPackages([await actAsApp(change)])).toEqual([expect.objectContaining({ error })])
+  })
+
+  test('an Act as role the app does not create is accepted', async () => {
+    expect(await discoverPackages([await actAsApp((m: Record<string, any>) => { m.viewAs.actRole = 'Store Auditor' })])).toEqual([])
   })
 })
 
@@ -41,7 +45,7 @@ describe('Act as: which requests run as whom', () => {
     ['DELETE', '/api/table/ToDo/x', 'person', 'refuse'], ['POST', '/api/table/ToDo/x:submit', 'person', 'refuse'], ['POST', '/api/table/ToDo:bulk-edit', 'person', 'refuse'],
     ['POST', '/api/app_actions/dash/decide', 'person', 'refuse'],
     // Refused in both: everything else that changes something.
-    ['POST', '/api/upload_file', 'refuse', 'refuse'], ['POST', '/api/assign', 'refuse', 'refuse'], ['POST', '/api/tags', 'refuse', 'refuse'], ['DELETE', '/api/tags/ToDo/x/y', 'refuse', 'refuse'],
+    ['POST', '/api/upload_file', 'refuse', 'refuse'], ['POST', '/api/assign', 'refuse', 'refuse'], ['POST', '/api/tags', 'refuse', 'refuse'], ['POST', '/api/shares', 'refuse', 'refuse'], ['PATCH', '/api/shares/s1', 'refuse', 'refuse'], ['DELETE', '/api/shares/s1', 'refuse', 'refuse'], ['DELETE', '/api/tags/ToDo/x/y', 'refuse', 'refuse'],
     ['POST', '/api/saved_views', 'refuse', 'refuse'], ['POST', '/api/permissions/ToDo', 'refuse', 'refuse'], ['POST', '/api/set_password', 'refuse', 'refuse'],
     ['POST', '/api/access_tokens', 'refuse', 'refuse'], ['DELETE', '/api/access_tokens/t1', 'refuse', 'refuse'], ['POST', '/api/service_accounts', 'refuse', 'refuse'],
     ['POST', '/api/people/psn_other/identities', 'refuse', 'refuse'], ['POST', '/api/people/psn_other/password_invite', 'refuse', 'refuse'], ['DELETE', '/api/identities/i1', 'refuse', 'refuse'],
@@ -53,6 +57,7 @@ describe('Act as: which requests run as whom', () => {
     // The tester's own: the controls, their account, their preferences.
     ['POST', '/api/view_as/start', 'tester', 'tester'], ['POST', '/api/view_as/sessions/act_1/undo', 'tester', 'tester'], ['DELETE', '/api/me/password', 'tester', 'tester'],
     ['POST', '/api/set_theme', 'tester', 'tester'], ['POST', '/api/set_language', 'tester', 'tester'], ['PUT', '/api/user_settings/ToDo', 'tester', 'tester'], ['POST', '/api/user_settings/ToDo/reset', 'tester', 'tester'],
+    ['GET', '/api/app_choices/dash/layout', 'tester', 'tester'], ['PUT', '/api/app_choices/dash/layout', 'tester', 'tester'],
     // Reads, as the person in both.
     ['GET', '/api/table/ToDo', 'read', 'read'], ['POST', '/api/acting_marks', 'read', 'read'], ['POST', '/api/events', 'drop', 'drop'],
   ] as const)('%s %s is %s while acting and %s while viewing', ([method, path, acting, viewing]) => {
@@ -137,7 +142,7 @@ describe('Act as: a change runs as the person, and is marked', () => {
     const source = await make(meena, 'source')
     await start(priya, meena.user)
     // The row offers the person's own changes, but none that goes by a route closed to acting.
-    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false })
+    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false, upload: false })
     const moved = await answer(send(priya, 'POST', '/api/app_actions/actionproof/transform', { idempotencyKey: 'k1', payload: { source: 'source', updatedAt: source.updated_at } }))
     expect(moved).toEqual([200, ''])
     expect((await changes()).map((c) => [c.ref_table, c.kind, c.tester, c.person])).toEqual([
@@ -230,6 +235,12 @@ describe('Act as: what stays closed', () => {
     expect(await sql`select acting, act_session from view_as_session`).toEqual([{ acting: false, act_session: null }])
     // The screens offer nothing, as before.
     expect(new Set(Object.values(await ravi.get<Record<string, boolean>>(`/api/table/${WORK}/meena-1:capabilities`)))).toEqual(new Set([false]))
+    // A record's files open for the person viewed, and the one they may remove is not offered for removal (#1657).
+    await grantRole(admin, { role: 'All', table: 'File', can_read: true, can_delete: true })
+    await sql`insert into file ${sql({ row_id: 'aa-shelf', file_name: 'shelf.txt', file_url: '/private/files/aa-shelf.txt', ref_table: WORK, ref_name: 'meena-1' })}`
+    const files = async (who: typeof ravi) => (await who.get<{ files: Record<string, unknown>[] }>(`/api/files/${WORK}/meena-1`)).files
+    expect(await files(meena)).toMatchObject([{ file_name: 'shelf.txt', may_remove: true }])
+    expect(await files(ravi)).toMatchObject([{ file_name: 'shelf.txt', may_remove: false }])
   })
 })
 

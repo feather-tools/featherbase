@@ -1,6 +1,6 @@
 import { Link as RouterLink } from '@tanstack/react-router'
 import { PrincipalLink } from '../lib/people'
-import { cardClasses, fmtInstant } from '@featherbase/shop-floor'
+import { cardClasses, fmtInstant } from '@featherbase/ui-kit'
 import { useChangeFormat, type ChangeData } from '../lib/change-format'
 import { AgentMark } from './AgentMark'
 import { ActingBy } from './ActAs'

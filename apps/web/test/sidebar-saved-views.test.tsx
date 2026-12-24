@@ -71,11 +71,13 @@ test("starring someone else's shared view on the list puts it in the sidebar, an
   const star = await screen.findByTestId('saved-view-star', {}, T)
   expect(star).toHaveAccessibleName('Add ATK Departments to the sidebar')
   expect(screen.queryByTestId('sidebar-saved-views')).not.toBeInTheDocument()
+  await waitFor(() => expect(star).toBeEnabled(), T)
 
   await userEvent.click(star)
   expect((await within(await group()).findByRole('link', { name: /ATK Departments/ }, T)).getAttribute('title')).toContain('Shared with you')
   expect(star).toHaveAccessibleName('Remove ATK Departments from the sidebar')
 
+  await waitFor(() => expect(star).toBeEnabled(), T)
   await userEvent.click(star)
   await waitFor(() => expect(screen.queryByTestId('sidebar-saved-views')).not.toBeInTheDocument(), T)
 })
@@ -139,7 +141,7 @@ test("a view saved while the sidebar's first read is out still appears in the si
     return answer
   })
   await renderApp(`${tableHref(DEPT)}?filters=${encodeURIComponent(JSON.stringify([ATK]))}`, admin)
-  await userEvent.click((await openListMenu('View', screen, T)).getByTestId('save-view-open'))
+  await userEvent.click((await openListMenu('Views', screen, T)).getByTestId('save-view-open'))
   await userEvent.type(await screen.findByTestId('nudge-name', {}, T), 'ATK Departments')
   await userEvent.click(screen.getByTestId('nudge-save'))
   expect(await screen.findByTestId('saved-view-chip', {}, T)).toHaveTextContent('ATK Departments')

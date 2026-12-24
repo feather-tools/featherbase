@@ -1,19 +1,16 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
+import { useGoTo } from './go-to'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, recentActions, type RecentEntry } from '../lib/recents'
 import { EntryLabel } from '../lib/row-titles'
-import { buttonClasses, cardClasses } from '@featherbase/shop-floor'
+import { viewedPerson } from '../lib/viewing-as'
+import { buttonClasses, cardClasses, useSavedChoice } from '@featherbase/ui-kit'
 
 // #101 Phase 5: the Home Page's first job becomes resuming. ResumeStrip
 // offers the last row / list / search as one-click tiles (instant, straight
 // from the localStorage buffer). RoutineCard asks the server whether a
 // routine holds — destinations opened on many distinct days — and offers to
-// pin it; the pin is stored per user and rendered as a chip row from then on.
-
-const WORKSPACE_KEY = (user: string) => `fc-workspace:${user}`
-const DISMISS_KEY = (user: string) => `fc-routine-dismissed:${user}`
+// pin it; the pin is the person's, rendered as a chip row from then on.
 
 interface WorkspaceTarget {
   key: string
@@ -22,14 +19,9 @@ interface WorkspaceTarget {
   path: string
 }
 
-function loadWorkspace(user: string): WorkspaceTarget[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(WORKSPACE_KEY(user)) ?? '[]')
-    return Array.isArray(parsed) ? (parsed as WorkspaceTarget[]) : []
-  } catch {
-    return []
-  }
-}
+/** Every pinned destination has what its chip is drawn from. */
+const isWorkspace = (value: unknown) => Array.isArray(value)
+  && value.every((t) => typeof t?.key === 'string' && typeof t.label === 'string' && typeof t.path === 'string')
 
 /** One routine's identity: its destinations, in any order. */
 function signatureOf(targets: WorkspaceTarget[]): string {
@@ -37,7 +29,7 @@ function signatureOf(targets: WorkspaceTarget[]): string {
 }
 
 export function ResumeStrip() {
-  const router = useRouter()
+  const go = useGoTo()
   const user = getSessionUser()
   if (!user) return null
   const entries = recentActions(user.row_id, 40)
@@ -50,14 +42,14 @@ export function ResumeStrip() {
       head: 'Last row',
       entry: lastRow,
       testid: 'resume-tile-row',
-      open: () => router.history.push(lastRow.path),
+      open: () => go(lastRow.path),
     })
   if (lastView)
     tiles.push({
       head: 'Last view',
       entry: lastView,
       testid: 'resume-tile-view',
-      open: () => router.history.push(lastView.path),
+      open: () => go(lastView.path),
     })
   if (lastSearch)
     tiles.push({
@@ -107,12 +99,11 @@ export function ResumeStrip() {
 }
 
 export function RoutineCard() {
-  const router = useRouter()
-  const user = getSessionUser()
-  const [workspace, setWorkspace] = useState<WorkspaceTarget[]>(() =>
-    user ? loadWorkspace(user.row_id) : [],
-  )
-  const [dismissed, setDismissed] = useState(false)
+  const go = useGoTo()
+  // While someone is viewed (#1222) the pins would be the tester's, on a page about somebody else: nothing is shown.
+  const user = viewedPerson() ? null : getSessionUser()
+  const [workspace, pin, known] = useSavedChoice<WorkspaceTarget[]>('home.pinned', [], { valid: isWorkspace })
+  const [declined, decline] = useSavedChoice('home.routine-dismissed', '')
   const suggestion = useQuery({
     queryKey: ['routine-suggestion'],
     enabled: Boolean(user),
@@ -132,7 +123,7 @@ export function RoutineCard() {
           <button
             key={t.key}
             type="button"
-            onClick={() => router.history.push(t.path)}
+            onClick={() => go(t.path)}
             data-testid="workspace-chip"
             title={displayEntry(t).sub}
             className="max-w-72 truncate rounded-full bg-action-tint px-3 py-1 text-xs font-medium text-action hover:opacity-80"
@@ -146,14 +137,8 @@ export function RoutineCard() {
           onClick={() => {
             // Unpinning also answers the offer for this same routine with
             // "Not now", so the card doesn't ask again straight away.
-            try {
-              localStorage.removeItem(WORKSPACE_KEY(user.row_id))
-              localStorage.setItem(DISMISS_KEY(user.row_id), signatureOf(workspace))
-            } catch {
-              /* ignore */
-            }
-            setWorkspace([])
-            setDismissed(true)
+            pin(null)
+            decline(signatureOf(workspace))
           }}
           data-testid="workspace-unpin"
           className={buttonClasses({ variant: 'quiet', className: 'text-xs' })}
@@ -165,13 +150,7 @@ export function RoutineCard() {
 
   const targets = suggestion.data?.targets ?? []
   const signature = signatureOf(targets)
-  let dismissedBefore = false
-  try {
-    dismissedBefore = localStorage.getItem(DISMISS_KEY(user.row_id)) === signature
-  } catch {
-    /* ignore */
-  }
-  if (targets.length < 2 || dismissed || dismissedBefore) return null
+  if (targets.length < 2 || !known || declined === signature) return null
 
   return (
     <div
@@ -195,14 +174,7 @@ export function RoutineCard() {
           type="button"
           className={buttonClasses({ variant: 'primary' })}
           data-testid="routine-pin"
-          onClick={() => {
-            try {
-              localStorage.setItem(WORKSPACE_KEY(user.row_id), JSON.stringify(targets))
-            } catch {
-              /* ignore */
-            }
-            setWorkspace(targets)
-          }}
+          onClick={() => pin(targets)}
         >
           Pin workspace
         </button>
@@ -210,14 +182,7 @@ export function RoutineCard() {
           type="button"
           className={buttonClasses()}
           data-testid="routine-dismiss"
-          onClick={() => {
-            try {
-              localStorage.setItem(DISMISS_KEY(user.row_id), signature)
-            } catch {
-              /* ignore */
-            }
-            setDismissed(true)
-          }}
+          onClick={() => decline(signature)}
         >
           Not now
         </button>

@@ -1,19 +1,22 @@
+import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { Route } from 'lucide-react'
-import { Bell, Bookmark, Clock, RecordLink, touchRowClasses } from '@featherbase/shop-floor'
+import { Bell, Bookmark, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSidebarWalkLabels } from './NavPathBar'
 import { useGoTo } from './go-to'
+import { useRecentHref } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, frequentActions, recentActions, sharedNames, uniqueByDisplay, type RecentEntry } from '../lib/recents'
 import { SIDEBAR_VIEWS_KEY, useNavigationSettings } from '../lib/nav-settings'
 import { pathHref } from '../lib/navigation'
 import { encodePath, type NavPath } from '../lib/nav-path'
-import { useNavigationHistory } from '../lib/navigation-history'
+import { useOfferedHistory } from '../lib/navigation-history'
 import { EntryLabel, useLiveDestinations, useRowTitle } from '../lib/row-titles'
-import { tableLabel, useMeta } from '../lib/meta'
+import { useShownTableLabel } from '../lib/meta'
+import { useSavedPageTitle } from '../lib/home-pages'
 import { setSidebarDrawerOpen } from '../lib/sidebar-collapsed'
 import { useRealtime } from '../lib/realtime'
 import { walkShortLabel } from '../lib/step-labels'
@@ -73,11 +76,12 @@ export function SidebarRecall() {
   const user = getSessionUser()
   const go = useGoTo()
   const rail = useSidebarRail()
-  const historyReady = useNavigationHistory(user?.row_id)
+  const mayOffer = useOfferedHistory(user?.row_id)
+  const historyReady = mayOffer !== null
   // #898: the command bar and the sidebar offer only rows that still exist.
   const remembered = historyReady && user ? [...recentActions(user.row_id, 20), ...frequentActions(user.row_id, 12)] : []
   const live = useLiveDestinations(remembered)
-  const offered = (entries: RecentEntry[]) => entries.filter((e) => live?.has(e.key))
+  const offered = (entries: RecentEntry[]) => entries.filter((e) => mayOffer?.(e.key) && live?.has(e.key))
 
   const sidebarCandidates = historyReady && user
     ? uniqueByDisplay(offered(recentActions(user.row_id, 20)).filter((e) => e.kind !== 'search')).slice(0, SIDEBAR_RECENT_CAP)
@@ -101,17 +105,18 @@ export function SidebarRecall() {
   const railRecents: SidebarRecentItem[] = [...sidebarRecent, ...sidebarFrequent.map((entry) => ({ kind: 'entry' as const, entry, at: 0 }))]
   // Two rows of one name (a list under two filters) each say what sets them apart.
   const sharedRecentNames = sharedNames([...sidebarEntries, ...sidebarFrequent])
-  const openRecent = (entry: RecentEntry) => go(entry.path)
+  const recentHref = useRecentHref()
+  const openRecent = (entry: RecentEntry) => go(recentHref(entry))
 
   if (sidebarRecent.length === 0 && sidebarFrequent.length === 0) return null
   if (rail) return (
     <RailFold label="Recently Opened" icon={Clock} testid="sidebar-recents" tone="slate">
       {(close) => railRecents.map((item) => item.kind === 'walk' ? (
-        <RailMenuItem key={`walk:${encodePath(item.path)}`} close={close} onSelect={() => openWalk(item.path)}>
+        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={pathHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
           <span className="truncate" data-testid="sidebar-walk" title={item.label}>{walkShortLabel(item.label)}</span>
         </RailMenuItem>
       ) : (
-        <RailMenuItem key={item.entry.key} close={close} onSelect={() => openRecent(item.entry)}>
+        <RailMenuItem key={item.entry.key} href={recentHref(item.entry)} close={close} onSelect={() => openRecent(item.entry)}>
           <span className="truncate"><EntryLabel entry={item.entry} /><RecentDiffers entry={item.entry} shared={sharedRecentNames} /></span>
         </RailMenuItem>
       ))}
@@ -183,6 +188,13 @@ export function SidebarSavedViews() {
     queryKey: SIDEBAR_VIEWS_KEY,
     queryFn: () => api.get<{ views: SidebarView[] }>('/api/saved_views/sidebar'),
   })
+  // A view saved, shared, starred or deleted anywhere in the window is read again here. A read still on its way is
+  // cancelled first: its answer from before the change could hide it (Codex review, round 3).
+  const queryClient = useQueryClient()
+  useEffect(() => onPlatformChange((topics) => {
+    if (topics.includes(SAVED_VIEWS_TOPIC))
+      void queryClient.cancelQueries({ queryKey: SIDEBAR_VIEWS_KEY }).then(() => queryClient.invalidateQueries({ queryKey: SIDEBAR_VIEWS_KEY }))
+  }), [queryClient])
   const list = views.data?.views ?? []
   const rail = useSidebarRail()
   if (list.length === 0) return null
@@ -190,7 +202,7 @@ export function SidebarSavedViews() {
   if (rail) return (
     <RailFold label="Saved Views" icon={Bookmark} testid="sidebar-saved-views" tone="amber">
       {(close) => list.map((view) => (
-        <RailMenuItem key={view.row_id} close={close} onSelect={() => onOpen(hrefOf(view))}>
+        <RailMenuItem key={view.row_id} href={hrefOf(view)} close={close} onSelect={() => onOpen(hrefOf(view))}>
           <span className="truncate">{view.label}</span>
           <span className="truncate text-xs text-ink-subtle">{view.table}{view.mine ? '' : ' · shared'}</span>
         </RailMenuItem>
@@ -239,7 +251,8 @@ function RecentDiffers({ entry, shared }: { entry: RecentEntry; shared: Set<stri
 }
 
 // #101 Phase 2: one sidebar recall row — label over sub-label, truncated to
-// the rail's width, ★-marked when it comes from the Frequent ranking.
+// the rail's width. A Frequent row shows its count and no star: a star means the
+// person starred the record (#1650).
 //
 // It is an anchor, not a button, and that is a correctness fix rather than a
 // style choice (#228). Every sidebar row is a *destination* — the searches
@@ -269,18 +282,22 @@ function SidebarRecentRow({
   const tableName = shown.row?.table ?? (entry.key.startsWith('row:') ? entry.key.slice(4, entry.key.indexOf('/')) : shown.label)
   // #1241: a row's or a list's Table by its label (a page is its own title).
   const ofTable = Boolean(shown.row) || entry.key.startsWith('row:') || shown.kind === 'list'
-  const table = tableLabel(tableName, useMeta(tableName, ofTable).data)
+  // #1410: a runtime page is its title, in the tile and the tooltip as in the row.
+  const pageTitle = useSavedPageTitle(shown.page)
+  const label = useShownTableLabel(tableName, ofTable)
+  const table = pageTitle ?? label
   // A filtered list says its filter in the tooltip (the second line it had before).
   const what = !shown.row && shown.sub ? `${table} · ${shown.sub}` : table
   const last = entry.visits[entry.visits.length - 1] ?? 0
   const when = ago(last)
+  const recentHref = useRecentHref()
   const meta = frequent ? `${entry.visits.length}×` : when
   const title = frequent
     ? `${what} · opened ${entry.visits.length} times`
     : `${what} · opened ${when === 'now' ? 'just now' : `${when} ago`}`
   return (
     <a
-      href={entry.path}
+      href={recentHref(entry)}
       onClick={(e) => {
         // Let the browser handle the modified clicks it handles better.
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
@@ -297,17 +314,16 @@ function SidebarRecentRow({
       <span className="min-w-0 flex-1 truncate">
         {differs(entry, shared)
           ? <span data-testid="recent-differs"><RecentSub entry={entry} /></span>
-          : shown.row ? <RecentRecord table={shown.row.table} rowId={shown.row.rowId} /> : <EntryLabel entry={entry} />}
+          : shown.row ? <RecentRecord table={shown.row.table} rowId={shown.row.rowId} name={shown.row.name} /> : <EntryLabel entry={entry} />}
       </span>
-      {frequent && <span aria-hidden className={`text-xs ${GROUP_TONE.amber}`}>★</span>}
       <span className="shrink-0 text-xs tabular-nums text-ink-subtle">{meta}</span>
     </a>
   )
 }
 
 
-/** A remembered record, inside its row's link (AGENTS.md § UI rules: every record shown is a RecordLink).
+/** A remembered record, inside its row's link (CLAUDE.md § UI rules: every record shown is a RecordLink).
  *  The sidebar offers only rows the server still titles for this reader (#898), so the title is there. */
-function RecentRecord({ table, rowId }: { table: string; rowId: string }) {
-  return <RecordLink inLink table={table} rowId={rowId} name={useRowTitle(table, rowId)} />
+function RecentRecord({ table, rowId, name }: { table: string; rowId: string; name?: string }) {
+  return <RecordLink inLink table={table} rowId={rowId} name={useRowTitle(table, rowId) ?? name} />
 }

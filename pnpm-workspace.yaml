@@ -12,7 +12,6 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@tanstack/query-core@5.105.1'
   - '@tanstack/react-query@5.105.1'
-  - hono@4.13.16
   - feather-testing-postgres@0.4.0
 
 # Audit findings in the coverage tooling that no release of its parents fixes
@@ -29,6 +28,7 @@ overrides:
   glob@<14.0.2: ^14.0.2
   minimatch@<11.0.1: ^11.0.1
   cross-spawn@<7.1.0: ^7.1.2
+  vite@>=8.3.0 <8.3.7: ~8.3.7
 
 patchedDependencies:
   '@fission-ai/openspec@2.0.0': patches/@fission-ai__openspec@2.0.0.patch

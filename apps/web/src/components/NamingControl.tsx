@@ -1,5 +1,5 @@
 import { DEFAULT_ID_PATTERN, columnNamingPattern, namingColumn } from 'shared'
-import { inputClasses } from '@featherbase/shop-floor'
+import { inputClasses, Select } from '@featherbase/ui-kit'
 // NAM-001: edit a Table's id_pattern — the rule that names new rows. The
 // kinds mirror resolveRowId() in apps/server/src/document.ts; a series is split
 // here into a prefix and a digit count so nobody has to type ".###".
@@ -53,7 +53,7 @@ function composeIdPattern(p: Parsed): string {
   return DEFAULT_ID_PATTERN
 }
 
-function namingPreview(pattern: string, labelOf: (column: string) => string): string {
+export function namingPreview(pattern: string, labelOf: (column: string) => string): string {
   const p = parseIdPattern(pattern)
   if (p.kind === 'integer') return 'Rows will be numbered 1, 2, 3 …'
   if (p.kind === 'prompt') return 'You type each row’s id yourself'
@@ -91,7 +91,7 @@ export function NamingControl({
   return (
     <>
       <div className="mb-1 flex flex-wrap items-center gap-2">
-        <select
+        <Select
           value={selected}
           onChange={(e) => {
             const v = e.target.value
@@ -103,7 +103,7 @@ export function NamingControl({
             set({ kind, prefix: kind === 'series' && !p.prefix ? defaultPrefix : p.prefix })
           }}
           data-testid={`${idPrefix}-naming`}
-          className={inputClasses('w-52')}
+          className="w-52"
         >
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
@@ -119,7 +119,7 @@ export function NamingControl({
               ))}
             </optgroup>
           )}
-        </select>
+        </Select>
         {p.kind === 'field' && p.column && (
           <input
             value={p.prefix}
@@ -139,18 +139,18 @@ export function NamingControl({
               placeholder="Prefix, e.g. ZONE-"
               className={inputClasses('w-40')}
             />
-            <select
+            <Select
               value={p.digits}
               onChange={(e) => set({ digits: Number(e.target.value) })}
               data-testid={`${idPrefix}-naming-digits`}
-              className={inputClasses('w-32')}
+              className="w-32"
             >
               {[1, 2, 3, 4, 5, 6].map((d) => (
                 <option key={d} value={d}>
                   {String(1).padStart(d, '0')}, {String(2).padStart(d, '0')}…
                 </option>
               ))}
-            </select>
+            </Select>
           </>
         )}
       </div>

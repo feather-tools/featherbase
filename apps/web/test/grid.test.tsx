@@ -3,7 +3,7 @@
 // someone who may not change it; and the dark pending bar.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { Grid, PendingBar, type GridColumn, type GridRow } from '@featherbase/shop-floor'
+import { Grid, PendingBar, type GridColumn, type GridRow } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 

@@ -1,7 +1,7 @@
 // #1340: the shared Links pieces and the finding card, as any page composes them: plain props, no server.
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
-import { FindingCard, LinkLine, LinkSection, TickMark, ToneChip } from '@featherbase/shop-floor'
+import { FindingCard, LinkLine, LinkSection, TickMark, ToneChip } from '@featherbase/ui-kit'
 
 describe('FindingCard', () => {
   test('says its count, name, reason and owner; pressed, it says so, and a press reports', () => {

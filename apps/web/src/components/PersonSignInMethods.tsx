@@ -3,8 +3,8 @@ import { Link as RouterLink } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
-import { fmtInstantIST, raisedClasses } from '@featherbase/shop-floor'
-import { Button, TextInput, cardClasses } from '@featherbase/shop-floor'
+import { fmtInstantIST, raisedClasses } from '@featherbase/ui-kit'
+import { Button, TextInput, cardClasses } from '@featherbase/ui-kit'
 import { PrincipalLink, principalLabel, usePrincipalNameState } from '../lib/people'
 import { NO_AUTOFILL_FIELD, NO_AUTOFILL_FORM } from '../lib/no-autofill'
 import { usePersonStanding } from './PersonStanding'
@@ -77,10 +77,12 @@ interface MethodInfo {
   label: string
 }
 
-export function PersonSignInMethods({ user, rowUpdatedAt }: {
+export function PersonSignInMethods({ user, rowUpdatedAt, onRowChanged }: {
   user: string
   /** The Person row as the page loaded it: a change to its sign-in switches is made against it. */
   rowUpdatedAt?: unknown
+  /** Once one of those switches was changed and the row is read again. */
+  onRowChanged?: () => void
 }) {
   // #414: the confirmation names the person, never their opaque id.
   const named = usePrincipalNameState(user)
@@ -241,7 +243,7 @@ export function PersonSignInMethods({ user, rowUpdatedAt }: {
     onSuccess: (saved) => {
       if (saved?.updated_at) ownSave.current = { over: rowUpdatedAt, at: saved.updated_at }
       done()
-      void qc.invalidateQueries({ queryKey: ['doc', 'Person', user] })
+      void qc.invalidateQueries({ queryKey: ['doc', 'Person', user] }).then(onRowChanged)
     },
     onError: fail,
   })

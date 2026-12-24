@@ -5,7 +5,7 @@
 // get neither. The real bar over the fixture app is in app-page-bar.test.tsx.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-type Paint = typeof import('@featherbase/shop-floor/theme')
+type Paint = typeof import('@featherbase/ui-kit/theme')
 
 let deviceDark = false
 let deviceListeners: (() => void)[] = []
@@ -20,7 +20,7 @@ function flipDevice(dark: boolean) {
 /** A fresh copy of the painting module, as each page load has. */
 async function freshPaint(): Promise<Paint> {
   vi.resetModules()
-  return import('@featherbase/shop-floor/theme')
+  return import('@featherbase/ui-kit/theme')
 }
 
 /** The bar's own root, as the bar's mount gives it. */
@@ -132,4 +132,23 @@ test('a first paint corrected by the stored choice is announced, ending on the c
   paint.paintTheme('light')
   expect(appTheme()).toBe('light')
   expect(heard).toEqual([{ theme: 'dark' }, { theme: 'light' }])
+})
+
+// #950, #1536: an app's page takes the theme the person chose in the bar, with one call.
+test("an app's page follows the bar: the theme already painted, then each change announced", async () => {
+  document.documentElement.setAttribute('data-featherbase-theme', 'dark')
+  const paint = await freshPaint()
+  paint.followBarTheme()
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  window.dispatchEvent(new CustomEvent('featherbase:theme-change', { detail: { theme: 'light' } }))
+  expect(document.documentElement.dataset.theme).toBe('light')
+  window.dispatchEvent(new CustomEvent('featherbase:theme-change', { detail: { theme: 'sepia' } }))
+  expect(document.documentElement.dataset.theme).toBe('light')
+})
+
+test("before the bar has painted, an app's page follows the device", async () => {
+  deviceDark = true
+  const paint = await freshPaint()
+  paint.followBarTheme()
+  expect(document.documentElement.dataset.theme).toBe('dark')
 })

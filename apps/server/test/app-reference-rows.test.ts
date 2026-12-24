@@ -39,11 +39,9 @@ async function otherAt(version: string, rows: Row[], migrations: unknown[] = [],
   const directory = await mkdtemp(resolve('test/.reference-rows-'))
   await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
   const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
-  const pkg = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
   manifest.tables.push(reason(rows, seeded))
   manifest.migrations = migrations
-  await writeFile(resolve(directory, 'package.json'), JSON.stringify({ ...pkg, version }))
-  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+  await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify({ ...manifest, version }))
   return directory
 }
 
@@ -89,6 +87,10 @@ describe('declared reference rows: install and Admin (#1505)', () => {
       // Never retired by hand; a row the admin made is the admin's.
       await expect(retireDoc('other.reason', 'alpha', 'not needed')).rejects.toThrow('set by the other app')
       await admin.post('/api/save_row', { table: 'other.reason', row: { row_id: 'mine', label: 'Mine' } })
+      // #1660: what may be done to a row says the same, so no page offers it.
+      const may = (id: string) => admin.get(`/api/table/other.reason/${id}:capabilities`)
+      expect(await may('alpha')).toMatchObject({ retire: false, reactivate: false })
+      expect(await may('mine')).toMatchObject({ retire: true, reactivate: false })
       await retireDoc('other.reason', 'mine', 'not needed')
     } finally { await rm(v1, { recursive: true, force: true }) }
   })

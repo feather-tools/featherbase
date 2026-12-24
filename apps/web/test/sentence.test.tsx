@@ -1,7 +1,7 @@
 // #1282 H1–H4: a permission or a report grant as one line: records as links, the reach a muted chip.
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
-import { Sentence, sentenceText, type SentencePart } from '@featherbase/shop-floor'
+import { Sentence, sentenceText, type SentencePart } from '@featherbase/ui-kit'
 
 afterEach(cleanup)
 

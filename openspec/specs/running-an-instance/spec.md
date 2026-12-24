@@ -15,7 +15,7 @@ the step an operator runs when new code goes live.
 ### Requirement: One command starts an instance from nothing
 
 A developer with a checkout, a running database server and the language tools
-SHALL be able to start any instance by naming it, on Windows, macOS or Linux.
+SHALL be able to start any instance by naming it, on macOS or Linux.
 The command SHALL create what is missing, and SHALL be safe to run again.
 
 #### Scenario: A new team member starts an instance
@@ -500,9 +500,9 @@ And no client app or test app was built by the startup command
 #### Scenario: Starting again keeps a chosen app
 
 ```gherkin
-Given the user has explicitly installed Tasker on a development instance
+Given the user has explicitly installed Tickets on a development instance
 When the user starts Featherbase again without choosing an instance or any apps
-Then Tasker and its existing tasks are still installed
+Then Tickets and its existing tickets are still installed
 ```
 
 ### Requirement: Discover the command line without prior knowledge
@@ -646,3 +646,99 @@ Given production runs version 1 of an app
 When a deploy ships version 1 with a changed declaration
 Then the deploy is refused and asks for a new version
 ```
+
+### Requirement: Apps and instances can be checked from their files alone
+
+A developer SHALL be able to check every app and every instance under a folder with one
+command that needs no database and runs no app code. An app SHALL be read exactly as installing
+reads it. An instance's apps, settings file and linked Tables SHALL be checked, and so SHALL
+what one app says about another's Tables. What the files alone cannot settle SHALL be listed
+and SHALL NOT fail the check.
+
+#### Scenario: A valid repository of apps
+
+- **WHEN** the developer checks a folder holding two valid apps and an instance that lists them
+- **THEN** each app is named with its version and the number of upgrade steps that replay, the
+  instance is named with its apps and the environments its settings file names, and the command
+  succeeds
+
+#### Scenario: An upgrade chain that does not replay
+
+- **WHEN** an app's upgrade steps do not lead to what the app declares
+- **THEN** the command fails and names the app's folder and the step that does not fit
+
+#### Scenario: An instance lists an app that is not there
+
+- **WHEN** an instance lists an app whose folder has no manifest
+- **THEN** the command fails and names the instance and the missing app
+
+#### Scenario: A link into another app
+
+- **WHEN** an app links, grants or describes a Table of another app in the folder, and that app
+  does not declare it
+- **THEN** the command fails and names the Table
+
+#### Scenario: A role nobody here declares
+
+- **WHEN** an app grants to a role that no app in the folder declares
+- **THEN** the role is listed and the command still succeeds
+
+### Requirement: The check lists the changes that wait for an owner
+
+Given a commit to compare with, the check of apps and instances SHALL list the changes since
+then that wait for an owner: a grant added, changed or removed, another declaration of who may
+see or do what, an upgrade step that destroys data, and a changed way of signing in. Such a
+change SHALL NOT fail the check. The grants of an app that is new since then SHALL be
+summed up by role and operation, not listed one by one. The report SHALL also be available in a form a program can
+read.
+
+#### Scenario: A change that waits for an owner
+
+- **WHEN** the developer compares with an earlier commit, since which a grant was added and an
+  upgrade step that drops a column was written
+- **THEN** both are listed as needing an owner, and the command still succeeds
+
+#### Scenario: A new app
+
+- **WHEN** the developer compares with a commit that did not have an app, and the app grants one
+  role the same operation on four Tables
+- **THEN** one line says what that role may do and on how many Tables
+
+### Requirement: A deploy shows what in it needs an owner
+
+Before a deploy changes an instance's apps or settings, it SHALL show what the check of apps and
+instances says of the instance: its errors, and what the deploy changes that needs an owner,
+measured from the apps as they are installed. This SHALL be shown and SHALL NOT stop the deploy,
+also when the check itself cannot run.
+
+#### Scenario: A deploy that adds a grant
+
+- **WHEN** an instance is deployed with an app whose new version adds a grant
+- **THEN** the deploy's output names the grant as needing an owner, and the deploy goes on
+
+#### Scenario: Nothing needs an owner
+
+- **WHEN** an instance is deployed with the apps exactly as installed
+- **THEN** the deploy's output says nothing in it needs an owner
+
+### Requirement: An update reaches every browser
+
+After the platform is updated, the next page a person opens SHALL draw the new version's bar and sidebar, whatever their browser kept from the earlier version. A file that belongs to an earlier version and is gone SHALL be answered as not found, never with a page.
+
+#### Scenario: A browser kept the earlier version's files
+
+```gherkin
+Given a person's browser kept the platform's page and bar from before an update
+When the platform is updated and they open an app and the Admin again
+Then both arrive in the new version
+```
+
+#### Scenario: Nothing changed since the last visit
+
+- **WHEN** a person opens a page again and the platform was not updated
+- **THEN** the server says nothing changed, without sending the page or the bar again
+
+#### Scenario: A page asks for an earlier version's file
+
+- **WHEN** a page asks for a file that only an earlier version had
+- **THEN** the server answers that it is not found

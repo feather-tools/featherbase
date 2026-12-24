@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 // Instance settings as code, group 3 (#465, design D2–D4, D9): the managed
 // scope, apply, dry run, and export. Apply runs in one transaction through
 // saveDoc as actor `instance-settings`; a dry run and a wrong file write
@@ -315,34 +314,6 @@ describe('a feature\'s secret is required while the feature is on (D7)', () => {
     expect(await snapshot()).toEqual(before)
   })
 
-  // #1278: every section of the Feather Dash file must apply on the server it is
-  // for. A hosted one has no mock provider, so a sign-in method left on needs its
-  // client id; dev runs without the Microsoft secret, so it must leave Microsoft off.
-  describe('each section of the Feather Dash file applies its sign-in methods', () => {
-    const file = JSON.parse(readFileSync(new URL('../../../client-apps/jeyarama/instances/dash/instance-settings.json', import.meta.url), 'utf8'))
-    const server: Record<string, string> = { local: 'development', dev: 'dev', staging: 'staging', prod: 'production' }
-    const onlySignIn = (section: string) => ({
-      settings: { 'Sign In Method': file.settings['Sign In Method'] },
-      environments: { [section]: { settings: { 'Sign In Method': file.environments[section].settings['Sign In Method'] ?? [] } } },
-    })
-
-    test('every section names its server', () => {
-      expect(Object.keys(file.environments)).toEqual(Object.keys(server))
-    })
-
-    test.each(Object.keys(server))('%s', async (section) => {
-      vi.stubEnv('ALLOW_MOCK_OAUTH', section === 'local' ? '1' : '')
-      vi.stubEnv('GOOGLE_CLIENT_SECRET', 'a-google-secret')
-      vi.stubEnv('MICROSOFT_CLIENT_SECRET', 'a-microsoft-secret')
-      const options = { by: 'Administrator', environment: section, serverEnvironment: server[section], dryRun: true }
-      await applyInstanceSettings(onlySignIn(section), options)
-      // Which secrets it needs: without the Microsoft one, only dev and local still apply.
-      vi.stubEnv('MICROSOFT_CLIENT_SECRET', '')
-      const withoutMicrosoft = await applyInstanceSettings(onlySignIn(section), options).then(() => null, (err: AppError) => Object.keys(err.fields ?? {}))
-      expect(withoutMicrosoft).toEqual(['dev', 'local'].includes(section) ? null : ['MICROSOFT_CLIENT_SECRET'])
-    })
-  })
-
   test('with the secret set, it applies', async () => {
     vi.stubEnv('GOOGLE_CLIENT_SECRET', 'a-google-secret')
     await sql`update sign_in_method set enabled = false, client_id = null where row_id = 'google'`
@@ -350,6 +321,16 @@ describe('a feature\'s secret is required while the feature is on (D7)', () => {
       settings: { 'Sign In Method': [{ row_id: 'google', enabled: true, client_id: 'client.apps.googleusercontent.com' }] },
     }, { by: 'Administrator', serverEnvironment: 'production' })
     expect(result.changes.map((c) => c.field)).toEqual(['enabled', 'client_id'])
+  })
+})
+
+describe('a whole site file (#1637)', () => {
+  test('applies its settings and environment; its packages and made-up data are not settings', async () => {
+    const result = await applyInstanceSettings({
+      packages: ['dash', 'platform:example-apps/tickets'], madeUpData: 'dash/seed.mts',
+      settings: {}, environments: { production: { settings: { 'System Settings': { app_name: 'From a site file' } } } },
+    } as unknown as InstanceSettingsFile, { by: 'Administrator', environment: 'production', dryRun: true })
+    expect(result.changes).toEqual([expect.objectContaining({ table: 'System Settings', field: 'app_name', new: 'From a site file' })])
   })
 })
 
@@ -820,7 +801,7 @@ describe('values from variables (#703)', () => {
     expect(JSON.stringify(result)).not.toContain(secretLooking)
     const [stored] = await sql`select value from single_value where table_name = 'System Settings' and field = 'app_name'`
     expect(stored.value).toBe(secretLooking)
-    await expect(saveDoc('System Settings', { app_name: 'By hand' }, 'Administrator')).rejects.toThrow(/settings file/)
+    await expect(saveDoc('System Settings', { app_name: 'By hand' }, 'Administrator')).rejects.toThrow(/set in the site file/)
     expect(JSON.stringify(await settingsDrift())).not.toContain(secretLooking)
     // Unchanged on a second apply, and a dry run shows nothing either.
     expect((await applyInstanceSettings(file('SOME_NAME'), { by: 'Administrator', env: { SOME_NAME: secretLooking } })).changes).toEqual([])
@@ -938,14 +919,6 @@ describe('Data Source rows (#703)', () => {
     expect((await sql`select engine, url_env, databases from data_source where row_id = 'own-variable'`)[0]).toEqual({ engine: 'motherduck', url_env: null, databases })
   })
 
-  test('the Feather Dash file applies: its warehouse reads gold and marts with the one token', async () => {
-    const file = JSON.parse(readFileSync(new URL('../../../client-apps/jeyarama/instances/dash/instance-settings.json', import.meta.url), 'utf8'))
-    const [warehouse] = file.settings['Data Source']
-    expect(warehouse).toEqual({ row_id: 'motherduck', engine: 'motherduck', default_schema: 'gold.main', databases: [{ name: 'gold' }, { name: 'marts' }] })
-    await applyInstanceSettings({ settings: { 'Data Source': [warehouse] } }, { by: 'Administrator' })
-    expect((await sql`select engine from data_source where row_id = 'motherduck'`)[0].engine).toBe('motherduck')
-  })
-
   const source = { row_id: 'made-up-warehouse', engine: 'postgres', url_env: 'MADE_UP_WAREHOUSE_URL', access: 'read_only' }
 
   test('a row comes back from the file, and is locked', async () => {
@@ -954,7 +927,7 @@ describe('Data Source rows (#703)', () => {
     const [row] = await sql`select engine, url_env, access from data_source where row_id = ${source.row_id}`
     expect(row).toMatchObject({ engine: 'postgres', url_env: 'MADE_UP_WAREHOUSE_URL', access: 'read_only' })
     const [current] = await sql`select updated_at from data_source where row_id = ${source.row_id}`
-    await expect(saveDoc('Data Source', { row_id: source.row_id, url_env: 'OTHER', updated_at: current.updated_at }, 'Administrator')).rejects.toThrow(/settings file/)
+    await expect(saveDoc('Data Source', { row_id: source.row_id, url_env: 'OTHER', updated_at: current.updated_at }, 'Administrator')).rejects.toThrow(/set in the site file/)
     expect((await applyInstanceSettings({ settings: { 'Data Source': [source] } }, { by: 'Administrator' })).changes).toEqual([])
   })
 

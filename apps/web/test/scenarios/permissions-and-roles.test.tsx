@@ -173,37 +173,31 @@ describe('permissions-and-roles', () => {
     })
   })
 
-  scenario('A store manager who only uses Dash', async ({ admin, createUser }, step) => {
+  scenario("A store manager who reads Dash's tables", async ({ admin, createUser }, step) => {
     expect(await discoverPackages([DASH_STAND_IN])).toEqual([])
     try {
       let manager!: TestClient
-      let who!: { apps: { name: string }[]; capabilities: { admin: boolean } }
+      let who!: { apps: { name: string }[]; capabilities: { admin: boolean; tables?: string[] } }
       await step("a store manager whose only grant is to read Dash's own tables", async () => {
         await admin.post('/api/install_app', { name: 'dash' })
         await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Dash Reader' } })
         await grantRole(admin, { table: 'dash.note', role: 'Dash Reader', can_read: true })
         manager = await createUser({ email: 'dash.reader.shell@example.com', roles: ['Dash Reader'] })
       })
-      await step('the user opens Dash', async () => {
+      await step('the user opens the administration', async () => {
         who = await manager.get('/api/whoami')
-      })
-      await step('Dash opens', () => {
-        expect(who.apps.map((app) => app.name)).toContain('dash')
-      })
-      await step('nothing offers the user the administration', async () => {
-        expect(who.capabilities.admin).toBe(false)
-        const { unmount } = await renderApp('/featherbase/admin', manager)
-        await screen.findByTestId('going-to-app')
-        expect(screen.queryByTestId('admin-sidebar')).not.toBeInTheDocument()
-        unmount()
-      })
-      await step('the user types an administration address', async () => {
         await renderApp('/featherbase/admin', manager)
       })
-      await step('the user is sent to Dash', async () => {
-        const going = await screen.findByTestId('going-to-app')
-        const asked = await sql`select count(*)::int as n from access_request where person = ${manager.user!}`
-        expect([going.getAttribute('data-path'), screen.queryByTestId('no-access'), asked[0].n]).toEqual(['/dash/', null, 0])
+      await step('it opens', async () => {
+        expect(who.capabilities.admin).toBe(true)
+        await screen.findByTestId('admin-sidebar')
+        expect(screen.queryByTestId('going-to-app')).not.toBeInTheDocument()
+      })
+      await step("Dash's tables are listed there", () => {
+        expect(who.capabilities.tables).toContain('dash.note')
+      })
+      await step('Dash still opens for the user', () => {
+        expect(who.apps.map((app) => app.name)).toContain('dash')
       })
     } finally {
       await discoverPackages([])
@@ -239,12 +233,12 @@ describe('permissions-and-roles', () => {
   scenario("A person's pages say where the role comes from", async ({ admin, createUser }, step) => {
     let person!: TestClient
     let manager!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
-      const [have] = await sql`select 1 from role where row_id = 'Tasker Member'`
-      if (!have) await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tasker Member' } })
-      await admin.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: 'Tasker Member' } })
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
+      const [have] = await sql`select 1 from role where row_id = 'Notes Member'`
+      if (!have) await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Notes Member' } })
+      await admin.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: 'Notes Member' } })
     })
-    await step('a person holds Tasker Member only through the setting', async () => {
+    await step('a person holds Notes Member only through the setting', async () => {
       person = await createUser({ roles: [], fullName: 'Ew Person' })
       manager = await createUser({ roles: ['System Manager'] })
     })
@@ -254,15 +248,15 @@ describe('permissions-and-roles', () => {
     await step('it says "everyone who signs in has it"', async () => {
       // #1224: the page also explains what every account holds, so find this role's line.
       await waitFor(() => expect(screen.getAllByTestId('access-role').map((r) => r.textContent))
-        .toContainEqual(expect.stringContaining('Tasker Member — everyone who signs in has it')), { timeout: 10_000 })
+        .toContainEqual(expect.stringContaining('Notes Member — everyone who signs in has it')), { timeout: 10_000 })
     })
     await step("a System Manager opens the person's Person form", async () => {
       cleanup()
       await renderApp(rowHref('Person', person.user!), manager)
     })
-    await step('it says "Everyone who signs in also holds Tasker Member, set in System Settings."', async () => {
+    await step('it says "Everyone who signs in also holds Notes Member, set in System Settings."', async () => {
       await waitFor(() => expect(screen.getByTestId('everyone-roles-note'))
-        .toHaveTextContent('Everyone who signs in also holds Tasker Member, set in System Settings.'), { timeout: 10_000 })
+        .toHaveTextContent('Everyone who signs in also holds Notes Member, set in System Settings.'), { timeout: 10_000 })
     })
   })
 })

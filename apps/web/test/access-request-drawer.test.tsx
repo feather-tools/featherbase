@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { resolve } from 'node:path'
+import { vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { requestAccess } from 'server/src/waiting-for-access'
@@ -109,7 +110,7 @@ test('declining needs a reason, then the request moves to the Declined view with
   expect(await screen.findByTestId('waiting-empty')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Declined' }))
   const page = screen.getByTestId('waiting-for-access')
-  // The declined row with its reason (the Click To Narrow panel names the person before the rows load).
+  // The declined row with its reason (the Quick Filter panel names the person before the rows load).
   await waitFor(() => expect(page).toHaveTextContent('Not in head office'))
   expect(page).toHaveTextContent('Kiran Made-up')
   expect((app.router.state as { location: { search: { view?: string } } }).location.search.view).toBe('declined')
@@ -264,11 +265,12 @@ test("the drawer's pickers: suggested roles first, the rest found by search, gif
   expect(picked).toHaveTextContent('Pick a role or a report above to approve.')
   expect(within(suggested).getByRole('checkbox', { name: /Shelf Lead/ })).not.toBeChecked()
 
-  // A refused gift, and Featherbase still closed to them: the drawer stays and says both.
+  // A refused gift. ADR 0030: Gift Reader's grant on the app's Table now opens Featherbase too, so the
+  // request is done, and the page says what was given and what was refused.
   await userEvent.click(within(gifts).getByRole('checkbox', { name: /Refused one/ }))
   await userEvent.click(within(drawer).getByTestId('request-approve'))
-  expect(await within(drawer).findByTestId('request-partly')).toHaveTextContent(
-    "Given: Gift Reader. Gifts: Gift Refused one: Not this one. Given, but this doesn't open Featherbase yet.")
+  expect(await screen.findByTestId('waiting-done')).toHaveTextContent(/: Gift Reader\. Not given: Gifts: Gift Refused one \(Not this one\)/)
+  expect(screen.queryByTestId('access-request-drawer')).not.toBeInTheDocument()
 })
 
 test('a link naming one request by = opens it, and approving there goes back to everyone waiting with what was given', async ({ admin }) => {
@@ -292,4 +294,17 @@ test('only a filter naming exactly one request by its id opens it on its own', a
   expect(oneRequest([['row_id', 'in', ['r1', 'r2']]])).toBeNull()
   expect(oneRequest([['person', '=', 'r1']])).toBeNull()
   expect(oneRequest([['row_id', '=', 'r1'], ['app', '=', 'x']])).toBeNull()
+})
+
+test('what could not be given is named beside why, while they still cannot open what they asked for', async ({ admin }) => {
+  await waitingPerson('Nila Made-up', 'nila.made-up@staff.example.com')
+  await renderApp('/featherbase/admin/waiting-for-access', admin)
+  const drawer = await openDrawer('Nila Made-up')
+  const real = globalThis.fetch
+  const approve = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (String(input).endsWith('/approve')
+    ? Response.json({ given: ['Gift Reader'], failed: [{ label: 'Gifts: Gift Books', problem: 'Not this one' }], open: false }) : real(input, init)))
+  await userEvent.click(within(drawer).getAllByRole('checkbox')[0])
+  await userEvent.click(within(drawer).getByTestId('request-approve'))
+  expect(await within(drawer).findByTestId('request-partly')).toHaveTextContent("Given: Gift Reader. Gifts: Gift Books: Not this one. Given, but this doesn't open Featherbase yet.")
+  approve.mockRestore()
 })

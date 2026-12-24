@@ -9,6 +9,7 @@
 import { Hono, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { sql } from './db'
+import { nameIn } from './person-name'
 import { AppError } from './errors'
 import { logAccess } from './audit'
 import { checkSession, revokeSession, sessionClaims, type SessionClaims, type SessionEnd, type SessionUser } from './auth'
@@ -158,7 +159,7 @@ const REASON_TEXT: Record<SessionEnd, string> = {
 async function describe(accounts: Held[], active: Held | null, states: Map<string, State>) {
   if (!accounts.length) return { accounts: [], full: false }
   const people = new Map((await sql`
-    select row_id, full_name, email, username from person where row_id = any(${accounts.map((a) => a.person)})`).map((p) => [String(p.row_id), p]))
+    select row_id, full_name, display_name, email, username from person where row_id = any(${accounts.map((a) => a.person)})`).map((p) => [String(p.row_id), p]))
   const methods = new Map((await sql`
     select row_id, kind, label from sign_in_method where row_id = any(${accounts.flatMap((a) => (a.method ? [a.method] : []))})`).map((m) => [String(m.row_id), m]))
   const identities = new Map((await sql`
@@ -177,11 +178,13 @@ async function describe(accounts: Held[], active: Held | null, states: Map<strin
     return {
       session: a.jti,
       person: a.person,
-      name: (p?.full_name as string | null | undefined) ?? (p?.username as string | null | undefined) ?? null,
+      name: (nameIn(p) || null) ?? (p?.username as string | null | undefined) ?? null,
       method: a.method,
       method_kind: kind,
       method_label: (m?.label as string | undefined) ?? null,
       sign_in_id: id,
+      // #1722: only the provider's own address: another one would have it ask for an account it doesn't know.
+      provider_email: kind === 'google' || kind === 'microsoft' ? ((i?.email as string | null | undefined) ?? null) : null,
       last_used: a.usedAt,
       active: a.jti === active?.jti,
       state: state?.live ? 'live' : 'ended',

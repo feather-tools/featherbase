@@ -1,4 +1,3 @@
-import { admitTasker } from './tasker-client'
 // #642 (design E4): an app declares the outside sites it frames. Featherbase
 // allows them as frame sources on that app's own pages and nowhere else.
 import { afterEach, describe, expect } from 'vitest'
@@ -59,12 +58,11 @@ describe('declared frame origins: the frame policy', () => {
   test("another app's page does not allow them", async ({ admin }) => {
     expect(await discoverPackages([
       await otherApp((manifest) => ({ ...manifest, frameOrigins: [FRAMED] })),
-      resolve('../..', 'example-apps/tasker'),
+      resolve('../..', 'example-apps/tickets'),
     ])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
-    await admin.post('/api/install_app', { name: 'tasker' })
-    await admitTasker(admin)
-    const page = await admin.fetch('/tasker/', { headers: { accept: 'text/html' } })
+    await admin.post('/api/install_app', { name: 'tickets' })
+    const page = await admin.fetch('/tickets/', { headers: { accept: 'text/html' } })
     await expectStatus(page, 200)
     expect(page.headers.get('content-security-policy')).toBe("frame-src 'self'")
   })

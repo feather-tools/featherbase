@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { tableHref } from 'shared'
-import { Card, RecordLink, Segmented, fmtInstantIST } from '@featherbase/shop-floor'
+import { Card, RecordLink, Segmented, fmtInstantIST, useSavedChoice } from '@featherbase/ui-kit'
 import { ActorName, isOpaqueId } from '../lib/people'
 
 // #1224 (Siraj: "everything that is a record in FB has to be presented as a
@@ -66,17 +66,9 @@ export const ACCESS_LAYOUTS: { value: AccessLayout; label: string }[] = [
   { value: 'roles', label: 'By role' },
   { value: 'areas', label: 'By area' },
 ]
-const STORAGE_KEY = 'featherbase.access-layout'
+const LAYOUTS = ACCESS_LAYOUTS.map((l) => l.value)
 
-export function useAccessLayout(): [AccessLayout, (l: AccessLayout) => void] {
-  const [layout, setLayout] = useState<AccessLayout>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      return ACCESS_LAYOUTS.some((l) => l.value === saved) ? (saved as AccessLayout) : 'summary'
-    } catch { return 'summary' }
-  })
-  return [layout, (l) => { setLayout(l); try { localStorage.setItem(STORAGE_KEY, l) } catch { /* private window */ } }]
-}
+export const useAccessLayout = () => useSavedChoice<AccessLayout>('access.layout', 'summary', { valid: LAYOUTS })
 
 export function LayoutToggle({ value, onChange }: { value: AccessLayout; onChange: (l: AccessLayout) => void }) {
   return (

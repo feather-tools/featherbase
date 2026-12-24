@@ -187,8 +187,7 @@ async function upgradeSales(admin: TestClient, installed: string, change: Record
   const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
   manifest.datasets[0] = { ...manifest.datasets[0], ...change }
   manifest.migrations = [{ id: 'sales_guard', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }]
-  await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify(manifest))
-  await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-dataset-proof', version: '1.1.0', type: 'module' }))
+  await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0' }))
   expect(await discoverPackages([installed, upgraded, provider])).toEqual([])
   const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'datasetproof', version: '1.1.0' })
   await admin.post('/api/upgrade_app', { name: 'datasetproof', version: '1.1.0', planId: plan.planId })
@@ -1090,8 +1089,8 @@ describe('what a read may ask of a dataset', () => {
     ['a view of a dataset the app has not declared', (c: Context) => c.recordView({ dataset: 'elsewhere' }), /recordView takes \{ dataset \}/],
     ['a view naming an empty record', (c: Context) => c.recordView({ record: '' }), /recordView takes \{ dataset \}/],
     ['a view naming a record and a dataset', (c: Context) => c.recordView({ dataset: 'sales', record: 'r-1' } as never), /recordView takes \{ dataset \}/],
-    ['a record noted in another app\'s Table', (c: Context) => c.noteRecord('otherapp.thing', 'r-1'), /noteRecord takes one of the app's own Tables/],
-    ['a record noted with no row', (c: Context) => c.noteRecord('datasetproof.thing', ''), /noteRecord takes one of the app's own Tables/],
+    ['a record noted with no Table', (c: Context) => c.noteRecord('', 'r-1'), /noteRecord takes a Table and a row/],
+    ['a record noted with no row', (c: Context) => c.noteRecord('datasetproof.thing', ''), /noteRecord takes a Table and a row/],
   ] as const)('refuses %s', async ([, ask, message], { admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
@@ -1113,6 +1112,16 @@ describe('what a read may ask of a dataset', () => {
     expect(views.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.inside', reference_name: 'made-up-report' }])
     const requests = await sql`select ref_table, ref_row, operation from request_log where person = ${reader.user} and kind = 'app_read'`
     expect(requests.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.report', ref_row: 'made-up-report', operation: 'datasetproof.inside' }])
+  })
+
+  // ADR 0030: the record may be a row of another package's Table; the log only names it.
+  test("a read names a record of another app's Table in the Request Log", async ({ admin, createUser }) => {
+    const { reader, app } = await setup(admin, createUser)
+    await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
+    app.hooks.run = async (context: Context) => { context.noteRecord('otherapp.thing', 'r-1'); return null }
+    await reader.post(read + 'inside', { payload: {} })
+    const requests = await sql`select ref_table, ref_row from request_log where person = ${reader.user} and kind = 'app_read'`
+    expect(requests.map(r => ({ ...r }))).toEqual([{ ref_table: 'otherapp.thing', ref_row: 'r-1' }])
   })
 
   test('a view recorded without a dataset names the read', async ({ admin, createUser }) => {
@@ -1160,10 +1169,9 @@ describe('the refresh job', () => {
     try {
       await cp(fixture, upgraded, { recursive: true })
       const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
-      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         datasets: manifest.datasets.filter((d: { name: string }) => d.name !== 'accounts'),
         migrations: [{ id: 'drop_accounts', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-dataset-proof', version: '1.1.0', type: 'module' }))
       await recordMiss('datasetproof.accounts')
       expect(await discoverPackages([fixture, upgraded, provider])).toEqual([])
       const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'datasetproof', version: '1.1.0' })
@@ -1509,9 +1517,7 @@ describe('an unscoped dataset', () => {
       const { filters: _filters, ...sales } = manifest.datasets[0]
       manifest.datasets[0] = { ...sales, unscoped: true }
       manifest.migrations = [{ id: 'unscoped_sales', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
-      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify(manifest))
-      const pkg = JSON.parse(await readFile(resolve(copy, 'package.json'), 'utf8'))
-      await writeFile(resolve(copy, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
       expect(await discoverPackages([fixture, provider])).toEqual([])
       await admin.post('/api/install_app', { name: 'datasetproof' })
       expect(await discoverPackages([fixture, provider, copy])).toEqual([])

@@ -349,7 +349,7 @@ describe('Master sync (#927)', { timeout: 60_000 }, () => {
   test("with Tickets itself: a difference becomes a Source Change ticket routed to the source system's primary contact", async ({ admin, createUser }) => {
     const { rule } = await world(admin, 'staff_tickets')
     const tickets = resolve('../..', 'example-apps/tickets')
-    const version = JSON.parse(readFileSync(resolve(tickets, 'package.json'), 'utf8')).version
+    const version = JSON.parse(readFileSync(resolve(tickets, 'featherbase.json'), 'utf8')).version
     const pinned = makeClient({ request: (p, init) => admin.fetch(String(p), { ...init, headers: { ...init?.headers, 'X-Featherbase-App-Version': `tickets@${version}` } }) }, admin.token, admin.user)
     await discoverPackages([resolve('../..', 'test-apps/ticket-sink'), tickets])
     await admin.post('/api/install_app', { name: 'tickets' })

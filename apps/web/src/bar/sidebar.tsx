@@ -1,9 +1,10 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { APP_ACCENT_ATTRIBUTE } from '@featherbase/shop-floor/theme'
+import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
-import { getSignedInUser } from '../lib/api'
+import { getSessionUser, getSignedInUser } from '../lib/api'
+import { rememberSidebar } from '../lib/frame-memory'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 import { SIDEBAR_TRANSITION_NAME, SidebarAside } from '../components/SidebarAside'
 import { attachPickersHost, type PickersHost } from './pickers-host'
@@ -36,8 +37,9 @@ export const FRAME_CSS =`
         padding:4px 8px; border-radius:6px; white-space:nowrap; box-shadow:0 2px 8px color-mix(in srgb, var(--color-scrim) 15%, transparent); }
       @media (prefers-reduced-motion: reduce) { :host { transition:none; } }
       @media ${SIDEBAR_DRAWER_QUERY} {
-        /* data-warehouse #5130: the host is a layer of its own, or a report frame later on the page
-           paints over the open drawer (test/sidebar-drawer-layer.test.ts). */
+        /* data-warehouse #5130: the host's view-transition-name makes it a layer with no z-index, so a
+           positioned element later on the page (a report's frame) painted over the open drawer. The
+           host takes the drawer's layer (test/sidebar-drawer-layer.test.ts). */
         :host { width:0; position:relative; z-index:40; }
         .sidebar-frame { position:fixed; z-index:40; top:var(--featherbase-bar-height, 48px); bottom:0; left:0;
           box-sizing:border-box; width:${DRAWER_WIDTH}px; height:auto; background:var(--color-canvas);
@@ -54,7 +56,7 @@ export const FRAME_CSS =`
  *  in the app's document, scoped to this element's name. */
 const PANEL_CSS = `
 @media (width >= 48rem) {
-  featherbase-sidebar + * { background:var(--color-surface); border-radius:12px; margin:8px 8px 8px 0 !important; width:auto !important; min-width:0;
+  featherbase-sidebar:not([data-stand-in]) + * { background:var(--color-surface); border-radius:12px; margin:8px 8px 8px 0 !important; width:auto !important; min-width:0;
     box-shadow:0 1px 3px color-mix(in srgb, var(--color-scrim) 10%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--color-scrim) 10%, transparent); }
 }
 `
@@ -83,8 +85,28 @@ export class FeatherbaseSidebar extends HTMLElement {
   private pickers?: PickersHost
   private themeObserver?: MutationObserver
   private accent?: string | null
+  private container?: HTMLElement
+  private get standsIn() { return this.hasAttribute('data-stand-in') }
+
+  /** #1768: the app has placed its element: the frame the platform drew before it (stand-in.ts) moves in as it is, with
+   *  its scroll position and focus, and the stand-in goes. */
+  private takeOver() {
+    rememberSidebar(getSessionUser()?.row_id, window.location.pathname, true)
+    const before = document.querySelector<FeatherbaseSidebar>('featherbase-sidebar[data-stand-in]')
+    if (!before?.root || this.root) return
+    const shadow = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
+    shadow.replaceChildren(before.shadowRoot!.querySelector('style')!)
+    if (shadow.moveBefore) shadow.moveBefore(before.container!, null)
+    else shadow.append(before.container!)
+    this.root = before.root
+    this.container = before.container
+    before.root = undefined
+    before.style.viewTransitionName = 'none'
+    before.remove()
+  }
 
   connectedCallback() {
+    if (!this.standsIn) this.takeOver()
     this.setAttribute('role', 'navigation')
     this.style.viewTransitionName = SIDEBAR_TRANSITION_NAME
     if (!this.hasAttribute('aria-label')) this.setAttribute('aria-label', 'Application navigation')
@@ -95,6 +117,7 @@ export class FeatherbaseSidebar extends HTMLElement {
       const container = document.createElement('div')
       container.style.display = 'contents'
       shadow.replaceChildren(style, container)
+      this.container = container
       this.root = createRoot(container)
     }
     this.pickers?.detach()

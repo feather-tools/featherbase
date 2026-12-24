@@ -2,16 +2,16 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
-import { drainJobs } from '../src/jobs'
+import { drainJobs, enqueue } from '../src/jobs'
 import { sql } from '../src/db'
-import { expectStatus } from './fixtures'
+import { expectStatus, grantRole, makeTable } from './fixtures'
 
 async function fixture(handler: string, declaration: unknown = { owner_table: 'ownerjobs.note', tables: ['ownerjobs.note'] }) {
   const dir = await mkdtemp(resolve('test/.owner-jobs-'))
   await mkdir(dir, { recursive: true })
-  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: 'owner-jobs', version: '1.0.0', type: 'module' }))
+  await writeFile(resolve(dir, 'package.json'), JSON.stringify({ name: 'owner-jobs', type: 'module' }))
   await writeFile(resolve(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name: 'ownerjobs', title: 'Owned jobs', server: 'server.mjs', entryTable: 'ownerjobs.note',
+    manifestVersion: 1, platformVersion: '2026-10', name: 'ownerjobs', version: '1.0.0', title: 'Owned jobs', server: 'server.mjs', entryTable: 'ownerjobs.note',
     roles: ['Owner jobs member'], tables: [{ name: 'ownerjobs.note', label: 'Note', id_pattern: 'NOTE-.#####',
       access_policy: { version: 1, roles: ['Owner jobs member'], shared_column: 'shared' },
       columns: [{ column_name: 'body', column_type: 'Data' }, { column_name: 'shared', column_type: 'Check' }] }],
@@ -125,12 +125,33 @@ test('an unawaited document owner scope cannot commit after its job returns', as
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-test('a document job cannot declare a platform Table', async () => {
-  const dir = await fixture('', { owner_table: 'ownerjobs.note', tables: ['ownerjobs.note', 'Person'] })
+// ADR 0030: a document job may name a Table it does not own. It reads it as each owner, so their permissions decide.
+test("a document job reads a Table it does not own as each owner, under their permissions", async ({ admin, createUser }) => {
+  await makeTable(admin, { name: 'Shelf', columns: ['label'] })
+  await admin.post('/api/save_row', { table: 'Shelf', row: { label: 'Top shelf' } })
+  const dir = await fixture(`await ctx.documents.forEachOwner(async ({user,documents})=>{
+    const shelves=await documents.list('Shelf',{fields:['label']});
+    const [row]=await documents.list('ownerjobs.note',{fields:['row_id','updated_at'],filters:[['created_by','=',user]]});
+    await documents.update('ownerjobs.note',{row_id:row.row_id,updated_at:row.updated_at,body:shelves.map(s=>s.label).join(',')});
+  });`, { owner_table: 'ownerjobs.note', tables: ['ownerjobs.note', 'Shelf'] })
   try {
-    const failures = await discoverPackages([dir])
-    expect(failures).toHaveLength(1)
-    expect(failures[0].error).toMatch(/own|declared stored Tables/)
+    expect(await discoverPackages([dir])).toEqual([])
+    await admin.post('/api/install_app', { name: 'ownerjobs' })
+    const owner = await createUser({ roles: ['Owner jobs member'] })
+    const headers = { 'X-Featherbase-App-Version': 'ownerjobs@1.0.0' }
+    const created = await owner.fetch('/api/save_row', { method: 'POST', headers, body: JSON.stringify({ table: 'ownerjobs.note', row: { body: 'Before' } }) })
+    const note = await created.json() as { row_id: string }
+    const read = async () => (await (await owner.fetch(`/api/table/ownerjobs.note/${note.row_id}`, { headers })).json() as { body: string }).body
+    // Without a grant on Shelf the owner may not read it, so neither may the job working for them.
+    await enqueue('ownerjobs.advance')
+    await run()
+    expect(await read()).toBe('Before')
+    const [failure] = await sql`select job_status from background_job where method='ownerjobs.advance' order by created_at desc limit 1`
+    expect(failure.job_status).toBe('failed')
+    await grantRole(admin, { role: 'Owner jobs member', table: 'Shelf', can_read: true })
+    await enqueue('ownerjobs.advance')
+    await run()
+    expect(await read()).toBe('Top shelf')
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -219,8 +240,7 @@ async function documentUpgrade(declaration: { owner_table: string; tables: strin
   await writeFile(source, JSON.stringify(manifest))
   const next = await mkdtemp(resolve('test/.owner-jobs-upgrade-'))
   await cp(prior, next, { recursive: true })
-  const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-  await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+  manifest.version = '2.0.0'
   if (target) manifest.jobs[0].documents = target
   else delete manifest.jobs[0].documents
   manifest.migrations = [{ id: 'document_scope_v2', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
@@ -229,7 +249,8 @@ async function documentUpgrade(declaration: { owner_table: string; tables: strin
 }
 
 for (const widened of ['a new Table', 'a different owner registry'] as const) {
-  test(`a kept document job cannot gain ${widened} during an upgrade`, async ({ admin }) => {
+  // #1523: the gain is listed in the preview, not refused.
+  test(`a kept document job gaining ${widened} is listed in the upgrade preview`, async ({ admin }) => {
     const allowed = widened === 'a new Table' ? ['ownerjobs.note'] : ['ownerjobs.note', 'ownerjobs.other']
     const source = await documentUpgrade({ owner_table: 'ownerjobs.note', tables: allowed }, {
       owner_table: widened === 'a new Table' ? 'ownerjobs.note' : 'ownerjobs.other', tables: ['ownerjobs.note', 'ownerjobs.other'],
@@ -240,10 +261,8 @@ for (const widened of ['a new Table', 'a different owner registry'] as const) {
       expect(await discoverPackages([source.prior, source.next])).toEqual([])
       const { loadInstalledApps } = await import('../src/apps')
       await loadInstalledApps()
-      await expect(admin.post('/api/preview_app_upgrade', { name: 'ownerjobs', version: '2.0.0' })).rejects.toMatchObject({
-        status: 417, message: expect.stringContaining(widened === 'a new Table' ? 'the Table ownerjobs.other' : 'a different document owner Table'),
-      })
-      expect(await sql`select package_version from installed_app where name='ownerjobs'`).toEqual([{ package_version: '1.0.0' }])
+      const plan = await admin.post<{ jobs: { change?: { gains?: string[] } }[] }>('/api/preview_app_upgrade', { name: 'ownerjobs', version: '2.0.0' })
+      expect(plan.jobs.flatMap(j => j.change?.gains ?? [])).toContain(widened === 'a new Table' ? 'the Table ownerjobs.other' : 'a different document owner Table')
     } finally { await rm(source.prior, { recursive: true, force: true }); await rm(source.next, { recursive: true, force: true }) }
   })
 }
@@ -379,7 +398,7 @@ test('a document job cannot declare an embedded sub-table as a transactional doc
     const manifest = JSON.parse(await readFile(file, 'utf8'))
     manifest.tables.push({ name: 'ownerjobs.line', label: 'Embedded line', kind: 'sub_table', columns: [{ column_name: 'body', column_type: 'Data' }] })
     await writeFile(file, JSON.stringify(manifest))
-    expect(await discoverPackages([dir])).toEqual([{ path: dir, error: 'A document job may name only its app’s declared stored Tables' }])
+    expect(await discoverPackages([dir])).toEqual([{ path: dir, error: 'A document job may name only stored Tables' }])
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -397,9 +416,7 @@ test('an upgrade adding a document job exposes its private document access in th
     const nextFile = resolve(next, 'featherbase.json')
     const target = JSON.parse(await readFile(nextFile, 'utf8'))
     target.migrations = [{ id: 'new_document_job', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }]
-    await writeFile(nextFile, JSON.stringify(target))
-    const pkg = JSON.parse(await readFile(resolve(next, 'package.json'), 'utf8'))
-    await writeFile(resolve(next, 'package.json'), JSON.stringify({ ...pkg, version: '2.0.0' }))
+    await writeFile(nextFile, JSON.stringify({ ...target, version: '2.0.0' }))
     expect(await discoverPackages([prior])).toEqual([])
     await admin.post('/api/install_app', { name: 'ownerjobs' })
     expect(await discoverPackages([prior, next])).toEqual([])

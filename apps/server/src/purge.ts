@@ -328,9 +328,11 @@ const MAX_REASON = 1000
  *  for its deletion record: nothing is silently lost. */
 async function activitySnapshot(db: Db, table: string, rowId: string): Promise<{ _comments: Row[]; _files: Row[] }> {
   const read = async (kind: string, relation: string, columns: string[]) => {
-    const rows = await db`select row_id, ${db(columns)} from ${db(`${PLATFORM_SCHEMA}.${relation}`)} where ref_table = ${table} and ref_name = ${rowId} order by created_at`
+    // #1654: a note its writer kept to themselves leaves no words behind, only that it was there.
+    const rows = await db`select row_id, ${db(columns)} ${kind === 'Comment' ? db`, only_me` : db``} from ${db(`${PLATFORM_SCHEMA}.${relation}`)} where ref_table = ${table} and ref_name = ${rowId} order by created_at`
     const out: Row[] = []
-    for (const r of rows) out.push({ ...r, ...(await activitySnapshot(db, kind, String(r.row_id))) })
+    for (const { only_me, ...r } of rows)
+      out.push(only_me ? { ...r, content: null } : { ...r, ...(await activitySnapshot(db, kind, String(r.row_id))) })
     return out
   }
   return { _comments: await read('Comment', 'comment', ['created_by', 'created_at', 'content']), _files: await read('File', 'file', ['created_by', 'created_at', 'file_name', 'file_url']) }
@@ -374,7 +376,7 @@ export async function purgeRows(table: string, args: Record<string, unknown>, us
     let deleted = 0
 
     // A surviving document changes only through the engine's own update
-    // (AGENTS.md invariant 2), bound to this transaction: its validation,
+    // (CLAUDE.md invariant 2), bound to this transaction: its validation,
     // hooks and scripts run and what they change is kept, its history and
     // revision move, and a refusal rolls the whole delete back. That covers
     // a cleared link, and a line removed from a document that stays.

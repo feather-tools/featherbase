@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/shop-floor'
+import { nameColumns, rowDisplayTitle, type ListFilter } from 'shared'
+import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, inputClasses, menuClasses } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
+import { useTableStars } from '../lib/stars'
 import { replace as replaceStep, type NavPath, type NavStep } from '../lib/nav-path'
 import type { AddressNavigation } from '../lib/navigation'
 import { groupOrder } from '../lib/relations'
@@ -29,6 +30,8 @@ export interface Siblings {
   rowId: string
   /** The order the rows were seen in: a group's own (as the Map and the pane list it); a list's default, none. */
   orderBy?: string
+  /** #1650: the list showed only the rows this person starred. */
+  starred?: true
   /** The step that shows `row` in this one's place. */
   stepFor: (row: string) => NavStep
 }
@@ -50,10 +53,10 @@ export function listSiblings(path: NavPath): Siblings | null {
   const here = path.steps[path.at]
   if (!here) return null
   if (here.screen === 'list' && here.pane && here.pane.table === here.table && !here.pane.group)
-    return { table: here.table, filters: here.filters ?? [], rowId: here.pane.row, stepFor: (row) => ({ ...here, pane: { table: here.table, row } }) }
+    return { table: here.table, filters: here.filters ?? [], starred: here.starred, rowId: here.pane.row, stepFor: (row) => ({ ...here, pane: { table: here.table, row } }) }
   const before = path.steps[path.at - 1]
   if (here.screen === 'row' && !here.pane && before?.screen === 'list' && before.table === here.table)
-    return { table: here.table, filters: before.filters ?? [], rowId: here.row!, stepFor: (row) => ({ ...here, row }) }
+    return { table: here.table, filters: before.filters ?? [], starred: before.starred, rowId: here.row!, stepFor: (row) => ({ ...here, row }) }
   return null
 }
 
@@ -68,6 +71,7 @@ function useSiblings(path: NavPath): Siblings | null {
   const listMeta = useMeta(fromList?.table ?? '', Boolean(fromList))
   const own = useQuery({ ...userSettingsQuery(fromList?.table ?? ''), enabled: Boolean(fromList) })
   const td = useQuery({ ...tableViewDefaultQuery(fromList?.table ?? ''), enabled: Boolean(fromList) })
+  const stars = useTableStars(listMeta.data?.view_of ?? fromList?.table ?? '', Boolean(fromList?.starred))
   const here = path.steps[path.at]
   const record = fromList ? null : shownRecord(here)
   const came = fromList ? null : shownRecord(path.steps[path.at - 1])
@@ -80,9 +84,10 @@ function useSiblings(path: NavPath): Siblings | null {
   })
   if (fromList) {
     // Until the list's order is known, there is no place in it to say.
-    if (!listMeta.data || own.isPending || td.isPending) return null
+    if (!listMeta.data || own.isPending || td.isPending || (fromList.starred && !stars.ready)) return null
+    const filters = fromList.starred ? [['row_id', 'in', stars.ids] as ListFilter, ...fromList.filters] : fromList.filters
     const sort = (own.data?.settings?.sort ?? null) as ListSort | null
-    return { ...fromList, orderBy: listOrder(listMeta.data, sort, td.data?.settings.sort).orderBy }
+    return { ...fromList, filters, orderBy: listOrder(listMeta.data, sort, td.data?.settings.sort).orderBy }
   }
   if (!record || !came || !meta.data || !doc.data || (came.table === record.table && came.row === record.row)) return null
   const links = meta.data.columns.filter((c) => c.column_type === 'Reference' && c.reference_table === came.table && doc.data[c.column_name] === came.row)
@@ -121,19 +126,14 @@ export function SidewaysMenu({ nav }: { nav: AddressNavigation }) {
   )
 }
 
-/** The title column a sibling is named by, when the Table has one. */
-const titleOf = (meta: { title_column?: string | null } | undefined) =>
-  meta?.title_column && meta.title_column !== 'row_id' ? meta.title_column : undefined
-
 /** The first rows of a step's list or group, in its order: the ▾ lists them and the walk counts in them (one read). */
 function useSiblingRows(siblings: Siblings | null) {
   const meta = useMeta(siblings?.table ?? '', Boolean(siblings))
-  const title = titleOf(meta.data)
   return useQuery({
     queryKey: ['sideways', siblings?.table, JSON.stringify(siblings?.filters ?? []), siblings?.orderBy ?? null],
     enabled: Boolean(siblings && meta.data),
     queryFn: () => listResource(siblings!.table, {
-      filters: siblings!.filters, fields: ['row_id', ...(title ? [title] : [])], order_by: siblings!.orderBy, limit_page_length: READ_AT_MOST,
+      filters: siblings!.filters, fields: ['row_id', ...nameColumns(meta.data)], order_by: siblings!.orderBy, limit_page_length: READ_AT_MOST,
     }),
   })
 }
@@ -213,14 +213,13 @@ export function WalkButtons({ position, total, onPrevious, onNext, testId, posit
 function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblings: Siblings; close: () => void }) {
   const meta = useMeta(siblings.table)
   const [q, setQ] = useState('')
-  const title = titleOf(meta.data)
-  const fields = ['row_id', ...(title ? [title] : [])]
+  const names = nameColumns(meta.data)
   const all = useSiblingRows(siblings)
   const found = useQuery({
     queryKey: ['sideways', siblings.table, JSON.stringify(siblings.filters), q],
     enabled: Boolean(meta.data && q.trim()),
     queryFn: () => listResource(siblings.table, {
-      filters: [...siblings.filters, [title ?? 'row_id', 'like', `%${q.trim()}%`]], fields, order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
+      filters: [...siblings.filters, [names[0] ?? 'row_id', 'like', `%${q.trim()}%`]], fields: ['row_id', ...names], order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
     }),
   })
   const rows = (all.data?.data ?? []) as Row[]
@@ -237,7 +236,7 @@ function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblin
         {at >= 0 ? `${fmtCount(at + 1)} of ${fmtCount(total)}` : `${fmtCount(total)}`} · {tableLabel(siblings.table, meta.data)}
       </span>
       <input type="search" aria-label="Search these rows" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)}
-        className="mx-1 rounded-control bg-canvas px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-focus" />
+        className={inputClasses('mx-1 w-auto min-h-0 px-2 py-1 text-sm')} />
       <ul className="flex max-h-80 flex-col overflow-y-auto">
         {meta.data && shown.map((r) => {
           const id = String(r.row_id)

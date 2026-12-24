@@ -127,8 +127,10 @@ read, are offered.
 
 ### Requirement: Act on many rows at once
 
-The user SHALL be able to change or delete several selected rows from one
-place.
+The user SHALL be able to change or delete several selected rows from one place, in the Admin's list and in a Table's
+list on an app's page alike. The server SHALL check every selected row against the user's own permission, whichever
+page asks. On a Table the platform stores, one refused row SHALL leave every selected row as it was, and the refusal
+SHALL name that row as a link and say why.
 
 #### Scenario: Change one field for many rows
 
@@ -139,6 +141,32 @@ place.
 
 - **WHEN** the user selects two rows and deletes them
 - **THEN** both rows leave the list and the total count drops by two
+
+#### Scenario: Several rows changed on an app's page
+
+```gherkin
+Given the items "Apricots" and "Beans" on the shelf "Top" and "Cumin" on the shelf "Bottom"
+When the user picks "Apricots" and "Beans" on the app's page and sets their Shelf to "Bottom"
+Then the app's page shows all three items on the shelf "Bottom"
+And the Admin's list shows the same
+```
+
+#### Scenario: One picked row the user may not change
+
+```gherkin
+Given the user added the item "Apricots", may change only the items they added, and "Beans" was added by someone else
+When the user picks both on the app's page and sets their Shelf to "Bottom"
+Then the app's page says that no rows were changed and names "Beans" as a link
+And both items stay on the shelf "Top"
+```
+
+#### Scenario: Several rows deleted on an app's page
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin", which the user may delete
+When the user picks "Apricots" and "Beans" on the app's page, chooses Delete rows and confirms
+Then the app's page lists only "Cumin", with a total of 1
+```
 
 ### Requirement: See a row's nested rows without opening it
 
@@ -562,12 +590,10 @@ scroll to them, and the row's name SHALL stay in view while scrolling sideways.
 
 ### Requirement: A list's controls leave the room to its rows
 
-The list's filter boxes, its Add filter button and its layout choices SHALL share
-one line where they fit. The row for building a filter SHALL stay closed until
-the person asks for it, and filters already applied SHALL still show and be
-removable while it is closed. The row count SHALL read on the title's line. On a
-desktop window of 1280×800 the first row SHALL start within the top two fifths,
-not counting a notice across the window's top that lasts until the instance is set up.
+The list's search, filter boxes, Status, Add filter, Quick Filter and Views SHALL share one line where they fit,
+none an unlabelled icon. The filter-building row SHALL stay closed until asked for; applied filters still show and
+can be removed while it is closed. The row count SHALL read on the title's line. At 1280×800 the first row SHALL
+start within the top two fifths, not counting the notice across the top until the instance is set up.
 
 #### Scenario: Opening a list
 
@@ -646,7 +672,7 @@ A table's list SHALL remember the filters the user last left on it, for that use
 
 ### Requirement: A list can be read in three views
 
-A Table's list SHALL offer three views, switched by three buttons beside its title: Table, where a row opens the record's own page; List And Record, where cards stand on the left and the open record beside them; and Table With Panel, where the table stays whole and the open record slides over its right side. List And Record and Table With Panel SHALL show the same record panel.
+A Table's list SHALL offer three views, chosen under Layout in the list's Views menu, by name: Table, where a row opens the record's own page; List And Record, where cards stand on the left and the open record beside them; and Table With Panel, where the table stays whole and the open record slides over its right side. List And Record and Table With Panel SHALL show the same record panel.
 
 #### Scenario: Reading a record beside the list
 
@@ -719,24 +745,24 @@ And another colleague's own sort is unchanged
 
 ### Requirement: Showing retired rows and grouping are remembered
 
-Showing retired rows and a board's grouping SHALL be remembered for that person on that Table. While retired rows
-show, the list SHALL say so (#1282 A4).
+On a Table whose rows can be retired, the list SHALL offer Status: Active, Retired or All, Active by default (#1623). The Status chosen and a board's grouping SHALL be remembered for that person on that Table. Under Retired or All, each retired row
+SHALL be marked Retired (#1282 A4).
 
 #### Scenario: Retired rows still show next time
 
-- **GIVEN** the user turned on Show Retired in the list of "Section Mapping"
+- **GIVEN** the user chose All under Status in the list of "Section Mapping"
 - **WHEN** the user reopens that list
-- **THEN** retired rows show and Show Retired reads as on
+- **THEN** retired rows show and Status reads All
 
 ```gherkin
-Given the user turned on Show Retired in the list of "Section Mapping"
+Given the user chose All under Status in the list of "Section Mapping"
 When the user reopens that list
-Then retired rows show and Show Retired reads as on
+Then retired rows show and Status reads All
 ```
 
 ### Requirement: A list's rows are Comfortable or Compact
 
-A list SHALL show its rows Comfortable by default, and the user SHALL be able to switch them to Compact Rows:
+A list SHALL show its rows Comfortable by default, and the user SHALL be able to switch them to Compact Rows under Rows in the list's Views menu:
 shorter rows with smaller text. Compact Rows SHALL keep every column the list shows. The choice SHALL be
 remembered for that user on that table.
 
@@ -752,4 +778,330 @@ Given the user switched the list of sites to its compact layout
 When the user signs in again and opens the list of sites
 Then Enchakkal shows in Compact Rows with every column
 And the list of plants still shows all its columns
+```
+
+### Requirement: Tick a yes/no column in the list
+
+Every yes/no column a list shows, such as "Done", SHALL be drawn as a round tick on every row ticked only on rows where it is yes, and never as the square box that picks rows (#1623). One click SHALL change it and save at once, without opening or selecting the row.
+
+#### Scenario: Complete a task and reopen it
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the unfinished task "Buy milk" and the finished task "Send the invoice"
+When the user ticks "Buy milk"
+Then "Buy milk" is done, and still done when the list is opened again
+When the user unticks "Buy milk"
+Then "Buy milk" is no longer done
+```
+
+#### Scenario: Every task shows its tick
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the finished task "Send the invoice", the unfinished task "Buy milk" and the task "Book the van" where "Done" was never set
+When the user opens the list
+Then every task shows a tick, and only "Send the invoice" is ticked
+```
+
+#### Scenario: Ticking leaves the row closed and unselected
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the unfinished task "Buy milk"
+When the user ticks "Buy milk"
+Then the user is still on the list, with no task open and none selected
+```
+
+### Requirement: A tick the user may not change is greyed
+
+Where the user may not change a row, or that column of it, its tick SHALL still show whether it is yes or no, but SHALL be greyed and not answer to a click.
+
+#### Scenario: Only the user's own tasks can be ticked
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the user may read every task but change only the ones they added
+And the user's own task "Buy milk" and a colleague's task "Call the plumber"
+When the user opens the list
+Then the user can tick "Buy milk"
+And the tick of "Call the plumber" is greyed
+```
+
+### Requirement: A refused tick goes back and says why
+
+When a tick can't be saved, it SHALL go back to what it was, and the list SHALL say why and show the row as it now is. A change someone else made first is never overwritten.
+
+#### Scenario: A colleague changed the task first
+
+```gherkin
+Given the table "Task" with a yes/no column "Done"
+And the user has the list open with the unfinished task "Call the plumber"
+When a colleague renames it to "Call the plumber before noon" and the user then ticks it
+Then the task is still unfinished, and the list says someone else changed it first
+And the list shows "Call the plumber before noon"
+```
+
+### Requirement: A list's title stands alone
+
+A list SHALL show no breadcrumb above its title, and its create button SHALL read "New", whatever the Table is called (#1623).
+
+#### Scenario: The Task list
+
+```gherkin
+Given the table "Task" in the module "Tasks"
+When the user opens its list
+Then the title reads "Task" with no "Tasks / Task" above it
+And the create button reads "New"
+```
+
+### Requirement: Views holds how the list is drawn
+
+The list SHALL offer one Views menu holding the layout, the row height, the columns shown, the other ways to see the Table (Report, and Kanban, Calendar, Gantt and Checklist where the Table allows them), saving the view and the Table's default. Tree Of All SHALL be offered only on a Table that links to another Table or that another Table links to (#1623).
+
+#### Scenario: A flat Table has no tree
+
+```gherkin
+Given the table "Task" with no links to or from another Table
+When the user opens Views on its list
+Then it offers Table, List And Record and Table With Panel, Comfortable and Compact Rows, and Choose Columns
+And it does not offer Tree Of All
+```
+
+#### Scenario: A linked Table has its tree
+
+```gherkin
+Given the table "Store" that the table "Section" links to
+When the user opens Views on the list of stores
+Then it offers Tree Of All
+```
+
+### Requirement: Quick Filter opens on demand, as each person left it
+
+The Quick Filter panel SHALL open from the labelled Quick Filter button in the filter row (#1623). It SHALL be closed on a Table where the person has never opened it. Once they open or close it, that Table's list SHALL open the same way for them next time, and for no one else. Reset to the Table's Default SHALL close it.
+
+#### Scenario: Closed until opened
+
+```gherkin
+Given the table "Task" with a choice column "State"
+When the user opens the list of tasks for the first time
+Then Quick Filter is closed and its button reads "Quick Filter"
+```
+
+#### Scenario: Remembered for that person on that Table
+
+```gherkin
+Given the table "Task" with a choice column "State" and the user opened Quick Filter on its list
+When the user opens the list of tasks again
+Then Quick Filter is open
+And another user opening the list of tasks finds it closed
+```
+
+### Requirement: Table design lives on Table Settings
+
+A Table's design SHALL be changed on its Table Settings page, reached from one link in the list's More for whoever may change it (#1623). The page SHALL be full-width lists in order: Columns, Who Can Use It and This Table (Name, Row IDs, Views, Merge, Archive, Delete). Each list SHALL have a heading with its count and at most one action on its right. Each action keeps the condition it had in More; a list or line with nothing this person may do is left out.
+
+#### Scenario: A manager finds the design on Table Settings
+
+```gherkin
+Given a System Manager on the list of "Task"
+When the user opens More
+Then it offers Import and Table Settings, and not Edit Columns, Permissions or Delete Table
+When the user chooses Table Settings
+Then the page "Task Settings" shows the lists Columns, Who Can Use It and This Table
+```
+
+### Requirement: A column or a role opens in a pane beside the lists
+
+Opening a column or a role on Table Settings SHALL open its pane beside the lists, which narrow to make room (#1623). A column's pane SHALL offer its label, Rename, Make link or Make text and a link's target, the title, In List, Required and Remove Column; on a Table read from an outside database, only the label, In List and the title. A role's pane SHALL offer Read, Change, Add and Delete, and Submit, Cancel and Amend where the rows are submitted or the role holds one.
+
+#### Scenario: A column opens beside the lists
+
+```gherkin
+Given a System Manager on the settings of "Task"
+When the user opens the column "State"
+Then its pane shows the label "State", the type "Choice" and the choices "Open" and "Closed"
+When the user changes the label to "Stage" and saves
+Then the Columns list names it "Stage"
+```
+
+### Requirement: Ticks on Table Settings save at once
+
+In List, Required and each right SHALL be ticked in the lists of Table Settings as well as in a pane, and a tick SHALL be saved at once (#1623). A refused tick SHALL go back and say why.
+
+#### Scenario: In List is ticked in the list
+
+```gherkin
+Given a System Manager on the settings of "Task"
+When the user unticks In List for "State" in the Columns list
+Then the list of tasks has no State column
+```
+
+#### Scenario: A right is ticked in the list
+
+```gherkin
+Given the role "Task Reader" may only read "Task" and a System Manager on its settings
+When the user ticks Change for "Task Reader" in Who Can Use It
+Then a person with the role "Task Reader" may change a task
+```
+
+#### Scenario: A reader has no Table Settings
+
+```gherkin
+Given the user can only read the table "Task"
+When the user opens More on its list
+Then it does not offer Table Settings
+```
+
+### Requirement: One page needs no page controls
+
+The list SHALL show its range and Prev and Next only when its rows run to more than one page (#1623).
+
+#### Scenario: Five tasks
+
+```gherkin
+Given the table "Task" with five tasks
+When the user opens its list
+Then it shows no "1–5 of 5" and no Prev or Next
+```
+
+### Requirement: An app's page places a Table's list
+
+An app's page SHALL be able to place the list of one of its Tables, naming only the Table. It SHALL show the person the same columns, sort, Search, field boxes and pages as the Admin's list. Its filters, sort and page SHALL live in the page's own address under the list's own names, leaving the page's path and other parameters as they were, and the person's sort and filters SHALL be remembered as in the Admin.
+
+#### Scenario: An app's page lists what the Admin lists
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom"
+When the user narrows the list on the app's page to the shelf "Top" and sorts it by quantity
+Then the app's page lists "Beans" before "Apricots"
+And the page's own address is kept, with the list's filters and sort beside it
+And the Admin's list, with the same filter, lists "Beans" before "Apricots"
+```
+
+### Requirement: Table Settings shows the rules other apps add
+
+Table Settings SHALL list the rules other apps add to the Table, in the order they run after the Table's own (#1623). Each names its app, as a link to it where the viewer may open it, what it checks on each save and what it refuses. A rule whose app is switched off SHALL be marked paused: it does not run. Anyone who may read the Table sees the list; a Table no app adds a rule to has none.
+
+#### Scenario: Two apps' rules on Shop Store
+
+```gherkin
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+When a System Manager opens its settings
+Then the rules read, in order, "Alpha rules" checking "Every store needs a code", then "Zeta rules" checking "Marks the trail" and refusing "Keeps a store that has a code"
+And neither is paused
+```
+
+#### Scenario: A switched-off app's rule is paused
+
+```gherkin
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+And "Alpha rules" is switched off
+When a System Manager opens its settings
+Then the rule from "Alpha rules" is paused and the rule from "Zeta rules" is not
+```
+
+#### Scenario: A reader sees the rules
+
+```gherkin
+Given the apps "Alpha rules" and "Zeta rules" each add a rule to the table "Shop Store"
+And the user may only read "Shop Store"
+When the user opens its settings
+Then the user sees both rules
+```
+
+#### Scenario: No app adds a rule to Shop Store
+
+```gherkin
+Given no app adds a rule to the table "Shop Store"
+When a System Manager opens its settings
+Then no rules from other apps are listed
+```
+
+### Requirement: An app's list shows its filters and Status as the Admin's does
+
+An app's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table's rows can be retired, it SHALL offer Status (Active, Retired, All), remembered for the person as in the Admin, and mark a retired row.
+
+#### Scenario: An app's list shows a filter it has no box for as a chip
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin" with the quantities 5, 2 and 1
+When the user adds the filter "Quantity > 1" on the app's page with Add filter
+Then the app's page lists "Apricots" and "Beans"
+And the filter shows as the chip "Quantity > 1"
+And its ✕ takes it off, and the app's page lists all three items again
+```
+
+#### Scenario: An app's list shows its retired items under Status Retired
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired
+When the user opens the app's page
+Then the app's page lists "Apricots" and "Beans"
+And under the Status "Retired" it lists only "Cumin", marked Retired
+```
+
+### Requirement: An app's list is explored as the Admin's is
+
+An app's list SHALL offer Quick Filter, Linked to… and Not linked to…, Choose Columns, Compact Rows, and the count and total of the rows its filters keep, each working as in the Admin's list. The columns, the density and whether Quick Filter is open SHALL be the person's own for that Table, the same on the app's page and in the Admin.
+
+#### Scenario: A value picked in Quick Filter on an app's page narrows its list
+
+```gherkin
+Given the items "Apricots" and "Beans" supplied by "Hillside Farm", and "Cumin" by "Riverbank Mill"
+When the user opens Quick Filter on the app's page and picks "Hillside Farm"
+Then the app's page lists "Apricots" and "Beans"
+And the pick shows as the chip "Supplier: Hillside Farm"
+And the shelf "Bottom" counts 0
+```
+
+#### Scenario: Not linked to… on an app's page keeps the rows with no link to the one picked
+
+```gherkin
+Given the items "Apricots" supplied by "Hillside Farm" and "Cumin" by "Riverbank Mill"
+When the user adds "Not linked to" the supplier "Hillside Farm" on the app's page with Add filter
+Then the app's page lists only "Cumin"
+And the filter shows as the chip "Not linked to Supplier: Hillside Farm"
+```
+
+#### Scenario: Columns chosen on an app's page show in the Admin's list too
+
+```gherkin
+Given the item "Apricots" on the shelf "Top"
+When the user takes the column "Shelf" off the app's list with Choose Columns
+Then the Admin's list of Items has no column "Shelf"
+```
+
+#### Scenario: An app's list totals the rows its filters keep
+
+```gherkin
+Given the items "Apricots", "Beans" and "Cumin" on the shelves "Top", "Top" and "Bottom" with the quantities 5, 2 and 1
+When the user narrows the app's list to the shelf "Top"
+Then the list says "Σ Quantity: 7"
+```
+
+### Requirement: A list read refuses a filter value its column can't take
+
+A list read SHALL answer 400, naming the column, when a filter's value is not text, a number, true, false or empty (or, for "in" and "not in", a list of those), or when it is none of the values its column can hold.
+
+#### Scenario: A hand-made filter value
+
+- **WHEN** a list is read with a filter whose value is an object, or the text "abc" on a whole-number column
+- **THEN** the answer is 400 and its message names the filter's column
+
+### Requirement: A default can be for one page of an app
+
+A default SHALL be able to name one page of an app that shows the Table, and SHALL then change that page only. It SHALL
+be set, kept and undone as the Table's own default is.
+
+#### Scenario: One page's default leaves the Table's own alone
+
+```gherkin
+Given the Table "Section Mapping" has compact rows as its default
+When a System Manager makes a board grouped by Floor the default for the page "planner:sections"
+Then that page opens as a board grouped by Floor
+And the Table's own list still opens with compact rows
+When the System Manager undoes the page's default
+Then that page has no default
+And the Table's own list still opens with compact rows
 ```

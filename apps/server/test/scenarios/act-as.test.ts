@@ -5,7 +5,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
-import { ACTOR, VIEW_ONLY, WORK, actAsWorld, answer, exit, removeActAsApps, send, start, withGridAndDecider } from '../act-as-app'
+import { ACTOR, VIEW_ONLY, WORK, actAsWorld, answer, exit, pinned, removeActAsApps, send, start, withGridAndDecider } from '../act-as-app'
 
 const scenario = scenarioFor(test, 'act-as')
 afterEach(removeActAsApps)
@@ -305,6 +305,60 @@ describe('act-as', () => {
     await step('the row is left, and Priya is told the Table\'s reason', async () => {
       expect(undone).toMatchObject({ retired: 0, skipped: [{ row: 'keep', reason: 'A row titled Keep me stays' }] })
       expect(await sql`select retired_at from actionproof.work where row_id = 'keep'`).toEqual([{ retired_at: null }])
+    })
+  })
+})
+
+// #1611: with no app declaring View as or Act as, a System Manager still acts; the platform finds people itself.
+const noViewAs = (manifest: Record<string, any>) => { delete manifest.viewAs; delete manifest.actAsActions }
+
+describe('act-as: System Managers without an app', () => {
+  scenario('A System Manager is offered acting with no app', async ({ admin, createUser }, step) => {
+    let sam!: TestClient
+    await step('no app offers acting, and Sam is a System Manager', async () => {
+      await actAsWorld(admin, createUser, noViewAs)
+      sam = pinned(await createUser({ email: 'sam.manager@example.test', fullName: 'Sam Manager', roles: ['All', 'System Manager'] }))
+    })
+    let state!: Record<string, unknown>
+    await step('Sam opens the bar', async () => { state = await sam.get('/api/view_as') })
+    await step('he is offered to act as someone', async () => {
+      expect(state).toMatchObject({ may: true, mode: 'act', people: 'platform', viewing: null })
+    })
+  })
+
+  scenario('A System Manager finds a person by email and acts as them', async ({ admin, createUser }, step) => {
+    let sam!: TestClient
+    let meena!: TestClient
+    let row!: Saved
+    await step('no app offers acting, and Sam is a System Manager', async () => {
+      ({ meena } = await actAsWorld(admin, createUser, noViewAs))
+      sam = pinned(await createUser({ email: 'sam.manager@example.test', fullName: 'Sam Manager', roles: ['All', 'System Manager'] }))
+      row = await make(meena, 'meena-1', 'Count the shelf')
+    })
+    let found!: { person: string; name: string; label?: { email?: string } }[]
+    await step('Sam looks for "meena.leader@" and acts as Meena, and changes one of her rows', async () => {
+      found = await sam.get(`/api/view_as/people?q=${encodeURIComponent('meena.leader@')}`)
+      expect(await answer(start(sam, found[0]?.person))).toEqual([200, ''])
+      expect(await answer(retitle(sam, row, 'Count the shelf twice'))).toEqual([200, ''])
+      await exit(sam)
+    })
+    await step('Meena is found with her email, and the row reads as changed by Meena, by Sam acting as her', async () => {
+      expect(found).toEqual([expect.objectContaining({ person: meena.user, name: 'Meena Leader', label: expect.objectContaining({ email: 'meena.leader@example.test' }) })])
+      const { versions } = await meena.get<Activity>(`/api/activity/${WORK}/meena-1`)
+      expect(versions.map((v) => [v.created_by, v.data.acting ?? null])).toEqual([
+        [meena.user, expect.objectContaining({ tester_name: 'Sam Manager', person_name: 'Meena Leader' })],
+      ])
+    })
+  })
+
+  scenario('Someone who is not a System Manager is offered nothing', async ({ admin, createUser }, step) => {
+    let meena!: TestClient
+    await step('no app offers acting, and Meena is not a System Manager', async () => { ({ meena } = await actAsWorld(admin, createUser, noViewAs)) })
+    let state!: unknown
+    await step('Meena opens the bar', async () => { state = await meena.get('/api/view_as') })
+    await step('she is offered neither acting nor viewing', async () => {
+      expect(state).toEqual({ may: false })
+      expect(await answer(start(meena, admin.user))).toEqual([403, 'Only a View As Tester can view as someone else'])
     })
   })
 })

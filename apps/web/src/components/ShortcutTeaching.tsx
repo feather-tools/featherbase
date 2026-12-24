@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { isQuiet, nextQuietStep, shortcutStatus } from 'shared'
-import { X, buttonClasses, cx } from '@featherbase/shop-floor'
+import { X, buttonClasses, cx } from '@featherbase/ui-kit'
 import {
   dismissTip,
   isTyping,

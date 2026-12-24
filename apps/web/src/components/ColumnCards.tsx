@@ -4,12 +4,12 @@
 // view (full engine type list), the cards speak spreadsheet.
 import { tableOptionLabel, usePickableTables } from '../lib/session'
 import { BuilderColumn, ColumnVerdict, slugify } from '../lib/column-rules'
-import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, pillClasses } from '@featherbase/shop-floor'
+import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, pillClasses, Select } from '@featherbase/ui-kit'
 
 // The engine's types behind words a spreadsheet user already has. Types the
 // cards don't offer (Sub-table, layout breaks, …) still render as a raw
 // chip when a column carries one, so switching views never loses state.
-const FRIENDLY: { type: string; label: string; hint?: string }[] = [
+const FRIENDLY: { type: string; label: string; short?: string; hint?: string }[] = [
   { type: 'Data', label: 'Text' },
   { type: 'Text', label: 'Long text' },
   { type: 'Int', label: 'Number' },
@@ -18,11 +18,17 @@ const FRIENDLY: { type: string; label: string; hint?: string }[] = [
   { type: 'Date', label: 'Date' },
   { type: 'Datetime', label: 'Date & time' },
   { type: 'Check', label: 'Yes / No' },
-  { type: 'Choice', label: 'Pick from a list', hint: 'You define the options' },
-  { type: 'Reference', label: 'Link to another table', hint: 'Points at a row elsewhere' },
+  { type: 'Choice', label: 'Pick from a list', short: 'Choice', hint: 'You define the options' },
+  { type: 'Reference', label: 'Link to another table', short: 'Link', hint: 'Points at a row elsewhere' },
   { type: 'Attach', label: 'File' },
   { type: 'JSON', label: 'JSON' },
 ]
+
+/** A column type in the words the cards use; `short` for a list's Type column (#1623). Other types read as stored. */
+export function typeWords(type: string, short = false): string {
+  const f = FRIENDLY.find((t) => t.type === type)
+  return f ? (short && f.short) || f.label : type
+}
 
 export function ColumnCards({
   columns,
@@ -118,14 +124,14 @@ export function ColumnCards({
             {c.column_type === 'Reference' && (
               <div className="mt-3">
                 <label className={labelClasses()}>Which table does it link to?</label>
-                <select value={c.target} onChange={(e) => onPatch(i, { target: e.target.value })} className={inputClasses()}>
+                <Select value={c.target} onChange={(e) => onPatch(i, { target: e.target.value })}>
                   <option value="">Choose a table…</option>
                   {(tables ?? []).map((t) => (
                     <option key={t.row_id} value={t.row_id}>
                       {tableOptionLabel(t)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 

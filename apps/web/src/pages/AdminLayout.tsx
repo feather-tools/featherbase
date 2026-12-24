@@ -5,26 +5,26 @@ import { SidebarAside } from '../components/SidebarAside'
 import { sidebarWords } from '../lib/sidebar-rail'
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, JOBS_PATH, adminPageNeedsManage } from 'shared'
-import { ApiError, api, getSessionUser } from '../lib/api'
+import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, adminPageNeedsManage } from 'shared'
+import { ApiError, getSessionUser } from '../lib/api'
 import { actionForLocation, recordAction } from '../lib/recents'
 import { useHomePages } from '../lib/home-pages'
 import { useCapabilities, useShellKind } from '../lib/session'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
-import { ActionDisclosure } from '../components/ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { TopBar } from '../components/TopBar'
 import { SidebarRecall, SidebarSavedViews } from '../components/SidebarDefaults'
+import { SidebarStarred } from '../components/SidebarStarred'
+import { SidebarQuestions } from '../components/SidebarQuestions'
 import { metaQuery, type TableMeta } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
-import { DataSourcesSidebar } from '../components/DataSourcesSidebar'
+import { SETTINGS_PATH, useWaitingCount } from './Settings'
 import { NoAccessPage, Waiting } from './RestrictedShell'
-import { WAITING_COUNT_QUERY_KEY } from './WaitingForAccess'
-import { HealthBanner, INSTANCE_HEALTH_PATH, SETUP_PERSON_LABEL, SETUP_PERSON_PATH, SetupBanner, useSetupNeeded } from './InstanceHealth'
-import { GLOSSARY_PATH } from '../lib/glossary'
+import { HealthBanner, SetupBanner } from './InstanceHealth'
 import { useSetupOffer } from './FirstRunSetup'
-import { StatusPill } from '@featherbase/shop-floor'
-import { BookOpen, Cable, CalendarClock, Plus, Search, Upload, Compass, Eye, History, Key, Link2, ListChecks, LogIn, Table, UserRoundSearch, type LucideIcon } from '@featherbase/shop-floor'
-import { fmtCount } from '@featherbase/shop-floor'
+import { StatusPill } from '@featherbase/ui-kit'
+import { Cable, Search, Settings, Eye, LogIn, Table, type LucideIcon } from '@featherbase/ui-kit'
+import { fmtCount } from '@featherbase/ui-kit'
 import { ADMIN_HOME_SHORTCUT_DEF, NEW_ROW_SHORTCUT_DEF, noteShortcutUse, useShortcut } from '../lib/shortcuts'
 
 
@@ -112,17 +112,12 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
   }, [user?.row_id, location.href, navigationKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const caps = useCapabilities()
   const canManage = caps?.manage === true
-  // #429: the count beside "Waiting for access"; asked only by a System Manager.
-  const waiting = useQuery({
-    queryKey: WAITING_COUNT_QUERY_KEY,
-    queryFn: () => api.get<{ count: number }>('/api/people/waiting_for_access/count'),
-    enabled: canManage,
-  })
+  // #429, #1623: how many wait for access, on the Settings entry; asked only by a System Manager.
+  const waiting = useWaitingCount(canManage)
 
   // #465 D9: right after the Administrator signs in, ask who looks after the
   // instance while no System Manager has an email address.
   useSetupOffer(canManage)
-  const setupNeeded = useSetupNeeded(canManage) !== null
 
   useShortcut(ADMIN_HOME_SHORTCUT_DEF)
   // G then N makes a row of the Table on screen: listed only where there is one.
@@ -217,40 +212,40 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
       ...(p.row_id === openModulePage && { current: true }),
     })),
   }
-  // Under the Home Pages and the recents, headed like "Recently Opened". Visibility per item is unchanged.
+  // Under the Home Pages and the recents, headed like "Recently Opened". #1623: the sidebar lists places to go;
+  // the tools are on Settings, at its foot.
   const data: ShownSection = {
     id: 'data',
     title: sidebarWords('Data'),
     tone: 'teal',
     testid: 'sidebar-group-data',
-    items: [
-      { address: '/featherbase/admin/all-tables', label: 'All tables', icon: Table, testid: 'all-tables-link' },
-      // The owner's review (17-Nov): New table and Import data are two links here, not a "+ New" menu.
-      ...(canManage ? [
-        { address: '/featherbase/admin/new-table', label: 'New table', icon: Plus, testid: 'new-table-link' },
-        { address: '/featherbase/admin/import', label: 'Import data', icon: Upload, testid: 'import-data-link' },
-      ] : []),
-      // #629: everyone signed in reads the glossary.
-      { address: GLOSSARY_PATH, label: 'Glossary', icon: BookOpen, testid: 'glossary-link' },
-      // #206: an import is a thing you did, not just rows that appeared — so it has a place to be found again.
-      ...(canManage ? [{ address: '/featherbase/admin/imports', label: 'Past imports', icon: History, testid: 'past-imports-link' }] : []),
-    ].map((item) => ({ ...item, label: sidebarWords(item.label) })),
+    items: [{ address: '/featherbase/admin/all-tables', label: sidebarWords('All tables'), icon: Table, testid: 'all-tables-link' }],
+  }
+  const waitingCount = waiting.data?.count ?? 0
+  const settings: ShownSection = {
+    id: 'settings',
+    tone: 'slate',
+    testid: 'sidebar-group-settings',
+    items: [{
+      address: SETTINGS_PATH, label: 'Settings', icon: Settings, testid: 'settings-link',
+      badge: waitingCount > 0 && (
+        <StatusPill tone="caution">
+          <span data-testid="settings-waiting-count" aria-label={`${waitingCount} waiting for access`}>{fmtCount(waitingCount)}</span>
+        </StatusPill>
+      ),
+    }],
   }
 
   return (
     <>
     <div className="flex h-full flex-col bg-canvas">
-      {/* #465 D8: System Managers only, while a health check fails; above the
-          top bar, beside the preview banner. */}
-      <HealthBanner enabled={canManage} />
-      <SetupBanner enabled={canManage} />
       {/* #1253: no top bar. The shared bar draws the Admin's switcher, the
           notification bell (#1385: the platform's, on every page) and the "Search or Command" field at the top of
           the sidebar, and the account at its foot; a phone keeps a slim
           header with the menu button. */}
       <TopBar home="admin" />
       <div className="relative flex min-h-0 flex-1">
-        <SidebarAside testid="admin-sidebar" user={user?.row_id}>
+        <SidebarAside testid="admin-sidebar" user={user?.row_id} foot={<SidebarSections links="router" sections={[settings]} />}>
           {/* #1235 item 7: on the account pages, the Account group leads the sidebar. */}
           {account && <AccountSidebarGroup />}
           {/* #80: the sidebar is Home Pages only. Every
@@ -263,71 +258,32 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
             <SidebarSections links="router" sections={[modules]} />
             {homePages.isLoading && <p className="px-4 py-1 text-xs text-ink-subtle">Loading…</p>}
           </nav>
+          {/* #1650: the person's starred records, one step away. */}
+          <SidebarStarred />
+          <SidebarQuestions />
           {/* #101 Phase 2: recall without a keystroke — the same per-user
               buffer the command bar reads. */}
           <SidebarRecall />
           {/* #1229: the person's saved views, own and starred, one click each. */}
           <SidebarSavedViews />
-          {/* Two labelled groups under the Home Pages and the recents, headed
-              like "Recently opened". Visibility per item is unchanged; a group
-              with nothing visible for this person drops its heading too. */}
           {/* #1385 (slice 4): Data is the Admin's declared section too. */}
           <SidebarSections links="router" sections={[data]} />
-          {/* #772: each data source and the databases it reads; System Managers only. */}
-          {canManage && <DataSourcesSidebar />}
-          <SidebarGroup
-            heading="People and access"
-            tone="rose"
-            testid="sidebar-group-access"
-            items={[
-              // #131: automation credentials are self-service (the endpoint is
-              // owner-scoped), so the link shows for everyone in the Admin.
-              { to: '/featherbase/admin/access-tokens', label: 'Access tokens', icon: Key, testid: 'access-tokens-link' },
-              ...(canManage
-                ? [{
-                    to: '/featherbase/admin/waiting-for-access',
-                    label: 'Waiting for access',
-                    icon: UserRoundSearch,
-                    testid: 'waiting-for-access-link',
-                    badge: (waiting.data?.count ?? 0) > 0 && (
-                      <StatusPill tone="caution">
-                        <span data-testid="waiting-for-access-count" aria-label={`${waiting.data!.count} waiting`}>
-                          {fmtCount(waiting.data!.count)}
-                        </span>
-                      </StatusPill>
-                    ),
-                  },
-                  // #1271: who has left, or is not an employee, and can still sign in.
-                  { to: '/featherbase/admin/leavers-who-can-sign-in', label: 'Leavers who can still sign in', icon: LogIn, testid: 'leavers-link' },
-                  // #1396: MotherDuck accounts still to link to a person.
-                  { to: '/featherbase/admin/link-motherduck-accounts', label: 'Link MotherDuck accounts', icon: Link2, testid: 'link-motherduck-link' }]
-                : []),
-            ]}
-          />
-          <SidebarGroup
-            heading="This instance"
-            tone="green"
-            testid="sidebar-group-instance"
-            items={canManage
-              ? [
-                  { to: '/featherbase/admin/setup', label: 'Welcome', icon: ListChecks, testid: 'welcome-link' },
-                  ...(setupNeeded ? [{ to: SETUP_PERSON_PATH, label: SETUP_PERSON_LABEL, icon: ListChecks, testid: 'setup-administrators-link' }] : []),
-                  { to: '/featherbase/admin/apps', label: 'Apps', icon: Compass, testid: 'apps-link' },
-                  { to: JOBS_PATH, label: 'Jobs', icon: CalendarClock, testid: 'jobs-link' },
-                  { to: INSTANCE_HEALTH_PATH, label: 'Instance Health', icon: ListChecks, testid: 'instance-health-link' },
-                ]
-              : []}
-          />
         </SidebarAside>
 
         {/* Page canvas */}
         {/* #1253 (Siraj, 17-Nov): the shell sets the page's width, and every page fills
             the white panel; no page caps itself. Running text keeps its own measure. */}
-        <main className={`${PAGE_PANEL}${fillHeight ? ' flex flex-col' : ''}`} data-testid="page-panel">
-          <div className={fillHeight ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'} data-testid="page-content">
-            <Outlet />
-          </div>
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* #465 D8: System Managers only, while a health check fails. #1768: over the page alone, never over the
+              sidebar, which would otherwise move down when one comes. */}
+          <HealthBanner enabled={canManage} />
+          <SetupBanner enabled={canManage} />
+          <main className={`${PAGE_PANEL}${fillHeight ? ' flex flex-col' : ''}`} data-testid="page-panel">
+            <div className={fillHeight ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'} data-testid="page-content">
+              <Outlet />
+            </div>
+          </main>
+        </div>
       </div>
     </div>
     </>

@@ -9,6 +9,7 @@ import { afterEach, vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { OFFER_SETUP_KEY } from '../src/pages/FirstRunSetup'
 import { test, expect, renderApp } from './pg-test'
+import { openSettings } from './list-menus'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -71,6 +72,7 @@ test('a browser that blocks site data is not offered the setup on sign-in', asyn
   await vi.waitFor(() => expect(storageRead).toHaveBeenCalledWith(OFFER_SETUP_KEY))
   expect(screen.queryByTestId('welcome-setup')).not.toBeInTheDocument()
   expect(screen.queryByTestId('first-run-setup')).not.toBeInTheDocument()
+  await openSettings()
   await userEvent.click(screen.getByTestId('welcome-link'))
   expect(await screen.findByRole('heading', { name: 'Welcome to Featherbase' })).toBeInTheDocument()
 })

@@ -1,7 +1,8 @@
 // #1283: the one panel of ways in, drawn the same everywhere a sign-in is offered: under the
 // first page's form, and on the "We couldn't sign you in" card. Same methods, same order, same
 // button. A page leaves out only the way in whose form it already shows.
-import { buttonClasses } from '@featherbase/shop-floor'
+import { buttonClasses } from '@featherbase/ui-kit'
+import type { BrowserAccount } from '../lib/api'
 
 export interface SignInMethod {
   key: string
@@ -12,6 +13,14 @@ export const GOOGLE_LOGIN_HREF = '/api/oauth/google/login'
 /** A failed Google sign-in tries again with Google's account picker. */
 export const GOOGLE_RETRY_HREF = '/api/oauth/google/login?prompt=select_account'
 export const MICROSOFT_LOGIN_HREF = '/api/oauth/microsoft/login'
+/** #1722: where a listed Google or Microsoft account signs in again: its provider, asked for that account.
+ *  With no address of the provider's own to ask for, the person picks there. Null for an account that signs in on a form of ours. */
+export function signInAgainHref(account: Pick<BrowserAccount, 'method_kind' | 'provider_email'>): string | null {
+  const kind = account.method_kind
+  if (kind !== 'google' && kind !== 'microsoft') return null
+  const href = kind === 'google' ? GOOGLE_LOGIN_HREF : MICROSOFT_LOGIN_HREF
+  return account.provider_email ? `${href}?login_hint=${encodeURIComponent(account.provider_email)}` : href
+}
 export const PASSWORD_LABEL = 'Sign in with user name and password'
 
 const BUTTON = buttonClasses({ className: 'flex w-full justify-center py-2' })

@@ -6,28 +6,29 @@ import { vi } from 'vitest'
 import { tableHref } from 'shared'
 import { test, expect, renderApp } from './pg-test'
 import { PLANT, SITE, seedSites } from './relational-fixture'
+import { openViews } from './list-menus'
 
 configure({ asyncUtilTimeout: 10_000 })
 
 const headers = () => within(screen.getByTestId('list-table-scroll')).getAllByRole('columnheader').map((h) => h.textContent?.replace(/[↑↓]/g, '').trim())
-/** #1259: density is one Compact Rows button (Table names a list's view now). */
-const compactRows = () => screen.findByRole('button', { name: 'Compact Rows' })
+/** #1259: density is one Compact Rows button (Table names a list's view now); #1623: under Rows in Views. */
+const compactRows = async () => (await openViews()).findByRole('button', { name: 'Compact Rows' })
 
 test('a list shows every one of its columns by default', async ({ admin }) => {
   await seedSites(admin)
   await renderApp(tableHref(SITE), admin)
   expect((await compactRows())).toHaveAttribute('aria-pressed', 'false')
-  await waitFor(() => expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on']))
+  await waitFor(() => expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on']))
 })
 
 test('Compact Rows keeps every column the list shows', async ({ admin }) => {
   await seedSites(admin)
   await admin.put(`/api/user_settings/${encodeURIComponent(SITE)}`, { shownCols: ['rent'] })
   await renderApp(tableHref(SITE), admin)
-  await waitFor(() => expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on', 'Rent']))
+  await waitFor(() => expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on', 'Rent']))
   fireEvent.click(await compactRows())
   await waitFor(() => expect((screen.getByRole('button', { name: 'Compact Rows' }))).toHaveAttribute('aria-pressed', 'true'))
-  expect(headers()).toEqual(['', 'Site name', 'Region', 'Opened on', 'Rent'])
+  expect(headers()).toEqual(['', 'Star', 'Site name', 'Region', 'Opened on', 'Rent'])
 })
 
 test('the compact choice is kept for that table alone, after signing in again', async ({ admin }) => {

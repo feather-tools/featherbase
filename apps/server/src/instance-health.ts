@@ -4,6 +4,7 @@
 // run every 15 minutes by the `check_instance_health` scheduled job.
 // health_check_event keeps only changes of state, so a check that stays the
 // same writes nothing and the timeline costs almost nothing to keep.
+import { nameIn } from './person-name'
 import { fmtInstantIST } from 'shared'
 import { sql, withTransaction } from './db'
 import { serviceAccountName } from './service-account-name'
@@ -15,6 +16,8 @@ import { lastApply } from './managed-settings'
 import { systemManagerEmails } from './system-notice'
 import { appSetupState } from './app-settings'
 import { STANDARD_COLUMNS } from './table-engine'
+import { appTableDrift, describeDrift, isPlainName } from './table-adoption'
+import { unreadableLinkedTables } from './linked-readers'
 
 export const HEALTH_CHECK_JOB = 'check_instance_health'
 
@@ -109,16 +112,15 @@ async function recommendedVariables(environment: string): Promise<HealthCheck> {
 }
 
 async function principalName(id: string): Promise<string> {
-  const [row] = await sql`
-    select (select nullif(trim(full_name), '') from person where row_id = ${id}) as name`
+  const [person] = await sql`select full_name, display_name from person where row_id = ${id}`
   // #1224: a service account reads one way everywhere (serviceAccountName).
-  const [account] = row.name ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
+  const [account] = nameIn(person) ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
   if (account) return serviceAccountName(account)
-  return (row?.name as string | null) ?? 'an unnamed principal'
+  return nameIn(person) || 'an unnamed principal'
 }
 
 const APPLY_FIX =
-  'Apply the instance\'s settings file: run the apply workflow in the instance repository, or run `cli settings:apply --file instance-settings.json --environment <name>` on this server. docs/DEPLOY.md, "Instance settings".'
+  'Apply the site file\'s settings: run the apply workflow in the client\'s repository, or run `cli settings:apply --file sites/<site>.json --environment <name>` on this server. docs/DEPLOY.md, "Instance settings".'
 
 async function settingsApplied(): Promise<HealthCheck> {
   const apply = await lastApply()
@@ -170,6 +172,48 @@ async function settingsMatchFile(): Promise<HealthCheck> {
     fix: `These were changed outside the file (\`cli settings:set\` is the break-glass way). Put the same values in the settings file and apply it, or apply the file again to put its values back.${
       drift.some((d) => d.from_variable) ? ' A value the file reads from a variable never goes in the file: change the variable, then apply.' : ''}`,
   }
+}
+
+/** #1524: per app with plainly named Tables, where they differ from what it
+ *  declares: shown, never applied, since they are the instance's. */
+async function appTablesMatch(): Promise<HealthCheck[]> {
+  const rows = await sql`select name, manifest from installed_app where runtime_package order by name`
+  const checks: HealthCheck[] = []
+  for (const row of rows) {
+    const tables = ((row.manifest as { tables?: { name: string }[] } | null)?.tables ?? []).filter((t) => isPlainName(t.name))
+    if (!tables.length) continue
+    const app = String(row.name)
+    const base = {
+      key: `app-tables-match:${app}`,
+      title: `Tables match the app: ${app}`,
+      severity: 'warning' as const,
+      why: `${app} took over Tables this instance already had. What the instance gave them stays, so here is where they differ from the app.`,
+    }
+    const drift = await appTableDrift(app, tables as Parameters<typeof appTableDrift>[1])
+    checks.push(drift.length
+      ? { ...base, ok: false, message: drift.map(describeDrift).join(' '),
+        fix: `Nothing is wrong: the instance's columns and values stay as they are. To make them the app's, declare them in ${app}'s next version; to take the app's, change the Table here.` }
+      : { ...base, ok: true, message: `Every Table ${app} took over matches what it declares.`, fix: null })
+  }
+  return checks
+}
+
+/** #1566: every Table an app links can be read by it. A Table taken over,
+ *  reshaped or removed since it was linked would otherwise fail the app's
+ *  reads, or leave out what it reads only when available. */
+async function linkedTablesReadable(): Promise<HealthCheck[]> {
+  return (await unreadableLinkedTables()).map(({ app, problems }) => {
+    const base = {
+      key: `linked-tables-readable:${app}`,
+      title: `Linked Tables can be read: ${app}`,
+      severity: 'warning' as const,
+      why: `${app} reads the Tables its linked Tables setting lists. One it cannot read fails its reads, or is left out of what it shows.`,
+    }
+    return problems.length
+      ? { ...base, ok: false, message: `${problems.join('; ')}.`,
+        fix: `Give the Table back what ${app} reads, or take it out of ${app}'s linked Tables setting.` }
+      : { ...base, ok: true, message: `${app} can read every Table it links.`, fix: null }
+  })
 }
 
 /** A job that has not run for twice its cadence, plus ten minutes for a
@@ -283,7 +327,7 @@ async function appsSetUp(environment: string): Promise<HealthCheck[]> {
       message: missing.length
         ? `${title} answers "not set up yet": missing ${missing.join(', ')}.${lacking ? ` It also ${lacking}` : ''}`
         : `${title} is set up, but ${lacking}`,
-      fix: 'Set each setting in the instance settings file (App Setting) and apply it, set each secret as a deployment variable, add each data source in Admin (Data Source), and add each identifier system in Admin (Identifier System), then restart.',
+      fix: 'Set each setting in the site file (App Setting) and apply it, set each secret as a deployment variable, add each data source in Admin (Data Source), and add each identifier system in Admin (Identifier System), then restart.',
     }
   })
 }
@@ -389,6 +433,8 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
     await settingsMatchFile(),
     ...(await scheduledJobs(opts.now ?? new Date())),
     ...(await appsSetUp(environment)),
+    ...(await appTablesMatch()),
+    ...(await linkedTablesReadable()),
     ...(await placeDrops()),
     ...(await scopeProviderTables(environment)),
     await administratorPassword(environment),
@@ -398,6 +444,7 @@ export async function runHealthChecks(opts: HealthCheckOptions = {}): Promise<He
       : check.key === 'system-manager-email' || check.key === 'settings-applied' ? 'setup-needed'
       : check.key === 'recommended-variables' ? (check.severity === 'error' ? 'setup-needed' : 'optional')
       : check.key.startsWith('app-setup:') ? (check.missing?.length ? 'setup-needed' : 'optional')
+      : check.key.startsWith('app-tables-match:') || check.key.startsWith('linked-tables-readable:') ? 'optional'
       : 'fault'
   ) }))
 }

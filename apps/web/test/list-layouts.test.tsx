@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { test, expect, renderApp } from './pg-test'
 import { act } from '@testing-library/react'
 import { api, setSession } from '../src/lib/api'
+import { layoutSwitch, openListMenu, pressedLayouts } from './list-menus'
 
 const DT = 'Lv Desk'
 const QUEUE = 'Lv Requests'
@@ -30,16 +31,15 @@ async function openList(as: Admin, name = DT, query = '') {
   await waitFor(() => expect(screen.getByTestId('list-view')).toHaveTextContent('Anitha'))
 }
 
-const view = () => within(screen.getByTestId('layout-switch'))
-const pressed = () => within(screen.getByTestId('layout-switch')).getAllByRole('button')
-  .filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label'))
+const view = layoutSwitch
+const pressed = pressedLayouts
 
-test('three buttons beside the title, named; a data table opens on Table With Panel', async ({ admin }) => {
+// #1623: the three views are chosen in words under Layout in the Views menu.
+test('three buttons under Layout in Views, in words; a data table opens on Table With Panel', async ({ admin }) => {
   await seed(admin)
   await openList(admin)
-  const group = screen.getByRole('group', { name: 'Views' })
-  expect(within(group).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Table', 'List And Record', 'Table With Panel'])
-  expect(within(group).getByRole('button', { name: 'Table' })).toHaveAttribute('title', 'Table')
+  const group = within(await openListMenu('Views').then((menu) => menu.getByRole('group', { name: 'Layout' })))
+  expect(group.getAllByRole('button').map((b) => b.textContent)).toEqual(['Table', 'List And Record', 'Table With Panel'])
   await waitFor(() => expect(pressed()).toEqual(['Table With Panel']))
 })
 
@@ -111,7 +111,7 @@ test("a saved view's view lasts while the person opens its cards", async ({ admi
   await openList(admin, DT, '?layout=split')
   expect(pressed()).toEqual(['List And Record'])
   const card = (await screen.findAllByTestId('record-card'))[0]
-  await userEvent.click(within(card).getAllByRole('button')[0])
+  await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
   await screen.findByTestId('record-panel')
   expect(pressed()).toEqual(['List And Record'])
   expect(screen.getByTestId('list-split')).toBeInTheDocument()
@@ -161,7 +161,7 @@ test("a saved view's view survives a reload of the record opened from it", async
   const app = await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}?layout=split`, admin)
   await waitFor(() => expect(pressed()).toEqual(['List And Record']))
   const card = (await screen.findAllByTestId('record-card'))[0]
-  await userEvent.click(within(card).getAllByRole('button')[0])
+  await userEvent.click(within(card).getAllByRole('button', { name: /^(?!Star: )/ })[0])
   await screen.findByTestId('record-panel')
   const href = (app.router as { state: { location: { href: string } } }).state.location.href
   expect(href).not.toContain('layout=split')
@@ -209,7 +209,7 @@ test("a choice made while the person's settings are still on their way is not un
   })
   try {
     await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}`, admin)
-    fireEvent.click(await screen.findByRole('button', { name: 'Table' }))
+    fireEvent.click((await openListMenu('Views')).getByRole('button', { name: 'Table' }))
     release()
     await settled(admin, 'table')
     await new Promise((done) => setTimeout(done, 300))

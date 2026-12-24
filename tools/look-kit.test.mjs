@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { BUILT, CLASSES, ICONS, SOURCE, build, declaredTokens, iconSvg, ruleBody, staleness, tokenDifferences, tokenGroups } from './look-kit.mjs'
+import { BUILT, CLASSES, ICONS, build, declaredTokens, iconSvg, ruleBody, staleness, tokenDifferences, tokenGroups, tokenSource } from './look-kit.mjs'
 
 const KIT = dirname(BUILT)
 
@@ -111,7 +111,7 @@ test('an icon keeps every shape, whether lucide writes it on one line or several
 })
 
 test("the committed kit's tokens are the components' tokens, light and dark", () => {
-  assert.deepEqual(tokenDifferences(readFileSync(SOURCE, 'utf8'), readFileSync(BUILT, 'utf8')), [])
+  assert.deepEqual(tokenDifferences(tokenSource(), readFileSync(BUILT, 'utf8')), [])
 })
 
 test('the committed kit is what the generator builds today', () => {

@@ -162,7 +162,7 @@ const pathOf = (r: { router: unknown }) =>
 test('Calendar: the View menu of the list opens the calendar', async ({ admin }) => {
   await seedSchedule(admin)
   const app = await renderApp(`/featherbase/admin/table/${tableSlug(SCHED)}`, admin)
-  await openListMenu('View')
+  await openListMenu('Views')
   fireEvent.click(await screen.findByRole('link', { name: 'Calendar' }))
   expect(await screen.findByTestId('calendar-view')).toBeInTheDocument()
   expect(pathOf(app)).toBe(`/featherbase/admin/table/${tableSlug(SCHED)}/view/calendar`)
@@ -313,9 +313,22 @@ test('Board: with two choice columns the user picks which one the board follows'
 test('Board: the list\'s view menu opens the Board', async ({ admin }) => {
   await seedBoard(admin)
   const { router } = await renderApp(`/featherbase/admin/table/${tableSlug(BOARD)}`, admin)
-  await openListMenu('View')
+  await openListMenu('Views')
   fireEvent.click(await screen.findByTestId('open-kanban'))
   await screen.findByTestId('kanban-view')
   await waitFor(() => expect(within(screen.getByTestId('kanban-column-Open')).getAllByTestId('kanban-card')).toHaveLength(2))
   expect((router.state as { location: { pathname: string } }).location.pathname).toBe(`/featherbase/admin/table/${tableSlug(BOARD)}/view/kanban`)
+})
+
+for (const view of ['kanban', 'calendar', 'gantt']) test(`a row on the ${view} opens its record in the Admin`, async ({ admin }) => {
+  await admin.post('/api/table_def', { name: 'Bv Open', id_pattern: 'prompt', title_column: 'title', columns: [
+    { column_name: 'title', column_type: 'Data', in_list_view: true },
+    { column_name: 'stage', column_type: 'Choice', choices: 'Open\nWon' },
+    { column_name: 'starts_on', column_type: 'Date' }, { column_name: 'ends_on', column_type: 'Date' },
+  ] })
+  const today = new Date().toISOString().slice(0, 10)
+  await admin.post('/api/save_row', { table: 'Bv Open', row: { row_id: 'o1', title: 'Open Me', stage: 'Open', starts_on: today, ends_on: today } })
+  await renderApp(`/featherbase/admin/table/${tableSlug('Bv Open')}/view/${view}`, admin)
+  fireEvent.click((await screen.findAllByText('Open Me'))[0])
+  expect(await screen.findByTestId('form-view')).toBeInTheDocument()
 })

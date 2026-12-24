@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Notice, touchRowClasses } from '@featherbase/shop-floor'
+import { Notice, touchRowClasses } from '@featherbase/ui-kit'
 import type { RecordAction } from 'shared'
-import { ActionDisclosure } from './ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { runAppAction, type Described } from '../lib/record-facts'
 
 /**

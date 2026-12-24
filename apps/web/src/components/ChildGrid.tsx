@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { columnAlignClasses, kindOfColumnType } from '@featherbase/shop-floor'
+import { columnAlignClasses, kindOfColumnType } from '@featherbase/ui-kit'
 import { NO_COLUMN_TYPES, useMeta, type ColumnDef } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
 import type { Row } from './form-row'

@@ -146,15 +146,62 @@ with no enabled script SHALL be refused as not found.
 - **WHEN** something calls a script name nobody defined
 - **THEN** it is told there is no such script
 
-### Requirement: Assign someone by their email address
+### Requirement: See who a row is assigned to
 
-When assigning a row, the user SHALL be able to name the person by their
-email address, in any letter case, as long as the user may see people's
-addresses. The row is then assigned to that person, and the list of who it's
-assigned to shows their name. An address the user may not see, or one left on
-a record merged into another, finds no one.
+Everyone who can open a row SHALL see the names of the people it is assigned to, even if they may not look people up. Someone who can't open the row SHALL NOT learn who it is assigned to.
 
-#### Scenario: Assign by email
+#### Scenario: A reader sees who the row is assigned to
 
-- **WHEN** the user types Priya's email address in the assign box and assigns
-- **THEN** the row appears on Priya's own list of assignments, and the row shows it is assigned to Priya by name
+```gherkin
+Given a Task assigned to Priya
+And a user who can open the Task but may not look people up or see to-do lists
+When the user asks who the Task is assigned to
+Then the answer is Priya's name and nothing else about Priya
+```
+
+#### Scenario: Someone who can't open the row learns nothing
+
+```gherkin
+Given a Task assigned to Priya
+And a user who can't open the Task
+When the user asks who the Task is assigned to
+Then the user is refused
+```
+
+### Requirement: Assign a row on any app's page
+
+An app's page SHALL be able to show who a row is assigned to and let the user assign it, with nothing for the app to declare. It is the same list as in Featherbase's own screens, and the same people may assign.
+
+#### Scenario: A row assigned on an app's page is assigned in the Admin too
+
+```gherkin
+Given a Task of the app "other", whose Table offers assigning
+When the user assigns the Task to Priya on the app's page
+Then the Admin's form for the Task shows it is assigned to Priya
+And Priya is told
+When the user assigns the Task to Alex in the Admin
+Then the app's page shows Priya and Alex
+And Alex is told
+```
+
+#### Scenario: Someone who may not assign only sees the names
+
+```gherkin
+Given a Task of the app "other" assigned to Priya
+And a user who can open the Task but whose role does not let them assign
+When the user opens the Task on the app's page
+Then the user sees Priya's name and no way to assign the Task
+```
+
+### Requirement: Assign someone found by name
+
+When assigning a row, the user SHALL choose the person by name or email address, whether or not they may read people's records. The row is then assigned to that person, and the list of who it's assigned to shows their name. A record merged into another, or someone switched off, is not found.
+
+#### Scenario: Assign by name
+
+```gherkin
+Given a user who may assign Tasks but may not read people's records
+When the user looks for "priya" in the assign box, chooses Priya and assigns
+Then the Task is on Priya's own list of assignments
+And the Task shows the user it is assigned to Priya by name
+```

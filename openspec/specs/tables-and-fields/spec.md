@@ -54,8 +54,8 @@ inline.
 
 ### Requirement: Add a column without rebuilding the table
 
-A table already in use SHALL gain a new column at any time, from its own
-Columns screen, without touching the rows already in it. The new column
+A table already in use SHALL gain a new column at any time, from its Table
+Settings, without touching the rows already in it. The new column
 starts empty on every existing row.
 
 #### Scenario: Add a column after rows already exist
@@ -65,7 +65,7 @@ starts empty on every existing row.
 
 ### Requirement: Rename a column or its label without losing data
 
-The Columns screen SHALL let a builder relabel a column (the name shown to
+A column's pane on its Table's Settings SHALL let a builder relabel a column (the name shown to
 everyone) or rename it (its machine name) at any time; either way, the
 values already stored under it stay attached and readable under the new
 name. A definition change that takes one column out and adds another is
@@ -108,13 +108,13 @@ way at all.
 #### Scenario: A platform table's columns are closed to editing
 
 - **GIVEN** a table the platform depends on
-- **WHEN** a builder opens its Columns screen
+- **WHEN** a builder opens its Table Settings
 - **THEN** it says the table's columns belong to the platform
 - **AND** it offers no way to add or rename one
 
 ```gherkin
 Given a table the platform depends on
-When a builder opens its Columns screen
+When a builder opens its Table Settings
 Then it says the table's columns belong to the platform
 And it offers no way to add or rename one
 ```
@@ -760,9 +760,10 @@ Then no warehouse destination is shown
 ### Requirement: Rename a custom Table and keep what it holds
 
 A System Manager SHALL be able to rename a Table made in the builder or by an
-import. Its rows and everything that names the Table SHALL move to the new
-name together, and a later re-import SHALL keep the edits people made before
-the rename. Platform, app and data-source Tables keep their names.
+import, or one an app installed. Its rows and everything that names the Table
+SHALL move to the new name together, and a later re-import SHALL keep the
+edits people made before the rename. Platform and data-source Tables keep
+their names.
 
 #### Scenario: A corrected plant keeps its correction and history
 
@@ -982,19 +983,19 @@ An update to a Table's definition SHALL change only what it names. A setting or 
 - **WHEN** an update sends an empty title column
 - **THEN** the Table has no title column
 
-### Requirement: A Table's title column is chosen on its Columns page
+### Requirement: A Table's title column is chosen on its Table Settings
 
-The Columns page SHALL offer one Title choice per column that can name a row, save the choice at once, and let it be cleared. It SHALL take effect straight away in the Table's list, its row headings and every link to its rows.
+A column's pane on Table Settings SHALL offer the title choice on each column that can name a row, save the choice at once, and let it be cleared. It SHALL take effect straight away in the Table's list, its row headings and every link to its rows.
 
 #### Scenario: Choosing a title
 
 - **WHEN** a System Manager chooses the "Zone name" column as the title
-- **THEN** the page says so, and a link to a row of that Table reads the row's zone name
+- **THEN** it shows as the title, and a link to a row of that Table reads the row's zone name
 
 #### Scenario: Columns that can't be a title
 
 - **WHEN** a column is hidden, or holds a date, a tick, a link or another type that can't name a row by its own value
-- **THEN** it has no Title choice, unless it is the title now
+- **THEN** its pane offers no title choice, unless it is the title now
 
 #### Scenario: Removing the title column
 

@@ -8,8 +8,10 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect } from 'vitest'
 import { test } from './pg-test'
+import { scenarioFor } from './scenario'
 import { expectApiError, makeTable } from './fixtures'
 import { sql } from '../src/db'
+import { tableRelation } from '../src/table-engine'
 import { drainJobs, jobRegistrant, registerJob, syncScheduledJobs } from '../src/jobs'
 import { discoverPackages, packageFailures } from '../src/runtime-packages'
 import { loadInstalledApps, uninstallApp } from '../src/apps'
@@ -22,6 +24,7 @@ import { validateAppJobs } from '../src/app-jobs'
 const APP = 'fbjobsa'
 const SWEEP = `${APP}.sweep`
 const OVERREACH = `${APP}.overreach`
+const scenario = scenarioFor(test, 'trusted-runtime-packages')
 const SYSTEM = 'fbjobs-code'
 
 interface Job {
@@ -129,6 +132,7 @@ const HANDLERS: Record<string, string> = {
     ctx.setResult(JSON.stringify({ all: all.map((r) => [r.body, r.created_by]), one: one.body, some: some.map((r) => r.body), none, errors, writes: typeof ctx.documents.create }))
   }`,
   read_other: `async read_other(ctx) { await ctx.documents.list('Person') }`,
+  read_shelf: `async read_shelf(ctx) { ctx.setResult(JSON.stringify((await ctx.documents.list('Shop Shelf')).map((r) => r.label))) }`,
   read_base: `async read_base(ctx) {
     const stores = await ctx.baseTables.list('Shop Store', { fields: ['row_id', 'code', 'manager'], filters: [['code', '=', 'LKS']] })
     ctx.setResult(JSON.stringify({ stores: stores.map((s) => [s.code, s.manager]), helpers: Object.keys(ctx.baseTables).sort() }))
@@ -140,13 +144,13 @@ const HANDLERS: Record<string, string> = {
   notify_them: `async notify_them(ctx) {
     const told = []
     told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '/review', ref_table: '${APP}.note', reference_name: 'n1' }))
-    told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.' }))
+    told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.', ref_table: 'other.note', reference_name: 'n9' }))
     told.push(await ctx.people.notify('gone@example.test', { subject: 'Not sent', body: 'Turned off.' }))
     told.push(await ctx.people.notify('nobody@example.test', { subject: 'Not sent', body: 'Unknown.' }))
     told.push(await ctx.people.notify('Administrator', { subject: 'Not sent', body: 'Built in.' }))
     const refusals = []
     for (const [who, note] of [['', { subject: 'x', body: 'y' }], ['lead@example.test', null], ['lead@example.test', { subject: 'x', body: 'y', email: 'yes' }],
-      ['lead@example.test', { subject: 'x', body: 'y', path: 'review' }], ['lead@example.test', { subject: 'x', body: 'y', ref_table: 'other.note', reference_name: 'n1' }]])
+      ['lead@example.test', { subject: 'x', body: 'y', path: 'review' }], ['lead@example.test', { subject: 'x', body: 'y', ref_table: 'other.note' }]])
       try { await ctx.people.notify(who, note) } catch (e) { refusals.push(e.message) }
     ctx.setResult(JSON.stringify({ told, refusals }))
   }`,
@@ -174,9 +178,9 @@ async function writeApp(opts: { name?: string; version?: string; jobs: Job[]; mi
   dirs.push(dir)
   const name = opts.name ?? APP
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, version: opts.version ?? '1.0.0', type: 'module' }))
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: `featherbase-${name}`, type: 'module' }))
   await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
-    manifestVersion: 1, platformVersion: '2026-10', name, title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
+    manifestVersion: 1, platformVersion: '2026-10', name, version: opts.version ?? '1.0.0', title: 'Jobs proof', entryTable: `${name}.note`, server: 'server.mjs',
     tables: [{ name: `${name}.note`, label: 'Note', id_pattern: 'prompt', columns: [{ column_name: 'body', column_type: 'Data' }] }],
     jobs: opts.jobs, migrations: opts.migrations ?? [], ...(opts.settings ? { settings: opts.settings } : {}), ...opts.extra,
   }))
@@ -384,15 +388,27 @@ describe("a job follows its app's lifecycle", () => {
     expect(await row(SWEEP)).toMatchObject({ cadence: 'every 15 minutes' })
   })
 
-  test('an upgrade may not give a job a grant it did not have', async ({ admin }) => {
-    const v1 = await writeApp({ jobs: [overreach] })
-    expect(await discoverPackages([v1])).toEqual([])
-    await admin.post('/api/install_app', { name: APP })
-    const v2 = await writeApp({ version: '2.0.0', jobs: [{ ...overreach, grants: ['read_people', 'disable_people'] }],
-      migrations: [{ id: 'jobs_v2', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }] })
-    await discoverPackages([v1, v2])
-    await expectApiError(admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' }),
-      { status: 417, message: expect.stringContaining(`The job ${OVERREACH} would gain disable_people; a job cannot gain access in an upgrade`) })
+  // #1523: a job may gain access in an upgrade; the preview lists the gain and the activity log records it.
+  scenario("A job's new right to disable people is listed", async ({ admin }, step) => {
+    let plan!: { planId: string; jobs: unknown[] }
+    await step('an installed app whose job may only see people', async () => {
+      const v1 = await writeApp({ jobs: [overreach] })
+      expect(await discoverPackages([v1])).toEqual([])
+      await admin.post('/api/install_app', { name: APP })
+      const v2 = await writeApp({ version: '2.0.0', jobs: [{ ...overreach, grants: ['read_people', 'disable_people'] }],
+        migrations: [{ id: 'jobs_v2', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }] })
+      await discoverPackages([v1, v2])
+    })
+    await step('the user previews a version that lets the job disable people', async () => {
+      plan = await admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' })
+    })
+    await step('the preview lists the job gaining the right to disable people', () =>
+      expect(plan.jobs).toEqual([{ change: { name: 'overreach', grants: ['read_people', 'disable_people'], gains: ['disable_people'] } }]))
+    await step('once the upgrade is applied, the activity log records the gain', async () => {
+      await admin.post('/api/upgrade_app', { name: APP, version: '2.0.0', planId: plan.planId })
+      expect((await sql`select operation from activity_log where operation like 'app_job_access_added%'`).map(r => r.operation))
+        .toEqual([`app_job_access_added ${APP}@2.0.0: ${OVERREACH} gains disable_people`])
+    })
   })
 
   test("removing the app leaves a schedule of the same name that someone else holds, and its queued runs", async ({ admin }) => {
@@ -476,7 +492,7 @@ describe('a job name belongs to one owner', () => {
     const failures = async (jobs: Job[]) => (await discoverPackages([await writeApp({ jobs })])).map((f) => f.error)
     expect((await failures([{ ...sweep, cadence: 'fortnightly' }]))[0]).toContain("A job's cadence must be one of every minute, every 15 minutes, hourly, every 4 hours, daily")
     expect((await failures([{ ...sweep, grants: ['delete_everything'] }]))[0]).toContain('A job grant must be one of read_people, disable_people, email_system_managers')
-    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['Package handlers and authorization callbacks must match declared names'])
+    expect(await failures([{ ...sweep, name: 'missing' }])).toEqual(['App handlers and authorization callbacks must match declared names'])
     expect(await failures([{ ...overreach, grants: [], identifiers: [SYSTEM] }])).toEqual(['The job overreach names identifier systems, which only a job granted read_people reads'])
   })
 })
@@ -583,13 +599,35 @@ describe('a job that reads every row of its app\'s Tables', () => {
     })
   })
 
-  test('may name only its own app\'s stored Tables and read-only copies', async () => {
-    const problems = async (readsAllRows: string[], extra: Record<string, unknown> = PRIVATE) =>
-      (await discoverPackages([await writeApp({ jobs: [{ ...readAll, readsAllRows }], extra })])).map((f) => f.error)
-    expect(await problems(['otherapp.note'])).toEqual(["The job read_all may read every row only of its own app's Tables, not otherapp.note"])
-    expect(await problems(['Person'])).toEqual(["The job read_all may read every row only of its own app's Tables, not Person"])
-    expect(await problems([`${APP}.exits`], { ...PRIVATE, datasets: [{ name: 'exits', store: 'json', source: 's', query: 'select 1', columns: [{ name: 'code', type: 'text' }], keys: ['code'], unscoped: true }] }))
-      .toEqual([`The job read_all may read every row only of its own app's Tables, not ${APP}.exits`])
+  // ADR 0030: any package's stored Table, or a hand-made one. A platform system Table stays out: its people are read through read_people.
+  test('may name a Table that is not its own, and reads every row of it', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Shop Shelf', columns: ['label'] })
+    const shelf: Job = { name: 'read_shelf', cadence: 'daily', description: 'Reads every shelf.', readsAllRows: ['Shop Shelf'] }
+    expect(await discoverPackages([await writeApp({ jobs: [shelf], extra: PRIVATE })])).toEqual([])
+    await admin.post('/api/install_app', { name: APP })
+    const asha = await createUser({ roles: ['Jobs Writer'] })
+    await sql`insert into ${sql(await tableRelation('Shop Shelf'))} (row_id, label, created_by, updated_by) values ('s1', 'Top', ${asha.user!}, ${asha.user!}), ('s2', 'Bottom', 'Administrator', 'Administrator')`
+    await runDue()
+    const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.read_shelf`} order by started_at desc limit 1`
+    expect(run.outcome).toBe('success')
+    expect(JSON.parse(String(run.result)).sort()).toEqual(['Bottom', 'Top'])
+  })
+
+  test('a settings Table of its own is refused when the app loads: it has no rows', async () => {
+    const extra = { ...PRIVATE, tables: [...PRIVATE.tables, { name: `${APP}.settings`, label: 'Settings', kind: 'settings', columns: [{ column_name: 'body', column_type: 'Data' }] }] }
+    const job: Job = { ...readAll, readsAllRows: [`${APP}.settings`] }
+    expect(await discoverPackages([await writeApp({ jobs: [job], extra })])).toEqual([expect.objectContaining({ error: expect.stringContaining(`The job read_all may read every row only of stored Tables, not ${APP}.settings`) })])
+  })
+
+  test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {
+    const readPeople: Job = { name: 'read_other', cadence: 'daily', description: 'Reads people.', readsAllRows: ['Person'] }
+    expect(await discoverPackages([await writeApp({ jobs: [readPeople], extra: PRIVATE })])).toEqual([])
+    await admin.post('/api/install_app', { name: APP })
+    await runDue()
+    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.read_other`} order by started_at desc limit 1`
+    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.read_other may read every row only of stored Tables, not Person` })
+    expect(await sql`select method from access_log where "user" = ${`${APP}.read_other`} and operation = 'app_access_denied'`)
+      .toEqual([{ method: `${APP}.read_other:reads_all_rows` }])
   })
 
   test('a Table it did not name is refused when it asks, and recorded', async ({ admin }) => {
@@ -622,7 +660,7 @@ describe('a job that reads every row of its app\'s Tables', () => {
     expect(runs.peek_base).toMatchObject({ outcome: 'error', error: expect.stringContaining('The app has not declared column secret of Table Shop Store') })
   })
 
-  test('an upgrade cannot give a kept job every row of a Table', async ({ admin }) => {
+  test('an upgrade that gives a kept job every row of its Table lists it', async ({ admin }) => {
     const plain: Job = { name: 'read_all', cadence: 'daily', description: 'Reads every note.' }
     const v1 = await writeApp({ jobs: [plain], extra: PRIVATE })
     expect(await discoverPackages([v1])).toEqual([])
@@ -630,8 +668,8 @@ describe('a job that reads every row of its app\'s Tables', () => {
     const v2 = await writeApp({ version: '1.1.0', jobs: [readAll], extra: PRIVATE,
       migrations: [{ id: 'reads', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] })
     expect(await discoverPackages([v1, v2])).toEqual([])
-    await expectApiError(admin.post('/api/preview_app_upgrade', { name: APP, version: '1.1.0' }),
-      { status: 417, message: expect.stringContaining(`would gain every row of ${APP}.note`) })
+    expect(await admin.post('/api/preview_app_upgrade', { name: APP, version: '1.1.0' }))
+      .toMatchObject({ jobs: [{ change: { name: 'read_all', gains: [`every row of ${APP}.note`] } }] })
   })
 })
 
@@ -651,10 +689,11 @@ describe('a job granted notify_people', () => {
     expect(run.outcome).toBe('success')
     expect(JSON.parse(String(run.result))).toEqual({ told: [true, true, false, false, false], refusals: [
       'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A notice's path starts with /",
-      "A notice links to a row of one of the app's own Tables, by ref_table and reference_name together"] })
+      'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)
       .toEqual([lead.user, manager.user].sort().map((person) => ({ for_user: person, subject: 'GJ01 moved 12%', created_by: `${APP}.notify_them`, read: false,
-        ref_table: person === lead.user ? `${APP}.note` : null, ref_name: person === lead.user ? 'n1' : null })))
+        // ADR 0030: a link may name another app's Table; opening it is the reader's permissions' call.
+        ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
     expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)
     expect((await sql`select count(*)::int as n from activity_log where operation like 'notified %'`)[0].n).toBe(2)
@@ -784,30 +823,30 @@ describe('a refusal never repeats what the app passed', () => {
   })
 })
 
-describe('an upgrade cannot widen what a kept job reads', () => {
+describe('an upgrade lists what a kept job gains', () => {
   const tidy: Job = { name: 'tidy', cadence: 'daily', description: 'Tidy notes.' }
   const v2 = (job: Job, extra: Record<string, unknown>) => writeApp({ version: '2.0.0', jobs: [job], extra,
     migrations: [{ id: 'jobs_v2', fromVersion: '1.0.0', toVersion: '2.0.0', operations: [] }] })
 
-  test('a kept job may not gain a dataset', async ({ admin }) => {
+  test('a kept job gains a dataset, listed', async ({ admin }) => {
     const datasets = { datasets: [{ name: 'exits', store: 'json', source: 'fbjobs-warehouse', query: 'select code, store from exits',
       columns: [{ name: 'code', type: 'text' }, { name: 'store', type: 'text' }], keys: ['code'], filters: { store: 'store' } }] }
     const v1 = await writeApp({ jobs: [tidy], extra: datasets })
     expect(await discoverPackages([v1])).toEqual([])
     await admin.post('/api/install_app', { name: APP })
     expect(await discoverPackages([v1, await v2({ ...tidy, datasets: ['exits'] }, datasets)])).toEqual([])
-    await expectApiError(admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' }),
-      { status: 417, message: expect.stringContaining(`The job ${APP}.tidy would gain the dataset exits; a job cannot gain access in an upgrade`) })
+    expect(await admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' }))
+      .toMatchObject({ jobs: [{ change: { name: 'tidy', gains: ['the dataset exits'] } }] })
   })
 
-  test('a kept job may not gain an optional secret', async ({ admin }) => {
+  test('a kept job gains an optional secret, listed', async ({ admin }) => {
     const secrets = { secrets: [{ name: 'FBJOBS_OPTIONAL', optional: true }] }
     const v1 = await writeApp({ jobs: [tidy], extra: secrets })
     expect(await discoverPackages([v1])).toEqual([])
     await admin.post('/api/install_app', { name: APP })
     expect(await discoverPackages([v1, await v2({ ...tidy, needs: ['FBJOBS_OPTIONAL'] }, secrets)])).toEqual([])
-    await expectApiError(admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' }),
-      { status: 417, message: expect.stringContaining(`The job ${APP}.tidy would gain the secret FBJOBS_OPTIONAL; a job cannot gain access in an upgrade`) })
+    expect(await admin.post('/api/preview_app_upgrade', { name: APP, version: '2.0.0' }))
+      .toMatchObject({ jobs: [{ change: { name: 'tidy', gains: ['the secret FBJOBS_OPTIONAL'] } }] })
   })
 })
 
@@ -826,7 +865,7 @@ describe('the instance settings file sets a job\'s cadence', () => {
     expect(await row(SWEEP)).toMatchObject({ cadence: 'every 4 hours', enabled: false })
     expect(await admin.get(`/api/instance-settings/managed/Scheduled%20Job/${SWEEP}`)).toMatchObject({ fields: ['cadence', 'enabled'] })
     await expectApiError(admin.post('/api/save_row', { table: 'Scheduled Job', row: { row_id: SWEEP, cadence: 'hourly', updated_at: (await row(SWEEP)).updated_at } }),
-      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the instance settings file') })
+      { status: 403, message: expect.stringContaining('Cadence on Scheduled Job fbjobsa.sweep is set in the site file') })
   })
 
   test('a cadence that is not on the list is refused and nothing changes', async ({ admin: _admin }) => {

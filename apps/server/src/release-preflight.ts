@@ -14,7 +14,7 @@ import { platformRelation } from './platform-schema'
 import { validateInstanceAddresses } from './instance-addresses'
 import { parseDomainList } from './identities'
 import { appSetupState } from './app-settings'
-import { shippedUpgrades, unshippedApps, upgradeLossWarning, whyUnshipped } from './runtime-packages'
+import { refusedFolders, shippedUpgrades, unshippedApps, upgradeLossWarning, whyUnshipped } from './runtime-packages'
 import { followsAppFiles, unshippedRefusal } from './deploy-instance'
 import { appLibraryPaths } from './app-library'
 
@@ -97,6 +97,7 @@ export async function preflightRelease(opts: PreflightOptions = {}): Promise<str
   passed.push(...(await assertAccessConfiguration(environment)))
   passed.push(await assertOneScopeProvider())
   passed.push(await assertInstalledAppsShipped(opts.instanceDeploy ? { followFiles: followsAppFiles(environment, await storedEnvironment()) } : undefined))
+  passed.push(...(await assertRecordedStepsKept(Boolean(opts.instanceDeploy))))
   passed.push(await assertNoOpenAppRoleBinding())
   passed.push(...(await appsSetUp()))
   passed.push(...(await appUpgradeLosses()))
@@ -213,7 +214,9 @@ export async function assertInstalledAppsShipped(instanceDeploy?: { followFiles:
     const upgraded: string[] = []
     for (const row of found.missingRows) {
       const reason = await whyUnshipped(row, paths)
-      if (reason === 'files' && instanceDeploy.followFiles) followed.push(String(row.name))
+      const unloaded = reason === 'absent' ? await cannotLoad(String(row.name), paths) : undefined
+      if (unloaded) refusals.push(unloaded)
+      else if (reason === 'files' && instanceDeploy.followFiles) followed.push(String(row.name))
       else if (reason === 'upgraded') upgraded.push(`${String(row.name)} ${String(row.package_version)}`)
       else refusals.push(unshippedRefusal(String(row.name), String(row.package_version), reason))
     }
@@ -223,8 +226,8 @@ export async function assertInstalledAppsShipped(instanceDeploy?: { followFiles:
       ...upgraded.map(app => `${app} is upgraded by this release`)].join('; ')
   }
   if (missing.length)
-    throw new Error(missing.map(({ name, version }) =>
-      `App ${name} version ${version} is installed and enabled, but this release does not ship it. Ship ${name} ${version} in the image (FEATHERBASE_APP_PATHS), or disable the app, before releasing.`).join('\n'))
+    throw new Error((await Promise.all(missing.map(async ({ name, version }) => await cannotLoad(name, found.paths) ??
+      `App ${name} version ${version} is installed and enabled, but this release does not ship it. Ship ${name} ${version} in the image (FEATHERBASE_APP_PATHS), or disable the app, before releasing.`))).join('\n'))
   return installed.length
     ? `every installed, enabled app ships in this release: ${installed.map(({ name, version }) => `${name} ${version}`).join(', ')}`
     : 'no installed, enabled app to find in this release'
@@ -247,13 +250,24 @@ export async function installedAppsAtStart(environment = currentEnvironment()): 
   for (const row of missingRows) {
     const reason = await whyUnshipped(row, paths)
     const name = String(row.name), version = String(row.package_version)
-    lines.push(reason === 'absent'
+    const unloaded = reason === 'absent' ? await cannotLoad(name, paths) : undefined
+    lines.push(unloaded ? `WARNING: ${unloaded.replace(' nothing has changed yet.', ' until then it is unavailable here.')}` : reason === 'absent'
       ? `WARNING: App ${name} version ${version} is installed and enabled, but this server does not have it, so it is unavailable. On a developer machine, add the folder holding ${name} ${version} to FEATHERBASE_APP_PATHS (init.sh sets it), or disable the app in Admin. A release refuses until it ships.`
       : reason === 'upgraded'
         ? `WARNING: App ${name} ${version} is installed, but this server has a newer version of ${name}. Upgrade it in Apps; until then it is unavailable here.`
         : `WARNING: ${notRunningMessage(name, version, reason)} Until then it is unavailable here; a release refuses until it ships.`)
   }
   return lines
+}
+
+/** Why app `name` can't be served though the image holds a folder for it: the loader refused that folder. The
+ *  loader's own words name the step and what is wrong with it; "not shipped" would send the reader looking for a
+ *  missing folder. Undefined where no folder for it was refused. */
+async function cannotLoad(name: string, paths: string[]): Promise<string | undefined> {
+  const refused = await refusedFolders(paths, name)
+  if (!refused.length) return undefined
+  return refused.map(({ version, path, error }) =>
+    `App ${name}${version ? ` ${version}` : ''} can't be loaded from ${path}: ${error}. Fix the app and ship it again; nothing has changed yet.`).join('\n')
 }
 
 /** The installed, enabled apps with a recorded version, and those not shipped
@@ -267,6 +281,20 @@ async function installedNotShipped() {
   const paths = await appLibraryPaths(appPathsFromEnvironment())
   const missing = await unshippedApps(rows, paths)
   return { installed: rows.map(named), missing: missing.map(named), missingRows: missing, paths }
+}
+
+/** 5f. #1694: a shipped upgrade that would refuse an installed step (changed since it was applied) stops a site's
+ *  deploy here, before its first migration, instead of after the release has changed the database. Elsewhere,
+ *  where apps are upgraded by hand, it is a warning. */
+async function assertRecordedStepsKept(instanceDeploy: boolean): Promise<string[]> {
+  if (!(await installed())) return ['recorded step check skipped (no app versions recorded yet)']
+  const apps = await sql`select name, package_version, migration_ledger, manifest from installed_app
+    where runtime_package and package_version is not null order by name`
+  const refused = (await shippedUpgrades(apps, JSON.parse(readVariable('FEATHERBASE_APP_PATHS') ?? '[]') as string[]))
+    .filter(upgrade => upgrade.changedSteps.length)
+    .map(upgrade => `app ${upgrade.name} from ${upgrade.from} to ${upgrade.to} would be refused: its step ${upgrade.changedSteps.join(', ')} changed since this instance applied it (migration checksum history)`)
+  if (refused.length && instanceDeploy) throw new Error(refused.map(line => `Upgrading ${line}. Nothing has changed yet.`).join('\n'))
+  return refused.length ? refused.map(line => `WARNING: upgrading ${line}`) : ['every shipped app upgrade keeps the steps this instance applied']
 }
 
 /** 5e. #651: a warning, never a refusal (the step's destructive: true is the
@@ -292,7 +320,7 @@ async function appsSetUp(): Promise<string[]> {
   if (!(await installed())) return ['app setup check skipped (no installed apps yet)']
   const warnings = (await appSetupState())
     .flatMap(({ app, missing, optional }) => [
-      ...(missing.length ? [`WARNING: app ${app} is not set up yet: missing ${missing.join(', ')}. Set the setting in the instance settings file and the secret as a deployment variable.`] : []),
+      ...(missing.length ? [`WARNING: app ${app} is not set up yet: missing ${missing.join(', ')}. Set the setting in the site file and the secret as a deployment variable.`] : []),
       // #666: a missing optional secret holds up only what needs it.
       ...(optional.length ? [`WARNING: app ${app} lacks ${optional.join(', ')}. Only those answer "not set up yet"; the rest of the app works. Set the secret as a deployment variable to turn them on.`] : []),
     ])

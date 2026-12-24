@@ -45,7 +45,7 @@ const APP_TABLE = 'dash.note'
 const DASH_ROLE = 'Dash Reader'
 
 const NOTES = 'Er Notes'
-const MEMBER = 'Tasker Member'
+const MEMBER = 'Notes Member'
 const notes = `/api/table/${encodeURIComponent(NOTES)}`
 const setEveryone = (client: TestClient, roles: string | null) =>
   client.post('/api/save_row', { table: 'System Settings', row: { everyone_roles: roles } })
@@ -306,34 +306,6 @@ describe('permissions-and-roles', () => {
     })
     await step('the user does not see "O-2"', async () => {
       expect(seen).toEqual(['O-1', 'O-3'])
-    })
-  })
-
-  scenario('Shared with someone outside the role grant', async ({ admin, createUser }, step) => {
-    let memos!: ReturnType<typeof tableRef>
-    let user!: TestClient
-    await step('a table "Memos" with rows "M-1" and "M-2"', async () => {
-      memos = await makeTable(admin, { name: 'Memos', id_pattern: 'prompt', columns: ['body'] })
-      await admin.post(memos.url, { row_id: 'M-1', body: 'first memo' })
-      await admin.post(memos.url, { row_id: 'M-2', body: 'second memo' })
-    })
-    await step('the user has no write grant on "Memos"', async () => {
-      user = await createUser({ roles: [] })
-      expect(await sql`select 1 from permission where ref_table = 'Memos'`).toHaveLength(0)
-    })
-    await step('a System Manager shares "M-1" with the user for editing', async () => {
-      const manager = await createUser({ roles: ['System Manager'] })
-      await manager.post('/api/save_row', { table: 'Share', row: { share_table: 'Memos', share_name: 'M-1', person: user.user, read: true, write: true } })
-    })
-    await step('the user can edit "M-1"', async () => {
-      const row = await admin.get<Row>(memos.rowUrl('M-1'))
-      await patchDoc(user, memos.rowUrl('M-1'), { updated_at: row.updated_at, body: 'edited by sharee' })
-      expect((await admin.get<Row>(memos.rowUrl('M-1'))).body).toBe('edited by sharee')
-    })
-    await step('the user cannot edit "M-2"', async () => {
-      const other = await admin.get<Row>(memos.rowUrl('M-2'))
-      await expectApiError(patchDoc(user, memos.rowUrl('M-2'), { updated_at: other.updated_at, body: 'not mine' }), { status: 403 })
-      expect((await admin.get<Row>(memos.rowUrl('M-2'))).body).toBe('second memo')
     })
   })
 
@@ -888,28 +860,28 @@ describe('permissions-and-roles', () => {
 
   scenario('A newcomer holds the role everyone holds', async ({ admin, createUser }, step) => {
     let newcomer!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
     await step('a person with no roles of their own signs in', async () => {
       newcomer = await createUser({})
     })
-    await step('they can do what Tasker Member may do', async () => {
+    await step('they can do what Notes Member may do', async () => {
       await expectStatus(await newcomer.fetch(notes), 200)
     })
   })
 
   scenario('Someone who signs in later holds it too, and a service account does not', async ({ admin, createUser }, step) => {
     let later!: TestClient
-    await step('System Settings names "Tasker Member" for everyone who signs in', async () => {
+    await step('System Settings names "Notes Member" for everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
     await step('a person signs in for the first time', async () => {
       later = await createUser({})
     })
-    await step('they hold Tasker Member', async () => {
+    await step('they hold Notes Member', async () => {
       expect(await getRoles(String(later.user))).toContain(MEMBER)
     })
     await step("a service account still doesn't", async () => {
@@ -922,7 +894,7 @@ describe('permissions-and-roles', () => {
   scenario('Removing the role takes it only from those who held it that way', async ({ admin, createUser }, step) => {
     let viaSetting!: TestClient
     let direct!: TestClient
-    await step('System Settings gives "Tasker Member" to everyone who signs in', async () => {
+    await step('System Settings gives "Notes Member" to everyone who signs in', async () => {
       await memberRole(admin)
       await setEveryone(admin, MEMBER)
     })
@@ -932,7 +904,7 @@ describe('permissions-and-roles', () => {
       await expectStatus(await viaSetting.fetch(notes), 200)
       await expectStatus(await direct.fetch(notes), 200)
     })
-    await step('"Tasker Member" is removed from the setting', async () => {
+    await step('"Notes Member" is removed from the setting', async () => {
       await setEveryone(admin, null)
     })
     await step('the first no longer holds it', async () => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { isDeepStrictEqual } from 'node:util'
 import { sql } from './db'
 import { viewingAs } from './view-as-context'
@@ -5,7 +6,6 @@ import { closedToActing } from './acting-tables'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
 import { isActingSystemActor } from './system-actor'
-import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { admittedHolding } from './mandatory-access'
 import { readOnce } from './permission-reads'
 import { permissionRefusal } from './refusals'
@@ -203,18 +203,35 @@ export async function hasPermission(
   return (await permissionScope(user, table, action)) !== 'none'
 }
 
-// PERM-008: is this specific row shared with the user for this action?
+// #1661: which shares count while `fn` runs. 'none': only what roles and scopes give. 'app': those, and the
+// shares an app set itself (setReaders). Everything else of an ordinary check stays as it is.
+const countedShares = new AsyncLocalStorage<'none' | 'app'>()
+export const countingShares = <T>(which: 'none' | 'app', fn: () => Promise<T>): Promise<T> => countedShares.run(which, fn)
+
+// PERM-008: is this specific row shared with the user for this action? A share past its last day counts
+// for nothing: `share_in_force` leaves it out (migration 0201).
 export async function isSharedWith(
   user: string,
   table: string,
   name: string,
-  action: 'read' | 'write' | 'share',
+  action: 'read' | 'write',
 ): Promise<boolean> {
-  const col = action === 'read' ? 'read' : action === 'write' ? 'write' : 'share'
+  const counted = countedShares.getStore()
+  if (counted === 'none') return false
   const [row] = await sql`
-    select 1 from share
+    select 1 from share_in_force
     where share_table = ${table} and share_name = ${name}
-      and (person = ${user} or service_account = ${user}) and ${sql(col)} = true limit 1`
+      and (person = ${user} or service_account = ${user}) and ${sql(action)} = true
+      ${counted === 'app' ? sql`and set_by_app` : sql``} limit 1`
+  return Boolean(row)
+}
+
+/** #1661: does this person reach some row of the Table through a share still in force? They may then be told how
+ *  the Table is laid out, without which no page can draw the row. It says nothing about its other rows. */
+export async function hasSharedRow(user: string, table: string): Promise<boolean> {
+  const [row] = await sql`
+    select 1 from share_in_force where share_table = ${table} and read = true
+      and (person = ${user} or service_account = ${user}) limit 1`
   return Boolean(row)
 }
 
@@ -246,28 +263,21 @@ export async function assertPermission(
  * they can read or create in, and whether they can use the Admin screens.
  * Sub-tables and dropped Tables never count (same filter as
  * /api/navigable_tables). Grants to the implicit built-in `All` role (they come
- * from runtime apps) make a Table listable but do not by themselves earn the
+ * from apps) make a Table listable but do not by themselves earn the
  * Admin shell.
  *
- * `admin` is THE rule for "can use Admin" (#659): whoami's capability, the
- * sign-in landing and "Open Admin" all read it. It needs a Table grant of the
- * principal's own, or a shared row, on a Table that no installed app opening
- * at its own root owns: its installation declares pages of its own
- * (declaresOwnPages, read from the installed_app row, so it never depends on
- * the app's files loading). Such an
- * app's Tables and its contributed grants on core Tables are reached through
- * the app: every reader of
- * an app reads its entry Table, so counting them would hand the Admin to
- * everyone who can open an app. An app without pages of its own is used
- * through the Admin, so its Tables still count. App Tables are still listed
- * for anyone who can use Admin for another reason.
+ * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
+ * landing and "Open Admin" all read it. It needs a Table grant of the
+ * principal's own or a shared row, on any Table. ADR 0030 took down #659's
+ * exception for the Tables of apps with pages of their own: an app's
+ * Tables are Tables like any other, and the person's roles decide.
  */
 export async function tableAccessFor(
   principal: string,
   roles: string[],
-): Promise<{ readable: string[]; readableByOwnRole: string[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
+): Promise<{ readable: string[]; readableByOwnRole: string[]; ownReach: { table: string; grantApp: string | null; tableApp: string | null }[]; creatable: string[]; deletable: string[]; ownGrant: boolean; admin: boolean }> {
   const rows = await sql`
-    select p.ref_table, p.role, (p.operation = 'read') as can_read, p.owner_app,
+    select p.ref_table, p.role, (p.operation = 'read') as can_read, p.owner_app, d.owner_app as table_app,
       -- #432: a grant never makes a system-written Table creatable.
       -- #905: nor an archived one.
       (p.operation = 'create' and not d.system_written and d.archived_at is null) as can_create,
@@ -278,39 +288,26 @@ export async function tableAccessFor(
     where p.parent_permission is null and p.requires_permission is null and p.role in ${sql(roles)}
       -- Reading identifiers says nothing about using a Table: it opens no Admin.
       and p.operation <> 'read_identifiers'`
-  const active = rows.filter(
-    (r) => r.owner_app == null || activeApps.has(String(r.owner_app)),
-  )
+  // A switched-off app's grants count for nothing, and nor does any grant on its Tables, which refuse.
+  const on = (app: unknown) => app == null || activeApps.has(String(app))
+  const active = rows.filter((r) => on(r.owner_app) && on(r.table_app))
   const names = (pick: (r: (typeof active)[number]) => boolean) =>
     [...new Set(active.filter(pick).map((r) => r.ref_table as string))].sort()
-  const ownPages = await appsWithOwnPages()
-  const shared = await sql`
-    select distinct share_table from share
-    where (person = ${principal} or service_account = ${principal}) and read = true`
-  const ownGrant = active.some((r) => r.role !== 'All' && !ownPages.tables.has(String(r.ref_table))
-    && (r.owner_app == null || !ownPages.names.has(String(r.owner_app)) || ownPages.featherbase.has(String(r.ref_table))))
+  const [shared] = await sql`
+    select exists (select 1 from share_in_force
+      where (person = ${principal} or service_account = ${principal}) and read = true) as any`
+  const ownGrant = active.some((r) => r.role !== 'All')
   return {
     readable: names((r) => r.can_read),
-    // Read through a role of the principal's own, never only through All: an
-    // app open to everyone is no one's in particular (the sign-in landing).
+    // Through a role of the principal's own, never only through All: an app open to everyone is no one's
+    // in particular. The sign-in landing (#659, kept by ADR 0030) reads these two.
     readableByOwnRole: names((r) => r.can_read && r.role !== 'All'),
+    ownReach: active.filter((r) => r.role !== 'All').map((r) => ({
+      table: String(r.ref_table), grantApp: r.owner_app == null ? null : String(r.owner_app), tableApp: r.table_app == null ? null : String(r.table_app) })),
     creatable: names((r) => r.can_create),
     deletable: names((r) => r.can_delete),
     ownGrant,
-    admin: ownGrant || shared.some((r) => !ownPages.tables.has(String(r.share_table))),
-  }
-}
-
-/** #659: installation declarations remain authoritative when code is missing
- *  or disabled. Both owned Tables and contributed grants belong in the app. */
-async function appsWithOwnPages(): Promise<{ names: Set<string>; tables: Set<string>; featherbase: Set<string> }> {
-  const rows = (await sql`select name, tables, runtime_package, manifest from installed_app`).filter(declaresOwnPages)
-  // #1340: the Tables such an app hands to Featherbase's own pages (its manifest's `records`) are Featherbase's.
-  const featherbase = new Set(rows.flatMap((row) => Object.keys((row.manifest as { records?: Record<string, unknown> } | null)?.records ?? {})))
-  return {
-    names: new Set(rows.map((row) => String(row.name))),
-    tables: new Set(rows.flatMap((row) => asNameList(row.tables)).filter((t) => !featherbase.has(t))),
-    featherbase,
+    admin: ownGrant || shared.any === true,
   }
 }
 
@@ -445,15 +442,15 @@ export async function permittedColumns(
     .flatMap((grant) => grant.columns))
 }
 
-export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted' }): boolean {
+export function includesColumn(selection: ReadonlySet<string>, column: { row_id: string; tier: 'basic' | 'restricted'; rights_of?: string }): boolean {
   // @basic: every basic-level Column (a basic-level grant, or what leaves the
   // platform for nobody in particular).
-  return selection.has('*') || selection.has(column.row_id) || (selection.has('@basic') && column.tier === 'basic')
+  return selection.has('*') || selection.has(column.rights_of ?? column.row_id) || (selection.has('@basic') && column.tier === 'basic')
 }
 
 // Strip Columns the reader was not granted, keeping system Row metadata.
 export function filterReadFields(
-  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted' }[],
+  columns: { row_id: string; column_name: string; tier: 'basic' | 'restricted'; rights_of?: string }[],
   selection: ReadonlySet<string>,
   row: Record<string, unknown>,
 ): Record<string, unknown> {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Notice, buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/shop-floor'
+import { Notice, buttonClasses, menuItemClasses, inputClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { describeViewFilters, isView, type TableMeta } from '../lib/meta'
 
@@ -45,7 +45,8 @@ export function ViewBanner({ meta }: { meta: TableMeta | undefined }) {
 
 /** On a Table's list, for a System Manager: keep the list's filters as a
  *  view, a name links and menus can use. */
-export function SaveAsView({ table, filters }: { table: string; filters: readonly unknown[] }) {
+/** `className` styles the trigger: a menu item in More by default, a link on Table Settings (#1623). */
+export function SaveAsView({ table, filters, className = menuItemClasses() }: { table: string; filters: readonly unknown[]; className?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -87,7 +88,7 @@ export function SaveAsView({ table, filters }: { table: string; filters: readonl
           setError(null)
           setOpen(true)
         }}
-        className={menuItemClasses()}
+        className={className}
         data-testid="save-as-view"
       >
         New view…

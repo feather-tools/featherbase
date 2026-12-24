@@ -4,11 +4,13 @@ import { AppError } from './errors'
 import { buildInfo } from './build-info'
 import { assertSystemManager } from './permissions'
 import { recordAppAccessRefusal } from './app-access'
-import { installApp, installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
+import { installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
 import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
-import { appLibraryCatalog, prepareAndInstallApp } from './app-library'
+import { previewAppRemoval, removeApp } from './app-removal'
+import { appLibraryCatalog, installAppDirectly, prepareAndInstallApp } from './app-library'
 import { activeRuntimeVersions, appOperation } from './app-lifecycle'
 import { who, type Env } from './route-context'
+import { placesOf } from './place-scope'
 import { explainRecord, whyOffer } from './why'
 import { describeRows, previewAction } from './record-facts'
 import { workedOutFor } from './worked-out'
@@ -21,7 +23,7 @@ appRoutes.get('/api/apps', async (c) => {
   await assertSystemManager(who(c))
   c.header('Cache-Control', 'no-store')
   return c.json({ build: buildInfo(), available: getAvailableApps(), installed: await listInstalledApps(), versions: availableRuntimeVersions(), actions: declaredPackageActions(), catalog: await appLibraryCatalog(),
-    failures: packageFailures.map(() => ({ error: 'A configured artifact failed validation. Restore a compatible immutable package and inspect the server discovery log' })) })
+    failures: packageFailures.map(() => ({ error: 'A configured artifact failed validation. Restore a compatible, unchanged copy of the app and inspect the server discovery log' })) })
 })
 appRoutes.post('/api/apps/prepare-install', async c => {
   await assertSystemManager(who(c))
@@ -41,6 +43,13 @@ appRoutes.get('/api/app_catalog/closed', async (c) => {
 appRoutes.get('/api/app_bar/:app', async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json(await appBar(c.req.param('app'), who(c), c.req.query()))
+})
+// #1559: how many places the instance's org chart gives the signed-in person (under View as, the person viewed), so
+// an app's page can tell "you have no access" from "nothing is loaded yet" without a read of its own. None, never a
+// refusal, with no provider, one not set up or failing, or one that gives them nothing. Nothing about anyone else.
+appRoutes.get('/api/my_places', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ places: (await placesOf(who(c))).length })
 })
 // Authenticated bootstrap contains identities only, never manager metadata.
 appRoutes.get('/api/runtime_app_versions', async (c) => {
@@ -108,7 +117,7 @@ appRoutes.post('/api/install_app', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { name?: string; manifest?: unknown }
   if (body.manifest !== undefined) return c.json(await installAppFromManifest(body.manifest), 201)
   if (!body.name) throw new AppError('ValidationError', 'Expected { name } or { manifest }')
-  return c.json(await installApp(body.name), 201)
+  return c.json(await installAppDirectly(body.name), 201)
 })
 appRoutes.post('/api/uninstall_app', async (c) => {
   await assertSystemManager(who(c))
@@ -117,7 +126,22 @@ appRoutes.post('/api/uninstall_app', async (c) => {
   return appOperation(async () => {
     const [installed] = await sql`select runtime_package from installed_app where name = ${name}`
     if (installed?.runtime_package)
-      throw new AppError('ValidationError', 'Use disable. Removing applications and deleting their data are separate, unsupported operations')
+      throw new AppError('ValidationError', `App ${name} has code of its own. Switch it off, preview its removal, then remove it`)
     return c.json(await uninstallApp(name))
   }, true)
+})
+// #1765: remove an app that is switched off, for good. The preview changes nothing; the removal follows that exact
+// preview, confirmed by the app's name.
+appRoutes.post('/api/preview_app_removal', async (c) => {
+  await assertSystemManager(who(c))
+  const body = await c.req.json().catch(() => null)
+  if (typeof body?.name !== 'string') throw new AppError('ValidationError', 'Expected { name }')
+  return c.json(await previewAppRemoval(body.name, who(c)))
+})
+appRoutes.post('/api/remove_app', async (c) => {
+  await assertSystemManager(who(c))
+  const body = await c.req.json().catch(() => null)
+  if (typeof body?.name !== 'string' || typeof body.planId !== 'string' || typeof body.confirm !== 'string')
+    throw new AppError('ValidationError', 'Expected { name, planId, confirm }')
+  return c.json(await removeApp(body.name, body.planId, body.confirm, who(c)))
 })

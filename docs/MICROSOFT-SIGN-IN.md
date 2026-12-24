@@ -72,8 +72,8 @@ service (Railway → the service → Variables), on production and on staging
 (one app registration serves both, so the value matches). Paste it there
 yourself; it goes nowhere else.
 
-**The client id** (step 7) and the domains: add the method to the instance
-settings file (for Dash, `client-apps/jeyarama/instances/dash/instance-settings.json`).
+**The client id** (step 7) and the domains: add the method to the site file
+(`sites/<site>.json`, in the client's own repository).
 In the base `Sign In Method` list:
 
 ```json
@@ -89,7 +89,7 @@ In the base `Sign In Method` list:
 }
 ```
 
-and the client id in each environment that has the secret (`dev`/`prod`
+and the client id in each environment that has the secret (`dev`/`production`
 sections), as Google's is:
 
 ```json

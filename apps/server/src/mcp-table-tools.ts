@@ -22,7 +22,7 @@ import {
 export const MCP_IMPORT_MAX_ROWS = 10_000
 export const MCP_IMPORT_MAX_MB = 3
 const MCP_IMPORT_MAX_BYTES = MCP_IMPORT_MAX_MB * 1024 * 1024
-/** The parts the wizard sends (lib/import-run.ts IMPORT_CHUNK). */
+/** The parts the wizard sends (ui-kit import/import-run.ts IMPORT_CHUNK). */
 const IMPORT_PART = 500
 /** spreadsheet-import "A large update is confirmed before it runs". */
 export const CONFIRM_CHANGES_OVER = 20
@@ -242,11 +242,12 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
       label: z.string().optional(),
       description: z.string().optional(),
       id_pattern: z.string().optional().describe('How new rows get their id, e.g. "SUP-.###"; a random id when left out'),
+      module: z.string().min(1).optional().describe('The group the Table is listed under in the sidebar, beside the pages of the same module (#1410)'),
       columns: z.array(columnArg).min(1),
     },
     ADDS,
-    async ({ table, label, description, id_pattern, columns }) => described((await api('POST', '/api/table_def', {
-      ...given({ name: table, label, description, id_pattern }),
+    async ({ table, label, description, id_pattern, module, columns }) => described((await api('POST', '/api/table_def', {
+      ...given({ name: table, label, description, id_pattern, module }),
       // As the wizard does: the first columns show in the Table's list.
       columns: columns.map((c, i) => ({ ...columnDef(c), in_list_view: i < LIST_COLUMNS_ON_CREATE })),
     })) as TableDef))
@@ -385,30 +386,19 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
     })
 
   tool('list_imports',
-    'The imports into a Table, newest first, each with its run_id, file name, rows added, updated and refused, and when it was undone.',
+    'The imports into a Table that you may see, newest first (up to 100), each with its run_id, file name, rows added, updated and refused, and when it was undone. '
+    + 'Counts are of rows you can read; other_rows says it wrote others.',
     { table: tableArg }, READS,
     async ({ table }) => {
       const def = await definition(table)
-      const query = new URLSearchParams({
-        fields: JSON.stringify(['run_id', 'file_name', 'inserted', 'updated', 'failed', 'reverted_at', 'created_at']),
-        // An import from before runs had ids cannot be undone, so it is not listed.
-        filters: JSON.stringify([['ref_table', '=', def.name], ['run_id', '!=', null]]),
-        order_by: 'created_at desc',
-        limit_page_length: '500',
-      })
-      const { data } = (await api('GET', `${tablePath('Import Log')}?${query}`)) as { data: Json[] }
-      const runs = new Map<string, Json & { inserted: number; updated: number; failed: number }>()
-      for (const part of data) {
-        const id = String(part.run_id)
-        const run = runs.get(id) ?? { run_id: id, file_name: part.file_name, at: part.created_at, inserted: 0, updated: 0, failed: 0, undone_at: null }
-        // Number(null) is 0: a part that wrote nothing of a kind.
-        run.inserted += Number(part.inserted)
-        run.updated += Number(part.updated)
-        run.failed += Number(part.failed)
-        run.undone_at ??= part.reverted_at
-        runs.set(id, run)
+      const { runs } = (await api('GET', `${tablePath(def.name)}:import-runs?limit=100`)) as { runs: Json[] }
+      return {
+        table: def.name,
+        imports: runs.map((run) => ({
+          run_id: run.run_id, file_name: run.file_name, at: run.at, inserted: run.inserted, updated: run.updated, failed: run.failed,
+          other_rows: run.others, undone_at: run.reverted_at,
+        })),
       }
-      return { table: def.name, imports: [...runs.values()] }
     })
 
   tool('undo_import',

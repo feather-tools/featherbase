@@ -51,7 +51,7 @@ test("with no connection, a list whose own details have not come yet makes no vi
   // and the list's own read of the Table's details waits for it to return.
   const queryClient = await readEarlier(admin)
   const first = await renderApp(tableHref(TABLE), admin, { queryClient })
-  await screen.findByTestId('list-columns', {}, T)
+  await screen.findByRole('button', { name: 'Views' }, T)
   first.unmount()
   queryClient.removeQueries({ queryKey: ['meta', TABLE] })
   onlineManager.setOnline(false)

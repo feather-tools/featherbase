@@ -116,7 +116,7 @@ trusted current server state.
 
 #### Normative details for the whole requirement
 
-Package-declared role names SHALL determine which
+App-declared role names SHALL determine which
 roles permit reads and which permit actions. Browser roles, store grants, filters,
 SQL, navigation and cached state SHALL NOT authorize. The new store policy SHALL
 reuse existing role and Data Scope assignments, deny absent scope, and have no
@@ -137,7 +137,7 @@ matching refusal wins without disclosing inaccessible resource details:
 | All applicable gates succeed | Admit only the normalized operation scope |
 
 #### Scenario: reader_cannot_invoke_mutation
-- **WHEN** a user holding only the package's read role calls its action endpoint
+- **WHEN** a user holding only the app's read role calls its action endpoint
   directly, including with browser claims of the action role
 - **THEN** no business handler, mutation or upstream call runs
 - **AND** its read endpoint succeeds only for explicitly allowed stores
@@ -164,7 +164,7 @@ separate from the business handler.
 #### Normative details for the whole requirement
 
 After fresh principal/app/role and claimed-scope checks,
-the host SHALL permit only declared package-owned scope-fact reads to resolve the
+the host SHALL permit only declared app-owned scope-fact reads to resolve the
 complete authoritative store set and resource identity. These authorization
 lookups are the explicit exception to refusal before database reads; protected
 data reads, result/cache disclosure, mutations and upstream business calls SHALL
@@ -236,21 +236,21 @@ permission and complete store access before result disclosure or business work.
 - **THEN** final admission refuses without handler or protected result read
 
 #### Scenario: exact_pair_composition_is_not_cross_product
-- **WHEN** a proving package authorizes (A,X) and (B,Y) but receives (A,Y)
+- **WHEN** a proving app authorizes (A,X) and (B,Y) but receives (A,Y)
 - **THEN** generic store approval does not allow a protected query or cache result
-- **AND** permitted exact pairs succeed before and after package restart
+- **AND** permitted exact pairs succeed before and after app restart
 
 #### Scenario: section_removal_blocks_cached_disclosure
 - **WHEN** product section access is removed while generic store access remains
 - **THEN** the next read/cache-hit and replay authorization refuse without output
 
 #### Scenario: missing_declared_product_callback
-- **WHEN** a package declaring product authorization loses that callback
+- **WHEN** an app declaring product authorization loses that callback
 - **THEN** activation or request admission refuses rather than using generic-only
 
 ### Requirement: runtime_reads_have_no_mutations
 
-Independently installed trusted packages SHALL contribute named reads without
+Independently installed trusted apps SHALL contribute named reads without
 core app-specific routing. Reads and declared actions SHALL use the same callable
 host authorization boundary and ordinary session, lifecycle, identity and error
 contracts. A read context SHALL contain no mutation helpers at runtime. Policy,
@@ -258,7 +258,7 @@ handler and callback names SHALL be validated before activation; lifecycle chang
 SHALL drain admitted work and prevent subsequent disabled/unavailable execution.
 
 #### Scenario: independent_read_install_restart_disable
-- **WHEN** a separately built proving package is installed, read, reloaded and disabled
+- **WHEN** a separately built proving app is installed, read, reloaded and disabled
 - **THEN** reads work only while active with current assignments and no core rebuild
 - **AND** no duplicate handlers register across restart
 
@@ -292,7 +292,7 @@ No current grants SHALL return
 an empty array after other gates pass. Missing role/user/app/policy SHALL refuse.
 No caller-selected user, role, dimension or scope override SHALL be accepted.
 Discovery SHALL be operation-specific and invalid on table policies, actions or
-unsupported declaration versions. It SHALL invoke no package handler, resolver,
+unsupported declaration versions. It SHALL invoke no app handler, resolver,
 product authorizer, upstream, protected-result/cache path or mutation helper.
 It SHALL disclose no labels, role names, product rows or broader assignments.
 Responses SHALL not be cached or accepted as authority for another request;
@@ -306,7 +306,7 @@ Audit SHALL preserve the same redaction contract as protected operations.
 
 #### Scenario: discovery_rechecks_role_and_lifecycle
 - **WHEN** the discovery caller loses its role or the user/app is disabled
-- **THEN** the next discovery refuses without invoking any package callback
+- **THEN** the next discovery refuses without invoking any app callback
 
 #### Scenario: discovery_does_not_cross_operations
 - **WHEN** discovery is attempted on another operation lacking opt-in, with

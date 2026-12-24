@@ -60,8 +60,10 @@ const on = (typeColumn: string): ColumnSpec => ({ class: 'conditional-id', typeC
 const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   person: {
     row_id: id, email: code, username: code, full_name: text, password_hash: code, language: code,
-    // #1267: a fixed choice (Consultant, Vendor), never free text.
-    user_image: code, theme: code, external_label: code,
+    // #1267: a fixed choice (Consultant, Vendor, Group Company), never free text.
+    display_name: text, user_image: code, theme: code, external_label: code,
+    // #1812: what someone from outside does, and for which company.
+    external_position: text, external_company: text,
   },
   service_account: { row_id: id, label: text, display_name: text },
   person_id_map: { '*': code },
@@ -97,7 +99,11 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   change_proposal_approver: { person: id, role: code },
   client_script: { ref_table: code, script: text },
   column_def: { '*': code, label: text },
-  comment: { ref_table: code, ref_name: on('ref_table'), content: text },
+  // #1654: who a question is with; what a comment is and answers.
+  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code },
+  conversation_follow: { ref_table: code, ref_name: on('ref_table'), person: id, mode: code },
+  comment_ticket: { comment: code, ticket: code },
+  question_pass: { comment: code, from_person: id, to_person: id, words: text },
   custom_field: { '*': code, label: text },
   dashboard: { label: text, config: text },
   data_scope: { person: id, service_account: id, allow_table: code, for_value: on('allow_table') },
@@ -136,6 +142,8 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   has_role: { person: id, service_account: id, role: code },
   // Shortcuts hold Table names and links, never a person id.
   home_page: { label: text, icon: code, module: code, shortcuts: code },
+  // #1410: a page's HTML is left alone, as a dashboard's config is: a person id written into it is not rewritten.
+  page: { title: text, module: code, status: code, description: text, html: text, draft_html: text, problem: text },
   home_page_link: { label: text, type: code, link_to: code },
   home_page_role: { role: code },
   import_log: { '*': code, error_summary: text, touched: text },
@@ -185,7 +193,9 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   sla_priority: { '*': code },
   table_def: { '*': code, description: text, label: text, archived_by: id, archived_note: text },
   // #1282 A4: settings name only the Table's columns and view choices.
-  table_view_default: { ref_table: code, settings: text, undoes: code },
+  table_view_default: { ref_table: code, page: code, settings: text, undoes: code },
+  // #1650: whose star, and on which row.
+  starred_record: { person: id, ref_table: code, ref_name: on('ref_table') },
   tag_link: { ref_table: code, ref_name: on('ref_table'), tag: code },
   todo: { allocated_to: id, ref_table: code, reference_name: on('ref_table'), description: text, todo_status: code, priority: code },
   translation: { language: code, source_text: text, translated_text: text },

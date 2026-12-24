@@ -49,8 +49,18 @@ export function useBarAddress(): BarAddress | null {
 // changing or dropping a bar control's key; the browser announces neither. So
 // the bar wraps the two, once, to hear of each write: the wrapper calls the
 // browser's own method unchanged and then tells the bar (Codex round 1 on
-// #658). The notice is private to the bar; the page sees no new event.
-const historyWrites = new EventTarget()
+// #658).
+type HistoryWrite = 'pushState' | 'replaceState'
+interface Hearer { before?: () => void; after: (method: HistoryWrite) => void }
+const heardWrites = new Set<Hearer>()
+/** Hears each write to the page's address, the app's and the platform's, until the returned function is called:
+ *  `after` it, and `before` it, while the address is still where the browser last went. */
+export function onHistoryWrite(after: Hearer['after'], before?: Hearer['before']): () => void {
+  watchHistoryWrites()
+  const hearer = { after, before }
+  heardWrites.add(hearer)
+  return () => { heardWrites.delete(hearer) }
+}
 let watchingHistory = false
 function watchHistoryWrites() {
   if (watchingHistory) return
@@ -58,8 +68,9 @@ function watchHistoryWrites() {
   for (const method of ['pushState', 'replaceState'] as const) {
     const browsers = window.history[method]
     window.history[method] = function (this: History, ...args: Parameters<History['pushState']>) {
+      for (const { before } of [...heardWrites]) before?.()
       const result = browsers.apply(this, args)
-      historyWrites.dispatchEvent(new Event('write'))
+      for (const { after } of [...heardWrites]) after(method)
       return result
     }
   }
@@ -72,17 +83,16 @@ export function useDocumentAddress(): BarAddress {
   const [search, setSearch] = useState(window.location.search)
   const [pathname, setPathname] = useState(window.location.pathname)
   useEffect(() => {
-    watchHistoryWrites()
     const follow = () => {
       setSearch(window.location.search)
       setPathname(window.location.pathname)
     }
     follow()
     window.addEventListener('popstate', follow)
-    historyWrites.addEventListener('write', follow)
+    const unhear = onHistoryWrite(follow)
     return () => {
       window.removeEventListener('popstate', follow)
-      historyWrites.removeEventListener('write', follow)
+      unhear()
     }
   }, [])
   function set(key: string, value: string, { replace = false } = {}) {

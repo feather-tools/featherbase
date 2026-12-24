@@ -64,6 +64,20 @@ describe('a person_scope operation', () => {
     ] } })
   })
 
+  test('hands a read the reader\'s reach as a report\'s filters, from their places and no one else\'s (#1555)', async ({ admin, createUser }) => {
+    const { user } = await setup(admin, createUser)
+    await position(admin, user.user!, 'North / Kids', 'N1', 'kids')
+    await position(admin, user.user!, 'South / Mens', 'S1', 'mens')
+    await position(admin, 'someone-else', 'East / Baby', 'E1', 'baby')
+    const spec = { reach: { outer: 'store', inner: 'section' }, shape: 'each', outerKey: 'reach', innerKey: null, wholeKey: null, periodKey: null, originKey: null, ownPickers: null }
+    expect(await user.post(read + 'places', { payload: { report: { spec, opening: { periodEnd: '2026-11-30', origin: null } } } }))
+      .toEqual({ result: { filters: { state: { reach: { N1: ['kids'], S1: ['mens'] } } }, reached: ['N1', 'S1'] } })
+    // A store that is someone else's is refused, whatever the read asks for.
+    const one = { ...spec, shape: 'one', outerKey: 'store', innerKey: 'sections', wholeKey: 'whole' }
+    expect(await user.post(read + 'places', { payload: { report: { spec: one, opening: { outer: 'E1', periodEnd: '2026-11-30', origin: null } } } }))
+      .toMatchObject({ result: { filters: { refused: 'not_in_reach' } } })
+  })
+
   test('a request naming a filter value inside the scope gets only the places that cover it', async ({ admin, createUser }) => {
     const { user } = await setup(admin, createUser)
     await position(admin, user.user!, 'North / Kids', 'N1', 'kids')
@@ -243,9 +257,8 @@ export const scopeProviders = {
     try {
       await cp(provider, upgraded, { recursive: true })
       const manifest = JSON.parse(await readFile(resolve(upgraded, 'featherbase.json'), 'utf8'))
-      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(upgraded, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         migrations: [{ id: 'code_only', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(upgraded, 'package.json'), JSON.stringify({ name: 'featherbase-place-roster', version: '1.1.0', type: 'module' }))
       expect(await discoverPackages([consumer, upgraded])).toEqual([])
       await admin.post('/api/install_app', { name: 'scopeproof' })
       await admin.post('/api/install_app', { name: 'placeroster' })
@@ -653,9 +666,8 @@ describe('one scope provider per instance', () => {
       const { scopeProvider: _declared, ...withoutProvider } = manifest
       await writeFile(resolve(v1, 'featherbase.json'), JSON.stringify(withoutProvider))
       await writeFile(resolve(v1, 'server.mjs'), (await readFile(resolve(provider, 'server.mjs'), 'utf8')).replace('export const scopeProviders =', 'const unused ='))
-      await writeFile(resolve(v11, 'featherbase.json'), JSON.stringify({ ...manifest,
+      await writeFile(resolve(v11, 'featherbase.json'), JSON.stringify({ ...manifest, version: '1.1.0',
         migrations: [{ id: 'provides_scope', fromVersion: '1.0.0', toVersion: '1.1.0', operations: [] }] }))
-      await writeFile(resolve(v11, 'package.json'), JSON.stringify({ name: 'featherbase-place-roster', version: '1.1.0', type: 'module' }))
       await withSecondProvider(other => fn(v1, v11, other))
     } finally {
       for (const directory of [v1, v11]) await rm(directory, { recursive: true, force: true })
@@ -714,7 +726,7 @@ describe('declaring a scope provider', () => {
 
   test.for([
     ['without the exported function', (m: Record<string, any>, s: string) => [m, s.replace('export const scopeProviders =', 'export const unused =')],
-      'Package handlers and authorization callbacks must match declared names'],
+      'App handlers and authorization callbacks must match declared names'],
     ['over an owned Table that is not marked as deciding scope', (m: Record<string, any>, s: string) =>
       [{ ...m, tables: m.tables.map((t: Record<string, unknown>) => ({ ...t, decides_scope: false })) }, s],
       'A scope provider reads only Tables marked decides_scope'],

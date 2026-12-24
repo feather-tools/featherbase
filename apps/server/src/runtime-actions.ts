@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { nameIn } from './person-name'
 import { appCopyTables } from './read-only-copy'
-import { enabledPeople, namesForApp, ownDisplayName, tableMembers } from './people-directory'
+import { enabledPeople, ownDisplayName, principalNames, tableMembers } from './people-directory'
 import { appActorNames } from './actor-names'
 import { z } from 'zod'
 import type { ActionRow, AppAuthorizationContext, RuntimeActionContext, RuntimeActionHandler, RuntimeReadContext, RuntimeReadHandler } from 'shared'
@@ -12,6 +13,7 @@ import { AppError } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
 import { getMeta } from './meta'
+import { reportsFor } from 'shared'
 import { tableRelation } from './table-engine'
 import { assertUserPermissions, deleteDoc, getDoc, saveDoc } from './document'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
@@ -57,11 +59,11 @@ export function linkedTables(settings: Readonly<Record<string, string>>): string
   } catch { return [] }
 }
 
-/** #912: names of people, read as the caller (the Person permission applies),
- *  except people the app's own settings name (#1097). */
-function callerPeople(user: string, app: string, settings: Readonly<Record<string, string>>): RuntimeActionContext['people'] {
+/** #912, #1771: people, for an app acting for the caller: named and checked by the people directory, whatever the
+ *  caller may read of Person. */
+function callerPeople(user: string, app: string): RuntimeActionContext['people'] {
   return Object.freeze({
-    names: (ids: string[]) => namesForApp(ids, user, settings),
+    names: (ids: string[]) => principalNames(ids, user),
     actorNames: async (ids: string[]) => Object.freeze(await appActorNames(app, ids)),
     enabled: (ids: string[]) => enabledPeople(ids, user),
     // #1046: an app that gives things to roles says why someone has one.
@@ -88,9 +90,9 @@ function callerPeople(user: string, app: string, settings: Readonly<Record<strin
       if (!roles.includes('System Manager') && !accessApprovers(app).roles.some((role) => roles.includes(role))) return Object.freeze([])
       await settleAccessRequests()
       // Their name, so an approver who can't read people still sees who is waiting; a name that is still an address isn't shown.
-      const rows = await sql`select r.person, r.created_at, p.full_name from access_request r left join person p on p.row_id = r.person
+      const rows = await sql`select r.person, r.created_at, p.full_name, p.display_name from access_request r left join person p on p.row_id = r.person
         where r.app_name = ${app} and r.declined_at is null order by r.created_at, r.person`
-      return Object.freeze(rows.map((r) => ({ person: String(r.person), name: r.full_name && !String(r.full_name).includes('@') ? String(r.full_name) : null,
+      return Object.freeze(rows.map((r) => ({ person: String(r.person), name: nameIn(r) && !nameIn(r).includes('@') ? nameIn(r) : null,
         asked_at: new Date(r.created_at as string).toISOString() })))
     },
   })
@@ -128,7 +130,6 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     if ((meta.system && !(table === 'Comment' && appendComment)) || meta.data_source || meta.kind !== 'table'
       || meta.columns.some(column => column.column_type === 'Sub-table'))
       reject(`Table ${table} is not supported by transactional actions`)
-    if (meta.owner_app && meta.owner_app !== app) reject('Actions cannot access another application’s owned Tables')
     return meta
   }
   async function locked(table: string, rowId: string) {
@@ -162,6 +163,8 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       // Comment's Table pointer is authorized through its concrete target,
       // not by granting callers broad access to platform Table metadata.
       if (table === 'Comment' && column.column_name === 'ref_table') continue
+      // #1771: anyone may name any person. That they exist, and a Data Scope on Person, are checked as for every save.
+      if (column.reference_table === 'Person') continue
       const value = saved[column.column_name]
       if (column.column_type === 'Reference' && column.reference_table && value != null && value !== '')
         await getDoc(column.reference_table, String(value), user)
@@ -202,45 +205,43 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       // #1469: who owns a row and who reads it decide access, so neither changes while acting as someone.
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       const meta = await metaFor(table, false, true)
-      if (meta.owner_app !== app) reject('Actions may hand over only their owned rows')
       await assertSystemManager(user)
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
     }),
-    // #925: whether setReaders names the caller as a reader of this row, and
-    // the row still reads for them. Never fails the handler.
+    // #925, #1661: whether the caller reads this row because setReaders names
+    // them or a person shared it with them. Never fails the handler.
     isReader: (table, id) => operation(async () => {
       await metaFor(table)
-      const [shared] = await sql`select 1 from share where share_table = ${table} and share_name = ${id} and person = ${user}
-        and read and not coalesce(write, false) and not coalesce(share, false) limit 1`
+      const [shared] = await sql`select 1 from share_in_force where share_table = ${table} and share_name = ${id} and person = ${user} and read limit 1`
       return !!shared && readsRow(user, table, id)
     }),
     // #925: the people who read one row of the app's own Table besides those
     // its grants already let read it: read-only shares, replaced as a set.
     // The caller must read the row; a person who is not enabled is left out.
+    // #1661: a share a person gave is theirs to take back, never an app's.
     setReaders: (table, id, people) => operation(async () => {
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
-      const meta = await metaFor(table, false, true)
-      if (meta.owner_app !== app) reject('Actions may set readers only on their owned rows')
+      await metaFor(table, false, true)
       if (!Array.isArray(people) || people.some(person => typeof person !== 'string' || !person)) reject('Readers are a list of Person IDs')
       await locked(table, id)
       const asked = [...new Set(people)]
       const wanted = asked.length ? (await sql`select row_id from person where row_id in ${sql(asked)}
         and enabled and replaced_by is null and not coalesce(built_in, false)`).map(row => String(row.row_id)) : []
       const held = await sql`select row_id, person from share where share_table = ${table} and share_name = ${id}
-        and person is not null and read and not coalesce(write, false) and not coalesce(share, false)`
+        and person is not null and set_by_app`
       const gone = held.filter(row => !wanted.includes(String(row.person)))
       const added = wanted.filter(person => !held.some(row => String(row.person) === person))
       if (gone.length) await sql`delete from share where row_id in ${sql(gone.map(row => String(row.row_id)))}`
       for (const person of added)
-        await sql`insert into share (row_id, share_table, share_name, person, read, write, share, created_by, updated_by)
-          values (${randomUUID()}, ${table}, ${id}, ${person}, true, false, false, ${user}, ${user})`
+        await sql`insert into share (row_id, share_table, share_name, person, read, write, set_by_app, created_by, updated_by)
+          values (${randomUUID()}, ${table}, ${id}, ${person}, true, false, true, ${user}, ${user})`
       if (gone.length || added.length)
         await logActivity(user, `row_readers_set ${table} ${id}: +${added.length} -${gone.length}`.slice(0, 140))
     }),
     delete: (table, id, updatedAt) => operation(async () => {
-      if ((await metaFor(table, false, true)).owner_app !== app) reject('Actions may delete only their owned rows')
+      await metaFor(table, false, true)
       await locked(table, id)
       if (typeof updatedAt !== 'string') reject('Delete requires updatedAt')
       await deleteDoc(table, id, user, { expectUpdatedAt: updatedAt })
@@ -292,7 +293,7 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
-        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
+        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
         finally { await context.close(); await base.close(); await proposals.close() }
       })
       assertNoSecret(kept, JSON.parse(json))
@@ -381,11 +382,11 @@ const CLOSED_DOCUMENTS: RuntimeReadContext['documents'] = Object.freeze({ get: c
 const CLOSED_BASE_TABLES: RuntimeReadContext['baseTables'] = Object.freeze({ list: closedDocuments, available: closedDocuments, changedBy: closedDocuments })
 const CLOSED_PROPOSALS: RuntimeReadContext['changeProposals'] = Object.freeze({ list: closedDocuments, mayDecide: closedDocuments, mayDecideMany: closedDocuments, routeFor: closedDocuments, modeOf: closedDocuments })
 
-/** #1482: the Request Log names the row of the app's own Table that a read is about. */
-function recordNoter(app: string) {
+/** #1482: the Request Log names the row a read is about. ADR 0030: a row of any Table, another app's too. */
+function recordNoter() {
   return (table: unknown, row: unknown): void => {
-    if (typeof table !== 'string' || !table.startsWith(`${app}.`) || typeof row !== 'string' || !row)
-      throw new AppError('ValidationError', "noteRecord takes one of the app's own Tables and a row")
+    if (typeof table !== 'string' || !table || typeof row !== 'string' || !row)
+      throw new AppError('ValidationError', 'noteRecord takes a Table and a row')
     noteTarget(table, row)
   }
 }
@@ -411,7 +412,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, settings), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(app) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

@@ -92,6 +92,16 @@ await import('/${BAR_ENTRY}')
   }
 }
 
+// #1768: the Admin's page is first painted once its script has drawn it, so arriving from an app the sidebar is there in
+// the first frame. Said on the built page: Vite writes the entry's script tag itself. (An app's page: runtime-shell.ts.)
+function paintOnceDrawn(): Plugin {
+  return {
+    name: 'featherbase-paint-once-drawn',
+    apply: 'build',
+    transformIndexHtml: { order: 'post', handler: (html) => html.replace('<script type="module"', '<script type="module" blocking="render"') },
+  }
+}
+
 // ADR 0012: Istanbul instrumentation for the merged web coverage report, so
 // the Playwright run counts toward the same numbers as the jsdom suite. Only
 // `VITE_COVERAGE=true` (set by `pnpm --filter web coverage:e2e`) adds the
@@ -111,7 +121,7 @@ const coverage = process.env.VITE_COVERAGE === 'true'
   : []
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), addressRedirects(), barBundle(), ...coverage],
+  plugins: [react(), tailwindcss(), addressRedirects(), barBundle(), paintOnceDrawn(), ...coverage],
   server: {
     port: Number(process.env.WEB_PORT ?? 5173),
     strictPort: true,
@@ -124,6 +134,10 @@ export default defineConfig({
       '/api': api,
       [APP_ROOT_PATTERN]: api,
       [LEGACY_HUMAN_ROOT_PATTERN]: api,
+      // ADR 0030 §4: the platform's modules, which the API serves to a package's page.
+      '/featherbase/modules': api,
+      // #1410: the document a runtime page is drawn in.
+      '/featherbase/page-frame': api,
       '/files': api,
       '/private/files': api,
       // The dev-preview sign-in link. In production one container answers
