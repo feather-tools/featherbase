@@ -86,7 +86,7 @@ back to the row, and their unread count updates without reloading the page.
 Mentioning someone by name in a comment SHALL leave them an in-app
 notification linking back to the row, and their unread count updates without
 reloading the page. It does not when that person muted the row's
-conversation, or the comment is a note its writer keeps to themselves.
+conversation.
 
 #### Scenario: Mention someone in a comment
 

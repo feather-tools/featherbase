@@ -11,15 +11,24 @@ depend on remembering or asking around.
 ### Requirement: Comment on a row
 
 People allowed to comment on that table SHALL be able to add a comment to a
-row they can open, and every comment SHALL be visible to anyone who can read
-the row, and to no one else, whatever their access to comments in general.
-The one exception is a note its writer keeps to themselves.
+row they can open, and every comment, a note included, SHALL be visible to
+anyone who can read the row, and to no one else, whatever their access to
+comments in general.
 
 #### Scenario: Add a comment
 
 - **WHEN** a user with permission to comment on the table comments
   "Following up with the supplier" on a row
 - **THEN** the comment appears there for anyone who can read the row
+
+#### Scenario: Asha's note
+
+```gherkin
+Given Asha and Ravi can both open the order "Racks"
+When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks"
+Then Ravi sees the note on "Racks", and is told that Asha mentioned him
+And someone who can't open "Racks" does not see it
+```
 
 #### Scenario: Not allowed to comment
 
@@ -136,28 +145,6 @@ The user SHALL be able to mark a comment as a question, a note or a decision; an
 Given Asha and Ravi can both open the order "Racks"
 When Asha comments "We buy the cheaper racks" on "Racks" as a decision
 Then Ravi sees it on "Racks" as a decision by Asha
-```
-
-### Requirement: Keep a note only for yourself
-
-A note SHALL be visible to everyone who can open the record, unless its writer keeps it to themselves. Then nobody else sees it, not a System Manager nor someone acting as the writer, and nobody is told about it. It still counts among what keeps the record from being deleted, without its words.
-
-#### Scenario: Asha's own note
-
-```gherkin
-Given Asha and Ravi can both open the order "Racks"
-When Asha keeps the note "Ask for the yearly price, @ravi-1654" on "Racks" only for herself
-Then Asha sees the note on "Racks"
-And Ravi does not see it, and is told nothing
-And a System Manager does not see it
-```
-
-#### Scenario: Only the writer hides a comment
-
-```gherkin
-Given Asha kept the note "Supplier's number" on the order "Racks" for everyone
-When a System Manager tries to make that note visible only to its writer
-Then it is refused, and Ravi still sees the note
 ```
 
 ### Requirement: Answer a comment in a thread
