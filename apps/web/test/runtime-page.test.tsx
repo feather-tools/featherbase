@@ -101,11 +101,12 @@ describe('what a page\'s script asks of fb', () => {
     expect([...await fb().list('actionproof.destination')]).toMatchObject([{ title: 'Plan / destination' }])
   })
 
-  // A defect found while covering this file (#1614): the page guide tells an agent to write fb.read('tickets/queue',
-  // payload), and the server takes a read's payload only as { payload }, so every such read is refused.
+  // A known defect (#1785): the page guide tells an agent to write fb.read('tickets/queue', payload), and the server
+  // takes a read's payload only as { payload }, so every such read is refused. Only that refusal fails this test.
   test.fails('an installed app\'s own read, as the page guide writes it', async ({ admin }) => {
     await besideApps(admin)
-    await fb().read('barproof/malformed', {})
+    const refused = await fb().read('barproof/malformed', {}).then(() => null, (error: Error) => error.message)
+    expect(refused).not.toBe('Expected { payload }')
   })
 
   test('a choice kept in the page\'s address, there again when it is opened from it', async ({ admin }) => {
@@ -307,8 +308,10 @@ describe('the shell around a page', () => {
     await savePage(admin, '<script>throw new Error("The plan has no month")</script><p>Plan</p>')
     const { session } = await open(admin)
     await session.assertText('The plan has no month')
-    document.documentElement.dataset.theme = 'dark'
     await within(await drawn()).findByText('Plan')
+    const told = vi.spyOn(MessagePort.prototype, 'postMessage')
+    document.documentElement.dataset.theme = 'dark'
+    await waitFor(() => expect(told).toHaveBeenCalledWith({ say: 'theme', theme: 'dark' }))
     expect(await admin.get(`/api/pages/${PAGE}`)).toMatchObject({ problem: null })
   })
 
