@@ -861,13 +861,13 @@ describe('An app states the platform version it was built for', () => {
   })
 })
 
-describe('Removing an app isn’t offered yet', () => {
-  test('removing an app that has its own code is refused, pointing to disable, and nothing is removed', async ({ admin }) => {
+describe('Uninstalling is not how an app with its own code leaves', () => {
+  test('uninstalling an app that has its own code is refused, pointing to its removal (#1765), and nothing is removed', async ({ admin }) => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
     await admin.post('/api/save_row', { table: 'other.task', row: { row_id: 'keep-me', quantity: 43 } })
     await expect(admin.post('/api/uninstall_app', { name: 'other' }))
-      .rejects.toMatchObject({ status: 417, message: expect.stringContaining('Use disable') })
+      .rejects.toMatchObject({ status: 417, message: expect.stringContaining('preview its removal') })
     expect(await sql`select name from installed_app where name = 'other'`).toEqual([{ name: 'other' }])
     expect(await sql`select name from table_def where name = 'other.task'`).toEqual([{ name: 'other.task' }])
     expect(await admin.get('/api/table/other.task/keep-me')).toMatchObject({ quantity: 43 })
