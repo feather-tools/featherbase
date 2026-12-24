@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card, Notice, PageHeader, PersonPicker, RecordLink, Segmented, Select, StatusPill, TextInput, fmtCount, fmtDate } from '@featherbase/ui-kit'
+import { Button, Card, Notice, PageHeader, PersonPicker, RecordLink, Segmented, Select, StatusPill, TextInput, columnAlignClasses, fmtCount, fmtDate } from '@featherbase/ui-kit'
 import { DUTY_WORD } from 'shared'
 import { api } from '../lib/api'
 import { usePageTitle } from '../lib/page-title'
@@ -246,9 +246,9 @@ function DutyOpened({ duty, data }: { duty: Duty; data: AppAccess }) {
       {tables.length > 0 && (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs font-semibold text-ink-muted">
-              <th className="py-1 pr-4 font-semibold">Records</th>
-              {VERBS.map((verb) => <th key={verb} className="w-28 py-1 pr-3 font-semibold">{VERB_LABEL[verb]}</th>)}
+            <tr className="text-xs font-semibold text-ink-muted">
+              <th className={`${columnAlignClasses()} py-1 pr-4 font-semibold`}>Records</th>
+              {VERBS.map((verb) => <th key={verb} className={`${columnAlignClasses()} w-28 py-1 pr-3 font-semibold`}>{VERB_LABEL[verb]}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -325,10 +325,10 @@ function LevelsAndDuties({ data }: { data: AppAccess }) {
       <Card className="p-4" data-testid="access-levels">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs font-semibold text-ink-muted">
-              <th className="py-1.5 pr-4 font-semibold">{JOBS}</th>
+            <tr className="text-xs font-semibold text-ink-muted">
+              <th className={`${columnAlignClasses()} py-1.5 pr-4 font-semibold`}>{JOBS}</th>
               {data.levels.map((level) => (
-                <th key={level.key} className="w-32 py-1.5 pr-3 align-bottom font-semibold" data-testid={`access-level-${level.key}`} title={level.summary ?? undefined}>
+                <th key={level.key} className={`${columnAlignClasses()} w-32 py-1.5 pr-3 align-bottom font-semibold`} data-testid={`access-level-${level.key}`} title={level.summary ?? undefined}>
                   <div className="text-sm text-ink">{level.name}</div>
                   {level.changed.length > 0 && (
                     <button type="button" className="font-medium text-action hover:underline" data-testid="access-level-reset" onClick={() => reset.mutate({ app: data.app, level: level.key })}>Put Back ({level.changed.length})</button>
@@ -416,9 +416,9 @@ function WhyInApp({ person, app }: { person: string; app: string }) {
     <div className="mt-4 space-y-4" data-testid="access-why-panel">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left text-xs font-semibold text-ink-muted">
-            <th className="w-72 py-1.5 pr-4 font-semibold">{JOBS} {data.name} Holds</th>
-            <th className="py-1.5 font-semibold">Where It Comes From</th>
+          <tr className="text-xs font-semibold text-ink-muted">
+            <th className={`${columnAlignClasses()} w-72 py-1.5 pr-4 font-semibold`}>{JOBS} {data.name} Holds</th>
+            <th className={`${columnAlignClasses()} py-1.5 font-semibold`}>Where It Comes From</th>
           </tr>
         </thead>
         <tbody>
@@ -440,10 +440,10 @@ function WhyInApp({ person, app }: { person: string; app: string }) {
       </table>
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left text-xs font-semibold text-ink-muted">
-            <th className="w-72 py-1.5 pr-4 font-semibold">What {data.name} Can Do</th>
-            <th className="w-28 py-1.5 pr-4 font-semibold">Which</th>
-            <th className="py-1.5 font-semibold">From</th>
+          <tr className="text-xs font-semibold text-ink-muted">
+            <th className={`${columnAlignClasses()} w-72 py-1.5 pr-4 font-semibold`}>What {data.name} Can Do</th>
+            <th className={`${columnAlignClasses()} w-28 py-1.5 pr-4 font-semibold`}>Which</th>
+            <th className={`${columnAlignClasses()} py-1.5 font-semibold`}>From</th>
           </tr>
         </thead>
         <tbody>
