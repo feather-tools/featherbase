@@ -1,26 +1,33 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { rowDisplayTitle } from 'shared'
-import { Notice, RecordLink, RoundTick } from '@featherbase/ui-kit'
+import { choiceLabel, rowDisplayTitle } from 'shared'
+import { ChevronDown, ChoiceMenu, Notice, RecordLink, RoundTick, anchorOf, tagClasses, type Anchor } from '@featherbase/ui-kit'
 import { ApiError, api, type ListResult } from '../lib/api'
-import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
+import { isPickColumn, isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { TableMeta } from '../lib/meta'
 import { usePrincipalLabels } from '../lib/people'
+import { useI18n } from '../lib/i18n'
+import { Indicator } from './Indicator'
 
 // tick-in-list (#1623: every yes/no column): a yes/no column is ticked straight
 // from the list. ListView asks for `fields` and `columns`, and wraps its rows
 // in ListTicksContext; ListCell draws a TickCell; everything between a click
-// and the saved row happens here.
+// and the saved row happens here. choice-in-list: a choice column takes the
+// same path, picked from a ChoiceCell instead of ticked.
 
 type Row = Record<string, unknown>
+/** What a cell of the list saves: yes/no from a tick, a choice or nothing from a choice cell. */
+type CellValue = boolean | string | null
 
 interface ListTicks {
   title: (row: Row) => string
   /** What the cell shows: the change being saved, else the row's own value (never set reads as no). */
   isOn: (row: Row, column: string) => boolean
+  /** A choice cell's value: the one being saved, else the row's own. */
+  valueOf: (row: Row, column: string) => unknown
   mayChange: (row: Row, column: string) => boolean
   isSaving: (row: Row) => boolean
-  change: (row: Row, column: ListColumn, on: boolean) => void
+  change: (row: Row, column: ListColumn, value: CellValue) => void
 }
 
 export const ListTicksContext = createContext<ListTicks | null>(null)
@@ -28,7 +35,7 @@ export const ListTicksContext = createContext<ListTicks | null>(null)
 /** What the list's request adds so its ticks can be drawn and saved: nothing where no column is ticked. */
 export function tickRequest(meta: TableMeta | undefined, columns: ListColumn[]): { fields: string[]; columns: string[] } {
   // The leading column is the link to the row, never a tick.
-  const ticked = columns.slice(1).filter((c) => isTickColumn(c)).map((c) => c.column_name)
+  const ticked = columns.slice(1).filter((c) => isTickColumn(c) || isPickColumn(c)).map((c) => c.column_name)
   // A save carries the version on screen, so a change made since is refused rather than overwritten. A connected
   // Table has one only when its source keeps a modified time.
   const versioned = ticked.length > 0 && !(meta?.data_source && !meta.external_modified)
@@ -48,20 +55,20 @@ export function useListTicks({ table, meta, writable, reasonOf, resetOn }: {
 }): { ticks: ListTicks; refused: Refused | null } {
   const queryClient = useQueryClient()
   // One save at a time for a row, its ticks taking no click meanwhile: each carries the version the last one made.
-  const [saving, setSaving] = useState<ReadonlyMap<string, { column: string; on: boolean }>>(new Map())
+  const [saving, setSaving] = useState<ReadonlyMap<string, { column: string; value: CellValue }>>(new Map())
   const [refused, setRefused] = useState<Refused | null>(null)
   useEffect(() => setRefused(null), [resetOn])
 
   const id = (row: Row) => String(row.row_id)
   const title = (row: Row) => (meta ? rowDisplayTitle(meta, row, id(row)) : id(row))
 
-  async function change(row: Row, column: ListColumn, on: boolean) {
+  async function change(row: Row, column: ListColumn, value: CellValue) {
     const rowId = id(row)
-    setSaving((s) => new Map(s).set(rowId, { column: column.column_name, on }))
+    setSaving((s) => new Map(s).set(rowId, { column: column.column_name, value }))
     setRefused(null)
     try {
       const saved = await api.patch<Row>(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(rowId)}`, {
-        [column.column_name]: on,
+        [column.column_name]: value,
         ...('updated_at' in row ? { updated_at: row.updated_at } : {}),
       })
       // The next click saves against the version this one made, without waiting for the list to load again.
@@ -85,10 +92,11 @@ export function useListTicks({ table, meta, writable, reasonOf, resetOn }: {
     refused,
     ticks: {
       title,
-      isOn: (row, column) => { const s = saving.get(id(row)); return s?.column === column ? s.on : row[column] === true },
+      isOn: (row, column) => { const s = saving.get(id(row)); return s?.column === column ? s.value === true : row[column] === true },
+      valueOf: (row, column) => { const s = saving.get(id(row)); return s?.column === column ? s.value : row[column] },
       mayChange: (row, column) => writable?.[column]?.includes(id(row)) ?? false,
       isSaving: (row) => saving.has(id(row)),
-      change: (row, column, on) => void change(row, column, on),
+      change: (row, column, value) => void change(row, column, value),
     },
   }
 }
@@ -122,3 +130,58 @@ export function TickCell({ row, column }: { row: Row; column: ListColumn }) {
     />
   )
 }
+
+/**
+ * choice-in-list: one row's choice, picked from the column's own choices and saved at once. Where the person may not
+ * change that cell, or nothing around it can save, it is `plain`: the value as the list draws it anyway.
+ */
+export function ChoiceCell({ row, column, plain }: { row: Row; column: ListColumn; plain: ReactNode }) {
+  const ticks = useContext(ListTicksContext)
+  const { t } = useI18n()
+  const [at, setAt] = useState<Anchor | null>(null)
+  const title = ticks?.title(row) ?? String(row.row_id)
+  const shownTitle = usePrincipalLabels([title])
+  if (!ticks?.mayChange(row, column.column_name)) return <>{plain}</>
+  const raw = ticks.valueOf(row, column.column_name)
+  const value = raw == null ? '' : String(raw)
+  const choices = (column.choices ?? '').split('\n').filter(Boolean)
+  // A value no longer among the choices still shows; None clears it, unless the column is required.
+  const offered: { value: string | null; label: string }[] = [
+    ...(column.reqd ? [] : [{ value: null, label: NONE }]),
+    ...[...(value && !choices.includes(value) ? [value] : []), ...choices].map((o) => ({ value: o, label: choiceLabel(o, column.choice_labels, t) })),
+  ]
+  const saving = ticks.isSaving(row)
+  const chevron = <ChevronDown aria-hidden size={13} strokeWidth={2.25} className="-mr-0.5 shrink-0 opacity-70" />
+  return (
+    <>
+      {/* The chip the list draws for this value, with a chevron: a button that opens the kit's own menu (#1819), as
+          the shared list's does. The chip follows what is on screen: grey while it saves, then the new colour. */}
+      <button type="button" aria-haspopup="menu" aria-label={`${column.label} of ${shownTitle(title)}`} aria-busy={saving || undefined}
+        data-testid={`pick-${column.column_name}`} onClick={(e) => { if (!saving) setAt(anchorOf(e.currentTarget)) }}
+        className="inline-flex max-w-full cursor-pointer rounded-full border-0 bg-transparent p-0 align-middle focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
+        {/* The face reads as the plain cell does, under the same test id. */}
+        <span className="contents" data-testid={`cell-${column.column_name}`}>
+          {value ? (
+            <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
+              after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
+          ) : (
+            <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving && 'Saving…'}{chevron}</span>
+          )}
+        </span>
+        {!value && !saving && <span className="sr-only">{NONE}</span>}
+      </button>
+      {at && (
+        <ChoiceMenu anchor={at} label={column.label} onClose={() => setAt(null)}
+          options={offered.map((o) => ({ label: o.label, on: (o.value ?? '') === value }))}
+          onPick={(_, i) => {
+            setAt(null)
+            const picked = offered[i]!.value
+            if ((picked ?? '') !== value) ticks.change(row, column, picked)
+          }} />
+      )}
+    </>
+  )
+}
+
+/** What a choice cell says of no value, on its face and in its menu. */
+const NONE = 'None'

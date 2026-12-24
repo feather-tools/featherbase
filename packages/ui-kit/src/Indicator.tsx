@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Chip, chipHue, statusHue, type ChipHue } from './Chip'
 import { useRowDensity } from './TableLook'
 
@@ -14,8 +15,9 @@ export function indicatorHue(value: string): ChipHue {
   return statusHue(value) ?? chipHue(value)
 }
 
-export function Indicator({ value, label }: { value: string; label: string }) {
-  const hue = indicatorHue(value)
+/** `hue` overrides the value's own colour (a value being saved reads grey); `after` follows the label inside the chip. */
+export function Indicator({ value, label, hue: shown, after }: { value: string; label: string; hue?: ChipHue; after?: ReactNode }) {
+  const hue = shown ?? indicatorHue(value)
   const compact = useRowDensity() === 'compact'
-  return <Chip hue={hue} dot={hue === 'green' || hue === 'amber' || hue === 'grey'} compact={compact}>{label}</Chip>
+  return <Chip hue={hue} dot={hue === 'green' || hue === 'amber' || hue === 'grey'} compact={compact}>{label}{after}</Chip>
 }

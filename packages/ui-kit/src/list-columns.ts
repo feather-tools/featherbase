@@ -22,6 +22,7 @@ export interface ListColumnDef {
   /** #881: on a link to a row of any Table, the column holding its Table. */
   table_column?: string | null
   choices: string | null
+  reqd?: boolean | null
   choice_labels?: Record<string, string> | null
   /** On a Sub-table column, the Table its rows are of. */
   row_table?: string | null
@@ -64,10 +65,16 @@ export interface ListColumn {
   /** #881: a link to a row of any Table names the column holding its Table. */
   table_column?: string | null
   choice_labels?: Record<string, string> | null
+  /** A choice column's choices, one per line, in their order, and whether it may be left blank: what its list cell offers. */
+  choices?: string | null
+  reqd?: boolean | null
 }
 
 /** #1623: every yes/no column is drawn as a round tick the person changes in the list. */
 export const isTickColumn = (c: { column_type: string }): boolean => c.column_type === 'Check'
+
+/** choice-in-list: every choice column is picked from its own choices in the list, where the person may change it. */
+export const isPickColumn = (c: { column_type: string }): boolean => c.column_type === 'Choice'
 
 export const ROW_ID_COLUMN: ListColumn = { column_name: 'row_id', label: 'Row ID', column_type: 'Data' }
 
@@ -97,6 +104,7 @@ function toListColumn(c: ListColumnDef): ListColumn {
     ...(c.reference_base ? { reference_base: c.reference_base } : {}),
     ...(c.table_column ? { table_column: c.table_column } : {}),
     choice_labels: c.choice_labels,
+    ...(isPickColumn(c) ? { choices: c.choices, reqd: c.reqd } : {}),
   }
 }
 
