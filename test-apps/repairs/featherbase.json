@@ -1,0 +1,236 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "repairs",
+  "version": "0.1.1",
+  "title": "Repairs",
+  "summary": "Report something broken, and follow it until it is fixed",
+  "icon": "checklist",
+  "accent": "green",
+  "recordPages": {
+    "repairs.repair": "/repairs/?repair={row}",
+    "repairs.request": "/repairs/?repair={row}"
+  },
+  "server": "dist/server.mjs",
+  "client": "dist/client",
+  "entryTable": "repairs.repair",
+  "roles": [
+    "Repairs Desk"
+  ],
+  "settings": [
+    {
+      "name": "linked_tables",
+      "required": false
+    }
+  ],
+  "actions": {
+    "version": 2,
+    "tables": [
+      "repairs.repair",
+      "repairs.request",
+      "repairs.event"
+    ],
+    "operations": {
+      "report": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "assign": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "move": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      }
+    }
+  },
+  "reads": {
+    "version": 1,
+    "tables": [
+      "repairs.repair",
+      "repairs.request",
+      "repairs.event"
+    ],
+    "operations": {
+      "session": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "list": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "detail": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "count": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      }
+    }
+  },
+  "tables": [
+    {
+      "name": "repairs.repair",
+      "label": "Repair",
+      "module": "Repairs",
+      "id_pattern": "REP-.#####",
+      "title_column": "title",
+      "columns": [
+        {
+          "column_name": "title",
+          "label": "What is broken",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
+        },
+        {
+          "column_name": "reported_by",
+          "label": "Reported by",
+          "column_type": "Data",
+          "reqd": true
+        },
+        {
+          "column_name": "repair_state",
+          "label": "State",
+          "column_type": "Data",
+          "default_value": "New",
+          "in_list_view": true
+        },
+        {
+          "column_name": "assigned_to",
+          "label": "Assigned to",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "place",
+          "label": "Place",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "repairs.request",
+      "label": "Private report",
+      "module": "Repairs",
+      "columns": [
+        {
+          "column_name": "details",
+          "label": "What happened",
+          "column_type": "Text",
+          "reqd": true
+        }
+      ]
+    },
+    {
+      "name": "repairs.event",
+      "label": "Repair history",
+      "module": "Repairs",
+      "id_pattern": "REPH-.########",
+      "columns": [
+        {
+          "column_name": "repair",
+          "label": "Repair",
+          "column_type": "Data",
+          "reqd": true
+        },
+        {
+          "column_name": "happened",
+          "label": "What was done",
+          "column_type": "Data",
+          "reqd": true
+        },
+        {
+          "column_name": "note",
+          "label": "Note",
+          "column_type": "Text"
+        },
+        {
+          "column_name": "person",
+          "label": "Person",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "by",
+          "label": "Done by",
+          "column_type": "Data",
+          "reqd": true
+        },
+        {
+          "column_name": "at",
+          "label": "At",
+          "column_type": "Datetime",
+          "reqd": true
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "table": "repairs.repair",
+      "role": "All",
+      "can_read": true,
+      "can_write": true,
+      "can_create": true
+    },
+    {
+      "table": "repairs.request",
+      "role": "All",
+      "own_rows_only": true,
+      "can_read": true,
+      "can_write": true,
+      "can_create": true
+    },
+    {
+      "table": "repairs.request",
+      "role": "Repairs Desk",
+      "can_read": true,
+      "can_write": true,
+      "can_create": true
+    },
+    {
+      "table": "repairs.event",
+      "role": "All",
+      "can_read": true,
+      "can_create": true
+    }
+  ],
+  "migrations": [
+    {
+      "id": "sidebar_follows_the_address",
+      "fromVersion": "0.1.0",
+      "toVersion": "0.1.1",
+      "operations": []
+    }
+  ]
+}

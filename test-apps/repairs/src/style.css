@@ -1,0 +1,7 @@
+/* ADR 0030 §4: the platform's stylesheet comes from the platform. This names its tokens by reference, writes no
+   values of its own, and builds only the classes Repairs uses. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme) theme(reference);
+@import '@featherbase/ui-kit/theme.css' layer(theme) theme(reference);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './';
