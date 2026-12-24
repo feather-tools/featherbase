@@ -176,6 +176,23 @@ When the user lets go of them and sorts the cards by "Title"
 Then the cards are in the order of their titles, also the next time
 ```
 
+### Requirement: A list may have no record beside it
+
+A page SHALL be able to show rows whose records do not open there: a click on a row SHALL open nothing, while the links
+in it, the search, the sorting and the groups work as in any list. For rows whose Table the user may not read, the list
+SHALL ask the server nothing about that Table.
+
+#### Scenario: Rows that open nothing
+
+```gherkin
+Given a page that lists the Jobs "Paint the fence" and "Fix the gate" to a user who may not read Jobs
+When the user clicks "Fix the gate"
+Then nothing opens beside the list or in its place
+When the user sorts the list by "Title"
+Then "Fix the gate" is first
+And the server was asked nothing about Jobs
+```
+
 ### Requirement: How a list opens is settled in one order
 
 A list SHALL open the way this user last left it. What they have not chosen SHALL follow the site's default for that

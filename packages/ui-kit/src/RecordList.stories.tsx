@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
+import { Card } from './Card'
 import { Indicator } from './Indicator'
 import { Inbox } from './icons'
 import { RecordLink } from './RecordLink'
@@ -69,6 +70,8 @@ function JobsPage({ acts = false }: { /** Whether the page has something to do w
  *   sort, whether a record opens beside it, and how wide. What they have not chosen follows the site's default for the
  *   page, then `start`. `header` is given `toDefault`, which lets go of their choices.
  * - `place` and `onMove` are for a page that keeps what is open in its own address.
+ * - `record={false}`: rows that open nothing, for a list that is one thing among others on a page. It is as tall as its
+ *   rows. Left without `table` too, it asks the server nothing about a Table the person may not read.
  * - `aside`: something is open inside the open record, as in a list within a list; this one steps aside.
  */
 const meta = { title: 'Platform/RecordList', component: JobsPage, tags: ['autodocs'], decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof JobsPage>
@@ -100,5 +103,27 @@ export const PickAndSortCards: Story = {
     await user.click(canvas.getByRole('checkbox', { name: 'Select Oil the hinges' }))
     await user.keyboard('{/Shift}')
     await expect(canvas.getByTestId('selection-bar')).toHaveTextContent('4 selected')
+  },
+}
+/** One card among others on a page: search, sort and groups, and no record beside it. */
+export const NoRecordBesideIt: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4 bg-canvas p-4">
+      <Card title="Another card"><p className="m-0 p-4 text-sm">Something else on the page.</p></Card>
+      <Card className="overflow-hidden">
+        <RecordList<Job> name="jobs-given" record={false} inner label="Jobs given" rows={JOBS} nameOf={(job) => job.title} search={(job) => [job.title, job.yard]}
+          columns={[{ name: 'title', label: 'Job', sort: (job) => job.title, cell: title }, { name: 'yard', label: 'Yard', sort: (job) => job.yard, cell: (job) => job.yard }]}
+          card={(job) => title(job)} empty={{ title: 'No jobs', body: 'Nothing is given yet.' }} />
+      </Card>
+      <Card title="One more"><p className="m-0 p-4 text-sm">It follows the last row.</p></Card>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), rows = canvas.getAllByTestId('row')
+    await userEvent.click(rows[1]!)
+    await expect(canvas.queryByTestId('beside')).toBeNull()
+    // Every row is in view, and the list ends with the last of them.
+    const list = canvas.getByTestId('record-list').getBoundingClientRect(), last = rows.at(-1)!.getBoundingClientRect()
+    await expect(Math.abs(list.bottom - last.bottom)).toBeLessThan(2)
   },
 }

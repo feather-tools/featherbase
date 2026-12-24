@@ -11,6 +11,7 @@
 - [x] 2.3 `RecordList`: Table, Board, Cards, groups, search, picking, the width that is dragged
 - [x] 2.4 Scenarios: the four sources, and a link
 - [x] 2.5 Undo and the small menus, for the list and for apps
+- [x] 2.6 Scenario: a list whose rows open nothing
 
 ## 3. The plain list
 
