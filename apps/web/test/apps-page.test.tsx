@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { tableSlug } from 'shared'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -22,7 +23,11 @@ const CLIENT_APP = resolve('../..', 'test-apps/fixtures/client-dash-stand-in')
 function renderApps(admin: { token?: string | null; user?: string | null }) {
   setSession(admin.token!, { row_id: admin.user!, email: null, full_name: null })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><Apps /></QueryClientProvider>)
+  function Page() {
+    const [chosen, choose] = useState<string>()
+    return <Apps chosen={chosen} onChoose={choose} />
+  }
+  render(<QueryClientProvider client={client}><Page /></QueryClientProvider>)
   return client
 }
 
@@ -351,7 +356,7 @@ test('an installed app whose files are gone says they are unavailable', async ({
 test('an installed app is disabled after a confirmation, and enabled again in one click', async ({ admin }) => {
   await withBuiltPackage(async () => {
     await admin.post('/api/apps/prepare-install', { name: 'other' })
-    renderApps(admin)
+    await renderApp('/featherbase/admin/apps', admin)
     const details = await screen.findByRole('region', { name: 'Other tasks details' })
     expect(await within(details).findByText('Enabled')).toBeInTheDocument()
     await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))

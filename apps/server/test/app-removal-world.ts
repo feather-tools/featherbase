@@ -41,8 +41,10 @@ export async function codeGone(...left: string[]) {
   await discoverPackages(left)
 }
 
+/** Words, with each record that stays named as one. */
+export type Words = (string | { record: { table: string; row: string; name: string; canOpen: boolean } })[]
 export interface Preview {
-  name: string; title: string; version: string; planId: string; blockers: string[]
+  name: string; title: string; version: string; planId: string; blockers: Words[]
   tables: { table: string; label: string; rows: number }[]
   goes: { what: string; count: number }[]
   roles: { role: string; people: number }[]
@@ -51,6 +53,8 @@ export interface Preview {
   stays: { what: string; why: string }[]
 }
 
+/** What stands in the way as one line of text. */
+export const said = (words: Words) => words.map((part) => typeof part === 'string' ? part : part.record.name).join('')
 export const preview = (admin: TestClient, name: string) => admin.post<Preview>('/api/preview_app_removal', { name })
 export const counts = (p: Preview) => Object.fromEntries(p.goes.map((g) => [g.what, g.count]))
 

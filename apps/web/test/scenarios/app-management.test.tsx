@@ -17,7 +17,9 @@ import { sql } from 'server/src/db'
 import { withNamedVariable } from 'server/src/env'
 import { REPAIRS } from 'server/test/made-up-app'
 import { scenarioFor } from 'server/test/scenario'
-import { test, expect, renderApp, onScreen, screenSession } from '../pg-test'
+import { appFolder, install as installMadeUp, link, save, switchOff, table, text } from 'server/test/app-removal-world'
+import { holdResponses } from '../held-requests'
+import { test, expect, renderApp, renderSession, onScreen, screenSession } from '../pg-test'
 import { DASH, sourceCheckout } from '../source-checkout'
 
 type Client = Parameters<typeof renderApp>[1]
@@ -347,6 +349,116 @@ describe('app-management', () => {
           for (const a of await catalog(admin))
             for (const secret of a.secrets) expect(Object.keys(secret).sort()).toEqual(['name', 'optional', 'present'])
         })
+      })
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  // #1765: removing a switched-off app, with made-up apps (server/test/app-removal-world.ts).
+  const SHELF = 'storeroom.shelf'
+  const REMOVE = `${APPS}/storeroom/remove`
+  async function storeroom(admin: Client, rows: string[]) {
+    await installMadeUp(admin, [await appFolder('storeroom', [table(SHELF)], { title: 'Storeroom' })], 'storeroom')
+    for (const title of rows) await save(admin, SHELF, { title })
+  }
+
+  scenario('A switched-off app is removed with its data', async ({ admin }, step) => {
+    try {
+      await step('the user is a System Manager with an app that is switched off', () => storeroom(admin, []))
+      await step('its Table holds two rows', async () => {
+        for (const title of ['Bolts', 'Nuts']) await save(admin, SHELF, { title })
+        await switchOff(admin, 'storeroom')
+      })
+      await step('the user chooses Remove App on the Apps page', async () => {
+        const { session } = await renderSession(`${APPS}?app=storeroom`, admin)
+        await session.clickLink('Remove App')
+      })
+      await step('the page says two rows are deleted for good, and lists what goes and what stays', () =>
+        onScreen().assertText('This deletes 2 rows for good.').assertText('What Goes').assertText('What Stays'))
+      await step("the user types the app's name and confirms", () =>
+        onScreen().fillIn('Type storeroom to confirm', 'storeroom').clickButton('Remove Storeroom And Its Data'))
+      await step('the Apps page says the app was removed', () => onScreen().assertText('Storeroom was removed, with its data.'))
+      await step('the app is no longer shown as installed', async () => {
+        await detailsContain('Not installed', 'Storeroom')
+        expect((await app(admin, 'storeroom')).installed).toBe(false)
+      })
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  scenario('Something stands in the way', async ({ admin }, step) => {
+    try {
+      await step('another app links to a Table of an app that is switched off', async () => {
+        await installMadeUp(admin, [await appFolder('storeroom', [table(SHELF)], { title: 'Storeroom' }),
+          await appFolder('visits', [table('visits.visit', [text('title'), link('shelf', SHELF)])])], 'storeroom', 'visits')
+        await switchOff(admin, 'storeroom')
+      })
+      await step('the user opens the page to remove that app', () => renderApp(REMOVE, admin))
+      await step('the page names the link that stands in the way', () =>
+        onScreen().assertText("Storeroom can't be removed yet").assertText('visits.visit.shelf (the app visits) links to storeroom.shelf. Remove that link first'))
+      await step('the Table it is in is a link that opens it', () =>
+        expect(screen.getByRole('link', { name: 'visits.visit' }).getAttribute('href')).toBe('/featherbase/admin/table/visits.visit'))
+      await step('there is no way to confirm the removal', () =>
+        onScreen().refuteText('to confirm').refuteText('And Its Data'))
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  scenario('Something changed since the page was read', async ({ admin }, step) => {
+    try {
+      await step('the user has read what removing a switched-off app does', async () => {
+        await storeroom(admin, ['Bolts', 'Nuts'])
+        await switchOff(admin, 'storeroom')
+        const { session } = await renderSession(REMOVE, admin)
+        await session.assertText('This deletes 2 rows for good.')
+      })
+      await step('one more row was added since', async () => {
+        await admin.post('/api/set_app_enabled', { name: 'storeroom', enabled: true })
+        await save(admin, SHELF, { title: 'Screws' })
+        await switchOff(admin, 'storeroom')
+      })
+      await step("the user types the app's name and confirms", () =>
+        onScreen().fillIn('Type storeroom to confirm', 'storeroom').clickButton('Remove Storeroom And Its Data'))
+      await step('nothing is removed', async () => {
+        await onScreen().assertText('so nothing was removed')
+        expect((await app(admin, 'storeroom')).installed).toBe(true)
+      })
+      await step('the page says something changed, shows the new number of rows and asks for the name again', async () => {
+        await onScreen().assertText('Something changed since this page was read').assertText('This deletes 3 rows for good.')
+          .assertValue('Type storeroom to confirm', '')
+        // No verb for a button that can't be pressed.
+        expect(screen.getByRole('button', { name: 'Remove Storeroom And Its Data' })).toBeDisabled()
+      })
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  scenario('The user leaves while the app is being removed', async ({ admin }, step) => {
+    try {
+      let held!: ReturnType<typeof holdResponses>
+      await step('the user has confirmed the removal of an app and it is not finished', async () => {
+        await storeroom(admin, ['Bolts'])
+        await switchOff(admin, 'storeroom')
+        await renderSession(REMOVE, admin)
+        await userEvent.type(await screen.findByRole('textbox', { name: 'Type storeroom to confirm' }, { timeout: 15_000 }), 'storeroom')
+        held = holdResponses('/api/remove_app')
+        await userEvent.click(screen.getByRole('button', { name: 'Remove Storeroom And Its Data' }))
+        await held.asked
+      })
+      await step('the user has gone to another page', async () => {
+        await userEvent.click(screen.getByTestId('all-tables-link'))
+        await screen.findByTestId('all-tables-page', {}, LONG)
+      })
+      await step('the removal finishes', () => held.release())
+      await step('the user is told that the app was removed', () => onScreen().assertText('Storeroom was removed, with its data.'))
+      await step('the user is still on the page they went to', () =>
+        expect(screen.getByTestId('all-tables-page')).toBeInTheDocument())
+    } finally { await resetLibrary() }
+  }, 60_000)
+
+  scenario("An app that is on can't be removed from the page", async ({ admin }, step) => {
+    try {
+      await step('the user is a System Manager with an app that is switched on', () => storeroom(admin, []))
+      await step('the user opens the page to remove that app', () => renderApp(REMOVE, admin))
+      await step('the user is told to switch it off first, with a way back to the Apps page', async () => {
+        await onScreen().assertText('App storeroom is switched on. Switch it off first, then remove it').clickLink('Back To Apps')
+        await detailsContain('Enabled', 'Storeroom')
       })
     } finally { await resetLibrary() }
   }, 60_000)
