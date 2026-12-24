@@ -203,7 +203,7 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
   findPeople: (query: string) => Promise<FoundPerson[]>
   disabled?: boolean
 }) {
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(chosen?.label ?? '')
   const [open, setOpen] = useState(false)
   const [found, setFound] = useState<FoundPerson[] | null>(null)
   const [active, setActive] = useState(0)

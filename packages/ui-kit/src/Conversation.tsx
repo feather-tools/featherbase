@@ -10,6 +10,7 @@ import { ChevronDown } from './icons'
 import { Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { Segmented } from './Segmented'
+import type { UnsentWords } from './unsent-words'
 
 // #1654: the comments and history of one record, the same panel on every page: what was asked, noted, decided and
 // changed, in the order it happened, and the box to write the next. The agreed design: docs/design/mockups/comments/.
@@ -87,6 +88,8 @@ export interface ConversationProps {
   /** People to suggest after an @; none are suggested without it. */
   findMentions?: (query: string) => Promise<FoundMention[]>
   onMakeTicket: (commentId: string, title: string) => Promise<unknown>
+  /** Where what is not sent yet is kept (#1777); without it, it lasts as long as the panel is drawn. */
+  unsent?: UnsentWords
 }
 
 const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
@@ -96,14 +99,20 @@ const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
   Decision: { placeholder: 'What was decided?', button: 'Record Decision' },
 }
 
-function Composer({ onComment, findPeople, findMentions, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions'> & { onStart: () => void; onPosted: () => void }) {
+/** The writing box as it was left, under this name among the record's boxes. */
+const NEW = 'new'
+interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string; seenBy: string }
+
+function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void; onPosted: () => void }) {
   const box = useRef<HTMLElement>(null)
   const { busy, refusal, run } = useCall()
-  const [kind, setKind] = useState<CommentKind>('Comment')
-  const [text, setText] = useState('')
-  const [person, setPerson] = useState<FoundPerson | null>(null)
-  const [neededBy, setNeededBy] = useState('')
-  const [seenBy, setSeenBy] = useState('all')
+  const [left] = useState(() => unsent?.of<NewComment>(NEW))
+  const [kind, setKind] = useState<CommentKind>(left?.kind ?? 'Comment')
+  const [text, setText] = useState(left?.text ?? '')
+  const [person, setPerson] = useState<FoundPerson | null>(left?.person ?? null)
+  const [neededBy, setNeededBy] = useState(left?.neededBy ?? '')
+  const [seenBy, setSeenBy] = useState(left?.seenBy ?? 'all')
+  useEffect(() => { unsent?.keep(NEW, text.trim() ? { kind, text, person, neededBy, seenBy } satisfies NewComment : null) }, [unsent, kind, text, person, neededBy, seenBy])
   const { placeholder, button } = KINDS[kind]
 
   async function post() {
@@ -115,7 +124,10 @@ function Composer({ onComment, findPeople, findMentions, onStart, onPosted }: Pi
       ...(kind === 'Question' && { asked_of: person!.row_id, ...(neededBy && { needed_by: neededBy }) }),
       ...(kind === 'Note' && seenBy === 'me' && { only_me: true }),
     }))
-    if (sent) onPosted()
+    if (!sent) return
+    // said here too: the person may have left the page while it was on its way
+    unsent?.keep(NEW, null)
+    onPosted()
   }
   return (
     <section ref={box} aria-label="Write" className={cardClasses('flex flex-col gap-2 px-4 py-3.5')}>
@@ -153,7 +165,7 @@ const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
 type Shown = 'Everything' | 'Questions' | 'Notes' | 'Decisions' | 'Changes'
 const SHOWN: Record<Shown, CommentKind | 'Change' | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
 
-export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, ...actions }: ConversationProps) {
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, ...actions }: ConversationProps) {
   const title = useId()
   const section = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Shown>('Everything')
@@ -188,7 +200,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
       <Segmented label="Show" className="max-w-full flex-wrap" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
       {lines.map(({ key, kind, comment, change }) => comment
-        ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(kind)} onSaid={setSaid} />
+        ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(kind)} unsent={unsent} onSaid={setSaid} />
         : (
           <div key={key} hidden={!inView(kind)} data-testid={change.key === 'created' ? 'activity-created' : 'activity-version'} className="px-4 text-xs text-ink-muted">
             <PersonLink person={change.by} people={people} />
@@ -198,7 +210,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
           </div>
         ))}
       {!lines.some((line) => inView(line.kind)) && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
-      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} findMentions={findMentions} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
+      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
       {said && <Notice tone="positive">{said}</Notice>}
     </section>
   )

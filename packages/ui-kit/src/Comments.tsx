@@ -8,6 +8,7 @@ import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { rowCapabilitiesPath } from './Tags'
+import { unsentWords } from './unsent-words'
 
 /** What every read of comments shows, for usePlatformChange. */
 export const COMMENTS_TOPIC = 'comments'
@@ -21,6 +22,8 @@ export interface RecordActivity {
   versions: RecordVersion[]
   follow: FollowMode
   people: ConversationPeople
+  /** Whose answer this is: the sign-in, and the person it looks as (#1777). */
+  viewer?: string
 }
 interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
 
@@ -81,6 +84,9 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     return own ? { ...plain, label: (column: string) => own.label?.(column) ?? plain.label(column), value: (column: string, value: unknown) => own.value?.(column, value) ?? plain.value(column, value) } : plain
   }, [format, own, described.data])
 
+  const viewer = activity.data?.viewer
+  const unsent = useMemo(() => unsentWords(viewer, table, row), [viewer, table, row])
+
   if (!activity.data) return activity.error
     ? <Notice tone="negative">Comments and history could not be read.</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
@@ -88,8 +94,8 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
   const { comments, versions, created, follow, people } = activity.data
   const { onComment, ...actions } = commentActions({ table, row_id: row })
   return (
-    // a draft belongs to its record: another record starts afresh
-    <Conversation key={`${table}/${row}`}
+    // what is being written belongs to its record and its writer: another of either starts with their own
+    <Conversation key={`${viewer}/${table}/${row}`} unsent={unsent}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
       mayComment={open && may.data?.comment === true}

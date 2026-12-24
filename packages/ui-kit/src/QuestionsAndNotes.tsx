@@ -1,6 +1,6 @@
 // #1654: what a person was asked, asked, noted and may want to know was decided, from every record they can open. The
 // server decides what is here; a question opens in place, with the same card and buttons as on its record.
-import { useCallback, useDeferredValue, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { fmtCount, fmtDate, fmtDay } from './format'
 import { Button } from './Button'
 import { tagClasses } from './Chip'
@@ -17,10 +17,11 @@ import { usePlatformRead } from './platform'
 import { RecordLink, useRecordHref } from './RecordLink'
 import { Segmented } from './Segmented'
 import { TABLE_CLASSES, cellClasses, headCellClasses } from './TableLook'
+import { unsentWords } from './unsent-words'
 
 type List = 'to_me' | 'asked' | 'notes' | 'decisions'
 type Item = ConversationComment & { record: { table: string; row_id: string; title: string; table_label: string }; replies: ConversationComment[] }
-interface Collected { total: number; counts: Record<List, number>; people: ConversationPeople; items: Item[] }
+interface Collected { total: number; counts: Record<List, number>; people: ConversationPeople; items: Item[]; viewer?: string }
 
 const LISTS: Record<List, { label: string; heads: string[] }> = {
   to_me: { label: 'Questions To Me', heads: ['Question', 'About', 'Asked By', 'Needed By', 'State'] },
@@ -127,7 +128,7 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
                 {/* a record's and a person's name wrap at any letter, so they are given room of their own */}
                 {cells.map((value, i) => <td key={i} className={`${cell(i + 1)} ${i === 0 || PEOPLE.has(heads[i + 1]!) ? 'min-w-32' : 'whitespace-nowrap'}`}>{value}</td>)}
               </tr>
-              {shown && <tr><td colSpan={heads.length} className="pt-1 pb-3"><Opened item={item} asked={item.row_id === question} people={data.people} draft={drafts.get(item.row_id)} keepDraft={keepDraft} onSaid={onSaid} /></td></tr>}
+              {shown && <tr><td colSpan={heads.length} className="pt-1 pb-3"><Opened item={item} asked={item.row_id === question} people={data.people} viewer={data.viewer} draft={drafts.get(item.row_id)} keepDraft={keepDraft} onSaid={onSaid} /></td></tr>}
             </tbody>
           )
         })}
@@ -146,10 +147,12 @@ function Person({ person, people }: { person: ConversationPerson; people: Conver
 }
 
 /** `asked`: a link named this one, so it is brought into view. */
-function Opened({ item, asked, people, draft, keepDraft, onSaid }: { item: Item; asked: boolean; people: ConversationPeople; draft?: Draft; keepDraft: (id: string, draft: Draft | null) => void; onSaid: (said: string | null) => void }) {
+function Opened({ item, asked, people, viewer, draft, keepDraft, onSaid }: { item: Item; asked: boolean; people: ConversationPeople; viewer?: string; draft?: Draft; keepDraft: (id: string, draft: Draft | null) => void; onSaid: (said: string | null) => void }) {
   const actions = useCommentActions()(item.record)
+  const { table, row_id } = item.record
+  const unsent = useMemo(() => unsentWords(viewer, table, row_id), [viewer, table, row_id])
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (asked) box.current?.scrollIntoView?.({ block: 'nearest' }) }, [asked])
   return <div ref={box}><ConversationEntry comment={item} replies={item.replies} people={people} actions={actions} page={useRecordHref(item.record.table, item.record.row_id)}
-    draft={draft} onDraft={(next) => keepDraft(item.row_id, next)} onSaid={onSaid} /></div>
+    draft={draft} onDraft={(next) => keepDraft(item.row_id, next)} unsent={unsent} onSaid={onSaid} /></div>
 }

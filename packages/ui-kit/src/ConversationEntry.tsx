@@ -13,6 +13,7 @@ import { ActingBy, PersonLabel } from './PersonLabel'
 import { RecordLink } from './RecordLink'
 import { Segmented } from './Segmented'
 import { StatusPill } from './StatusPill'
+import type { UnsentWords } from './unsent-words'
 
 // One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
 
@@ -116,10 +117,22 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
 }
 
 /** What is being written under a comment, kept by a page whose list may take the comment away meanwhile. */
-export interface Draft { form: FormKind; text?: string; person?: FoundPerson | null; newKind?: Changeable }
+export interface Draft {
+  form: FormKind
+  text?: string
+  person?: FoundPerson | null
+  newKind?: Changeable
+  /** The comment's own words when writing began. */
+  was?: string
+}
 
 type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'change_kind' | 'ticket'
 type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
+
+/** What the person must be allowed for a form they left to be opened again. */
+const NEEDS: Record<FormKind, ConversationComment['may'][number]> = {
+  reply: 'reply', answer: 'answer', ask_again: 'ask_again', pass_on: 'pass_on', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
+}
 
 /** The kinds a comment may change between; a question is asked, never made from one. */
 const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
@@ -129,7 +142,8 @@ type Changeable = (typeof CHANGEABLE)[number]
 function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }: {
   kind: FormKind
   draft?: Draft
-  onDraft?: (draft: Draft) => void
+  /** `written`: whether the person has put anything in it. */
+  onDraft: (draft: Draft, written: boolean) => void
   comment: ConversationComment
   actions: Actions
   /** It went through; `said` tells the person what follows from it. */
@@ -138,12 +152,15 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { busy, refusal, run } = useCall()
-  const [text, setText] = useState(draft?.text ?? (kind === 'edit' ? comment.content : kind === 'ticket' ? comment.content.split(/[.?\n]/)[0]! : ''))
+  const [was] = useState(draft?.was ?? comment.content)
+  const [first] = useState(kind === 'edit' ? was : kind === 'ticket' ? was.split(/[.?\n]/)[0]! : '')
+  const [text, setText] = useState(draft?.text ?? first)
   const [person, setPerson] = useState<FoundPerson | null>(draft?.person ?? null)
   const [newKind, setNewKind] = useState(draft?.newKind ?? comment.kind as Changeable)
   const keep = useRef(onDraft)
   keep.current = onDraft
-  useEffect(() => { keep.current?.({ form: kind, text, person, newKind }) }, [kind, text, person, newKind])
+  const written = (text.trim() !== '' && text !== first) || person !== null || (kind === 'change_kind' && newKind !== comment.kind)
+  useEffect(() => { keep.current({ form: kind, text, person, newKind, was }, written) }, [kind, text, person, newKind, was, written])
   const asker = firstName(comment.author_name)
   const id = comment.row_id
   const content = text.trim()
@@ -175,7 +192,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
     if (!filledIn(box.current) || (!content && kind !== 'pass_on' && kind !== 'change_kind')) return
     if (await run(form.send)) onDone(form.said)
   }
-  const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' }
+  const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' && !draft }
   return (
     <div ref={box} className="flex flex-col gap-2">
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
@@ -188,6 +205,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
               : <MentionArea {...field} onText={setText} findMentions={actions.findMentions} />}
           </Field>
         )}
+      {kind === 'edit' && !busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of the ones above.</Notice>}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
@@ -197,7 +215,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, page, draft, onDraft, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, page, draft, onDraft, unsent, onSaid }: {
   comment: ConversationComment
   replies: ConversationComment[]
   people: ConversationPeople
@@ -209,10 +227,15 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   /** Kept by the page; without them a form lives as long as the comment is drawn. */
   draft?: Draft
   onDraft?: (draft: Draft | null) => void
+  /** Where what is not sent yet is kept (#1777), for the next time the comment is drawn. */
+  unsent?: UnsentWords
   /** A line about what was just done, or null as something new begins. */
   onSaid: (said: string | null) => void
 }) {
+  const left = draft ?? unsent?.of<Draft>(comment.row_id)
   const [form, setForm] = useState<FormKind | null>(draft?.form ?? null)
+  // Opened again as it was left, once the server has said the person may still use it.
+  if (!form && left && comment.may.includes(NEEDS[left.form])) setForm(left.form)
   const [threadOpen, setThreadOpen] = useState(false)
   const closing = useCall()
   const { question, may } = comment
@@ -221,7 +244,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const rest = replies.filter((r) => !r.reply_as)
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
-  const leave = () => { setForm(null); onDraft?.(null) }
+  const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
   function done(said?: string) {
     if (form === 'reply' || form === 'ask_again') setThreadOpen(true)
     leave()
@@ -261,7 +284,8 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
       ))}
       {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
       {form
-        ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={draft?.form === form ? draft : undefined} onDraft={onDraft} onDone={done} onCancel={leave} /></Writes>
+        ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
+          onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={leave} /></Writes>
         : (
           <div className="flex flex-wrap items-center gap-1">
             {rest.length > 0 && (

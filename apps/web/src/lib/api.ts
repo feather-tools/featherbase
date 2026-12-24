@@ -1,7 +1,7 @@
 import type { SignInMethodKind } from 'shared'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
-import { forgetPlatformReads, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
+import { forgetPlatformReads, forgetUnsentWords, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import { listen } from './realtime'
 import { clearVisitJournal } from './recents'
 import { forgetFrames } from './frame-memory'
@@ -60,6 +60,7 @@ export function clearSession() {
   runtimeSnapshot = undefined
   clearVisitJournal()
   forgetFrames()
+  forgetUnsentWords()
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
   // #1653: after the token is gone, so nothing held is read again as the departing person.
@@ -197,6 +198,8 @@ export type SignOutResult = { ok: false } | { ok: true; next: SignedIn | null }
 export async function signOut(): Promise<SignOutResult> {
   try {
     const res = await api.post<LoginResponse | { signed_out: true }>('/api/accounts/sign_out', {})
+    // #1777: here too, for a page that continues as another account and never clears the session.
+    forgetUnsentWords()
     return { ok: true, next: 'token' in res ? rememberLogin(res) : null }
   } catch {
     return { ok: false }
