@@ -221,6 +221,38 @@ scenario('Pick three Jobs with two clicks', async ({ admin, createUser }, step) 
   })
 })
 
+scenario('Pick and sort the Jobs as cards', async ({ admin, createUser }, step) => {
+  let asha: TestClient, picked: string[] = []
+  const list: Partial<TablePieces> = { start: { layout: 'cards' }, picked: ({ rows }) => { picked = rows.map((r) => r.row_id); return <Button>Archive</Button> } }
+  await step('four Jobs as cards, one of them open, on a page that acts on picked Jobs', async () => {
+    await jobs(admin, ['One'], ['Two'], ['Three'], ['Four'])
+    asha = await planner(createUser)
+    await open(asha, list)
+    await opened('beside-cards', 'One')
+  })
+  await step('the user picks the first card, and the third while holding Shift', async () => {
+    const boxes = within(screen.getByTestId('cards')).getAllByRole('checkbox', { name: /^Select (One|Two|Three|Four)$/ })
+    await click(boxes[0]!)
+    await act(async () => { fireEvent.click(boxes[2]!, { shiftKey: true }) })
+  })
+  await step('three Jobs are picked, and "One" is still open', async () => {
+    expect(within(screen.getByTestId('selection-bar')).getByText('3 selected')).toBeInTheDocument()
+    expect(picked).toEqual(['JOB-1', 'JOB-2', 'JOB-3'])
+    await opened('beside-cards', 'One')
+  })
+  await step('the user lets go of them and sorts the cards by "Title"', async () => {
+    await click(screen.getByRole('button', { name: 'Clear the selection' }))
+    await click(screen.getByRole('button', { name: 'Sort' }))
+    await choose('Title')
+  })
+  await step('the cards are in the order of their titles, also the next time', async () => {
+    expect(rows()).toEqual(['Four', 'One', 'Three', 'Two'])
+    await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.sort'), LONG)
+    await open(asha, list, true)
+    await waitFor(() => expect(rows()).toEqual(['Four', 'One', 'Three', 'Two']), LONG)
+  })
+})
+
 scenario('The site\'s default reaches whoever has not chosen', async ({ admin, createUser }, step) => {
   const list: Partial<TablePieces> = { name: 'jobs', start: { group: 'stage' } }
   let asha: TestClient, bala: TestClient

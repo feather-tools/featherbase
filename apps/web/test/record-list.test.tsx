@@ -135,3 +135,55 @@ test('a form in place of the open record: no row is marked, a click on one opens
   expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Sweep the yard')
   expect(titles()).toHaveLength(3)
 })
+
+const chosen = () => screen.getAllByTestId('pick').map((box) => (box as HTMLInputElement).checked)
+test('cards offer the columns to sort by, their direction, and the list\'s own order, as the headings do', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', sort: (job) => job.title, cell: (job) => job.title }, { name: 'stage', label: 'Stage', cell: (job) => job.stage },
+    { name: 'number', label: 'Number', sort: (job) => job.row_id, newestFirst: true, shows: (room) => room.width > 900, cell: (job) => job.row_id }, { name: 'never', label: 'Never Here', sort: () => 0, shows: () => false, cell: () => null }] })} />)
+  const by = async (name: string) => { await click(screen.getByRole('button', { name: /^Sort/ })); await click(screen.getByRole('menuitem', { name })) }
+  await click(screen.getByRole('button', { name: 'Sort' }))
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Number'])
+  await click(screen.getByRole('menuitem', { name: 'Job' }))
+  expect(titles()).toEqual(['Fix the gate', 'Paint the fence', 'Sweep the yard'])
+  expect(screen.getByRole('button', { name: 'Sorted by Job, ascending' })).toBeInTheDocument()
+  await by('Reverse The Order')
+  expect(titles()).toEqual(['Sweep the yard', 'Paint the fence', 'Fix the gate'])
+  // Closed, the same choice stands over the table's headings.
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(screen.getByRole('columnheader', { name: 'Job' })).toHaveAttribute('aria-sort', 'descending')
+  await click(row('Paint the fence'))
+  await by('The List’s Own Order')
+  expect(titles()).toEqual(['Paint the fence', 'Fix the gate', 'Sweep the yard'])
+  await by('Number')
+  expect(titles()).toEqual(['Sweep the yard', 'Fix the gate', 'Paint the fence'])
+})
+
+test('cards with nothing to sort or pick have no line for it', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', cell: (job) => job.title }] })} />)
+  expect(screen.queryByTestId('cards-line')).toBeNull()
+  expect(screen.queryByTestId('pick')).toBeNull()
+})
+
+test('picked rows stay picked while a record opens beside the cards and closes again', async () => {
+  await draw(<RecordList {...pieces({ start: { layout: 'cards', beside: false }, picked: ({ rows }) => <button>Archive {rows.length}</button> })} />)
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  await click(row('Paint the fence'))
+  expect(screen.getByTestId('cards')).toBeInTheDocument()
+  expect(chosen()).toEqual([false, true, false])
+  expect(screen.getByTestId('selection-bar')).toHaveTextContent('1 selected')
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(chosen()).toEqual([false, true, false])
+  await click(row('Sweep the yard'))
+  await click(screen.getByRole('button', { name: 'Clear the selection' }))
+  await click(screen.getByRole('checkbox', { name: 'Select all rows' }))
+  expect(screen.getByRole('button', { name: 'Archive 3' })).toBeInTheDocument()
+})
+
+for (const layout of ['cards', 'table'] as const) test(`picked rows are still picked after a record had the whole page (${layout})`, async () => {
+  await draw(<RecordList {...pieces({ start: { layout }, picked: () => null })} />)
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  await press('Enter')
+  expect(screen.getByTestId('full-page')).toBeInTheDocument()
+  await press('Escape')
+  expect(chosen()).toEqual([false, true, false])
+})

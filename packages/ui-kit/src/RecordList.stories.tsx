@@ -6,7 +6,7 @@ import { Inbox } from './icons'
 import { RecordLink } from './RecordLink'
 import { RecordList } from './record-list/RecordList'
 import { ChangeSaid, useChanges } from './record-list/changes'
-import { ChangeButton, IconButton } from './record-list/parts'
+import { ChangeButton, IconButton, smallButtonClasses } from './record-list/parts'
 import { ChoiceMenu, anchorOf } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { X } from './icons'
@@ -22,7 +22,7 @@ const JOBS: Job[] = [
 ]
 const title = (job: Job) => <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table="planner.job" rowId={job.row_id} name={job.title} onNavigate={() => undefined} /></span>
 
-function JobsPage() {
+function JobsPage({ acts = false }: { /** Whether the page has something to do with picked rows. */ acts?: boolean }) {
   const [jobs, setJobs] = useState(JOBS), [menu, setMenu] = useState<{ job: Job; at: Anchor } | null>(null)
   const { said, run, undo } = useChanges()
   const setStage = (job: Job, stage: string) => {
@@ -40,7 +40,7 @@ function JobsPage() {
         groupings={[{ name: 'stage', label: 'Stage', drop: (job, group) => setStage(job, String(group.value)),
           groups: (rows, { board }) => STAGES.map((stage) => ({ key: stage, title: stage, value: stage, rows: rows.filter((job) => job.stage === stage) })).filter((group) => board || group.rows.length) },
         { name: 'none', label: 'None', groups: (rows) => [{ key: 'all', title: '', rows }] }]}
-        search={(job) => [job.row_id, job.title, job.yard]} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
+        search={(job) => [job.row_id, job.title, job.yard]} picked={acts ? ({ rows }) => <button type="button" className={smallButtonClasses()} onClick={() => setJobs((all) => all.filter((job) => !rows.includes(job)))}>Archive</button> : undefined} settled={said} empty={{ title: 'No jobs', body: 'Add the first one.' }}
         card={(job) => <span className="grid min-w-0 flex-1 gap-1">{title(job)}<span className="text-xs text-ink-muted">{job.yard}</span></span>}
         record={(job, at) => <div className="grid gap-3 p-5"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{job.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div><p>{job.yard}</p></div>} />
       <ChangeSaid said={said} onUndo={() => void undo()} />
@@ -87,3 +87,18 @@ export const Table: Story = {
 }
 export const Board: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-board')); await expect(within(canvasElement).getAllByTestId('lane')).toHaveLength(3) } }
 export const Cards: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-cards')); await expect(within(canvasElement).getByTestId('beside-cards')).toHaveTextContent('Paint the fence') } }
+/** Cards on a page that acts on picked rows: a box on each, Shift for a range, and the sort the headings have. */
+export const PickAndSortCards: Story = {
+  args: { acts: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), user = userEvent.setup()
+    await user.click(canvas.getByTestId('layout-cards'))
+    await user.click(canvas.getByRole('button', { name: /^Sort/ }))
+    await user.click(canvas.getByRole('menuitem', { name: 'Job' }))
+    await user.click(canvas.getByRole('checkbox', { name: 'Select Paint the fence' }))
+    await user.keyboard('{Shift>}')
+    await user.click(canvas.getByRole('checkbox', { name: 'Select Oil the hinges' }))
+    await user.keyboard('{/Shift}')
+    await expect(canvas.getByTestId('selection-bar')).toHaveTextContent('4 selected')
+  },
+}

@@ -161,6 +161,21 @@ When the user picks the first Job, and the third while holding Shift
 Then three Jobs are picked
 ```
 
+### Requirement: Cards can be picked and sorted like the table
+
+Cards SHALL offer what the table's headings do: on a page that acts on several rows a box on each card, with the same
+range and the same bar, and a menu with the same columns to sort by. The sort SHALL be the same choice in both.
+
+#### Scenario: Pick and sort the Jobs as cards
+
+```gherkin
+Given four Jobs as cards, one of them open, on a page that acts on picked Jobs
+When the user picks the first card, and the third while holding Shift
+Then three Jobs are picked, and "One" is still open
+When the user lets go of them and sorts the cards by "Title"
+Then the cards are in the order of their titles, also the next time
+```
+
 ### Requirement: How a list opens is settled in one order
 
 A list SHALL open the way this user last left it. What they have not chosen SHALL follow the site's default for that
