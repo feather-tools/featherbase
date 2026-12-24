@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/ui-kit'
+import { nameColumns, rowDisplayTitle, type ListFilter } from 'shared'
+import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, inputClasses, menuClasses } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
 import { useTableStars } from '../lib/stars'
@@ -126,19 +126,14 @@ export function SidewaysMenu({ nav }: { nav: AddressNavigation }) {
   )
 }
 
-/** The title column a sibling is named by, when the Table has one. */
-const titleOf = (meta: { title_column?: string | null } | undefined) =>
-  meta?.title_column && meta.title_column !== 'row_id' ? meta.title_column : undefined
-
 /** The first rows of a step's list or group, in its order: the ▾ lists them and the walk counts in them (one read). */
 function useSiblingRows(siblings: Siblings | null) {
   const meta = useMeta(siblings?.table ?? '', Boolean(siblings))
-  const title = titleOf(meta.data)
   return useQuery({
     queryKey: ['sideways', siblings?.table, JSON.stringify(siblings?.filters ?? []), siblings?.orderBy ?? null],
     enabled: Boolean(siblings && meta.data),
     queryFn: () => listResource(siblings!.table, {
-      filters: siblings!.filters, fields: ['row_id', ...(title ? [title] : [])], order_by: siblings!.orderBy, limit_page_length: READ_AT_MOST,
+      filters: siblings!.filters, fields: ['row_id', ...nameColumns(meta.data)], order_by: siblings!.orderBy, limit_page_length: READ_AT_MOST,
     }),
   })
 }
@@ -218,14 +213,13 @@ export function WalkButtons({ position, total, onPrevious, onNext, testId, posit
 function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblings: Siblings; close: () => void }) {
   const meta = useMeta(siblings.table)
   const [q, setQ] = useState('')
-  const title = titleOf(meta.data)
-  const fields = ['row_id', ...(title ? [title] : [])]
+  const names = nameColumns(meta.data)
   const all = useSiblingRows(siblings)
   const found = useQuery({
     queryKey: ['sideways', siblings.table, JSON.stringify(siblings.filters), q],
     enabled: Boolean(meta.data && q.trim()),
     queryFn: () => listResource(siblings.table, {
-      filters: [...siblings.filters, [title ?? 'row_id', 'like', `%${q.trim()}%`]], fields, order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
+      filters: [...siblings.filters, [names[0] ?? 'row_id', 'like', `%${q.trim()}%`]], fields: ['row_id', ...names], order_by: siblings.orderBy, limit_page_length: SIDEWAYS_ROWS,
     }),
   })
   const rows = (all.data?.data ?? []) as Row[]
@@ -242,7 +236,7 @@ function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblin
         {at >= 0 ? `${fmtCount(at + 1)} of ${fmtCount(total)}` : `${fmtCount(total)}`} · {tableLabel(siblings.table, meta.data)}
       </span>
       <input type="search" aria-label="Search these rows" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)}
-        className="mx-1 rounded-control bg-canvas px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-focus" />
+        className={inputClasses('mx-1 w-auto min-h-0 px-2 py-1 text-sm')} />
       <ul className="flex max-h-80 flex-col overflow-y-auto">
         {meta.data && shown.map((r) => {
           const id = String(r.row_id)

@@ -9,6 +9,7 @@
 //   const lines = await orders.table('orders.order_line').rows<Line>(['qty'], { filters: [['order', '=', order]] })
 
 import { signPageCallsAs } from '@featherbase/ui-kit'
+import { CUT_OFF_ANSWER } from 'shared'
 
 /** A refusal: the platform's words, the HTTP status, and when it says them, its type (`ValidationError`) and its words
  *  for each field it names (#1671), for a page to show beside the box. */
@@ -37,11 +38,6 @@ export interface AppClient {
   /** Who is signed in, as the platform says (row_id, roles, theme and so on): an app's first read (#1561). A lapsed
    *  sign-in is thrown with its status, which AppStart turns into signing in again. */
   signedIn<T = { row_id: string; roles: string[] }>(): Promise<T>
-  /** One of the person's own choices in this app, such as how a list is laid out (#1673): the same on every device, and
-   *  null when they made none. Only ever the signed-in person's, also while they view as someone. */
-  choice<T>(name: string): Promise<T | null>
-  /** Keeps it: anything JSON holds, up to 8 KB; null clears it. Another app's choice of the same name is untouched. */
-  saveChoice(name: string, value: unknown): Promise<void>
   /** One Table's rows, for a screen that reads and writes them itself (#1554). */
   table(name: string): AppTable
 }
@@ -82,6 +78,12 @@ type Refusal = { error?: { message?: string; type?: string; fields?: Record<stri
 const refusal = (answer: Refusal, failed: string, status: number) =>
   new ApiError(answer.error?.message ?? failed, status, answer.error?.type, answer.error?.fields)
 
+/** What the platform said. A good answer that did not arrive whole is a failure, never an empty answer (#1791). */
+const answerOf = (response: Response): Promise<unknown> => response.json().catch(() => {
+  if (response.ok) throw new ApiError(CUT_OFF_ANSWER, response.status)
+  return {}
+})
+
 /** #1222: the platform says a View as just ended; reload, so the page never shows two people at once. */
 function reloadIfViewAsEnded(status: number, body: Refusal) {
   if (status === 409 && body.error?.message?.startsWith('View as has ended') && typeof location !== 'undefined') location.reload()
@@ -90,7 +92,7 @@ function reloadIfViewAsEnded(status: number, body: Refusal) {
 async function platformGet<T>(path: string): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin' })
   if (!response.ok) throw new ApiError('Request failed', response.status)
-  return await response.json() as T
+  return await answerOf(response) as T
 }
 
 /** The client for one app, at one version: `app@version` is what the platform checks each call against. */
@@ -109,16 +111,16 @@ export function appClient(app: string, version: string, { storedSignIn = false }
     const response = await fetch(`/api/${kind}/${app}/${encodeURIComponent(name)}`, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...sent() }, body: JSON.stringify(body),
     })
-    const answer = await response.json().catch(() => ({})) as Refusal & { result?: T }
+    const answer = await answerOf(response) as Refusal & { result?: T }
     reloadIfViewAsEnded(response.status, answer)
     if (!response.ok) throw refusal(answer, failed, response.status)
     return answer.result as T
   }
   /** A platform route called for one of the app's Tables: the same header, refusals and View as reload. */
-  async function platform<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-    const response = await fetch(path, { method, credentials: 'same-origin',
+  async function platform<T>(path: string, body?: unknown): Promise<T> {
+    const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...sent() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-    const answer = await response.json().catch(() => ({})) as Refusal
+    const answer = await answerOf(response) as Refusal
     reloadIfViewAsEnded(response.status, answer)
     if (!response.ok) throw refusal(answer, 'Request failed', response.status)
     return answer as T
@@ -157,19 +159,16 @@ export function appClient(app: string, version: string, { storedSignIn = false }
         form.set('ref_table', name)
         // no Content-Type: the browser writes the form's own, with its boundary
         const response = await fetch('/api/upload_file', { method: 'POST', credentials: 'same-origin', headers: sent(), body: form })
-        const answer = await response.json().catch(() => ({})) as Refusal & { file_url?: string }
+        const answer = await answerOf(response) as Refusal & { file_url?: string }
         if (!response.ok) throw refusal(answer, 'Could not upload the file', response.status)
         return String(answer.file_url)
       },
       countBy: async (field, filters = []) => (await platform<{ data: { label: string; value: number }[] }>('/api/dashboard/chart', { table: name, group_by: field, filters })).data,
     }
   }
-  const choiceAt = (name: string) => `/api/app_choices/${app}/${encodeURIComponent(name)}`
   return {
     headers,
     table,
-    choice: async <T>(name: string) => (await platform<{ value: T | null }>(choiceAt(name))).value,
-    saveChoice: async (name, value) => { await platform(choiceAt(name), { value }, 'PUT') },
     signedIn: () => platform('/api/whoami'),
     read: (name, payload = {}) => post('app_reads', name, { payload }, 'Request failed'),
     async act(name, payload, { key = crypto.randomUUID() } = {}) {
@@ -215,7 +214,7 @@ export async function viewAsOffer(): Promise<'Act as' | 'View as' | null> {
  *  reload to show what they see. */
 export async function startViewAs(person: string, name: string): Promise<void> {
   const response = await fetch('/api/view_as/start', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person }) })
-  const body = await response.json().catch(() => ({})) as Refusal
+  const body = await answerOf(response) as Refusal
   if (!response.ok) throw refusal(body, 'Could not view as them. Try again.', response.status)
   try {
     window.localStorage.setItem('featherbase.view-as.changed', String(Date.now()))

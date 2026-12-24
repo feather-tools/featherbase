@@ -6,7 +6,7 @@ import { test } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
 import { grantRole } from './fixtures'
 import { sql } from '../src/db'
-import { ALPHA, ALPHA_RULES, bothInstalled, removeRulePackages, rulePackage, shopStore, ZETA } from './package-rules-world'
+import { ALPHA, ALPHA_RULES, bothInstalled, removeRulePackages, rulePackage, shopStore, ZETA, ZETA_RULES } from './package-rules-world'
 
 afterEach(removeRulePackages)
 
@@ -125,5 +125,31 @@ describe("a package's rules on another's Table", () => {
   test('a Table no package adds rules to lists none', async ({ admin }) => {
     await shopStore(admin)
     expect(await admin.get(`/api/table_def/${encodeURIComponent('Shop Store')}/rules`)).toEqual({ table: 'Shop Store', rules: [] })
+  })
+})
+
+describe('whether a rule runs follows its package', () => {
+  test('a package that is here but not installed adds no rule', async ({ admin }) => {
+    await shopStore(admin)
+    expect(await discoverPackages([await rulePackage('alpha', ALPHA, ALPHA_RULES), await rulePackage('zeta', ZETA, ZETA_RULES)])).toEqual([])
+    await admin.post('/api/install_app', { name: 'alpha' })
+    expect((await admin.post<{ trail: string }>('/api/save_row', { table: 'Shop Store', row: { code: 'LKS' } })).trail).toBe('a')
+  })
+
+  test('a package that is on but cannot run here refuses the save instead of skipping its rule', async ({ admin }) => {
+    await bothInstalled(admin, ['alpha', 'zeta'])
+    await admin.post('/api/set_app_enabled', { name: 'alpha', enabled: false })
+    // Another server put a version on this one does not have.
+    await sql`update installed_app set enabled = true, package_version = '9.0.0' where name = 'alpha'`
+    const res = await admin.fetch('/api/save_row', { method: 'POST', body: JSON.stringify({ table: 'Shop Store', row: { code: 'LKS' } }) })
+    expect([res.ok, await res.text()]).toEqual([false, expect.stringContaining('alpha')])
+    expect(await sql`select 1 from featherbase.shop_store`).toHaveLength(0)
+  })
+
+  test('its rule on a platform Table already runs on the rows its own installation writes', async ({ admin }) => {
+    const server = `export const validators = { 'Role'(ctx) { if (ctx.row.row_id === 'Alpha Reader') ctx.row.disabled = true } }`
+    expect(await discoverPackages([await rulePackage('alpha', server, { roles: ['Alpha Reader'], rules: { Role: { validate: 'Marks its own role' } } })])).toEqual([])
+    await admin.post('/api/install_app', { name: 'alpha' })
+    expect(await sql`select row_id from role where row_id = 'Alpha Reader'`).toHaveLength(1)
   })
 })

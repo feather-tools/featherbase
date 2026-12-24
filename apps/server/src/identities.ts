@@ -15,7 +15,7 @@ import { saveDoc } from './document'
 import { endIdentityIdentifiers, reconcileIdentityEmail, writeThroughIdentity } from './person-identifiers'
 import { SIGN_IN_METHOD_KINDS, type NewPersonRule as SharedNewPersonRule, type SignInMethodKind } from 'shared'
 import { switchedOn } from './env'
-import { displayName } from './people-directory'
+import { displayName } from './person-name'
 
 // ---------------------------------------------------------------- folding
 
@@ -406,7 +406,7 @@ async function clash(method: SignInMethod, what: { subject?: string | null; sign
   }
   const label = held?.kind === 'subject' ? `This ${method.label || method.key} ID` : held?.kind === 'sign_in_name' ? 'This sign-in name' : 'This invited address'
   // #1266: the holder by name, never their id.
-  const [holder] = held ? await sql`select full_name, username from person where row_id = ${held.hit.person_id as string}` : []
+  const [holder] = held ? await sql`select full_name, display_name, username from person where row_id = ${held.hit.person_id as string}` : []
   throw new AppError(
     'ConflictError',
     held ? `${label} is already linked to ${holder ? displayName(holder) : 'another person'}` : 'This sign-in is already linked to an account',
@@ -462,7 +462,7 @@ export async function assertAddressFree(
   if (!value || !looksLikeEmail(value)) return
   const holders = (await addressHolders([value], method, as, edit, db)).get(foldName(value)) ?? []
   const other = holders.find((h) => h !== user)
-  const [held] = other ? await db`select row_id, full_name, username from person where row_id = ${other}` : []
+  const [held] = other ? await db`select row_id, full_name, display_name, username from person where row_id = ${other}` : []
   if (!held) return
   throw new AppError(
     'ConflictError',

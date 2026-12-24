@@ -11,6 +11,7 @@ import { fmtDate } from './format'
 import { UserRound, X } from './icons'
 import { Writes } from './LookOnly'
 import { Notice } from './Notice'
+import { PersonById } from './people'
 import { PersonLabel } from './PersonLabel'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { RecordLink, useCanOpen } from './RecordLink'
@@ -110,10 +111,9 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
       onChange?.()
     }
   }
-  async function share() {
-    if (!picked) return
-    const name = picked.label.split(' · ')[0]!
-    if (await change(() => calls.post('/api/shares', { table, row_id: row, person: picked.row_id, may: mayEdit ? level : 'view', ends_on: until || null }),
+  async function share(person: { row_id: string; label: string }) {
+    const name = person.label.split(' · ')[0]!
+    if (await change(() => calls.post('/api/shares', { table, row_id: row, person: person.row_id, may: mayEdit ? level : 'view', ends_on: until || null }),
       `Shared with ${name}. They are notified; send them this page’s address so they can open it.`)) { setPicked(null); setLevel('view'); setUntil('') }
   }
 
@@ -131,7 +131,7 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
           <div className="flex flex-col gap-4">
             {words.caution && <Notice tone="caution">{words.caution(picked.label.split(' · ')[0]!)}</Notice>}
             <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 text-sm"><PersonLabel rowId={picked.row_id} name={picked.label} canOpen={opensPeople} className="w-full" /></div>
+              <div className="min-w-0 flex-1 text-sm"><PersonById id={picked.row_id} given={picked.label} layout="stacked" className="w-full" /></div>
               {mayEdit ? <Segmented label="What they may do" options={LEVELS} value={level} onChange={setLevel} /> : <span className={tagClasses()}>{LEVEL.view}</span>}
               <button type="button" aria-label="Choose someone else" onClick={() => setPicked(null)} className={iconButtonClasses()}><X aria-hidden size={18} /></button>
             </div>
@@ -140,7 +140,7 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
               <input id={ends} type="date" min={data.today} value={until} onChange={(e) => setUntil(e.target.value)} className={inputClasses('w-44')} />
               <p className="mt-1 text-xs text-ink-muted">It ends by itself after this day. Leave it empty for no end.</p>
             </div>
-            <div><Button variant="primary" disabled={busy} onClick={() => void share()} data-testid="share-give">Share</Button></div>
+            <div><Button variant="primary" disabled={busy} onClick={() => void share(picked)} data-testid="share-give">Share</Button></div>
           </div>
         ) : <FindPerson taken={data.shares.map((s) => s.person)} onPick={(person) => { setPicked(person); setDone(''); setError('') }} />}
       </Writes>}

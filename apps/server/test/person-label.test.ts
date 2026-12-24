@@ -1,5 +1,5 @@
 // #1345: the Person Label. Search lists each human once (a person-record row folds into its
-// Person) and tells people who share a name apart: `code · role · place`. The code is the
+// Person) and tells people who share a name apart: `code · role at place`. The code is the
 // platform's own; an app that describes people adds the rest, and each part shows only where
 // the viewer may read the record it names. Made-up people throughout.
 import { afterEach, describe, expect } from 'vitest'
@@ -166,16 +166,24 @@ describe('#1345: search lists each human once, told apart', () => {
     expect((await group(reader, 'pl-g1', 'Pl Guarded Staff')).map((h) => h.row_id)).toEqual(['PL-G1'])
   })
 
-  test('a principal that may not read Person gets no labels, and a label never waits on a failing app', async () => {
+  test("someone who isn't signed in gets no labels, and a label never waits on a failing app", async () => {
     expect((await personLabels(['psn_aaaaaaaaaaaaaaaaaaaa'], 'Guest')).size).toBe(0)
     await expect(within(50, Promise.reject(new Error('down')))).rejects.toThrow('down')
     expect(await within(20, new Promise((done) => setTimeout(() => done('late'), 200)))).toBeNull()
   })
 
-  test('a person the viewer may not read gets no label at all', async ({ admin, createUser }) => {
-    const hidden = await makePerson({ full_name: 'Hidden Person' })
+  // The owner, 24-Dec-2026 (#1810): everyone signed in is told who a person is. An automation is told what its roles read.
+  test('a viewer who may not read a person is told their code, never their email or their other codes; an automation is told nothing', async ({ admin, createUser }) => {
+    const hidden = await makePerson({ full_name: 'Hidden Person', email: 'hidden@example.test' })
+    const bare = await makePerson({ full_name: 'Bare Person', email: 'bare@example.test' })
     await code(hidden, 'PL-90001')
+    await code(hidden, 'PL-90002', '2025-01-01')
+    await code(bare, 'PL-90003', '2026-01-01', { sensitivity: 'Restricted' })
     const outsider = await createUser({ email: 'pl-outsider@example.test' })
+    expect([...await personLabels([hidden, bare], outsider.user!)]).toEqual([[hidden, { code: 'PL-90001' }]])
+    const account = (await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-labels' })).row_id
+    expect((await personLabels([hidden], account)).size).toBe(0)
+    await sql`update person set enabled = false where row_id = ${outsider.user!}`
     expect((await personLabels([hidden], outsider.user!)).size).toBe(0)
   })
 })
@@ -215,27 +223,34 @@ const working = (persons: string[], extra: Record<string, unknown> = {}) => pers
   ...extra,
 }))
 
-describe('#1345: the app that says who people are adds role and place; the platform shows only what the viewer may read', () => {
-  test("a business role and store the viewer may read read as their records' own titles; one they may not is left out", async ({ admin, createUser }) => {
+describe('#1345: the app that says who people are adds role and place; everyone signed in reads them, an automation only what it may read', () => {
+  test("a business role and store read as their records' own titles, to everyone signed in; an automation is told only those it may read", async ({ admin, createUser }) => {
     const { ids } = await threeMeenas(admin)
     await describing(admin)
     const { viewer } = await roleAndStore(admin, createUser)
     said().answer = (persons) => working(persons)
     expect((await personLabels([ids[0]!], 'Administrator')).get(ids[0]!))
-      .toEqual({ code: 'PL-77001', email: 'meena.1@example.test', standing: 'current', role: 'Store Manager', place: 'Lakeside' })
+      .toEqual({ code: 'APP-CODE', more_codes: [{ code: 'PL-77001' }], email: 'meena.1@example.test', standing: 'current', role: 'Store Manager', place: 'Lakeside' })
     expect((await personLabels([ids[0]!], viewer.user!)).get(ids[0]!))
+      .toEqual({ code: 'APP-CODE', more_codes: [{ code: 'PL-77001' }], email: 'meena.1@example.test', standing: 'current', role: 'Store Manager', place: 'Lakeside' })
+    const account = (await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-roles' })).row_id
+    await admin.post(`/api/service_accounts/${account}/roles`, { roles: ['Pl Viewer'] })
+    expect((await personLabels([ids[0]!], account)).get(ids[0]!))
       .toEqual({ code: 'PL-77001', email: 'meena.1@example.test', standing: 'current', role: 'Store Manager' })
-    // And in search, as the viewer: each of the three reads the role, none the store.
+    // And in search, as the viewer: each of the three reads the role and the store.
     const people = await group(viewer, 'Meena Ravikumar', 'Person')
-    expect(people.map((h) => [h.person?.role, 'place' in (h.person ?? {})])).toEqual([['Store Manager', false], ['Store Manager', false], ['Store Manager', false]])
+    expect(people.map((h) => [h.person?.role, 'place' in (h.person ?? {})])).toEqual([['Store Manager', true], ['Store Manager', true], ['Store Manager', true]])
   })
 
-  test("a job with no business role reads by its words, as the Person page shows it; the platform's code wins over the app's", async ({ admin, createUser }) => {
+  test("a job with no business role reads by its words, and the Person page gives everyone the code the label does (#1810)", async ({ admin, createUser }) => {
     const { ids } = await threeMeenas(admin)
     await describing(admin)
-    await roleAndStore(admin, createUser)
+    const { viewer } = await roleAndStore(admin, createUser)
     said().answer = (persons) => persons.map((person) => ({ person, status: 'current', code: 'APP-CODE', jobs: [{ job: 'Cashier' }] }))
-    expect((await personLabels([ids[0]!], 'Administrator')).get(ids[0]!)).toMatchObject({ code: 'PL-77001', role: 'Cashier' })
+    expect((await personLabels([ids[0]!], 'Administrator')).get(ids[0]!)).toMatchObject({ code: 'APP-CODE', role: 'Cashier' })
+    expect((await personLabels([ids[0]!], viewer.user!)).get(ids[0]!)).toMatchObject({ code: 'APP-CODE', role: 'Cashier' })
+    expect(await admin.get(`/api/people/${ids[0]}/standing`)).toMatchObject({ code: 'APP-CODE' })
+    expect(await viewer.get(`/api/people/${ids[0]}/standing`)).toMatchObject({ code: 'APP-CODE' })
   })
 
   test("a leaver reads Former Staff with the day they left and the app's code, the platform holding none current", async ({ admin }) => {
@@ -331,5 +346,42 @@ describe('#1345: the app that says who people are adds role and place; the platf
     expect((await personLabels([ids[0]!], 'Administrator')).get(ids[0]!)).toEqual({ code: 'PL-77001', email: 'meena.1@example.test' })
     said().answer = () => { throw new Error('down') }
     expect((await personLabels([ids[0]!], 'Administrator')).get(ids[0]!)).toEqual({ code: 'PL-77001', email: 'meena.1@example.test' })
+  })
+
+  // #1810: one read for everyone in a list, and one page's people in one call, each a link only where it opens.
+  test('the people a page shows are named and described together, as the viewer may see them', async ({ admin, createUser }) => {
+    const { ids } = await threeMeenas(admin)
+    await describing(admin)
+    const { viewer } = await roleAndStore(admin, createUser)
+    let asked = 0
+    said().answer = (persons) => { asked++; return working(persons) }
+    const people = (client: TestClient, wanted: unknown) => client.post<{ people: Record<string, unknown> }>('/api/people/labels', { ids: wanted }).then((r) => r.people)
+    const label = { standing: 'current', role: 'Store Manager', place: 'Lakeside', code: 'APP-CODE' }
+    expect(await people(admin, [...ids, 'psn_nobodynobodynobodyno'])).toMatchObject(Object.fromEntries(ids.map((id) => [id, { id, name: 'Meena Ravikumar', label, can_open: true }])))
+    expect(asked).toBe(1)
+    const outsider = await createUser({ email: 'pl-outsider@example.test' })
+    // The app gives all three one code, so each is told apart by the email a search for the name shows anyone.
+    for (const who of [outsider, viewer]) expect((await people(who, [ids[0]]))[ids[0]!]).toMatchObject({ name: 'Meena Ravikumar', label: { ...label, email: 'meena.1@example.test' }, alike: true })
+    expect((await people(outsider, [ids[0]]))[ids[0]!]).toMatchObject({ can_open: false })
+    expect((await admin.fetch('/api/people/labels', { method: 'POST', body: '{}' })).status).toBe(417)
+  })
+
+  test('a code only on a staff row finds its person in every search, and one of the HR system does too', async ({ admin }) => {
+    const { ids } = await threeMeenas(admin)
+    await code(ids[0]!, 'HR-4401')
+    for (const q of ['pl-77001', 'hr-4401']) expect((await group(admin, q, 'Person')).map((h) => h.row_id), q).toEqual([ids[0]])
+  })
+
+  test('a right to restricted codes of the people one added shows those codes and no others', async ({ admin, createUser }) => {
+    const [mine, other] = [await makePerson({ full_name: 'Mine Coded' }), await makePerson({ full_name: 'Other Coded' })]
+    await code(mine, 'PL-M1', '2026-01-01', { sensitivity: 'Restricted' })
+    await code(other, 'PL-O1', '2026-01-01', { sensitivity: 'Restricted' })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Pl Own Codes' } })
+    await grantRole(admin, { role: 'Pl Own Codes', table: 'Person', can_read: true })
+    await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'Pl Own Codes', operation: 'read_identifiers', scope_mode: 'creator' } })
+    const reader = await createUser({ email: 'pl-own-codes@example.test', roles: ['Pl Own Codes'] })
+    await sql`update person set created_by = ${reader.user!} where row_id = ${mine}`
+    const labels = await personLabels([mine, other], reader.user!)
+    expect([labels.get(mine)?.code, labels.get(other)?.code]).toEqual(['PL-M1', undefined])
   })
 })

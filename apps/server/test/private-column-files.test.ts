@@ -163,3 +163,40 @@ describe('#1728: a column whose files are public says so in its metadata', () =>
     expect(JSON.stringify(wrong.error?.issues)).toMatch(/Only a file column's files can be public/)
   })
 })
+
+describe("#1657: a record's list of files", () => {
+  test("a settings Table's file is left out for someone who may not read the column it is in", async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Inspection Settings', kind: 'settings', columns: ['title', 'logo:Attach Image', { column_name: 'contract', column_type: 'Attach', tier: 'restricted' }] })
+    const [logo, contract] = [await upload(admin, 'logo.png', 'Inspection Settings'), await upload(admin, 'contract.png', 'Inspection Settings')]
+    await admin.post('/api/save_row', { table: 'Inspection Settings', row: { row_id: 'Inspection Settings', title: 'Inspections', logo, contract } })
+    await sql`update file set ref_table = 'Inspection Settings', ref_name = 'Inspection Settings' where file_url in ${sql([logo, contract])}`
+    await grantRole(admin, { role: 'Settings Reader', table: 'Inspection Settings', can_read: true })
+    const reader = await createUser({ email: 'settings-reader@example.test', roles: ['Settings Reader'] })
+    const listed = async (as: TestClient) => (await as.get<{ files: { file_name: string }[] }>('/api/files/Inspection%20Settings/Inspection%20Settings')).files.map((file) => file.file_name).sort()
+    expect(await listed(reader)).toEqual(['logo.png'])
+    expect(await listed(admin)).toEqual(['contract.png', 'logo.png'])
+    for (const url of [logo, contract]) await deleteStored(url)
+  })
+})
+
+describe('#1728: an app whose Table has a column of public files', () => {
+  test('installs with the column marked, and only that one', async ({ admin }) => {
+    const { cp, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises')
+    const { resolve } = await import('node:path')
+    const { discoverPackages } = await import('../src/runtime-packages')
+    const directory = await mkdtemp(resolve('test/.public-files-'))
+    try {
+      await cp(resolve('../..', 'test-apps/other'), directory, { recursive: true })
+      const manifest = JSON.parse(await readFile(resolve(directory, 'featherbase.json'), 'utf8'))
+      manifest.tables[0].columns.push({ column_name: 'banner', column_type: 'Attach Image', public_files: true }, { column_name: 'receipt', column_type: 'Attach' })
+      await writeFile(resolve(directory, 'featherbase.json'), JSON.stringify(manifest))
+      expect(await discoverPackages([directory])).toEqual([])
+      await admin.post('/api/install_app', { name: 'other' })
+      const { columns } = await admin.get<{ columns: { column_name: string; public_files?: boolean }[] }>('/api/table/other.task:meta')
+      expect(Object.fromEntries(columns.filter((c) => ['banner', 'receipt'].includes(c.column_name)).map((c) => [c.column_name, Boolean(c.public_files)]))).toEqual({ banner: true, receipt: false })
+    } finally {
+      await discoverPackages([])
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})

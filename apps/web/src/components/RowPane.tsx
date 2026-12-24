@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { choiceLabel, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
+import { choiceLabel, nameColumns, rowDisplayTitle, rowHref, tableHref, type ListFilter, type RecordGroup } from 'shared'
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
 import { useRecordChanged,
   CountChip, FieldGrid, GroupChip, LinkChip, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X,
@@ -266,7 +266,7 @@ function GroupPeek({ group }: { group: BacklinkGroup }) {
   const ready = Boolean(meta.data) && !own.isPending && !td.isPending
   const order = ready ? listOrder(meta.data, (own.data?.settings?.sort ?? null) as ListSort | null, td.data?.settings.sort).orderBy : undefined
   const rows = useGroupRows(group.connection, {
-    fields: ['row_id', ...(title ? [title] : [])], limit: PEEK_ROWS, orderBy: order, enabled: ready,
+    fields: ['row_id', ...nameColumns(meta.data)], limit: PEEK_ROWS, orderBy: order, enabled: ready,
   })
   if (!meta.data || !rows.data) return <span className="text-[13px] text-ink-subtle">Loading…</span>
   const shown = rows.data.data as Row[]
@@ -572,9 +572,9 @@ function FieldValue({ col, value, settings, onOpen }: { col: ColumnDef; value: u
  * an app's page shows; the Admin adds its pane, and its lists of each group.
  */
 export function LinkedRecordsPanel({ table, row }: { table: string; row: string }) {
-  const nav = useNavigation()
+  // A Person's own page always has the walk around it.
+  const nav = useNavigation()!
   const { t } = useI18n()
-  if (!nav) return null
   return <LinkedRecords table={table} row={row} translate={t} onOpen={(to, id) => nav.push({ ...nav.step, pane: { table: to, row: id } })}
     extras={(group, { total, rows }) => ({
       empty: <NewLinkedRow group={group} record={row} />,

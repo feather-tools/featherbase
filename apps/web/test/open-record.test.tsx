@@ -204,3 +204,24 @@ test('a record named by an oddly encoded address closes like any other', () => {
   records.close()
   expect([shown(), here()]).toEqual([null, '/planner/?job=1'])
 })
+
+test('a move that leaves the same record open asks nothing about its unsaved changes', async () => {
+  records.follow(at('A'))
+  records.holdsChanges(true)
+  // A step of the app's own on the same page, taken while the record keeps its changes.
+  window.history.pushState(null, '', here())
+  await browserBack()
+  expect([shown(), records.get().asking]).toEqual(['A', false])
+})
+
+test('staying with a record that arrived by a link keeps it on the view the app has moved to', async () => {
+  records.stop()
+  window.history.pushState(null, '', at('A'))
+  records = followOpenRecord()
+  records.holdsChanges(true)
+  window.location.hash = '#view=done'
+  await settled()
+  expect(records.get().asking).toBe(true)
+  records.stay()
+  expect([shown(), records.get().asking, here()]).toEqual(['A', false, at('A', '/planner/?job=1#view=done')])
+})

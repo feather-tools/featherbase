@@ -806,7 +806,8 @@ And store "S002" still has the person's correction
 ### Requirement: Browsing reopens where each person left off
 
 Opening a source's browser SHALL return each person to the database and
-schema they last had open there.
+schema they last picked there, on every device. A link to another place
+SHALL open that place and change nothing they picked.
 
 #### Scenario: The browser opens on the last schema
 

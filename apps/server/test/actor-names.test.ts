@@ -2,6 +2,7 @@ import { afterEach, expect } from 'vitest'
 import { resolve } from 'node:path'
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { test } from './pg-test'
+import { sql } from '../src/db'
 import { expectStatus, grantRole } from './fixtures'
 import { discoverPackages } from '../src/runtime-packages'
 import { actorNames, actorNamesOn as namesOn, appActorNames, serviceAccountName } from '../src/actor-names'
@@ -323,4 +324,12 @@ test("a share without read opens nothing, so it names nobody", async ({ admin, c
   const recipient = await createUser({ roles: [] })
   await admin.post('/api/save_row', { table: 'Share', row: { share_table: 'Act Unread', share_name: row.row_id, person: recipient.user, read: false, write: true } })
   expect(await actorNamesOn(recipient, 'Act Unread', [writer.user!])).toEqual({ [writer.user!]: 'Unnamed person' })
+})
+
+test('Administrator without a name of its own reads as Administrator, not as someone unnamed', async ({ admin }) => {
+  expect(admin.user).toBe('Administrator')
+  await sql`update person set full_name = null, username = null where row_id = 'Administrator'`
+  expect((await actorNames(['Administrator'])).get('Administrator')).toBe('Administrator')
+  await sql`update person set full_name = 'Asha Rao' where row_id = 'Administrator'`
+  expect((await actorNames(['Administrator'])).get('Administrator')).toBe('Asha Rao')
 })

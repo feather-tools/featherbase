@@ -60,8 +60,10 @@ const on = (typeColumn: string): ColumnSpec => ({ class: 'conditional-id', typeC
 const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   person: {
     row_id: id, email: code, username: code, full_name: text, password_hash: code, language: code,
-    // #1267: a fixed choice (Consultant, Vendor), never free text.
-    user_image: code, theme: code, external_label: code,
+    // #1267: a fixed choice (Consultant, Vendor, Group Company), never free text.
+    display_name: text, user_image: code, theme: code, external_label: code,
+    // #1812: what someone from outside does, and for which company.
+    external_position: text, external_company: text,
   },
   service_account: { row_id: id, label: text, display_name: text },
   person_id_map: { '*': code },
@@ -191,7 +193,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   sla_priority: { '*': code },
   table_def: { '*': code, description: text, label: text, archived_by: id, archived_note: text },
   // #1282 A4: settings name only the Table's columns and view choices.
-  table_view_default: { ref_table: code, settings: text, undoes: code },
+  table_view_default: { ref_table: code, page: code, settings: text, undoes: code },
   // #1650: whose star, and on which row.
   starred_record: { person: id, ref_table: code, ref_name: on('ref_table') },
   tag_link: { ref_table: code, ref_name: on('ref_table'), tag: code },

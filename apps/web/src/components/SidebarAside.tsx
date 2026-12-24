@@ -47,8 +47,8 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
   /** #1623: an entry kept at the sidebar's foot, above the account (the Admin's Settings). */
   foot?: ReactNode
 }) {
-  useRegisterSidebar(user)
-  const { collapsed: choice, drawerOpen, setDrawerOpen, toggleCollapsed } = useSidebar(user)
+  useRegisterSidebar()
+  const { collapsed: choice, drawerOpen, setDrawerOpen, toggleCollapsed } = useSidebar()
   const isDrawer = useMediaQuery(SIDEBAR_DRAWER_QUERY)
   const collapsed = choice && !isDrawer
   const shut = isDrawer && !drawerOpen
@@ -89,7 +89,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     <div
       aria-hidden
       data-testid="sidebar-edge"
-      onClick={toggleCollapsed}
+      onClick={() => toggleCollapsed()}
       className={app ? 'sidebar-edge' : 'group relative z-30 -mx-1.5 w-3 shrink-0 cursor-col-resize max-md:hidden'}
     >
       {!app && <span className="absolute inset-y-0 left-[5px] w-0.5 bg-transparent transition-colors group-hover:bg-action" />}
@@ -136,7 +136,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
           {/* #1248: the control is the sidebar's own: its footer row, and its edge. */}
           <button
             type="button"
-            onClick={toggleCollapsed}
+            onClick={() => toggleCollapsed()}
             data-testid="sidebar-collapse"
             // #1251's keyboard-shortcut list finds the control by these.
             data-shortcut-id="sidebar"

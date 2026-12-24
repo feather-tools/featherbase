@@ -10,16 +10,17 @@
 // (E), which starts View as directly.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { needsEmail, personMetaText, type PersonLabel as PersonLabelFacts } from 'shared'
 import { ApiError, api, getSessionUser } from '../lib/api'
 import { setViewedPerson, viewedPerson } from '../lib/viewing-as'
 import { ActSessionChanges, ExitActAs, actSessionQuery, countOf, namesOf, EarlierActSessions } from './ActAs'
-import { Card, EmptyState, Eye, History, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
+import { Card, EmptyState, Eye, History, PersonLabel, Search, Clock, UserRoundSearch, RecordLink, buttonClasses, cardClasses, iconButtonClasses, inputClasses, raisedClasses, TOP_LAYER_COVER, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
 
 export interface ViewAsPerson {
   person: string
   name: string
-  code?: string | null
-  jobs?: string[]
+  /** Who they are, as everywhere (#1810). */
+  label?: PersonLabelFacts
 }
 export interface ViewAsState {
   may: boolean
@@ -82,13 +83,6 @@ function useReloadOnChange(state: ViewAsState | undefined, error: unknown) {
   }, [state, error])
 }
 
-/** "KL-1234 · Team Leader · Lakeside", and how many more jobs. */
-export function identityLine(person: ViewAsPerson): string {
-  const jobs = person.jobs ?? []
-  // #1216's words for someone with no staff record.
-  return [person.code, jobs[0], jobs.length > 1 ? `+${jobs.length - 1} more` : null].filter(Boolean).join(' · ') || 'Not on the staff list'
-}
-
 /** Other tabs on this sign-in are told, and reload too, so no page mixes two people. */
 const CHANGED_KEY = 'featherbase.view-as.changed'
 if (typeof window !== 'undefined')
@@ -106,12 +100,12 @@ async function changeView(path: string, body: unknown, onError: (message: string
 }
 
 /** One person: their record (a link when the tester may open it, #1227) and the button that views as them. */
-function PersonRow({ person, onPick, word }: { person: ViewAsPerson; onPick: (person: ViewAsPerson) => void; word: string }) {
+function PersonRow({ person, withEmail, onPick, word }: { person: ViewAsPerson; withEmail: boolean; onPick: (person: ViewAsPerson) => void; word: string }) {
   return (
     <div className="flex items-center gap-2 rounded-control px-2 py-1.5 hover:bg-action-tint" data-testid="view-as-person">
       {/* In a picker the row's action wins: the name views as this person, it does not open their record. */}
       <button type="button" onClick={() => onPick(person)} data-testid="view-as-pick-name" className="min-w-0 flex-1 truncate text-left text-sm">
-        <RecordLink table="Person" rowId={person.person} name={person.name} detail={identityLine(person)} layout="two-lines" canOpen={false} />
+        <PersonLabel rowId={person.person} name={person.name} label={person.label} withEmail={withEmail} canOpen={false} />
       </button>
       <button type="button" onClick={() => onPick(person)} aria-label={`${word} ${person.name}`} data-testid="view-as-pick"
         className={buttonClasses({ variant: 'secondary', className: 'shrink-0 px-2 text-xs max-sm:min-h-11' })}>{word}</button>
@@ -119,12 +113,19 @@ function PersonRow({ person, onPick, word }: { person: ViewAsPerson; onPick: (pe
   )
 }
 
+/** People to choose from, one row each; two who would read the same show their email too. */
+function PersonRows({ people, onPick, word }: { people: ViewAsPerson[]; onPick: (p: ViewAsPerson) => void; word: string }) {
+  const told = people.map((p) => ({ title: p.name, person: p.label, who: p }))
+  const same = needsEmail(told)
+  return told.map((p) => <PersonRow key={p.who.person} person={p.who} withEmail={same.has(p)} onPick={onPick} word={word} />)
+}
+
 function Section({ title, icon, people, onPick, testid, word }: { title: string; icon: ReactNode; people: ViewAsPerson[]; onPick: (p: ViewAsPerson) => void; testid: string; word: string }) {
   if (!people.length) return null
   return (
     <div data-testid={testid}>
       <h3 className="flex items-center gap-1.5 px-2 pb-0.5 pt-2 text-xs font-medium text-ink-subtle">{icon}{title}</h3>
-      {people.map((person) => <PersonRow key={person.person} person={person} onPick={onPick} word={word} />)}
+      <PersonRows people={people} onPick={onPick} word={word} />
     </div>
   )
 }
@@ -181,7 +182,7 @@ export function ViewAsPicker({ state, autoFocus = false }: {
           found.isPending ? <p className="px-2 py-2 text-xs text-ink-subtle">Looking…</p>
             : found.data && found.data.length > 0 ? (
               <div data-testid="view-as-results">
-                {found.data.map((person) => <PersonRow key={person.person} person={person} onPick={pick} word={word} />)}
+                <PersonRows people={found.data} onPick={pick} word={word} />
               </div>
             ) : <p className="px-2 py-2 text-xs text-ink-subtle" data-testid="view-as-none">{byEmail ? 'No one found. Try a name or an email.' : 'No one found. Try a name, an employee code, or a job and a store, like “Team Leader Lakeside”.'}</p>
         ) : (
@@ -252,7 +253,7 @@ export function ViewAsBanner() {
     return () => clearTimeout(timer)
   }, [endsAt])
   if (!data || !viewing) return null
-  const line = identityLine(viewing)
+  const line = personMetaText(viewing.label)
   const made = viewing.changes ?? 0
   const exit = () => void changeView('/api/view_as/exit', {}, setError, null)
   return (

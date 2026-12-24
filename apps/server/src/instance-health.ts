@@ -4,6 +4,7 @@
 // run every 15 minutes by the `check_instance_health` scheduled job.
 // health_check_event keeps only changes of state, so a check that stays the
 // same writes nothing and the timeline costs almost nothing to keep.
+import { nameIn } from './person-name'
 import { fmtInstantIST } from 'shared'
 import { sql, withTransaction } from './db'
 import { serviceAccountName } from './service-account-name'
@@ -111,12 +112,11 @@ async function recommendedVariables(environment: string): Promise<HealthCheck> {
 }
 
 async function principalName(id: string): Promise<string> {
-  const [row] = await sql`
-    select (select nullif(trim(full_name), '') from person where row_id = ${id}) as name`
+  const [person] = await sql`select full_name, display_name from person where row_id = ${id}`
   // #1224: a service account reads one way everywhere (serviceAccountName).
-  const [account] = row.name ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
+  const [account] = nameIn(person) ? [] : await sql`select label, display_name from service_account where row_id = ${id}`
   if (account) return serviceAccountName(account)
-  return (row?.name as string | null) ?? 'an unnamed principal'
+  return nameIn(person) || 'an unnamed principal'
 }
 
 const APPLY_FIX =

@@ -4,7 +4,8 @@
 // a chip never show one filter twice.
 import { useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, type ListFilter as Filter } from 'shared'
-import { inputClasses, SearchInput } from './Field'
+import { statusHue } from './Chip'
+import { inputClasses, SearchInput, Select } from './Field'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
 
 // Standard filters (adopted from PR 2's Admin screen): typed per-column
@@ -111,10 +112,7 @@ const scalar = (v: unknown) => (typeof v === 'string' || typeof v === 'number') 
  * A box shows only the first filter it can show exactly; any other filter, and every filter added with Add
  * filter on a column with no box, is a chip. So no filter is shown twice.
  */
-export function heldByBoxes(meta: ListTableMeta, filters: Filter[], { linkBoxes = true }: {
-  /** Whether the list draws a link column's box (StandardFilters given a linkBox); without one, no box holds it. */
-  linkBoxes?: boolean
-} = {}): Set<number> {
+export function heldByBoxes(meta: ListTableMeta, filters: Filter[]): Set<number> {
   const held = new Set<number>()
   const take = (match: (f: Filter) => boolean) => {
     const i = filters.findIndex((f, j) => !held.has(j) && match(f))
@@ -124,7 +122,6 @@ export function heldByBoxes(meta: ListTableMeta, filters: Filter[], { linkBoxes 
   if (search) take(([c, op, v]) => c === search && op === SEARCH_OP && typeof v === 'string' && CONTAINS.test(v))
   for (const f of standardColumns(meta)) {
     const link = f.column_type === 'Reference' && Boolean(f.reference_table)
-    if (link && !linkBoxes) continue
     if (link || f.column_type === 'Choice')
       take(([c, op, v]) => c === f.column_name && op === '=' && scalar(v))
     else take(([c, op, v]) => c === f.column_name && op === 'like' && typeof v === 'string' && CONTAINS.test(v))
@@ -223,22 +220,22 @@ export function StandardFilters({
           ))
         ) : f.column_type === 'Choice' ? (
           box(f, '=', (
-            <select
+            <Select
               value={current(f.column_name, '=')}
               onChange={(e) => apply(f.column_name, '=', e.target.value)}
               data-testid={`std-filter-${f.column_name}`}
-              className={inputClasses(current(f.column_name, '=') ? 'pr-14' : undefined)}
+              className={current(f.column_name, '=') ? 'pr-14' : undefined}
             >
               <option value="">All</option>
               {(f.choices ?? '')
                 .split('\n')
                 .filter(Boolean)
                 .map((o) => (
-                  <option key={o} value={o}>
+                  <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>
                     {choiceLabel(o, f.choice_labels, t)}
                   </option>
                 ))}
-            </select>
+            </Select>
           ))
         ) : (
           box(f, 'like', (

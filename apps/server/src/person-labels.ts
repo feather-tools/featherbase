@@ -1,87 +1,93 @@
-import type { PersonLabel } from 'shared'
+import type { OutsideStanding, PersonLabel } from 'shared'
 import { sql } from './db'
 import { scopedWhere } from './query'
 import { fieldKey, readableFields, readableTitles, recordKey as key, type RecordRef as Ref } from './record-titles'
-import { readsRestricted } from './person-identifiers'
-import { displayValue, SENSITIVITY, type Sensitivity } from './identifiers'
-import { describePeople } from './person-standing'
+import { isSignedInPerson, ownCodes, shownCodes, type OwnCodes } from './person-codes'
+import { describePeople, peopleDescriberState } from './person-standing'
 
-// #1345: the Person Label. Every place a person is named reads who they are:
-// `employee code · role · place`. Values are worked out here, once per request
-// and in one batch, so no surface asks per row.
+// #1345, #1810: the Person Label, the one source of who a person is. Every place that describes a person reads
+// `code · role at place` from here, worked out once per request and in one batch, so no surface asks per row.
+// shared/person-label.ts puts it into words.
 //
-// Two layers. The platform's own: the person's current employee codes
-// (employee-record identifiers) and email, read through Person as the viewer.
-// Then the app that says who people are (`people.describe`, #1267: Dash, from
-// StyleHR's Employee rows) adds their standing, job, business role and store,
-// as the Person page shows them: the store and the business role only where
-// the viewer may read that record, and read as its own title, so nothing the
-// viewer cannot read reaches them through a label (item 10).
+// Two layers. The platform's own: the person's codes (person-codes.ts), what their record says of someone from outside,
+// and their email. Then the app that says who people are (`people.describe`, #1267: Dash, from StyleHR's Employee rows)
+// adds their standing, code, job, business role and store, the last two by their records' own titles.
+//
+// THE VIEWER RULE (the owner, 24-Dec-2026, #1810): everyone signed in is told who anyone is, in those words and no
+// others. The rest of a label, their email, their other codes and the day they left, goes to a viewer who may read it.
+// An automation is told only of people it may read, and of a store or role only where it may read that too. Whether a
+// person's name is a link is a separate question (people-directory.ts `openablePeople`), and so is who is found by a code.
 
 export type { PersonLabel } from 'shared'
 
-/** How long search waits for the app that describes people (item 2). */
+/** How long a list waits for the app that describes people (item 2). */
 export const DESCRIBE_WAIT_MS = 300
 
-/** The labels of `persons` as `viewer` may see them. A person the viewer may not read gets none. */
+/** What a person's own record says of them. */
+interface Describable { email: string | null; external_label: string | null; external_position: string | null; external_company: string | null; built_in: boolean }
+
+/** Of these people, those whose Person record this viewer may read, with each one's email, External Label, Position and
+ *  Company where they may read those. A search by code finds only these (people-directory.ts `knownBy`). */
+export async function readablePeople(ids: string[], viewer: string): Promise<Map<string, Describable>> {
+  const scoped = ids.length ? await scopedWhere('Person', viewer, []).catch(() => null) : null
+  if (!scoped) return new Map()
+  const { table, where, cols, readExpression } = scoped
+  const column = (name: string) => (cols.has(name) ? readExpression(name) : sql`null::text`)
+  const rows = await sql<(Describable & { row_id: string })[]>`select row_id, nullif(${column('email')}, '') as email, ${column('external_label')} as external_label,
+      nullif(trim(${column('external_position')}), '') as external_position, nullif(trim(${column('external_company')}), '') as external_company, coalesce(built_in, false) as built_in
+    from ${sql(table)} where ${where} and row_id = any(${ids})`
+  return new Map(rows.map((r) => [r.row_id, r]))
+}
+
+/** What these people's own records say of them to anyone signed in: never their email. */
+async function tellable(ids: string[]): Promise<Map<string, Describable>> {
+  const rows = await sql<(Describable & { row_id: string })[]>`select row_id, null as email, external_label, nullif(trim(external_position), '') as external_position,
+      nullif(trim(external_company), '') as external_company, coalesce(built_in, false) as built_in from person where row_id = any(${ids})`
+  return new Map(rows.map((r) => [r.row_id, r]))
+}
+
+/** The labels of `persons` as `viewer` may see them. A person nothing may be said of gets none. */
 export async function personLabels(persons: readonly string[], viewer: string, wait = DESCRIBE_WAIT_MS): Promise<Map<string, PersonLabel>> {
   const wanted = [...new Set(persons.filter(Boolean))]
   const labels = new Map<string, PersonLabel>()
   if (!wanted.length) return labels
   const readable = await readablePeople(wanted, viewer)
-  if (!readable.size) return labels
-  const ids = [...readable.keys()]
-  const codes = await visibleCodes(ids, viewer)
+  const everyone = await isSignedInPerson(viewer)
+  const people = everyone ? await tellable(wanted) : readable
+  if (!people.size) return labels
+  const ids = [...people.keys()]
+  const own = await ownCodes(ids, viewer)
   for (const id of ids) {
-    const mine = codes.get(id)?.current ?? []
-    labels.set(id, {
-      ...(mine[0] ? { code: mine[0] } : {}),
-      ...(mine.length > 1 ? { more_codes: mine.slice(1).map((code) => ({ code })) } : {}),
-      ...(readable.get(id) ? { email: readable.get(id)! } : {}),
-    })
+    const mine = own.get(id)?.current ?? []
+    labels.set(id, codeParts(mine[0], mine.slice(1)))
   }
   // The app layer: never longer than `wait` (item 2). It cannot fail on the app: describePeople reads a
   // failing or late app as unknown, and the record checks treat a refusal as unreadable.
-  const described = await within(wait, appLayer(ids, viewer, codes))
-  if (described) for (const [id, extra] of described) labels.set(id, { ...labels.get(id), ...extra })
+  const described = await within(wait, appLayer(ids, viewer, own, everyone))
+  for (const [id, person] of people) {
+    // What their own record says of someone from outside holds whatever the app says, unless it says they are staff.
+    // Only the bare word External waits for an app that is ready and doesn't know them.
+    const said = described?.get(id)
+    const layer = said && said.standing !== 'external' ? said : person.built_in ? undefined : fromOutside(person) ?? said
+    const { more_codes, left_on, ...label } = layer ?? labels.get(id)!
+    const mine = readable.get(id)
+    const told = { ...label, ...(mine && more_codes ? { more_codes } : {}), ...(mine && left_on ? { left_on } : {}), ...(mine?.email ? { email: mine.email } : {}) }
+    if (mine || Object.keys(told).length) labels.set(id, told)
+    else labels.delete(id)
+  }
   return labels
 }
 
-/** The people of `ids` the viewer may read, each with their email where they may read it. */
-async function readablePeople(ids: string[], viewer: string): Promise<Map<string, string | null>> {
-  const scoped = await scopedWhere('Person', viewer, []).catch(() => null)
-  if (!scoped) return new Map()
-  const { table, where, cols, readExpression } = scoped
-  const email = cols.has('email') ? readExpression('email') : sql`null::text`
-  const rows = await sql`select row_id, ${email} as email from ${sql(table)} where ${where} and row_id = any(${ids})`
-  return new Map(rows.map((r) => [String(r.row_id), (r.email as string | null) || null]))
-}
+const codeParts = (code: string | undefined, more: string[]): Pick<PersonLabel, 'code' | 'more_codes'> =>
+  ({ ...(code ? { code } : {}), ...(more.length ? { more_codes: more.map((c) => ({ code: c })) } : {}) })
 
-/** Each person's employee codes the viewer may see in plain, current ones the latest-joined first, then
- *  ended ones (#1345, Codex adversarial round 1): the identifier systems' own sensitivity, as the person's
- *  identifiers panel applies it. A masked or hidden value tells no one apart, so it is no label code. */
-async function visibleCodes(ids: string[], viewer: string): Promise<Map<string, { current: string[]; ended: string[] }>> {
-  const rows = await sql`
-    select i.person_id, i.value, i.value_hint, s.sensitivity, upper_inf(i.valid) as current from person_identifier i
-    join identifier_system s on s.row_id = i.system and s.kind = 'employee-record'
-    where i.person_id = any(${ids})
-    order by i.person_id, upper_inf(i.valid) desc, lower(i.valid) desc nulls last, i.value`
-  const restricted = new Map<string, boolean>()
-  for (const id of new Set(rows.map((r) => String(r.person_id))))
-    restricted.set(id, viewer === id || (await readsRestricted(viewer, id)))
-  const codes = new Map<string, { current: string[]; ended: string[] }>()
-  for (const r of rows) {
-    const id = String(r.person_id)
-    const sensitivity = r.sensitivity as Sensitivity
-    const shown = displayValue({ value: r.value as string | null, value_hint: r.value_hint as string | null }, sensitivity,
-      restricted.get(id)! && (viewer !== id || sensitivity !== 'Restricted, hidden'))
-    if (!shown.shown || SENSITIVITY[sensitivity].display !== 'full' || !shown.value) continue
-    const mine = codes.get(id) ?? { current: [], ended: [] }
-    ;(r.current ? mine.current : mine.ended).push(shown.value)
-    codes.set(id, mine)
-  }
-  return codes
-}
+/** The External Label's choices. */
+const OUTSIDE: Record<string, OutsideStanding> = { Consultant: 'consultant', Vendor: 'vendor', 'Group Company': 'group-company' }
+
+/** What someone's own Person says of them as someone from outside (#1812); undefined with nothing filled in. */
+const fromOutside = (p: Describable): PersonLabel | undefined =>
+  p.external_label || p.external_position || p.external_company ? { standing: OUTSIDE[p.external_label ?? ''] ?? 'external',
+    ...(p.external_position ? { role: p.external_position } : {}), ...(p.external_company ? { place: p.external_company } : {}) } : undefined
 
 /** Resolves to the promise's value, or null after `ms`; the promise is left to finish on its own. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
@@ -89,36 +95,33 @@ export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
   return Promise.race([work, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))])
 }
 
-/** What the app that describes people adds, as the viewer may see it: their standing, the job they hold
- *  (the first the app names), its business role and its store, each record only where the viewer may read it. */
-async function appLayer(ids: string[], viewer: string, codes: Map<string, { current: string[]; ended: string[] }>): Promise<Map<string, PersonLabel>> {
+/** What the app that describes people says of each person it knows, as the viewer may see it: their standing, their code,
+ *  the job they hold (the first the app names), its business role and its store. `everyone`: the viewer is signed in, so
+ *  they are told both by name; otherwise each only where the viewer may read its record. Someone the app says is not staff is `external`; someone it cannot answer for is left out. */
+async function appLayer(ids: string[], viewer: string, own: Map<string, OwnCodes>, everyone: boolean): Promise<Map<string, PersonLabel>> {
   const standing = await describePeople(ids)
+  // With no app describing people every standing is 'none' too, and that calls nobody external.
+  const outsiders = [...standing.values()].some((s) => s.status === 'none') && await peopleDescriberState() === 'ready'
+  const codes = await shownCodes(ids, viewer, own, new Map([...standing].flatMap(([id, s]) => (s.code ? [[id, s.code] as const] : []))))
   const refs: Ref[] = []
   for (const s of standing.values()) {
     const job = s.jobs[0]
     if (job?.site) refs.push({ table: job.site.table, row_id: job.site.id })
     if (job?.business_role) refs.push({ table: job.business_role.table, row_id: job.business_role.id })
   }
-  const titles = await readableTitles(refs, viewer)
+  const titles = await readableTitles(refs, everyone ? 'Administrator' : viewer)
   // #1345 (Codex): a leaving day only where the viewer may read the field it comes from.
   const dayFields = [...standing.values()].flatMap((st) => (st.left_on_from ? [{ table: st.left_on_from.table, row_id: st.left_on_from.id, column: st.left_on_from.column }] : []))
   const days = await readableFields(dayFields, viewer)
   const shown = new Map<string, PersonLabel>()
   for (const id of ids) {
     const s = standing.get(id)
-    // 'none' (not on the staff list) and 'unknown' (the app is off, failed or late) add nothing.
+    if (s?.status === 'none' && outsiders) shown.set(id, { standing: 'external' })
     if (!s || (s.status !== 'current' && s.status !== 'left')) continue
-    const label: PersonLabel = { standing: s.status }
+    const { code, more } = codes.get(id)!
+    const label: PersonLabel = { standing: s.status, ...codeParts(code, more) }
     if (s.status === 'left' && s.left_on && s.left_on_from && days.has(fieldKey({ table: s.left_on_from.table, row_id: s.left_on_from.id, column: s.left_on_from.column })))
       label.left_on = s.left_on
-    // A leaver's code has ended, so the platform holds no current one: the app's says who they were, but
-    // only as a value this viewer may already see among their codes, so it never restores a withheld one.
-    // The code never drops (item 3): with no app code the viewer may see, their latest ended one.
-    const mine = codes.get(id)
-    if (!mine?.current.length) {
-      const code = s.code && mine?.ended.includes(s.code) ? s.code : mine?.ended[0]
-      if (code) label.code = code
-    }
     const job = s.jobs[0]
     if (job) {
       const role = job.business_role ? titles.get(key({ table: job.business_role.table, row_id: job.business_role.id })) : undefined

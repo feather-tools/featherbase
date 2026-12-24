@@ -217,10 +217,10 @@ export function ListView({
   const stars = useTableStars(starTable)
   const starredOnly = nav?.step.starred === true
   const starFilters: Filter[] = starredOnly ? [['row_id', 'in', stars.ids]] : []
+  // Offered only on a list that is a step of the walk.
   function showStarred(on: boolean) {
-    if (!nav) return
-    const { starred: _, ...rest } = nav.step
-    nav.replace(on ? { ...rest, starred: true } : rest)
+    const { starred: _, ...rest } = nav!.step
+    nav!.replace(on ? { ...rest, starred: true } : rest)
   }
   const ownFilters: Filter[] = [...(baseFilters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
   const pageFilters: Filter[] = [...ownFilters, ...starFilters]

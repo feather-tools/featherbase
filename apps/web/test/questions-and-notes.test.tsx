@@ -168,3 +168,23 @@ test('an answer begun here is on its record, and one begun there is here (#1777)
   await userEvent.click(await screen.findByRole('button', { name: 'Open this question' }))
   expect(await words()).toHaveValue('The second one')
 })
+
+test('a list that could not be read is asked for again, and a long one shows more', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const kept = Array.from({ length: 52 }, (_, n) => `Note ${n + 1}`)
+  for (const words of kept) await say(w.asha, w.racks, words, { kind: 'Note', only_me: true })
+  const real = globalThis.fetch
+  let down = true
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (down && String(input).includes('/api/questions_and_notes?')
+    ? Response.json({ error: { type: 'InternalError', message: 'down' } }, { status: 500 }) : real(input, init)))
+  renderApp(QUESTIONS_AND_NOTES_PATH, w.asha)
+  const said = await screen.findByText(/Your questions and notes could not be read/)
+  down = false
+  await userEvent.click(within(said.parentElement!).getByRole('button', { name: 'Try Again' }))
+  await userEvent.click(await screen.findByRole('tab', { name: 'My Notes 52' }))
+  expect(await items()).toHaveLength(50)
+  await userEvent.click(screen.getByRole('button', { name: 'Show More' }))
+  await waitFor(async () => expect(await items()).toHaveLength(52))
+  expect(screen.queryByRole('button', { name: 'Show More' })).toBeNull()
+  wire.mockRestore()
+})
