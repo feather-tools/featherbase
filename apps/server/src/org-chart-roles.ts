@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import type { PersonScope } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
-import { NoPersonScope, resolvePersonScope } from './person-scope'
+import { NoPersonScope, resolvePersonScopes } from './person-scope'
 import { PLATFORM_ROLES } from './permissions'
 import { activeApps } from './app-lifecycle'
 import { logActivity } from './audit'
@@ -69,16 +69,16 @@ export async function syncOrgChartRoles(): Promise<OrgChartRolesReport> {
     const provider = await (await packages()).findScopeProvider()
     if (!provider) throw new AppError('ConflictError', 'No app provides people\'s scope now, so nobody can be found on the org chart; the last holders stand')
     people = (await sql`select row_id from person where enabled and replaced_by is null and coalesce(built_in, false) = false order by row_id`).map((r) => String(r.row_id))
+    const answers = await resolvePersonScopes(people, provider).catch((error: unknown) => {
+      if ((error as { type?: string }).type === 'NotSetUpError')
+        throw new AppError('ConflictError', `${provider.title} is not set up yet, so nobody can be found on the org chart; the last holders stand`)
+      throw error
+    })
     let unanswered = 0
     for (const person of people) {
-      let places: PersonScope = []
-      try {
-        places = await withTransaction(() => resolvePersonScope(person, provider))
-      } catch (error) {
-        if (error instanceof NoPersonScope && error.reason === 'scope') continue // no place: no role
-        if ((error as { type?: string }).type === 'NotSetUpError')
-          throw new AppError('ConflictError', `${provider.title} is not set up yet, so nobody can be found on the org chart; the last holders stand`)
-        unanswered++
+      const places = answers.get(person)!
+      if (places instanceof NoPersonScope) {
+        if (places.reason !== 'scope') unanswered++ // no place, with an answer: no role
         continue
       }
       holders++
@@ -101,8 +101,8 @@ export async function syncOrgChartRoles(): Promise<OrgChartRolesReport> {
     await sql`insert into app_role_from_org_chart_rebuild (id, started_at, summary) values (1, ${started}, ${summary})
       on conflict (id) do update set started_at = excluded.started_at, summary = excluded.summary`
     await sql`delete from app_role_from_org_chart`
-    for (const [position, row] of rows.entries())
-      await sql`insert into app_role_from_org_chart ${sql({ row_id: createHash('sha256').update(key(row)).digest('hex').slice(0, 20), position, ...row })}`
+    const written = rows.map((row, position) => ({ row_id: createHash('sha256').update(key(row)).digest('hex').slice(0, 20), position, ...row }))
+    for (let at = 0; at < written.length; at += 1000) await sql`insert into app_role_from_org_chart ${sql(written.slice(at, at + 1000))}`
     return true
   })
   return { people: people.length, holders, roles: turnedOn.map((r) => `${r.app}: ${r.app_role}`), gained, lost, published }

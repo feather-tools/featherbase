@@ -6,7 +6,8 @@ import { getDoc } from './document'
 import { getList } from './query'
 import { withAppIdentity } from './app-lifecycle'
 import { AppError } from './errors'
-import { getRoles } from './permissions'
+import { getRoles, getRolesMany } from './permissions'
+import { sharedScopeReads, type SharedScopeReads } from './shared-scope-reads'
 
 /** The instance's one scope-providing app, bound by runtime-packages. */
 export interface ScopeProviderBinding {
@@ -51,23 +52,56 @@ export class NoPersonScope extends Error {
  *  lock (on its own connection) and any idempotency lock. Saving an
  *  Identifier System takes neither, so the wait cannot turn into a cycle. */
 export async function resolvePersonScope(user: string, binding: ScopeProviderBinding | undefined): Promise<PersonScope> {
+  const answer = (await resolvePersonScopes([user], binding)).get(user)!
+  if (answer instanceof NoPersonScope) throw answer
+  return answer
+}
+
+/** How many people's runs go together: enough to share their reads, few enough that a transaction lasts seconds. */
+const TOGETHER = 250
+
+/** #1814: resolvePersonScope for many people, with their reads shared (shared-scope-reads.ts): each one's places, or
+ *  why they have none, as when asked alone. The one difference: a read that fails fails everyone it was shared by. */
+export async function resolvePersonScopes(users: readonly string[], binding: ScopeProviderBinding | undefined): Promise<Map<string, PersonScope | NoPersonScope>> {
   if (!binding) throw new NoPersonScope('configuration')
-  if (!inAppTransaction()) return withTransaction(() => resolvePersonScope(user, binding))
+  const answers = new Map<string, PersonScope | NoPersonScope>()
+  const people = [...new Set(users)]
+  for (let at = 0; at < people.length; at += TOGETHER) {
+    const some = people.slice(at, at + TOGETHER)
+    const work = () => resolveTogether(some, binding)
+    for (const [person, answer] of await (inAppTransaction() ? work() : withTransaction(work))) answers.set(person, answer)
+  }
+  return answers
+}
+
+async function resolveTogether(people: string[], binding: ScopeProviderBinding): Promise<[string, PersonScope | NoPersonScope][]> {
   await assertIdentifierSystems(binding)
-  const [person] = await sql`select row_id, email from person where row_id = ${user}`
-  let answer: unknown
+  const emails = new Map((await sql`select row_id, email from person where row_id in ${sql(people)}`).map((row) => [String(row.row_id), row.email as string | null]))
+  let identifiers: Awaited<ReturnType<typeof currentIdentifiers>>
+  let roles: Map<string, string[]>
   try {
-    const identifiers = await currentIdentifiers(user, binding.identifiers)
+    identifiers = await currentIdentifiers(people, binding.identifiers)
     // #1192: the roles the platform enforces for this person, as an app read's
     // `roles` gets them: read now, never kept for another request.
-    const roles = Object.freeze([...new Set(await getRoles(user))].sort())
-    answer = await withAppIdentity(binding.app, binding.version, () => withScopeReads(binding, async documents =>
-      binding.provide(Object.freeze({ person: Object.freeze({ id: user, email: (person?.email as string | null) ?? null, identifiers, roles }), documents }))))
-  } catch { throw new NoPersonScope('provider') }
-  const parsed = personScopeSchema.safeParse(answer)
-  if (!parsed.success) throw new NoPersonScope('provider')
-  if (!parsed.data.length) throw new NoPersonScope('scope')
-  return parsed.data
+    // One person's are often already known to this request, which getRoles reuses.
+    roles = people.length === 1 ? new Map([[people[0], await getRoles(people[0])]]) : await getRolesMany(people)
+  } catch { return people.map((person) => [person, new NoPersonScope('provider')]) }
+  const reads = sharedScopeReads(people.length, async (table, args) => {
+    await assertReadable(binding, table)
+    // #859: retiring a row never changes access, so scope sees retired rows.
+    return (await getList(table, { ...args, with_retired: true })).data as Record<string, unknown>[]
+  })
+  return Promise.all(people.map(async (id): Promise<[string, PersonScope | NoPersonScope]> => {
+    let answer: unknown
+    try {
+      const person = Object.freeze({ id, email: emails.get(id) ?? null, identifiers: identifiers.get(id)!, roles: Object.freeze([...new Set(roles.get(id))].sort()) })
+      answer = await withAppIdentity(binding.app, binding.version, () => withScopeReads(binding, reads, async documents =>
+        binding.provide(Object.freeze({ person, documents }))))
+    } catch { return [id, new NoPersonScope('provider')] }
+    const parsed = personScopeSchema.safeParse(answer)
+    if (!parsed.success) return [id, new NoPersonScope('provider')]
+    return [id, parsed.data.length ? parsed.data : new NoPersonScope('scope')]
+  }))
 }
 
 async function assertIdentifierSystems(binding: ScopeProviderBinding) {
@@ -85,13 +119,13 @@ async function assertIdentifierSystems(binding: ScopeProviderBinding) {
   throw new AppError('NotSetUpError', `${binding.title} is not set up yet. An administrator needs to finish setting it up.`)
 }
 
-// #660: the person's current values in each system the provider declared,
+// #660: each person's current values in each system the provider declared,
 // read fresh with the scope, and nothing from any other system. Current means
 // valid today (owner decision 27-Oct-2026, provisional): started on or before
 // today and not yet ended, so a value with a future start is not passed.
 // Today is India's day, as the leaver check and the access alerts count it.
-async function currentIdentifiers(user: string, systems: readonly string[]): Promise<AppScopeProviderContext['person']['identifiers']> {
-  const values: Record<string, { value: string; shared: boolean }[]> = Object.fromEntries(systems.map(system => [system, []]))
+async function currentIdentifiers(people: readonly string[], systems: readonly string[]): Promise<Map<string, AppScopeProviderContext['person']['identifiers']>> {
+  const values = new Map(people.map(person => [person, Object.fromEntries(systems.map(system => [system, [] as { value: string; shared: boolean }[]]))]))
   if (systems.length) {
     // The system's state is checked again here, in the same read, so a
     // system turned off or made Secret since the check passes nothing.
@@ -100,24 +134,42 @@ async function currentIdentifiers(user: string, systems: readonly string[]): Pro
     // replaced record counts as its survivor), so a person's own merged-away
     // record is not someone else. Only the boolean leaves this query: never
     // who, or how many.
-    for (const row of await sql`select i.system, i.value,
+    for (const row of await sql`select i.person_id, i.system, i.value,
         exists (select 1 from person_identifier o join person op on op.row_id = o.person_id
           where o.system = i.system and o.value = i.value and o.valid @> (now() at time zone 'Asia/Kolkata')::date
             and coalesce(op.replaced_by, op.row_id) <> coalesce(me.replaced_by, me.row_id)) as shared
       from person_identifier i
       join identifier_system s on s.row_id = i.system and s.enabled and s.sensitivity <> 'Secret'
       join person me on me.row_id = i.person_id
-      where i.person_id = ${user} and i.system in ${sql(systems)} and i.valid @> (now() at time zone 'Asia/Kolkata')::date and i.value is not null order by i.system, i.value`)
-      values[String(row.system)].push(Object.freeze({ value: String(row.value), shared: row.shared === true }))
+      where i.person_id in ${sql(people)} and i.system in ${sql(systems)} and i.valid @> (now() at time zone 'Asia/Kolkata')::date and i.value is not null order by i.system, i.value`)
+      values.get(String(row.person_id))![String(row.system)].push(Object.freeze({ value: String(row.value), shared: row.shared === true }))
   }
-  return Object.freeze(Object.fromEntries(Object.entries(values).map(([system, list]) => [system, Object.freeze(list)])))
+  return new Map([...values].map(([person, theirs]) => [person, Object.freeze(Object.fromEntries(Object.entries(theirs).map(([system, list]) => [system, Object.freeze(list)])))]))
+}
+
+/** Why the provider may not read `table`, or null when it may. */
+async function refusal(binding: ScopeProviderBinding, table: string): Promise<string | null> {
+  if (!binding.tables.includes(table)) return 'Scope provider read an undeclared Table'
+  const meta = await getMeta(table)
+  // #967: only the provider's own Tables must carry the mark. A Table another
+  // app took over (#1566) is still the instance's to name as read unmarked.
+  const allowedUnmarked = binding.unmarkedTables?.includes(table) && meta.owner_app !== binding.app
+  if ((!meta.decides_scope && !allowedUnmarked) || meta.system || meta.data_source || meta.kind !== 'table') return 'Scope provider read a Table not marked as deciding scope'
+  // A row read loads its Sub-table rows, from a Table never declared or
+  // marked; refused, as action documents refuse them.
+  if (meta.columns.some((column) => column.column_type === 'Sub-table')) return 'Scope provider read a Table with Sub-tables'
+  return null
+}
+async function assertReadable(binding: ScopeProviderBinding, table: string) {
+  const refused = await refusal(binding, table)
+  if (refused) throw new Error(refused)
 }
 
 // The provider reads as the platform, not as the person (a manager needs no
 // grant on the roster), so its reach is the declaration: only the Tables it
 // named, and only those marked as deciding scope or named as read unmarked. Reads are awaited one at a
 // time and end when the provider returns; any failure fails the whole scope.
-async function withScopeReads<T>(binding: ScopeProviderBinding, fn: (documents: AppScopeProviderContext['documents']) => Promise<T>): Promise<T> {
+async function withScopeReads<T>(binding: ScopeProviderBinding, reads: SharedScopeReads, fn: (documents: AppScopeProviderContext['documents']) => Promise<T>): Promise<T> {
   let open = true
   let pending: Promise<unknown> | undefined
   let failed = false
@@ -133,19 +185,6 @@ async function withScopeReads<T>(binding: ScopeProviderBinding, fn: (documents: 
       ...String(args.order_by ?? '').split(',').map((part) => part.trim().split(/\s+/)[0]).filter(Boolean)]
     return named.find((column) => optional.includes(String(column)) && !confirmed.has(`${table}.${String(column)}`)) ?? null
   }
-  /** Why the provider may not read `table`, or null when it may. */
-  async function refusal(table: string): Promise<string | null> {
-    if (!binding.tables.includes(table)) return 'Scope provider read an undeclared Table'
-    const meta = await getMeta(table)
-    // #967: only the provider's own Tables must carry the mark. A Table another
-    // app took over (#1566) is still the instance's to name as read unmarked.
-    const allowedUnmarked = binding.unmarkedTables?.includes(table) && meta.owner_app !== binding.app
-    if ((!meta.decides_scope && !allowedUnmarked) || meta.system || meta.data_source || meta.kind !== 'table') return 'Scope provider read a Table not marked as deciding scope'
-    // A row read loads its Sub-table rows, from a Table never declared or
-    // marked; refused, as action documents refuse them.
-    if (meta.columns.some((column) => column.column_type === 'Sub-table')) return 'Scope provider read a Table with Sub-tables'
-    return null
-  }
   /** One read at a time, only while the provider runs; any failure refuses the person's scope. */
   async function guarded<R>(work: () => Promise<R>): Promise<R> {
     if (!open || pending) { failed = true; throw new Error('Scope provider reads must be awaited one at a time') }
@@ -153,46 +192,46 @@ async function withScopeReads<T>(binding: ScopeProviderBinding, fn: (documents: 
     pending = run
     try { return await run } catch (error) { failed = true; throw error } finally { pending = undefined }
   }
-  const read = <R>(table: string, work: () => Promise<R>) => guarded(async () => {
-    const refused = await refusal(table)
-    if (refused) throw new Error(refused)
-    return JSON.parse(JSON.stringify(await work())) as R
-  })
   const documents: AppScopeProviderContext['documents'] = Object.freeze({
     // #1247: whether the provider may read a Table now. A Table the instance lacks is not available, and
     // answering so is no failure: it contributes nothing. Reading it anyway is still refused.
     available: (table: string, columns?: readonly string[]) => guarded(async () => {
       if (typeof table !== 'string' || !table || !binding.tables.includes(table)) return false
-      // Not defined on this instance (its app not installed, or the Table not created yet): not available.
-      // A defined Table whose app is turned off still fails, as a read of it would.
-      const [defined] = await sql`select 1 from table_def where name = ${table}`
-      if (!defined) return false
-      if ((await refusal(table)) !== null) return false
+      const there = await reads.once(['available', table, columns], async () => {
+        // Not defined on this instance (its app not installed, or the Table not created yet): not available.
+        // A defined Table whose app is turned off still fails, as a read of it would.
+        const [defined] = await sql`select 1 from table_def where name = ${table}`
+        if (!defined) return false
+        if ((await refusal(binding, table)) !== null) return false
+        if (!columns?.length) return true
+        const meta = await getMeta(table)
+        return columns.every((column) => typeof column === 'string' && meta.columns.some((c) => c.column_name === column))
+      })
       // #1280: and, when asked, every named column is there; an optional one is then confirmed for this run.
-      if (!columns?.length) return true
-      const meta = await getMeta(table)
-      const there = columns.every((column) => typeof column === 'string' && meta.columns.some((c) => c.column_name === column))
-      if (there) for (const column of columns) confirmed.add(`${table}.${column}`)
+      if (there) for (const column of columns ?? []) confirmed.add(`${table}.${column}`)
       return there
     }),
-    get: (table, rowId) => read(table, () => {
+    get: (table, rowId) => guarded(async () => {
       if (typeof rowId !== 'string' || !rowId) throw new Error('A row ID is required')
       // #1280 (Codex round 5): a whole row holds every optional column, so each must be confirmed first.
       const unchecked = (binding.optionalColumns?.[table] ?? []).find((column) => !confirmed.has(`${table}.${column}`))
       if (unchecked) throw new Error(`Scope provider read optional column ${table}.${unchecked} without checking it is there (documents.available)`)
-      return getDoc(table, rowId)
+      return reads.once(['get', table, rowId], async () => {
+        await assertReadable(binding, table)
+        return getDoc(table, rowId)
+      })
     }),
-    list: (table, args = {}) => read(table, async () => {
+    list: (table, args = {}) => guarded(async () => {
       if (args.filters?.some(([, operator]) => operator === 'related' || operator === 'not related')) throw new Error('Scope provider lists do not support related filters')
       const unchecked = await unconfirmed(table, args)
       if (unchecked) throw new Error(`Scope provider read optional column ${table}.${unchecked} without checking it is there (documents.available)`)
-      // #859: retiring a row never changes access, so scope sees retired rows.
-      return (await getList(table, { ...args, with_retired: true })).data
+      return reads.list(table, args)
     }),
   })
   try { return await fn(documents) } finally {
     open = false
     if (pending) { failed = true; await pending.catch(() => {}) }
+    reads.done()
     if (failed) throw new Error('A scope provider read failed')
   }
 }
