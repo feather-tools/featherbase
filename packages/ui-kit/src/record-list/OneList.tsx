@@ -10,15 +10,12 @@ import { Header } from './Header'
 import { Lanes } from './Lanes'
 import { useOpening, type Opening } from './opening'
 import { IconButton, useListKeys, useRangeSelection, useWidth } from './parts'
+import { RecordPanel } from './RecordPanel'
 import { CardRows, TableRows } from './Rows'
 import { NO_GROUPS, TWO_CLICKS, nextListSort, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
 import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const PLAIN: RecordGrouping<never> = { name: NO_GROUPS, label: 'None', groups: (rows) => (rows.length ? [{ key: 'all', title: '', rows }] : []) }
-
-/** What was last searched for, and in which list: it is there again when the same list comes back, and gone once
- *  another one that can be searched has been opened. Not kept between visits. */
-let searched: { name: string; words: string | null } = { name: '', words: null }
 
 /** What the list remembers while it is on the page: its rows as last drawn, the record last seen open, and the last
  *  click, for the second of two. */
@@ -30,6 +27,8 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const phone = useMediaQuery('(width < 48rem)')
   const [own, setOwn] = useState<ListPlace>({ open: null, full: false, layout: null, group: null })
   const place = list.place ?? own
+  // Kept here: a record on the whole page and back leaves the search as it was.
+  const [words, setWords] = useState<string | null>(null)
   const move = (to: Partial<ListPlace>, replace = false) => { if (list.onMove) list.onMove(to, replace); else setOwn((now) => ({ ...now, ...to })) }
   const opening = useOpening({
     name: list.name, table: list.table, start: list.start, besideFor: list.besideFor, layouts, groups: groupings.map((g) => g.name),
@@ -58,14 +57,15 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   }
 
   if (!opening.known) return <div className="min-h-0 min-w-0 flex-1 bg-surface" aria-busy="true" />
-  const record = row && list.record(row, at)
+  const draw = list.record ?? ((row: R, at: RecordAt) => <RecordPanel table={list.table} row={row.row_id} at={at} />)
+  const record = row && draw(row, at)
   if (row && phone && !list.instead) return <Beside phone label={list.recordLabel}><div key={row.row_id} className="contents">{record}</div></Beside>
-  if (row && place.full && !list.instead) return <FullPage key={row.row_id} label={list.recordLabel} onLeave={() => move({ full: false })}>{list.record(row, { ...at, full: true })}</FullPage>
+  if (row && place.full && !list.instead) return <FullPage key={row.row_id} label={list.recordLabel} onLeave={() => move({ full: false })}>{draw(row, { ...at, full: true })}</FullPage>
   const beside = something && !phone && (list.instead ?? record ?? <Missing list={list} onClose={at.close} />)
   const share = cards ? opening.now.cardsWidth : opening.now.width
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
-      {!(list.aside && row) && <ListPane {...{ list, opening, place, gone: Boolean(place.open) && !row, move, memory, phone, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {!(list.aside && row) && <ListPane {...{ list, opening, place, gone: Boolean(place.open) && !row, move, memory, phone, words, setWords, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
       {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
         onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
       {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
@@ -117,15 +117,12 @@ function Divider({ label, now, within: [least, most], onChange }: { label: strin
 interface PaneProps<R extends RecordRow> {
   list: RecordListPieces<R> & { groupings: RecordGrouping<R>[]; layouts: readonly RecordLayout[] }
   opening: Opening; place: ListPlace; /** The open record is not here any more. */ gone: boolean; move: (to: Partial<ListPlace>, replace?: boolean) => void
-  memory: { current: Memory }; phone: boolean; onClose: () => void; style?: { width: string }
+  memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; onClose: () => void; style?: { width: string }
 }
-function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memory, phone, onClose, style }: PaneProps<R>) {
+function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memory, phone, words, setWords, onClose, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
-  const [words, setShownWords] = useState(() => (searched.name === list.name ? searched.words : null)), seeking = (words ?? '').trim()
-  const setWords = (words: string | null) => { searched = { name: list.name, words }; setShownWords(words) }
-  // A search belongs to the list it was typed in: opening another one ends it.
-  useEffect(() => { if (list.search && searched.name !== list.name) searched = { name: list.name, words: null } }, [])
+  const seeking = (words ?? '').trim()
 
   const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
   const grouping = groupings.find((g) => g.name === group) ?? groupings[0]!

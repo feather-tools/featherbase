@@ -44,7 +44,7 @@ export function PickMenu({ anchor, label, wide = true, onClose, children }: { an
 /** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. */
 export interface PickOption { label: string; icon?: ReactNode; on?: boolean; bad?: boolean }
 /** A short list, such as the statuses. The arrow keys move through it. */
-export function ChoiceMenu({ anchor, label, options, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; onPick: (label: string) => void; onClose: () => void }) {
+export function ChoiceMenu({ anchor, label, options, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; onPick: (label: string, at: number) => void; onClose: () => void }) {
   const [at, setAt] = useState(0)
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
@@ -60,7 +60,7 @@ export function ChoiceMenu({ anchor, label, options, onPick, onClose }: { anchor
         }}>
         {options.map(({ label: words, icon, on, bad }, i) => (
           <button key={words} ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2')}
-            onClick={() => onPick(words)}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
+            onClick={() => onPick(words, i)}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
         ))}
       </div>
     </PickMenu>

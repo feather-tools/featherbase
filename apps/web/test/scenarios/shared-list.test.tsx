@@ -1,0 +1,273 @@
+// #1819: the one list on a page of the app "planner", which names its Table of Jobs and nothing else, against the
+// in-process server, as a person with the app's roles. How it is drawn next to the record is for a real browser: jsdom
+// has no layout.
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeEach } from 'vitest'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbase/ui-kit'
+import { grantRole } from 'server/test/fixtures'
+import { scenarioFor } from 'server/test/scenario'
+import { test, expect } from '../pg-test'
+import { installApps, leaveApps, openPage } from '../saved-choice-page'
+
+const scenario = scenarioFor(test, 'shared-list')
+const JOBS = 'planner.job', LONG = { timeout: 15_000 }
+const [FENCE, GATE] = ['Paint the fence', 'Fix the gate']
+
+beforeEach(() => sessionStorage.clear())
+afterEach(leaveApps)
+
+const planner = (createUser: CreateUserFn, name = 'asha', roles = ['Planner']) => createUser({ email: `${name}@example.test`, roles })
+/** Jobs by title and stage, in the order the list has them: a Table's own order is the last changed first. */
+async function jobs(admin: TestClient, ...all: [title: string, stage?: string][]) {
+  await installApps(admin, 'planner')
+  for (const [i, [title, stage = 'Open']] of [...all.entries()].reverse()) await admin.post('/api/save_row', { table: JOBS, row: { row_id: `JOB-${i + 1}`, title, stage } })
+}
+const Jobs = (list: Partial<TablePieces>) => <ToastProvider><RecordList table={JOBS} {...list} /></ToastProvider>
+async function open(as: TestClient, list: Partial<TablePieces> = {}, device = false) {
+  openPage('planner', as, { page: <Jobs {...list} />, device })
+  await screen.findByTestId('record-list', {}, LONG)
+}
+const job = (admin: TestClient, id: string) => admin.get<{ stage: string; updated_at: string }>(`/api/table/${JOBS}/${id}`)
+const rows = () => screen.queryAllByTestId('row').map((row) => within(row).getAllByRole('link')[0]!.textContent)
+const row = (title: string) => screen.getAllByTestId('row').find((row) => within(row).queryByRole('link', { name: title }))!
+const click = (at: Element, detail = 1) => act(async () => { fireEvent.click(at, { detail }) })
+const press = (key: string) => act(async () => { fireEvent.keyDown(document.body, { key }) })
+const choose = async (name: string) => click(await screen.findByRole('menuitem', { name }))
+/** What is open, by its heading. */
+const opened = (where: 'beside' | 'beside-cards' | 'full-page', title: string) => waitFor(async () => expect(within(screen.getByTestId(where)).getByRole('heading', { name: title })).toBeInTheDocument(), LONG)
+const layoutNow = () => ['table', 'board', 'cards'].find((layout) => screen.getByTestId(`layout-${layout}`).getAttribute('aria-pressed') === 'true')
+async function drop(title: string, on: string) {
+  const dataTransfer = { setData() {}, effectAllowed: '' }, tile = screen.getAllByTestId('tile').find((tile) => tile.textContent!.includes(title))!
+  await act(async () => { fireEvent.dragStart(tile, { dataTransfer }) })
+  await act(async () => { fireEvent.drop(screen.getByRole('region', { name: on }), { dataTransfer }) })
+}
+
+scenario('A page names a Table and gets its list', async ({ admin, createUser }, step) => {
+  await step('the app "planner" with the Jobs "Paint the fence" and "Fix the gate"', () => jobs(admin, [FENCE], [GATE]))
+  await step('the user opens a page that only names the Table', async () => open(await planner(createUser)))
+  await step('the list shows both Jobs in a table without groups', async () => {
+    expect(rows()).toEqual([FENCE, GATE])
+    expect(screen.getByTestId('table')).toBeInTheDocument()
+    expect(screen.queryByRole('rowheader')).toBeNull()
+    expect(layoutNow()).toBe('table')
+  })
+  await step('it offers to group them by "Stage"', async () => {
+    await click(screen.getByTestId('group-by'))
+    expect((await screen.findAllByRole('menuitem')).map((x) => x.textContent)).toEqual(['None', 'Stage'])
+  })
+})
+
+scenario('Group the Jobs by stage', async ({ admin, createUser }, step) => {
+  await step('two Jobs in the stage "Open" and one in "Done"', () => jobs(admin, [FENCE], [GATE], ['Sweep the yard', 'Done']))
+  await open(await planner(createUser))
+  await step('the user groups the list by "Stage"', async () => { await click(screen.getByTestId('group-by')); await choose('Stage') })
+  const groups = () => screen.getAllByTestId('group').map((group) => [group.getAttribute('aria-label'), within(group).getByTestId('count').textContent, within(group).getAllByTestId('row').length])
+  await step('the group "Open" has 2 Jobs and the group "Done" has 1', () => expect(groups()).toEqual([['Open', '2', 2], ['Done', '1', 1]]))
+  await step('the list says which Jobs are in each', () => expect(within(screen.getAllByTestId('group')[1]!).getByRole('link', { name: 'Sweep the yard' })).toBeInTheDocument())
+})
+
+scenario('Look through the Jobs from the keyboard', async ({ admin, createUser }, step) => {
+  await step('the Jobs "Paint the fence" and "Fix the gate" in a list', () => jobs(admin, [FENCE], [GATE]))
+  await open(await planner(createUser), { start: { beside: false } })
+  expect(screen.queryByTestId('beside')).toBeNull()
+  await step('the user clicks "Paint the fence"', () => click(row(FENCE)))
+  await step('it opens beside the list', async () => { await opened('beside', FENCE); expect(rows()).toHaveLength(2) })
+  await step('the user presses the down arrow', () => press('ArrowDown'))
+  await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))
+  await step('the user clicks "Fix the gate" twice', async () => { await click(row(GATE)); await click(row(GATE), 2) })
+  await step('it has the whole page', async () => { await opened('full-page', GATE); expect(rows()).toHaveLength(0) })
+  await step('the user presses Escape twice', () => press('Escape'))
+  await step('it is first beside the list again, and then closed', async () => {
+    await opened('beside', GATE)
+    await press('Escape')
+    expect(screen.queryByTestId('beside')).toBeNull()
+    expect(rows()).toHaveLength(2)
+  })
+})
+
+scenario('The next record opens when the open one leaves', async ({ admin, createUser }, step) => {
+  await step('a list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it', async () => {
+    await jobs(admin, [FENCE], [GATE], ['Sweep the yard'])
+    await open(await planner(createUser), { where: [['stage', '=', 'Open']] })
+    await opened('beside', FENCE)
+  })
+  await step('"Paint the fence" is done and leaves the list', async () => {
+    await click(within(row(FENCE)).getByTestId('cell-stage'))
+    await choose('Done')
+    await waitFor(() => expect(rows()).toEqual([GATE, 'Sweep the yard']), LONG)
+  })
+  await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))
+})
+
+scenario('Read a Job beside the list', async ({ admin, createUser }, step) => {
+  await step('the Job "Paint the fence" in the stage "Open"', async () => {
+    await jobs(admin, [FENCE])
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: JOBS, property: 'enable_discussion', value: 'true' } })
+    await grantRole(admin, { table: 'Comment', role: 'Planner', can_read: true, can_create: true })
+  })
+  await step('the user opens it beside the list', async () => { await open(await planner(createUser)); await opened('beside', FENCE) })
+  const right = () => within(screen.getByTestId('beside'))
+  await step('the right side shows its number, its title and "Stage" with "Open"', () => {
+    expect(right().getByRole('link', { name: 'JOB-1' })).toBeInTheDocument()
+    expect(right().getByText('Stage').nextElementSibling).toHaveTextContent('Open')
+  })
+  await step('below them the user can write a comment', async () => expect(await right().findByTestId('comment-input', {}, LONG)).toBeInTheDocument())
+})
+
+scenario('Read the Jobs as cards', async ({ admin, createUser }, step) => {
+  await step('the Jobs "Paint the fence" and "Fix the gate" in a list', () => jobs(admin, [FENCE], [GATE]))
+  await open(await planner(createUser), { start: { beside: false } })
+  await step('the user chooses cards', () => click(screen.getByTestId('layout-cards')))
+  await step('the first Job is open, with every Job as a card beside it', async () => {
+    await opened('beside-cards', FENCE)
+    expect(within(screen.getByTestId('cards')).getAllByTestId('row')).toHaveLength(2)
+    expect(screen.queryByTestId('table')).toBeNull()
+  })
+  await step('the user clicks the card "Fix the gate"', () => click(row(GATE)))
+  await step('"Fix the gate" is open beside the cards', () => opened('beside-cards', GATE))
+})
+
+/** Asha has Paint the fence at Open, and changes it to Doing in its row. */
+async function changedToDoing(admin: TestClient, createUser: CreateUserFn) {
+  await open(await planner(createUser))
+  await click(within(row(FENCE)).getByTestId('cell-stage'))
+  await choose('Doing')
+  await waitFor(() => expect(screen.getByTestId('said')).toHaveTextContent('"Paint the fence" now has Stage: Doing'), LONG)
+  expect((await job(admin, 'JOB-1')).stage).toBe('Doing')
+}
+
+scenario('Change a stage and undo it', async ({ admin, createUser }, step) => {
+  await step('the Job "Paint the fence" in the stage "Open"', () => jobs(admin, [FENCE]))
+  await step('the user changes its stage to "Doing" in the row', () => changedToDoing(admin, createUser))
+  await step('the Job is in the stage "Doing"', () => expect(within(row(FENCE)).getByTestId('cell-stage')).toHaveTextContent('Doing'))
+  await step('the user undoes it', () => click(screen.getByTestId('undo')))
+  await step('the Job is in the stage "Open"', async () => {
+    await waitFor(async () => expect((await job(admin, 'JOB-1')).stage).toBe('Open'), LONG)
+    await waitFor(() => expect(within(row(FENCE)).getByTestId('cell-stage')).toHaveTextContent('Open'), LONG)
+  })
+})
+
+scenario('Someone else has changed it since', async ({ admin, createUser }, step) => {
+  await step('the user changed the stage of "Paint the fence" from "Open" to "Doing" in the row', async () => { await jobs(admin, [FENCE]); await changedToDoing(admin, createUser) })
+  await step('someone else has since changed it to "Done"', async () => { await admin.post('/api/save_row', { table: JOBS, row: { ...await job(admin, 'JOB-1'), stage: 'Done' } }) })
+  await step('the user undoes their change', () => click(screen.getByTestId('undo')))
+  await step('the Job is still in the stage "Done"', async () => {
+    await waitFor(() => expect(within(row(FENCE)).getByTestId('cell-stage')).toHaveTextContent('Done'), LONG)
+    expect((await job(admin, 'JOB-1')).stage).toBe('Done')
+  })
+  await step('the user is told it was changed since', () => expect(screen.getByText('"Paint the fence" has been changed since, so it was not undone')).toBeInTheDocument())
+})
+
+scenario('A user who may not change a Job can\'t move its card', async ({ admin, createUser }, step) => {
+  let reader: TestClient, asha: TestClient
+  await step('a user who may read the Jobs but not change them', async () => { await jobs(admin, [FENCE]); reader = await planner(createUser, 'bala', []); asha = await planner(createUser) })
+  await step('that user opens the board of Jobs', () => open(reader, { start: { layout: 'board' } }))
+  await step('the card "Paint the fence" can\'t be picked up', async () => {
+    expect(screen.getByTestId('tile')).toHaveAttribute('draggable', 'false')
+    // The same card, for someone who may.
+    await open(asha, { start: { layout: 'board' } })
+    expect(screen.getByTestId('tile')).toHaveAttribute('draggable', 'true')
+  })
+})
+
+scenario('The app asks before it saves', async ({ admin, createUser }, step) => {
+  function Asks() {
+    const [ask, setAsk] = useState<{ save: () => Promise<boolean> } | null>(null)
+    return <>
+      <Jobs start={{ layout: 'board' }} onDrop={({ value, save }) => (value === 'Done' ? setAsk({ save }) : void save())} />
+      {ask && <div role="dialog" aria-label="Is it paid?"><Button onClick={() => { setAsk(null); void ask.save() }}>Yes</Button></div>}
+    </>
+  }
+  await step('a board of Jobs on a page that asks "Is it paid?" before a Job is done', async () => {
+    await jobs(admin, [FENCE])
+    openPage('planner', await planner(createUser), { page: <Asks /> })
+    await screen.findByTestId('board', {}, LONG)
+  })
+  await step('the user drops "Paint the fence" on "Done"', () => drop(FENCE, 'Done'))
+  await step('the Job is still in the stage "Open" while the question stands', async () => {
+    expect(screen.getByRole('dialog', { name: 'Is it paid?' })).toBeInTheDocument()
+    expect((await job(admin, 'JOB-1')).stage).toBe('Open')
+  })
+  await step('the user answers yes', () => click(screen.getByRole('button', { name: 'Yes' })))
+  await step('the Job is in the stage "Done"', async () => {
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Done' })).getByTestId('tile')).toHaveTextContent(FENCE), LONG)
+    expect((await job(admin, 'JOB-1')).stage).toBe('Done')
+  })
+})
+
+scenario('Find a Job by two words', async ({ admin, createUser }, step) => {
+  await step('the Jobs "Paint the fence", "Paint the gate" and "Fix the gate"', () => jobs(admin, [FENCE], ['Paint the gate'], [GATE]))
+  await open(await planner(createUser))
+  await step('the user searches for "gate paint"', async () => { await press('/'); await act(async () => { fireEvent.change(screen.getByTestId('search-box'), { target: { value: 'gate paint' } }) }) })
+  await step('only "Paint the gate" is listed', () => expect(rows()).toEqual(['Paint the gate']))
+})
+
+scenario('Pick three Jobs with two clicks', async ({ admin, createUser }, step) => {
+  let picked: string[] = []
+  await step('a list of four Jobs on a page that acts on picked Jobs', async () => {
+    await jobs(admin, ['One'], ['Two'], ['Three'], ['Four'])
+    await open(await planner(createUser), { picked: ({ rows }) => { picked = rows.map((r) => r.row_id); return <Button>Archive</Button> } })
+  })
+  await step('the user picks the first Job, and the third while holding Shift', async () => {
+    const boxes = screen.getAllByTestId('pick')
+    await click(boxes[0]!)
+    await act(async () => { fireEvent.click(boxes[2]!, { shiftKey: true }) })
+  })
+  await step('three Jobs are picked', () => {
+    expect(within(screen.getByTestId('selection-bar')).getByText('3 selected')).toBeInTheDocument()
+    expect(picked).toEqual(['JOB-1', 'JOB-2', 'JOB-3'])
+  })
+})
+
+scenario('The site\'s default reaches whoever has not chosen', async ({ admin, createUser }, step) => {
+  const list: Partial<TablePieces> = { name: 'jobs', start: { group: 'stage' } }
+  let asha: TestClient, bala: TestClient
+  await step('a page of Jobs whose app starts it as a table grouped by "Stage"', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    asha = await planner(createUser)
+    bala = await planner(createUser, 'bala')
+    await open(bala, list)
+    expect(layoutNow()).toBe('table')
+    expect(screen.getByTestId('group')).toHaveAttribute('aria-label', 'Open')
+  })
+  await step('Asha chose the board there, and Bala chose nothing', async () => {
+    await open(asha, list)
+    await click(screen.getByTestId('layout-board'))
+    await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.layout'), LONG)
+  })
+  await step('a System Manager makes cards the site\'s default for that page', () => admin.put(`/api/table_view_default/${JOBS}`, { page: 'planner:jobs', settings: { layout: 'cards' } }))
+  await step('the page opens as a board for Asha', async () => { await open(asha, list, true); expect(layoutNow()).toBe('board') })
+  await step('it opens as cards for Bala, still grouped by "Stage"', async () => {
+    await open(bala, list, true)
+    expect(layoutNow()).toBe('cards')
+    expect(screen.getByTestId('group')).toHaveAttribute('aria-label', 'Open')
+  })
+  await step('Asha goes back to the default', async () => { await open(asha, list, true); await click(screen.getByTestId('to-default')) })
+  await step('the page opens as cards for her too', async () => {
+    expect(layoutNow()).toBe('cards')
+    await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).not.toHaveProperty('list\\.layout'), LONG)
+    await open(asha, list, true)
+    expect(layoutNow()).toBe('cards')
+  })
+})
+
+scenario('A link shows its own layout and changes nobody\'s choice', async ({ admin, createUser }, step) => {
+  let asha: TestClient
+  const at = (layout: 'board' | null) => ({ place: { open: null, full: false, layout, group: null }, onMove: () => {} })
+  await step('Asha left the page of Jobs as a table', async () => {
+    await jobs(admin, [FENCE])
+    asha = await planner(createUser)
+    await open(asha, { start: { layout: 'cards' } })
+    await click(screen.getByTestId('layout-table'))
+    await waitFor(async () => expect(JSON.stringify((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices)).toContain('table'), LONG)
+  })
+  await step('she opens a link to it as a board', () => open(asha, { start: { layout: 'cards' }, ...at('board') }))
+  await step('it shows the board', () => expect(screen.getByTestId('board')).toBeInTheDocument())
+  await step('without the link the page still opens as a table for her', async () => {
+    cleanup()
+    await open(asha, { start: { layout: 'cards' }, ...at(null) }, true)
+    expect(layoutNow()).toBe('table')
+  })
+})
