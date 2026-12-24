@@ -30,10 +30,9 @@ for nothing.
 
 An app SHALL be able to declare named jobs. A job SHALL say which of the app's pages it opens, what its holders may
 do with each of the app's Tables (view, add, edit and delete: no, their own, or all) and which of the app's actions
-they may use. A level SHALL be a set of jobs, and its holders SHALL have what its jobs allow, added together. Every
-Table of an app SHALL also have a View job and a Change job that no author writes. The server SHALL hold to a job
-for reading, lists, search, saving, deleting, importing, exporting and connected assistants alike. A job SHALL NOT
-allow editing or deleting more records than it allows viewing.
+they may use. A level SHALL be a set of jobs, and its holders SHALL have what its jobs allow, added together. The
+server SHALL hold to a job for reading, lists, search, saving, deleting, importing, exporting and connected
+assistants alike.
 
 #### Scenario: Their own and all
 
@@ -45,6 +44,12 @@ allow editing or deleting more records than it allows viewing.
 
 - **WHEN** a level holds the jobs File Claims and Decide Claims
 - **THEN** its holder can file a claim of their own and approve someone else's
+
+### Requirement: Every Table has its own jobs
+
+Every Table of an app SHALL have a View job and a Change job that no author writes. A declared job SHALL NOT allow
+editing or deleting more records than it allows viewing, and a declaration that breaks a rule SHALL be refused when
+the app is checked.
 
 #### Scenario: A Table's own jobs
 
@@ -129,16 +134,20 @@ back.
 
 The Admin SHALL appear in the list of apps, with jobs and no levels. A person who holds one of its jobs SHALL be
 able to open the Admin, SHALL be offered only the pages their jobs open, and SHALL be refused every other
-management page and request. Two jobs SHALL exist. **Link MotherDuck Accounts** SHALL open the page of that name,
-answer its requests, let its holder read MotherDuck Accounts and set only the Person of one, and show them only the
-names and identity lines of people that the page needs. **Watch Health And Jobs** SHALL open Instance Health and
-Jobs, and let its holder run a failed job again. A System Manager SHALL have every job.
+management page and request. A System Manager SHALL have every job.
 
 #### Scenario: One job in the Admin
 
 - **WHEN** a person who holds only Link MotherDuck Accounts signs in
 - **THEN** they can open that page and link an account to a person, and they are refused Instance Health, Jobs,
   Apps, Settings and every other management request
+
+### Requirement: The Admin's two jobs
+
+Two Admin jobs SHALL exist. **Link MotherDuck Accounts** SHALL open the page of that name, answer its requests, let
+its holder read MotherDuck Accounts and set only the Person of one, and show them only the names and identity lines
+of people that the page needs. **Watch Health And Jobs** SHALL open Instance Health and Jobs, and let its holder
+run a failed job again.
 
 #### Scenario: Only the Person of an account
 

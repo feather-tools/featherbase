@@ -10,15 +10,15 @@
 
 ## 2. Rework to the agreed design: jobs (24-Dec-2026)
 
-- [ ] 2.1 Jobs in `rights`: pages, records and actions together; a level is a set of jobs; View and Change for
+- [x] 2.1 Jobs in `rights`: pages, records and actions together; a level is a set of jobs; View and Change for
       every Table without being written (migration 0219 replaces the first draft's three tables)
-- [ ] 2.2 Access given to a person or to a role; one more job with a reason and an end date
-- [ ] 2.3 The Admin as an app with two jobs: Link MotherDuck Accounts, Watch Health And Jobs
-- [ ] 2.4 What is never a job, refused when declared
-- [ ] 2.5 A refusal names the job; the word "Job" kept in one place
-- [ ] 2.6 Screens: levels as sets of jobs, a job opened as a grid, give to a role, Why with its sources
-- [ ] 2.7 Claims declares jobs (File Claims, Decide Claims, Pay Claims); the trial site and its made-up people
-- [ ] 2.8 Checked in a headless browser as each made-up person, and over HTTP for the refusals
+- [x] 2.2 Access given to a person or to a role; one more job with a reason and an end date
+- [x] 2.3 The Admin as an app with two jobs: Link MotherDuck Accounts, Watch Health And Jobs
+- [x] 2.4 What is never a job, refused when declared
+- [x] 2.5 A refusal names the job; the word "Job" kept in one place
+- [x] 2.6 Screens: levels as sets of jobs, a job opened as a grid, give to a role, Why with its sources
+- [x] 2.7 Claims declares jobs (File Claims, Decide Claims, Pay Claims); the trial site and its made-up people
+- [x] 2.8 Checked in a headless browser as each made-up person, and over HTTP for the refusals
 
 ## 3. Hand-off
 
