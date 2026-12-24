@@ -3,8 +3,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { DISPLAY_DEFAULTS } from 'shared'
-import { PlatformProvider, PlatformRefusal, TableList, forgetOpens, type PlatformCalls } from '@featherbase/ui-kit'
+import { DISPLAY_DEFAULTS, UNSEEN_ROW } from 'shared'
+import { PlatformProvider, PlatformRefusal, TableList, FilterWords, forgetOpens, forgetPlatformReads, type PlatformCalls, type TableListShape } from '@featherbase/ui-kit'
 
 const TABLE = 'pantry.item'
 const column = (column_name: string, column_type: string, more: Record<string, unknown> = {}) => ({
@@ -125,10 +125,12 @@ function renderList() {
     post: post as PlatformCalls['post'], patch: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T,
     upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
-  const list = (table: string) => <PlatformProvider calls={calls}><TableList table={table} /></PlatformProvider>
+  const list = (table: string, shape: TableListShape = {}) => <PlatformProvider calls={calls}><TableList table={table} {...shape} /></PlatformProvider>
   const place = () => render(list(TABLE))
   const { rerender } = place()
-  return { get, put, post, place, show: (table: string) => rerender(list(table)) }
+  return { get, put, post, place, show: (table: string) => rerender(list(table)),
+    /** The list as a page shapes it. */
+    page: (shape: TableListShape) => render(list(TABLE, shape)) }
 }
 
 /** Each row's name, as its first cell's record link reads (a retired row's badge stands beside it). */
@@ -843,4 +845,111 @@ test('nothing more is asked about the rows a delete is done with', async () => {
   await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
   await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
   expect(asked()).toBe(askedBefore)
+})
+
+test('a sort that could not be kept is said, until one is', async () => {
+  const { put } = renderList()
+  await rowsShown(['Item 25'])
+  put.mockRejectedValueOnce(new PlatformRefusal('unavailable', 500))
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  expect(await screen.findByTestId('list-settings-error')).toHaveTextContent("Couldn't save how this list is sorted")
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  await waitFor(() => expect(screen.queryByTestId('list-settings-error')).not.toBeInTheDocument())
+})
+
+test("until the person's saved settings are here, a Status or a density pressed is not taken over them", async () => {
+  own = { status: 'all' }
+  const { get, put, place } = renderList()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+  cleanup()
+  forgetPlatformReads()
+  let answer!: () => void
+  const waiting = new Promise<void>((resolve) => { answer = resolve })
+  const answered = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => { if (path === `/api/user_settings/${TABLE}`) await waiting; return answered(path) as never })
+  place()
+  await userEvent.click(within(await screen.findByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await openViews()
+  await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
+  answer()
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+  expect(put).not.toHaveBeenCalled()
+})
+
+test('a choice made here goes with a reset, and a reset that could not be kept is said', async () => {
+  const { post } = renderList()
+  await rowsShown(['Item 25'])
+  await openViews()
+  await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
+  expect(screen.getByTestId('list-rows').querySelector('td')!.className).toMatch(/\bh-8\b/)
+  post.mockRejectedValueOnce(new PlatformRefusal('unavailable', 500))
+  own = null
+  await userEvent.click(await screen.findByRole('button', { name: "Reset to the Table's Default" }))
+  await screen.findByTestId('list-settings-error')
+})
+
+test("a list a page has shaped keeps nothing for the person, and a reset puts it back as the page shaped it", async () => {
+  const { put, post, page } = renderList()
+  await rowsShown(['Item 25'])
+  cleanup()
+  put.mockClear()
+  page({ columns: ['item_name', 'quantity'], sort: { field: 'quantity', dir: 'asc' } })
+  await rowsShown(['Apricots'])
+  await userEvent.click(screen.getByTestId('col-quantity'))
+  await rowsShown(['Item 25'])
+  await openViews()
+  await userEvent.click(screen.getByRole('button', { name: "Reset to the Table's Default" }))
+  await rowsShown(['Apricots'])
+  expect(address().get('list.sort')).toBeNull()
+  expect(put).not.toHaveBeenCalled()
+  expect(post).not.toHaveBeenCalledWith(`/api/user_settings/${TABLE}/reset`, {})
+})
+
+test('a row with nothing in its first column is named by its Row ID', async () => {
+  const { get } = renderList()
+  const answered = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => (path.startsWith(`/api/table/${TABLE}?`) ? { data: [{ ...ROWS[0], item_name: '' }], total: 1 } : await answered(path)) as never)
+  await userEvent.click(await screen.findByTestId('col-quantity'))
+  await rowsShown(['ITEM-01'])
+})
+
+test("a link to a row of any Table leads to the Table its row names, and to none where it names none", async () => {
+  meta = { ...META, columns: [...META.columns, column('about_table', 'Data', { in_list_view: false }), column('about', 'Reference', { table_column: 'about_table' })] } as typeof META
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  const { get } = renderList()
+  const answered = get.getMockImplementation()!
+  get.mockImplementation(async (path: string) => (path.startsWith(`/api/table/${TABLE}?`)
+    ? { data: [{ ...ROWS[0], about_table: 'pantry.supplier', about: 'SUP-1' }, { ...ROWS[1], about_table: null, about: 'SUP-2' }], total: 2 } : await answered(path)) as never)
+  await userEvent.click(await screen.findByTestId('col-quantity'))
+  expect(await screen.findByRole('link', { name: 'Hillside Farm' })).toHaveAttribute('href', expect.stringContaining('SUP-1'))
+  expect(within(screen.getByTestId('list-rows')).getByText('SUP-2').closest('a')).toBeNull()
+})
+
+test('a list its filters leave empty says so, and offers to take them off', async () => {
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent('[["item_name","=","Nothing"]]')}`)
+  renderList()
+  expect(await screen.findByText('No Rows Match These Filters')).toBeInTheDocument()
+  await userEvent.click(screen.getByTestId('list-empty-clear'))
+  await rowsShown(['Item 25'])
+})
+
+test('Save As View, beside the chips, names the filters on now', async () => {
+  history.replaceState(null, '', `/pantry/?list.filters=${encodeURIComponent('[["quantity",">",20]]')}`)
+  const { post } = renderList()
+  await rowsShown(['Item 25'])
+  await userEvent.click(screen.getByTestId('filter-save-view'))
+  await userEvent.type(await screen.findByRole('textbox', { name: /name/i }), 'Plenty{Enter}')
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/api/saved_views', expect.objectContaining({ label: 'Plenty', filters: [['quantity', '>', 20]] })))
+})
+
+test('a filter inside another control names its linked row in plain words, and one with no name to give as unseen', async () => {
+  titles = [{ table: 'pantry.supplier', row_id: 'SUP-1', title: 'Hillside Farm' }]
+  const { get, post } = renderList()
+  render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}>
+    <button><FilterWords meta={WITH_SUPPLIER as never} filter={['supplier', '=', 'SUP-1']} /></button><button><FilterWords meta={WITH_SUPPLIER as never} filter={['supplier', '=', 'SUP-9']} /></button>
+  </PlatformProvider>)
+  const button = await screen.findByRole('button', { name: 'Supplier: Hillside Farm' })
+  expect(button.querySelector('a')).toBeNull()
+  await screen.findByRole('button', { name: `Supplier: ${UNSEEN_ROW}` })
 })

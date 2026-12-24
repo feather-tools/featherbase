@@ -4,7 +4,7 @@ import type { Context, Hono } from 'hono'
 import { PAGE_FRAME } from 'shared'
 import { MODULES_ROUTE, modulesManifest, platformModulesMarkup, type ModulesManifest } from './platform-modules'
 
-export function pageFrameDocument(manifest: ModulesManifest): string {
+function pageFrameDocument(manifest: ModulesManifest): string {
   const file = (name: string) => `${MODULES_ROUTE}/${manifest.version}/${name}`
   // The look kit's classes sit above the kit's own layer, whose reset would otherwise undo them, and below the page's own style.
   return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">`
@@ -14,9 +14,9 @@ export function pageFrameDocument(manifest: ModulesManifest): string {
     + `<script src="${file('page-look.js')}"></script><script type="module" src="${file('page-frame.js')}"></script></head><body></body></html>`
 }
 
-export function servePageFrame(app: Hono<any>): void {
+export function servePageFrame(app: Hono<any>, dir?: string): void {
   app.get(PAGE_FRAME, (c: Context) => {
-    const manifest = modulesManifest()
+    const manifest = modulesManifest(dir)
     if (!manifest) return c.text('The platform\'s modules are not built. Run: pnpm --filter web build:modules', 503)
     return c.html(pageFrameDocument(manifest), 200, { 'Cache-Control': 'no-cache' })
   })

@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { expectStatus, grantRole, makePerson, makeTable } from './fixtures'
 import { sql } from '../src/db'
@@ -119,6 +120,17 @@ describe('POST /api/row_titles', () => {
       ],
     })
     expect(mixed.titles.map((t) => t.row_id)).toEqual(['1517|040802006'])
+  })
+
+  test('a row its Table keeps private gives no title, though a share names it', async ({ admin, createUser }) => {
+    await makeTable(admin, { name: 'Row Title Brief', title_column: 'title', access_policy: { version: 1, roles: ['Brief Member'], shared_column: 'shared' }, columns: ['title', 'shared:Check'] })
+    await grantRole(admin, { table: 'Row Title Brief', role: 'Brief Member', can_read: true, can_create: true })
+    const [owner, outsider] = [await createUser({ roles: ['Brief Member'] }), await createUser({ roles: [] })]
+    const { row_id } = await owner.post<{ row_id: string }>('/api/save_row', { table: 'Row Title Brief', row: { title: 'Plan' } })
+    await sql`insert into share (row_id, share_table, share_name, person, read) values ('title-share', 'Row Title Brief', ${row_id}, ${outsider.user!}, true)`
+    const titles = (who: TestClient) => who.post<Titles>('/api/row_titles', { rows: [{ table: 'Row Title Brief', row_id }] })
+    expect((await titles(outsider)).titles).toEqual([])
+    expect((await titles(owner)).titles.map((t) => t.title)).toEqual(['Plan'])
   })
 
   test('a malformed body is refused', async ({ admin }) => {

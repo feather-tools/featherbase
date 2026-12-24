@@ -138,3 +138,12 @@ test("Refresh whose read fails keeps what was typed and the notice", async () =>
   expect(screen.getByLabelText('Label')).toHaveValue('Frozen')
   expect(screen.getByText('This record was changed in another session.')).toBeInTheDocument()
 })
+
+test('a save asked for before the record has come saves nothing', async () => {
+  const { calls, saves } = server()
+  let form!: ReturnType<typeof useRecordForm>
+  function Bin() { form = useRecordForm({ table: 'shelves.bin', row: 'BIN-1' }); return null }
+  render(<PlatformProvider calls={calls}><Bin /></PlatformProvider>)
+  expect(await form.save()).toBe(false)
+  expect(saves).toEqual([])
+})
