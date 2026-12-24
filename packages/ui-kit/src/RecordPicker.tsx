@@ -357,6 +357,8 @@ export function RecordPicker({
         aria-expanded={open}
         placeholder={forFilter ? `Filter ${fieldName}…` : placeholder ?? `Search ${fieldName}…`}
         value={shown}
+        // A person's line can be longer than its box.
+        title={picker.peopleSearch && query === null ? person.line ?? undefined : undefined}
         onMouseDown={() => { clicked.current = true }}
         // Focus doesn't fire again on a box that kept it, as after Escape.
         onClick={() => { if (!open) search(query ?? (picker.labelField ? '' : shown)) }}

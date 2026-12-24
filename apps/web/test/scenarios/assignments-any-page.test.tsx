@@ -54,7 +54,9 @@ async function inTheAdmin(as: Admin, row: string) {
   return screen.findByTestId('assignments-panel', {}, LONG)
 }
 
-const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee').map((a) => a.textContent)
+/** Each assignee's name; who they are beside it (#1810) depends on the viewer. */
+const names = (panel: HTMLElement) => within(panel).queryAllByTestId('assignee').map((a) =>
+  a.textContent.slice(0, a.textContent.length - (within(a).queryByTestId('person-meta')?.textContent.length ?? 0)))
 /** What the bell tells a person. */
 const told = async (person: Admin) => (await person.get<{ count: number }>('/api/unread_count')).count
 

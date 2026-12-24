@@ -172,6 +172,7 @@ test('chosen people read who they are, as the list did and never by their id, al
     <Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" forFilter /><Held person start="Administrator" />
   </PlatformProvider>)
   await waitFor(() => expect(screen.getAllByRole('combobox').map((box) => (box as HTMLInputElement).value)).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao', 'Ben Ortiz', 'Administrator']))
+  expect(screen.getAllByRole('combobox')[0]).toHaveAttribute('title', 'Ben Ortiz · KL-7 · Staff at North Yard')
   expect(posts).toEqual([['/api/people/labels', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb', 'psn_aaaaaaaaaaaaaaaaaaaa'] }]])
 })
 
