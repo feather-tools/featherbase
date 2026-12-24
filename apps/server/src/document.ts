@@ -28,7 +28,7 @@ import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApprovers
 import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
-import { maySeeFile, rememberFileColumns } from './file-columns'
+import { heldFiles, maySeeFile, openFilePaths, rememberFileColumns } from './file-columns'
 import { hangsOnHiddenNote, noteHiddenFrom } from './private-notes'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
@@ -493,6 +493,11 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   if (await isPrivileged(user) && !(await hasMandatoryRowAccess(String(row.ref_table ?? ''), String(row.ref_name ?? '')))) return
   const refTable = row.ref_table ? String(row.ref_table) : ''
   const refName = row.ref_name ? String(row.ref_name) : ''
+  // #1751: one chosen for a column of a record not saved yet is its uploader's, and theirs who may read that column.
+  if (table === 'File' && refTable && !refName && row.ref_column && row.created_by !== user) {
+    const forTable = await getMeta(refTable).catch(() => null)
+    if (!forTable || !(await openFilePaths(user, forTable)).open.includes(String(row.ref_column))) throw await refused()
+  }
   if (!refTable || !refName) return
   // A comment or file may sit on a comment, edit or file that is itself on a
   // plain row, one level deep (assertAttachedTarget); a deeper chain, which
@@ -1483,8 +1488,7 @@ async function updateDoc(
       await lockCoreDocumentTargets(stx, meta, { ...existing, ...dbRow }, user, existing as RowValues)
       await validateLinks(stx, meta, dbRow, user, '', existing as RowValues)
       attemptedRow = dbRow
-      // #1751: before the change, for the files it takes out of their columns.
-      await rememberFileColumns(stx, meta, name, String(existing.created_by), user)
+      const filesBefore = await heldFiles(stx, meta, name)
       const [updated] = await tx`
         update ${tx(table)} set ${tx(dbRow)} where ${tx(meta.row_key)} = ${name} returning *`
       // #465 D5: judged on the row as written (after hooks and scripts)
@@ -1503,7 +1507,7 @@ async function updateDoc(
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
       await tieChosenFiles(stx, meta, updated as RowValues, user)
-      await rememberFileColumns(stx, meta, name, String(existing.created_by), user)
+      await rememberFileColumns(stx, meta, name, String(existing.created_by), user, filesBefore)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)

@@ -3,12 +3,14 @@
 // left the column: replaced, cleared, its line deleted, or chosen on a form that was never saved.
 import { sql } from './db'
 import { fileColumns, getMeta, type TableMeta } from './meta'
-import { includesColumn, isSharedWith } from './permissions'
-import { FULL_READER, readerFor, seesEveryColumn, type RowReader } from './row-readers'
+import { includesColumn, isPrivileged, isSharedWith } from './permissions'
+import { FULL_READER, readerFor, type RowReader } from './row-readers'
 import { boundFetchDoc, isBound } from './sources/dispatch'
 import { tableRelation } from './table-engine'
 
 type RowValues = Record<string, unknown>
+/** File addresses, by the path of the column that holds them. */
+type HeldFiles = Map<string, Set<string>>
 
 /** The file columns of a Table and of its sub-tables, by the path a file remembers. `open`: whether this reader may
  *  read what is in it. */
@@ -29,11 +31,11 @@ async function filePaths(meta: TableMeta, reader: RowReader): Promise<{ path: st
   return paths
 }
 
-/** Which file columns' files `user` may read on the rows of `meta` that `createdBy` made. `every`: they read every
- *  column, so also a file whose column is gone from the Table, of which nobody can say who might read it. */
+/** Which file columns' files `user` may read on the rows of `meta` that `createdBy` made. `every`: a System
+ *  Manager reads them all, so also a file whose restricted column was taken off the Table: nobody can say who else might. */
 export async function openFilePaths(user: string, meta: TableMeta, createdBy = ''): Promise<{ open: string[]; every: boolean }> {
   const paths = await filePaths(meta, await readerFor(user, meta.name, 'read', createdBy))
-  return { open: paths.filter((path) => path.open).map((path) => path.path), every: await seesEveryColumn(user, meta, createdBy) }
+  return { open: paths.filter((path) => path.open).map((path) => path.path), every: await isPrivileged(user) }
 }
 
 /** The record a row is, or (#1735) is a line of: what is on a sub-table row is on the record that row is on. `grid`: the
@@ -46,7 +48,7 @@ export async function recordOf(table: string, row: string): Promise<{ table: str
 }
 
 /** What each of the record's file columns holds now, as stored. */
-async function held(tx: typeof sql, meta: TableMeta, row: string): Promise<Map<string, Set<string>>> {
+export async function heldFiles(tx: typeof sql, meta: TableMeta, row: string): Promise<HeldFiles> {
   const now = new Map<string, Set<string>>()
   const add = (path: string, value: unknown) => {
     if (typeof value === 'string' && value) now.set(path, (now.get(path) ?? new Set()).add(value))
@@ -80,7 +82,7 @@ export async function filesSeenOn(table: string, row: string, user: string): Pro
   if (every) return () => true
   const shown = new Set(open)
   // A file stored before files remembered their column is covered while a column it may not be read in still holds it.
-  const covered = new Set([...await held(sql, meta, row)].flatMap(([path, urls]) => (shown.has(path) ? [] : [...urls])))
+  const covered = new Set([...await heldFiles(sql, meta, row)].flatMap(([path, urls]) => (shown.has(path) ? [] : [...urls])))
   return (file) => (file.ref_column ? shown.has(String(file.ref_column)) : !covered.has(String(file.file_url)))
 }
 
@@ -91,33 +93,26 @@ export async function maySeeFile(file: RowValues, user: string): Promise<boolean
 }
 
 /**
- * Remembers, for the files on a record, the column each is in now. Run before a change is written, for the files it
- * takes out of their columns, and after, for those it puts in. A remembered column is replaced only once the file has
- * left it, by someone who may read it: naming a file in an open column must not open it to whoever did so. In two
- * columns at once, the restricted one counts.
+ * After a change is written: each file it put in a column remembers that column (`before`: what the columns held until
+ * then). A file already in one moves only by a change that takes it to the new column, made by someone who may read the
+ * old one, once the old one no longer holds it. So an address that someone who may not read the old column wrote in an
+ * open one opens nothing, whoever saves the record next. In two columns at once, the restricted one counts.
  */
-export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, createdBy: string, user: string): Promise<void> {
+export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, createdBy: string, user: string, before: HeldFiles = new Map()): Promise<void> {
   const paths = await filePaths(meta, await isSharedWith(user, meta.name, row, 'read') ? FULL_READER : await readerFor(user, meta.name, 'read', createdBy))
   if (!paths.length) return
-  const now = await held(tx, meta, row)
+  const now = await heldFiles(tx, meta, row)
   const mayRead = new Set(paths.filter((path) => path.open).map((path) => path.path))
-  const written = new Set<string>()
-  for (const { path } of [...paths].sort((a, b) => Number(b.restricted) - Number(a.restricted))) {
-    const urls = [...now.get(path) ?? []].filter((url) => !written.has(url))
-    if (!urls.length) continue
-    for (const url of urls) written.add(url)
-    for (const file of await tx`select row_id, file_url, ref_column from file where ref_table = ${meta.name} and ref_name = ${row} and file_url in ${tx(urls)}`) {
-      const was = file.ref_column as string | null
-      if (was === path || (was && (now.get(was)?.has(String(file.file_url)) || !mayRead.has(was)))) continue
-      await tx`update file set ref_column = ${path} where row_id = ${file.row_id}`
-    }
+  const restrictedFirst = [...paths].sort((a, b) => Number(b.restricted) - Number(a.restricted)).map((path) => path.path)
+  const urls = [...new Set([...before.values(), ...now.values()].flatMap((in_) => [...in_]))]
+  if (!urls.length) return
+  for (const file of await tx`select row_id, file_url, ref_column from file where ref_table = ${meta.name} and ref_name = ${row} and file_url in ${tx(urls)}`) {
+    const url = String(file.file_url)
+    const first = (held: HeldFiles, except?: HeldFiles) => restrictedFirst.find((path) => held.get(path)?.has(url) && !except?.get(path)?.has(url))
+    // One that remembers no column yet is in the one that held it until now, if any did.
+    const was = (file.ref_column as string | null) ?? first(before)
+    const moved = was && (now.get(was)?.has(url) || !mayRead.has(was)) ? undefined : first(now, before)
+    const column = moved ?? was
+    if (column && column !== file.ref_column) await tx`update file set ref_column = ${column} where row_id = ${file.row_id}`
   }
-}
-
-/** A renamed column keeps its files: on the Table's own records, and on every record with this Table as a sub-table. */
-export async function renameFileColumn(tx: typeof sql, table: string, from: string, to: string): Promise<void> {
-  await tx`update file set ref_column = ${to} || substr(ref_column, ${from.length + 1}::int)
-    where ref_table = ${table} and (ref_column = ${from} or starts_with(ref_column, ${`${from}.`}))`
-  await tx`update file set ref_column = grid.column_name || '.' || ${to} from column_def grid
-    where grid.column_type = 'Sub-table' and grid.row_table = ${table} and file.ref_table = grid.parent and file.ref_column = grid.column_name || '.' || ${from}`
 }

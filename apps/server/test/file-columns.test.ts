@@ -167,12 +167,13 @@ describe('a file that left a restricted column stays with those who may read the
     expect(await sql`select file_url, ref_column from file where file_url in ${sql([own, line])} order by ref_column`).toEqual([
       { file_url: line, ref_column: 'months.paper' }, { file_url: own, ref_column: 'pay_slip' }])
     for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, people)
-    // Taken off the Table, nobody can say who might read it: whoever reads every column of the record still does, and a
-    // new open column of the old name opens nothing.
+    // Taken off the Table, nobody can say who might read it but a System Manager, and a new open column of the old name
+    // opens nothing.
     await takeOff(admin, STAFF, 'pay_slip')
     await takeOff(admin, LINE, 'paper')
     await addFileColumn(admin, STAFF, 'pay_slip')
-    for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, people)
+    const manager = await createUser({ email: 'fc-system@example.test', roles: ['System Manager'] })
+    for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, { ...people, manager })
   })
 })
 
@@ -208,7 +209,7 @@ describe('what is not covered stays as open as the record', () => {
       expect(await listed(people.clerk, saved.row_id)).toContain(url)
       await expectStatus(await people.clerk.fetch(url), 200)
     }
-    await closedToTheClerk(saved.row_id, slip, people)
+    await closedToTheClerk(saved.row_id, slip, { ...people, manager: await createUser({ email: 'fc-system@example.test', roles: ['System Manager'] }) })
   })
 
   test('own records only: the restricted column is read on them, and on nobody else\'s', async ({ admin, createUser }) => {

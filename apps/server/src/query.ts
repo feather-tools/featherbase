@@ -547,15 +547,27 @@ export async function attachedRowScopeCond(
   const targets = pinned !== undefined
     ? [pinned]
     : (await sql`select distinct ref_table from ${rel} where ref_table is not null`).map((r) => String(r.ref_table))
-  const branches: ReturnType<typeof sql>[] = table === 'File' ? [sql`coalesce(${rel}.ref_name, '') = ''`] : []
   const scopes = await getScopeMap(user)
   const privileged = await isPrivileged(user)
+  const branches: ReturnType<typeof sql>[] = []
   // #1751: a file put in a column the caller may not read is left out, wherever it is now.
   // A fragment is awaited as a query, so it is handed over inside an object, as `frag` is.
   const inOpenColumn = async (target: TableMeta, createdBy: string) => {
-    if (table !== 'File') return { every: true, only: sql`` }
+    if (table !== 'File') return { open: 0, only: sql`` }
     const { open, every } = await openFilePaths(user, target, createdBy)
-    return { every, only: every ? sql`` : sql` and (${rel}.ref_column is null${open.length ? sql` or ${rel}.ref_column in ${sql(open)}` : sql``})` }
+    return { open: open.length, only: every ? sql`` : sql` and (${rel}.ref_column is null${open.length ? sql` or ${rel}.ref_column in ${sql(open)}` : sql``})` }
+  }
+  // One on no record: with the grant on File, but (#1751) one chosen for a column of a record not saved yet is its
+  // uploader's, and theirs who may read that column.
+  if (table === 'File') {
+    const onNone: ReturnType<typeof sql> = sql`coalesce(${rel}.ref_name, '') = ''`
+    branches.push(privileged ? onNone : sql`(${onNone} and (${rel}.ref_column is null or ${rel}.created_by = ${user}))`)
+    const chosenFor = await sql`select distinct ref_table from ${rel} where ${onNone} and ref_column is not null and ref_table in ${sql(['', ...targets])} and ${!privileged}`
+    for (const { ref_table } of chosenFor) {
+      const target = await getMeta(String(ref_table)).catch(() => null)
+      const { open } = target ? await openFilePaths(user, target) : { open: [] }
+      if (open.length) branches.push(sql`(${onNone} and ${rel}.ref_table = ${ref_table} and ${rel}.ref_column in ${sql(open)})`)
+    }
   }
   for (const target of targets) {
     if (privileged && !(await needsMandatoryRowRead(target))) {
@@ -591,7 +603,8 @@ export async function attachedRowScopeCond(
     const everyones = await inOpenColumn(targetMeta, '')
     branches.push(sql`(${onRows(visible)}${everyones.only})`)
     // Someone may read a column on their own rows only.
-    if (!everyones.every) branches.push(sql`(${onRows(sql`${visible} and created_by = ${user}`)}${(await inOpenColumn(targetMeta, user)).only})`)
+    const own = await inOpenColumn(targetMeta, user)
+    if (own.open > everyones.open) branches.push(sql`(${onRows(sql`${visible} and created_by = ${user}`)}${own.only})`)
   }
   if (!branches.length) return { frag: sql`false` }
   return { frag: sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})` }
