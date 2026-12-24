@@ -1,5 +1,6 @@
 // #1800: useSavedChoice beyond its spec scenarios (test/scenarios/saved-choices.test.tsx).
 import { act, screen, waitFor } from '@testing-library/react'
+import type { TestClient } from 'feather-testing-postgres'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { platformCallsForThisPage, signPageCallsAs, useSavedChoice } from '@featherbase/ui-kit'
 import { adminCalls } from '../src/lib/api'
@@ -56,6 +57,64 @@ test('a choice picked before the kept one arrives stays', async ({ admin }) => {
   expect(shown()).toHaveTextContent('Tiles')
   await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
   expect(shown()).toHaveTextContent('Tiles')
+})
+
+/** A page whose person's choices take their time, in a browser that has not seen them. */
+async function slowPage(admin: TestClient, device = true) {
+  await admin.put('/api/app_choices/other/layout', { value: 'Table' })
+  const slow = gate()
+  passThrough = interceptChoices(async (method, _body, through) => { if (method === 'GET') await slow.opened; return through() })
+  const view = openPage('other', admin, { device })
+  /** The answer comes, and is kept for the next page. */
+  const answer = async () => { slow.open(); await waitFor(() => expect(JSON.stringify(localStorage)).toContain('Table')); await act(async () => {}) }
+  return { view, answer }
+}
+
+for (const [name, begin] of [
+  ['a click', () => document.body.click()],
+  ['a key', () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))],
+] as const) test(`after ${name} a late answer changes nothing that is shown, and does not say the choices are in`, async ({ admin }) => {
+  await installApps(admin, 'other')
+  const { answer } = await slowPage(admin)
+  act(begin)
+  await answer()
+  expect(shown()).toHaveTextContent('List')
+  // What a page does once the choices are in, such as opening the first row, it does not do under the person either.
+  expect(shown()).toHaveAttribute('aria-busy', 'true')
+  pick('Switch')
+  expect(shown()).toHaveTextContent('Tiles')
+  expect(shown()).toHaveAttribute('aria-busy', 'false')
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
+})
+
+test('a late answer does show in what came onto the page after the click, and in what is left and opened again', async ({ admin }) => {
+  await installApps(admin, 'other')
+  await admin.put('/api/app_choices/other/thing', { value: 'North' })
+  const { view, answer } = await slowPage(admin)
+  act(() => document.body.click())
+  view.rerender(<><Layout /><Simple start="South" /></>)
+  await answer()
+  await waitFor(() => expect(screen.getByTestId('thing')).toHaveTextContent('North'))
+  expect(shown()).toHaveTextContent('List')
+  view.rerender(<p>Another page of the app</p>)
+  await act(() => new Promise((done) => { setTimeout(done, 5) }))
+  view.rerender(<Layout />)
+  expect(shown()).toHaveTextContent('Table')
+})
+
+test('what this browser last had stays too, once the person has begun', async ({ admin }) => {
+  await installApps(admin, 'other')
+  openPage('other', admin)
+  await answered()
+  pick('Tiles')
+  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
+  const { answer } = await slowPage(admin, false)
+  expect(shown()).toHaveTextContent('Tiles')
+  act(() => document.body.click())
+  await answer()
+  expect(shown()).toHaveTextContent('Tiles')
+  openPage('other', admin)
+  expect(shown()).toHaveTextContent('Table')
 })
 
 test('a page left while a choice is still being saved saves it on the next one, which never shows the one before', async ({ admin }) => {
