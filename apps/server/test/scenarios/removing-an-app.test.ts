@@ -2,7 +2,7 @@
 import { expect } from 'vitest'
 import { sql } from '../../src/db'
 import { createTable } from '../../src/table-engine'
-import { appFolder, codeGone, install, link, preview, remove, save, switchOff, table, text, type Preview } from '../app-removal-world'
+import { appFolder, codeGone, install, link, preview, remove, said, save, switchOff, table, text, type Preview } from '../app-removal-world'
 import { expectRefused, expectStatus } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -104,7 +104,7 @@ scenario('Another app links to it', async ({ admin }, step) => {
   let seen!: Preview
   await step('the user previews the removal of the Stores app', async () => { seen = await preview(admin, 'stores') })
   await step("the preview names the Visits app's link as what stands in the way", () =>
-    expect(seen.blockers).toEqual(['visits.visit.store (the app visits) links to stores.store. Remove that link first']))
+    expect(seen.blockers.map(said)).toEqual(['visits.visit.store (the app visits) links to stores.store. Remove that link first']))
   await step('removing the Stores app is refused', async () => {
     await expectRefused(remove(admin, 'stores'), 409, 'visits.visit.store')
     expect(await installed('stores')).toBe(1)

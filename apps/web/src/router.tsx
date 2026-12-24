@@ -59,6 +59,7 @@ import { LeaversWhoCanSignIn } from './pages/LeaversWhoCanSignIn'
 import { LinkMotherDuckAccounts } from './pages/LinkMotherDuckAccounts'
 import { InstanceHealth } from './pages/InstanceHealth'
 import { Apps } from './pages/Apps'
+import { RemoveApp } from './pages/RemoveApp'
 import { GlossaryPage } from './pages/Glossary'
 import { FirstRunSetup, WelcomeSetup } from './pages/FirstRunSetup'
 import { KanbanView } from './components/KanbanView'
@@ -870,7 +871,24 @@ const instanceHealthRoute = createRoute({
 const appsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'apps',
-  component: () => <ManageOnly><Apps /></ManageOnly>,
+  validateSearch: (search: Record<string, unknown>): { app?: string } => ({ app: searchString(search.app) }),
+  component: AppsPage,
+})
+
+function AppsPage() {
+  const { app } = appsRoute.useSearch()
+  const navigate = appsRoute.useNavigate()
+  return <ManageOnly><Apps chosen={app} onChoose={(next) => void navigate({ search: { app: next }, replace: true })} /></ManageOnly>
+}
+
+// #1765: remove an app that is switched off (System Manager only), reached from its details on the Apps page.
+const removeAppRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'apps/$name/remove',
+  component: function RemoveAppPage() {
+    const { name } = removeAppRoute.useParams()
+    return <ManageOnly><RemoveApp key={name} name={name} /></ManageOnly>
+  },
 })
 
 // #629: the glossary (everyone signed in; static segment, before $table).
@@ -1226,5 +1244,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

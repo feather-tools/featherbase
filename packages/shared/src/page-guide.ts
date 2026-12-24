@@ -86,7 +86,7 @@ Settings can be changed by script at any time: list.setAttribute('where', …) d
 Write <script type="module">. \`fb\` is there:
 - await fb.list('Task', { where: 'status = Open', columns: ['title'], sort: 'due_on desc', limit: 500 }) answers an array of rows. Without columns, every column. 500 is the most one call gives: rows.total says how many there are.
 - await fb.get('Task', id), fb.create('Task', values), fb.save('Task', row, values). Give fb.save the row as you read it: it is refused if someone else changed the row since. A refusal throws; its message is fit to show.
-- await fb.run('tickets/close', payload) and fb.read('tickets/queue', payload): an installed app's own action or read. Anything that must change several rows together belongs in one of these, not in a page.
+- await fb.run('tickets/close', payload) and fb.read('tickets/queue', payload): an installed app's own action or read. Each answers exactly what the app returned. Anything that must change several rows together belongs in one of these, not in a page.
 - fb.open('Task', id), fb.openPage('other-page'), fb.toast('Saved').
 - fb.onChange('Task', refresh): rows changed, here or by someone else.
 - fb.param('view') and fb.setParam('view', 'board'): a choice kept in the address.

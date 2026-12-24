@@ -7,11 +7,14 @@
 // jsdom loads no frame, so ../page-frame.ts draws the page in the test's own
 // document, over the same port. The real frame is checked in
 // e2e-served/runtime-pages.spec.ts.
+import { resolve } from 'node:path'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { pageHref } from 'shared'
+import { signPageCallsAs } from '@featherbase/ui-kit'
+import { discoverPackages } from 'server/src/runtime-packages'
 import { scenarioFor } from 'server/test/scenario'
 import { grantRole, makeTable, patchDoc, tableRef } from 'server/test/fixtures'
 import { test, expect, renderSession } from '../pg-test'
@@ -54,6 +57,24 @@ const shopNotes = (admin: TestClient) => makeTable(admin, { name: 'Shop Note', m
 
 // No Session verb scopes to a table's row by the record it names, so a row is found with Testing Library.
 const row = (name: string) => screen.findByRole('row', { name: new RegExp(name) }, { timeout: 8000 })
+
+/** An app that says which gifts it can give a person, and gives one; it refuses the gift "fail". */
+async function giftApp(admin: TestClient) {
+  expect(await discoverPackages([resolve('../..', 'test-apps/grant-proof')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'grantproof' })
+  // A page starts in a new document, so its client asks for the apps' versions again.
+  signPageCallsAs({})
+}
+/** A page with one button, which asks the app for a gift and shows what came back, or why not. */
+const giving = (label: string, gift: string) => `<button id="give">${label}</button><p id="said" role="status"></p>
+  <script>
+    document.getElementById('give').onclick = async () => {
+      const said = document.getElementById('said')
+      try { said.textContent = JSON.stringify(await fb.run('grantproof/give_gift', { person: 'Asha', gift: '${gift}' })) }
+      catch (refusal) { said.textContent = refusal.message }
+    }
+  </script>`
+const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }, { timeout: 8000 }))
 
 let stop: (() => void)[] = []
 beforeEach(() => { stop = [bridgeRealtime(), drawFramesHere('toPlan')] })
@@ -162,6 +183,38 @@ describe('runtime-pages', () => {
       await waitFor(() => expect(screen.getByRole('article', { name: 'Notebook A5' })).toHaveTextContent('Planned 760'), { timeout: 5000 })
       expect(await planned(admin, ids['Notebook A5']!)).toBe(760)
     })
+  })
+
+  scenario('A page shows what an app answered', async ({ admin }, step) => {
+    await step('an installed app that says which gifts a person can be given', () => giftApp(admin))
+    await step('a published page "Reorder Plan" that lists the gifts the app says', () => savePage(admin, `<ul id="gifts" aria-label="Gifts"></ul>
+      <script>
+        fb.read('grantproof/gift_options', { person: 'Asha' }).then(({ choices }) => {
+          for (const { label } of choices) document.getElementById('gifts').appendChild(document.createElement('li')).textContent = label
+        })
+      </script>`))
+    await step('the user opens the page', () => open(admin))
+    await step('the user sees "Apples" and "Books" among the gifts', async () => {
+      const gifts = await screen.findByRole('list', { name: 'Gifts' }, { timeout: 8000 })
+      await within(gifts).findByText('Apples')
+      within(gifts).getByText('Books')
+    })
+  })
+
+  scenario('A page\'s button runs an app\'s action', async ({ admin }, step) => {
+    await step('an installed app that gives a person a gift', () => giftApp(admin))
+    await step('a published page "Reorder Plan" with a button "Give Books" that asks the app to give them', () => savePage(admin, giving('Give Books', 'b')))
+    await step('the user presses "Give Books"', async () => { await open(admin); await press('Give Books') })
+    await step('the app has kept the gift', () => waitFor(async () =>
+      expect((await admin.get<{ data: object[] }>('/api/table/grantproof.gift?fields=["person","gift"]')).data).toMatchObject([{ person: 'Asha', gift: 'b' }])))
+    await step('the page shows what the app answered', () => screen.findByText('{"given":"b"}'))
+  })
+
+  scenario('An app\'s refusal reaches the page', async ({ admin }, step) => {
+    await step('an installed app that refuses one of its gifts with the words "Not this one"', () => giftApp(admin))
+    await step('a published page "Reorder Plan" with a button that asks the app for that gift', () => savePage(admin, giving('Give Another', 'fail')))
+    await step('the user presses the button', async () => { await open(admin); await press('Give Another') })
+    await step('the page shows "Not this one"', () => screen.findByText('Not this one'))
   })
 
   scenario('A viewer sees the rows they may read', async ({ admin, createUser }, step) => {

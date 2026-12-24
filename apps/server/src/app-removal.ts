@@ -10,7 +10,7 @@ import { AppError } from './errors'
 import { leaveFileColumn } from './file-column-names'
 import { afterCommitOf, afterDocumentCommit, discardingEffects } from './action-transaction'
 import { allowedTables, anyTableLinkColumns } from './any-table-link'
-import { provisionApp } from './app-lifecycle'
+import { ofAvailableApps, provisionApp } from './app-lifecycle'
 import { suspendRuntimeApp } from './apps'
 import { logAccess } from './audit'
 import { TICKETS_APP } from './conversation'
@@ -18,7 +18,7 @@ import { ROW_ID_HOLDERS } from './document-activity'
 import { saveDoc } from './document'
 import { asNameList } from './installed-app-ledger'
 import { invalidateMeta, physicalRowKey, ROW_KEY } from './meta'
-import { PLATFORM_ROLES } from './permissions'
+import { PLATFORM_ROLES, permissionScope } from './permissions'
 import { appCopies, removeCopy } from './read-only-copy'
 import { canonical } from './runtime-migrations'
 import { deleteStored } from './storage'
@@ -29,6 +29,11 @@ import { viewsOf } from './views'
 type Row = Record<string, unknown>
 type Where = ReturnType<typeof sql>
 
+/** A line of words, with each record it names that stays as that record, and whether the viewer may open it. */
+export type Words = (string | { record: { table: string; row: string; name: string; canOpen?: boolean } })[]
+const theTable = (name: unknown) => ({ record: { table: 'Table', row: String(name), name: String(name) } })
+const inOneLine = (words: Words) => words.map((part) => typeof part === 'string' ? part : part.record.name).join('')
+
 export interface RemovalPreview {
   name: string
   title: string
@@ -36,7 +41,7 @@ export interface RemovalPreview {
   /** Names this exact preview: the removal is refused once anything it covers has changed. */
   planId: string
   /** What stands in the way, each in words. Empty when the app can be removed. */
-  blockers: string[]
+  blockers: Words[]
   /** The Tables that go, with the rows each holds. */
   tables: { table: string; label: string; rows: number }[]
   /** Everything else that goes, by kind. */
@@ -78,7 +83,7 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
   const going = defs.map((t) => t.name)
   const staying = owned.filter((t) => !madeByApp(t.name)).map((t) => t.name)
 
-  const blockers: string[] = []
+  const blockers: Words[] = []
   const changes: RemovalPreview['changes'] = []
   const stays: RemovalPreview['stays'] = []
   const tally = new Map<string, number>()
@@ -134,16 +139,17 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
   await loosenLinks(going, staying, user, blockers, changes, prints)
 
   // Grants the app made on Tables that stay. Another's deeper grant on one of those would end with it.
-  const [grants] = await sql`
+  const deeper = await sql`
     with recursive ours as (select row_id from permission where owner_app = ${name} or ref_table = any(${going})),
     below as (
       select p.row_id, p.ref_table, p.role from permission p join ours o on o.row_id in (p.parent_permission, p.requires_permission)
           or p.parent_column in (select row_id from column_def where parent = any(${going}))
         where p.row_id not in (select row_id from ours)
       union select p.row_id, p.ref_table, p.role from permission p join below b on b.row_id in (p.parent_permission, p.requires_permission))
-    select coalesce((select array_agg(distinct b.role || ' on ' || b.ref_table) from below b), '{}') as held`
-  for (const held of grants.held as string[])
-    blockers.push(`The access of ${held} depends on a grant this app made. Remove that access first`)
+    select distinct role, ref_table from below order by 1, 2`
+  for (const { role, ref_table } of deeper)
+    blockers.push(['The access of ', { record: { table: 'Role', row: String(role), name: String(role) } }, ' on ', theTable(ref_table), ' depends on a grant this app made. Remove that access first'])
+  await sayWhichOpen(name, user, blockers)
   const ended = await takeRecords('permission', sql`owner_app = ${name} or ref_table = any(${going})`)
 
   const tables: RemovalPreview['tables'] = []
@@ -213,7 +219,14 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
 
   await sweepHomePages(name, defs, tally)
 
-  for (const table of staying) stays.push({ what: table, why: 'The app took it over. It keeps its rows and is an ordinary Table again' })
+  // The app moved such a Table into its own section of the sidebar (#1589), and nothing says where it was before.
+  for (const table of staying) {
+    const [section] = await sql`select h.label from home_page h join home_page_link l on l.parent = h.row_id and l.parenttype = 'Home Page'
+      where l.link_to = ${table} and h.module = (select module from table_def where name = ${table}) order by h.row_id limit 1`
+    stays.push({ what: table, why: section
+      ? `The app took it over. It keeps its rows, is an ordinary Table again, and stays under ${section.label} in the sidebar`
+      : 'The app took it over. It keeps its rows and is an ordinary Table again' })
+  }
   await sql`update table_def set owner_app = null, physical_schema = null, physical_relation = null where name = any(${staying})`
 
   await sql`delete from installed_app where name = ${name}`
@@ -265,32 +278,32 @@ async function dropTables(name: string, going: string[]): Promise<boolean> {
 }
 
 /** Why the app can't be removed: each thing that stands on one of its Tables, or is at work on one. */
-async function findBlockers(name: string, going: string[], staying: string[], blockers: string[]): Promise<void> {
+async function findBlockers(name: string, going: string[], staying: string[], blockers: Words[]): Promise<void> {
   const ownerOf = (owner: unknown) => owner ? ` (the app ${String(owner)})` : ''
   for (const table of going)
-    for (const view of (await viewsOf(table)).filter((v) => !going.includes(v.name))) blockers.push(`The view ${view.name} is based on ${table}. Delete that view first`)
+    for (const view of (await viewsOf(table)).filter((v) => !going.includes(v.name))) blockers.push(['The view ', theTable(view.name), ` is based on ${table}. Delete that view first`])
   for (const l of await sql`select c.parent, c.column_name, coalesce(c.reference_table, c.row_table) as target, t.owner_app from column_def c
       join table_def t on t.name = c.parent
       where (c.reference_table = any(${going}) or c.row_table = any(${going})) and c.parent <> all(${[...going, ...staying]}) order by 1, 2`)
-    blockers.push(`${l.parent}.${l.column_name}${ownerOf(l.owner_app)} links to ${l.target}. Remove that link first`)
+    blockers.push([theTable(l.parent), `.${l.column_name}${ownerOf(l.owner_app)} links to ${l.target}. Remove that link first`])
   for (const link of (await anyTableLinkColumns(sql)).filter((l) => !going.includes(l.parent))) {
     const [c] = await sql`select c.choices, t.owner_app from column_def c join table_def t on t.name = c.parent
       where c.parent = ${link.parent} and c.column_name = ${link.column_name}`
     for (const target of allowedTables(c.choices as string | null).filter((t) => going.includes(t)))
-      blockers.push(`${link.parent}.${link.column_name}${ownerOf(c.owner_app)} may link to ${target}. Take ${target} off its list first`)
+      blockers.push([theTable(link.parent), `.${link.column_name}${ownerOf(c.owner_app)} may link to ${target}. Take ${target} off its list first`])
   }
   for (const s of await sql`select distinct v.table_name, v.field, v.value from single_value v
       join column_def c on c.parent = v.table_name and c.column_name = v.field
       where c.reference_table = 'Table' and v.value = any(${going}) and v.table_name <> all(${going}) order by 1, 2`)
-    blockers.push(`The setting ${s.field} of ${s.table_name} names ${s.value}. Change that setting first`)
+    blockers.push([`The setting ${s.field} of `, theTable(s.table_name), ` names ${s.value}. Change that setting first`])
   for (const m of await sql`select copied_table from featherbase.master_sync
       where copied_table <> all(${going}) and (rule->>'master_table' = any(${going}) or rule->'link'->>'table' = any(${going})) order by 1`)
-    blockers.push(`${m.copied_table} is kept in step with one of its Tables. End that sync first`)
+    blockers.push([theTable(m.copied_table), ' is kept in step with one of its Tables. End that sync first'])
   // Without the link that a Data Scope narrows by, the people it limits would see every row of the Table that stays.
   for (const s of await sql`select distinct c.parent, c.reference_table from column_def c
       join data_scope d on d.allow_table = c.reference_table
       where c.parent = any(${staying}) and c.reference_table = any(${going}) order by 1, 2`)
-    blockers.push(`A Data Scope on ${s.reference_table} limits what someone sees of ${s.parent}. Change that Data Scope first`)
+    blockers.push([`A Data Scope on ${s.reference_table} limits what someone sees of ${s.parent}. Change that Data Scope first`])
   for (const d of await sql`
       with ours as (select to_regclass(quote_ident(physical_schema) || '.' || quote_ident(physical_relation))::oid as oid
         from table_def where name = any(${going}) and data_source is null and kind <> 'settings'
@@ -299,19 +312,31 @@ async function findBlockers(name: string, going: string[], staying: string[], bl
         where p.classid = 'pg_rewrite'::regclass and p.refobjid in (select oid from ours)
       union select distinct k.conrelid::regclass::text from pg_constraint k
         where k.contype = 'f' and k.confrelid in (select oid from ours) and k.conrelid not in (select oid from ours where oid is not null) order by 1`)
-    blockers.push(`${d.what}, made in the database itself, stands on one of its Tables. Remove it first`)
+    blockers.push([`${d.what}, made in the database itself, stands on one of its Tables. Remove it first`])
   // A load or a build holds its lock for as long as it runs, outside the lifecycle lock; an ordinary job can't be running now.
   const atWork = [...(await appCopies(name)).map((copy) => [`read-only-copy:${copy}`, copy]),
     ...(await sql`select distinct dataset from dataset_snapshot where starts_with(dataset, ${`${name}.`}) order by 1`).map((d) => [`dataset-snapshot:${d.dataset}`, String(d.dataset)])]
   for (const [lock, what] of atWork) {
     const [{ free }] = await sql`select pg_try_advisory_xact_lock(hashtext(${lock})) as free`
-    if (!free) blockers.push(`${what} is being loaded now. Try again when that has finished`)
+    if (!free) blockers.push([`${what} is being loaded now. Try again when that has finished`])
   }
+}
+
+/** Marks each record named in what stands in the way with whether this person may open it. A line-item Table has no
+ *  page of its own; a Table of an app that is off, as this one is, opens for nobody. */
+async function sayWhichOpen(app: string, user: string, blockers: Words[]): Promise<void> {
+  const records = blockers.flat().flatMap((part) => typeof part === 'string' ? [] : [part.record])
+  const opened = (r: (typeof records)[number]) => r.table === 'Table' ? r.row : r.table
+  const defs = await sql<{ name: string; owner_app: string | null }[]>`select name, owner_app from table_def
+    where name = any(${records.map(opened)}) and kind <> 'sub_table' and owner_app is distinct from ${app}`
+  const open = new Set<string>()
+  for (const { name } of await ofAvailableApps(defs)) if (await permissionScope(user, name, 'read') !== 'none') open.add(name)
+  for (const record of records) record.canOpen = open.has(opened(record))
 }
 
 /** Another record keeps its place and loses only what pointed at a removed Table or row. Links from a Table the app
  *  took over become plain text, as an optional link is without its Table (#1587): the values stay. */
-async function loosenLinks(going: string[], staying: string[], user: string, blockers: string[], changes: RemovalPreview['changes'], prints: unknown[]): Promise<void> {
+async function loosenLinks(going: string[], staying: string[], user: string, blockers: Words[], changes: RemovalPreview['changes'], prints: unknown[]): Promise<void> {
   for (const c of await sql`select parent, column_name, column_type from column_def
       where parent = any(${staying}) and (reference_table = any(${going}) or row_table = any(${going})) order by 1, 2`) {
     const table = String(c.parent), column = String(c.column_name)
@@ -343,7 +368,7 @@ async function loosenLinks(going: string[], staying: string[], user: string, blo
     prints.push([parent, column_name, rows.map((row) => String(row[key]))])
     const [def] = await sql`select kind, access_policy from table_def where name = ${parent}`
     if (def.kind === 'sub_table' || def.access_policy) {
-      blockers.push(`${rows.length} ${rows.length === 1 ? 'row' : 'rows'} of ${parent} name one of its Tables in ${column_name} and can't be cleared from here. Clear them first`)
+      blockers.push([`${rows.length} ${rows.length === 1 ? 'row' : 'rows'} of `, theTable(parent), ` name one of its Tables in ${column_name} and can't be cleared from here. Clear them first`])
       continue
     }
     for (const row of rows) {
@@ -352,7 +377,7 @@ async function loosenLinks(going: string[], staying: string[], user: string, blo
         await saveDoc(parent, { [ROW_KEY]: row[key], updated_at: row.updated_at, ...Object.fromEntries(columns.map((c) => [c, null])) }, user)
       } catch (error) {
         if (!(error instanceof AppError)) throw error
-        blockers.push(`${parent} ${String(row[key])} points at one of its Tables and can't be cleared: ${error.message}`)
+        blockers.push([{ record: { table: parent, row: String(row[key]), name: `${parent} ${String(row[key])}` } }, ` points at one of its Tables and can't be cleared: ${error.message}`])
       }
     }
   }
@@ -436,7 +461,7 @@ export function removeApp(name: string, planId: string, confirm: string, user: s
     try {
       const { goes, tables, roles, stays } = await afterCommitOf(() => withTransaction(async () => {
         const { preview, files } = await carryOut(name, user)
-        if (preview.blockers.length) throw new AppError('ConflictError', `App ${name} can't be removed yet. ${preview.blockers.join('. ')}`)
+        if (preview.blockers.length) throw new AppError('ConflictError', `App ${name} can't be removed yet. ${preview.blockers.map(inOneLine).join('. ')}`)
         if (preview.planId !== planId) throw new AppError('ConflictError', 'Something has changed since that preview, so nothing was removed. Preview it again')
         await afterDocumentCommit(() => deleteBytes(files))
         return preview
