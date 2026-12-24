@@ -243,7 +243,8 @@ export async function peopleToAsk(record: Record_, q: string, user: string) {
     if (people.length === 10) break
     if (person.row_id !== user && await canBeAsked(person.row_id, record)) people.push(person)
   }
-  return personLines(people, user)
+  const open = await openablePeople(people.map((person) => person.row_id), user)
+  return (await personLines(people, user)).map((line) => ({ ...line, can_open: open.has(line.row_id) }))
 }
 
 /** People to name with an @. `mention` is what to write after the @: their Full Name, with their email address where others

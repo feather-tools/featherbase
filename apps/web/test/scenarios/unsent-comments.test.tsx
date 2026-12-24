@@ -159,7 +159,7 @@ scenario('Priya acts as Meena', async ({ admin, createUser }, step) => {
   })
   await step('she acts as Meena', async () => { await start(w.priya, w.meena.user); await open(record) })
   await step('nothing is written on the row', async () => {
-    expect(written()).toHaveValue('')
+    nothing()
     await userEvent.type(await commentBox(), 'Written as Meena')
   })
   await step('she stops acting as Meena', async () => { await exit(w.priya); await open(record) })

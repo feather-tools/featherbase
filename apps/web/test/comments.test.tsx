@@ -14,7 +14,7 @@ import { fireEvent } from '@testing-library/dom'
 import { vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { test, expect, renderApp } from './pg-test'
-import { commentBox } from './comment-box'
+import { commentBox, nothingWritten } from './comment-box'
 
 const DT = 'Cmt Row'
 
@@ -78,8 +78,9 @@ test('a posted comment appears in the thread and is stored against the row', asy
 
   await waitFor(() => expect(screen.getAllByTestId('activity-comment')).toHaveLength(1))
   expect(screen.getByTestId('comment-content')).toHaveTextContent('First observation')
-  // The draft clears, so the next comment starts from empty.
-  await waitFor(() => expect(input()).toHaveValue(''))
+  // The box is one line again, and the next comment starts from empty.
+  await waitFor(() => expect(nothingWritten()).toBe(true))
+  expect(await commentBox()).toHaveValue('')
 
   const stored = (await admin.get(
     `/api/table/Comment?filters=${encodeURIComponent(

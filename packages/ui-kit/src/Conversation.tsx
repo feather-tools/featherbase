@@ -165,7 +165,6 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   /** The days the person opened or folded one by one, over what they chose for all. */
   const [own, setOwn] = useState<Record<string, boolean>>({})
   const [said, setSaid] = useState<string | null>(null)
-  const [posted, setPosted] = useState(0)
   const following = useCall()
 
   const newestFirst = order === 'Newest first'
@@ -242,7 +241,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   )
   const write = (
     <div key="write" className="flex flex-col gap-3">
-      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
+      {mayComment && <Writes><Composer onComment={onComment} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} /></Writes>}
       {said && <Notice tone="positive">{said}</Notice>}
     </div>
   )

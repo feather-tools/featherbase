@@ -1,10 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { Button, textButtonClasses } from './Button'
 import { cx } from './cx'
 import { pickList } from './Dropdown'
 import { Field, TextArea, inputClasses } from './Field'
 import { WRITE_ATTRIBUTE } from './LookOnly'
+import { X } from './icons'
 import { menuClasses, menuItemClasses } from './Menu'
+import { RecordLink } from './RecordLink'
 
 // The small pieces of the comments and history panel (Conversation.tsx, #1654).
 
@@ -60,9 +62,9 @@ export function useSendKeys({ oneLine = false } = {}) {
   return { button: { ref: button, 'aria-keyshortcuts': 'Meta+Enter Control+Enter' }, onKeyDown }
 }
 
-/** The keys that send, beside the button they press. */
+/** The keys that send, beside the button they press; a touch screen has none. */
 export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' | 'close' }) {
-  return <span className="text-xs whitespace-nowrap text-ink-subtle">{oneLine ? 'Enter' : MAC ? '⌘ Enter' : 'Ctrl+Enter'} to {verb}</span>
+  return <span className="text-xs whitespace-nowrap text-ink-subtle pointer-coarse:hidden">{oneLine ? 'Enter' : MAC ? '⌘ Enter' : 'Ctrl+Enter'} to {verb}</span>
 }
 
 /** A person to name with an @: `mention` goes after the @. `sharing`: how many have
@@ -74,6 +76,7 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
   value: string
   onText: (text: string) => void
   findMentions?: (query: string) => Promise<FoundMention[]>
+  bare?: boolean
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
   /** The @word being typed, up to the caret. */
@@ -220,11 +223,28 @@ export function MenuButton({ label, icon, items, align = 'left', small = false, 
   )
 }
 
-export interface FoundPerson { row_id: string; label: string }
+/** `label`: the person in one line, their name first (`personLine`). `can_open`: whether the reader may open them;
+ *  missing means yes. */
+export interface FoundPerson { row_id: string; label: string; can_open?: boolean }
 
-/** Finds one person by typing part of their name. Only somebody chosen from the list counts. */
-export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
+const DOT = ' · '
+const nameOf = (person: FoundPerson) => person.label.split(DOT)[0]!
+/** A person in a list to choose from: the name, then who they are in grey. */
+function PersonLine({ person }: { person: FoundPerson }) {
+  const name = nameOf(person)
+  return <span>{name} <span className="text-xs text-ink-muted">{person.label.slice(name.length).trimStart()}</span></span>
+}
+
+/** A control among the words of a sentence: named for whoever hears it, and what went wrong under it. */
+function InSentence({ label, error, children }: { label: string; error: string | null; children: ReactElement<{ 'aria-label'?: string }> }) {
+  return <>{cloneElement(children, { 'aria-label': label })}{error && <span role="alert" className="mt-1 block text-xs text-negative">{error}</span>}</>
+}
+
+/** Finds one person by typing part of their name. Only somebody chosen from the list counts. `inSentence`: among words,
+ *  so the label is only heard, and whoever is chosen reads as a name. */
+export function PersonField({ label, chosen, onChoose, findPeople, disabled, inSentence = false }: {
   label: string
+  inSentence?: boolean
   chosen: FoundPerson | null
   onChoose: (person: FoundPerson | null) => void
   findPeople: (query: string) => Promise<FoundPerson[]>
@@ -239,11 +259,12 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
   const walked = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const list = useId()
+  const [again, setAgain] = useState(false)
   useEffect(() => { if (!open) walked.current = false }, [open])
   // Opened again on somebody chosen, it offers everyone, not only the one it already has.
   const query = chosen ? '' : typed.trim()
 
-  useEffect(() => { input.current!.setCustomValidity(typed && !chosen ? 'Choose someone from the list.' : '') }, [typed, chosen])
+  useEffect(() => { input.current?.setCustomValidity(typed && !chosen ? 'Choose someone from the list.' : '') }, [typed, chosen])
 
   useEffect(() => {
     if (!open) return
@@ -283,16 +304,23 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
       if (person) choose(person)
     }
   }
+  if (inSentence && chosen) return (
+    <span title={chosen.label} className="inline-flex min-h-8 max-w-full items-center gap-0.5 rounded-control bg-chip-violet pl-2.5 text-sm">
+      <RecordLink table="Person" rowId={chosen.row_id} name={nameOf(chosen)} canOpen={chosen.can_open ?? true} />
+      <button type="button" aria-label="Choose Someone Else" disabled={disabled} onClick={() => { onChoose(null); setTyped(''); setAgain(true) }} className={textButtonClasses({ quiet: true })}><X aria-hidden size={14} /></button>
+    </span>
+  )
+  const Around = inSentence ? InSentence : Field
   return (
-    <div className="relative">
-      <Field label={label} error={problem}>
-        <input ref={input} className={inputClasses()} role="combobox" autoComplete="off" required disabled={disabled} placeholder="Type a name" value={typed}
+    <div className={cx('relative', inSentence && 'w-56 max-w-full')}>
+      <Around label={label} error={problem}>
+        <input ref={input} autoFocus={again} className={inputClasses()} role="combobox" autoComplete="off" required disabled={disabled} placeholder="Type a name" value={typed}
           aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && found?.length ? `${list}-${active}` : undefined}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown}
           onChange={(event) => { setTyped(event.target.value); onChoose(null); setOpen(true) }} />
-      </Field>
+      </Around>
       {open && !problem && (
-        <div className={pickList.panel('absolute top-full z-20 mt-1 max-h-64 w-full overflow-y-auto')}>
+        <div className={pickList.panel(cx('absolute top-full z-20 mt-1 max-h-64 min-w-full overflow-y-auto', inSentence ? 'w-80 max-w-[80vw]' : 'w-full'))}>
           {!found?.length
             ? <p className={pickList.empty}>{found ? 'Nobody by that name can open this record.' : 'Looking…'}</p>
             : (
@@ -304,7 +332,7 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
               // The press must not take the focus from the box, which would close the list first.
                     onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
                     className={pickList.choice(i === active)}>
-                    {person.label}
+                    <PersonLine person={person} />
                   </div>
                 ))}
               </div>

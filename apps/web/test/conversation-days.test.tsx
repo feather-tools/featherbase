@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fmtDayHeading, fmtTimeOfDay, signPageCallsAs } from '@featherbase/ui-kit'
 import { Conversation, type ConversationChange, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
+import { commentBox } from './comment-box'
 
 const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
 const RAVI = { row_id: 'psn_ravi', name: 'Ravi Nair' }
@@ -76,7 +77,7 @@ test('the box is at the same end as the newest, and what is being written stays 
   draw({ comments: [said('C', '2026-12-21T09:00:00', 'It jams.'), said('D', '2026-12-24T09:00:00', 'Again.')] })
   inOrder('Today, 24-Dec', 'Again.', 'Monday, 21-Dec', 'It jams.')
   expect(boxFirst()).toBe(true)
-  await userEvent.type(within(screen.getByRole('region', { name: 'Write' })).getByRole('textbox'), 'Half a comment')
+  await userEvent.type(await commentBox(), 'Half a comment')
   await userEvent.click(within(screen.getAllByRole('article')[1]!).getByRole('button', { name: 'Reply' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when')
   await view('Order', 'Oldest first')

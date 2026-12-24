@@ -83,7 +83,7 @@ describe('words not sent yet', () => {
     await userEvent.clear(screen.getByTestId('comment-input'))
     await press('Reply')
     await userEvent.type(screen.getByRole('textbox', { name: 'Your Reply' }), 'Since when?')
-    await press('Cancel')
+    await userEvent.click(within(screen.getByTestId('activity-comment')).getByRole('button', { name: 'Cancel' }))
     leave()
     expect(sessionStorage).toHaveLength(0)
     await shown([comment('C', ['reply'])])

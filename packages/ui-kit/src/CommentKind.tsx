@@ -11,13 +11,15 @@ interface KindLook {
   ink: string
   /** What is drawn round it, with the room inside. */
   frame: string
+  /** The same round the box it is written in, which always has a line, as a field does. */
+  box: string
 }
 
 export const KIND_LOOK: Record<CommentKind, KindLook> = {
-  Comment: { Icon: MessageCircle, ink: 'text-ink', frame: 'px-4' },
-  Question: { Icon: CircleHelp, ink: 'text-chip-violet-ink', frame: 'border-l-3 border-chip-violet-ink py-0.5 pr-4 pl-[13px]' },
-  Note: { Icon: StickyNote, ink: 'text-chip-teal-ink', frame: 'rounded-control border-[1.5px] border-dotted border-chip-teal-ink py-2 pr-4 pl-3.5' },
-  Decision: { Icon: Gavel, ink: 'text-chip-blue-ink', frame: 'rounded-control border border-l-4 border-chip-blue-ink py-2 pr-4 pl-3' },
+  Comment: { Icon: MessageCircle, ink: 'text-ink', frame: 'px-4', box: 'border border-border-control' },
+  Question: { Icon: CircleHelp, ink: 'text-chip-violet-ink', frame: 'border-l-3 border-chip-violet-ink py-0.5 pr-4 pl-[13px]', box: 'border border-l-3 border-border-control border-l-chip-violet-ink' },
+  Note: { Icon: StickyNote, ink: 'text-chip-teal-ink', frame: 'rounded-control border-[1.5px] border-dotted border-chip-teal-ink py-2 pr-4 pl-3.5', box: 'border-[1.5px] border-dotted border-chip-teal-ink' },
+  Decision: { Icon: Gavel, ink: 'text-chip-blue-ink', frame: 'rounded-control border border-l-4 border-chip-blue-ink py-2 pr-4 pl-3', box: 'border border-l-4 border-chip-blue-ink' },
 }
 
 /** A comment's kind, as a word in its colour with its icon. */

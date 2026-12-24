@@ -536,7 +536,7 @@ test('while only viewing as someone, whatever changes something explains itself,
   const question = entry('Question by Priya Raman')
   await explained('Reply', question)
   await explained('Follow')
-  await explained('Comment', screen.getByRole('region', { name: 'Write' }).querySelector<HTMLElement>(':scope > :last-child')!)
+  for (const way of ['Write a comment', 'Note']) await explained(way, screen.getByRole('region', { name: 'Write' }))
   await press('More', question)
   for (const item of ['Pass On', 'Turn Into A Ticket', 'Edit']) {
     fireEvent.click(screen.getByRole('menuitem', { name: item }))

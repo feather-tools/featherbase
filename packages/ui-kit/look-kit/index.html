@@ -471,8 +471,18 @@
 
     <section class="spec" id="comments-and-history" data-title="Comments And History">
       <h2 class="fb-section-title">Comments And History</h2>
-      <p class="fb-text fb-muted">What happened to a record, by day. A day's heading folds and opens it. Each entry has its time beside it. A change is one row for each column: its name, then what it was and what it is, with a dash for nothing. When one person makes several changes one after another, only the first says who. A question has a coloured line down its left, a note a dotted line all round, a decision a frame and stronger words; a plain comment has nothing. A question says in small words where it stands, in amber when it waits for the person reading.</p>
-      <div class="spec-demo">
+      <p class="fb-text fb-muted">What happened to a record, by day. A day's heading folds and opens it. Each entry has its time beside it. A change is one row for each column: its name, then what it was and what it is, with a dash for nothing. When one person makes several changes one after another, only the first says who. A question has a coloured line down its left, a note a dotted line all round, a decision a frame and stronger words; a plain comment has nothing. A question says in small words where it stands, in amber when it waits for the person reading. The box to write in is one line until somebody writes. Then it looks like the comment it will be, its button says what it does, and a question says who is told and when.</p>
+      <div class="spec-demo fb-stack">
+        <div class="fb-write-line"><span>Write a comment</span><button class="fb-write-tab fb-write-tab--question" type="button"><span class="fb-icon fb-icon--circle-help" aria-hidden="true"></span>Question</button><button class="fb-write-tab fb-write-tab--note" type="button"><span class="fb-icon fb-icon--sticky-note" aria-hidden="true"></span>Note</button><button class="fb-write-tab fb-write-tab--decision" type="button"><span class="fb-icon fb-icon--gavel" aria-hidden="true"></span>Decision</button></div>
+        <div class="fb-write-box fb-write-box--question">
+          <div class="fb-write-tabs" role="group" aria-label="Kind"><button class="fb-write-tab fb-write-tab--comment" type="button" aria-pressed="false"><span class="fb-icon fb-icon--message-circle" aria-hidden="true"></span>Comment</button><button class="fb-write-tab fb-write-tab--question" type="button" aria-pressed="true"><span class="fb-icon fb-icon--circle-help" aria-hidden="true"></span>Question</button><button class="fb-write-tab fb-write-tab--note" type="button" aria-pressed="false"><span class="fb-icon fb-icon--sticky-note" aria-hidden="true"></span>Note</button><button class="fb-write-tab fb-write-tab--decision" type="button" aria-pressed="false"><span class="fb-icon fb-icon--gavel" aria-hidden="true"></span>Decision</button></div>
+          <div class="fb-write-body">
+            <textarea aria-label="What do you want to know?">Can the planners use the floor 1 printer today?</textarea>
+            <div class="fb-write-sentence">For <span class="fb-write-person"><a class="fb-record-link" href="#" data-table="Person" data-row="TN-10014"><span class="fb-record-name">Kavitha Ram</span></a> <button class="fb-text-button" type="button" aria-label="Choose Someone Else">×</button></span> needed by <input class="fb-input" type="date" value="2026-12-26" aria-label="Needed By (Optional)"> <span class="fb-small fb-muted">optional</span></div>
+            <p class="fb-small fb-muted">Kavitha is told now. If nobody has answered by 26-Dec, both of you get a reminder.</p>
+            <div class="fb-row" style="justify-content: flex-end"><span class="fb-small fb-muted">⌘ Enter to send</span><button class="fb-button fb-button--quiet" type="button">Cancel</button><button class="fb-button fb-button--primary" type="button">Ask Question</button></div>
+          </div>
+        </div>
         <div class="fb-history">
           <h3 class="fb-history-day"><span class="fb-icon fb-icon--chevron-down" aria-hidden="true"></span>Today, 24-Dec</h3>
           <div class="fb-history-entry">

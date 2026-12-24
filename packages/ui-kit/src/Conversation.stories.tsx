@@ -115,6 +115,14 @@ const choose = (kind: string): Story['play'] => async ({ canvasElement }) => {
   await userEvent.click(within(within(canvasElement).getByRole('group', { name: 'Kind' })).getByRole('button', { name: kind }))
 }
 
+export const Writing: Story = {
+  args: empty,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Write a comment' }))
+    await userEvent.keyboard('The roller has arrived. It is in the store room.')
+  },
+}
+
 export const Asking: Story = {
   args: empty,
   play: async (context) => {
