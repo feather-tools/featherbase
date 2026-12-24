@@ -704,6 +704,10 @@ list the proxy's exact socket IPs in `TRUSTED_PROXY_IPS` and make sure it
 appends `X-Forwarded-For` correctly. Tune the `PREAUTH_*` budgets for staff who
 share one public IP.
 
+The proxy must pass the original `Host` through (nginx: `proxy_set_header Host
+$host`). With its own name there instead, every address looks unlisted, and a
+page redirects to itself without end.
+
 The same address is recorded on each sign-in's Activity Log entry. An edge
 with no fixed addresses to list, such as Railway's, can instead name one header
 it overwrites with the client's address in `CLIENT_ADDRESS_HEADER` (Railway's

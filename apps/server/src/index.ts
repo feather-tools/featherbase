@@ -733,6 +733,8 @@ app.get('/api/handoff/bind', publicLimit('HANDOFF'), async (c) => {
 // and in every proxy log); this reuses the same one-time handoff code and the
 // SPA's existing /oauth-callback page, so there is no second way in and no
 // new client code.
+// #1807: on an unlisted host it moves first: the code it hands over works only on the address that made it.
+app.get('/preview', (c, next) => toListedAddress(c) ?? next())
 app.get('/preview', async (c) => {
   const config = previewLogin()
   if (!config || !previewKeyMatches(c.req.query('key'), config.key)) return c.notFound()
@@ -904,7 +906,8 @@ app.get('*', (c, next) => {
 
 // #1807: a page on a host the list does not name moves to the listed one before anyone signs in. A sign-in
 // belongs to one address, so one finished elsewhere would lose the page and not count here.
-app.get('*', (c, next) => (isPageNavigation(c) ? toListedAddress(c) : null) ?? next())
+// An API call stays, even one that accepts HTML.
+app.get('*', (c, next) => (isPageNavigation(c) && !c.req.path.startsWith('/api/') ? toListedAddress(c) : null) ?? next())
 
 // #488: an address that opens an app shows that app and the sign-in pages it
 // needs, nothing else. `/`, every other Featherbase page and every other app's
