@@ -783,6 +783,8 @@ export async function writeImportLog(
       run_id: str(ctx.run_id),
       // #206: the file-import all of this run's targets belong to.
       batch_id: str(ctx.batch_id),
+      // #1759: what the same file is recognised by under another name.
+      fingerprint: str(ctx.fingerprint),
       touched: touched.length ? touched : undefined,
     },
     user,
