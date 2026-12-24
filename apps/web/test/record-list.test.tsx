@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -18,7 +18,9 @@ const click = (at: Element, detail = 1) => act(async () => { fireEvent.click(at,
 const press = (key: string) => act(async () => { fireEvent.keyDown(document.body, { key }) })
 const row = (title: string) => screen.getAllByTestId('row').find((row) => row.textContent!.includes(title))!
 const titles = () => screen.getAllByTestId('row').map((row) => row.textContent)
-afterEach(() => { cleanup(); vi.useRealTimers() })
+const wide = window.matchMedia
+const phone = (on: boolean) => { window.matchMedia = ((query: string) => ({ matches: on, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia }
+afterEach(() => { cleanup(); vi.useRealTimers(); window.matchMedia = wide })
 
 test('the second of two clicks gives the record the page, also where the first one put the record under the pointer', async () => {
   await draw(<RecordList {...pieces({ start: { beside: false } })} />)
@@ -186,4 +188,48 @@ for (const layout of ['cards', 'table'] as const) test(`picked rows are still pi
   expect(screen.getByTestId('full-page')).toBeInTheDocument()
   await press('Escape')
   expect(chosen()).toEqual([false, true, false])
+})
+
+test('closing a record on a phone does not stop a wide list from opening its first one', async () => {
+  function Page() { const [narrow, setNarrow] = useState(true); phone(narrow); return <><button onClick={() => setNarrow(false)}>Turn wide</button><RecordList key={String(narrow)} {...pieces()} /></> }
+  await draw(<Page />)
+  await click(row('Fix the gate'))
+  await click(screen.getByRole('button', { name: 'Close it' }))
+  expect(screen.queryByTestId('beside')).toBeNull()
+  await click(screen.getByRole('button', { name: 'Turn wide' }))
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Paint the fence')
+})
+
+test('a list given its rows shows them all, however many', async () => {
+  const many = Array.from({ length: 620 }, (_, i) => ({ row_id: `J-${i}`, title: `Job number ${i}`, stage: 'Open' }))
+  await draw(<RecordList {...pieces({ rows: many, start: { beside: false } })} />)
+  expect(screen.getAllByTestId('row')).toHaveLength(620)
+  expect(screen.queryByText(/Only the first/)).toBeNull()
+})
+
+test('a group with words of its own for having no rows says them, on a phone and with no row at all too', async () => {
+  const groupings = [{ name: 'yard', label: 'Yard', groups: (rows: Job[]) => ['North', 'South'].map((title) => ({ key: title, title, rows: rows.filter((job) => job.stage === title), empty: <p>{title} has no jobs</p> })) }]
+  await draw(<RecordList {...pieces({ groupings, rows: [] })} />)
+  expect(screen.getByText('North has no jobs')).toBeInTheDocument()
+  expect(screen.getByText('South has no jobs')).toBeInTheDocument()
+  expect(screen.queryByText('No jobs')).toBeNull()
+  cleanup()
+  phone(true)
+  await draw(<RecordList {...pieces({ groupings, rows: [{ ...JOBS[0]!, stage: 'North' }] })} />)
+  expect(screen.queryByText('North has no jobs')).toBeNull()
+  expect(screen.getByText('South has no jobs')).toBeInTheDocument()
+})
+
+test('the second of two clicks is for the row the first one was on, also where that row has moved away under the pointer', async () => {
+  await draw(<RecordList {...pieces({ start: { beside: false } })} />)
+  await click(row('Fix the gate'))
+  await click(row('Sweep the yard'), 2)
+  expect(screen.getByTestId('full-page')).toHaveTextContent('Fix the gate')
+})
+
+test('an app groups its rows by a word of theirs in a line', async () => {
+  await draw(<RecordList {...pieces({ groupings: [noGroups(), groupedBy<Job>({ name: 'stage', label: 'Stage', by: (job) => (job.row_id === 'J-3' ? null : job.stage), order: ['Open', 'Done'], none: 'No stage' })], start: { group: 'stage' } })} />)
+  expect(screen.getAllByRole('rowgroup').map((group) => group.getAttribute('aria-label')).filter(Boolean)).toEqual(['Open', 'Done', 'No stage'])
+  await click(screen.getByTestId('group-by'))
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['None', 'Stage'])
 })

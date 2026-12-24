@@ -101,6 +101,40 @@ scenario('The next record opens when the open one leaves', async ({ admin, creat
   await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))
 })
 
+scenario('A half-written comment is not lost when its Job leaves the list', async ({ admin, createUser }, step) => {
+  await step('a list of open Jobs with "Paint the fence" open beside it', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: JOBS, property: 'enable_discussion', value: 'true' } })
+    await grantRole(admin, { table: 'Comment', role: 'Planner', can_read: true, can_create: true })
+    await open(await planner(createUser), { where: [['stage', '=', 'Open']] })
+    await opened('beside', FENCE)
+  })
+  const box = () => within(screen.getByTestId('beside')).findByTestId('comment-input', {}, LONG)
+  await step('the user has begun a comment on it', async () => { const input = await box(); await act(async () => { fireEvent.change(input, { target: { value: 'Use the green pa' } }) }) })
+  await step('"Paint the fence" is done and leaves the list', async () => {
+    await click(within(row(FENCE)).getByTestId('cell-stage'))
+    await choose('Done')
+    await waitFor(() => expect(rows()).toEqual([GATE]), LONG)
+  })
+  await step('it is still open, with what the user wrote', async () => {
+    await act(() => new Promise((done) => { setTimeout(done, 100) }))
+    await opened('beside', FENCE)
+    expect(await box()).toHaveValue('Use the green pa')
+  })
+})
+
+scenario('A link to a Job that the list leaves out', async ({ admin, createUser }, step) => {
+  await step('a list of open Jobs, and "Fix the gate" is done', () => jobs(admin, [FENCE], [GATE, 'Done']))
+  const at = (open: string) => ({ where: [['stage', '=', 'Open']] as const, place: { open, full: false, layout: null, group: null }, onMove: () => {} })
+  const asha = await planner(createUser)
+  await step('the user opens a link to "Fix the gate" on that list', () => open(asha, at('JOB-2')))
+  await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))
+  await step('a link to a Job that does not exist says it is not here', async () => {
+    await open(asha, at('JOB-9'))
+    expect(await screen.findByText('This record is not here', {}, LONG)).toBeInTheDocument()
+  })
+})
+
 scenario('Read a Job beside the list', async ({ admin, createUser }, step) => {
   await step('the Job "Paint the fence" in the stage "Open"', async () => {
     await jobs(admin, [FENCE])
@@ -318,6 +352,31 @@ scenario('An answer that comes late does not change the list under the user', as
     held.end()
     const again = slowOpening(gate())
     try { await open(asha); expect(layoutNow()).toBe('cards') } finally { again.end() }
+  })
+})
+
+scenario('A slow Table default does not hold the list back', async ({ admin, createUser }, step) => {
+  const slow = gate(), real = globalThis.fetch
+  let asked = false, asha: TestClient
+  await step('the default view of Jobs also shows "Starts on"', async () => {
+    await jobs(admin, [FENCE])
+    await admin.put(`/api/table_view_default/${JOBS}`, { settings: { shownCols: ['title', 'stage', 'starts_on'] } })
+    asha = await planner(createUser)
+  })
+  await step('the user opens the list for the first time, and that default is slow', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (/^\/api\/table_view_default\/[^?]*$/.test(String(input))) { asked = true; await slow.opened }
+      return real(input, init)
+    }) as typeof fetch
+    await open(asha, { name: undefined }, true)
+  })
+  await step('the list is there with its Job', () => { expect(asked).toBe(true); expect(rows()).toEqual([FENCE]); expect(screen.queryByRole('columnheader', { name: 'Starts on' })).toBeNull() })
+  await step('it shows "Starts on" once the default has come, and never went away meanwhile', async () => {
+    const list = screen.getByTestId('record-list')
+    slow.open()
+    expect(await screen.findByRole('columnheader', { name: 'Starts on' }, LONG)).toBeInTheDocument()
+    expect(screen.getByTestId('record-list')).toBe(list)
+    globalThis.fetch = real
   })
 })
 

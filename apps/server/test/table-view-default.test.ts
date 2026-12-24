@@ -60,6 +60,18 @@ describe('#1282 A4: a Table\'s default view', () => {
     for (const page of [7, 'x'.repeat(300)]) await expectStatus(await set(admin, view, page), 417)
   })
 
+  test('a default for a plain list, which groups and sorts by the Table\'s own columns, names only those', async ({ admin }) => {
+    const table = await makeTable(admin, { name: 'Tvd Job', id_pattern: 'hash', title_column: 'title', columns: ['title', { column_name: 'stage', label: 'Stage', column_type: 'Choice', choices: 'Open\nDone' }] })
+    // A list that is given no name of its own goes by its Table's.
+    const set = (settings: unknown) => admin.fetch(`/api/table_view_default/${encodeURIComponent(table.name)}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, page: `planner:${table.name}` }) })
+    const refused = async (settings: unknown) => { const answer = await set(settings); await expectStatus(answer, 417); return (await answer.json() as { error: { message: string } }).error.message }
+    for (const good of [{ group: 'stage' }, { group: 'none' }, { sort: { field: 'title', dir: 'asc' } }, { sort: { field: 'updated_at', dir: 'desc' } }]) await expectStatus(await set(good), 200)
+    expect(await refused({ group: 'who' })).toBe(`${table.name} can't be grouped by "who". It can be by: stage`)
+    expect(await refused({ group: 'title' })).toBe(`${table.name} can't be grouped by "title". It can be by: stage`)
+    expect(await refused({ sort: { field: 'who', dir: 'asc' } })).toBe(`who is not a column of ${table.name}`)
+  })
+
   test('a body that is not JSON saves nothing and undoes nothing', async ({ admin }) => {
     const table = await floorTable(admin)
     const saved = await (await put(admin, table.name, { compact: true })).json() as { id: string }

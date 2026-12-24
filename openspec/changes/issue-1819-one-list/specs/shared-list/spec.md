@@ -61,6 +61,24 @@ When "Paint the fence" is done and leaves the list
 Then "Fix the gate" is open beside the list
 ```
 
+#### Scenario: A half-written comment is not lost when its Job leaves the list
+
+```gherkin
+Given a list of open Jobs with "Paint the fence" open beside it
+And the user has begun a comment on it
+When "Paint the fence" is done and leaves the list
+Then it is still open, with what the user wrote
+```
+
+#### Scenario: A link to a Job that the list leaves out
+
+```gherkin
+Given a list of open Jobs, and "Fix the gate" is done
+When the user opens a link to "Fix the gate" on that list
+Then "Fix the gate" is open beside the list
+And a link to a Job that does not exist says it is not here
+```
+
 ### Requirement: The right side says what a record is
 
 For a Table that declares nothing of its own, the right side SHALL show the record's number, its title, its fields one
@@ -204,6 +222,15 @@ Then the list is there at once, as a table
 When the user clicks the second Job
 Then it is still a table with that Job open once the answers have come
 And the page opens as cards the next time, before the server has answered
+```
+
+#### Scenario: A slow Table default does not hold the list back
+
+```gherkin
+Given the default view of Jobs also shows "Starts on"
+When the user opens the list for the first time, and that default is slow
+Then the list is there with its Job
+And it shows "Starts on" once the default has come, and never went away meanwhile
 ```
 
 #### Scenario: A link shows its own layout and changes nobody's choice
