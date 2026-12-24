@@ -6,7 +6,8 @@ import { describeRun, importLog, isTheAddedRow, seenParts, touchedBy, type RunPa
 import { rowsSeenBy } from './actions/collection-import'
 import { sql, withTransaction } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
-import { hasPermission, hasSharedRow, includesColumn, isPrivileged, permissionScope, permittedColumns } from './permissions'
+import { hasPermission, hasSharedRow, includesColumn, isPrivileged, leastReachedRows, permittedColumns } from './permissions'
+import { ownerColumns } from './own-rows'
 import { tableRelation } from './table-engine'
 
 /** The database time one import's check may take, in all. */
@@ -54,7 +55,7 @@ async function ownRun(person: string, meta: TableMeta, run: string): Promise<Run
 async function addedRows(meta: TableMeta, parts: RunPart[], columns: string[] = []): Promise<StoredRow[]> {
   const added = new Map(touchedBy(parts).filter((t) => t.action === 'inserted').map((t) => [t.row_id, t]))
   if (!added.size) return []
-  const rows = await sql<StoredRow[]>`select ${sql(meta.row_key)} as key_of_row, ${sql([...new Set(['created_at', 'created_by', ...columns])])} from ${sql(await tableRelation(meta.name))}
+  const rows = await sql<StoredRow[]>`select ${sql(meta.row_key)} as key_of_row, ${sql([...new Set(['created_at', ...ownerColumns(meta), ...columns])])} from ${sql(await tableRelation(meta.name))}
     where ${sql(meta.row_key)} = any(${[...added.keys()]})`
   return rows.filter((row) => isTheAddedRow(added.get(String(row.key_of_row))!, row))
 }
@@ -101,7 +102,7 @@ export async function broughtRows(person: string, meta: TableMeta, run: string, 
     if (!compared.length || !parts.length) return { brought: null }
     const there = await addedRows(meta, parts, compared.map((c) => c.column_name))
     const seen = await isPrivileged(person) ? null
-      : await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), created_by: r.created_by })))
+      : await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), owners: r })))
     const stored = seen ? there.filter((r) => seen.has(String(r.key_of_row))) : there
     const plain = (row: Record<string, unknown>, column: TableMeta['columns'][number]) => {
       const value = row[column.column_name]
@@ -130,8 +131,8 @@ export async function broughtRows(person: string, meta: TableMeta, run: string, 
 /** Of these columns, those whose values this person may read in every row they may read. */
 async function readableEverywhere(person: string, meta: TableMeta, columns: string[]): Promise<TableMeta['columns']> {
   const read = await permittedColumns(person, meta.name, 'read')
-  const everywhere = await permittedColumns(person, meta.name, 'read', '')
-  const ownOnly = await permissionScope(person, meta.name, 'read') === 'own_rows'
+  // One row of each kind their grants reach least: a column read on all of those is read on every row they list.
+  const everywhere = await Promise.all((await leastReachedRows(person, meta.name, 'read')).map((row) => permittedColumns(person, meta.name, 'read', row)))
   return meta.columns.filter((c) => columns.includes(c.column_name) && !c.read_only && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type)
-    && includesColumn(read, c) && (ownOnly || includesColumn(everywhere, c)))
+    && includesColumn(read, c) && everywhere.every((columns) => includesColumn(columns, c)))
 }
