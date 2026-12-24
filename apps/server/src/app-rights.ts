@@ -258,7 +258,7 @@ export interface LevelChange { level: string; duty: string; held: boolean; chang
 /** The Admin as an app: its own jobs (admin-duties.ts), and View and Change for each Table the site made itself.
  *  The platform's own Tables are given only through a named job. */
 async function adminRights(): Promise<InstalledRights> {
-  const made = await sql`select name, label from table_def d where owner_app is null and custom and kind = 'table' and not system_written
+  const made = await sql`select name, label from table_def d where owner_app is null and not d.system and kind = 'table' and not system_written
     and not decides_scope and archived_at is null and (to_jsonb(d)->'access_policy' is null or to_jsonb(d)->'access_policy' = 'null'::jsonb) order by name`
   const tables = made.map((r) => ({ name: String(r.name), label: String(r.label ?? r.name) })).filter((t) => !NEVER_GIVEN_TABLES.has(t.name))
   const named: Duty[] = ADMIN_DUTIES.map((duty) => ({
@@ -414,6 +414,10 @@ export async function syncAppRights(app: string): Promise<void> {
   await sql`delete from featherbase.app_level_duty where app = ${app}`
   const rights = await installedRights(app)
   const grants: Grant[] = []
+  // The Admin's Tables come and go (archived, made a Table that decides access): a job on one that is no longer
+  // givable ends, and does not return by itself when the Table does.
+  if (rights && app === ADMIN_APP)
+    await sql`delete from featherbase.app_grant where app = ${app} and kind = 'duty' and not (thing = any(${rights.model.duties.map((duty) => duty.key)}::text[]))`
   if (rights) {
     const { model } = rights
     for (const level of model.levels)
@@ -498,9 +502,15 @@ export async function giveApp(actor: string, input: unknown) {
 }
 
 /** Take an app from a person or a role: their level and every job they were given in it. */
+/** Whose grant is taken back: the holder as named, whether or not it still exists, so a leftover can be removed. */
+function namedHolder(input: { person?: string; role?: string }): Holder {
+  if (Boolean(input.person) === Boolean(input.role)) throw new AppError('ValidationError', 'Say one person, or one role')
+  return input.person ? { kind: 'person', id: input.person } : { kind: 'role', id: input.role! }
+}
+
 export async function takeApp(actor: string, input: unknown) {
   const { app, ...who } = parsed(z.object(to).strict(), input)
-  const holder = await holderOf(who)
+  const holder = namedHolder(who)
   const gone = await sql`delete from featherbase.app_grant where holder_kind = ${holder.kind} and holder = ${holder.id} and app = ${app} returning 1`
   await syncAppRights(app)
   if (gone.length) await logActivity(actor, `app_taken ${app}: ${say(holder)}`.slice(0, 140))
@@ -532,7 +542,7 @@ export async function allowDuty(actor: string, input: unknown) {
 
 export async function removeDuty(actor: string, input: unknown) {
   const { app, duty, ...who } = parsed(z.object({ ...to, duty: z.string().min(1) }).strict(), input)
-  const holder = await holderOf(who)
+  const holder = namedHolder(who)
   const gone = await sql`delete from featherbase.app_grant
     where holder_kind = ${holder.kind} and holder = ${holder.id} and app = ${app} and kind = 'duty' and thing = ${duty} returning 1`
   await syncAppRights(app)
@@ -577,7 +587,8 @@ export async function forgetAppRights(app: string): Promise<void> {
   await syncAppRights(app)
 }
 
-const inForce = (ends: unknown) => ends == null || String(ends instanceof Date ? ends.toISOString() : ends).slice(0, 10) >= new Date().toISOString().slice(0, 10)
+/** Whether what was given still counts today, by the site's own day: the same day the server enforces by. */
+const inForce = (given: { in_force: boolean } | undefined) => given?.in_force ?? true
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** A day as every screen writes it: 23-Dec-2026. */
 const sayDay = (iso: string) => `${iso.slice(8, 10)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}`
@@ -592,8 +603,8 @@ async function names(people: string[]) {
   return new Map(rows.map((r) => [String(r.row_id), { name: String(r.full_name ?? r.email ?? r.row_id), email: r.email == null ? null : String(r.email) }]))
 }
 
-interface GrantRow { holder_kind: 'person' | 'role'; holder: string; kind: 'level' | 'duty'; thing: string; reason: string | null; ends_on: unknown; given_by: string; given_at: unknown }
-const grantsIn = async (app: string) => (await sql`select holder_kind, holder, kind, thing, reason, ends_on, given_by, given_at from featherbase.app_grant
+interface GrantRow { holder_kind: 'person' | 'role'; holder: string; kind: 'level' | 'duty'; thing: string; reason: string | null; ends_on: unknown; in_force: boolean; given_by: string; given_at: unknown }
+const grantsIn = async (app: string) => (await sql`select holder_kind, holder, kind, thing, reason, ends_on, (ends_on is null or ends_on >= featherbase.instance_today()) as in_force, given_by, given_at from featherbase.app_grant
   where app = ${app} order by given_at, holder`) as unknown as GrantRow[]
 
 async function describeApp(rights: InstalledRights) {
@@ -649,9 +660,9 @@ export async function appAccess(app: string) {
         holder_kind: h.holder_kind, holder: h.holder,
         name: h.holder_kind === 'role' ? h.holder : who.get(h.holder)?.name ?? h.holder, email: h.holder_kind === 'role' ? null : who.get(h.holder)?.email ?? null,
         level: level?.thing ?? null, level_name: level ? rights.model.levels.find((l) => l.key === level.thing)?.name ?? null : null,
-        reason: level?.reason ?? null, ends_on: dayOf(level?.ends_on), in_force: inForce(level?.ends_on),
+        reason: level?.reason ?? null, ends_on: dayOf(level?.ends_on), in_force: inForce(level),
         given_by: level ? who.get(level.given_by)?.name ?? level.given_by : null,
-        duties: own.filter((r) => r.kind === 'duty').map((r) => ({ duty: r.thing, name: dutyName(r.thing), reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on),
+        duties: own.filter((r) => r.kind === 'duty').map((r) => ({ duty: r.thing, name: dutyName(r.thing), reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r),
           given_by: who.get(r.given_by)?.name ?? r.given_by })),
       }
     }),
@@ -668,7 +679,7 @@ async function givableRoles(person: string): Promise<string[]> {
 export async function personAccess(person: string) {
   const who = await realPerson(person)
   const roles = await givableRoles(person)
-  const given = (await sql`select app, holder_kind, holder, kind, thing, reason, ends_on, given_by, given_at from featherbase.app_grant
+  const given = (await sql`select app, holder_kind, holder, kind, thing, reason, ends_on, (ends_on is null or ends_on >= featherbase.instance_today()) as in_force, given_by, given_at from featherbase.app_grant
     where (holder_kind = 'person' and holder = ${person}) or (holder_kind = 'role' and holder = any(${roles}::text[])) order by given_at`) as unknown as (GrantRow & { app: string })[]
   const givers = await names(given.map((r) => r.given_by))
   const { isPrivileged } = await import('./permissions')
@@ -681,11 +692,11 @@ export async function personAccess(person: string) {
       const dutyName = (key: string) => app.duties.find((d) => d.key === key)?.name ?? key
       return { ...app, people: undefined,
         held: own ? { level: own.thing, level_name: app.levels.find((l) => l.key === own.thing)?.name ?? null, reason: own.reason,
-          ends_on: dayOf(own.ends_on), in_force: inForce(own.ends_on), given_by: givers.get(own.given_by)?.name ?? own.given_by,
+          ends_on: dayOf(own.ends_on), in_force: inForce(own), given_by: givers.get(own.given_by)?.name ?? own.given_by,
           given_at: new Date(own.given_at as string).toISOString() } : null,
         // Everything else that reaches them here: jobs of their own, and what their roles were given.
         also: here.filter((r) => r !== own).map((r) => ({ through_role: r.holder_kind === 'role' ? r.holder : null, kind: r.kind,
-          name: r.kind === 'level' ? app.levels.find((l) => l.key === r.thing)?.name ?? r.thing : dutyName(r.thing), ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on) })) }
+          name: r.kind === 'level' ? app.levels.find((l) => l.key === r.thing)?.name ?? r.thing : dutyName(r.thing), ends_on: dayOf(r.ends_on), in_force: inForce(r) })) }
     }),
   }
 }
@@ -705,8 +716,8 @@ export async function whyInApp(person: string, app: string) {
   const by = (id: unknown) => givers.get(String(id))?.name ?? String(id)
   const on = (value: unknown) => sayDay(new Date(value as string).toISOString())
   const whom = (r: GrantRow) => (r.holder_kind === 'role' ? `the role ${r.holder}` : 'them')
-  const levelsHeld = reaching.filter((r) => r.kind === 'level' && inForce(r.ends_on))
-  const hasApp = model.levels.length ? levelsHeld.length > 0 : reaching.some((r) => inForce(r.ends_on))
+  const levelsHeld = reaching.filter((r) => r.kind === 'level' && inForce(r))
+  const hasApp = model.levels.length ? levelsHeld.length > 0 : reaching.some((r) => inForce(r))
   const { isPrivileged } = await import('./permissions')
   const systemManager = await isPrivileged(person)
   const duties = model.duties.map((duty) => {
@@ -717,7 +728,7 @@ export async function whyInApp(person: string, app: string) {
       const change = rights.changes.find((c) => c.level === level.key && c.duty === duty.key)
       because.push(`The level ${level.name}, given to ${whom(given)}${change ? `, which holds this ${DUTY_WORD.lower} on this site since ${by(change.changed_by)} added it on ${on(change.changed_at)}` : ''}`)
     }
-    for (const given of reaching.filter((r) => r.kind === 'duty' && r.thing === duty.key && inForce(r.ends_on))) {
+    for (const given of reaching.filter((r) => r.kind === 'duty' && r.thing === duty.key && inForce(r))) {
       if (model.levels.length && !hasApp) continue
       because.push(`${model.levels.length ? `One more ${DUTY_WORD.lower}, given` : 'Given'} to ${whom(given)} by ${by(given.given_by)} on ${on(given.given_at)}${given.ends_on ? `, until ${sayDay(dayOf(given.ends_on)!)}` : ''}${given.reason ? `: ${given.reason}` : ''}`)
     }
@@ -744,12 +755,12 @@ export async function whyInApp(person: string, app: string) {
     person, name: String(who.full_name ?? who.email ?? person), app, title: rights.title, system_manager: systemManager,
     has_app: hasApp, has_levels: model.levels.length > 0,
     held: own ? { level: own.thing, level_name: model.levels.find((l) => l.key === own.thing)?.name ?? null, reason: own.reason, ends_on: dayOf(own.ends_on),
-      in_force: inForce(own.ends_on), given_by: by(own.given_by), given_at: new Date(own.given_at as string).toISOString() } : null,
+      in_force: inForce(own), given_by: by(own.given_by), given_at: new Date(own.given_at as string).toISOString() } : null,
     levels: model.levels.map((l) => ({ key: l.key, name: l.name, summary: l.summary ?? null })),
     duties,
     // The jobs given to this person themselves, which this screen can take back.
     own_duties: reaching.filter((r) => r.holder_kind === 'person' && r.kind === 'duty').map((r) => ({ duty: r.thing, name: model.duties.find((d) => d.key === r.thing)?.name ?? r.thing,
-      reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r.ends_on), given_by: by(r.given_by) })),
+      reason: r.reason, ends_on: dayOf(r.ends_on), in_force: inForce(r), given_by: by(r.given_by) })),
     lines,
   }
 }

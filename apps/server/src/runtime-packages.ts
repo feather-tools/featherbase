@@ -213,7 +213,8 @@ const manifestSchema = z.object({
   }).strict()).max(4).optional(),
   // #1505: each Table may carry `rows`, the fixed rows the app's code relies on.
   tables: z.array(declaredTableSchema).min(1),
-  roles: z.array(z.string().min(1)).optional(),
+  // #1772: `app:job` is the shape a job is compiled into; no app's own role is named so.
+  roles: z.array(z.string().min(1).refine((role) => !/^[a-z][a-z0-9_]{0,30}:/.test(role), 'A role is not named like "app:job": that shape is kept for the jobs the platform gives')).optional(),
   permissions: z.array(appPermissionSchema).default([]),
   server: z.string().optional(),
   client: z.string().optional(),
@@ -237,7 +238,7 @@ const manifestSchema = z.object({
   // #1454: the app's own Tables its person_scope reads list within the reader's places.
   scopedTables: scopedTablesDeclaration.optional(),
   // #1453: the app's roles everyone the org chart gives a place holds, once the instance turns it on.
-  orgChartRoles: z.array(z.string().min(1)).refine((roles) => new Set(roles).size === roles.length, 'Each org chart role is named once').optional(),
+  orgChartRoles: z.array(z.string().min(1).refine((role) => !/^[a-z][a-z0-9_]{0,30}:/.test(role), 'A role is not named like "app:job"')).refine((roles) => new Set(roles).size === roles.length, 'Each org chart role is named once').optional(),
   // #642 (E4): the outside sites the app's own pages may frame.
   frameOrigins: z.array(frameOrigin).optional(),
   // #642 (E8): the app's controls in the shared top bar.

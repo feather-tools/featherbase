@@ -78,6 +78,8 @@ function heldRoleRows(principals: string[]) {
     join held h on h.role = b.bound_role
     where b.bound_role not in ${sql(OPEN_ROLES)}
       and b.app_role not in ${sql(PLATFORM_ROLES)}
+      -- #1772: no app's own role, however it is named, is a job: that shape comes only from what was given, below.
+      and b.app_role !~ '^[a-z][a-z0-9_]{0,30}:'
       and jsonb_typeof(a.manifest->'roles') = 'array' and a.manifest->'roles' ? b.app_role
     union all
     -- #1453: an app role from the org chart, while a System Manager's rule turns it on, the app still declares it
@@ -87,6 +89,7 @@ function heldRoleRows(principals: string[]) {
     join org_chart_role_rule r on r.app = o.app and r.app_role = o.app_role
     join installed_app a on a.name = o.app and a.enabled and not a.activation_pending
     where o.app_role not in ${sql(PLATFORM_ROLES)}
+      and o.app_role !~ '^[a-z][a-z0-9_]{0,30}:'
       and jsonb_typeof(a.manifest->'orgChartRoles') = 'array' and a.manifest->'orgChartRoles' ? o.app_role
       and jsonb_typeof(a.roles) = 'array' and a.roles ? o.app_role
     union all
@@ -105,6 +108,8 @@ function heldRoleRows(principals: string[]) {
         join featherbase.app_grant x on x.holder_kind = 'role' and x.holder = h.role
         where (x.ends_on is null or x.ends_on >= featherbase.instance_today())
           and h.role not in ${sql(PLATFORM_ROLES)} and h.role !~ '^[a-z][a-z0-9_]{0,30}:'
+          -- A role that was deleted gives nothing, whatever rows still name it.
+          and exists (select 1 from role ro where ro.row_id = h.role)
       ),
       -- A level counts only while the app still has it: one an upgrade dropped opens nothing.
       live as (

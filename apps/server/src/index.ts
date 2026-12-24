@@ -40,7 +40,7 @@ import { hold, rosterFirstSignIn } from './roster-first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
-import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, isPrivileged, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
 import { saveUpload, signFileUrl } from './storage'
@@ -1408,8 +1408,10 @@ app.get('/api/instance-settings/managed/:table/:name', async (c) => {
 // check whose state changed, so the history matches what the banner showed.
 app.get('/api/instance-health', async (c) => {
   await assertAdminRequest(who(c), 'GET /api/instance-health')
-  const { instanceHealth } = await import('./instance-health')
-  return c.json(await instanceHealth())
+  const { instanceHealth, healthForWatcher } = await import('./instance-health')
+  const health = await instanceHealth()
+  // #1772: someone who watches health by a job, and is no System Manager, is not told every result.
+  return c.json((await isPrivileged(who(c))) ? health : healthForWatcher(health))
 })
 
 // First-run setup (#465 D9): the built-in Administrator names the people who

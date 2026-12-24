@@ -1798,6 +1798,10 @@ async function deleteDocImpl(
       // by refusing the delete while it has any (links are checked below).
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
+    // #1772: an app, a level or a job given to a role or a person ends with it. A later one of the same name
+    // starts with nothing.
+    if (table === 'Role' || table === 'Person')
+      await tx`delete from featherbase.app_grant where holder_kind = ${table === 'Role' ? 'role' : 'person'} and holder = ${name}`
     if (!revoking) {
       await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
       // #1661: what is left is shares that have ended. A later row of this id must not find them.
@@ -2000,6 +2004,10 @@ async function setRetirement(
     if (!opts.skipPermissions) await assertMandatoryAccess(user, meta, existing as RowValues)
     if (!sharedWrite && !opts.skipPermissions) {
       await assertDocPermission(user, table, retire ? 'delete' : 'write', String(existing.created_by))
+      // #1772: bringing a row back is not setting one of its columns: someone who may set only some of them (a
+      // job that sets one column) may not.
+      if (!retire && !(await seesEveryColumn(user, meta, String(existing.created_by), 'write')))
+        throw new AppError('PermissionError', `You may change only some columns of ${meta.label ?? table}, so you can't bring a retired row back.`)
       await assertUserPermissions(user, meta, existing as RowValues)
     }
     if (ROW_ATTACHED_TABLES.has(meta.name)) await assertAttachedRowReadable(meta.name, existing as RowValues, user)
@@ -2130,6 +2138,9 @@ async function renameDocImpl(
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${oldName} for update`
     if (!existing) throw new AppError('NotFoundError', `${table} ${oldName} not found`)
     await assertDocPermission(user, table, 'write', String(existing.created_by))
+    // #1772: a row's id is none of the columns a column-limited job may set.
+    if (!(await seesEveryColumn(user, meta, String(existing.created_by), 'write')))
+      throw new AppError('PermissionError', `You may change only some columns of ${meta.label ?? table}, so you can't rename a row.`)
     await assertUserPermissions(user, meta, existing as RowValues)
     const [clash] = await tx`select 1 from ${tx(tbl)} where ${tx(meta.row_key)} = ${target}`
     if (clash) throw new AppError('ConflictError', `${table} ${target} already exists`)

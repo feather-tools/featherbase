@@ -9,8 +9,19 @@ import { assertPermission, assertSystemManager } from './permissions'
 import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
+import { withTransaction } from './db'
+import { ADMIN_APP } from 'shared'
 
 export const tableDefRoutes = new Hono<Env>()
+
+// #1772: a change to a Table can end what the Admin's jobs give on it (archived, made a Table that decides access,
+// deleted). The Admin's compiled rights are rebuilt after every change that went through.
+tableDefRoutes.use('/api/table_def/*', async (c, next) => {
+  await next()
+  if (c.req.method === 'GET' || !c.res.ok) return
+  const { syncAppRights } = await import('./app-rights')
+  await withTransaction(() => syncAppRights(ADMIN_APP))
+})
 
 // #74: `system` marks tables created by the migration chain. It is set only
 // by migrations/seeds (through createTable directly) — a table created or
