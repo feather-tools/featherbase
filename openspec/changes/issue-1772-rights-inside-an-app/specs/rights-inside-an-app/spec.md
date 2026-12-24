@@ -154,6 +154,12 @@ run a failed job again.
 - **WHEN** that person saves any other column of a MotherDuck Account, adds one, deletes one or imports them
 - **THEN** every account keeps its other values, and none is added or deleted
 
+#### Scenario: No other road to an account
+
+- **WHEN** a linker tries to retire an account, bring one back, or change another of its columns by a bulk change,
+  an import or an undo
+- **THEN** each is refused, and the account is as it was
+
 #### Scenario: People stay closed
 
 - **WHEN** that person asks for the list of people, one person's record, an export of people, or people through a
@@ -183,6 +189,62 @@ a Table that decides access.
 - **WHEN** a person who holds only one Admin job asks to give an app or a job, to save a role on a person, or to
   change a permission
 - **THEN** each is refused
+
+### Requirement: A job's pages inside an app
+
+A page of an app that a job names SHALL be open only to a person who holds a job that names it, and to a System
+Manager. A page no job names SHALL be open to everyone who has the app. The server SHALL leave a closed page out of
+the app's sidebar and out of the pages offered by the command palette, SHALL answer a request for its address with
+the refusal that names the job, and SHALL tell the app's page which of its pages are closed to this person.
+
+#### Scenario: A page outside the person's jobs
+
+- **WHEN** a Claimant opens Claims
+- **THEN** the sidebar and the command palette offer My Claims and not To Decide, and opening the address of To
+  Decide shows that it needs the job Decide Claims
+
+#### Scenario: A page no job names
+
+- **WHEN** a person who has the app opens a page that no job names
+- **THEN** it opens
+
+### Requirement: A job names the app's reads
+
+A job SHALL be able to name reads the app declares. A read that a job names SHALL be answered only for a person who
+holds a job that names it, and for a System Manager, by every road that runs it. A read no job names SHALL be open
+to everyone who has the app, and the app's access page SHALL say which reads those are.
+
+#### Scenario: A read outside the person's jobs
+
+- **WHEN** a Claimant asks for the read behind To Decide
+- **THEN** it is refused, whatever page asked
+
+### Requirement: A given right ends with its holder and its Table
+
+A level or a job given to a role or a person SHALL end when that role or person is deleted, and SHALL NOT return
+when one of the same name is made again. A leftover SHALL be removable on the access page. The identity a job is
+compiled into SHALL be held only through what was given: no app's own role, however named, SHALL count as a job. A
+Table that stops being givable SHALL lose the rights its jobs gave at once.
+
+#### Scenario: A role made again
+
+- **WHEN** a role that held an app is deleted and a role of the same name is made
+- **THEN** the people who hold the new role do not have the app
+
+#### Scenario: An app's role named like a job
+
+- **WHEN** an installed app declares a role named like an Admin job and a person holds it
+- **THEN** the person holds no Admin job and no right the job gives
+
+### Requirement: What a watcher is not told
+
+Instance Health SHALL keep the finding about the Administrator's default password for System Managers. A person who
+holds Watch Health And Jobs SHALL see that a check is kept for System Managers, and not its result.
+
+#### Scenario: The default password
+
+- **WHEN** a watcher opens Instance Health on a site whose Administrator still has the default password
+- **THEN** they see that one check is for System Managers only, and nothing that says whether it passed
 
 ### Requirement: A refusal names the job
 

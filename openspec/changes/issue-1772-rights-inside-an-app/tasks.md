@@ -20,6 +20,15 @@
 - [x] 2.7 Claims declares jobs (File Claims, Decide Claims, Pay Claims); the trial site and its made-up people
 - [x] 2.8 Checked in a headless browser as each made-up person, and over HTTP for the refusals
 
+## 2b. Second pass (24-Dec-2026)
+
+- [ ] 2b.1 A job's pages inside an app: the sidebar, the command palette, the address, and what the page is told
+- [ ] 2b.2 A job names the app's reads; a read no job names is open to everyone who has the app
+- [ ] 2b.3 Roads round a job traced: a linker's other columns and retiring, an app role named like a job, a grant
+      outliving its role or person, a Table that stops being givable
+- [ ] 2b.4 The default-password finding kept for System Managers; "ended" by the site's day
+- [ ] 2b.5 The full suites, the web build, and the headless check on the final code
+
 ## 3. Hand-off
 
 - [ ] 3.1 The owner tries it and gives feedback
