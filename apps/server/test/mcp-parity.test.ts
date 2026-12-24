@@ -275,6 +275,16 @@ describe('#1806 a tool reaches only its own routes', () => {
     void createUser
   })
 
+  test('a Table named with an action after a colon is no Table: the withheld actions have no side door', async ({ admin }) => {
+    const [one] = await tasks(admin)
+    const agent = await agentOf(admin)
+    for (const [action, values] of [['purge', { ids: [one], reason: 'Side door', confirm: true }], ['import', { rows: [{ title: 'three' }] }], ['import-revert', { run_id: 'x' }]] as const) {
+      const result = await agent.call('create_row', { table: `Parity Task:${action}`, values })
+      expect(words(result), action).toBe('ValidationError: A Table\'s name has no colon. Actions have their own tools: list_table_actions names them')
+    }
+    expect((await agent.ok<{ rows: Row[] }>('query_rows', { table: 'Parity Task', order_by: 'title asc' })).rows.map((r) => r.title)).toEqual(['one', 'two'])
+  })
+
   test('importing and undoing an import keep to their own tools, with their checks', async ({ admin, createUser }) => {
     await tasks(admin)
     const agent = await agentOf(await createUser({ roles: [KEEPER] }))
