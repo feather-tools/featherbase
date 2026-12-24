@@ -144,6 +144,35 @@ describe('person-line', () => {
     await step('Kavya reads "Kavya Iyer · kavya@example.test"', async () => expect(await labels(manager, 'kavya')).toEqual(['Kavya Iyer · kavya@example.test']))
   })
 
+  scenario('Someone from a company in the same group', async ({ admin, createUser }, step) => {
+    let farah!: TestClient, manager!: TestClient, answer: unknown, before: unknown
+    const may = async () => [(await farah.get<{ roles: string[] }>('/api/whoami')).roles, (await farah.fetch('/api/table/Person')).status]
+    await step('Farah Sheikh, not on the staff list, Managing Director at Lakeside Fashions and labelled Group Company', async () => {
+      farah = await createUser({ email: 'farah@example.test', fullName: 'Farah Sheikh' })
+      before = await may()
+      await admin.post('/api/save_row', { table: 'Person', row: { ...(await admin.get<object>(`/api/table/Person/${farah.user}`)), external_label: 'Group Company', external_position: 'Managing Director', external_company: 'Lakeside Fashions' } })
+      await staffApp(admin, {})
+    })
+    await step('a System Manager looks for "farah"', async () => {
+      manager = await systemManager(createUser)
+      answer = await labels(manager, 'farah')
+    })
+    await step('she reads "Farah Sheikh · Managing Director at Lakeside Fashions · Group Company"', () =>
+      expect(answer).toEqual(['Farah Sheikh · Managing Director at Lakeside Fashions · Group Company']))
+    await step('she may do nothing she could not do before', async () => expect(await may()).toEqual(before))
+    await step("someone who may not read people's records looks for \"farah\"", async () => {
+      answer = await labels(await createUser({ email: 'asha-ln2@example.test' }), 'farah')
+    })
+    await step('she reads "Farah Sheikh · farah@example.test"', () => expect(answer).toEqual(['Farah Sheikh · farah@example.test']))
+    await step('Farah joins the staff as a Buyer at Lakeside, code KL-RR-0012', () => {
+      said().answer = (persons) => persons.map((person) => (person === farah.user
+        ? { person, status: 'current', code: 'KL-RR-0012', jobs: [{ job: 'Buyer', site: { table: 'Ln Store', id: 'lk', name: 'Lakeside' } }] } : { person, status: 'none' }))
+    })
+    await step('she reads "Farah Sheikh · KL-RR-0012 · Buyer at Lakeside"', async () =>
+      // The staff list's row holds the code, so whoever may read everything may read it.
+      expect(await labels(manager, 'farah')).toEqual(['Farah Sheikh · KL-RR-0012 · Buyer at Lakeside']))
+  })
+
   scenario('The staff app is late', async ({ admin, createUser }, step) => {
     let manager!: TestClient, answer: unknown, took = 0
     await step('Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in the HR system', async () => {

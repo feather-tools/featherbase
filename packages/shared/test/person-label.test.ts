@@ -24,10 +24,11 @@ describe('personMeta', () => {
     expect(personMeta({ standing: 'left', left_on: '2026-03-12' }).map((p) => p.kind)).toEqual(['standing', 'left'])
   })
 
-  test('someone from outside reads what they are in place of code, role and place, with their company where it is known', () => {
+  test('someone from outside reads their position at their company, then what they are, each where it is known', () => {
     expect(personMetaText({ standing: 'consultant', email: 'kavya@example.test' })).toBe('Consultant')
-    expect(personMetaText({ standing: 'consultant', company: 'Made-up Advisory' })).toBe('Consultant · Made-up Advisory')
-    expect(personMetaText({ standing: 'vendor', code: 'X-1', role: 'Cashier', place: 'Hill Road' })).toBe('Vendor')
+    expect(personMetaText({ standing: 'group-company', role: 'Managing Director', place: 'Lakeside Fashions' })).toBe('Managing Director at Lakeside Fashions · Group Company')
+    expect(personMetaText({ standing: 'vendor', code: 'X-1', place: 'Made-up Mills' })).toBe('Made-up Mills · Vendor')
+    expect(personMetaText({ standing: 'external', role: 'Tailor', email: 'nila@example.test' })).toBe('Tailor')
     expect(personMetaText({ standing: 'external', email: 'nila@example.test' })).toBe('External')
     expect(personMetaText({ standing: 'external', email: 'nila@example.test' }, { withEmail: true })).toBe('External · nila@example.test')
   })

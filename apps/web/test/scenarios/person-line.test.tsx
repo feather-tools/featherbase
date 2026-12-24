@@ -57,6 +57,31 @@ scenario('A person already chosen on a record', async ({ admin, createUser }, st
   })
 }, 60_000)
 
+scenario('Add someone from outside in one go', async ({ admin }, step) => {
+  await step('a System Manager adding a person', async () => {
+    directories.push(await describingApp(admin))
+    await renderApp('/featherbase/admin/table/person/new', admin)
+    await userEvent.type(await screen.findByLabelText('Email', {}, LONG), 'farah@example.test')
+  })
+  await step('they fill in "Farah Sheikh", Group Company, Managing Director and Lakeside Fashions, and save once', async () => {
+    await userEvent.type(screen.getByLabelText('Full Name'), 'Farah Sheikh')
+    await userEvent.selectOptions(screen.getByLabelText('External label'), 'Group Company')
+    await userEvent.type(screen.getByLabelText('Position'), 'Managing Director')
+    await userEvent.type(screen.getByLabelText('Company'), 'Lakeside Fashions')
+    await userEvent.click(screen.getByTestId('form-save'))
+    await screen.findByTestId('person-standing', {}, LONG)
+  })
+  await step('the record keeps all three', async () => {
+    expect(await sql`select external_label, external_position, external_company from person where email = 'farah@example.test'`)
+      .toMatchObject([{ external_label: 'Group Company', external_position: 'Managing Director', external_company: 'Lakeside Fashions' }])
+  })
+  await step('her page still offers them', async () => {
+    await waitFor(() => expect(screen.getByLabelText('External label')).toHaveValue('Group Company'), LONG)
+    expect(screen.getByLabelText('Position')).toHaveValue('Managing Director')
+    expect(screen.getByLabelText('Company')).toHaveValue('Lakeside Fashions')
+  })
+}, 60_000)
+
 test('a linked MotherDuck account shows who its person is, the name a link to them, on the Linked tab and once linked', async ({ admin }) => {
   const arun = await arunAtLakeside(admin)
   await sql`insert into motherduck_account (row_id, username, account_status, service_account, person) values ('md-1', 'arun', 'Active', false, null), ('md-2', 'arun_p', 'Active', false, ${arun})`

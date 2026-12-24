@@ -357,6 +357,16 @@ test.for([
   } finally { spy.mockRestore() }
 })
 
+test('someone outside shows their position at their company beside the badge', async ({ admin, createUser }) => {
+  const spy = fakeStanding({ status: 'none', code: null, jobs: [], external_label: 'Group Company', external_position: 'Managing Director', external_company: 'Lakeside Fashions' })
+  try {
+    const p = await createUser({ email: 'md.1812@example.test' })
+    await renderApp(rowHref('Person', p.user!), admin)
+    expect(await screen.findByTestId('person-standing-badge')).toHaveTextContent('External · Group Company')
+    expect(screen.getByTestId('person-standing-outside')).toHaveTextContent('Managing Director at Lakeside Fashions')
+  } finally { spy.mockRestore() }
+})
+
 test("an employee's jobs show with each store as a link, then the email once", async ({ admin, createUser }) => {
   const spy = fakeStanding({ status: 'current', code: '2001', external_label: null,
     jobs: [{ job: 'Team Leader', site: { table: 'Person', id: 'Administrator', name: 'Lakeside' } }, { job: 'Buyer' }] })
@@ -396,34 +406,17 @@ test.for(['left', 'none'] as const)('a person whose standing is %s is offered no
   } finally { spy.mockRestore() }
 })
 
-test.for([['none', true], ['current', false], ['unknown', false]] as const)('the External label is asked for only while the person is External (%s)', async ([status, shown], { admin, createUser }) => {
+test.for([['none', true], ['current', false], ['unknown', false]] as const)('the External label, position and company are asked for only while the person is External (%s)', async ([status, shown], { admin, createUser }) => {
   const spy = fakeStanding({ status, code: null, jobs: [], external_label: null })
   try {
     const p = await createUser({ email: `label-${status}.1267@example.com` })
     await renderApp(rowHref('Person', p.user!), admin)
     await screen.findByTestId('person-standing')
     await waitFor(() => expect(screen.getByTestId('form-fields')).toHaveTextContent('Full Name'))
-    if (shown) await waitFor(() => expect(screen.getByTestId('form-fields')).toHaveTextContent('External label'))
-    else expect(screen.getByTestId('form-fields')).not.toHaveTextContent('External label')
+    for (const field of ['External label', 'Position', 'Company']) {
+      if (shown) await waitFor(() => expect(screen.getByTestId('form-fields')).toHaveTextContent(field))
+      else expect(screen.getByTestId('form-fields')).not.toHaveTextContent(field)
+    }
   } finally { spy.mockRestore() }
 })
 
-// one-app-chrome, after the step 3 verifier: a label set straight after creating the person, in
-// the same page session, is saved (a save must never be lost quietly).
-test('a label chosen straight after creating the person is saved', async ({ admin }) => {
-  await renderApp('/featherbase/admin/table/person/new', admin)
-  await userEvent.type(await screen.findByLabelText('Email'), 'fresh.1267@example.com')
-  expect(screen.queryByLabelText('External label')).not.toBeInTheDocument()
-  await userEvent.type(screen.getByLabelText('Full Name'), 'Fresh Outsider')
-  await userEvent.click(screen.getByTestId('form-save'))
-  // A new person has no standing yet, so the label isn't asked for until the page is theirs;
-  // with no people app here they then read as External.
-  await screen.findByTestId('person-standing', {}, { timeout: 10_000 })
-  const label = await screen.findByLabelText('External label', {}, { timeout: 10_000 })
-  await userEvent.selectOptions(label, 'Vendor')
-  expect(screen.getByTestId('form-status')).toHaveTextContent('Not saved')
-  await userEvent.click(screen.getByTestId('form-save'))
-  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Saved')
-  const [row] = await sql`select external_label from person where email = 'fresh.1267@example.com'`
-  expect(row.external_label).toBe('Vendor')
-})
