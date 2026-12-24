@@ -16,10 +16,11 @@ import { ChevronDown, Eye, EyeOff, Search } from './icons'
 export function inputClasses(className?: string): string {
   return recipe(
     cx(
-      // #1348: grey-filled, no edge; focus is the only outline. An error still draws a red edge.
-      'block w-full min-h-control rounded-control border border-transparent bg-fill px-3 text-control text-ink',
-      'placeholder:text-ink-subtle focus:outline-hidden focus-visible:outline-[1.5px] focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-focus',
-      'disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted aria-invalid:border-negative',
+      // #1797: white with a line, the one thing on a page that has one; focus turns the line blue and thicker, an error red.
+      'block w-full min-h-control rounded-control border border-border-control bg-surface px-3 text-control text-ink',
+      'placeholder:text-ink-subtle hover:border-ink-muted focus:outline-hidden',
+      'focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-focus',
+      'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-fill disabled:text-ink-muted aria-invalid:border-negative',
     ),
     className,
   )
