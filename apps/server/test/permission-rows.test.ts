@@ -176,8 +176,8 @@ describe('a grant reaches only what its rows allow', () => {
     await insert({ row_id: 'pr-all', ref_table: DT, operation: 'read' })
     await insert({ row_id: 'pr-line', ref_table: 'Pr Line', operation: 'read', scope_mode: 'creator', column_rule: 'every', parent_permission: 'pr-all', parent_column: link })
     const person = await holder()
-    expect([...await childColumns(person, DT, 'Pr Line', link, 'read', 'someone-else')]).toEqual(['@basic'])
-    expect((await childColumns(person, DT, 'Pr Line', link, 'read', person)).has('*')).toBe(true)
+    expect([...await childColumns(person, DT, 'Pr Line', link, 'read', { created_by: 'someone-else' })]).toEqual(['@basic'])
+    expect((await childColumns(person, DT, 'Pr Line', link, 'read', { created_by: person })).has('*')).toBe(true)
   })
 
   test('an insert rehearsal refuses what the real save would, line items included', async ({ admin }) => {
@@ -278,7 +278,9 @@ describe('how a grant is named in the deploy and the activity log', () => {
     expect([
       grantWords({ role: 'Auditor', table: 'other.task', operations: { read: '@basic', update: '@basic' } }),
       grantWords({ role: 'Team Report Manager', table: 'dash.report_access', scope_mode: 'creator', operations: { read: '@basic', create: '@basic' } }),
+      grantWords({ role: 'Doer', table: 'other.task', scope_mode: 'creator', person_columns: ['assigned_to'], operations: { update: '@basic' } }),
       grantWords({ role: 'Reader', table: 'other.task', scope_mode: 'all', operations: { read: '@basic' } }),
-    ]).toEqual(['Auditor read, update on other.task', 'Team Report Manager read, create (own rows only) on dash.report_access', 'Reader read on other.task'])
+    ]).toEqual(['Auditor read, update on other.task', 'Team Report Manager read, create (own rows only) on dash.report_access',
+      'Doer update (own rows only, or rows naming them in assigned_to) on other.task', 'Reader read on other.task'])
   })
 })

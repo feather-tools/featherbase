@@ -26,6 +26,11 @@ test('own-rows reading and own-rows changing are said separately', () => {
   expect(line(0, 0)).toMatch(/^No limits are set on your rows\./)
 })
 
+test('rows that name someone are said beside the rows they created', () => {
+  expect(rowsLine({ limits: 0, readOwn: 1, readNamed: 2, changeOwn: 0, changeNamed: 1, places: null, self: false })).toBe('Their access is narrowed: ' +
+    '1 table shows only rows they created; 2 tables show only rows they created or that name them; in 1 table they can change only rows they created or that name them.')
+})
+
 test('only the tables that keep rows private are named', () => {
   expect(rowsLine({ limits: 0, readOwn: 0, changeOwn: 0, places: null, self: true, privateTables: ['Task', 'Note'] }))
     .toBe('No limits are set on your rows. Rows of Task and Note stay private to the people they belong to.')

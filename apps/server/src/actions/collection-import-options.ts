@@ -32,7 +32,7 @@ registerCollectionAction('import-options', {
     if (reason) return { label: meta.label ?? null, may_add: false, may_change: false, reason, columns: [], match_on: [], last_match: null }
 
     // A row they add takes both their add and their change columns, as creating one by hand does.
-    const given = new Set([...(mayAdd ? await permittedColumns(person, table, 'create', person) : []), ...await permittedColumns(person, table, 'write', person)])
+    const given = new Set([...(mayAdd ? await permittedColumns(person, table, 'create', { created_by: person }) : []), ...await permittedColumns(person, table, 'write', { created_by: person })])
     const read = await permittedColumns(person, table, 'read')
     const columns = meta.columns.filter((c) => !NEVER_IMPORTED.has(c.column_type) && !c.hidden && !c.read_only && includesColumn(given, c))
     const match_on = mayChange && mayRead ? [ROW_KEY, ...columns.filter((c) => includesColumn(read, c)).map((c) => c.column_name)] : []

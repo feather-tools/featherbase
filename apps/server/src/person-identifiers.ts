@@ -8,7 +8,8 @@ import { nameIn } from './person-name'
 import { viewingAs } from './view-as-context'
 import { AppError } from './errors'
 import { logActivity } from './audit'
-import { getRoles, hasPermission, isPrivileged, permissionScope } from './permissions'
+import { getRoles, hasPermission, isPrivileged, ownRowPeople, permissionScope } from './permissions'
+import { ownRowsCondition } from './own-rows'
 import { opaqueId } from './opaque-id'
 import {
   SENSITIVITY,
@@ -98,7 +99,8 @@ export async function readsRestricted(viewer: string, person?: string): Promise<
   const scope = await permissionScope(viewer, 'Person', 'read_identifiers')
   if (scope === 'none') return false
   if (scope === 'all' || person === undefined) return true
-  const rows = await sql`select 1 from person where row_id = ${person} and created_by = ${viewer}`
+  const own = ownRowsCondition('person', viewer, await ownRowPeople(viewer, 'Person', 'read_identifiers'))
+  const rows = await sql`select 1 from person where row_id = ${person} and ${own}`
   return rows.length > 0
 }
 

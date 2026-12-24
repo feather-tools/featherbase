@@ -5,6 +5,7 @@ import { AppError } from './errors'
 import { rowsSeenBy, type TouchedRow } from './actions/collection-import'
 import { sql } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
+import { ownerColumns } from './own-rows'
 import { hasPermission, hasSharedRow, isPrivileged, permissionScope } from './permissions'
 import { platformRelation } from './platform-schema'
 import { tableName, tableRelation } from './table-engine'
@@ -87,9 +88,9 @@ export async function writtenRows(person: string, meta: TableMeta, parts: RunPar
   const stored = new Map<string, StoredRow>()
   const ids = [...new Set(touchedBy(parts).map((t) => t.row_id))]
   if (ids.length)
-    for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([meta.row_key, 'created_by', 'created_at', 'updated_at'])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
+    for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([...new Set([meta.row_key, ...ownerColumns(meta), 'created_at', 'updated_at'])])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
       stored.set(String(row[meta.row_key]), row)
-  const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, created_by: String(row.created_by) })))
+  const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, owners: row })))
   // A System Manager reads every row there was, but for private work (an access policy), which is nobody's by default.
   const everything = !meta.access_policy && await isPrivileged(person)
   for (const part of parts)

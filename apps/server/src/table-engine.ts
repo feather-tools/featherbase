@@ -14,6 +14,7 @@ import { PLATFORM_SCHEMA, platformRelation, resolvedRelation, tableName } from '
 import { canRetire, readingPresentationSchema } from 'shared'
 import { allowedTables, anyTableLinkColumns, linkableTable } from './any-table-link'
 import { filterColumns, normaliseViewFilters, rowsInView, viewsOf } from './views'
+import { neededColumnProblems } from './needs-column'
 
 export { tableName }
 
@@ -161,6 +162,8 @@ export const columnSchema = z.object({
   reqd: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   unique: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   default_value: optionalString,
+  // needs-column: another column of this Table that must be filled before this one holds a value.
+  needs_column: optionalString,
   read_only: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   hidden: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   in_list_view: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
@@ -364,6 +367,7 @@ function validateDef(def: TableDef) {
       if (f.column_type === 'Sub-table')
         errs[f.column_name] = 'Sub-table columns are not supported on source-bound Tables'
   }
+  Object.assign(errs, neededColumnProblems(def.columns))
   const seen = new Set<string>()
   for (const f of def.columns) {
     if (RESERVED_COLUMNS.includes(f.column_name))
@@ -745,6 +749,9 @@ export async function updateTable(
       // source_column is kept when the update leaves it out.
       const sourceColumn = f.source_column ?? (old ? old.source_column : null)
       if (sourceColumn != null) row.source_column = sourceColumn
+      // needs-column (0226): written when set or when clearing one, so a Table made by an earlier migration
+      // never names the column before it exists.
+      if (f.needs_column || old?.needs_column != null) row.needs_column = f.needs_column ?? null
       // Likewise a description (0121): kept when the update leaves it out,
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
@@ -1164,6 +1171,7 @@ export async function createTable(
         tier: f.tier ?? 'basic',
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
+      if (f.needs_column) columnRow.needs_column = f.needs_column
       if (f.description != null) columnRow.description = f.description
       if (f.public_files) columnRow.public_files = true
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`

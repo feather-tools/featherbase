@@ -1,11 +1,11 @@
 import { getSystemSettings } from './settings'
-import { grantWords } from './app-permission-format'
+import { grantWords, linksToPerson, notAPersonColumn } from './app-permission-format'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
-import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest } from './apps'
+import { appPermissionSchema, registerApp, forgetRuntimePackages, listInstalledApps, suspendRuntimeApp, loadInstalledApps, provisionGrants, applyWaitingGrants, waitingLine, syncAppJobs, type AppManifest, type AppPermission } from './apps'
 import { applyJobPlan, bindAppJobs, jobsDeclaration, planJobChanges, validateAppJobs } from './app-jobs'
 import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
@@ -32,6 +32,7 @@ import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
 import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
+import { neededColumnProblems } from './needs-column'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
 // Public v1 hook contract is structural: apps never import core classes.
@@ -527,8 +528,19 @@ export async function installedPackageDeclarations() {
 /** What an app's declaration must satisfy beyond its shape, checked from the
  *  manifest alone as its files are loaded: no file read, no code run. */
 export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
+  // Another Table's columns are known only at install, which checks them too.
+  for (const grant of manifest.permissions) {
+    const columns = manifest.tables.find((t) => t.name === grant.table)?.columns
+    const wrong = columns && grant.person_columns?.find((name) => !columns.some((c) => c.column_name === name && linksToPerson(c)))
+    if (wrong) throw new Error(notAPersonColumn(grant.table, wrong))
+  }
   const names = new Set(manifest.tables.map(t => t.name))
   const provider = manifest.scopeProvider
+  // needs-column: a column's needed column is one of its Table's own, never itself, and never on a required column.
+  for (const table of manifest.tables) {
+    const [problem] = Object.values(neededColumnProblems(table.columns))
+    if (problem) throw new Error(`${table.name}: ${problem}`)
+  }
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
   if (provider) {
@@ -995,6 +1007,24 @@ async function upgradePlan(name: string, version: string, preview = true) {
   }
 }
 
+/** The unchanged grants to withdraw and give again beside a changed one. An instance tells an app's grants apart by
+ *  role, Table and operation, and a role may hold two for one operation: its own rows, and those naming it, each
+ *  with its own Columns. Changing one alone would end the other, or never add the second. */
+function besideChangedGrants(before: AppPermission[], after: AppPermission[]): Set<string> {
+  const [old, next] = [before, after].map((grants) => new Set(grants.map(canonical)))
+  const unchanged = after.filter((p) => old.has(canonical(p)))
+  const changed = [...before.filter((p) => !next.has(canonical(p))), ...after.filter((p) => !old.has(canonical(p)))]
+  const again = new Set<string>()
+  // Giving one again may touch the next, so each found joins the list being walked.
+  for (const p of changed) for (const beside of unchanged)
+    if (!again.has(canonical(beside)) && beside.role === p.role && beside.table === p.table && (beside.person_columns || p.person_columns)
+      && Object.keys(p.operations).some((operation) => operation in beside.operations)) {
+      again.add(canonical(beside))
+      changed.push(beside)
+    }
+  return again
+}
+
 async function planUpgrade(name: string, version: string, preview: boolean) {
   const [row] = await sql`select * from installed_app where name = ${name} and runtime_package`
   if (!row) refuse('Upgrade requires an installed runtime application')
@@ -1017,8 +1047,9 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const usedRoles = declaredRoles.length ? (await sql`select row_id from role where row_id in ${sql(declaredRoles)} order by row_id`).map(row => String(row.row_id)) : []
   const newRoles = declaredRoles.filter(role => !usedRoles.includes(role))
   const kept = new Set(target.manifest.permissions.map(canonical))
-  const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now))).map(g => g.prior)
-  const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)))
+  const again = besideChangedGrants(priorGrants.flatMap(g => g.now ? [g.now] : []), target.manifest.permissions)
+  const withdrawn = priorGrants.filter(g => !g.now || !kept.has(canonical(g.now)) || again.has(canonical(g.now))).map(g => g.prior)
+  const granted = target.manifest.permissions.filter(p => added.has(p.table) || !held.has(canonical(p)) || again.has(canonical(p)))
   const destructive = operations.some(op => 'destructive' in op && op.destructive === true)
   // #700: what the upgrade does to the app's scheduled jobs.
   const jobs = planJobChanges(name, prior.manifest.jobs ?? [], target.manifest.jobs ?? [])

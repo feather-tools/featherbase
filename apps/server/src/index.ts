@@ -1695,7 +1695,9 @@ app.post('/api/permissions/:table', async (c) => {
     const existing = await sql`select * from permission where ref_table = ${table} and role = ${body.role!}
       and parent_permission is null and requires_permission is null for update`
     const shapes = new Set(existing.map((row) => `${String(row.scope_mode)} ${String(row.owner_app ?? '')}`))
-    if (existing.some((row) => row.column_rule !== 'basic') || shapes.size > 1)
+    const people = existing.length ? await sql`select 1 from featherbase.permission_column
+      where parentfield = 'person_columns' and parent in ${sql(existing.map((row) => String(row.row_id)))} limit 1` : []
+    if (existing.some((row) => row.column_rule !== 'basic') || shapes.size > 1 || people.length)
       throw new AppError('ValidationError', 'Edit the individual Permission Rows to preserve their scopes and Column selections')
     const [shape] = existing
     // Clearing the last tick would forget the creator restriction or app

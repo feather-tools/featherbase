@@ -1,0 +1,121 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "errands",
+  "version": "0.1.0",
+  "title": "Errands",
+  "entryTable": "errands.errand",
+  "roles": [
+    "Errand Member"
+  ],
+  "tables": [
+    {
+      "name": "errands.step",
+      "label": "Step",
+      "module": "Errands",
+      "kind": "sub_table",
+      "columns": [
+        {
+          "column_name": "step",
+          "label": "Step",
+          "column_type": "Data",
+          "in_list_view": true
+        }
+      ]
+    },
+    {
+      "name": "errands.errand",
+      "label": "Errand",
+      "module": "Errands",
+      "id_pattern": "hash",
+      "title_column": "title",
+      "track_changes": true,
+      "columns": [
+        {
+          "column_name": "title",
+          "label": "Errand",
+          "column_type": "Data",
+          "reqd": true,
+          "in_list_view": true
+        },
+        {
+          "column_name": "assigned_to",
+          "label": "Assigned to",
+          "column_type": "Reference",
+          "reference_table": "Person",
+          "in_list_view": true
+        },
+        {
+          "column_name": "status",
+          "label": "Status",
+          "column_type": "Choice",
+          "choices": "New\nStarted\nDone",
+          "default_value": "New",
+          "in_list_view": true
+        },
+        {
+          "column_name": "hours",
+          "label": "Hours",
+          "column_type": "Int"
+        },
+        {
+          "column_name": "note",
+          "label": "Note",
+          "column_type": "Text"
+        },
+        {
+          "column_name": "steps",
+          "label": "Steps",
+          "column_type": "Sub-table",
+          "row_table": "errands.step"
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "table": "errands.errand",
+      "role": "Errand Member",
+      "scope_mode": "creator",
+      "person_columns": [
+        "assigned_to"
+      ],
+      "operations": {
+        "read": "*",
+        "create": "*",
+        "update": "*"
+      }
+    },
+    {
+      "table": "errands.errand",
+      "role": "Errand Member",
+      "scope_mode": "creator",
+      "operations": {
+        "delete": true
+      }
+    },
+    {
+      "table": "errands.step",
+      "role": "Errand Member",
+      "operations": {
+        "read": "*"
+      }
+    },
+    {
+      "table": "Person",
+      "role": "Errand Member",
+      "operations": {
+        "read": [
+          "full_name"
+        ]
+      }
+    },
+    {
+      "table": "ToDo",
+      "role": "Errand Member",
+      "operations": {
+        "create": "@basic"
+      }
+    }
+  ]
+}

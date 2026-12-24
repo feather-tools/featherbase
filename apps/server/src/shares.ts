@@ -16,6 +16,7 @@ import { publishUserEvent } from './realtime'
 import { ROW_ATTACHED_TABLES, seesEveryColumn } from './row-readers'
 import { readsRow } from './runtime-mail'
 import { isSecurityTable } from './security-tables'
+import { NOBODYS_ROW, type StoredRow } from './own-rows'
 import { storedTable } from './views'
 import { NOT_WHILE_ACTING, viewingAs } from './view-as-context'
 
@@ -63,11 +64,11 @@ async function mayGive(user: string, meta: TableMeta, rowId: string): Promise<Gi
   const [kept] = await sql`select 1 from share_in_force where share_table = ${meta.name} and share_name = ${rowId} and set_by_app limit 1`
   return countingShares('app', async () => {
     if (!(await readsRow(user, meta.name, rowId))) return { may: null, why: opens ? 'This record was shared with you, so you can’t share it with anyone else.' : 'You can’t open this record any more, so you can’t share it.' }
-    const createdBy = await creatorOf(meta, rowId)
+    const stored = await storedRow(meta, rowId)
     // A share an app gave shows every column, as every share does.
-    if (!(await isSharedWith(user, meta.name, rowId, 'read')) && !(await seesEveryColumn(user, meta, createdBy)))
+    if (!(await isSharedWith(user, meta.name, rowId, 'read')) && !(await seesEveryColumn(user, meta, stored)))
       return { may: null, why: HIDDEN }
-    const edits = (await rowCapabilities(meta.name, rowId, user)).write && await seesEveryColumn(user, meta, createdBy, 'write')
+    const edits = (await rowCapabilities(meta.name, rowId, user)).write && await seesEveryColumn(user, meta, stored, 'write')
     return edits && kept ? { may: 'view', edits, why: APP_KEEPS } : { may: edits ? 'edit' : 'view', edits }
   })
 }
@@ -77,13 +78,15 @@ async function hasAlready(person: string, meta: TableMeta, rowId: string, asked:
   if (!(await readsRow(person, meta.name, rowId))) return false
   const action = asked === 'edit' ? 'write' as const : 'read' as const
   if (action === 'write' && !(await rowCapabilities(meta.name, rowId, person)).write) return false
-  return await isSharedWith(person, meta.name, rowId, action) || seesEveryColumn(person, meta, await creatorOf(meta, rowId), action)
+  return await isSharedWith(person, meta.name, rowId, action) || seesEveryColumn(person, meta, await storedRow(meta, rowId), action)
 }
 
 async function creatorOf(meta: TableMeta, rowId: string): Promise<string> {
   const doc = await rawRow(meta, rowId)
   return String(doc?.created_by ?? '')
 }
+/** The row as stored, for a judgement of whose it is; a row that is gone is nobody's. */
+const storedRow = async (meta: TableMeta, rowId: string): Promise<StoredRow> => (await rawRow(meta, rowId)) ?? NOBODYS_ROW
 async function rawRow(meta: TableMeta, rowId: string) {
   const { tableRelation } = await import('./table-engine')
   const [row] = await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${rowId}`
