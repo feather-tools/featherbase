@@ -1,5 +1,5 @@
 import { AccessLogSession, useActingMarks } from './ActAs'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
@@ -28,6 +28,7 @@ import {
 import { Assignments } from './Assignments'
 import { Tags } from './Tags'
 import { Comments } from './Comments'
+import { FirstSignInOffer, useFirstSignInOffer } from './FirstSignInOffer'
 import { PersonSignInMethods, managedBySignIn } from './PersonSignInMethods'
 import { SaveState } from './SaveState'
 import { PersonStanding, standingQuery } from './PersonStanding'
@@ -45,7 +46,7 @@ import { RecordNav } from './RecordNav'
 import { RecordStar } from './RowStar'
 import { RowMap } from './RowMap'
 import { LinksViewMenu, RecordLinks, linksSectionId, useLinksPreference } from './RecordLinks'
-import { LinkSaveContext } from './LinkTickList'
+import { LinkSaveContext, startingValues } from './LinkTickList'
 import { useRecordFacts } from '../lib/record-facts'
 import { useNavigation } from '../lib/navigation'
 import { GlossaryHelp } from './GlossaryHelp'
@@ -187,6 +188,10 @@ export function FormView({
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
+  // #1828: a new Person is offered the first sign-in their address allows, on unless turned off.
+  const addingPerson = isNew && table === 'Person'
+  const firstSignIns = useFirstSignInOffer(addingPerson)
+  const [declinedSignIns, setDeclinedSignIns] = useState<ReadonlySet<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
@@ -519,6 +524,11 @@ export function FormView({
       } else {
         delete payload.row_id
       }
+      // #1828: only what the form showed as on.
+      if (addingPerson) {
+        for (const column of Object.keys(payload)) if (managedBySignIn(table, column)) delete payload[column]
+        for (const m of firstSignIns(payload.email)) payload[m.column] = !declinedSignIns.has(m.column)
+      }
       // A typed-in ID is a create, never an upsert: through save_row an ID
       // already in use would be read as an update of that row (#324).
       const saved = asksRowId
@@ -566,7 +576,8 @@ export function FormView({
 
   // Group columns into sections split by Section Break.
   const sections: ColumnDef[][] = [[]]
-  for (const f of m.columns) {
+  // #1828: on a new Person the First Sign-In offer stands for the "expects … sign-in" switches.
+  for (const f of addingPerson ? m.columns.filter((c) => !managedBySignIn(table, c.column_name)) : m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
     // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
     else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name.startsWith('external_') && !isNew && standing.data?.status !== 'none'))
@@ -579,7 +590,8 @@ export function FormView({
   const control = (stored: ColumnDef) => {
     const { field: f, value } = editingOverride
       ? overrideControl(stored, values, overrideTarget.data)
-      : { field: stored, value: values[stored.column_name] }
+      // #1842: a new record's untouched tick box shows what the server will save for it.
+      : { field: stored, value: values[stored.column_name] ?? (isNew && stored.column_type === 'Check' ? startingValues([stored])[stored.column_name] : undefined) }
     return rowsReadOnly && !isNew ? (
       <ValueField key={f.column_name} field={f} value={value} meta={m} settings={formSettings} columns={arrangement.columns} />
     ) : (
@@ -630,6 +642,18 @@ export function FormView({
               {fields.map((f) =>
                 f.column_type === 'Column Break' ? (
                   arrangement.columns === 2 || isNew ? <div key={f.column_name} className="hidden @2xl:block" /> : null
+                ) : addingPerson && f.column_name === 'full_name' ? (
+                  <Fragment key={f.column_name}>
+                    {control(f)}
+                    {/* #1828: beside the address it is about, and in sight before Save. */}
+                    <FirstSignInOffer email={String(values.email ?? '').trim()} enabled={values.enabled !== false} methods={firstSignIns(values.email)} declined={declinedSignIns}
+                      onChange={(column, on) => setDeclinedSignIns((was) => {
+                        const next = new Set(was)
+                        if (on) next.delete(column)
+                        else next.add(column)
+                        return next
+                      })} />
+                  </Fragment>
                 ) : (
                   control(f)
                 ),

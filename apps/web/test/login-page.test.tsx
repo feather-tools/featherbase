@@ -26,7 +26,7 @@ test('a Google account nobody set up reads plainly and offers the connected serv
   expect(button).toHaveTextContent('Sign in with StyleHR')
   const sentence = screen.getByTestId('sign-in-refused')
   expect(sentence).toHaveTextContent("This Google account isn't set up for")
-  expect(sentence).toHaveTextContent(/Ask your manager or IT to invite you\.$/)
+  expect(sentence).toHaveTextContent(/Ask your manager or IT to invite you\. If you were already added/)
   expect(sentence).not.toHaveTextContent('sign in with StyleHR')
   expect(sentence).not.toHaveTextContent('Access not provisioned')
   // Where no panel button offers it, the notice still names the service.
@@ -59,6 +59,18 @@ test('each refusal code has its own plain message, and an unknown one a generic 
     const view = await renderApp(`/featherbase/login?error=${encodeURIComponent(code)}`, anonymous)
     expect(await screen.findByTestId('sign-in-refused')).toHaveTextContent(text)
     expect(screen.queryByText(/made-up/)).not.toBeInTheDocument()
+    view.unmount()
+  }
+})
+
+// #1828: the refusal says what the administrator does, and never whose account it is.
+test('a first sign-in nobody set up is refused with what to ask the administrator for', async () => {
+  for (const [code, text] of [
+    ['address_in_use', "Another account already uses this Microsoft account's email address. If that account is yours, ask your administrator to open your Person page and press Set Up beside Microsoft, under Sign-In. Then try again."],
+    ['not_provisioned', 'If you were already added, ask them to open your Person page and press Set Up beside Microsoft, under Sign-In.'],
+  ] as const) {
+    const view = await renderApp(`/featherbase/login?error=${code}&via=microsoft`, anonymous)
+    expect(await screen.findByTestId('sign-in-refused')).toHaveTextContent(text)
     view.unmount()
   }
 })

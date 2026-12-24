@@ -17,7 +17,7 @@ import { WITHHELD_MESSAGE, assertNoSecret, holdsSecret, readyAppSetup, secretNam
 import { IDENTIFIER_SYSTEM_KEY } from './identifiers'
 import { saveDoc } from './document'
 import { logAccess, logActivity } from './audit'
-import { queueEmail } from './email'
+import { emailLeavesSite, queueEmail } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { runAsSystemActor } from './system-actor'
 import { callerDocuments, linkedTables } from './runtime-actions'
@@ -294,6 +294,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
         },
       }),
       email: Object.freeze({
+        leavesSite: emailLeavesSite(),
         systemManagers: (message: { subject: string; body: string }) => {
           // Read once, here, into the platform's own strings: what is checked
           // is what is sent, whatever the app does to its object meanwhile

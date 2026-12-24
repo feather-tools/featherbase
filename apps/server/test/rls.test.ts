@@ -237,14 +237,14 @@ describe('PERM-004: generated RLS for direct clients', () => {
   })
 })
 
-// #1654: a note its writer keeps to themselves stays theirs over a direct connection too.
-it('a private note reads only for its writer', async () => {
+// #1796: a note reads like any comment over a direct connection.
+it('a note reads for whoever may read comments', async () => {
   await sql.unsafe(`grant select on featherbase.comment to ${PROBE_ROLE}`)
-  await sql`insert into comment (row_id, ref_table, ref_name, content, kind, only_me, created_by) values
-    ('rls-note-1654', 'Person', ${USER}, 'mine', 'Note', true, ${USER}), ('rls-open-1654', 'Person', ${USER}, 'ours', 'Note', false, ${USER})`
+  await sql`insert into comment (row_id, ref_table, ref_name, content, kind, created_by) values
+    ('rls-note-1654', 'Person', ${USER}, 'mine', 'Note', ${USER}), ('rls-open-1654', 'Person', ${USER}, 'ours', 'Comment', ${USER})`
   try {
     const read = async () => (await direct`select content from featherbase.comment where row_id in ('rls-note-1654', 'rls-open-1654') order by 1`).map((r) => r.content)
     await as('Administrator')
-    expect(await read()).toEqual(['ours'])
+    expect(await read()).toEqual(['mine', 'ours'])
   } finally { await sql`delete from comment where row_id in ('rls-note-1654', 'rls-open-1654')` }
 })

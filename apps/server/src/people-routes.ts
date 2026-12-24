@@ -15,6 +15,7 @@ import { sendInvitation } from './invitation-email'
 import { passwordInviteState, sendPasswordInvite } from './password-invite'
 import { requestHost } from './instance-addresses'
 import { getIdentity, inviteGoogle, linkIdentity, listIdentities, listSignInMethods, methodOfKind, removeOwnPassword, unlinkIdentity, updateIdentity } from './identities'
+import { missingFirstSignIns, offeredFirstSignIns } from './first-sign-in'
 import { standingFor } from './person-standing'
 import { LEAVER_SIGN_IN_JOB, leaverSignInStatus } from './leaver-sign-in'
 import { MOTHERDUCK_ACCOUNT_JOB, linkingAccounts } from './motherduck-accounts'
@@ -46,9 +47,17 @@ peopleRoutes.get('/api/people/:id/identities', async (c) => {
     expects_google_sign_in: row.expects_google_sign_in === true,
     expects_microsoft_sign_in: row.expects_microsoft_sign_in === true,
     mail_transport: mailTransport(),
+    // #1828: the first sign-ins this person's address allows and nobody set up, while they have never signed in.
+    first_sign_in: await missingFirstSignIns(user),
     // #1257: whether a password invite can be sent, why not, and the latest.
     password_invite: await passwordInviteState(user),
   })
+})
+
+// #1828: what the new Person form offers for an address, by the domains each switched-on method allows.
+peopleRoutes.get('/api/first_sign_in_methods', async (c) => {
+  await assertSystemManager(who(c))
+  return c.json({ methods: await offeredFirstSignIns() })
 })
 
 // #1267: who a person is to the organisation (Employee, Former Employee,
