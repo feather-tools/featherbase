@@ -4,7 +4,7 @@
 
 ### Requirement: See what an app lets the user do
 
-The agent SHALL be able to list the apps the user can use and, for each, what it lets the user do and read, with what the app says each one does and needs. An app the user cannot use SHALL be left out, so the agent never learns what it offers. Where an app has actions for the rows of one of its own Tables, the Table's description SHALL name the app and say where its actions are, so an agent that starts from the Table finds them before it tries a plain change.
+The agent SHALL be able to list the apps the user can use and, for each, what it lets the user do and read, with what the app says each one does and needs. An app the user cannot use SHALL be left out, so the agent never learns what it offers.
 
 The examples use a made-up app, "Reception", where people raise requests. A request is raised, corrected and assigned only through Reception, and only one of Reception's handlers may assign one.
 
@@ -18,6 +18,18 @@ And correcting a request says it needs the request, the new wording and the vers
 And removing a request is marked as destroying something
 ```
 
+#### Scenario: An app the user cannot use is not listed
+
+```gherkin
+Given the user cannot use the app "Reception"
+When the agent asks what the user's apps let it do
+Then "Reception" is not listed
+```
+
+### Requirement: A Table names the app that changes its rows
+
+Where an app has actions for the rows of one of its own Tables, the description of that Table SHALL name the app and say where its actions are, so an agent that starts from the Table finds them before it tries a plain change. It SHALL name only an app the user can use.
+
 #### Scenario: A Table names the app that changes its rows
 
 ```gherkin
@@ -25,14 +37,6 @@ Given the user can use the app "Reception"
 When the agent reads what the Table of Reception's requests holds
 Then it is told that Reception changes them through its own actions, and where to find those
 And a Table no app has actions for says nothing of the kind
-```
-
-#### Scenario: An app the user cannot use is not listed
-
-```gherkin
-Given the user cannot use the app "Reception"
-When the agent asks what the user's apps let it do
-Then "Reception" is not listed
 ```
 
 ### Requirement: Do through an app what its screen does
