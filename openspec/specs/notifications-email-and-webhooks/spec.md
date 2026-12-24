@@ -86,7 +86,7 @@ back to the row, and their unread count updates without reloading the page.
 Mentioning someone by name in a comment SHALL leave them an in-app
 notification linking back to the row, and their unread count updates without
 reloading the page. It does not when that person muted the row's
-conversation, or the comment is a note its writer keeps to themselves.
+conversation.
 
 #### Scenario: Mention someone in a comment
 
@@ -240,7 +240,7 @@ value in the email.
 
 ### Requirement: Be told about a question you are part of
 
-A question SHALL tell the person it is for when it is asked, passed to them or asked again, and tell the person who asked when it is answered.
+A question SHALL tell the person it is for when it is asked, passed to them or asked again, and tell the person who asked when it is answered. Muting the record's conversation hides neither.
 
 #### Scenario: Ravi is asked, Asha is answered
 
@@ -249,6 +249,14 @@ Given Ravi muted the conversation on the order "Racks"
 When Asha asks Ravi "Which supplier?" on "Racks" and Ravi answers it
 Then Ravi was told that Asha has a question for him
 And Asha was told that Ravi answered her question
+```
+
+#### Scenario: Asha is answered on a record she muted
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and then muted its conversation
+When Dev comments "They arrived, @asha-1654" on "Racks" and Ravi answers the question
+Then Asha is told that Ravi answered her question, and nothing about Dev's comment
 ```
 
 ### Requirement: One reminder when nobody answered by the date
@@ -305,6 +313,19 @@ Then its conversation is still muted for him
 Given Ravi commented on the order "Racks", and can no longer open it
 When Asha comments "They arrived" on "Racks"
 Then Ravi is told nothing
+```
+
+### Requirement: Be told that your answer is no longer needed
+
+When a question is closed before it was answered, the person it is with SHALL be told once that no answer is needed, with the reason if one was given, whatever they follow or mute. Nobody is reminded about it afterwards.
+
+#### Scenario: Asha closes her question to Ravi
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", needed by yesterday, and Ravi muted the conversation
+When Asha closes the question, saying "Found it on the bill"
+Then Ravi is told that no answer is needed, and why
+And the daily work of the system reminds nobody
 ```
 
 ### Requirement: An email that was only stored is not called sent

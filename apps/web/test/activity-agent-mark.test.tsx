@@ -51,15 +51,15 @@ test('an edit through an agent reads "edited via" the token\'s label', async ({ 
   await depotTable(admin)
   const rowId = await agentThenHand(admin, await connectAgent(await issueToken(admin, LABEL)))
   const { session, timeline } = await openActivity(admin, rowId)
-  await session.within('[data-testid="activity-timeline"]', (s) => s.assertText(`Administrator edited via ${LABEL} · `))
-  expect(entryFor(timeline, 'City: Chennai → Salem')).toHaveTextContent(new RegExp(`^Administrator edited via ${LABEL} · `))
+  await session.within('[data-testid="activity-timeline"]', (s) => s.assertText(`Administrator edited via ${LABEL}`))
+  expect(entryFor(timeline, 'Chennai → Salem')).toHaveTextContent(new RegExp(`^Administrator edited via ${LABEL}`))
 })
 
 test('the agent mark is a subdued chip after the verb', async ({ admin }) => {
   await depotTable(admin)
   const rowId = await agentThenHand(admin, await connectAgent(await issueToken(admin, LABEL)))
   const { timeline } = await openActivity(admin, rowId)
-  const chip = within(entryFor(timeline, 'City: Chennai → Salem')).getByTestId('activity-via')
+  const chip = within(entryFor(timeline, 'Chennai → Salem')).getByTestId('activity-via')
   expect(chip).toHaveTextContent(`via ${LABEL}`)
   expect(chip).toHaveClass('text-ink-subtle')
 })
@@ -68,8 +68,8 @@ test('an edit by hand carries no agent mark', async ({ admin }) => {
   await depotTable(admin)
   const rowId = await agentThenHand(admin, await connectAgent(await issueToken(admin, LABEL)))
   const { timeline } = await openActivity(admin, rowId)
-  const byHand = entryFor(timeline, 'City from Salem to Madurai')
-  expect(byHand).toHaveTextContent(/^Administrator changed City from Salem to Madurai · /)
+  const byHand = entryFor(timeline, 'Salem → Madurai')
+  expect(byHand).toHaveTextContent(/^Administrator\s*City\s*Salem → Madurai/)
   expect(within(byHand).queryByTestId('activity-via')).toBeNull()
 })
 
@@ -77,7 +77,7 @@ test('a row an agent created opens with "created this via" the token\'s label', 
   await depotTable(admin)
   const rowId = await agentThenHand(admin, await connectAgent(await issueToken(admin, LABEL)))
   await openActivity(admin, rowId)
-  await waitFor(() => expect(screen.getByTestId('activity-created')).toHaveTextContent(new RegExp(`^Administrator created this via ${LABEL} · `)))
+  await waitFor(() => expect(screen.getByTestId('activity-created')).toHaveTextContent(new RegExp(`created this via ${LABEL}`)))
 })
 
 test('a row an agent created says "created" once', async ({ admin }) => {
@@ -95,7 +95,7 @@ test('a service account\'s agent reads as the account, via the token\'s label', 
   const agent = await connectAgent(await issueToken(admin, 'Sync agent', account.row_id))
   const rowId = await agentThenHand(admin, agent)
   const { timeline } = await openActivity(admin, rowId)
-  await waitFor(() => expect(entryFor(timeline, 'City: Chennai → Salem')).toHaveTextContent(/^Automation \(nightly sync\) edited via Sync agent · /))
+  await waitFor(() => expect(entryFor(timeline, 'Chennai → Salem')).toHaveTextContent(/^Automation \(nightly sync\) edited via Sync agent/))
 })
 
 test('a Version record made through an agent reads "Changed by <person> via" the label', async ({ admin }) => {

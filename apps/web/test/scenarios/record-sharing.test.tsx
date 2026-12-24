@@ -84,7 +84,7 @@ scenario("A task shared on its app's page", async ({ admin, createUser }, step) 
     await screen.findByText('Suresh Example can no longer open this record through sharing.', {}, LONG)
     expect(await opens()).toBe(403)
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(screen.getByTestId('activity-timeline')).toHaveTextContent(/shared this with Suresh Example, to view.*took this back from Suresh Example/), LONG)
+    await waitFor(() => expect(screen.getByTestId('activity-timeline')).toHaveTextContent(/took this back from Suresh Example.*shared this with Suresh Example, to view/), LONG)
   })
   await step("the app's page shows it is shared with nobody", async () => {
     await onThePage(admin)
