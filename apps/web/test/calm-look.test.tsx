@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import {
-  buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses,
+  buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses, TextArea,
 } from '@featherbase/ui-kit'
 
 const classes = (s: string) => s.split(' ')
@@ -56,6 +56,15 @@ describe('a field is white with a line (#1797)', () => {
   })
   test('a field with an error still says so with a red edge', () => {
     expect(classes(inputClasses())).toContain('aria-invalid:border-negative')
+  })
+})
+
+describe('a long text grows with its words (#1797)', () => {
+  test('from two lines to a limit, then it scrolls, and keeps the field\'s own look', () => {
+    render(<TextArea aria-label="Description" className="mb-3" />)
+    const c = classes(screen.getByRole('textbox', { name: 'Description' }).className)
+    expect(c).toEqual(expect.arrayContaining(['field-sizing-content', 'min-h-16', 'max-h-80', 'bg-surface', 'border-border-control', 'mb-3']))
+    expect(c).not.toContain('min-h-control')
   })
 })
 
