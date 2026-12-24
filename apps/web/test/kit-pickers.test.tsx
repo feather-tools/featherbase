@@ -180,10 +180,21 @@ test('a chosen person shows their email only where someone else would read the s
   const { calls } = client()
   const post = calls.post
   calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
-    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { role: 'Staff', email: 'asha.1@example.test' }, alike: true } } } as T : post<T>(path, body)
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { role: 'Staff', email: 'asha.1@example.test', alike: true } } } } as T : post<T>(path, body)
   render(<PlatformProvider calls={calls}><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" /></PlatformProvider>)
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Asha Rao · Staff · asha.1@example.test'))
   expect(screen.getByTestId('person-label')).toHaveTextContent('Asha Rao · Staff · asha.1@example.test')
+})
+
+test('a floating picker shows who the chosen person is too, cut with an ellipsis where its box is narrow', async () => {
+  const { calls } = client()
+  const post = calls.post
+  calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { code: 'KL-RR-0005', role: 'Cashier', place: 'Lakeside' } } } } as T : post<T>(path, body)
+  render(<PlatformProvider calls={calls}><PersonPicker floating value="psn_aaaaaaaaaaaaaaaaaaaa" onChange={() => {}} /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  await waitFor(() => expect(box).toHaveValue('Asha Rao · KL-RR-0005 · Cashier at Lakeside'))
+  expect(box).toHaveClass('text-ellipsis')
 })
 
 test('picking a person hands the page their id and name', async () => {
@@ -313,7 +324,7 @@ test('one person from their id: who they are, linked where they open; the words 
   </PlatformProvider>)
   const shown = () => screen.getAllByTestId('person-label').map((p) => p.textContent)
   expect(shown()).toEqual(['…', 'Asha Rao · asha@example.test', '…'])
-  await waitFor(() => expect(shown()).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao · asha@example.test', 'Unnamed person']))
+  await waitFor(() => expect(shown()).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao', 'Unnamed person']))
   expect(screen.getByRole('link', { name: /Ben Ortiz/ })).toHaveAttribute('href', rowHref('Person', 'psn_bbbbbbbbbbbbbbbbbbbb'))
 })
 

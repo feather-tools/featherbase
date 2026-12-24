@@ -36,7 +36,7 @@ And his own record stays closed to them
 
 ### Requirement: What is not known is left out of the line
 
-A part that is not known SHALL be left out of a person's line. With none of them the line is the name, and the email while choosing or to a viewer who may read it. Someone who has left reads Former Staff, their code and, to a viewer who may read it, the day they left. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
+A part that is not known SHALL be left out of a person's line. With none of them the line is the name alone, and the name and email while choosing. Someone who has left reads Former Staff, their code and, to a viewer who may read it, the day they left. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
 
 #### Scenario: Someone who has left, and two who read the same
 
@@ -49,6 +49,19 @@ When they look for "anu"
 Then one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test
 When the first is chosen on a record
 Then the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records
+```
+
+#### Scenario: Only the names are known
+
+```gherkin
+Given no app that describes people, Farah Ali, and two people called "Anu Das"
+When Farah and one Anu comment on a Task
+Then a System Manager reads the comments by "Farah Ali" and "Anu Das"
+When the other Anu comments too
+Then the System Manager reads "Anu Das · anu.1@example.test" and "Anu Das · anu.2@example.test"
+And someone who may not read people's records reads names alone
+When the System Manager looks for "farah" to choose a person
+Then she reads "Farah Ali · farah.a@example.test"
 ```
 
 ### Requirement: One person has one code

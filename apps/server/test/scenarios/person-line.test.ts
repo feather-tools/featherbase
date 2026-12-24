@@ -142,12 +142,40 @@ describe('person-line', () => {
       const hari = Object.keys(staff)[0]!
       const chosen = async (who: TestClient) => {
         const { people } = await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [anu, hari] })
-        return [people[anu]!, people[hari]!].map((p) => personLine(p.name, p.label, { withEmail: p.alike }))
+        return [people[anu]!, people[hari]!].map((p) => personLine(p.name, p.label))
       }
       answer = [await chosen(manager), await chosen(asha)]
     })
     await step(`the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records`, () =>
       expect(answer).toEqual([1, 2].map(() => ['Anu Das · Staff at Lakeside · anu.1@example.test', 'Hari Nair · Former Staff · KL-RR-0009'])))
+  })
+
+  scenario('Only the names are known', async ({ admin, createUser }, step) => {
+    const who: Record<string, TestClient> = {}
+    let manager!: TestClient, reader!: TestClient, answer: unknown
+    const say = (name: string) => who[name]!.post('/api/save_row', { table: 'Comment', row: { ref_table: 'Ln Job', ref_name: 'j1', content: 'Done' } })
+    const read = async (viewer: TestClient) => {
+      const { comments, people } = await viewer.get<{ comments: { created_by: string; author_name: string }[]; people: Record<string, { label?: PersonLabel }> }>('/api/activity/Ln%20Job/j1')
+      return comments.map((c) => personLine(c.author_name, people[c.created_by]?.label))
+    }
+    await step('no app that describes people, Farah Ali, and two people called "Anu Das"', async () => {
+      const table = await makeTable(admin, { name: 'Ln Job', id_pattern: 'prompt', title_column: 'title', columns: ['title'], enable_discussion: true })
+      await admin.post(table.url, { row_id: 'j1', title: 'Count shelf 4' })
+      await grantRole(admin, { role: 'Ln Worker', table: ['Ln Job', 'Comment'], can_read: true, can_create: true, can_write: true })
+      for (const [email, fullName] of [['farah.a', 'Farah Ali'], ['anu.1', 'Anu Das'], ['anu.2', 'Anu Das']] as const)
+        who[email] = await createUser({ email: `${email}@example.test`, fullName, roles: ['Ln Worker'] })
+      reader = await createUser({ email: 'asha-ln7@example.test', roles: ['Ln Worker'] })
+      manager = await systemManager(createUser)
+    })
+    await step('Farah and one Anu comment on a Task', async () => { await say('farah.a'); await say('anu.1') })
+    await step('a System Manager reads the comments by "Farah Ali" and "Anu Das"', async () => expect(await read(manager)).toEqual(['Farah Ali', 'Anu Das']))
+    await step('the other Anu comments too', async () => { await say('anu.2') })
+    await step('the System Manager reads "Anu Das · anu.1@example.test" and "Anu Das · anu.2@example.test"', async () => {
+      expect(await read(manager)).toEqual(['Farah Ali', 'Anu Das · anu.1@example.test', 'Anu Das · anu.2@example.test'])
+    })
+    await step("someone who may not read people's records reads names alone", async () => expect(await read(reader)).toEqual(['Farah Ali', 'Anu Das', 'Anu Das']))
+    await step('the System Manager looks for "farah" to choose a person', async () => { answer = await labels(manager, 'farah') })
+    await step('she reads "Farah Ali · farah.a@example.test"', () => expect(answer).toEqual(['Farah Ali · farah.a@example.test']))
   })
 
   scenario('Two codes for one person', async ({ admin, createUser }, step) => {
@@ -328,6 +356,6 @@ describe('person-line', () => {
     const [one, two] = [await makePerson({ full_name: 'Anu Das', email: 'anu.1@example.test' }), await makePerson({ full_name: 'Anu Das', email: 'anu.2@example.test', display_name: 'Annie' })]
     await staffApp(admin, { [one]: { code: null }, [two]: { code: null } })
     const { people } = await admin.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [one, two] })
-    expect([one, two].map((id) => personLine(people[id]!.name, people[id]!.label, { withEmail: people[id]!.alike }))).toEqual(['Anu Das · Staff at Lakeside', 'Annie (Anu Das) · Staff at Lakeside'])
+    expect([one, two].map((id) => personLine(people[id]!.name, people[id]!.label))).toEqual(['Anu Das · Staff at Lakeside', 'Annie (Anu Das) · Staff at Lakeside'])
   })
 })
