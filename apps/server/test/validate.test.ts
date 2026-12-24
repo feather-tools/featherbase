@@ -114,19 +114,19 @@ describe('instances', () => {
   })
 
   test('platform:<path> names an app of the platform\'s source', async () => {
-    const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = ['apps/shelf', 'apps/stock', 'platform:example-apps/tickets'] }))
+    const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = ['apps/shelf', 'apps/stock', 'platform:test-apps/repairs'] }))
     const report = await validate({ paths: [join(root, 'sites')] })
     expect(report.errors).toEqual([])
-    expect(report.instances[0].apps).toEqual(['shelf', 'stock', 'tickets'])
+    expect(report.instances[0].apps).toEqual(['shelf', 'stock', 'repairs'])
   })
 
   test('the older form, an app\'s place in a platform checkout, is an error saying what to write', async () => {
-    const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = ['client-apps/made_up/apps/shelf', 'example-apps/tickets'] }))
+    const { root } = repo((edit) => edit('sites/main.json', (i) => { i.packages = ['client-apps/made_up/apps/shelf', 'test-apps/repairs'] }))
     const report = await validate({ paths: [root] })
     expect(report.ok).toBe(false)
     expect(report.errors.map((e) => e.message.replace(/ \(looked in [^)]*\)/, ''))).toEqual([
       'lists client-apps/made_up/apps/shelf, which has no featherbase.json. A folder of the repository is named from its root: write "apps/shelf"',
-      'lists example-apps/tickets, which has no featherbase.json. The platform has it: write "platform:example-apps/tickets"',
+      'lists test-apps/repairs, which has no featherbase.json. The platform has it: write "platform:test-apps/repairs"',
     ])
   })
 

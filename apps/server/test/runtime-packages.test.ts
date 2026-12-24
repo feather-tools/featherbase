@@ -6,7 +6,7 @@ import { test as base } from './pg-test'
 import { committedTest } from './pg-test-shared'
 import { makeClient, type TestClient, type CreateUserFn } from 'feather-testing-postgres'
 import { admit } from './admit'
-import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
+import { REPAIRS } from './made-up-app'
 import { artifactDigest, discoverPackages, findScopeProvider, shippedUpgrades } from '../src/runtime-packages'
 import { loadInstalledApps, uninstallApp } from '../src/apps'
 import { sql } from '../src/db'
@@ -18,10 +18,10 @@ import { app } from '../src/index'
 import { expectRefused, expectStatus } from './fixtures'
 import { unavailableHref } from 'shared'
 
-// Model a client built with Tickets. A request's own version header wins, for
+// Model a client built with Repairs. A request's own version header wins, for
 // explicit missing/old-version checks; never change global HTTP.
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
-  ...init, headers: { 'X-Featherbase-App-Version': `tickets@${TICKETS_VERSION}`, ...init?.headers as Record<string, string> },
+  ...init, headers: { 'X-Featherbase-App-Version': `repairs@${REPAIRS.version}`, ...init?.headers as Record<string, string> },
 }) }, client.token, client.user)
 const test = base.extend<{ admin: TestClient; createUser: CreateUserFn }>({
   admin: async ({ admin }, use) => use(pinned(admin)),
@@ -43,8 +43,8 @@ async function giftApp(change: (manifest: Record<string, any>) => void, server =
   }
   return directory
 }
-const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'inbox',
-  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' } }
+const REPAIRS_ENTRY = { name: 'repairs', title: 'Repairs', href: '/repairs/', summary: 'Report something broken, and follow it until it is fixed', icon: 'checklist',
+  accent: 'green', recordPages: { 'repairs.repair': '/repairs/?repair={row}', 'repairs.request': '/repairs/?repair={row}' } }
 
 describe('Rejected runtime artifacts never become applications', () => {
   type PackageFiles = { root: string; manifest: Record<string, any>; npm: Record<string, any> }
@@ -652,13 +652,13 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       const manifest = JSON.parse(await readFile(file, 'utf8'))
       manifest.permissions = manifest.permissions.map((permission: Record<string, unknown>) => ({ ...permission, role: 'System Manager' }))
       await writeFile(file, JSON.stringify(manifest))
-      await discoverPackages([TICKETS_DIRECTORY, restricted])
-      await admin.post('/api/install_app', { name: 'tickets' })
+      await discoverPackages([REPAIRS.directory, restricted])
+      await admin.post('/api/install_app', { name: 'repairs' })
       await admin.post('/api/install_app', { name: 'other' })
       const member = await createUser({ email: 'runtime-shell-no-manager@example.com', roles: ['All'] })
-      expect(await member.get('/api/app_catalog')).toEqual([TICKETS_ENTRY])
-      const html = await (await member.fetch('/tickets/')).text()
-      expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets" data-accent="green"></featherbase-bar>')
+      expect(await member.get('/api/app_catalog')).toEqual([REPAIRS_ENTRY])
+      const html = await (await member.fetch('/repairs/')).text()
+      expect(html).toContain('<featherbase-bar data-app="repairs" data-title="Repairs" data-accent="green"></featherbase-bar>')
       expect(html).not.toContain('Other tasks')
       // #955: no page of the app, only word that an admin has been told.
       const refused = await member.fetch('/other/')
@@ -917,36 +917,36 @@ describe('Only administrators manage apps', () => {
 })
 
 // trusted-runtime-packages "An app can be delivered without rebuilding core":
-// the core app below was loaded (built) before Tickets' package exists
+// the core app below was loaded (built) before Repairs' package exists
 // anywhere it can find it. The built package — exactly the files its
 // package.json ships — is staged afterwards in a fresh directory apart from
 // its source, discovered and installed, and opens inside the host shell
-// through the generic app root: no core route is added, none names Tickets.
+// through the generic app root: no core route is added, none names Repairs.
 describe('An app owns its own screen', () => {
-  test('a built Tickets staged after core loads opens in the host shell with no core rebuild or Tickets route', async ({ admin, createUser }) => {
+  test('a built Repairs staged after core loads opens in the host shell with no core rebuild or Repairs route', async ({ admin, createUser }) => {
     const routesBefore = app.routes.map((r) => `${r.method} ${r.path}`)
-    expect(routesBefore.filter((r) => /tickets/i.test(r))).toEqual([])
-    const source = TICKETS_DIRECTORY
+    expect(routesBefore.filter((r) => /repairs/i.test(r))).toEqual([])
+    const source = REPAIRS.directory
     const staged = join(await mkdtemp(resolve('test/.runtime-delivered-')), 'package')
     try {
       const shipped = JSON.parse(await readFile(resolve(source, 'package.json'), 'utf8')) as { files: string[] }
       for (const entry of ['package.json', ...shipped.files]) await cp(resolve(source, entry), resolve(staged, entry), { recursive: true })
       expect(await discoverPackages([staged])).toEqual([])
-      await admin.post('/api/install_app', { name: 'tickets' })
+      await admin.post('/api/install_app', { name: 'repairs' })
       const member = await createUser({ email: 'delivered-member@example.com', roles: ['All'] })
-      expect(await member.get('/api/app_catalog')).toContainEqual(TICKETS_ENTRY)
+      expect(await member.get('/api/app_catalog')).toContainEqual(REPAIRS_ENTRY)
 
-      const page = await member.fetch('/tickets/', { headers: { accept: 'text/html' } })
+      const page = await member.fetch('/repairs/', { headers: { accept: 'text/html' } })
       await expectStatus(page, 200)
       const html = await page.text()
-      expect(html).toContain('<featherbase-bar data-app="tickets" data-title="Tickets" data-accent="green"></featherbase-bar>')
+      expect(html).toContain('<featherbase-bar data-app="repairs" data-title="Repairs" data-accent="green"></featherbase-bar>')
       // The client's own entry script is served from the staged package.
-      const entry = /<script type="module"[^>]*src="(\/tickets\/[^"]+\.js)"/.exec(html)?.[1]
+      const entry = /<script type="module"[^>]*src="(\/repairs\/[^"]+\.js)"/.exec(html)?.[1]
       expect(entry).toBeDefined()
       const script = await member.fetch(entry!)
       await expectStatus(script, 200)
       expect(script.headers.get('content-type')).toBe('text/javascript')
-      const assetPath = entry!.slice('/tickets/'.length)
+      const assetPath = entry!.slice('/repairs/'.length)
       expect(Buffer.from(await script.arrayBuffer()).equals(await readFile(resolve(staged, 'dist/client', assetPath)))).toBe(true)
 
       expect(app.routes.map((r) => `${r.method} ${r.path}`)).toEqual(routesBefore)
@@ -989,13 +989,13 @@ describe('An app declares its phone tabs', () => {
   // ADR 0030: a tab may open a page of this site outside the app: another package's, or the Admin.
   test('a tab starting with / opens that page of this site as it is', async ({ admin }) => {
     const directory = await otherWith({ tabs: { version: 1, items: [
-      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'inbox', path: '/tickets/' },
+      { label: 'Today', icon: 'home', path: '' }, { label: 'Repairs', icon: 'inbox', path: '/repairs/' },
     ] } })
     try {
       expect(await discoverPackages([directory])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
       expect((await admin.get<{ tabs: unknown[] }[]>('/api/app_catalog'))[0].tabs).toEqual([
-        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'inbox', href: '/tickets/' },
+        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Repairs', icon: 'inbox', href: '/repairs/' },
       ])
     } finally { await rm(directory, { recursive: true, force: true }) }
   })

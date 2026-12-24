@@ -7,7 +7,6 @@ import { test } from './pg-test'
 import { sql } from '../src/db'
 import { invalidateMeta } from '../src/meta'
 import { activeApps } from '../src/app-lifecycle'
-import { discoverPackages } from '../src/runtime-packages'
 import { createTable, createView } from '../src/table-engine'
 import { renameTable } from '../src/table-rename'
 import type { TestClient } from 'feather-testing-postgres'
@@ -15,7 +14,7 @@ import { expectRefused, expectStatus, grantRole } from './fixtures'
 import { appFolder, codeGone, counts, install, link, preview, remove, save, switchOff, table, text } from './app-removal-world'
 import { conversationWorld, say } from './conversation-world'
 import { APP as COPIES, LINES, Warehouse, forecastLines, install as installCopies, load, removeFolders, writeApp } from './read-only-copy-app'
-import { pinned, TICKETS_DIRECTORY } from './tickets-world'
+import { TICKETS } from './made-up-app'
 
 describe('an installation remembers which Tables it took over', () => {
   test('a Table that was there before is recorded, one it made is not, and a rename follows', async ({ admin }) => {
@@ -559,11 +558,10 @@ describe('what else is at work', () => {
 })
 
 test('Tickets: a comment that became a ticket stays, and no longer names one', async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   const comment = await say(w.asha, w.lakeside, 'The light is out')
-  await pinned(w.ravi).post(`/api/comments/${comment}/ticket`, { title: 'The light is out' })
+  await TICKETS.pinned(w.ravi).post(`/api/comments/${comment}/ticket`, { title: 'The light is out' })
   await sql`insert into motherduck_account ${sql({ row_id: 'md', username: 'made-up', review_ticket: '1' } as never)}`
   await switchOff(admin, 'tickets')
   expect((await preview(admin, 'tickets')).blockers).toEqual([])

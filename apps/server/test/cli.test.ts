@@ -571,7 +571,7 @@ describe('#465: cli settings:export and settings:apply', () => {
     mkdirSync(join(dir, 'docs'), { recursive: true })
     writeFileSync(join(dir, 'docs', 'notice.md'), '# From the repository\'s docs\n')
     writeFileSync(join(dir, 'sites', 'site.json'), JSON.stringify({
-      packages: ['board', 'platform:example-apps/tickets'], madeUpData: 'board/seed.mts',
+      packages: ['board', 'platform:test-apps/repairs'], madeUpData: 'board/seed.mts',
       settings: {}, environments: { production: { settings: { 'System Settings': { privacy_notice: { file: '../docs/notice.md' } } } } },
     }))
     const out = await cli(['settings:apply', '--file', join(dir, 'sites', 'site.json'), '--environment', 'production', '--dry-run'])

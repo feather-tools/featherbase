@@ -1,15 +1,14 @@
-// #1654: a comment that turned out to be real work becomes a ticket, through Tickets' own action.
+// #1654: a comment that turned out to be real work becomes a ticket, through the Tickets app's own action (a stand-in for a client's).
 import { expect } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
-import { discoverPackages } from '../src/runtime-packages'
 import { READER, collected, conversationWorld, one, say } from './conversation-world'
 import { grantRole } from './fixtures'
 import { test as pgTest } from './pg-test'
 import { scenarioFor } from './scenario'
-import { pinned, pinning, TICKETS_DIRECTORY } from './tickets-world'
+import { TICKETS } from './made-up-app'
 
-const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>(pinning)
+const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>(TICKETS.pinning)
 const scenario = scenarioFor(test, 'comments-and-history')
 type World = Awaited<ReturnType<typeof conversationWorld>>
 type Shown = { may: string[]; became?: { row_id: string; name: string; status: string }[] }
@@ -19,8 +18,7 @@ const shown = async (w: World, who: TestClient, words = WORDS) => (await one(who
 scenario('A comment is real work', async ({ admin, createUser }, step) => {
   let w!: World, comment!: string, ticket!: string
   await step(`Tickets is installed, and Asha commented "${WORDS}" on the store "Lakeside"`, async () => {
-    await discoverPackages([TICKETS_DIRECTORY])
-    await admin.post('/api/install_app', { name: 'tickets' })
+    await TICKETS.install(admin)
     w = await conversationWorld(admin, createUser)
     comment = await say(w.asha, w.lakeside, WORDS)
   })
@@ -56,8 +54,7 @@ scenario("Tickets isn't installed", async ({ admin, createUser }, step) => {
 })
 
 test('a comment on a record someone cannot open makes no ticket for them', async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   const comment = await say(w.asha, w.lakeside, WORDS)
   await expect(w.meena.post(`/api/comments/${comment}/ticket`, { title: 'The light is out' })).rejects.toThrow()
@@ -65,8 +62,7 @@ test('a comment on a record someone cannot open makes no ticket for them', async
 })
 
 test("from a package's own record, the ticket links back to the package's page", async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   const first = (await w.ravi.post<{ row_id: string }>(`/api/comments/${await say(w.asha, w.lakeside, WORDS)}/ticket`, { title: 'The light is out' })).row_id
   const comment = await say(w.ravi, { table: 'tickets.ticket', row_id: first }, 'The fan is out too')
@@ -76,17 +72,15 @@ test("from a package's own record, the ticket links back to the package's page",
 })
 
 pgTest("from another package's page, which names only its own version, a comment that became a ticket is still read, with its ticket", async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   const comment = await say(w.asha, w.lakeside, WORDS)
-  await pinned(w.ravi).post(`/api/comments/${comment}/ticket`, { title: 'The light is out' })
+  await TICKETS.pinned(w.ravi).post(`/api/comments/${comment}/ticket`, { title: 'The light is out' })
   expect((await shown(w, w.asha)).became).toEqual([expect.objectContaining({ name: 'The light is out', status: 'New' })])
 })
 
 test('someone who may raise tickets but not comment makes none from a comment', async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   await grantRole(admin, { role: 'Conv Looker', table: 'Comment', can_read: true })
   const looker = await createUser({ email: 'leela-1654@example.test', fullName: 'Leela Das', roles: ['Conv Looker', READER] })
@@ -97,8 +91,7 @@ test('someone who may raise tickets but not comment makes none from a comment', 
 })
 
 test('while a package is off, the decisions on its records are left out and the others are still listed', async ({ admin, createUser }) => {
-  await discoverPackages([TICKETS_DIRECTORY])
-  await admin.post('/api/install_app', { name: 'tickets' })
+  await TICKETS.install(admin)
   const w = await conversationWorld(admin, createUser)
   const ticket = (await w.ravi.post<{ row_id: string }>(`/api/comments/${await say(w.asha, w.lakeside, WORDS)}/ticket`, { title: 'The light is out' })).row_id
   await say(w.ravi, { table: 'tickets.ticket', row_id: ticket }, 'Call the electrician', { kind: 'Decision' })

@@ -58,11 +58,11 @@ describe('declared frame origins: the frame policy', () => {
   test("another app's page does not allow them", async ({ admin }) => {
     expect(await discoverPackages([
       await otherApp((manifest) => ({ ...manifest, frameOrigins: [FRAMED] })),
-      resolve('../..', 'example-apps/tickets'),
+      resolve('../..', 'test-apps/repairs'),
     ])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
-    await admin.post('/api/install_app', { name: 'tickets' })
-    const page = await admin.fetch('/tickets/', { headers: { accept: 'text/html' } })
+    await admin.post('/api/install_app', { name: 'repairs' })
+    const page = await admin.fetch('/repairs/', { headers: { accept: 'text/html' } })
     await expectStatus(page, 200)
     expect(page.headers.get('content-security-policy')).toBe("frame-src 'self'")
   })

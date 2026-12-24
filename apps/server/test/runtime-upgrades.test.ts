@@ -12,7 +12,7 @@ import { saveDoc } from '../src/document'
 import { invalidateMeta } from '../src/meta'
 import { expectRefused, expectStatus } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
-import { TICKETS_DIRECTORY, TICKETS_VERSION } from './tickets-world'
+import { REPAIRS } from './made-up-app'
 import { addLogAsBefore1587, ledgerOf, otherVersion } from './step-checksums-world'
 import { checksum } from '../src/runtime-migrations'
 import { preflightRelease } from '../src/release-preflight'
@@ -87,23 +87,23 @@ describe('runtime upgrades', () => {
   test('core identity snapshot is host derived; multiple identities never override availability or version', async ({ admin, createUser }) => {
     const { directory } = await targetPackage()
     try {
-      await discoverPackages([TICKETS_DIRECTORY, directory])
-      await admin.post('/api/install_app', { name: 'tickets' })
+      await discoverPackages([REPAIRS.directory, directory])
+      await admin.post('/api/install_app', { name: 'repairs' })
       await admin.post('/api/install_app', { name: 'other' })
       const member = await createUser({ email: 'identity-reader@example.com', roles: [] })
-      expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0', `tickets@${TICKETS_VERSION}`])
+      expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0', `repairs@${REPAIRS.version}`])
       const read = (table: string, header: string) => admin.fetch(`/api/table/${table}`, { headers: { 'X-Featherbase-App-Version': header } })
-      for (const table of ['tickets.ticket', 'other.task']) {
-        await expectStatus(await read(table, `other@2.0.0, tickets@${TICKETS_VERSION}`), 200)
+      for (const table of ['repairs.repair', 'other.task']) {
+        await expectStatus(await read(table, `other@2.0.0, repairs@${REPAIRS.version}`), 200)
       }
-      await expectStatus(await read('other.task', `other@0.0.1, tickets@${TICKETS_VERSION}`), 409)
-      await expectStatus(await read('tickets.ticket', 'other@2.0.0'), 409)
-      for (const invalid of [`tickets@${TICKETS_VERSION},tickets@0.0.1`, `tickets@${TICKETS_VERSION},tickets@${TICKETS_VERSION}`, `other@wat,tickets@${TICKETS_VERSION}`]) {
-        await expectStatus(await read('tickets.ticket', invalid), 417)
+      await expectStatus(await read('other.task', `other@0.0.1, repairs@${REPAIRS.version}`), 409)
+      await expectStatus(await read('repairs.repair', 'other@2.0.0'), 409)
+      for (const invalid of [`repairs@${REPAIRS.version},repairs@0.0.1`, `repairs@${REPAIRS.version},repairs@${REPAIRS.version}`, `other@wat,repairs@${REPAIRS.version}`]) {
+        await expectStatus(await read('repairs.repair', invalid), 417)
       }
-      await admin.post('/api/set_app_enabled', { name: 'tickets', enabled: false })
+      await admin.post('/api/set_app_enabled', { name: 'repairs', enabled: false })
       expect(await member.get('/api/runtime_app_versions')).toEqual(['other@2.0.0'])
-      await expectStatus(await read('tickets.ticket', `tickets@${TICKETS_VERSION}`), 403)
+      await expectStatus(await read('repairs.repair', `repairs@${REPAIRS.version}`), 403)
       await sql`update installed_app set activation_pending = true where name = 'other'`
       expect(await member.get('/api/runtime_app_versions')).toEqual([])
       await expectStatus(await read('other.task', 'other@2.0.0'), 403)

@@ -31,4 +31,4 @@ None.
 
 - **A client that names `platform:example-apps/tickets`** keeps it through its pinned platform version. Before it raises that version, its site file must name its own Tickets, or none, and its apps must stop using `tickets.tgz`.
 - **An instance with Tickets installed** keeps its data. Nothing in the database changes.
-- **Decision:** ADR 0034.
+- **Decision:** ADR 0035.

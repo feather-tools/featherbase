@@ -327,7 +327,7 @@ describe('a feature\'s secret is required while the feature is on (D7)', () => {
 describe('a whole site file (#1637)', () => {
   test('applies its settings and environment; its packages and made-up data are not settings', async () => {
     const result = await applyInstanceSettings({
-      packages: ['dash', 'platform:example-apps/tickets'], madeUpData: 'dash/seed.mts',
+      packages: ['dash', 'platform:test-apps/repairs'], madeUpData: 'dash/seed.mts',
       settings: {}, environments: { production: { settings: { 'System Settings': { app_name: 'From a site file' } } } },
     } as unknown as InstanceSettingsFile, { by: 'Administrator', environment: 'production', dryRun: true })
     expect(result.changes).toEqual([expect.objectContaining({ table: 'System Settings', field: 'app_name', new: 'From a site file' })])
