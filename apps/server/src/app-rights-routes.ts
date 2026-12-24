@@ -18,8 +18,13 @@ appRightsRoutes.get('/api/app_rights/person/:person', async (c) => { await asMan
 
 appRightsRoutes.get('/api/app_rights/why/:person/:app', async (c) => {
   const user = who(c)
-  if (user !== c.req.param('person')) await assertSystemManager(user)
-  return c.json(await whyInApp(c.req.param('person'), c.req.param('app')))
+  const manager = await isPrivileged(user)
+  if (user !== c.req.param('person') && !manager) await assertSystemManager(user)
+  const why = await whyInApp(c.req.param('person'), c.req.param('app'))
+  if (manager) return c.json(why)
+  // Asking about yourself: only what you hold. An app's levels, jobs and Tables are not told to someone without them.
+  if (!why.has_app) throw new AppError('PermissionError', `You don't have ${why.title}.`)
+  return c.json({ ...why, levels: [], duties: why.duties.filter((d) => d.held), lines: why.lines.filter((line) => line.value !== 'no') })
 })
 
 for (const [path, change] of [['give', giveApp], ['take', takeApp], ['allow', allowDuty], ['disallow', removeDuty], ['change_level', changeLevel], ['reset_level', resetLevel]] as const)

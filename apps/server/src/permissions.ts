@@ -99,14 +99,19 @@ function heldRoleRows(principals: string[]) {
       with reaching as (
         select w.principal, x.app, x.kind, x.thing from wanted w
         join featherbase.app_grant x on x.holder_kind = 'person' and x.holder = w.principal
-        where x.ends_on is null or x.ends_on >= current_date
+        where x.ends_on is null or x.ends_on >= featherbase.instance_today()
         union
         select h.principal, x.app, x.kind, x.thing from held h
         join featherbase.app_grant x on x.holder_kind = 'role' and x.holder = h.role
-        where (x.ends_on is null or x.ends_on >= current_date)
+        where (x.ends_on is null or x.ends_on >= featherbase.instance_today())
           and h.role not in ${sql(PLATFORM_ROLES)} and h.role !~ '^[a-z][a-z0-9_]{0,30}:'
+      ),
+      -- A level counts only while the app still has it: one an upgrade dropped opens nothing.
+      live as (
+        select r.principal, r.app, r.thing from reaching r
+        where r.kind = 'level' and exists (select 1 from featherbase.app_level_duty d where d.app = r.app and d.level = r.thing)
       )
-      select r.principal, r.app, '=' || r.thing as role from reaching r where r.kind = 'level'
+      select r.principal, r.app, '=' || r.thing as role from live r
       union
       select r.principal, r.app, d.duty from reaching r
       join featherbase.app_level_duty d on d.app = r.app and d.level = r.thing and d.duty <> ''
@@ -115,7 +120,7 @@ function heldRoleRows(principals: string[]) {
       select r.principal, r.app, r.thing from reaching r
       where r.kind = 'duty' and (
         not exists (select 1 from featherbase.app_level_duty d where d.app = r.app)
-        or exists (select 1 from reaching l where l.principal = r.principal and l.app = r.app and l.kind = 'level'))
+        or exists (select 1 from live l where l.principal = r.principal and l.app = r.app))
     ) g
     left join installed_app a on a.name = g.app and a.enabled and not a.activation_pending
     where g.app = 'admin' or a.name is not null

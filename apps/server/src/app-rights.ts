@@ -573,7 +573,7 @@ const briefly = (rights: InstalledRights) => ({
 export async function accessApps() {
   const installed = await sql`select name, manifest from installed_app where runtime_package order by name`
   const counts = new Map((await sql`select app, count(distinct (holder_kind, holder))::int as holders from featherbase.app_grant
-    where ends_on is null or ends_on >= current_date group by app`).map((r) => [String(r.app), Number(r.holders)]))
+    where ends_on is null or ends_on >= featherbase.instance_today() group by app`).map((r) => [String(r.app), Number(r.holders)]))
   const apps = [{ ...briefly(await adminRights()), people: counts.get(ADMIN_APP) ?? 0 }]
   for (const row of installed) {
     const rights = await installedRights(String(row.name))
