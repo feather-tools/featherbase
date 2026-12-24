@@ -78,6 +78,21 @@ export function iconButtonClasses(className?: string): string {
 }
 
 /**
+ * A button that reads as a small link, for an action on a line of text ("Reply"), and `quiet`: the same in grey, for
+ * what is there when wanted and out of the way otherwise. On a touch screen it takes a thumb.
+ */
+export function textButtonClasses({ quiet = false, className }: { quiet?: boolean; className?: string } = {}): string {
+  return recipe(
+    cx(
+      'inline-flex min-h-6 items-center rounded-control text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-focus',
+      'disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none pointer-coarse:min-h-control pointer-coarse:min-w-control',
+      quiet ? 'justify-center px-2 text-ink-muted hover:bg-fill hover:text-ink aria-expanded:bg-fill aria-expanded:text-ink' : 'font-medium text-action underline-offset-2 hover:underline',
+    ),
+    className,
+  )
+}
+
+/**
  * A row in a menu or a list of links (the sidebar, a Home card, All tables):
  * its own height under a mouse, the control height on a touch screen, so a
  * dense list stays dense on a laptop and every row takes a thumb on a phone.

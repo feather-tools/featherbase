@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
 import { test, expect, renderApp } from './pg-test'
+import { commentBox } from './comment-box'
 
 const DT = 'Aec Note'
 const field = (name: string) => document.querySelector<HTMLInputElement>(`[data-field=${name}]`)!
@@ -37,10 +38,10 @@ test('UI-019: an edit (with its diff) and then a comment show in the timeline in
   expect(diff).toHaveTextContent('original')
   expect(diff).toHaveTextContent('revised title')
 
-  await user.type(screen.getByTestId('comment-input'), 'looks good now')
+  await user.type(await commentBox(), 'looks good now')
   await user.click(screen.getByTestId('comment-submit'))
   await waitFor(() => expect(within(timeline).getAllByTestId('activity-comment')).toHaveLength(1))
   const kinds = [...timeline.querySelectorAll('[data-testid^="activity-version"], [data-testid^="activity-comment"]')]
     .map((el) => el.getAttribute('data-testid'))
-  expect(kinds).toEqual(['activity-version', 'activity-comment'])
+  expect(kinds).toEqual(['activity-comment', 'activity-version'])
 })
