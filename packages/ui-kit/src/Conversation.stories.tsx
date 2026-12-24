@@ -147,7 +147,14 @@ const opens = (button: string): Story['play'] => async ({ canvasElement }) => {
 
 export const WaitingForYou: Story = { args: { ...empty, comments: [waiting] } }
 export const Answering: Story = { args: WaitingForYou.args, play: opens('Reply') }
-export const PassingOn: Story = { args: WaitingForYou.args, play: opens('Pass On') }
+export const PassingOn: Story = {
+  args: WaitingForYou.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'More' }))
+    await userEvent.click(c.getByRole('menuitem', { name: 'Pass On' }))
+  },
+}
 
 export const Overdue: Story = {
   args: { ...empty, comments: [{ ...waiting, may: ['reply', 'answer'], question: { ...waiting.question!, needed_by: '2026-12-21', overdue: true } }] },
@@ -158,6 +165,17 @@ export const AskingAgain: Story = { args: YoursToClose.args, play: opens('Ask Ag
 export const WaitingToBeClosed: Story = { args: { ...empty, comments: [{ ...warranty, may: ['reply'] }, answer] } }
 export const Closed: Story = {
   args: { ...empty, comments: [{ ...warranty, may: ['reply'], question: { ...warranty.question!, state: 'Closed' } }, answer] },
+}
+
+export const EveryKind: Story = {
+  args: {
+    ...empty,
+    comments: [
+      light, waiting,
+      said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time.', { kind: 'Note' }),
+      said('P3', KAVITHA, '2026-12-17T09:00', 'We repair it this once.', { kind: 'Decision' }),
+    ],
+  },
 }
 
 export const YourNote: Story = {
