@@ -58,7 +58,7 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   expect(sent).toHaveBeenCalledTimes(2)
 })
 
-const YES = { same: null, alike: null, recorded: false, unique: [] as string[], left_ms: 1900 }
+const YES = { same: null, alike: null as string[] | null, recorded: false, unique: [] as string[], left_ms: 1900 }
 const RUN = { told: { file_name: 'many.csv', at: '2026-12-24T09:35:00Z', rows: 500 } }
 
 test('a first batch still on its way when the page was left is asked about', async () => {
@@ -94,12 +94,12 @@ test('a file the person already imported is asked about, naming the file, when a
 })
 
 test('another file of the same name is asked about only when some of its rows are there', async () => {
-  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: 'one' }, brought: RUN })
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: ['one'] }, brought: RUN })
   await pick(csv('weekly.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('it added 500 rows')
   cleanup()
-  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: 'one' } })
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: ['one'] } })
   await pick(csv('weekly.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   await screen.findByTestId('iw-result-0')
