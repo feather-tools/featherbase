@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
-import { Field, PasswordInput, SearchInput, Select, TextInput } from './Field'
+import { Field, PasswordInput, SearchInput, Select, TextArea, TextInput } from './Field'
 
 /**
  * A labelled form control with an optional hint and error. Wrap exactly one control: `TextInput`,
- * `PasswordInput` (with show/hide), `Select` (a real select with the design system chevron) or `SearchInput`.
+ * `TextArea` (grows with its words), `PasswordInput` (with show/hide), `Select` (a real select with the design system chevron) or `SearchInput`.
  * The label names the control and the hint and error describe it, so a screen reader reads them together; an
  * error also marks the control invalid. Use `inputClasses()` / `labelClasses()` only for a control this kit has
  * no component for.
@@ -40,6 +40,10 @@ export const WithError: Story = {
 }
 
 export const Disabled: Story = { args: { label: 'Store', children: <TextInput defaultValue="1501 Attakulangara" disabled /> } }
+
+export const LongText: Story = {
+  args: { label: 'Description', hint: 'Grows with its words, then scrolls', children: <TextArea defaultValue={'Opens at nine.\nThe goods lift is at the back.\nParking is behind the shop.\nAsk for the keys at the front desk.'} /> },
+}
 
 export const Password: Story = {
   args: { label: 'Password', children: <PasswordInput placeholder="StyleHR password" defaultValue="monsoon-2026" /> },

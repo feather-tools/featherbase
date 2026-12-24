@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { RowPeople, RowPerson } from 'shared'
 import { buttonClasses } from './Button'
 import { raisedClasses } from './Card'
-import { inputClasses, labelClasses } from './Field'
+import { TextArea, labelClasses } from './Field'
 import { fmtInstant } from './format'
 import { Writes } from './LookOnly'
 import { ActingBy } from './PersonLabel'
@@ -169,7 +169,7 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
         </p>
         <Writes>
           <label htmlFor="retire-reason" className={labelClasses()}>Reason</label>
-          <textarea
+          <TextArea
             id="retire-reason"
             autoFocus
             required
@@ -178,7 +178,7 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             data-testid="retire-reason"
-            className={inputClasses('mb-3 w-full')}
+            className="mb-3"
             placeholder="Why it is out of use"
           />
         </Writes>
