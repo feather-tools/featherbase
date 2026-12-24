@@ -41,7 +41,12 @@ body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font
   button.primary:hover:not(:disabled) { border-color: var(--color-action-hover); background: var(--color-action-hover); }
   input, select, textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); }
   input::placeholder, textarea::placeholder { color: var(--color-ink-subtle); }
-  textarea { resize: vertical; }
+  /* As the platform's own fields (#1797): focus turns the line blue; a long text grows with its words, then scrolls. */
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):hover:not(:disabled, :focus-visible) { border-color: var(--color-ink-muted); }
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible { border-color: var(--color-focus); outline: 1px solid var(--color-focus); outline-offset: 0; }
+  :is(input, select, textarea):disabled { border-color: transparent; background: var(--color-fill); color: var(--color-ink-muted); }
+  textarea { field-sizing: content; min-height: 64px; max-height: 320px; resize: vertical; }
+  @supports (field-sizing: content) { textarea { resize: none; } }
   label { display: block; margin-bottom: 12px; font-size: 12px; color: var(--color-ink-muted); }
   label > span { display: block; margin-bottom: 5px; font-weight: 600; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }

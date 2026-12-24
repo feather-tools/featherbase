@@ -57,7 +57,7 @@ The smallest page:
    "Featherbase shell" and put your screen in `fb-page`.
 2. **Fills and shadows, not lines.** The page is one white panel on a grey canvas. A group inside it is a quiet
    grey block (`fb-card`). Rows are told apart by space and the tint under the pointer. Do not add borders,
-   rules or boxes.
+   rules or boxes. The one exception: a line marks where a person types, and `fb-input` draws it.
 3. **Content fills the space after the sidebar.** No `max-width` on the page or on a table.
 4. **Headings are in Title Case**: page titles, card titles, column headers, button labels.
 5. **Every record shown is a link.** A person, a store, a section, a department, a ticket: each is an
