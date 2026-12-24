@@ -3,8 +3,10 @@
 // the column is asked wherever the file is: the record's list, its address, and the File Table.
 import { describe, expect, onTestFinished } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { rememberFilesHeldNow } from '../migrations/0227_file_column'
 import { sql } from '../src/db'
 import { deleteStored } from '../src/storage'
+import { tableRelation } from '../src/table-engine'
 import { test } from './pg-test'
 import { expectStatus, grantRole, makeTable } from './fixtures'
 
@@ -51,6 +53,17 @@ const listed = async (as: TestClient, id: string) =>
 const inFileTable = async (as: TestClient, url: string) =>
   (await as.get<{ data: unknown[] }>(`/api/table/File?${new URLSearchParams({ filters: JSON.stringify([['file_url', '=', url]]) })}`)).data.length
 const signed = (as: TestClient, url: string) => as.fetch(`/api/signed_url?file_url=${encodeURIComponent(url)}`)
+
+type Definition = { columns: { column_name: string }[] }
+const definition = (admin: TestClient, table: string) => admin.get<Definition>(`/api/table/${encodeURIComponent(table)}:meta`)
+const takeOff = async (admin: TestClient, table: string, column: string) => {
+  const { columns } = await definition(admin, table)
+  await admin.put(`/api/table_def/${encodeURIComponent(table)}`, { name: table, columns: columns.filter((c) => c.column_name !== column), remove_columns: [column], ...(table === LINE ? { kind: 'sub_table' } : {}) })
+}
+const addFileColumn = async (admin: TestClient, table: string, column: string) => {
+  const { columns } = await definition(admin, table)
+  await admin.put(`/api/table_def/${encodeURIComponent(table)}`, { name: table, columns: [...columns, { column_name: column, column_type: 'Attach' }] })
+}
 
 /** Everywhere a file can be reached: closed to the clerk, open to the manager. */
 async function closedToTheClerk(id: string, url: string, { manager, clerk }: Awaited<ReturnType<typeof world>>) {
@@ -114,6 +127,35 @@ describe('a file that left a restricted column stays with those who may read the
     await closedToTheClerk(saved.row_id, url, people)
   })
 
+  test('chosen on a new record that is not saved yet', async ({ admin, createUser }) => {
+    const { manager, clerk } = await world(admin, createUser)
+    const slip = await uploaded(manager, 'june.txt', { ref_table: STAFF, ref_column: 'payslip' })
+    const photo = await uploaded(manager, 'photo.txt', { ref_table: STAFF, ref_column: 'photo' })
+    const [{ row_id }] = (await sql`select row_id from file where file_url = ${slip}`) as unknown as [{ row_id: string }]
+    expect(await inFileTable(clerk, slip)).toBe(0)
+    await expectStatus(await clerk.fetch(slip), 403)
+    await expectStatus(await clerk.fetch(`/api/table/File/${row_id}`), 403)
+    await expectStatus(await manager.fetch(slip), 200)
+    expect(await inFileTable(manager, slip)).toBe(1)
+    await expectStatus(await clerk.fetch(photo), 200)
+    expect(await inFileTable(clerk, photo)).toBe(1)
+  })
+
+  test('held in a column when files began to remember it: every one of them, a restricted column first', async ({ admin, createUser }) => {
+    const people = await world(admin, createUser)
+    const own = await uploaded(people.manager, 'june.txt', { ref_table: STAFF })
+    const line = await uploaded(people.manager, 'line.txt', { ref_table: LINE })
+    const photo = await uploaded(people.manager, 'photo.txt', { ref_table: STAFF })
+    const saved = await save(people.manager, { photo, payslip: own, lines: [{ photo: line, slip: line }] })
+    await sql`update ${sql(await tableRelation(STAFF))} set photo = ${own} where row_id = ${saved.row_id}`
+    const loose = await uploaded(people.manager, 'loose.txt', { ref_table: STAFF, ref_name: saved.row_id })
+    await sql`update file set ref_column = null where file_url in ${sql([own, line, photo, loose])}`
+    await rememberFilesHeldNow()
+    const kept = await sql`select file_url, ref_column from file where file_url in ${sql([own, line, photo, loose])}`
+    expect(Object.fromEntries(kept.map((file) => [file.file_url, file.ref_column]))).toEqual({ [own]: 'payslip', [line]: 'lines.slip', [photo]: null, [loose]: null })
+    for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, people)
+  })
+
   test('its column renamed, or taken off the Table', async ({ admin, createUser }) => {
     const people = await world(admin, createUser)
     const own = await uploaded(people.manager, 'june.txt', { ref_table: STAFF })
@@ -125,9 +167,12 @@ describe('a file that left a restricted column stays with those who may read the
     expect(await sql`select file_url, ref_column from file where file_url in ${sql([own, line])} order by ref_column`).toEqual([
       { file_url: line, ref_column: 'months.paper' }, { file_url: own, ref_column: 'pay_slip' }])
     for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, people)
-    // Gone from the Table, nobody can say who might read it: whoever reads every column of the record still does.
-    await sql`update file set ref_column = 'gone' where file_url = ${own}`
-    await closedToTheClerk(saved.row_id, own, people)
+    // Taken off the Table, nobody can say who might read it: whoever reads every column of the record still does, and a
+    // new open column of the old name opens nothing.
+    await takeOff(admin, STAFF, 'pay_slip')
+    await takeOff(admin, LINE, 'paper')
+    await addFileColumn(admin, STAFF, 'pay_slip')
+    for (const url of [own, line]) await closedToTheClerk(saved.row_id, url, people)
   })
 })
 
@@ -149,6 +194,21 @@ describe('what is not covered stays as open as the record', () => {
     expect(await listed(people.clerk, saved.row_id)).toContain(slip)
     await expectStatus(await people.clerk.fetch(slip), 200)
     expect(await inFileTable(people.clerk, slip)).toBe(1)
+  })
+
+  test('a file whose open column was taken off the Table', async ({ admin, createUser }) => {
+    const people = await world(admin, createUser)
+    const photo = await uploaded(people.manager, 'photo.txt', { ref_table: STAFF })
+    const line = await uploaded(people.manager, 'line.txt', { ref_table: LINE })
+    const slip = await uploaded(people.manager, 'slip.txt', { ref_table: LINE })
+    const saved = await save(people.manager, { photo, lines: [{ photo: line, slip }] })
+    await takeOff(admin, STAFF, 'photo')
+    await takeOff(admin, STAFF, 'lines')
+    for (const url of [photo, line]) {
+      expect(await listed(people.clerk, saved.row_id)).toContain(url)
+      await expectStatus(await people.clerk.fetch(url), 200)
+    }
+    await closedToTheClerk(saved.row_id, slip, people)
   })
 
   test('own records only: the restricted column is read on them, and on nobody else\'s', async ({ admin, createUser }) => {
@@ -187,6 +247,27 @@ describe('the remembered column', () => {
     await change(people.manager, saved, { payslip: null, photo: url })
     await expectStatus(await people.clerk.fetch(url), 200)
     expect(await listed(people.clerk, saved.row_id)).toEqual([url])
+  })
+
+  // The clerk names the payslip in their own column first; a manager's later save must not open it for them.
+  test('a file named in an open column by someone who may not read its own stays closed when a manager saves the record', async ({ admin, createUser }) => {
+    const people = await world(admin, createUser)
+    for (const before of [false, true]) {
+      const url = await uploaded(people.manager, `june-${before}.txt`, { ref_table: STAFF })
+      let saved = await save(people.manager, { payslip: url })
+      // A file stored before files remembered their column.
+      if (before) await sql`update file set ref_column = null where file_url = ${url}`
+      else saved = await change(people.manager, saved, { payslip: null })
+      saved = await change(people.clerk, saved, { photo: url })
+      saved = await change(people.manager, saved, { title: 'Asha R' })
+      await closedToTheClerk(saved.row_id, url, people)
+      saved = await change(people.manager, saved, { payslip: null })
+      await closedToTheClerk(saved.row_id, url, people)
+      // Taken out of the open column and put there again by someone who may read the payslip: now it is meant.
+      saved = await change(people.manager, saved, { photo: null })
+      await change(people.manager, saved, { photo: url })
+      await expectStatus(await people.clerk.fetch(url), 200)
+    }
   })
 
   test('an upload names a file column of its Table, or none', async ({ admin, createUser }) => {
