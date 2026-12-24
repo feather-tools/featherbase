@@ -439,6 +439,36 @@ describe('no way round', () => {
   })
 })
 
+describe('found in review', () => {
+  test("someone asking about themselves is told only what they hold, and nothing of an app they don't have", async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    const gita = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    expect(await status(gita, `/api/app_rights/why/${gita.user}/claims`)).toBe(403)
+    expect(await status(gita, `/api/app_rights/why/${gita.user}/admin`)).toBe(403)
+    const own = await asha.get<{ duties: { key: string; held: boolean }[]; lines: { value: string }[]; levels: unknown[] }>(`/api/app_rights/why/${asha.user}/claims`)
+    expect(own.duties.map((d) => d.key)).toEqual(['file_claims'])
+    expect(own.lines.length).toBeGreaterThan(0)
+    expect(own.lines.every((line) => line.value !== 'no')).toBe(true)
+    expect(own.levels).toEqual([])
+  })
+
+  test('a level the app no longer has opens nothing, and neither does one more job beside it', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    await allow(admin, asha, 'claims', 'pay_claims', { reason: 'Covers payments' })
+    expect(await status(asha, '/api/table/claims.claim')).toBe(200)
+    // As an upgrade that drops the level leaves it: the level is gone from the app, the grant is still there.
+    await sql`delete from featherbase.app_level_duty where app = 'claims' and level = 'claimant'`
+    const again = pinned(await makeClient({ request: (path, init) => asha.fetch(String(path), init) }, asha.token, asha.user))
+    expect(await status(again, '/api/table/claims.claim')).toBe(403)
+    const who = await again.get<{ roles: string[] }>('/api/whoami')
+    expect(who.roles.filter((r) => r.startsWith('claims:'))).toEqual([])
+  })
+})
+
 describe('a mistake is caught before the app is installed', () => {
   const manifest = () => JSON.parse(readFileSync(resolve(folders[0], 'featherbase.json'), 'utf8'))
   const refused = (change: (m: any) => void) => {
