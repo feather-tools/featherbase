@@ -83,6 +83,36 @@ describe('Google sign-in per address', () => {
   })
 })
 
+// #1807: a second domain that reaches the site but is not in its list. A page moves to the listed address
+// before anyone signs in, so sign-in ends on the page asked for and counts the next time.
+describe('a page on an address the list does not name', () => {
+  const OTHER = 'https://second.example.net'
+  const page = { headers: { accept: 'text/html' } }
+
+  test('moves to the admin address, keeping the page and its query', async ({ api }) => {
+    const res = await api.fetch(`${OTHER}/featherbase/admin/link-motherduck-accounts?account=a%26b`, page)
+    await expectStatus(res, 302)
+    expect(res.headers.get('location')).toBe(`${ADMIN}/featherbase/admin/link-motherduck-accounts?account=a%26b`)
+  })
+
+  test('so does an app\'s page, before it asks for a sign-in', async ({ api }) => {
+    const res = await api.fetch(`${OTHER}/dash/?report=1`, page)
+    expect(res.headers.get('location')).toBe(`${ADMIN}/dash/?report=1`)
+  })
+
+  test('a call that is not a page answers there, as before', async ({ api }) => {
+    expect((await api.fetch(`${OTHER}/api/brand`, page)).status).toBe(200)
+    expect((await api.fetch(`${OTHER}/featherbase/admin`, { headers: { accept: '*/*' } })).headers.get('location')).toBeNull()
+    expect((await api.fetch(`${OTHER}/mcp`, page)).status).toBe(405)
+  })
+
+  test('a listed address keeps its pages, and with no list nothing moves', async ({ api }) => {
+    expect((await api.fetch(`${ADMIN}/featherbase/admin`, page)).headers.get('location')).toBeNull()
+    config.instanceAddresses = null
+    expect((await api.fetch(`${OTHER}/featherbase/admin`, page)).headers.get('location')).toBeNull()
+  })
+})
+
 // The mock provider's dance, started on one address and finished on another.
 async function mockCallbackUrl(api: TestClient, startOn: string, email: string): Promise<{ callback: string; cookie: string }> {
   const { callback, cookie } = await beginMockApproval(api, email, { origin: startOn, name: 'Someone' })
