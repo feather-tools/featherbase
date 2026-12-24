@@ -308,8 +308,10 @@ describe('the shell around a page', () => {
     await savePage(admin, '<script>throw new Error("The plan has no month")</script><p>Plan</p>')
     const { session } = await open(admin)
     await session.assertText('The plan has no month')
-    document.documentElement.dataset.theme = 'dark'
     await within(await drawn()).findByText('Plan')
+    const told = vi.spyOn(MessagePort.prototype, 'postMessage')
+    document.documentElement.dataset.theme = 'dark'
+    await waitFor(() => expect(told).toHaveBeenCalledWith({ say: 'theme', theme: 'dark' }))
     expect(await admin.get(`/api/pages/${PAGE}`)).toMatchObject({ problem: null })
   })
 
