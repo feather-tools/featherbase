@@ -1,5 +1,5 @@
 // #1819: one list for every Table and every app: as a table, a board or cards, in groups, with the open record beside
-// it. It came out of BIsquared's Projects app, so whoever learns one list knows them all.
+// it. Whoever learns one list knows them all.
 //
 //   <RecordList table="planner.job" />
 //
