@@ -1,5 +1,6 @@
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import type { TestClient } from 'feather-testing-postgres'
 import { test, expect } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
 import { drainJobs, enqueue } from '../src/jobs'
@@ -446,35 +447,45 @@ test('a document job refused after its handler returned, before its work commits
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-test('#1689: what a document job changes is told once the whole job has saved, and not when it fails', async ({ admin, createUser }) => {
-  const dir = await fixture(`await ctx.documents.forEachOwner(async ({user,documents})=>{
+test('#1689: what a document job changes is told once for the whole job, when it has saved, and not when it fails', async ({ admin, createUser }) => {
+  const dir = await fixture(`let fails = false; await ctx.documents.forEachOwner(async ({user,documents})=>{
     const rows=await documents.list('ownerjobs.note',{fields:['row_id','body','updated_at'],filters:[['created_by','=',user]]});
     for(const row of rows) await documents.update('ownerjobs.note',{row_id:row.row_id,updated_at:row.updated_at,body:row.body+' advanced'});
-    globalThis.ownerJobFails = rows.some(row=>row.body==='Fail');
-  }); if (globalThis.ownerJobFails) throw Error('Failed after its saves');`)
+    fails ||= rows.some(row=>row.body==='Fail');
+  }); globalThis.ownerJobMail = await globalThis.ownerJobProbe(); if (fails) throw Error('Failed after its saves');`)
   const heard: RealtimeEvent[] = []
   let stop = () => {}
+  const mails = async () => (await sql`select recipient from email_queue where subject = 'Note saved'`).length
+  const seen = globalThis as unknown as { ownerJobProbe?: () => Promise<number>; ownerJobMail?: number }
   try {
     expect(await discoverPackages([dir])).toEqual([])
     await admin.post('/api/install_app', { name: 'ownerjobs' })
-    const owner = await createUser({ roles: ['Owner jobs member'] })
     const headers = { 'X-Featherbase-App-Version': 'ownerjobs@1.0.0' }
-    const save = async (row: Record<string, unknown>) => {
+    const people = [await createUser({ roles: ['Owner jobs member'] }), await createUser({ roles: ['Owner jobs member'] })]
+    const save = async (owner: TestClient, row: Record<string, unknown>) => {
       const res = await owner.fetch('/api/save_row', { method: 'POST', headers, body: JSON.stringify({ table: 'ownerjobs.note', row }) })
       return await res.json() as { row_id: string; updated_at: string }
     }
-    const body = async (id: string) => (await (await owner.fetch(`/api/table/ownerjobs.note/${id}`, { headers })).json() as { body: string }).body
-    const note = await save({ body: 'Fail' })
+    const body = async (owner: TestClient, id: string) => (await (await owner.fetch(`/api/table/ownerjobs.note/${id}`, { headers })).json() as { body: string }).body
+    const failing = await save(people[0]!, { body: 'Fail' })
+    const others = [await save(people[0]!, { body: 'Work' }), await save(people[1]!, { body: 'Work' })]
+    await admin.post('/api/save_row', { table: 'Email Rule', row: { row_id: 'Note saved', ref_table: 'ownerjobs.note', event: 'on_save', recipient: 'lead@example.test', subject: 'Note saved', message: 'x', enabled: true } })
+    seen.ownerJobProbe = mails
     stop = onEvent((event) => { if (event.channel === 'list:ownerjobs.note') heard.push(event) })
     await run()
-    expect(await body(note.row_id)).toBe('Fail')
+    expect(await body(people[0]!, failing.row_id)).toBe('Fail')
     expect(heard).toEqual([])
-    await save({ row_id: note.row_id, updated_at: note.updated_at, body: 'Work' })
-    heard.length = 0
+    expect(await mails()).toBe(0)
+
     await sql`delete from background_job`
+    await save(people[0]!, { row_id: failing.row_id, updated_at: failing.updated_at, body: 'Work' })
+    await sql`delete from email_queue`
+    heard.length = 0
     await enqueue('ownerjobs.advance', {})
     await run()
-    expect(await body(note.row_id)).toBe('Work advanced')
+    expect(await body(people[1]!, others[1]!.row_id)).toBe('Work advanced')
     expect(heard).toEqual([{ channel: 'list:ownerjobs.note', event: 'changed', payload: { table: 'ownerjobs.note' } }])
-  } finally { stop(); await rm(dir, { recursive: true, force: true }) }
+    // The mails its saves cause are written with the job's own work, so a stop right after it loses none.
+    expect([seen.ownerJobMail, await mails()]).toEqual([3, 3])
+  } finally { stop(); delete seen.ownerJobProbe; delete seen.ownerJobMail; await rm(dir, { recursive: true, force: true }) }
 })
