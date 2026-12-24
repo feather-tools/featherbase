@@ -233,11 +233,14 @@ async function heldUpBy(schedules: postgres.RowList<postgres.Row[]>, now: Date) 
   const named = (method: unknown) => `"${String(schedules.find((r) => r.method === method)?.title || method)}"`
   const [going] = await sql`select method, updated_at from background_job
     where job_status = 'running' and method <> ${HEALTH_CHECK_JOB} order by updated_at desc limit 1`
-  const ended = schedules.filter((r) => r.last_run_at && r.method !== HEALTH_CHECK_JOB)
-    .map((r) => ({ method: r.method, from: new Date(r.last_run_at as string), to: new Date(new Date(r.last_run_at as string).getTime() + Number(r.last_duration_ms ?? 0)) }))
+  // Every run, scheduled or not: a long import or load holds up the others all the same.
+  const ended = (await sql`select method, started_at, ended_at from (
+      select method, started_at, started_at + duration_ms * interval '1 millisecond' as ended_at from job_execution) run
+    where ended_at > ${new Date(now.getTime() - RESTART_MS)} and method <> ${HEALTH_CHECK_JOB}`)
+    .map((r) => ({ method: r.method, from: new Date(r.started_at as string), to: new Date(r.ended_at as string) }))
   return (method: string, lateFrom: number): { job: string; from: Date; ended?: Date } | null => {
     if (!waiting.has(method)) return null
-    const last = ended.find((r) => r.method !== method && r.from.getTime() <= lateFrom && r.to.getTime() >= lateFrom && now.getTime() - r.to.getTime() < RESTART_MS)
+    const last = ended.find((r) => r.method !== method && r.from.getTime() <= lateFrom && r.to.getTime() >= lateFrom)
     if (last) return { job: named(last.method), from: last.from, ended: last.to }
     return going ? { job: named(going.method), from: new Date(going.updated_at as string) } : null
   }
@@ -245,7 +248,7 @@ async function heldUpBy(schedules: postgres.RowList<postgres.Row[]>, now: Date) 
 
 async function scheduledJobs(now: Date): Promise<HealthCheck[]> {
   const rows = await sql`
-    select j.method, j.title, j.cadence, j.enabled, j.last_run_at, j.last_duration_ms, j.last_outcome, j.last_result, j.updated_at,
+    select j.method, j.title, j.cadence, j.enabled, j.last_run_at, j.last_outcome, j.last_result, j.updated_at,
       (select e.error from job_execution e where e.method = j.method and e.outcome = 'error'
         order by e.started_at desc nulls last, e.created_at desc limit 1) as last_error
     from scheduled_job j order by j.method`
