@@ -65,6 +65,7 @@ async function jobs(admin: TestClient) {
   const all = { can_read: true, can_write: true, can_delete: true, can_submit: true, can_cancel: true, can_amend: true }
   await grantRole(admin, { role: 'Night Lead', table: TABLE, ...all })
   await grantRole(admin, { role: 'Night Owner', table: TABLE, ...all, own_rows_only: true })
+  await grantRole(admin, { role: 'Night Chief', table: TABLE, ...all })
 }
 
 /** Who may not reach the record, by what keeps it from them. */
@@ -78,7 +79,7 @@ const STRANGERS: Record<string, (admin: TestClient, createUser: CreateUserFn) =>
   },
   // Kept from everyone but the person who made it, a System Manager included.
   'a private Table': async (_, createUser) => {
-    await sql`update table_def set access_policy = ${sql.json({ roles: ['All'], shared_column: 'open_to_all', inherit_column: null })} where name = ${TABLE}`
+    await sql`update table_def set access_policy = ${sql.json({ version: 1, roles: ['Night Chief'], shared_column: 'open_to_all' })} where name = ${TABLE}`
     invalidateMeta(TABLE)
     return createUser({ roles: ['System Manager'] })
   },
@@ -87,6 +88,8 @@ const STRANGERS: Record<string, (admin: TestClient, createUser: CreateUserFn) =>
 /** The whole answer, with the id the person sent taken out: what is left must not say which of the two it was. */
 async function told(client: TestClient, ask: Ask, id: string) {
   const response = await ask(client, id)
+  // Two failures of the server are alike too, and say nothing.
+  expect(response.status).toBeLessThan(500)
   return { status: response.status, body: (await response.text()).replaceAll(id, '<id>') }
 }
 
@@ -136,6 +139,7 @@ test('a comment on a record, and a row of its lists, are refused alike whether o
   const asha = await STRANGERS['a Data Scope']!(admin, createUser)
   const answer = async (table: string, id: string, method: string) => {
     const response = await asha.fetch(`/api/table/${encodeURIComponent(table)}/${id}`, { method })
+    expect(response.status, `${method} ${table}`).toBeLessThan(500)
     return { status: response.status, body: await response.text() }
   }
   for (const [table, id, method] of [['Night Tool', tool, 'GET'], ['Comment', note, 'GET'], ['Comment', note, 'DELETE']] as const) {
