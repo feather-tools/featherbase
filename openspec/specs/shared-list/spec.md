@@ -60,6 +60,16 @@ When "Paint the fence" is done and leaves the list
 Then "Fix the gate" is open beside the list
 ```
 
+#### Scenario: A page has the record close when it leaves the list
+
+```gherkin
+Given a page that has a record close once it leaves the list
+And its list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it
+When "Paint the fence" is done and leaves the list
+Then nothing is open beside the list
+And the keyboard is back on the list
+```
+
 #### Scenario: A half-written comment is not lost when its Job leaves the list
 
 ```gherkin
