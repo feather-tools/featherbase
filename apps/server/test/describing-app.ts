@@ -3,11 +3,15 @@ import { appendFile, cp, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { discoverPackages } from '../src/runtime-packages'
+import { forgetRecentAnswers } from '../src/person-standing'
 
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 
-/** What a test makes the app that describes people say (`people.describe`, #1267), and how long it takes. */
-export const said = () => ((globalThis as unknown as { __people1345?: { answer?: (persons: string[]) => unknown; delay?: number } }).__people1345 ??= {})
+/** What a test makes the app that describes people say (`people.describe`, #1267), and how long it takes. What it said before is forgotten. */
+export const said = () => {
+  forgetRecentAnswers()
+  return ((globalThis as unknown as { __people1345?: { answer?: (persons: string[]) => unknown; delay?: number } }).__people1345 ??= {})
+}
 
 /** bar-proof that says who people are: its read answers what the test sets, after its delay. Its folder, for the test to remove. */
 export async function describingApp(admin: TestClient): Promise<string> {

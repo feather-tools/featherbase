@@ -11,6 +11,7 @@
 //   limit refuses and disables nobody: a bad feed must never mass-disable staff.
 // - A person whose StyleHR employee code is shared by several records (the
 //   warehouse has such collisions) is a leaver only when EVERY record says so.
+import { nameIn } from './person-name'
 import { sql, withTransaction } from './db'
 import { saveDoc } from './document'
 import { logActivity } from './audit'
@@ -219,7 +220,7 @@ async function linkedPeople(): Promise<LinkedPerson[]> {
       select person_id, 'record', subject from sign_in_identity
       where method = 'stylehr' and ended_at is null and subject is not null
     )
-    select p.row_id, p.full_name, p.updated_at,
+    select p.row_id, p.full_name, p.display_name, p.updated_at,
       (p.row_id = 'Administrator' or exists (
         select 1 from has_role r where r.parent = p.row_id and r.parenttype = 'Person'
           and r.role in ('System Manager', 'Administrator'))) as privileged,
@@ -228,11 +229,11 @@ async function linkedPeople(): Promise<LinkedPerson[]> {
     from person p
     join links l on l.person_id = p.row_id
     where p.enabled and not coalesce(p.built_in, false) and p.replaced_by is null
-    group by p.row_id, p.full_name, p.updated_at
+    group by p.row_id, p.full_name, p.display_name, p.updated_at
     order by p.row_id`
   return rows.map((r) => ({
     person: String(r.row_id),
-    full_name: (r.full_name as string | null) ?? null,
+    full_name: nameIn(r) || null,
     privileged: r.privileged === true,
     updated_at: r.updated_at,
     record_ids: (r.record_ids as string[]).map(String),

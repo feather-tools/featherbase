@@ -4,6 +4,7 @@
 // the browser's part (request, decision) and Connected apps behind it.
 import { Hono, type Context } from 'hono'
 import { sql } from './db'
+import { nameIn } from './person-name'
 import { config } from './config'
 import { AppError } from './errors'
 import { assertCanChangeAccess, type SessionUser } from './auth'
@@ -83,10 +84,8 @@ function browserPerson(c: Context<Env>): SessionUser {
 }
 
 async function personName(person: string): Promise<string> {
-  const [row] = await sql`
-    select coalesce(nullif(trim(full_name), ''), '@' || nullif(username, ''), nullif(email, ''), row_id) as name
-    from person where row_id = ${person}`
-  return row.name as string
+  const [row] = await sql`select row_id, full_name, display_name, username, email from person where row_id = ${person}`
+  return nameIn(row) || (row!.username ? `@${row!.username}` : String(row!.email || row!.row_id))
 }
 
 agentAuthRoutes.get('/api/agent-auth/request', async (c) => {

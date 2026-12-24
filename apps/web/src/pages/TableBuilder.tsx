@@ -23,7 +23,7 @@ import {
   parseWorkbook,
 } from '@featherbase/ui-kit/import'
 import { sendImportRun } from '../lib/import-run'
-import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses, Dropdown } from '@featherbase/ui-kit'
+import { buttonClasses, cardClasses, iconButtonClasses, inputClasses, labelClasses, touchRowClasses, touchTargetClasses, useSavedChoice, Dropdown } from '@featherbase/ui-kit'
 import { fmtCount, fmtDate, fmtDay } from '@featherbase/ui-kit'
 
 // #738: a grid tick's label is its thumb-sized target at phone width, under a
@@ -56,7 +56,7 @@ interface ImportedFile {
   headerExcelRow: number
 }
 
-type BuilderView = 'grid' | 'cards'
+const BUILDER_VIEWS = ['grid', 'cards'] as const
 
 // #151: the input recipe at table density, so the grid and the cards read as
 // one design; grid rows are too short for the touch-sized control height.
@@ -72,16 +72,6 @@ const CELL_INPUT = inputClasses('min-h-0 px-2 py-1 text-sm')
 
 // The kicker style shared with the cards view's "COLUMN n" headers.
 const KICKER = 'text-xs font-semibold uppercase tracking-wide text-ink-subtle'
-
-const VIEW_KEY = 'fc-table-builder-view'
-
-function initialView(): BuilderView {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'grid'
-  } catch {
-    return 'grid'
-  }
-}
 
 // UI-011: build and edit Tables entirely from the Admin. Uses POST
 // /api/table_def (create) and PUT /api/table_def/:name (schema sync).
@@ -105,7 +95,7 @@ export function TableBuilder() {
   // platform tables in the sidebar.
   const [module, setModule] = useState('Custom')
   const [columns, setColumns] = useState<BuilderColumn[]>([columnAt(0)])
-  const [view, setView] = useState<BuilderView>(initialView)
+  const [view, setBuilderView] = useSavedChoice<'grid' | 'cards'>('table-builder.view', 'grid', { valid: BUILDER_VIEWS })
   const [imported, setImported] = useState<ImportedFile | null>(null)
   const [sheetNames, setSheetNames] = useState<string[]>([])
   const [dragging, setDragging] = useState(false)
@@ -135,15 +125,6 @@ export function TableBuilder() {
     () => columns.map((c) => checkColumn(c, columns, name)),
     [columns, name],
   )
-
-  function setBuilderView(v: BuilderView) {
-    setView(v)
-    try {
-      localStorage.setItem(VIEW_KEY, v)
-    } catch {
-      /* private mode — the toggle still works, it just doesn't persist */
-    }
-  }
 
   // The accusation dies with the correction, not at the next submit: editing
   // a flagged row clears its mark, and the banner goes with the last one.

@@ -4,22 +4,24 @@ import { RecordLink } from './RecordLink'
 
 // #1345: the Person Label. One component for every place that names a person, so
 // people who share a name are told apart everywhere alike: the name as a link to
-// the Person, then muted `employee code · role · place`. The words come from
+// the Person, then muted `code · role at place`. The words come from
 // `personMeta` (shared); the values from the server's person labels.
 
-/** Which part a narrow inline label drops first: the role, then the place; never the code. */
+/** Which part a narrow inline label drops first: the role, then the place; never the code. The words that join the place
+ *  to its role go with the role, and the place is then set off by a dot of its own. */
 const DROP: Partial<Record<PersonMetaPart['kind'], string>> = {
   role: '@max-[22rem]:hidden',
   place: '@max-[14rem]:hidden',
 }
+const DOT = "@max-[22rem]:before:content-['_·_']"
 
 function Meta({ parts, layout }: { parts: PersonMetaPart[]; layout: 'stacked' | 'inline' }) {
   return (
     <span data-testid="person-meta" className={layout === 'stacked' ? 'wrap-anywhere' : 'min-w-0'}>
       {parts.map((part, i) => (
         <span key={part.kind} data-part={part.kind}
-          className={cx(layout === 'inline' && DROP[part.kind], part.kind === 'code' && 'whitespace-nowrap')}>
-          {i > 0 && ' · '}{part.text}
+          className={cx(layout === 'inline' && DROP[part.kind], layout === 'inline' && part.joined && i > 1 && DOT, part.kind === 'code' && 'whitespace-nowrap')}>
+          {i > 0 && !part.joined && ' · '}{part.text}{parts[i + 1]?.joined}
         </span>
       ))}
     </span>
@@ -79,25 +81,27 @@ export function ActingBy({ tester, person, actedAs, inLink = false, onNavigate }
  *   words on a second line, wrapping on a phone, never sideways.
  * - `layout="inline"` (reference cells, activity lines): after the name; a narrow
  *   space drops the role first, then the place, never the code.
- * - `withEmail` adds the email where two people would otherwise read the same.
+ * - The email shows only where the server says two people would read the same, or with `withEmail`.
+ * - `choosing`: in a list to choose from, someone nothing else is known of reads by their email.
  * - `inLink`: inside a row that is itself the link to this person.
  * - `acting` (#1496): a tester acting as this person put them there; the mark follows the name.
  */
 export function PersonLabel({
-  rowId, name, label, layout = 'stacked', withEmail = false, canOpen = true, inLink = false, acting, onNavigate, className,
+  rowId, name, label, layout = 'stacked', withEmail = false, choosing = false, canOpen = true, inLink = false, acting, onNavigate, className,
 }: {
   rowId: string
   name: string
   label?: Label
   layout?: 'stacked' | 'inline'
   withEmail?: boolean
+  choosing?: boolean
   canOpen?: boolean
   inLink?: boolean
   acting?: RowPerson['acting']
   onNavigate?: (href: string) => void
   className?: string
 }) {
-  const parts = personMeta(label, { withEmail })
+  const parts = personMeta(label, { withEmail, choosing })
   const more = label?.more_codes?.length ? <MoreCodes codes={label.more_codes} inLink={inLink} /> : null
   return (
     <span data-testid="person-label" className={cx('@container inline-flex min-w-0 max-w-full flex-wrap items-start gap-x-2', className)}>

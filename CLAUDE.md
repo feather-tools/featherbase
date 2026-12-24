@@ -266,6 +266,10 @@ backlog is excluded unless the owner opts it in.
   design guards) counts, per file, the record links still built by hand: the
   row route and `rowHref(`. Each count may only go down, and a new file must use
   RecordLink. When you convert a file, lower its count in the same commit.
+- **A person's choice is kept with `useSavedChoice`** (#1800): how a list is laid out, a panel's width, whether a group
+  is open. One line from `@featherbase/ui-kit`, like `useState`, and it follows the person to every device. Never write
+  one to the browser's storage by hand: `apps/web/test/saved-choices-guard.test.ts` lists the few files that may, each
+  with its reason, and `featherbase validate` shows an app where it does.
 - **One chrome** (#1227): the top bar (`TopBar`) and the sidebar (Admin's own,
   or `<featherbase-sidebar>` in an app) are the platform's. An app supplies
   only its nav items and page content, and gives the sidebar an `auto` column.

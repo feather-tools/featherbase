@@ -1,8 +1,9 @@
 export { DEFAULT_ID_PATTERN, namingColumn, columnNamingPattern, idFromColumn, renameNamingColumn } from './naming'
 export { tableSchemaToZod, zodFieldErrors, readingPresentationSchema, type ReadingPresentation, type ColumnDef } from './schema'
 export { choiceLabel } from './choice-label'
+export { CHOICE_KB, PLATFORM_CHOICES, choiceBytes, choiceIn, withChoice, type OwnChoices } from './own-choices'
 export { DISPLAY_DEFAULTS } from './display-settings'
-export { LIST_LAYOUTS, LIST_STATUSES, NAVIGATION_SETTINGS, SHORTCUT_SETTINGS, VIEW_SETTING_KEYS, tableViewSettingsSchema, type ListLayout, type ListStatus, type TableViewDefault, type TableViewSettings } from './user-settings'
+export { LIST_LAYOUTS, LIST_STATUSES, NAVIGATION_SETTINGS, SHORTCUT_SETTINGS, VIEW_SETTING_KEYS, tableViewSettingsSchema, pageViewSettingsSchema, RECORD_LAYOUTS, type ListLayout, type ListStatus, type TableViewDefault, type PageViewSettings, type RecordLayout, type TableViewSettings } from './user-settings'
 export * from './shortcut-teaching'
 export { METADATA_OVERRIDE_PROPERTIES, METADATA_OVERRIDE_BOOLEAN_VALUES } from './metadata-overrides'
 export type { RowCapabilities } from './row-capabilities'
@@ -16,7 +17,7 @@ export { RESERVED_APP_ROOTS, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, FEATHE
 export { JOBS_PATH, COPY_CADENCES, jobTitle } from './jobs'
 export { ADMIN_PAGES } from './app-routes'
 export type { CommandDestinations, CommandTableDestination, CommandPageDestination } from './command-destinations'
-export { OPAQUE_ID, UNSEEN_ROW, rowDisplayTitle, type TitleMeta, type TitleColumn } from './row-title'
+export { OPAQUE_ID, UNSEEN_ROW, nameColumns, rowDisplayTitle, type TitleMeta, type TitleColumn } from './row-title'
 export { NOT_A_LOGIN } from './not-a-login'
 export { MAX_RELATED_DEPTH, parseFilters, RELATED_OPS, type ListFilter } from './filters'
 export { INSTANCE_SETTINGS_TABLES, SITE_FILE, MANAGED_FIELD_HINT, SETUP_MAX_PEOPLE } from './instance-settings'
@@ -66,7 +67,7 @@ export { WHY_DEFAULT_LABEL, WHY_LABEL, WHY_LIMITS, whyAnswerSchema, whyBoxSchema
 export { RECORD_FACTS_LIMITS, RECORD_FACT_TONES, actionDoneSchema, actionPreviewSchema, recordActionSchema, recordFactSchema, recordFactsSchema, recordGroupSchema, recordLineSchema, sentencePartSchema, type ActionDone, type ActionPreview, type ActionPreviewAnswer, type RecordAction, type RecordFact, type RecordFacts, type RecordFactsAnswer, type RecordGroup, type RecordLine } from './record-facts'
 export { WORKED_OUT_LIMITS, workedOutRowSchema, workedOutSchema, type WorkedOut, type WorkedOutAnswer, type WorkedOutRow } from './worked-out'
 export { ADDRESS_MAX, UNAVAILABLE_PATH, askedAddress, unavailableHref } from './unavailable-address'
-export { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personMetaShort, personMetaText, type NamedPerson, type PersonLabel, type PersonMetaPart, type RowPeople, type RowPerson } from './person-label'
+export { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, OUTSIDE_WORDS, personLine, personName, personMeta, personMetaText, sameCode, type NamedPerson, type OutsideStanding, type PersonLabel, type PersonMetaPart, type RowPeople, type RowPerson } from './person-label'
 export {
   LIST_PIECES, PAGE_FRAME, PAGE_NAME, PAGE_READY, PAGE_STATUSES, PAGE_TAGS, checkPageHtml, conditionFilters, editPageHtml, meets, pageHref,
   pageTags, piecesOff, readConditions, readValues, words,
