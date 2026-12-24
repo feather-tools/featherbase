@@ -85,6 +85,10 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   activity_log: { user: id, operation: text, full_name: text, ip_address: code, sign_in_method: code },
   // #620: an app's settings (configuration, never a person) and which roles carry its roles.
   app_role_binding: { app: code, app_role: code, bound_role: code },
+  // #1772: what a person or a role was given in an app. `holder` is a person's id only when `holder_kind` is 'person'.
+  app_grant: { holder_kind: code, holder: on('holder_kind'), app: code, kind: code, thing: code, reason: text, given_by: id },
+  app_level_change: { app: code, level: code, duty: code, changed_by: id },
+  app_level_duty: { '*': code },
   app_setting: { app: code, setting: code, value: text },
   approval_type: { app: code, approval_type: code, title: text, mode: code },
   assignment_rule: { ref_table: code, description: text, assign_condition: text, assign_to_field: code, last_user: id },

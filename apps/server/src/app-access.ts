@@ -4,7 +4,8 @@ import type { AppAuthorizationContext, AppFactDeclaration, AppOperationDeclarati
 import { sql, withTransaction } from './db'
 import { AppNotRunningError, appOperation, assertAppAvailable } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
-import { assertPermission, getRoles, getScopeMap } from './permissions'
+import { assertPermission, getRoles, getScopeMap, isPrivileged } from './permissions'
+import { hasApp, installedRights, readRefusal, usableActions } from './app-rights'
 import { getMeta, type TableMeta } from './meta'
 import { tableRelation, type TableDef } from './table-engine'
 import { AppError } from './errors'
@@ -100,16 +101,17 @@ export function validateOperationFacts(operation: AppOperationDeclaration, table
 const localTable = (meta: TableMeta) => !meta.system && !meta.data_source && meta.kind === 'table'
 
 class AccessRefusal extends AppError {
-  constructor(readonly reason: string) { super('PermissionError', 'Application access refused') }
+  /** `say`: words the person is told instead of the bare refusal (#1772: the job that would open it). */
+  constructor(readonly reason: string, readonly say?: string) { super('PermissionError', say ?? 'Application access refused') }
 }
-function refuseAppAccess(reason = 'scope'): never { throw new AccessRefusal(reason) }
+function refuseAppAccess(reason = 'scope', say?: string): never { throw new AccessRefusal(reason, say) }
 
 export async function recordAppAccessRefusal(user: string, app: string, operation: string, reason: string, cause?: unknown): Promise<never> {
   const boundedName = (value: string) => name.safeParse(value).success ? value : 'unknown'
   const notRunning = cause instanceof AppNotRunningError
   await logAccess(user, 'app_access_denied', { method: `${boundedName(app)}.${boundedName(operation)}:${notRunning ? 'not_running' : reason}`, required: true })
   if (notRunning) throw cause
-  throw new AppError('PermissionError', 'Application access refused')
+  throw new AppError('PermissionError', cause instanceof AccessRefusal && cause.say ? cause.say : 'Application access refused')
 }
 
 export function freezeJson<T>(value: T): T {
@@ -153,7 +155,17 @@ async function currentAccess(request: AccessRequest, declaration: AppOperationDe
   // which server code alone can start (#1267: the platform asking an app who people are).
   if (!user || user === 'Guest' || (!enabled?.enabled && !isActingSystemActor(user))) refuseAppAccess('user')
   await assertAppAvailable(`${app}.__access`, true)
-  await assertPermission(user, entryTable, 'read')
+  // #1772: an app given by level is used by whoever has it, and an action by whoever's level (or own exception)
+  // names it. A System Manager uses everything. Any other app is as before: its entry Table decides.
+  if (await installedRights(app)) {
+    if (!isActingSystemActor(user) && !(await isPrivileged(user))) {
+      if (!(await hasApp(user, app))) refuseAppAccess('app')
+      if (kind === 'action' && !(await usableActions(user, app)).has(request.operation)) refuseAppAccess('action')
+      // A read a job names is asked only by that job's holders; one no job names, by everyone who has the app.
+      const closed = kind === 'read' ? await readRefusal(user, app, request.operation) : null
+      if (closed) refuseAppAccess('read', closed)
+    }
+  } else await assertPermission(user, entryTable, 'read')
   const policy = declaration.policy
   if (policy.kind === 'table') return new Set()
   if (policy.kind === 'stores') {

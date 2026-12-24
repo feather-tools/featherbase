@@ -43,6 +43,10 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/access-tokens': 'page catalogue',
   '/featherbase/admin/find-person': 'page catalogue plus required Table reads',
   '/featherbase/admin/waiting-for-access': 'manager page catalogue',
+  // #1772: Apps And Access is in the catalogue; one app and one person are opened from it.
+  '/featherbase/admin/access': 'manager page catalogue',
+  '/featherbase/admin/access/app/$app': 'requires a selected app',
+  '/featherbase/admin/access/person/$person': 'requires a selected person',
   '/featherbase/admin/instance-health': 'manager page catalogue',
   '/featherbase/admin/apps': 'manager page catalogue',
   '/featherbase/admin/apps/$name/remove': 'requires a chosen app, from its details on the Apps page (#1765)',

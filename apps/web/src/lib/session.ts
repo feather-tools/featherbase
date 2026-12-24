@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
+import { ADMIN_APP, ADMIN_PAGE_DUTY } from 'shared'
 import { api, getSessionUser, listResource } from './api'
 
 // Current session identity + roles, resolved from the server (whoami) and
@@ -14,6 +15,8 @@ export interface Capabilities {
   /** #1273: Tables the person can delete rows of (a tick list unticks by deleting). */
   deletable?: string[]
   archived: string[] // #905: archived Tables the person can read: listed apart, never offered in a picker
+  /** #1772: the jobs the person holds, by app (`admin` is the Admin). A System Manager has every job and none is listed. */
+  duties?: Record<string, string[]>
 }
 
 /** An installed app the person can open (#671). */
@@ -102,6 +105,14 @@ export function shellKindOf(q: { isError: boolean; data?: { capabilities?: Capab
 export function useShellKind(): ShellKind {
   const q = useWhoAmI()
   return shellKindOf({ isError: q.isError, data: q.data })
+}
+
+/** #1772: whether the shell offers this Admin page: to a System Manager, and to whoever holds the job that opens
+ *  it. A page no job opens is a System Manager's. Display only: the server asks again on every request. */
+export function opensAdminPage(caps: Capabilities | undefined, slug: string): boolean {
+  if (!caps) return false
+  const duty = ADMIN_PAGE_DUTY[slug]
+  return caps.manage || Boolean(duty && caps.duties?.[ADMIN_APP]?.includes(duty.key))
 }
 
 export function useCapabilities(): Capabilities | undefined {

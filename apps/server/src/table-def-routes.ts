@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { AppError } from './errors'
 import { getMeta, resolveTableName } from './meta'
-import { createTable, deleteTable, setIdPattern, updateTable } from './table-engine'
+import { createTable, deleteTable, setIdPattern, syncAdminRights, updateTable } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
 import { archiveTable, unarchiveTable } from './table-archive'
@@ -11,6 +11,14 @@ import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
 
 export const tableDefRoutes = new Hono<Env>()
+
+// #1772: a change to a Table can end what the Admin's jobs give on it (archived, made a Table that decides access,
+// deleted). The Admin's compiled rights are rebuilt after every change that went through.
+tableDefRoutes.use('/api/table_def/*', async (c, next) => {
+  await next()
+  if (c.req.method === 'GET' || !c.res.ok) return
+  await syncAdminRights()
+})
 
 // #74: `system` marks tables created by the migration chain. It is set only
 // by migrations/seeds (through createTable directly) — a table created or

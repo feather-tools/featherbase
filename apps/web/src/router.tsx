@@ -18,7 +18,7 @@ import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
 import { OAuthCallbackPage } from './pages/OAuthCallback'
 import { AdminLayout } from './pages/AdminLayout'
-import { GoingToApp, ManageOnly } from './pages/RestrictedShell'
+import { AdminPageByDuty, GoingToApp, ManageOnly } from './pages/RestrictedShell'
 import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit'
 import { AdminHomeLink, CannotShow } from './components/CannotShow'
 import { TopBar } from './components/TopBar'
@@ -55,6 +55,7 @@ import { ConnectedApps } from './pages/ConnectedApps'
 import { ActAsSessions } from './pages/ActAsSessions'
 import { FindPerson } from './pages/FindPerson'
 import { WaitingForAccess } from './pages/WaitingForAccess'
+import { AccessApp, AccessApps, AccessPerson } from './pages/AppRights'
 import { LeaversWhoCanSignIn } from './pages/LeaversWhoCanSignIn'
 import { LinkMotherDuckAccounts } from './pages/LinkMotherDuckAccounts'
 import { InstanceHealth } from './pages/InstanceHealth'
@@ -734,7 +735,7 @@ const jobsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'jobs',
   component: () => (
-    <ManageOnly><Jobs /></ManageOnly>
+    <AdminPageByDuty slug="jobs"><Jobs /></AdminPageByDuty>
   ),
 })
 
@@ -810,6 +811,31 @@ const waitingForAccessRoute = createRoute({
   component: WaitingForAccessPage,
 })
 
+// #1772: who has which app, at what level, and why (System Manager only).
+const accessAppsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'access',
+  component: () => <ManageOnly><AccessApps /></ManageOnly>,
+})
+const accessAppRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'access/app/$app',
+  component: function AccessAppPage() {
+    const { app } = accessAppRoute.useParams()
+    return <ManageOnly><AccessApp key={app} app={app} /></ManageOnly>
+  },
+})
+const accessPersonRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'access/person/$person',
+  validateSearch: (search: Record<string, unknown>) => ({ app: searchString(search.app) }),
+  component: function AccessPersonPage() {
+    const { person } = accessPersonRoute.useParams()
+    const { app } = accessPersonRoute.useSearch()
+    return <ManageOnly><AccessPerson key={person} person={person} app={app} /></ManageOnly>
+  },
+})
+
 // #1271: people who have left, or are not employees, and can still sign in (System Manager only).
 const leaversRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -828,7 +854,7 @@ const linkMotherDuckRoute = createRoute({
 
 function LinkMotherDuckPage() {
   const { account } = linkMotherDuckRoute.useSearch()
-  return <ManageOnly><LinkMotherDuckAccounts account={account} /></ManageOnly>
+  return <AdminPageByDuty slug="link-motherduck-accounts"><LinkMotherDuckAccounts account={account} /></AdminPageByDuty>
 }
 
 function LeaversPage() {
@@ -864,7 +890,7 @@ const instanceHealthRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'instance-health',
   component: () => (
-    <ManageOnly><InstanceHealth /></ManageOnly>
+    <AdminPageByDuty slug="instance-health"><InstanceHealth /></AdminPageByDuty>
   ),
 })
 
@@ -1244,5 +1270,5 @@ export const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, accessAppsRoute, accessAppRoute, accessPersonRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])

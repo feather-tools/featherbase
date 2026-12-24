@@ -24,6 +24,7 @@ import { mailTransport } from './email'
 import { who, type Env } from './route-context'
 import { externalOrigin, oauthRedirectUri, setLoginChallengeCookies } from './session-cookies'
 
+import { assertAdminRequest } from './app-rights'
 export const peopleRoutes = new Hono<Env>()
 
 // person-identities D6: linked sign-ins. System Managers manage anyone's;
@@ -74,12 +75,13 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
 // #1396: MotherDuck Accounts › Link to people. The list the screen works from
 // (a link itself is the account's Person, saved like any row), and Close their
 // tickets now, which queues the sync that closes a linked account's ticket.
+// #1772: for a System Manager, or whoever holds the Admin's job Link MotherDuck Accounts.
 peopleRoutes.get('/api/motherduck_accounts/linking', async (c) => {
-  await assertSystemManager(who(c))
+  await assertAdminRequest(who(c), 'GET /api/motherduck_accounts/linking')
   return c.json({ accounts: await linkingAccounts(who(c)) })
 })
 peopleRoutes.post('/api/motherduck_accounts/sync', async (c) => {
-  await assertSystemManager(who(c))
+  await assertAdminRequest(who(c), 'POST /api/motherduck_accounts/sync')
   await enqueue(MOTHERDUCK_ACCOUNT_JOB, {}, { maxAttempts: 1 })
   return c.json({ queued: true }, 202)
 })

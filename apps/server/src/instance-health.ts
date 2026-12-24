@@ -568,8 +568,26 @@ interface HealthHistoryEntry {
   until: string | null
 }
 
+/** Checks whose result only a System Manager is told (#1772): a watcher who is no System Manager sees that the
+ *  check exists and is kept for them, and nothing that says how it went. */
+export const KEPT_FOR_MANAGERS = new Set(['administrator-password'])
+export const KEPT_MESSAGE = 'Only a System Manager is told the result of this check.'
+
+/** Instance Health as someone who only watches it is shown it: the kept checks carry no result, no history and no
+ *  fix, come last, and count for nothing in the totals. */
+export function healthForWatcher(health: InstanceHealth): InstanceHealth {
+  const shown = health.checks.filter((check) => !KEPT_FOR_MANAGERS.has(check.key))
+  const kept = health.checks.filter((check) => KEPT_FOR_MANAGERS.has(check.key))
+    .map((check) => ({ key: check.key, title: check.title, ok: true, state: 'optional' as const, severity: 'warning' as const, message: KEPT_MESSAGE, why: check.why, fix: null, since: null, history: [], reserved: true }))
+  const failing = shown.filter((check) => check.state === 'fault')
+  return {
+    ...health, checks: [...shown, ...kept], failing: failing.length, setup_needed: shown.filter((check) => check.state === 'setup-needed').length,
+    worst: failing.some((check) => check.severity === 'error') ? 'error' : failing.length ? 'warning' : null,
+  }
+}
+
 interface InstanceHealth {
-  checks: (HealthCheck & { since: string | null; history: HealthHistoryEntry[] })[]
+  checks: (HealthCheck & { since: string | null; history: HealthHistoryEntry[]; reserved?: boolean })[]
   /** How many checks are not passing. */
   failing: number
   setup_needed: number

@@ -550,7 +550,8 @@ export function accountLine(
   if (who.capabilities.manage) return 'System Manager'
   if (pending) return ''
   if (facts?.job) return personMetaText({ code: facts.job.code, role: facts.job.role, place: facts.job.site?.name })
-  const roles = tellingRoles(who.roles, facts?.everyone_roles)
+  // #1772: a level in an app is held as a role named `app:level`. It is not a role a person reads.
+  const roles = tellingRoles(who.roles, facts?.everyone_roles).filter((role) => !/^[a-z][a-z0-9_]*:/.test(role))
   return [roles[0], roles.length > 1 ? `+${roles.length - 1} more` : null].filter(Boolean).join(' · ')
 }
 

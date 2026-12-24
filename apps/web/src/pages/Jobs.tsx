@@ -4,6 +4,7 @@ import { adminPageTitle, jobTitle } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
 import { fmtInstantIST } from '@featherbase/ui-kit'
 import { JobMonitor } from '../components/JobMonitor'
+import { useCapabilities } from '../lib/session'
 import { Button, DataList, Notice, RecordLink, StatusPill, cx, useMediaQuery, type DataColumn, type StatusTone } from '@featherbase/ui-kit'
 
 // #464: the Jobs page. Every scheduled job in one list: an on/off switch, its
@@ -136,6 +137,8 @@ function LastRun({ job }: { job: JobView }) {
 }
 
 export function Jobs() {
+  // #1772: someone who holds the job Watch Health And Jobs sees the jobs; switching one on or off, or starting one, is a System Manager's.
+  const canManage = useCapabilities()?.manage === true
   const queryClient = useQueryClient()
   // What the last switch or Run now came to, shown above the list.
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null)
@@ -215,7 +218,7 @@ export function Jobs() {
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-3">
             <RecordLink table="Scheduled Job" rowId={j.row_id} name={jobName(j)} className="font-semibold" />
-            {cards && <OnSwitch job={j} busy={saving === j.method} onToggle={() => void toggle(j)} />}
+            {cards && <OnSwitch job={j} busy={saving === j.method || !canManage} onToggle={() => void toggle(j)} />}
           </div>
           {j.description && (
             <p className="mb-1 line-clamp-2 text-xs font-normal text-ink-muted sm:mb-0" title={j.description}>
@@ -229,7 +232,7 @@ export function Jobs() {
       key: 'on',
       header: 'On',
       phone: 'hidden',
-      cell: (j) => <OnSwitch job={j} busy={saving === j.method} onToggle={() => void toggle(j)} />,
+      cell: (j) => <OnSwitch job={j} busy={saving === j.method || !canManage} onToggle={() => void toggle(j)} />,
     },
     {
       key: 'schedule',
@@ -279,7 +282,7 @@ export function Jobs() {
         <DataList
           caption="Scheduled jobs"
           rows={jobs.data ?? []}
-          columns={columns}
+          columns={canManage ? columns : columns.filter((column) => column.key !== 'run')}
           rowKey={(j) => j.method}
           rowTestId={(j) => `scheduled-job-${j.method}`}
           state={jobs.isPending ? 'loading' : jobs.isError && !jobs.data ? 'error' : 'ready'}

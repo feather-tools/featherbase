@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isSidebarAddress, mergeSidebarSections, namesDefaultPiece, sidebarSectionsUnder, type SidebarSection } from '../src/app-sidebar'
+import { closedPageAt, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, sidebarSectionsUnder, type SidebarSection } from '../src/app-sidebar'
 
 const row = (label: string, address = `?view=${label}`) => ({ label, address, icon: 'list' as const })
 
@@ -61,4 +61,31 @@ test("a default piece's name, in any case, is the platform's", () => {
   expect(namesDefaultPiece(' recently opened ')).toBe(true)
   expect(namesDefaultPiece('Saved Views')).toBe(true)
   expect(namesDefaultPiece('Saved Reports')).toBe(false)
+})
+
+// #1772: a page of an app that a person's jobs do not include, found from an address.
+describe('closedPageAt', () => {
+  const closed = [
+    { address: '/claims/?view=decide', title: 'To Decide', needs: ['Decide Claims'] },
+    { address: '/claims/#pay', title: 'To Pay', needs: ['Pay Claims'] },
+    { address: '/claims/reports', title: 'Reports', needs: ['Decide Claims', 'Pay Claims'] },
+  ]
+  test('finds a page by its query value, whatever else the address carries', () => {
+    expect(closedPageAt('/claims/?view=decide', closed)?.title).toBe('To Decide')
+    expect(closedPageAt('/claims/?x=1&view=decide#top', closed)?.title).toBe('To Decide')
+    expect(closedPageAt('/claims?view=decide', closed)?.title).toBe('To Decide')
+  })
+  test('leaves the other pages of the same path open', () => {
+    expect(closedPageAt('/claims/?view=mine', closed)).toBeUndefined()
+    expect(closedPageAt('/claims/', closed)).toBeUndefined()
+    expect(closedPageAt('/other/?view=decide', closed)).toBeUndefined()
+  })
+  test('finds a page named by a hash only when the hash is there, so never on the server', () => {
+    expect(closedPageAt('/claims/#pay', closed)?.title).toBe('To Pay')
+    expect(closedPageAt('/claims/', closed)).toBeUndefined()
+  })
+  test('finds a page by its path', () => {
+    expect(closedPageAt('/claims/reports', closed)?.needs).toEqual(['Decide Claims', 'Pay Claims'])
+    expect(closedPageAt('/claims/reports/', closed)?.title).toBe('Reports')
+  })
 })
