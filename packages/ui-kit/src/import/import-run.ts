@@ -43,27 +43,55 @@ type Posts = Pick<PlatformCalls, 'post'>
 
 interface KeyQuestion { table: string; rows: CoercedRow[]; columns: string[] }
 
-export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts)).candidates
+export const analyzeImportKeys = async (calls: Posts, opts: KeyQuestion): Promise<ImportKeyCandidate[]> => (await analyze(calls, opts, false)).candidates
 
 /** #1759: why to ask before adding a file's rows. `before`: the person imported this file into the Table already.
  *  `unfinished`: an import of it began here and got no answer. `there`: the rows are there, whoever brought them. */
 export type WhyAsk = { why: 'before'; file_name: string | null; at: string; rows: number } | { why: 'unfinished' } | { why: 'there' }
 
-/** What the server knows of this person's imports of the file (import-runs.ts). `same`: by its contents, not only its
- *  name. `recorded`: whether the run this page last began got any rows in. `unique`: columns that take a value once. */
-interface BroughtBefore { run: { file_name: string | null; at: string; rows: number; same: boolean } | null; recorded: boolean; unique: string[] }
+/** The person's earlier import of the file; null where they may not be told of it. */
+interface Brought { told: { file_name: string | null; at: string; rows: number } | null }
+/** What the server knows of their imports of the file (import-before.ts). */
+interface BroughtBefore { same: Brought | null; alike: string | null; recorded: boolean; unique: string[]; left_ms: number }
+/** Rows compared at once with those an earlier import added. */
+const COMPARED = 2000
 
 /** #1759: whether adding these rows may add some a second time, and why. Null: nothing says so. */
 export async function askBeforeAdding(calls: Posts, opts: KeyQuestion & { file: string; sheets: ParsedSheet[] }): Promise<WhyAsk | null> {
+  if (!opts.rows.length) return null
+  const columns = [...new Set(opts.columns)]
   const begun = unansweredRun(opts.table, opts.file, opts.sheets.map((s) => s.sheetName))
-  const file = { name: opts.file, begun, sheets: await Promise.all(opts.sheets.map(async (s) => ({ name: s.sheetName, fingerprint: await fingerprintOf(s) }))) }
-  const { candidates, all_there, some_there, before, once } = await analyze(calls, opts, file)
-  // Without an answer about the file, the page goes by what it knows itself.
-  const run = once ? null : before?.run
-  if (run && (run.same || some_there)) return { why: 'before', file_name: run.file_name, at: run.at, rows: run.rows }
-  if (begun && !once && !before?.recorded) return { why: 'unfinished' }
+  const sheets = await Promise.all(opts.sheets.map(async (s) => ({ name: s.sheetName, fingerprint: await fingerprintOf(s) })))
+  // Without an answer the import goes on, by what the page knows itself.
+  const ask = <T>(body: object) => calls.post<T>(`/api/table/${encodeURIComponent(opts.table)}:import-before`, { columns, ...body }).catch(() => null)
+  const before = await ask<BroughtBefore>({ file: { name: opts.file, begun, sheets } })
+  const brought = ({ told }: Brought): WhyAsk => (told ? { why: 'before', ...told } : { why: 'there' })
+  const eligible = tellingApart(opts.rows, columns)
+  // Every row carries a value its column takes only once, so none can go in twice.
+  if (!before?.unique.some((column) => eligible.includes(column))) {
+    if (before?.same) return brought(before.same)
+    if (begun && !before?.recorded) return { why: 'unfinished' }
+    let left = before?.alike ? before.left_ms : 0
+    for (let at = 0; at < opts.rows.length && left > 0; at += COMPARED) {
+      const part = await ask<{ brought: Brought | null; left_ms: number }>({ run_id: before!.alike, rows: opts.rows.slice(at, at + COMPARED).map((r) => r.values), within_ms: left })
+      if (part?.brought) return brought(part.brought)
+      left = part?.left_ms ?? 0
+    }
+  }
+  const { candidates, all_there } = await analyze(calls, opts, true)
   return all_there || candidates.some((c) => c.complete) ? { why: 'there' } : null
 }
+
+/** The columns that hold a value in every row, and each value once. */
+const tellingApart = (rows: CoercedRow[], columns: string[]): string[] => columns.filter((column) => {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = row.values[column] == null ? '' : String(row.values[column]).trim()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+  }
+  return true
+})
 
 const fingerprints = new WeakMap<ParsedSheet, Promise<string | undefined>>()
 /** #1759: a digest of a sheet's contents: the same file is known by it under any name, and nothing in it can be read
@@ -77,47 +105,27 @@ export function fingerprintOf(sheet: ParsedSheet): Promise<string | undefined> {
   return made
 }
 
-interface Analysis { candidates: ImportKeyCandidate[]; all_there: boolean; some_there: boolean; before?: BroughtBefore; once: boolean }
-
-/** `file` given: also how many of the rows are there, and what is known of the file. `once`: every row carries a value
- *  its column takes only once, so none can go in twice. */
-async function analyze(calls: Posts, opts: KeyQuestion, file?: object): Promise<Analysis> {
-  const answer: Analysis = { candidates: [], all_there: !!file, some_there: false, once: false }
-  if (!opts.rows.length) return { ...answer, all_there: false }
+async function analyze(calls: Posts, opts: KeyQuestion, countRows: boolean): Promise<{ candidates: ImportKeyCandidate[]; all_there: boolean }> {
+  if (!opts.rows.length) return { candidates: [], all_there: false }
   // Check the whole target (including grouped sheets) before chunking:
   // otherwise the same key in different parts looks one-to-one to the server.
   const columns = [...new Set(opts.columns)]
-  const eligible = columns.filter((column) => {
-    const seen = new Set<string>()
-    for (const row of opts.rows) {
-      const key = row.values[column] == null ? '' : String(row.values[column]).trim()
-      if (!key || seen.has(key)) return false
-      seen.add(key)
-    }
-    return true
-  })
-  answer.candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
-  // A file of a name imported before counts as brought once one of its rows is there.
-  const looking = () => !!answer.before?.run && !answer.before.run.same && !answer.some_there
-  for (let at = 0; at < opts.rows.length && (answer.candidates.length || answer.all_there || looking()); at += IMPORT_CHUNK) {
+  const eligible = tellingApart(opts.rows, columns)
+  let candidates = eligible.map((column) => ({ column, matched: 0, complete: true, can_match: true }))
+  let all_there = countRows
+  for (let at = 0; at < opts.rows.length && (candidates.length || all_there); at += IMPORT_CHUNK) {
     const chunk = opts.rows.slice(at, at + IMPORT_CHUNK)
-    const count = answer.all_there || looking()
-    const res = await calls.post<{ key_candidates: ImportKeyCandidate[]; rows_there?: number; before?: BroughtBefore }>(
+    const res = await calls.post<{ key_candidates: ImportKeyCandidate[]; rows_there?: number }>(
       `/api/table/${encodeURIComponent(opts.table)}:import`,
-      { analyze_keys: true, columns: count ? columns : eligible, rows: chunk.map((r) => r.values), ...(count ? { count_rows_there: true } : {}), ...(at ? {} : { file }) },
+      { analyze_keys: true, columns: all_there ? columns : eligible, rows: chunk.map((r) => r.values), ...(all_there ? { count_rows_there: true } : {}) },
     )
-    if (!at) {
-      answer.before = res.before
-      answer.once = !!res.before?.unique.some((column) => eligible.includes(column))
-    }
-    answer.all_there &&= res.rows_there === chunk.length
-    answer.some_there ||= !!res.rows_there
-    answer.candidates = answer.candidates.flatMap((candidate) => {
+    all_there &&= res.rows_there === chunk.length
+    candidates = candidates.flatMap((candidate) => {
       const part = res.key_candidates.find((c) => c.column === candidate.column)
       return part ? [{ column: candidate.column, matched: candidate.matched + part.matched, complete: candidate.complete && part.complete, can_match: candidate.can_match && part.can_match }] : []
     })
   }
-  return answer
+  return { candidates, all_there }
 }
 
 export interface ImportRunReport {

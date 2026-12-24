@@ -16,4 +16,4 @@ The browser alone remembered an import that stopped, so it was forgotten when th
 
 ## Impact
 
-`apps/server/src/import-runs.ts` and the import action, `packages/ui-kit/src/import/`, `ImportWizard.tsx`. Migration 0228 adds the empty column `fingerprint` to Import Log.
+`apps/server/src/import-before.ts`, the new action `:import-before`, `packages/ui-kit/src/import/`, `ImportWizard.tsx`. Migration 0228 adds the empty column `fingerprint` to Import Log.
