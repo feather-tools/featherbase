@@ -101,6 +101,23 @@ scenario('The next record opens when the open one leaves', async ({ admin, creat
   await step('"Fix the gate" is open beside the list', () => opened('beside', GATE))
 })
 
+scenario('A page has the record close when it leaves the list', async ({ admin, createUser }, step) => {
+  let page: Partial<TablePieces> = {}
+  await step('a page that has a record close once it leaves the list', async () => { page = { where: [['stage', '=', 'Open']], whenGone: 'close' } })
+  await step('its list of open Jobs with "Paint the fence" open beside it and "Fix the gate" after it', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    await open(await planner(createUser), page)
+    await opened('beside', FENCE)
+  })
+  await step('"Paint the fence" is done and leaves the list', async () => {
+    await click(within(row(FENCE)).getByTestId('cell-stage'))
+    await choose('Done')
+    await waitFor(() => expect(rows()).toEqual([GATE]), LONG)
+  })
+  await step('nothing is open beside the list', () => waitFor(() => expect(screen.queryByTestId('beside')).toBeNull(), LONG))
+  await step('the keyboard is back on the list', () => waitFor(() => expect(screen.getByTestId('record-list')).toHaveFocus(), LONG))
+})
+
 scenario('A half-written comment is not lost when its Job leaves the list', async ({ admin, createUser }, step) => {
   await step('a list of open Jobs with "Paint the fence" open beside it', async () => {
     await jobs(admin, [FENCE], [GATE])

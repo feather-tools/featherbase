@@ -262,3 +262,58 @@ test('a page words its search box, and a number\'s heading is on the side of its
   await click(screen.getByRole('button', { name: 'Search name or code' }))
   expect(screen.getByRole('textbox', { name: 'Search name or code' })).toHaveAttribute('placeholder', 'Search name or code')
 })
+
+/** A page of jobs with its own address, where the open job is finished from its panel and leaves the list. `Back` is the browser's. */
+function Finishing(more: Partial<RecordListPieces<Job>>) {
+  const [jobs, setJobs] = useState(JOBS), [steps, setSteps] = useState<ListPlace[]>([{ open: null, full: false, layout: null, group: null }]), place = steps.at(-1)!
+  return <>
+    <button onClick={() => setSteps((all) => all.slice(0, -1))}>Back</button>
+    <RecordList {...pieces({ start: { beside: false }, rows: jobs, place, onMove: (to, replace) => setSteps((all) => [...(replace ? all.slice(0, -1) : all), { ...all.at(-1)!, ...to }]),
+      record: (job, at) => <><h2>{job.title}</h2><button onClick={() => at.setFull(true)}>Whole page</button><button onClick={() => setJobs((all) => all.filter((j) => j !== job))}>Finish</button></>, ...more })} />
+  </>
+}
+const pressed = async (name: string) => { const button = screen.getByRole('button', { name }); button.focus(); await click(button) }
+
+test('a list can close the open record once it leaves, instead of opening the next: the focus is on the list, and Back does not bring it up again', async () => {
+  await draw(<Finishing whenGone="close" />)
+  await click(row('Paint the fence'))
+  await pressed('Finish')
+  expect(titles()).toEqual(['Fix the gate', 'Sweep the yard'])
+  expect(screen.queryByTestId('beside')).toBeNull()
+  expect(screen.getByTestId('record-list')).toHaveFocus()
+  await press('ArrowDown')
+  expect(screen.queryByTestId('beside')).toBeNull()
+  // Clicking a row and Enter work from there as from anywhere.
+  await click(row('Sweep the yard'))
+  await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Enter' }) })
+  expect(within(screen.getByTestId('full-page')).getByRole('heading')).toHaveTextContent('Sweep the yard')
+  await click(screen.getByRole('button', { name: 'Back' }))
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Sweep the yard')
+  for (let i = 0; i < 2; i++) await click(screen.getByRole('button', { name: 'Back' }))
+  expect(screen.queryByTestId('beside')).toBeNull()
+  expect(titles()).toHaveLength(2)
+})
+
+test('a list that closes a record that leaves does so from the whole page too, and leaves the focus where somebody has moved it', async () => {
+  await draw(<Finishing whenGone="close" header={{ controls: <input aria-label="Note" /> }} />)
+  await click(row('Paint the fence'))
+  await pressed('Whole page')
+  await pressed('Finish')
+  expect(screen.queryByTestId('full-page')).toBeNull()
+  expect(screen.queryByTestId('beside')).toBeNull()
+  expect(screen.getByTestId('record-list')).toHaveFocus()
+  await click(row('Fix the gate'))
+  screen.getByLabelText('Note').focus()
+  await click(screen.getByRole('button', { name: 'Finish' }))
+  expect(screen.queryByTestId('beside')).toBeNull()
+  expect(screen.getByLabelText('Note')).toHaveFocus()
+})
+
+test('unless a list says so, the next record opens and nothing takes the focus', async () => {
+  await draw(<Finishing />)
+  await click(row('Paint the fence'))
+  await pressed('Finish')
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Fix the gate')
+  expect(document.body).toHaveFocus()
+  expect(screen.getByTestId('record-list')).not.toHaveAttribute('tabindex')
+})
