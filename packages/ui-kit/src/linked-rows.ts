@@ -6,6 +6,7 @@
 // the record nor a link holding one of the record's own values (a Section
 // Subcategory's store is the section's own site). With none, the row keeps its
 // own name.
+import { nameColumns } from 'shared'
 import { dataColumns, isLinkTable, linkRowsTable, readableLinks, titleListColumn, type ListColumnDef, type ListTableMeta } from './list-columns'
 
 type Row = Record<string, unknown>
@@ -159,7 +160,7 @@ export function groupRowFields(meta: ListTableMeta): string[] {
   const title = titleListColumn(meta)
   return [...new Set([
     'row_id',
-    ...(title ? [title.column_name] : []),
+    ...(title ? [title.column_name, ...nameColumns(meta)] : []),
     // A name is built from the row's values when there is no title, or when it is a link the reader may not follow.
     ...(title && title.column_type !== 'Reference' ? [] : dataColumns(meta).map((c) => c.column_name)),
     ...readableLinks(meta).map((c) => c.column_name),

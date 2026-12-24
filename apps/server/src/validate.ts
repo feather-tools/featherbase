@@ -19,7 +19,8 @@ import { canonical } from './runtime-migrations'
 import { checkDeclaration, parseManifest, readPackageDeclaration } from './runtime-packages'
 import { copyTarget } from './read-only-copy'
 import { errorMessage } from './errors'
-import { packageImportProblems } from './package-imports'
+import { TEST_FILE, packageImportProblems, sourceFiles } from './package-imports'
+import { browserWrites } from './browser-writes'
 
 type Declaration = Awaited<ReturnType<typeof readPackageDeclaration>>
 type Manifest = Declaration['manifest']
@@ -233,6 +234,10 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     const declaration = await declare(folder)
     if (declaration) apps.push({ folder, manifest: declaration.manifest, version: declaration.pkg.version })
     for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
+    // #1800: shown, not refused. A sign-in or words not yet sent belong in the browser; only its author can tell.
+    const writes = sourceFiles(folder).filter((file) => !TEST_FILE.test(file)).sort()
+      .flatMap((file) => browserWrites(readFileSync(join(folder, file), 'utf8')).map((line) => `${file}:${line}`))
+    if (writes.length) listed.push({ where: name(folder), message: `keeps something in the browser's own storage (${writes.join(', ')}): if it is a person's choice, useSavedChoice of @featherbase/ui-kit keeps it on every device` })
   }
 
   // 2. Each site: its apps, its settings, the Tables it links.

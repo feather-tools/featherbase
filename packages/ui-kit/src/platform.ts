@@ -28,6 +28,7 @@
 //
 // The server tells a page only about rows its person may read, decided at each change.
 import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { CUT_OFF_ANSWER, PLATFORM_CHOICES } from 'shared'
 import { RealtimeClient, type RealtimeEvent } from './realtime'
 
 /** The calls a kit component makes; the Admin's `api` has this shape. A refusal rejects with an Error carrying the
@@ -37,7 +38,8 @@ export interface PlatformCalls {
   get<T>(path: string): Promise<T>
   post<T>(path: string, body?: unknown): Promise<T>
   patch<T>(path: string, body: unknown): Promise<T>
-  put<T>(path: string, body: unknown): Promise<T>
+  /** `keepalive`: a small one that goes on when the page is left meanwhile. */
+  put<T>(path: string, body: unknown, options?: { keepalive?: boolean }): Promise<T>
   delete<T>(path: string): Promise<T>
   /** A file, to /api/upload_file: private unless the caller says otherwise. */
   upload<T>(upload: PlatformUpload): Promise<T>
@@ -93,7 +95,7 @@ export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download
   return {
     ...(listen ? { listen: (channels: string[], heard: (event: RealtimeEvent) => void) => listen(channels, heard) } : {}),
     get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
-    put: (path, body) => client.put(path, body), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
+    put: (path, body, options) => client.put(path, body, options), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
     download: async (path) => fileOf(await client.download(path)),
   }
 }
@@ -133,25 +135,26 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     return (app ? [app, ...named] : named).join(', ')
   })().catch((error: unknown) => { versions = undefined; throw error })
   /** The answer to one call the platform did not refuse. */
-  async function answer(method: string, path: string, body?: unknown): Promise<Response> {
+  async function answer(method: string, path: string, body?: unknown, { keepalive }: { keepalive?: boolean } = {}): Promise<Response> {
     const named = await pinned()
     const file = body instanceof FormData
     const response = await fetch(path, {
-      method, credentials: 'same-origin',
+      method, credentials: 'same-origin', ...(keepalive ? { keepalive } : {}),
       headers: { ...(file ? {} : { 'Content-Type': 'application/json' }), ...signIn(), ...(named ? { 'X-Featherbase-App-Version': named } : {}) },
       ...(body === undefined ? {} : { body: file ? body : JSON.stringify(body) }),
     })
     if (!response.ok) await refused(response)
     return response
   }
-  async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-    return await (await answer(method, path, body)).json().catch(() => null) as T
+  async function send<T>(method: string, path: string, body?: unknown, options?: { keepalive?: boolean }): Promise<T> {
+    const response = await answer(method, path, body, options)
+    return await response.json().catch(() => { throw new PlatformRefusal(CUT_OFF_ANSWER, response.status) }) as T
   }
   return {
     get: (path) => send('GET', path),
     post: (path, body) => send('POST', path, body ?? {}),
     patch: (path, body) => send('PATCH', path, body),
-    put: (path, body) => send('PUT', path, body),
+    put: (path, body, options) => send('PUT', path, body, options),
     delete: (path) => send('DELETE', path),
     upload: (upload) => send('POST', '/api/upload_file', uploadForm(upload)),
     download: async (path) => fileOf(await answer('GET', path)),
@@ -186,7 +189,7 @@ export const pageCalls: PlatformCalls = {
   get: (path) => page().get(path),
   post: (path, body) => page().post(path, body),
   patch: (path, body) => page().patch(path, body),
-  put: (path, body) => page().put(path, body),
+  put: (path, body, options) => page().put(path, body, options),
   delete: (path) => page().delete(path),
   upload: (body) => page().upload(body),
   download: (path) => page().download(path),
@@ -202,7 +205,23 @@ export function signPageCallsAs(signIn: PageSignIn): void {
   pageSignIn = { ...signIn }
   pageCallsMade = undefined
   storeOf(pageCalls).forget()
+  const served = servedApp() !== undefined
+  for (const listener of signInListeners) listener(served)
 }
+const signInListeners = new Set<(served: boolean) => void>()
+/** For saved-choice.ts: calls `listener` when how the page signs in was said. `served`: on a page the platform serves
+ *  for an app. */
+export function onPageSignIn(listener: (served: boolean) => void): void { signInListeners.add(listener) }
+
+/** The app whose page this is, as the platform's bar on it says (apps/server/src/runtime-shell.ts). */
+const servedApp = () => (typeof document === 'undefined' ? undefined : document.querySelector<HTMLElement>('featherbase-bar')?.dataset.app || undefined)
+
+/** For saved-choice.ts: this page's client, and whose page it is: an app's, by its name; the platform's own (the Admin,
+ *  and the bar over an app's page, a copy of the kit with the Admin's client); or neither (a story). */
+export const whosePage = (): { calls: PlatformCalls; app: string | undefined } => ({
+  calls: thisPage,
+  app: thisPage !== pageCalls ? PLATFORM_CHOICES : servedApp() ?? pageSignIn.app?.split('@')[0],
+})
 
 // ---- Reads that stay fresh ----
 
@@ -221,6 +240,8 @@ const DESCRIPTION = /:(meta|backlinks)$/
 class Reads {
   private readonly reads = new Map<string, Read>()
   constructor(readonly calls: PlatformCalls) {
+    // An app's own tests make its client, and draw its pages, with no browser.
+    if (typeof window === 'undefined') return
     window.addEventListener(CHANGED, (e) => {
       const change = (e as CustomEvent<Change>).detail
       if (change.from !== this) void this.changed(change.topics)
@@ -333,6 +354,11 @@ export function forgetPlatformReads(): void {
   window.dispatchEvent(new Event(FORGET))
 }
 
+/** For saved-choice.ts: calls `listener` when the page's person changed in place. */
+export function onForget(listener: () => void): void {
+  if (typeof window !== 'undefined') window.addEventListener(FORGET, listener)
+}
+
 /** Calls `listen` with the topics of each change in this window: for a screen that keeps the same data elsewhere
  *  (a react-query cache, say) and must drop it too. */
 export function onPlatformChange(listen: (topics: string[]) => void): () => void {
@@ -354,7 +380,8 @@ export function usePlatformRead<T>(path: string | null, { topics = [], live }: {
     return () => { read.listeners.delete(changed); if (!read.listeners.size) read.stale = true }
   }, [read])
   // The entry is changed in place; this stamp is what React compares.
-  useSyncExternalStore(subscribe, () => (read ? `${read.seen}:${read.out ? 1 : 0}:${read.stale ? 1 : 0}` : ''))
+  const stamp = () => (read ? `${read.seen}:${read.out ? 1 : 0}:${read.stale ? 1 : 0}` : '')
+  useSyncExternalStore(subscribe, stamp, stamp)
   useEffect(() => {
     // Shown for the first time, after a change while hidden, or again after nobody showed it: read now, drawing the
     // last answer meanwhile.

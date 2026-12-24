@@ -5,6 +5,7 @@
 // reminder a day later. A request goes once the person can open that app,
 // however they came to.
 import { sql, withTransaction } from './db'
+import { nameIn } from './person-name'
 import { logActivity } from './audit'
 import { queueEmail, type MailMessage } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
@@ -197,11 +198,11 @@ export async function alertAccessRequest(person: string, target: AccessTarget): 
         delivered = 'no recipients'
         return
       }
-      const [p] = await sql`select full_name, email from person where row_id = ${person}`
+      const [p] = await sql`select full_name, display_name, email from person where row_id = ${person}`
       const body = [
         `Someone opened ${target.title} and has no access to it yet.`,
         '',
-        `Name: ${shownName(p.full_name as string | null) || 'not given'}`,
+        `Name: ${shownName(nameIn(p)) || 'not given'}`,
         `Email domain: ${String(p.email ?? '').split('@')[1] || 'no address'}`,
         `App: ${target.title}`,
         '',
@@ -241,8 +242,8 @@ export async function remindAccessRequests(): Promise<number | 'no recipients'> 
     }
     const due = await sql`update access_request set reminded_at = now() where ${dueWhere} returning person, app, created_at`
     if (!due.length) return 0
-    const names = await sql`select row_id, full_name, email from person where row_id in ${sql(due.map((r) => String(r.person)))}`
-    const who = new Map(names.map((p) => [String(p.row_id), shownName(p.full_name as string | null) || 'not given']))
+    const names = await sql`select row_id, full_name, display_name, email from person where row_id in ${sql(due.map((r) => String(r.person)))}`
+    const who = new Map(names.map((p) => [String(p.row_id), shownName(nameIn(p)) || 'not given']))
     const lines = [...due]
       .sort((a, b) => +new Date(a.created_at as string) - +new Date(b.created_at as string))
       .map((r) => `- ${who.get(String(r.person))}, ${r.app as string}`)

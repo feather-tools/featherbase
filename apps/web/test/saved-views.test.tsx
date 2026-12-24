@@ -267,8 +267,12 @@ test('Featherbase offers to save a filter you keep reusing: it stays quiet befor
   await open(admin, 'Sv Quiet', OPEN)
   fireEvent.click(await screen.findByTestId('nudge-dismiss'))
   await waitFor(() => expect(screen.queryByTestId('filter-nudge')).not.toBeInTheDocument())
+  await waitFor(async () => expect((await admin.get<{ choices: Record<string, { per: unknown[] }> }>('/api/app_choices/featherbase')).choices['save-view.declined']?.per).toHaveLength(1))
 
+  // On another device too, however often the filter is used there.
   cleanup()
+  localStorage.clear()
+  sessionStorage.clear()
   seedApplications(admin.user!, 'Sv Quiet', OPEN, 5)
   await open(admin, 'Sv Quiet', OPEN)
   await waitFor(() => expect(cellTexts()).toEqual(['Open', 'Open']))

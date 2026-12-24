@@ -8,7 +8,7 @@ import { StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { routeTree } from './router'
-import { ApiError, getSessionUser } from './lib/api'
+import { askAgain, getSessionUser } from './lib/api'
 import { warmFrame } from './lib/frame-memory'
 import './index.css'
 // Paints the theme before anything renders, so even the sign-in page follows
@@ -26,14 +26,9 @@ installRequestTrail(window, document)
 // #1703: a record link here opens in the Admin this person is using; the bar on an app's page asks who they are.
 thisPageIsTheAdmin()
 
-// Client errors (401/403/404/417) are definitive — retrying them just
-// leaves views stuck in loading states.
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      retry: (failureCount, error) =>
-        !(error instanceof ApiError && error.status < 500) && failureCount < 2,
-    },
+    queries: { retry: askAgain },
   },
 })
 // #1385 (slice 5): arriving from an app, the Admin's frame draws what this tab last showed, at once.
