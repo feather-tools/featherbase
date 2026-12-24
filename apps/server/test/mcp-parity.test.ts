@@ -184,6 +184,18 @@ describe('#1806 a Table\'s actions', () => {
 })
 
 describe('#1806 what surrounds a row', () => {
+  test('a comment that names a person as the tool says tells them; a bare @name tells nobody', async ({ admin, createUser }) => {
+    const [one] = await tasks(admin)
+    const meera = await createUser({ roles: [KEEPER], fullName: 'Meera Parity' })
+    const agent = await agentOf(admin)
+    expect((await agent.client.listTools()).tools.find((t) => t.name === 'comment_on_row')!.description).toContain('@[Full Name]')
+    const told = async () => (await sql`select subject from notification_log where for_user = ${meera.user}`).length
+    await agent.ok('comment_on_row', { table: 'Parity Task', id: one, text: '@Meera Parity please look' })
+    expect(await told()).toBe(0)
+    await agent.ok('comment_on_row', { table: 'Parity Task', id: one, text: '@[Meera Parity] please look' })
+    expect(await told()).toBe(1)
+  })
+
   test('a row the person cannot open answers nothing at all', async ({ admin, createUser }) => {
     const [one] = await tasks(admin)
     const result = await (await agentOf(await createUser())).call('get_row_context', { table: 'Parity Task', id: one })
