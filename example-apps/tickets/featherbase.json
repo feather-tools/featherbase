@@ -2,10 +2,10 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
-  "version": "0.2.37",
+  "version": "0.2.38",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
-  "icon": "inbox",
+  "icon": "ticket",
   "recordPages": {"tickets.ticket": "/tickets/?ticket={row}", "tickets.request": "/tickets/?ticket={row}"},
   "accent": "green",
   "server": "dist/server.mjs",
@@ -173,7 +173,8 @@
     {"id": "follows_its_address", "fromVersion": "0.2.33", "toVersion": "0.2.34", "operations": []},
     {"id": "fields_as_the_platform", "fromVersion": "0.2.34", "toVersion": "0.2.35", "operations": []},
     {"id": "one_dropdown", "fromVersion": "0.2.35", "toVersion": "0.2.36", "operations": []},
-    {"id": "saved_choice", "fromVersion": "0.2.36", "toVersion": "0.2.37", "operations": []}
+    {"id": "saved_choice", "fromVersion": "0.2.36", "toVersion": "0.2.37", "operations": []},
+    {"id": "ticket_icon", "fromVersion": "0.2.37", "toVersion": "0.2.38", "operations": []}
   ],
   "baseTables": {"read": {"Data Quality Row": ["ticket", "affected_table", "affected_row", "fixed_on", "note"]}},
   "permissions": [

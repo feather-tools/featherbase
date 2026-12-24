@@ -156,6 +156,12 @@ export interface RuntimeActionContext {
   reject(message: string, fields?: Record<string, string>): never
   /** #1001: email a person by Person ID. The platform holds the address. */
   readonly mail: {
+    /** #1829: whether an email sent now leaves this site for a real inbox. False on a site with no mail server, which
+     *  only stores it: a page then never says someone was told by email. */
+    readonly leavesSite: boolean
+    /** #1829: whether an email sent now would reach this person: email leaves the site, and they are enabled and have
+     *  an address. Only yes or no: never the address, nor why not. */
+    reaches(person: string): Promise<boolean>
     /** Whether this person may read this row of the app's own Tables, so an
      *  email to them can leave out what they could not read. */
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
@@ -207,6 +213,8 @@ export interface DatasetAnswer {
 
 export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'documents' | 'mail' | 'changeProposals'> {
   readonly documents: Pick<RuntimeActionContext['documents'], 'get' | 'list' | 'count' | 'activity' | 'isReader'>
+  /** #1829: a read may ask whether email leaves this site, or reaches a person; it sends none. */
+  readonly mail: Pick<RuntimeActionContext['mail'], 'leavesSite' | 'reaches'>
   /** #967: what this outbound read's `prepare` answered; undefined everywhere else. */
   readonly prepared?: unknown
   /** #975: a read can list proposals, never make or decide one. */
@@ -316,6 +324,8 @@ export interface RuntimeJobContext {
     notify(person: string, message: { subject: string; body: string; email?: boolean; path?: string; ref_table?: string; reference_name?: string }): Promise<boolean>
   }
   readonly email: {
+    /** #1829: as an action's `mail.leavesSite`. */
+    readonly leavesSite: boolean
     /** `email_system_managers`: mail every System Manager. The count mailed;
      *  0 when none has an address (recorded as an undelivered notice). */
     systemManagers(message: { subject: string; body: string }): Promise<number>

@@ -10,7 +10,7 @@ export const SIDEBAR_ICONS = [
   'home', 'report', 'target', 'list', 'checklist', 'calendar', 'inbox', 'person',
   'people', 'person-check', 'check', 'check-circle', 'alert', 'warning', 'store', 'building',
   'folder', 'tag', 'layers', 'grid', 'table', 'chart', 'trend', 'rows', 'filter', 'shield',
-  'swap', 'idea', 'refresh', 'settings', 'link', 'wrench', 'box', 'truck', 'clipboard',
+  'swap', 'idea', 'refresh', 'settings', 'link', 'wrench', 'box', 'truck', 'clipboard', 'ticket',
 ] as const
 export type SidebarIcon = (typeof SIDEBAR_ICONS)[number]
 
