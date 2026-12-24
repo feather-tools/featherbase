@@ -38,7 +38,8 @@ export interface PlatformCalls {
   get<T>(path: string): Promise<T>
   post<T>(path: string, body?: unknown): Promise<T>
   patch<T>(path: string, body: unknown): Promise<T>
-  put<T>(path: string, body: unknown): Promise<T>
+  /** `keepalive`: a small one that goes on when the page is left meanwhile. */
+  put<T>(path: string, body: unknown, options?: { keepalive?: boolean }): Promise<T>
   delete<T>(path: string): Promise<T>
   /** A file, to /api/upload_file: private unless the caller says otherwise. */
   upload<T>(upload: PlatformUpload): Promise<T>
@@ -94,7 +95,7 @@ export function platformCallsOf(client: Omit<PlatformCalls, 'upload' | 'download
   return {
     ...(listen ? { listen: (channels: string[], heard: (event: RealtimeEvent) => void) => listen(channels, heard) } : {}),
     get: (path) => client.get(path), post: (path, body) => client.post(path, body), patch: (path, body) => client.patch(path, body),
-    put: (path, body) => client.put(path, body), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
+    put: (path, body, options) => client.put(path, body, options), delete: (path) => client.delete(path), upload: (upload) => client.upload(uploadForm(upload)),
     download: async (path) => fileOf(await client.download(path)),
   }
 }
@@ -134,25 +135,25 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     return (app ? [app, ...named] : named).join(', ')
   })().catch((error: unknown) => { versions = undefined; throw error })
   /** The answer to one call the platform did not refuse. */
-  async function answer(method: string, path: string, body?: unknown): Promise<Response> {
+  async function answer(method: string, path: string, body?: unknown, { keepalive }: { keepalive?: boolean } = {}): Promise<Response> {
     const named = await pinned()
     const file = body instanceof FormData
     const response = await fetch(path, {
-      method, credentials: 'same-origin',
+      method, credentials: 'same-origin', ...(keepalive ? { keepalive } : {}),
       headers: { ...(file ? {} : { 'Content-Type': 'application/json' }), ...signIn(), ...(named ? { 'X-Featherbase-App-Version': named } : {}) },
       ...(body === undefined ? {} : { body: file ? body : JSON.stringify(body) }),
     })
     if (!response.ok) await refused(response)
     return response
   }
-  async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-    return await (await answer(method, path, body)).json().catch(() => null) as T
+  async function send<T>(method: string, path: string, body?: unknown, options?: { keepalive?: boolean }): Promise<T> {
+    return await (await answer(method, path, body, options)).json().catch(() => null) as T
   }
   return {
     get: (path) => send('GET', path),
     post: (path, body) => send('POST', path, body ?? {}),
     patch: (path, body) => send('PATCH', path, body),
-    put: (path, body) => send('PUT', path, body),
+    put: (path, body, options) => send('PUT', path, body, options),
     delete: (path) => send('DELETE', path),
     upload: (upload) => send('POST', '/api/upload_file', uploadForm(upload)),
     download: async (path) => fileOf(await answer('GET', path)),
@@ -187,7 +188,7 @@ export const pageCalls: PlatformCalls = {
   get: (path) => page().get(path),
   post: (path, body) => page().post(path, body),
   patch: (path, body) => page().patch(path, body),
-  put: (path, body) => page().put(path, body),
+  put: (path, body, options) => page().put(path, body, options),
   delete: (path) => page().delete(path),
   upload: (body) => page().upload(body),
   download: (path) => page().download(path),

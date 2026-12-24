@@ -104,7 +104,7 @@ test('the choice survives a reload, for this person only', async ({ admin, creat
 test('with browser storage blocked the control still works for the visit', async ({ admin }) => {
   const write = Storage.prototype.setItem
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
-    if (key.startsWith('featherbase:tab:')) throw new DOMException('blocked', 'SecurityError')
+    if (key.startsWith('featherbase:seen:')) throw new DOMException('blocked', 'SecurityError')
     write.call(this, key, value)
   })
   await userEvent.click(await openAdmin(admin))

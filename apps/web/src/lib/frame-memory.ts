@@ -8,7 +8,7 @@ import { viewedPerson } from './viewing-as'
 // #1385 (slice 5, the owner's choice A, 29-Nov-2026): switching apps loads a new page, and the frame must not
 // look rebuilt. The tab remembers what the frame last showed (the person's whoami, the app catalog, the rows each app
 // gave its sidebar and, #1768, what the platform's own groups are drawn from), so the next page's frame draws them at once, and the server's answers replace them
-// as they come. It is kept in the tab's memory (packages/ui-kit/src/tab-memory.ts), per signed-in person, and goes when
+// as they come. It is kept in the tab (packages/ui-kit/src/tab-memory.ts), per signed-in person, and goes when
 // they sign out.
 
 /** The queries the frame draws from; each is asked again on the new page, the remembered answer shown meanwhile. */

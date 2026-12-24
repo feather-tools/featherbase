@@ -19,7 +19,7 @@ const ALLOWED: Record<string, { writes: number; why: string }> = {
   'apps/web/src/components/ViewAs.tsx': { writes: 1, why: 'tells the other tabs that View as changed' },
   'packages/ui-kit/src/LookOnly.tsx': { writes: 1, why: 'tells the other tabs that View as changed' },
   'packages/sdk/src/app-client.ts': { writes: 2, why: 'who is being viewed as, for every tab' },
-  'packages/ui-kit/src/tab-memory.ts': { writes: 1, why: "the tab's memory, which useSavedChoice itself draws from" },
+  'packages/ui-kit/src/tab-memory.ts': { writes: 1, why: "what the browser remembers of a person, which useSavedChoice itself draws from" },
   'apps/web/src/lib/theme.ts': { writes: 1, why: 'a copy of the server-kept theme, painted before any script has loaded' },
   'apps/web/src/lib/recents.ts': { writes: 1, why: 'the trail of what was opened: a record, not a choice' },
   'packages/ui-kit/src/SavedViews.tsx': { writes: 2, why: 'how often a filter was used in this browser: a count, not a choice' },

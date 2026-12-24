@@ -61,7 +61,7 @@ test('from page to page and app to app, no choice is first drawn as its start va
   await Promise.all([kept(page), page.getByRole('button', { name: 'Shown as: List' }).click()])
   await Promise.all([kept(page), page.getByTestId('sidebar-collapse').click()])
   // Everything a page draws from its first frame on, with the platform slow to answer.
-  await page.addInitScript(() => {
+  await page.context().addInitScript(() => {
     const seen: { widths: number[]; layouts: string[] } = { widths: [], layouts: [] }
     Object.assign(window, { seen })
     const look = () => {
@@ -74,8 +74,8 @@ test('from page to page and app to app, no choice is first drawn as its start va
     }
     look()
   })
-  await page.route('**/api/**', async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue().catch(() => {}) })
-  const seen = () => page.evaluate(() => (window as unknown as { seen: { widths: number[]; layouts: string[] } }).seen)
+  await page.context().route('**/api/**', async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue().catch(() => {}) })
+  const seen = (on = page) => on.evaluate(() => (window as unknown as { seen: { widths: number[]; layouts: string[] } }).seen)
 
   await page.reload()
   await expect(page.getByRole('button', { name: 'Shown as: Tiles' })).toBeVisible()
@@ -91,4 +91,11 @@ test('from page to page and app to app, no choice is first drawn as its start va
   await expect(page.getByRole('button', { name: 'Shown as: Tiles' })).toBeVisible()
   await page.waitForTimeout(1500)
   expect(await seen()).toEqual({ widths: [56], layouts: ['Shown as: Tiles'] })
+
+  // A new tab, which has seen nothing itself.
+  const tab = await page.context().newPage()
+  await tab.goto('/stockroom/?page=all')
+  await expect(tab.getByRole('button', { name: 'Shown as: Tiles' })).toBeVisible()
+  await tab.waitForTimeout(1500)
+  expect(await seen(tab)).toEqual({ widths: [56], layouts: ['Shown as: Tiles'] })
 })

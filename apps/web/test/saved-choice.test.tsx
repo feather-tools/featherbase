@@ -80,32 +80,25 @@ test('a page left while a choice is still being saved saves it on the next one, 
   expect(shown()).toHaveTextContent('Tiles')
 })
 
-test('a choice the platform refuses stays on the screen and is not sent again', async ({ admin }) => {
-  await installApps(admin, 'other')
-  openPage('other', admin)
-  await answered()
-  let sent = 0
-  passThrough = interceptChoices(async (_method, _body, through) => { sent++; return sent === 1 ? Response.json({ error: { type: 'ValidationError', message: 'full' } }, { status: 417 }) : through() })
-  pick('Tiles')
-  await waitFor(() => expect(sent).toBe(1))
-  expect(shown()).toHaveTextContent('Tiles')
-  pick('Table')
-  await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Table' }))
-})
-
-test('a refused choice is named in the console once, with the platform\'s words', async ({ admin }) => {
+test('a choice the platform refuses stays on the screen, is not sent again, and is named in the console once', async ({ admin }) => {
   await installApps(admin, 'other')
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     openPage('other', admin)
     await answered()
     let sent = 0
-    passThrough = interceptChoices(async () => { sent++; return Response.json({ error: { type: 'ValidationError', message: 'A choice may hold 8 KB' } }, { status: 417 }) })
-    pick('Tiles')
-    await waitFor(() => expect(sent).toBe(1))
+    passThrough = interceptChoices(async (_method, _body, through) => { sent++; return sent < 3 ? Response.json({ error: { type: 'ValidationError', message: 'A choice may hold 8 KB' } }, { status: 417 }) : through() })
+    for (const [at, layout] of (['Tiles', 'List'] as const).entries()) {
+      pick(layout)
+      await waitFor(() => expect(sent).toBe(at + 1))
+      expect(shown()).toHaveTextContent(layout)
+    }
+    window.dispatchEvent(new Event('online'))
+    await new Promise((done) => setTimeout(done, 50))
+    expect(sent).toBe(2)
+    expect(warn.mock.calls).toEqual([['The choice "layout" was not saved: A choice may hold 8 KB']])
     pick('Table')
-    await waitFor(() => expect(sent).toBe(2))
-    await waitFor(() => expect(warn.mock.calls).toEqual([['The choice "layout" was not saved: A choice may hold 8 KB']]))
+    await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Table' }))
   } finally { warn.mockRestore() }
 })
 
@@ -157,6 +150,28 @@ test.for(['hidden', 'left'])('a page %s sends what is waiting at once, so that i
   await waitFor(async () => expect(await choices(admin)).toEqual({ layout: 'Tiles' }))
   await new Promise((done) => setTimeout(done, 400))
   expect(sent).toHaveLength(1)
+})
+
+test('a choice saved as the page is hidden is not put back by an answer from before it', async ({ admin }) => {
+  await installApps(admin, 'other')
+  const slow = gate()
+  const seen: string[] = []
+  passThrough = interceptChoices(async (method, _body, through) => {
+    const answer = await through()
+    seen.push(method)
+    if (method === 'GET') await slow.opened
+    return answer
+  })
+  openPage('other', admin)
+  await waitFor(() => expect(seen).toEqual(['GET']))
+  pick('Tiles')
+  try { hide('hidden'); await waitFor(() => expect(seen).toEqual(['GET', 'PUT'])) } finally { hide('visible') }
+  slow.open()
+  await answered()
+  await new Promise((done) => setTimeout(done, 50))
+  expect(shown()).toHaveTextContent('Tiles')
+  openPage('other', admin)
+  expect(shown()).toHaveTextContent('Tiles')
 })
 
 test('one choice that cannot be saved does not hold up the ones after it', async ({ admin }) => {
@@ -221,7 +236,7 @@ test('with the choices unreadable the page shows its start value and still switc
 test('with the browser\'s storage blocked a choice still works, and follows the person', async ({ admin }) => {
   await installApps(admin, 'other')
   const real = [Storage.prototype.getItem, Storage.prototype.setItem] as const
-  const blocked = (key: string) => { if (key.startsWith('featherbase:tab:')) throw new DOMException('blocked', 'SecurityError') }
+  const blocked = (key: string) => { if (key.startsWith('featherbase:seen:')) throw new DOMException('blocked', 'SecurityError') }
   Storage.prototype.getItem = function (key) { blocked(key); return real[0].call(this, key) }
   Storage.prototype.setItem = function (key, value) { blocked(key); real[1].call(this, key, value) }
   try {
