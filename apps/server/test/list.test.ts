@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { sql } from '../src/db'
+import { readFiltered } from '../src/query'
 import { tableName } from '../src/platform-schema'
 import { createUserWithRole, grantRole, expectApiError } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
@@ -249,6 +250,11 @@ describe('Browse a table\'s rows: child rows and counts follow what the caller m
       // One read a test: the database refuses the value, which ends the transaction the test runs in.
       await expectApiError(admin.get(op === '>' ? `/api/table/${encodeURIComponent(DT)}:aggregate?filters=${encodeURIComponent(filters)}` : listPath({ filters })), refused)
     })
+
+  test("the database's refusal of a value none of the filters holds is not blamed on a filter", async () => {
+    const failure = Object.assign(new Error('invalid input syntax for type integer: "n/a"'), { code: '22P02' })
+    await expect(readFiltered([['qty', '=', 3]], async () => { throw failure })).rejects.toBe(failure)
+  })
 
   test('an aggregate whose filters are not JSON is refused', async ({ admin }) => {
     await setup(admin)

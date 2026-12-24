@@ -4,6 +4,8 @@ import type { TestClient } from 'feather-testing-postgres'
 import type { RecordShares } from 'shared'
 import { sql } from '../src/db'
 import { deleteStored } from '../src/storage'
+import { changeShare, giveShare, recordShares, takeBackShare } from '../src/shares'
+import { NOT_WHILE_ACTING, runViewingAs } from '../src/view-as-context'
 import { test } from './pg-test'
 import { expectRefused, grantRole, makeTable, tableRef } from './fixtures'
 
@@ -220,5 +222,65 @@ describe('record sharing: changing and ending', () => {
     await editor.delete(`/api/shares/${id}`)
     expect(await starred()).not.toContain('N-1')
     expect(await starred()).not.toContain('First')
+  })
+})
+
+describe('record sharing: what is left alone', () => {
+  test('a person its app names is listed as having it already, and that share is not changed or taken back here', async ({ admin, createUser }) => {
+    const { editor, viewer, other } = await world(admin, createUser)
+    await sql`update featherbase.shr_note set created_by = ${viewer.user}`
+    await sql`insert into share (row_id, share_table, share_name, person, read, write, set_by_app) values ('by-app', ${NOTE.name}, 'N-1', ${other.user}, true, false, true)`
+    expect(await shares(editor)).toMatchObject({ shares: [], already: [{ person: viewer.user, name: 'Viewer', why: 'made it' }, { person: other.user, name: 'Other', why: 'named by its app' }] })
+    expect((await patch(editor, 'by-app', { may: 'edit' })).status).toBe(404)
+    await expectRefused(editor.delete('/api/shares/by-app'), 404)
+    expect(await opens(other)).toBe(true)
+  })
+
+  test('a share that is not there is not found', async ({ admin, createUser }) => {
+    const { editor } = await world(admin, createUser)
+    await expectRefused(editor.delete('/api/shares/never-given'), 404)
+  })
+
+  test('saving a share as it already is adds nothing to its history', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    const { id } = await give(editor, guest.user, { may: 'edit' })
+    const kept = () => sql`select write, ends_on::text as ends_on, updated_at from share where row_id = ${id}`
+    const history = () => admin.get<{ versions: unknown[] }>(`/api/activity/${encodeURIComponent(NOTE.name)}/N-1`)
+    const [before, said] = [await kept(), await history()]
+    expect((await patch(editor, id, { may: 'edit', ends_on: null })).ok).toBe(true)
+    expect([await kept(), await history()]).toEqual([before, said])
+  })
+
+  test('a body that is not JSON is refused, on giving and on changing', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    const { id } = await give(editor, guest.user)
+    const broken = (method: string, path: string) => editor.fetch(path, { method, headers: { 'content-type': 'application/json' }, body: '{ "may":' })
+    expect((await broken('POST', '/api/shares')).status).toBe(417)
+    expect((await broken('PATCH', `/api/shares/${id}`)).status).toBe(417)
+  })
+
+  test('a record its Table keeps to certain people is not given to anyone else', async ({ admin, createUser }) => {
+    const brief = await makeTable(admin, { name: 'Shr Private Brief', access_policy: { version: 1, roles: ['Brief Member'], shared_column: 'shared' }, columns: ['title', 'shared:Check'] })
+    await grantRole(admin, { table: brief.name, role: 'Brief Member', can_read: true, can_create: true, can_write: true })
+    await grantRole(admin, { table: 'Person', role: 'Brief Member', can_read: true })
+    const owner = await createUser({ roles: ['Brief Member'] })
+    const outsider = await createUser({ roles: [] })
+    const { row_id } = await owner.post<{ row_id: string }>(brief.url, { title: 'Plan' })
+    const refused = await owner.fetch('/api/shares', { method: 'POST', body: JSON.stringify({ table: brief.name, row_id, person: outsider.user, may: 'view' }) })
+    expect(refused.status).toBe(417)
+    expect(await refused.text()).toContain('its Table keeps its records to certain people')
+    expect(await sql`select 1 from share where share_name = ${row_id}`).toHaveLength(0)
+  })
+
+  test('while viewing as someone, a share can be seen but not given, changed or taken back', async ({ admin, createUser }) => {
+    const { editor, guest } = await world(admin, createUser)
+    const { id } = await give(editor, guest.user)
+    const viewing = <T>(act: () => Promise<T>) => runViewingAs({ tester: admin.user!, person: editor.user, name: 'Editor' }, act)
+    expect(await viewing(() => recordShares(editor.user, { table: NOTE.name, row_id: 'N-1' }))).toMatchObject({ may_give: null, shares: [] })
+    const refused = { type: 'PermissionError', message: NOT_WHILE_ACTING }
+    await expect(viewing(async () => giveShare(editor.user, { table: NOTE.name, row_id: 'N-1', person: guest.user, may: 'view' }))).rejects.toMatchObject(refused)
+    await expect(viewing(() => changeShare(editor.user, id, { may: 'edit' }))).rejects.toMatchObject(refused)
+    await expect(viewing(() => takeBackShare(editor.user, id))).rejects.toMatchObject(refused)
+    expect(await opens(guest)).toBe(true)
   })
 })

@@ -112,6 +112,17 @@ describe("a record's files", () => {
     }
   })
 
+  test("keep the marks of a name that a header's own writing uses", async ({ admin }) => {
+    await orders(admin)
+    await order(admin, 'O-1')
+    const name = "Ravi's bill (copy*) ரசீது.txt"
+    await expectStatus(await attach(admin, 'O-1', name), 201)
+    const said = (await admin.fetch((await filesOf(admin, 'O-1'))[0]!.file_url)).headers.get('content-disposition')!
+    const encoded = said.split("filename*=UTF-8''")[1]!
+    expect(encoded).not.toMatch(/['()*]/)
+    expect(decodeURIComponent(encoded)).toBe(name)
+  })
+
   test('leave out the one kept in a column the reader may not read', async ({ admin, createUser }) => {
     await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', columns: [
       { column_name: 'customer', column_type: 'Data' }, { column_name: 'payslip', column_type: 'Attach', tier: 'restricted' },
