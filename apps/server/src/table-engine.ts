@@ -1213,7 +1213,9 @@ export async function tableLinkBlockers(table: string, going: readonly string[])
 // DEL-R2..R8 (docs/specs/0003-table-deletion.md): delete a Table outright —
 // definition, columns, physical table, and every live pointer at it.
 export async function deleteTable(name: string, user = 'Administrator'): Promise<void> {
-  const meta = await getMeta(name)
+  // #1765: a view goes by its own definition: the Table it is based on may belong to an app that is off or gone.
+  const [view] = await sql`select * from table_def where name = ${name} and view_of is not null`
+  const meta = view ? { ...view, kind: 'view', columns: [] } as unknown as TableMeta : await getMeta(name)
   assertNotSystemWritten(meta, 'deleted')
   if (meta.access_policy) throw new AppError('PermissionError', 'A protected Table must retain its access policy for private history')
   if (meta.system)

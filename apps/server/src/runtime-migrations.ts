@@ -869,7 +869,10 @@ async function applyOperation(owner: string, op: Operation, actor: string, base:
       const { rows: _rows, seeded_columns: _seeded, ...def } = op.table
       // #1524: a plainly named Table the instance already has, and no app holds, is taken over.
       const [meta, adoption] = await declareAppTable(def, owner)
-      if (adoption) adopted.push(adoption)
+      if (adoption) {
+        adopted.push(adoption)
+        await sql`update installed_app set adopted_tables = adopted_tables || ${sql.json([meta.name])} where name = ${owner}`
+      }
       await sql`update installed_app set tables = tables || ${sql.json([meta.name])} where name = ${owner}`
       // As an install does: an app without its own client keeps the
       // generated Table home page as its usable UI.
