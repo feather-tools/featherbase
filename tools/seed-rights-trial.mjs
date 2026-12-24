@@ -1,8 +1,11 @@
-// Made-up people and records for trying rights inside an app (#1772), on a local site only:
+// Made-up people and records for trying one way to give access (#1772), on a local site only:
 //   pnpm dev made_up_client/rights-trial --made-up-data
-// Five made-up people, each with different rights in two made-up apps: Claims (three levels and four actions) and
-// Lending Shelf (declares nothing, so it has the one level). Run again, it changes nothing that is already there.
+// Seven made-up people. Two made-up apps: Claims (three jobs, and three levels made of them) and Lending Shelf
+// (declares nothing, so it has the one level). And the Admin, which is an app with two jobs. Access is given to a
+// person, or to a role. Run again, it changes nothing that is already there.
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
 
 const origin = new URL(process.env.FEATHERBASE_API_URL ?? 'http://127.0.0.1:8000')
 assert(['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname), 'Made-up data is for a local site only')
@@ -10,10 +13,15 @@ assert(['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname), 'Made-up d
 const PASSWORD = ['Rights', 'Trial', '1772!'].join('-')
 const PEOPLE = [
   { key: 'asha', full_name: 'Asha Menon', claims: 'claimant', lending: true },
-  { key: 'bram', full_name: 'Bram Thomas', claims: 'claimant' },
+  // Bram is given nothing himself: he holds the role Store Team, and the role has Claims.
+  { key: 'bram', full_name: 'Bram Thomas', role: 'Store Team' },
   { key: 'chitra', full_name: 'Chitra Rao', claims: 'approver' },
   { key: 'dev', full_name: 'Dev Kapoor', claims: 'manager', lending: true },
-  { key: 'esha', full_name: 'Esha Nair' },
+  // One job in the Admin, and nothing else.
+  { key: 'esha', full_name: 'Esha Nair', admin: 'link_motherduck_accounts' },
+  // Farid holds the role Data Desk, and the role has the other Admin job.
+  { key: 'farid', full_name: 'Farid Khan', role: 'Data Desk' },
+  { key: 'gita', full_name: 'Gita Bose' },
 ]
 
 let token
@@ -36,17 +44,40 @@ assert(ping.environment === 'development' && ping.database_server_local === true
 await signIn('Administrator', 'admin')
 const admin = token
 
+for (const role of ['Store Team', 'Data Desk'])
+  if (!(await first('Role', [['row_id', '=', role]]))) await api('/api/save_row', { table: 'Role', row: { row_id: role } })
 for (const person of PEOPLE) {
   person.email = `${person.key}@rights-trial.example.test`
   const existing = await first('Person', [['email', '=', person.email]])
-  person.row_id = existing?.row_id ?? (await api('/api/save_row', { table: 'Person', row: { email: person.email, full_name: person.full_name, enabled: true } })).row_id
+  person.row_id = existing?.row_id ?? (await api('/api/save_row', { table: 'Person', row: { email: person.email, full_name: person.full_name, enabled: true, ...(person.role && { roles: [{ role: person.role }] }) } })).row_id
   if (!existing) await api('/api/set_password', { user: person.row_id, password: PASSWORD })
   if (person.claims) await api('/api/app_rights/give', { person: person.row_id, app: 'claims', level: person.claims })
   if (person.lending) await api('/api/app_rights/give', { person: person.row_id, app: 'lending' })
+  if (person.admin) await api('/api/app_rights/allow', { person: person.row_id, app: 'admin', duty: person.admin, reason: 'Links the warehouse accounts each month' })
 }
 const who = Object.fromEntries(PEOPLE.map((person) => [person.key, person]))
-// One exception, so "why can she do this?" has something to show: Chitra pays while the manager is away.
-await api('/api/app_rights/allow', { person: who.chitra.row_id, app: 'claims', kind: 'action', thing: 'pay', verb: 'use', reason: 'Covers payments while Dev is on leave', ends_on: '2027-01-31' })
+// Access given to a role: everyone who holds it has it.
+await api('/api/app_rights/give', { role: 'Store Team', app: 'claims', level: 'claimant' })
+await api('/api/app_rights/allow', { role: 'Data Desk', app: 'admin', duty: 'watch_health_and_jobs' })
+// A level plus one more job, so "why can she do this?" has something to show: Chitra pays while the manager is away.
+await api('/api/app_rights/allow', { person: who.chitra.row_id, app: 'claims', duty: 'pay_claims', reason: 'Covers payments while Dev is on leave', ends_on: '2027-01-31' })
+
+// MotherDuck accounts and one failed job are written by the platform alone, so no request can make them. This
+// script puts made-up ones straight into the local database it was started for.
+const databaseUrl = new URL(process.env.DATABASE_URL ?? '')
+assert(['localhost', '127.0.0.1', '[::1]'].includes(databaseUrl.hostname), 'Made-up data is for a local database only')
+const postgres = (await import(createRequire(join(process.cwd(), 'package.json')).resolve('postgres'))).default
+const sql = postgres(databaseUrl.href, { max: 1, onnotice: () => {} })
+try {
+  for (const [username, full_name, person, service_account] of [
+    ['esha.nair', 'Esha N', null, false], ['farid_k', 'Farid K', null, false], ['gita', 'G Bose', null, false],
+    ['asha.menon', 'Asha Menon', who.asha.row_id, false], ['loader_bot', null, null, true]])
+    await sql`insert into featherbase.motherduck_account ${sql({ row_id: `made-up-${username}`, username, full_name, person, service_account,
+      email: service_account ? null : `${username}@warehouse.example.test`, account_status: 'Active' })} on conflict (row_id) do nothing`
+  await sql`insert into featherbase.background_job ${sql({ row_id: 'made-up-failed-health-check', created_by: 'Administrator', updated_by: 'Administrator',
+    method: 'check_instance_health', job_status: 'failed', attempts: 3, max_attempts: 3, payload: sql.json({}), error: 'Made-up failure, so Run Again has something to run' })}
+    on conflict (row_id) do nothing`
+} finally { await sql.end() }
 
 for (const category_name of ['Travel', 'Meals', 'Training'])
   if (!(await first('claims.category', [['row_id', '=', category_name]]))) await api('/api/save_row', { table: 'claims.category', row: { row_id: category_name, category_name } })
@@ -73,9 +104,11 @@ if (!(await first('claims.claim', []))) {
 console.log(`
 Made-up people, each signing in with their email and the password in tools/seed-rights-trial.mjs (development only):
   asha@rights-trial.example.test    Claims: Claimant, and Lending Shelf
-  bram@rights-trial.example.test    Claims: Claimant
-  chitra@rights-trial.example.test  Claims: Approver, also allowed to mark claims as paid until 31-Jan-2027
+  bram@rights-trial.example.test    Claims: Claimant, through the role Store Team
+  chitra@rights-trial.example.test  Claims: Approver, and one more job, Pay Claims, until 31-Jan-2027
   dev@rights-trial.example.test     Claims: Manager, and Lending Shelf
-  esha@rights-trial.example.test    no app
+  esha@rights-trial.example.test    Admin: the job Link MotherDuck Accounts, and nothing else
+  farid@rights-trial.example.test   Admin: the job Watch Health And Jobs, through the role Data Desk
+  gita@rights-trial.example.test    nothing
 Administrator gives and changes access at /featherbase/admin/access
 `)
