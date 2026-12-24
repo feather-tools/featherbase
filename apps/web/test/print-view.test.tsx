@@ -79,13 +79,13 @@ test('a value containing markup is shown as text on the print page, not run as m
   await setup(admin, '<img src="x" alt="injected" data-injected="1">')
   await admin.post('/api/save_row', {
     table: 'Print Format',
-    row: { row_id: 'Pv Fmt', ref_table: DT, is_default: true, template: '<p>Order for {{ customer }}</p><p>Paid: {{ paid }}; Sent: {{ sent }}; Notes: {{ notes }}</p>' },
+    row: { row_id: 'Pv Fmt', ref_table: DT, is_default: true, template: '<p>Order for {{ customer }}</p><p>Paid: {{ paid }}; Sent: {{ sent }}; Notes: {{ notes }}; Old: {{ no_such_column }}.</p>' },
   })
   await renderApp(printUrl(), admin)
   const body = await screen.findByTestId('print-format-body')
   expect(body.querySelector('[data-injected]')).toBeNull()
   expect(body).toHaveTextContent('<img src="x" alt="injected" data-injected="1">')
-  expect(body).toHaveTextContent('Paid: Yes; Sent: No; Notes:')
+  expect(body).toHaveTextContent('Paid: Yes; Sent: No; Notes: ; Old: .')
 })
 
 // Moved from the deleted e2e/print-formats.spec.ts (PRN-002): two formats for

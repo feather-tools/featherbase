@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { rowDisplayTitle } from 'shared'
 import { Notice, RecordLink, RoundTick } from '@featherbase/ui-kit'
@@ -47,9 +47,8 @@ export function useListTicks({ table, meta, writable, reasonOf, resetOn }: {
   resetOn: string
 }): { ticks: ListTicks; refused: Refused | null } {
   const queryClient = useQueryClient()
-  // One save at a time for a row: each one carries the version the last one made.
+  // One save at a time for a row, its ticks taking no click meanwhile: each carries the version the last one made.
   const [saving, setSaving] = useState<ReadonlyMap<string, { column: string; on: boolean }>>(new Map())
-  const busy = useRef(new Set<string>())
   const [refused, setRefused] = useState<Refused | null>(null)
   useEffect(() => setRefused(null), [resetOn])
 
@@ -58,8 +57,6 @@ export function useListTicks({ table, meta, writable, reasonOf, resetOn }: {
 
   async function change(row: Row, column: ListColumn, on: boolean) {
     const rowId = id(row)
-    if (busy.current.has(rowId)) return
-    busy.current.add(rowId)
     setSaving((s) => new Map(s).set(rowId, { column: column.column_name, on }))
     setRefused(null)
     try {
@@ -79,7 +76,6 @@ export function useListTicks({ table, meta, writable, reasonOf, resetOn }: {
           : err instanceof ApiError ? reasonOf(err) : 'the server could not be reached.',
       })
     } finally {
-      busy.current.delete(rowId)
       setSaving((s) => { const next = new Map(s); next.delete(rowId); return next })
       void queryClient.invalidateQueries({ queryKey: ['list', table] })
     }

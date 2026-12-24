@@ -20,7 +20,7 @@ const CURRENCY_LOCALE: Record<string, string> = { USD: 'en-US', GBP: 'en-GB', EU
  */
 export function fmtCurrency(x: number, precision: number, currency: string): string {
   try {
-    const minorUnit = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? precision
+    const minorUnit = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits!
     const digits = Math.min(precision, minorUnit)
     if (currency === 'INR') {
       // The sign leads the symbol (-₹1,234.00, as fmtExact); round first so -0.001 is ₹0.00.

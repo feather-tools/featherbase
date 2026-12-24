@@ -182,6 +182,25 @@ describe('declared transactional runtime actions', () => {
     expect((await probe(plain, 'list', { values: { fields: ['label'] } })).result).toEqual([])
   })
 
+  test("an action lists the people a private Table is open to, and nobody for a Table it did not declare", async ({ admin, createUser }) => {
+    const copy = await mkdtemp(resolve('test/.members-'))
+    try {
+      await cp(directory, copy, { recursive: true })
+      const manifest = JSON.parse(await readFile(resolve(copy, 'featherbase.json'), 'utf8'))
+      manifest.tables.find((table: { name: string }) => table.name === 'actionproof.destination').access_policy = { version: 1, roles: ['System Manager'] }
+      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify(manifest))
+      expect(await discoverPackages([copy])).toEqual([])
+      await admin.post('/api/install_app', { name: 'actionproof' })
+      const asha = await createUser({ fullName: 'Asha Rao', roles: ['System Manager'] })
+      await createUser({ fullName: 'Ravi Nair' })
+      const members = (table: string) => admin.post<any>(action + 'probe', { idempotencyKey: randomUUID(), payload: { operation: 'members', table } })
+      const names = (await members('actionproof.destination')).result as { row_id: string; full_name: string }[]
+      expect(names).toContainEqual({ row_id: asha.user, full_name: 'Asha Rao' })
+      expect(names.map((person) => person.full_name)).not.toContain('Ravi Nair')
+      await expectRefused(members('Person'), 417)
+    } finally { await rm(copy, { recursive: true, force: true }) }
+  })
+
   test('two packages isolate the same local action and key; incomplete declarations never load', async ({ admin }) => {
     const second = await mkdtemp(resolve('test/.runtime-actions-'))
     try {

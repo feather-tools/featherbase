@@ -168,6 +168,27 @@ test('Refresh with unsaved edits asks first, and keeping them keeps what was typ
   await waitFor(() => expect(screen.queryByTestId('stale-banner')).not.toBeInTheDocument())
 })
 
+test('Refresh that could not read the row says so, and the notice waits for one that can', async ({ admin }) => {
+  await seed(admin)
+  const row = await admin.post<Record<string, unknown>>(`/api/table/${enc(DT)}`, { row_id: 'rt-down', title: 'before' })
+  bridge = bridgeRealtime()
+  await openRow(admin, 'rt-down', 'before')
+  await waitFor(() => expect(live()).toContain(`row:${DT}:rt-down`))
+  await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
+  const refresh = await screen.findByTestId('stale-refresh', {}, { timeout: 8000 })
+  const real = globalThis.fetch
+  let asked = 0
+  const down = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (String(input).endsWith('/rt-down') && (!init?.method || init.method === 'GET') && ++asked
+    ? Response.json({ error: { type: 'InternalError', message: 'not now' } }, { status: 500 }) : real(input, init)))
+  await userEvent.click(refresh)
+  const again = await screen.findByRole('button', { name: /try again/i }, { timeout: 15_000 })
+  expect(asked).toBeGreaterThan(0)
+  down.mockRestore()
+  await userEvent.click(again)
+  await userEvent.click(await screen.findByTestId('stale-refresh'))
+  await waitFor(() => expect(document.querySelector('[data-field=title]')).toHaveValue('theirs'))
+})
+
 test('RT-003: an @mention shows the mentioned person an unread count with no reload', async ({ admin, createUser }) => {
   await seed(admin)
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Rt Admin Reader' } })

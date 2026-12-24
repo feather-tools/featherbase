@@ -4,6 +4,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { createUserWithRole } from './fixtures'
+import { saveDoc } from '../src/document'
 
 const TABLE = 'Save Job'
 const rowUrl = (id: string) => `/api/table/${encodeURIComponent(TABLE)}/${encodeURIComponent(id)}`
@@ -34,6 +35,26 @@ describe('a save of a row the caller read, after it was deleted', () => {
     expect(missing.status).toBe(there.status)
     expect(missing.body.error.type).toBe(there.body.error.type)
     expect(missing.body.error.message).toBe(there.body.error.message)
+  })
+})
+
+describe('a change to a row that is not there, by someone who may change every row they reach', () => {
+  test('is not found; under a Data Scope it is refused as any row outside the scope is', async ({ admin, createUser }) => {
+    const read = await jobTable(admin)
+    await admin.post('/api/save_row', { table: TABLE, row: { row_id: 'JOB-2', title: 'Fix the door' } })
+    const writer = await createUserWithRole(admin, createUser, { role: 'Save Job Writer', table: TABLE, can_read: true, can_write: true })
+    expect((await save(writer, { row_id: 'JOB-GONE', stage: 'Done', updated_at: read.updated_at })).status).toBe(404)
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: writer.user, allow_table: TABLE, for_value: 'JOB-2' } })
+    const there = await answer(await save(writer, { row_id: 'JOB-1', stage: 'Done', updated_at: read.updated_at }))
+    const missing = await answer(await save(writer, { row_id: 'JOB-GONE', stage: 'Done', updated_at: read.updated_at }))
+    expect(there.status).toBe(403)
+    expect(missing).toMatchObject({ status: 403, body: { error: { type: there.body.error.type } } })
+  })
+
+  test('an update that names no row is refused, and makes none', async ({ admin }) => {
+    await jobTable(admin)
+    await expect(saveDoc(TABLE, { title: 'Fix the door' }, 'Administrator', 'update')).rejects.toMatchObject({ type: 'NotFoundError' })
+    expect((await admin.get<{ total: number }>(`/api/table/${encodeURIComponent(TABLE)}`)).total).toBe(1)
   })
 })
 

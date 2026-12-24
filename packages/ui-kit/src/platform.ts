@@ -223,7 +223,6 @@ const DESCRIPTION = /:(meta|backlinks)$/
 class Reads {
   private readonly reads = new Map<string, Read>()
   constructor(readonly calls: PlatformCalls) {
-    if (typeof window === 'undefined') return
     window.addEventListener(CHANGED, (e) => {
       const change = (e as CustomEvent<Change>).detail
       if (change.from !== this) void this.changed(change.topics)
@@ -275,7 +274,6 @@ class Reads {
     for (const read of this.reads.values()) {
       read.data = undefined; read.error = undefined; read.out = undefined; read.seen = 0; read.stale = true
       if (read.listeners.size) void this.load(read.path)
-      else read.listeners.forEach((l) => l())
     }
   }
   /** Puts what was just saved into the answer already held for `path`, so the next to show it never starts from the one
@@ -323,7 +321,7 @@ export function usePlatformChange(): (...topics: string[]) => Promise<void> {
   return (...topics) => {
     const own = store.changed(topics)
     // the window's other stores (another client, the platform's bar) hear it as an event
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<Change>(CHANGED, { detail: { topics, from: store } }))
+    window.dispatchEvent(new CustomEvent<Change>(CHANGED, { detail: { topics, from: store } }))
     return own
   }
 }
@@ -334,13 +332,12 @@ export function platformChanged(calls: PlatformCalls, ...topics: string[]): Prom
 /** Drops every answer the kit holds in this window, in every store: for a page whose person changed in place. The
  *  Admin calls it when its session is set or cleared. */
 export function forgetPlatformReads(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(FORGET))
+  window.dispatchEvent(new Event(FORGET))
 }
 
 /** Calls `listen` with the topics of each change in this window: for a screen that keeps the same data elsewhere
  *  (a react-query cache, say) and must drop it too. */
 export function onPlatformChange(listen: (topics: string[]) => void): () => void {
-  if (typeof window === 'undefined') return () => {}
   const heard = (e: Event) => listen((e as CustomEvent<Change>).detail.topics)
   window.addEventListener(CHANGED, heard)
   return () => window.removeEventListener(CHANGED, heard)

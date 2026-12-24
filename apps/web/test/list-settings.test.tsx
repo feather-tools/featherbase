@@ -17,7 +17,7 @@
 // the write inside the transaction, where rollback can undo it.
 
 import { tableSlug } from 'shared'
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { setSession } from '../src/lib/api'
 import { test, expect, renderApp } from './pg-test'
@@ -108,9 +108,42 @@ test('a click before saved settings arrive cannot overwrite the saved configurat
     await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}?filters=${encodeURIComponent(JSON.stringify([['title', '!=', 'No such title']]))}`, admin)
     await waitFor(() => expect(screen.getByTestId('col-rank')).toBeInTheDocument())
     screen.getByTestId('col-rank').click()
+    // Nor is a Status.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'All' }))
+    expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Active' })).toHaveAttribute('aria-pressed', 'true')
     release()
     await waitFor(() => expect(firstRowText()).toContain('alpha'))
     await settledSettings(admin, { sort: { field: 'rank', dir: 'desc' }, hiddenCols: [] })
+  } finally {
+    release()
+    delayed.mockRestore()
+  }
+})
+
+test('Quick Filter opened before saved settings arrive stays as it was saved', async ({ admin }) => {
+  await admin.post('/api/table_def', { name: DT, columns: [
+    { column_name: 'title', column_type: 'Data', label: 'Title', in_list_view: true },
+    { column_name: 'stage', column_type: 'Choice', label: 'Stage', choices: 'Open\nDone', in_list_view: true, in_standard_filter: true },
+  ] })
+  await admin.post('/api/save_row', { table: DT, row: { title: 'alpha', stage: 'Open' } })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const real = globalThis.fetch
+  const delayed = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const response = await real(input, init)
+    if (String(input).includes(`/api/user_settings/${encodeURIComponent(DT)}`) && (!init?.method || init.method === 'GET')) await gate
+    return response
+  })
+  try {
+    await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}?filters=${encodeURIComponent(JSON.stringify([['title', '!=', 'No such title']]))}`, admin)
+    const toggle = await screen.findByTestId('narrow-toggle')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    release()
+    await waitFor(() => expect(firstRowText()).toContain('alpha'))
+    fireEvent.click(await screen.findByTestId('narrow-toggle'))
+    await waitFor(() => expect(screen.getByTestId('narrow-toggle')).toHaveAttribute('aria-expanded', 'true'))
+    await settledSettings(admin, { narrowOpen: true } as never)
   } finally {
     release()
     delayed.mockRestore()

@@ -31,14 +31,14 @@ export const mappedColumns = ({ mapping, include }: Pick<ColumnChoice, 'mapping'
 const keptKey = (choice: ColumnChoice, next: Pick<ColumnChoice, 'mapping' | 'include'>) =>
   choice.key && mappedColumns(next).includes(choice.key) ? choice.key : null
 
-/** `to`: what the Table is called above its columns. `refused`: why a header can go nowhere, when it can't. */
-export function ColumnMatching({ i, to, headers, columns, choice, refused = () => null, onChange }: {
+/** `to`: what the Table is called above its columns. `refused`: why a header can go nowhere, null when it can. */
+export function ColumnMatching({ i, to, headers, columns, choice, refused, onChange }: {
   i: number
   to: string
   headers: string[]
   columns: MappableColumn[]
   choice: ColumnChoice
-  refused?: (header: string) => string | null
+  refused: (header: string) => string | null
   onChange: (next: Partial<ColumnChoice>) => void
 }) {
   return (

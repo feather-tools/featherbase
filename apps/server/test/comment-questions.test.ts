@@ -112,6 +112,37 @@ test('only its writer changes what a comment is', async ({ admin, createUser }) 
   expect((await one(w.ravi, w.racks, 'We buy two'))!.kind).toBe('Decision')
 })
 
+test('a reply stays a plain comment, and a note kept to oneself stays a note', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const reply = await say(w.asha, w.racks, 'From Monday', { reply_to: await say(w.asha, w.racks, 'We buy two') })
+  await expectRefused(edit(w.asha, reply, { kind: 'Decision' }), 417)
+  const note = await say(w.asha, w.racks, 'Ask for a discount', { kind: 'Note', only_me: true })
+  await expectRefused(edit(w.asha, note, { kind: 'Decision' }), 417)
+  expect((await one(w.asha, w.racks, 'Ask for a discount'))!).toMatchObject({ kind: 'Note', only_me: true })
+})
+
+test('only a question is passed on or closed', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const comment = await say(w.asha, w.racks, 'We buy two')
+  await expectRefused(close(w.asha, comment), 417)
+  await expectRefused(passOn(w.asha, comment, w.ravi), 417)
+})
+
+test('a request whose body is not JSON, or not an object, is refused as one that says nothing', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  for (const body of ['{ "mode":', '"Muted"']) {
+    const res = await w.asha.fetch(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/follow`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    expect([res.status, await res.text()]).toEqual([417, expect.stringContaining('Choose one of')])
+  }
+})
+
+test('ten people at most are offered to ask', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  for (let n = 1; n <= 11; n++) await createUser({ email: `crowd-${n}@example.test`, fullName: `Crowd Member ${n}`, roles: ['Conv Commenter', 'Conv Reader'] })
+  const { people } = await admin.get<{ people: { label: string }[] }>(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/people?q=Crowd`)
+  expect(people).toHaveLength(10)
+})
+
 describe('being told', () => {
   test('one notice a person: the question first, then the mention, then following', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
@@ -196,6 +227,10 @@ describe('on a record kept in a connected database', () => {
     await admin.post('/api/save_row', { table: 'Data Scope', row: { person: w.ravi.user, allow_table: table, for_value: first } })
     expect((await collected(w.ravi, 'to_me')).items.map((q) => q.content)).toEqual(['Open on Sunday?'])
     expect(await waiting(w.ravi)).toBe(1)
+    // Of everyone's decisions there too, only the one on the record they may open.
+    await say(w.asha, { table, row_id: first }, 'Opens at 10:00', { kind: 'Decision' })
+    await say(w.asha, { table, row_id: second }, 'Closed on Sunday', { kind: 'Decision' })
+    expect((await collected(w.ravi, 'decisions', { reach: 'all' })).items.map((d) => d.content)).toEqual(['Opens at 10:00'])
   })
 })
 
