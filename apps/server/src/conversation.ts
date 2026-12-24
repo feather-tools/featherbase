@@ -15,7 +15,6 @@ import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
 import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
-import { hiddenNotesLeftOut, noteHiddenFrom } from './private-notes'
 import { publishDocEvent, publishUserEvent } from './realtime'
 import { readsRow } from './runtime-mail'
 import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
@@ -49,14 +48,9 @@ async function assertCanBeAsked(person: string, record: Record_, column: string)
 /** A new comment, before it is written. Its record was already opened as the writer. */
 export async function checkNewComment({ row, user, tx }: HookContext): Promise<void> {
   row.kind = given(row.kind) ? row.kind : 'Comment'
-  row.only_me = row.only_me === true
   row.question_state = null
   if (given(row.reply_to)) await checkReply(row, user, tx)
   else if (given(row.reply_as)) throw wrong('Asking again names the question', 'reply_to')
-  if (row.only_me) {
-    if (row.kind !== 'Note' && !given(row.reply_to)) throw wrong('Only a note can be kept to yourself', 'only_me')
-    notWhileActing()
-  }
   if (row.kind !== 'Question') {
     if (given(row.asked_of) || given(row.needed_by)) throw wrong('Only a question names a person and a date', 'kind')
     return
@@ -75,13 +69,10 @@ async function checkReply(row: Row, user: string, tx: Db) {
   const find = async (id: string) => (await tx`select * from comment where row_id = ${id} for update`)[0] as Row | undefined
   let first = await find(String(row.reply_to))
   if (first?.reply_to) first = await find(String(first.reply_to))
-  if (!first || first.ref_table !== row.ref_table || first.ref_name !== row.ref_name || noteHiddenFrom(first, user))
+  if (!first || first.ref_table !== row.ref_table || first.ref_name !== row.ref_name)
     throw wrong('The comment you are replying to is not on this record', 'reply_to')
   row.reply_to = first.row_id
   if (row.kind !== 'Comment') throw wrong('A reply is a plain comment', 'kind')
-  if (row.only_me && first.only_me !== true) throw wrong('Only a note can be kept to yourself', 'only_me')
-  // A thread under a private note is as private as the note.
-  row.only_me = first.only_me === true
   if (row.reply_as !== 'Ask Again') {
     // #1794: nobody says that a reply is an answer: the first one to a waiting question is, unless its asker wrote it.
     row.reply_as = answers(first, user) ? 'Answer' : null
@@ -94,19 +85,18 @@ async function checkReply(row: Row, user: string, tx: Db) {
   if (first.question_state !== 'Answered') throw new AppError('ConflictError', 'Only an answered question can be asked again')
 }
 
-const SETTLED = ['reply_to', 'reply_as', 'asked_of', 'needed_by', 'question_state', 'only_me'] as const
+const SETTLED = ['reply_to', 'reply_as', 'asked_of', 'needed_by', 'question_state'] as const
 const plain = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : given(value) ? String(value) : ''
 
 /** An edit changes a comment's words, and its writer may change what it is; the rest is settled when it is written. */
 export async function checkEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
   const was = old!
   for (const column of SETTLED)
-    if (plain(row[column] ?? (column === 'only_me' ? false : null)) !== plain(was[column])) throw wrong('This can\'t be changed once the comment is written', column)
+    if (plain(row[column]) !== plain(was[column])) throw wrong('This can\'t be changed once the comment is written', column)
   if (row.kind !== was.kind) {
     if (String(was.created_by) !== user) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
     if (was.kind === 'Question' || row.kind === 'Question') throw wrong('A question stays a question, and nothing becomes one later', 'kind')
     if (given(was.reply_to)) throw wrong('A reply is a plain comment', 'kind')
-    if (was.only_me) throw wrong('A note kept to yourself stays a note', 'kind')
   }
   if (row.ref_table !== was.ref_table || row.ref_name !== was.ref_name) {
     const [reply] = await tx`select 1 from comment where reply_to = ${String(was.row_id)} limit 1`
@@ -143,19 +133,17 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
     if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
     await questionMoved([question!.created_by, question!.asked_of], user)
   }
-  if (row.only_me !== true) {
-    const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
-      .map((f) => [String(f.person), f.mode as FollowMode]))
-    for (const person of mentioned)
-      if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, `${who} mentioned you in a comment`)
-    const followers = [...modes].filter(([person, mode]) => mode === 'Following' && person !== user && !told.has(person)).map(([person]) => person)
-    // Each follower is asked whether they still open the record, so not while the record and its thread are held.
-    if (followers.length) await afterDocumentCommit(async () => {
-      const still = new Map<string, string>()
-      for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, `${who} commented on a record you follow`)
-      await tell(still, record, user, sql)
-    })
-  }
+  const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
+    .map((f) => [String(f.person), f.mode as FollowMode]))
+  for (const person of mentioned)
+    if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, `${who} mentioned you in a comment`)
+  const followers = [...modes].filter(([person, mode]) => mode === 'Following' && person !== user && !told.has(person)).map(([person]) => person)
+  // Each follower is asked whether they still open the record, so not while the record and its thread are held.
+  if (followers.length) await afterDocumentCommit(async () => {
+    const still = new Map<string, string>()
+    for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, `${who} commented on a record you follow`)
+    await tell(still, record, user, sql)
+  })
   await tell(told, record, user, tx)
 }
 
@@ -275,7 +263,7 @@ export async function peopleToMention(record: Record_, q: string, user: string) 
 
 /** The columns shapeComments needs, whatever else a query adds. */
 export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
-  comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, comment.no_longer_needed, ${overdue()} as overdue`
+  comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, comment.no_longer_needed, ${overdue()} as overdue`
 
 export const TICKETS_APP = 'tickets'
 const TICKET = 'tickets.ticket'
@@ -343,7 +331,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     row_id: String(row.row_id), content: row.content, created_by: row.created_by, created_at: row.created_at, updated_at: row.updated_at,
     author_name: person(row.created_by).name,
     mentions: mentions(String(row.content)),
-    kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as, only_me: row.only_me,
+    kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as,
     question: row.kind !== 'Question' ? null : {
       state: row.question_state, with: person(row.asked_of), needed_by: row.needed_by, overdue: row.overdue,
       no_longer_needed: row.no_longer_needed == null ? null : { words: row.no_longer_needed || null },
@@ -362,10 +350,9 @@ export const peopleIn = (comments: Awaited<ReturnType<typeof shapeComments>>): s
   ...(question ? [question.with.row_id, ...question.passes.flatMap((pass) => [pass.from.row_id, pass.to.row_id])] : []),
 ])
 
-/** What was replied under these comments, for the same reader. */
-export async function repliesTo(ids: string[], user: string) {
-  return ids.length ? sql`select ${COMMENT_COLUMNS()} from comment where reply_to = any(${ids}) and retired_at is null
-    and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by created_at, row_id` : []
+/** What was replied under these comments. */
+export async function repliesTo(ids: string[]) {
+  return ids.length ? sql`select ${COMMENT_COLUMNS()} from comment where reply_to = any(${ids}) and retired_at is null order by created_at, row_id` : []
 }
 
 // ---- The reminder ----

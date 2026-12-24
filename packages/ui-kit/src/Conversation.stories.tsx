@@ -45,7 +45,7 @@ const FOUND = [ARUN, PRIYA, MEENA, KAVITHA].map((p) => {
 })
 
 function said(row_id: string, by: typeof ARUN, at: string, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
-  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, updated_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more }
+  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, updated_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, question: null, may: ['reply'], ...more }
 }
 
 const warranty = said('Q1', KAVITHA, '2026-12-21T10:10', 'Is this printer still under warranty?', {
@@ -133,13 +133,7 @@ export const ChoosingAPerson: Story = {
   },
 }
 
-export const WritingANote: Story = {
-  args: empty,
-  play: async (context) => {
-    await choose('Note')!(context)
-    await userEvent.selectOptions(within(context.canvasElement).getByRole('combobox', { name: 'Seen by' }), 'me')
-  },
-}
+export const WritingANote: Story = { args: empty, play: choose('Note') }
 
 export const RecordingADecision: Story = { args: empty, play: choose('Decision') }
 
@@ -162,8 +156,8 @@ export const Closed: Story = {
   args: { ...empty, comments: [{ ...warranty, may: ['reply'], question: { ...warranty.question!, state: 'Closed' } }, answer] },
 }
 
-export const NoteOnlyYouSee: Story = {
-  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', only_me: true, may: ['reply', 'edit'] })] },
+export const YourNote: Story = {
+  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', may: ['reply', 'edit'] })] },
 }
 
 export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit', 'make_ticket'] }] }, play: opens('More') }

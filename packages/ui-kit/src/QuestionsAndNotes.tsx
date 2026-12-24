@@ -3,7 +3,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { fmtCount, fmtDate, fmtDay } from './format'
 import { Button } from './Button'
-import { tagClasses } from './Chip'
 import { COMMENTS_TOPIC, useCommentActions } from './Comments'
 import { ContentTabs } from './ContentTabs'
 import type { ConversationComment, ConversationPeople, ConversationPerson } from './Conversation'
@@ -26,7 +25,7 @@ interface Collected { total: number; counts: Record<List, number>; people: Conve
 const LISTS: Record<List, { label: string; heads: string[] }> = {
   to_me: { label: 'Questions To Me', heads: ['Question', 'About', 'Asked By', 'Needed By', 'State'] },
   asked: { label: 'Questions I Asked', heads: ['Question', 'About', 'With', 'Needed By', 'State'] },
-  notes: { label: 'My Notes', heads: ['Note', 'About', 'Written', 'Seen By'] },
+  notes: { label: 'My Notes', heads: ['Note', 'About', 'Written'] },
   decisions: { label: 'Decisions', heads: ['Decision', 'About', 'Decided By', 'On'] },
 }
 const PEOPLE = new Set(['Asked By', 'With', 'Decided By'])
@@ -112,7 +111,7 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
             ...(asks ? [
               <Person key="who" person={list === 'to_me' ? { row_id: item.created_by, name: item.author_name } : item.question!.with} people={data.people} />,
               item.question!.needed_by ? fmtDate(item.question!.needed_by) : '—', <QuestionState key="state" question={item.question!} />,
-            ] : list === 'notes' ? [fmtDay(new Date(item.created_at)), item.only_me ? <span key="seen" className={tagClasses()}>Only you</span> : 'Everyone who can open it']
+            ] : list === 'notes' ? [fmtDay(new Date(item.created_at))]
               : [<Person key="who" person={{ row_id: item.created_by, name: item.author_name }} people={data.people} />, fmtDay(new Date(item.created_at))]),
           ]
           return (

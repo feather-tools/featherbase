@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './Button'
 import { cardClasses } from './Card'
-import { Chip, statusHue, tagClasses, type ChipHue } from './Chip'
+import { Chip, statusHue, type ChipHue } from './Chip'
 import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
 import { MenuButton, MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
@@ -75,7 +75,6 @@ function Head({ comment, people }: { comment: ConversationComment; people: Conve
       {comment.reply_as === 'Ask Again' && <Chip hue="violet">Asked Again</Chip>}
       <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
       <span className="text-xs whitespace-nowrap text-ink-muted" data-testid="activity-time">{fmtInstant(comment.created_at)}</span>
-      {comment.only_me && <span className={tagClasses()}>Only you</span>}
     </div>
   )
 }
@@ -272,8 +271,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     ...(may.includes('make_ticket') ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
     ...(may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
-    // A note only its writer sees keeps its kind: any other would be seen by everyone.
-    ...(may.includes('edit') && comment.kind !== 'Question' && !comment.only_me ? [{ label: 'Change Its Kind', writes: true, onPick: () => start('change_kind') }] : []),
+    ...(may.includes('edit') && comment.kind !== 'Question' ? [{ label: 'Change Its Kind', writes: true, onPick: () => start('change_kind') }] : []),
   ]
   // What only looks (Show Replies, Copy Link) works while viewing as someone; the rest explains instead.
   const writes = { [WRITE_ATTRIBUTE]: '' }

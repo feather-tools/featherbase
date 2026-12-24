@@ -4,7 +4,7 @@ import { Button } from './Button'
 import { cardClasses } from './Card'
 import { ActingMark, ConversationEntry, PersonLink, commentAnchor } from './ConversationEntry'
 import { MentionArea, MenuButton, PersonField, SendHint, filledIn, useCall, useSendKeys, type FoundMention, type FoundPerson } from './ConversationParts'
-import { Field, Select, TextInput } from './Field'
+import { Field, TextInput } from './Field'
 import { fmtInstant } from './format'
 import { ChevronDown } from './icons'
 import { Writes } from './LookOnly'
@@ -38,8 +38,6 @@ export interface ConversationComment {
   /** The comment whose thread this is in; threads are one level deep. */
   reply_to: string | null
   reply_as: 'Answer' | 'Ask Again' | null
-  /** A note only its writer sees. */
-  only_me: boolean
   question: null | {
     state: 'Open' | 'Answered' | 'Closed'
     with: ConversationPerson
@@ -80,7 +78,7 @@ export interface ConversationProps {
   /** The server's word on whether the viewer may write here; without it there is no box to write in. */
   mayComment: boolean
   people?: ConversationPeople
-  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; only_me?: boolean }) => Promise<unknown>
+  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string }) => Promise<unknown>
   /** Resolves to the reply as saved: only the server knows whether it was the answer. */
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<{ reply_as?: string | null } | void>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
@@ -106,7 +104,7 @@ const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
 
 /** The writing box as it was left, under this name among the record's boxes. */
 const NEW = 'new'
-interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string; seenBy: string }
+interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string }
 
 function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void; onPosted: () => void }) {
   const box = useRef<HTMLElement>(null)
@@ -117,8 +115,7 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
   const [text, setText] = useState(left?.text ?? '')
   const [person, setPerson] = useState<FoundPerson | null>(left?.person ?? null)
   const [neededBy, setNeededBy] = useState(left?.neededBy ?? '')
-  const [seenBy, setSeenBy] = useState(left?.seenBy ?? 'all')
-  useEffect(() => { unsent?.keep(NEW, text.trim() ? { kind, text, person, neededBy, seenBy } satisfies NewComment : null) }, [unsent, kind, text, person, neededBy, seenBy])
+  useEffect(() => { unsent?.keep(NEW, text.trim() ? { kind, text, person, neededBy } satisfies NewComment : null) }, [unsent, kind, text, person, neededBy])
   const { placeholder, button } = KINDS[kind]
 
   async function post() {
@@ -128,7 +125,6 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
     const sent = await run(() => onComment({
       kind, content,
       ...(kind === 'Question' && { asked_of: person!.row_id, ...(neededBy && { needed_by: neededBy }) }),
-      ...(kind === 'Note' && seenBy === 'me' && { only_me: true }),
     }))
     if (!sent) return
     // said here too: the person may have left the page while it was on its way
@@ -151,15 +147,9 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
         </>
       )}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Select aria-label="Seen by" className="w-76" disabled={busy} value={kind === 'Note' ? seenBy : 'all'} onChange={(event) => setSeenBy(event.target.value)}>
-          <option value="all">Seen by: Everyone who can open this</option>
-          {kind === 'Note' && <option value="me">Seen by: Only me</option>}
-        </Select>
-        <div className="flex items-center gap-2">
-          <SendHint />
-          <Button {...keys.button} variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <SendHint />
+        <Button {...keys.button} variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
       </div>
     </section>
   )

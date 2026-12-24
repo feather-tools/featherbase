@@ -48,7 +48,7 @@ test('the upgrade makes a private note ordinary, with its thread, files and edit
     expect(JSON.stringify((await activity(other, { table: 'Comment', row_id: note })).versions)).toContain(WORDS)
     expect(await rowsOf(other, COMMENT.listUrl({ fields: ['row_id'], filters: [['row_id', 'in', [note, reply]]] }))).toHaveLength(2)
   }
-  expect(await rowsOf(admin, tableRef('File').listUrl({ filters: [['row_id', '=', 'note-file']] }))).toHaveLength(1)
+  expect(await admin.get(tableRef('File').rowUrl('note-file'))).toMatchObject({ file_name: 'price.txt' })
   // Only for whoever can open the record: Meena can't.
   await expectRefused(w.meena.get(COMMENT.rowUrl(note)), 403)
   expect(await sql`select row_id, created_by, created_at, updated_by, updated_at from comment order by row_id`).toEqual(before)
