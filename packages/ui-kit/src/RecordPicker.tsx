@@ -56,6 +56,15 @@ function useChosenPerson(id: string | null, given: string | null | undefined): {
   return person ? { line: personLine(person.name, person.label, { withEmail: person.alike }), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
 }
 
+/** A record an app's own search found, as the picker offers it. */
+export interface FoundRecord {
+  /** Its row id, which `onChange` is given. */
+  id: string
+  name: string
+  /** What tells it from another of the same name, after it: a person's code and job, say. */
+  detail?: string
+}
+
 export interface RecordPickerProps {
   /** The Table whose rows are offered. */
   table: string
@@ -80,6 +89,10 @@ export interface RecordPickerProps {
   /** Inside a scrolling frame (a grid of nested rows): the list is placed over the page under the box, so the frame
    *  cannot cut it off. */
   floating?: boolean
+  /** The app's own search, in place of the platform's, for a page that offers fewer records than the person could find
+   *  elsewhere. The app's server decides who or what is found; nothing else is offered. Null: too little is typed to
+   *  search by, and the list says `words.start`. */
+  find?: (typed: string) => Promise<readonly FoundRecord[] | null>
   /** Filters every search carries besides the picker's own (#881). */
   filters?: unknown[]
   /** Rows the page has already chosen, left out of what is offered. */
@@ -98,12 +111,12 @@ export interface RecordPickerProps {
   createNew?: ReactNode
   /** What the list says when nothing was found, when the search was refused, and when it failed. A search refused or
    *  failed with no words given offers nothing, as the Admin does. */
-  words?: { none?: string; refused?: string; failed?: string }
+  words?: { none?: string; refused?: string; failed?: string; start?: string }
 }
 
 export function RecordPicker({
   table: target, rowsTable: base, value, onChange, name, label, placeholder, className = inputClasses(), inputProps = {},
-  forFilter = false, pickOnly = false, floating = false, filters: extraFilters = [], exclude = [], anyTable = false,
+  forFilter = false, pickOnly = false, floating = false, find, filters: extraFilters = [], exclude = [], anyTable = false,
   valueLabel: givenLabel, unseen: givenUnseen, ends, createNew, words = {},
 }: RecordPickerProps) {
   const calls = usePlatform()
@@ -138,7 +151,9 @@ export function RecordPicker({
     : own
   const [query, setQuery] = useState<string | null>(null) // null = not searching
   const [open, setOpen] = useState(false)
-  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
+  const [options, setOptions] = useState<{ value: string; label: string; detail?: string }[]>([])
+  // The app's own search has too little to go by.
+  const [tooLittle, setTooLittle] = useState(false)
   // Why the last search offered nothing, when it was refused or failed and the page has words for it.
   const [trouble, setTrouble] = useState<string | null>(null)
   // The chosen row, read as this person: its title names it, and a refusal means they can't read it. Not read when
@@ -212,7 +227,7 @@ export function RecordPicker({
   // A Table named by its title column is searched only once its details have settled: before then the options could
   // only be bare row ids ("TN", "KL"), which a slow connection left on screen (the #1259 flake). Until then the list
   // says Loading….
-  const waitsForTitle = own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch
+  const waitsForTitle = !find && own.labelField === null && own.searchField === 'row_id' && !own.peopleSearch
   const titleSettled = !waitsForTitle || !metaPending
   const latestSettled = useRef(titleSettled)
   latestSettled.current = titleSettled
@@ -232,6 +247,15 @@ export function RecordPicker({
       const picker = latestPicker.current
       const left = new Set(exclude)
       try {
+        if (find) {
+          const found = await find(q)
+          if (version !== searchVersion.current) return
+          setOptions((found ?? []).filter((each) => !left.has(each.id)).map(({ id, name, detail }) => ({ value: id, label: name, detail })))
+          setTooLittle(!found)
+          setTrouble(null)
+          openList()
+          return
+        }
         if (picker.peopleSearch) {
           // Name or email address — never the id. The search answers a few at most, so a page that
           // has left out many may see fewer.
@@ -431,7 +455,7 @@ export function RecordPicker({
               className={pickList.choice(false, 'shrink-0 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none')}
               data-testid="link-option"
             >
-              <span className="min-w-0 flex-1 break-words">{o.label}</span>
+              <span className="min-w-0 flex-1 break-words">{o.label}{o.detail && <span className="text-ink-muted"> · {o.detail}</span>}</span>
               {o.value === value && <Check aria-hidden size={16} className="shrink-0 text-action" />}
             </button>
           ))}
@@ -442,7 +466,7 @@ export function RecordPicker({
             <p role="alert" className="px-3 py-1.5 text-sm text-negative">{trouble}</p>
           )}
           {titleSettled && !trouble && !options.length && (
-            <p className={pickList.empty}>{words.none ?? 'No matches'}</p>
+            <p className={pickList.empty}>{tooLittle ? words.start ?? 'Type to search' : words.none ?? 'No matches'}</p>
           )}
           {!forFilter && !pickOnly && createNew}
         </div>
