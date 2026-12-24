@@ -61,7 +61,7 @@ export function useSendKeys({ oneLine = false } = {}) {
 }
 
 /** The keys that send, beside the button they press. */
-export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' }) {
+export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' | 'close' }) {
   return <span className="text-xs whitespace-nowrap text-ink-subtle">{oneLine ? 'Enter' : MAC ? '⌘ Enter' : 'Ctrl+Enter'} to {verb}</span>
 }
 

@@ -98,7 +98,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   client_script: { ref_table: code, script: text },
   column_def: { '*': code, label: text },
   // #1654: who a question is with; what a comment is and answers.
-  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code },
+  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code, no_longer_needed: text },
   conversation_follow: { ref_table: code, ref_name: on('ref_table'), person: id, mode: code },
   comment_ticket: { comment: code, ticket: code },
   question_pass: { comment: code, from_person: id, to_person: id, words: text },

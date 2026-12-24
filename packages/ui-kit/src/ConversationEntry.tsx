@@ -93,7 +93,7 @@ function Replies({ replies, people }: { replies: ConversationComment[]; people: 
 type Question = NonNullable<ConversationComment['question']>
 
 export function QuestionState({ question }: { question: Question }) {
-  if (question.state === 'Closed') return <StatusPill tone="missing">Closed</StatusPill>
+  if (question.state === 'Closed') return <StatusPill tone="missing">{question.no_longer_needed ? 'Closed without an answer' : 'Closed'}</StatusPill>
   if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
   return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
 }
@@ -112,6 +112,7 @@ function QuestionLine({ question, people }: { question: Question; people: Conver
           {pass.words && <>: “{pass.words}”</>}
         </p>
       ))}
+      {question.no_longer_needed?.words && <p className="text-sm whitespace-pre-wrap wrap-anywhere text-ink-muted">No longer needed: “{question.no_longer_needed.words}”</p>}
     </>
   )
 }
@@ -126,12 +127,12 @@ export interface Draft {
   was?: string
 }
 
-type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'edit' | 'change_kind' | 'ticket'
+type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'close_unanswered' | 'edit' | 'change_kind' | 'ticket'
 type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
 
 /** What the person must be allowed for a form they left to be opened again. */
 const NEEDS: Record<FormKind, ConversationComment['may'][number]> = {
-  reply: 'reply', answer: 'answer', ask_again: 'ask_again', pass_on: 'pass_on', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
+  reply: 'reply', answer: 'answer', ask_again: 'ask_again', pass_on: 'pass_on', close_unanswered: 'close_unanswered', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
 }
 
 /** The kinds a comment may change between; a question is asked, never made from one. */
@@ -182,6 +183,10 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
       hint: `The question moves to their list. ${asker} sees who has it now. Someone who can’t open this record can’t be chosen.`,
       send: () => actions.onPassOn(id, { to: person!.row_id, words: content }), said: `Passed on to ${firstName(person?.label ?? '')}.`,
     },
+    close_unanswered: {
+      label: 'Why It Is No Longer Needed (Optional)', hint: `${firstName(comment.question?.with.name ?? '')} is told that no answer is needed.`, button: 'Close Question',
+      send: () => actions.onClose(id, content), said: 'Question closed.',
+    },
     edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(comment, { content }) },
     change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(comment, { kind: newKind }) },
     ticket: {
@@ -190,11 +195,12 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
     },
   }
   const form = FORMS[kind]
+  const optional = kind === 'pass_on' || kind === 'close_unanswered'
   async function save() {
-    if (!filledIn(box.current) || (!content && kind !== 'pass_on' && kind !== 'change_kind')) return
+    if (!filledIn(box.current) || (!content && !optional && kind !== 'change_kind')) return
     if (await run(form.send)) onDone(form.said)
   }
-  const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' && !draft }
+  const field = { value: text, readOnly: busy, required: !optional, autoFocus: kind !== 'pass_on' && !draft }
   return (
     <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2">
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
@@ -204,7 +210,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
           <Field label={form.label} hint={form.hint}>
             {oneLine
               ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
-              : <MentionArea {...field} onText={setText} findMentions={actions.findMentions} />}
+              : <MentionArea {...field} onText={setText} findMentions={kind === 'close_unanswered' ? undefined : actions.findMentions} />}
           </Field>
         )}
       {kind === 'edit' && !busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of the ones above.</Notice>}
@@ -212,7 +218,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
       <div className="flex flex-wrap items-center gap-2">
         <Button {...keys.button} variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
-        {kind !== 'change_kind' && <SendHint oneLine={oneLine} verb={kind === 'edit' ? 'save' : 'send'} />}
+        {kind !== 'change_kind' && <SendHint oneLine={oneLine} verb={kind === 'edit' ? 'save' : kind === 'close_unanswered' ? 'close' : 'send'} />}
       </div>
     </div>
   )
@@ -296,6 +302,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
                 {threadOpen ? 'Hide' : 'Show'} {rest.length} {rest.length === 1 ? 'Reply' : 'Replies'}
               </Button>
             )}
+            {may.includes('close_unanswered') && <Button {...writes} disabled={closing.busy} onClick={() => start('close_unanswered')}>Close Question</Button>}
             {/* Only the person it is with may pass it on, so for them answering is the main thing to do. */}
             {may.includes('answer') && <Button {...writes} {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('answer')}>Answer</Button>}
             {may.includes('pass_on') && <Button {...writes} disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}

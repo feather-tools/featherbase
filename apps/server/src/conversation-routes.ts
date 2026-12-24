@@ -14,7 +14,7 @@ conversationRoutes.post('/api/conversation/:table/:name/follow', async (c) =>
 conversationRoutes.get('/api/conversation/:table/:name/people', async (c) =>
   c.json({ people: await (c.req.query('for') === 'mention' ? peopleToMention : peopleToAsk)({ table: c.req.param('table'), row_id: c.req.param('name') }, c.req.query('q') ?? '', who(c)) }))
 conversationRoutes.post('/api/questions/:id/pass_on', async (c) => c.json(await passQuestionOn(c.req.param('id'), await body(c), who(c))))
-conversationRoutes.post('/api/questions/:id/close', async (c) => c.json(await closeQuestion(c.req.param('id'), who(c))))
+conversationRoutes.post('/api/questions/:id/close', async (c) => c.json(await closeQuestion(c.req.param('id'), await body(c), who(c))))
 
 conversationRoutes.post('/api/comments/:id/ticket', async (c) => c.json(await makeTicketFrom(c.req.param('id'), (await body(c)).title, who(c))))
 

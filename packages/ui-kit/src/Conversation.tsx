@@ -47,9 +47,11 @@ export interface ConversationComment {
     needed_by: string | null
     overdue: boolean
     passes: { from: ConversationPerson; to: ConversationPerson; words: string | null; at: string }[]
+    /** Closed by its asker before anybody answered, and why (#1787). */
+    no_longer_needed?: { words: string | null } | null
   }
   /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. */
-  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'ask_again' | 'edit' | 'make_ticket')[]
+  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'close_unanswered' | 'ask_again' | 'edit' | 'make_ticket')[]
   /** The tickets made from it, where the page knows them. */
   became?: { table: string; row_id: string; name: string; status?: string }[]
 }
@@ -80,7 +82,8 @@ export interface ConversationProps {
   onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; only_me?: boolean }) => Promise<unknown>
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Answer' | 'Ask Again' }) => Promise<unknown>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
-  onClose: (commentId: string) => Promise<unknown>
+  /** `noLongerNeeded`: why, or nothing, for a question that still waits. */
+  onClose: (commentId: string, noLongerNeeded?: string) => Promise<unknown>
   onEdit: (comment: ConversationComment, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */

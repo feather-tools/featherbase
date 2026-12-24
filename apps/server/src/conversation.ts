@@ -211,11 +211,21 @@ export function passQuestionOn(id: string, input: { to?: unknown; words?: unknow
   })
 }
 
-export function closeQuestion(id: string, user: string) {
+/** Its asker closes a question once it is answered. With `no_longer_needed`, the words on why or none, they close one that
+ *  still waits instead; one answered meanwhile stays, so the answer is read first (#1787). */
+export function closeQuestion(id: string, input: { no_longer_needed?: unknown }, user: string) {
+  const unanswered = typeof input.no_longer_needed === 'string'
+  const words = unanswered ? String(input.no_longer_needed).trim() : null
   return onQuestion(id, user, async (question) => {
     if (String(question.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can close the question')
-    if (question.question_state !== 'Answered') throw new AppError('ConflictError', question.question_state === 'Closed' ? 'This question is already closed' : 'This question has no answer yet')
-    await sql`update comment set question_state = 'Closed' where row_id = ${id}`
+    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question is already closed')
+    if (unanswered) await assertPermission(user, 'Comment', 'create')
+    if (unanswered && question.question_state !== 'Open') throw new AppError('ConflictError', 'This question has an answer now. Read it, then close the question.')
+    if (!unanswered && question.question_state !== 'Answered') throw new AppError('ConflictError', 'This question has no answer yet')
+    await sql`update comment set question_state = 'Closed', no_longer_needed = ${words} where row_id = ${id}`
+    const [record, asked] = [recordOf(question), String(question.asked_of)]
+    if (unanswered && await readsRow(asked, record.table, record.row_id))
+      await tell(new Map([[asked, `${await writerName(user, sql)} closed a question to you. No answer is needed${words ? `: ${words}` : '.'}`]]), record, user, sql)
   })
 }
 
@@ -258,7 +268,7 @@ export async function peopleToMention(record: Record_, q: string, user: string) 
 
 /** The columns shapeComments needs, whatever else a query adds. */
 export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
-  comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, ${overdue()} as overdue`
+  comment.only_me, comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, comment.no_longer_needed, ${overdue()} as overdue`
 
 export const TICKETS_APP = 'tickets'
 const TICKET = 'tickets.ticket'
@@ -316,6 +326,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
       ...(commenter ? ['reply'] : []),
       ...(commenter && is('Open') ? ['answer'] : []),
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
+      ...(!looking && is('Open') && mine && commenter ? ['close_unanswered'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
       ...(editor && mine ? ['edit'] : []),
       ...(ticketer ? ['make_ticket'] : []),
@@ -328,6 +339,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as, only_me: row.only_me,
     question: row.kind !== 'Question' ? null : {
       state: row.question_state, with: person(row.asked_of), needed_by: row.needed_by, overdue: row.overdue,
+      no_longer_needed: row.no_longer_needed == null ? null : { words: row.no_longer_needed || null },
       passes: passes.filter((pass) => pass.comment === row.row_id)
         .map((pass) => ({ from: person(pass.from_person), to: person(pass.to_person), words: pass.words, at: pass.passed_at })),
     },

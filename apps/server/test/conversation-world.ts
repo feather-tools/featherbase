@@ -42,7 +42,7 @@ export const answer = (who: TestClient, record: Place, question: string, content
 export const passOn = (who: TestClient, question: string, to: TestClient, words?: string) => who.post(`/api/questions/${question}/pass_on`, { to: to.user, words })
 export const close = (who: TestClient, question: string) => who.post(`/api/questions/${question}/close`, {})
 /** Closes a question nobody answered; `words` say why, and may be empty. */
-export const closeUnanswered = (who: TestClient, question: string, words = '') => who.post(`/api/questions/${question}/close`, { words })
+export const closeUnanswered = (who: TestClient, question: string, words = '') => who.post(`/api/questions/${question}/close`, { no_longer_needed: words })
 export const follow = (who: TestClient, record: Place, mode: string) => who.post(`/api/conversation/${at(record)}/follow`, { mode })
 
 export const activity = (who: TestClient, record: Place) => who.get<{ comments: Shaped[]; follow: string; people: Record<string, { can_open: boolean; name?: string; label?: { code?: string } }>; versions: { data: { changed: [string, unknown, unknown][] } }[] }>(`/api/activity/${at(record)}`)
