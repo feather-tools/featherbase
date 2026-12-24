@@ -613,6 +613,12 @@ describe('a job that reads every row of its app\'s Tables', () => {
     expect(JSON.parse(String(run.result)).sort()).toEqual(['Bottom', 'Top'])
   })
 
+  test('a settings Table of its own is refused when the app loads: it has no rows', async () => {
+    const extra = { ...PRIVATE, tables: [...PRIVATE.tables, { name: `${APP}.settings`, label: 'Settings', kind: 'settings', columns: [{ column_name: 'body', column_type: 'Data' }] }] }
+    const job: Job = { ...readAll, readsAllRows: [`${APP}.settings`] }
+    expect(await discoverPackages([await writeApp({ jobs: [job], extra })])).toEqual([expect.objectContaining({ error: expect.stringContaining(`The job read_all may read every row only of stored Tables, not ${APP}.settings`) })])
+  })
+
   test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {
     const readPeople: Job = { name: 'read_other', cadence: 'daily', description: 'Reads people.', readsAllRows: ['Person'] }
     expect(await discoverPackages([await writeApp({ jobs: [readPeople], extra: PRIVATE })])).toEqual([])

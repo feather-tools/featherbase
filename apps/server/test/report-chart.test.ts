@@ -172,3 +172,8 @@ describe('RPT-006: report charts', () => {
     await expect(runReportChart({ report: REPORT, group_by: 'nope' }, 'Administrator')).rejects.toMatchObject({ type: 'ValidationError' })
   })
 })
+
+test('a chart of values the report does not have is refused, naming the column', async ({ admin }) => {
+  await setup(admin)
+  await expect(runReportChart({ report: REPORT, label_field: 'region', value_field: 'nope' }, 'Administrator')).rejects.toMatchObject({ type: 'ValidationError', fields: { nope: 'Unknown field nope' } })
+})

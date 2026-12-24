@@ -1,13 +1,14 @@
 // #1744: what the pane does as the record changes under it, or can't be read again, and where the keyboard is. Over the
 // in-process server, on a page of no app's own: the pane belongs to the platform's bar.
-import { act, fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { withOpenRecord } from 'shared'
+import { rowHref, withOpenRecord } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole, makeTable } from 'server/test/fixtures'
+import { PlatformProvider, RecordPagesProvider, thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import { clearSession } from '../src/lib/api'
 import { test, expect } from './pg-test'
-import { barOver, closeBar, noRecordOpen, paneRoot, recordOpen } from './app-with-bar'
+import { barOver, closeBar, left, noRecordOpen, paneRoot, recordOpen } from './app-with-bar'
 
 const APP = { name: 'planner', title: 'Planner' }
 const LKS = withOpenRecord('/planner/', { table: 'Store', row: 'LKS' })
@@ -197,3 +198,63 @@ test('Escape puts a menu inside the pane away, and only the menu', async ({ admi
   await waitFor(() => expect(record.queryByRole('menu')).toBeNull())
   await recordOpen(/^Lakeside/)
 }, 30_000)
+
+test('closing leaves the focus where the person has it on the page', async ({ admin }) => {
+  await lakeside(admin)
+  const search = document.createElement('input')
+  document.body.append(search)
+  search.focus()
+  act(() => { window.history.pushState(null, '', '/planner/jobs') })
+  await noRecordOpen()
+  expect(search).toHaveFocus()
+  search.remove()
+}, 30_000)
+
+test("the record's page in the Admin opens in place of the app, or in a tab of its own", async ({ admin }) => {
+  const record = await lakeside(admin)
+  const link = await record.findByRole('link', { name: 'Open In The Admin' }, { timeout: 8000 })
+  expect(link).toHaveAttribute('href', rowHref('Store', 'LKS'))
+  // The browser's own: it opens the tab.
+  const stop = (e: Event) => { stopped.push(e.defaultPrevented); e.preventDefault() }
+  const stopped: boolean[] = []
+  window.addEventListener('click', stop)
+  fireEvent.click(link, { metaKey: true })
+  expect([stopped, left]).toEqual([[false], []])
+  fireEvent.click(link)
+  window.removeEventListener('click', stop)
+  await waitFor(() => expect(left).toEqual([rowHref('Store', 'LKS')]))
+}, 30_000)
+
+test('a linked record the person may not read is neutral words, and one the app has a page for opens there', async ({ admin, createUser }) => {
+  await makeTable(admin, { name: 'Region', id_pattern: 'prompt', title_column: 'region_name', columns: ['region_name'] })
+  await admin.post('/api/save_row', { table: 'Region', row: { row_id: 'WST', region_name: 'West' } })
+  await admin.post('/api/table_def', { name: 'Store', id_pattern: 'prompt', title_column: 'store_name', columns: [
+    { column_name: 'store_name', column_type: 'Data' }, { column_name: 'region', label: 'Region', column_type: 'Reference', reference_table: 'Region' },
+  ] })
+  await admin.post('/api/save_row', { table: 'Store', row: { row_id: 'LKS', store_name: 'Lakeside', region: 'WST' } })
+  await grantRole(admin, { role: 'Store Reader', table: 'Store', can_read: true })
+  window.history.replaceState(null, '', LKS)
+  // The app's own screens say where they open a region. This process has the Admin's code in it too; the page has not.
+  thisPageIsTheAdmin(false)
+  const app = render(<PlatformProvider calls={{} as never}><RecordPagesProvider pageFor={(table, row) => (table === 'Region' ? `/planner/regions/${row}` : undefined)}><p>Planner</p></RecordPagesProvider></PlatformProvider>)
+  barOver(APP, admin)
+  const record = await recordOpen(/^Lakeside/)
+  expect(await record.findByRole('link', { name: /West/ }, { timeout: 8000 })).toHaveAttribute('href', '/planner/regions/WST')
+  barOver(APP, await createUser({ email: 'store-reader@example.test', roles: ['Store Reader'] }))
+  const theirs = await recordOpen(/^Lakeside/)
+  await theirs.findByText('Not visible to you', {}, { timeout: 8000 })
+  expect(theirs.queryByRole('link', { name: /West/ })).toBeNull()
+  app.unmount()
+  thisPageIsTheAdmin()
+}, 40_000)
+
+test("a person's new name is read again wherever the open record shows it", async ({ admin, createUser }) => {
+  const other = await createUser({ email: 'renamed@example.test', roles: [] })
+  await admin.post('/api/save_row', { table: 'Person', row: { ...await admin.get<object>(`/api/table/Person/${other.user}`), full_name: 'Asha Before' } })
+  window.history.replaceState(null, '', withOpenRecord('/planner/', { table: 'Person', row: other.user! }))
+  barOver(APP, admin)
+  await recordOpen(/^Asha Before/)
+  await admin.post('/api/save_row', { table: 'Person', row: { ...await admin.get<object>(`/api/table/Person/${other.user}`), full_name: 'Asha After' } })
+  await comeBack()
+  await recordOpen(/^Asha After/)
+}, 40_000)

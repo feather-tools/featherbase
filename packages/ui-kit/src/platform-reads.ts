@@ -125,10 +125,9 @@ export function useSteadyRead<T>(path: string | null, { topics, about = '', refr
 
 /** The address of a page of a Table's rows, as this person may read them. */
 export function rowsPath(table: string, ask: {
-  filters?: unknown[]; fields?: string[]; order_by?: string; limit_start?: number; limit_page_length?: number; with_retired?: boolean
+  filters?: unknown[]; fields?: string[]; order_by?: string; limit_start?: number; limit_page_length?: number
 }): string {
   const query = new URLSearchParams()
-  if (ask.with_retired) query.set('with_retired', 'true')
   if (ask.filters?.length) query.set('filters', JSON.stringify(ask.filters))
   if (ask.fields?.length) query.set('fields', JSON.stringify(ask.fields))
   if (ask.order_by) query.set('order_by', ask.order_by)

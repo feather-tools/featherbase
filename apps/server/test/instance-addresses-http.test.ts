@@ -326,6 +326,31 @@ describe('landing after sign-in', () => {
     expect(body.landing).toBe(ROOT)
   })
 
+  test('on the admin address, a person who can open only an app open to everyone is handed to its address', async ({ api, admin }) => {
+    const { discoverPackages } = await import('../src/runtime-packages')
+    const { resolve } = await import('node:path')
+    expect(await discoverPackages([resolve('../..', 'test-apps/fixtures/dash-stand-in')])).toEqual([])
+    await admin.post('/api/install_app', { name: 'dash' })
+    const visitor = await personWith(admin, 'visitor.handed', [])
+    const { body } = await signIn(api, ADMIN, visitor.usr)
+    expect(body.handoff).toMatch(new RegExp(`^${DASH}/api/handoff/start\\?ticket=`))
+  })
+
+  test('a person whose own roles reach two apps lands on the first by title', async ({ api, admin }) => {
+    const { discoverPackages } = await import('../src/runtime-packages')
+    const { resolve } = await import('node:path')
+    expect(await discoverPackages(['dash-stand-in', 'bar-proof'].map((app) => resolve('../..', 'test-apps/fixtures', app)))).toEqual([])
+    for (const name of ['dash', 'barproof']) await admin.post('/api/install_app', { name })
+    await sql`delete from permission where ref_table = 'dash.note' and role = 'All'`
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: VIEWER } })
+    await grantRole(admin, { table: 'dash.note', role: VIEWER, can_read: true })
+    const id = await makePerson({ email: 'both.apps@example.com', full_name: 'Both Apps', roles: [{ role: VIEWER }, { role: 'Bar Reader' }] })
+    await admin.post('/api/set_password', { user: id, password: 'landing-pw-1' })
+    // "Bar proof" comes before "Dash stand-in", and has no address of its own.
+    const { body } = await signIn(api, ADMIN, 'both.apps@example.com')
+    expect([body.landing, body.handoff]).toEqual(['/barproof/', undefined])
+  })
+
   test('a Google sign-in on the admin address hands an app reader to the app address', async ({ api, admin }) => {
     await setGoogleOpen()
     await viewerRole(admin)

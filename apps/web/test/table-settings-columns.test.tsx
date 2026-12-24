@@ -14,6 +14,8 @@ import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
 import { test, expect, renderApp } from './pg-test'
 import { ANY_TABLE_LINK } from '../src/components/ColumnParts'
+import { columnsModeOf } from '../src/components/TableSettingsColumns'
+import type { TableMeta } from '../src/lib/meta'
 import { openListMenu } from './list-menus'
 
 const DT = 'Ce Zones'
@@ -221,6 +223,50 @@ test('an In List tick moves the moment it is clicked, before the save returns', 
   await user.click(inListTick('Pop'))
   expect(inListTick('Pop')).not.toBeChecked()
   await waitFor(async () => expect((await columnOf(admin, 'pop'))?.in_list_view).toBe(false), W)
+})
+
+test("a column's pane has its choices, In List and Required, each saved as it is changed", async ({ admin }) => {
+  await seed(admin, { columns: [{ column_name: 'glor', column_type: 'Data' }, { column_name: 'pop', column_type: 'Int' }, { column_name: 'stage', label: 'Stage', column_type: 'Choice', choices: 'New\nDone', in_list_view: true }] })
+  const user = userEvent.setup()
+  await openSettings(admin)
+  const stage = await openColumn('stage', 'Stage')
+  await user.type(stage.getByLabelText('Choices'), '\nLate')
+  await user.click(stage.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await columnOf(admin, 'stage'))?.choices).toBe('New\nDone\nLate'), W)
+  const tick = async (name: string) => {
+    await waitFor(() => expect(stage.getByRole('checkbox', { name })).not.toHaveAttribute('aria-busy'), W)
+    await user.click(stage.getByRole('checkbox', { name }))
+  }
+  await tick('In List')
+  await waitFor(async () => expect(await columnOf(admin, 'stage')).toMatchObject({ in_list_view: false }), W)
+  await tick('Required')
+  await waitFor(async () => expect(await columnOf(admin, 'stage')).toMatchObject({ in_list_view: false, reqd: true }), W)
+})
+
+test('Remove Column is left with Escape, Cancel or a click outside it, and the column stays', async ({ admin }) => {
+  await seed(admin)
+  const user = userEvent.setup()
+  await openSettings(admin)
+  const glor = await openColumn('glor', 'Glor')
+  const ask = async () => { await user.click(glor.getByTestId('remove-column')); return screen.getByTestId('remove-column-dialog') }
+  const gone = () => expect(screen.queryByTestId('remove-column-dialog')).toBeNull()
+  await ask()
+  await user.keyboard('a{Escape}')
+  gone()
+  const dialog = await ask()
+  await user.click(dialog)
+  expect(dialog).toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  gone()
+  await user.click((await ask()).parentElement!)
+  gone()
+  // Escape closed the question, not the pane under it.
+  expect(screen.getByRole('complementary', { name: 'Glor' })).toBeInTheDocument()
+  expect(await columnOf(admin, 'glor')).toBeDefined()
+})
+
+test('a Table the system writes offers no Columns list', () => {
+  expect(columnsModeOf({ name: 'Audit Copy', kind: 'table', system_written: true, columns: [] } as unknown as TableMeta)).toBeNull()
 })
 
 // #1024: the name people see for a Table's rows, chosen in a column's pane with Names Each Row.

@@ -30,7 +30,7 @@ export function CopySchedule({ table }: { table: string }) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-2">
           Refresh automatically
-          <Select aria-label="Refresh automatically" disabled={busy || schedule.isPending || schedule.isError}
+          <Select className="w-auto" aria-label="Refresh automatically" disabled={busy || schedule.isPending || schedule.isError}
             value={current?.enabled ? current.cadence : 'off'}
             onChange={(e) => { const value = e.target.value; void save(value === 'off' ? current?.cadence ?? 'hourly' : value, value !== 'off') }}>
             <option value="off">Off</option>

@@ -116,3 +116,19 @@ test('a tick the network drops says it could not save, and goes back', async ({ 
   await waitFor(() => expect(access().getByRole('checkbox', { name: `Change: ${ROLE}` })).not.toBeChecked())
   expect(await stored(admin)).toEqual([expect.objectContaining({ can_read: true, can_write: false })])
 })
+
+test("a role opens in its own pane, where a right is ticked too", async ({ admin }) => {
+  await seed(admin, { granted: true })
+  await openSettings(admin)
+  await userEvent.click(await screen.findByTestId(`role-open-${ROLE}`, {}, W))
+  const pane = within(await screen.findByRole('complementary', { name: ROLE }))
+  await userEvent.click(pane.getByRole('checkbox', { name: 'Change' }))
+  await waitFor(async () => expect(await stored(admin)).toEqual([expect.objectContaining({ can_read: true, can_write: true })]), W)
+})
+
+test("This Table links to the Table's views", async ({ admin }) => {
+  await seed(admin)
+  await admin.post('/api/table_def', { name: 'Pm North Depots', kind: 'view', view_of: DT, view_filters: [['depot', '=', 'North']] })
+  await openSettings(admin)
+  expect(await screen.findByRole('link', { name: 'Pm North Depots' }, W)).toHaveAttribute('href', tableHref('Pm North Depots'))
+})

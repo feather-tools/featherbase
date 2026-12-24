@@ -1,4 +1,5 @@
-// #1348 the calmer look: the shared primitives separate with fills and shadow, never a line. Board 1
+// #1348 the calmer look: the shared primitives separate with fills and shadow; a line is only for what a person
+// types into (#1797). Board 1
 // (Visual System) of docs/design/mockups/look-and-relationships.html. jsdom computes no stylesheet, so these
 // read the class recipes; the verifier checks the drawn result against the boards.
 import { readFileSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import {
-  buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses,
+  buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses, TextArea,
 } from '@featherbase/ui-kit'
 
 const classes = (s: string) => s.split(' ')
@@ -19,7 +20,7 @@ describe('buttons are fills', () => {
     expect(c).toEqual(expect.arrayContaining(['bg-fill', 'hover:bg-fill-hover', 'font-medium']))
     expect(drawsALine(c)).toBe(false)
   })
-  test('a button and an icon button show focus as the same 1.5px outline as an input', () => {
+  test('a button and an icon button show focus as a 1.5px outline', () => {
     expect(classes(buttonClasses())).toEqual(expect.arrayContaining(['focus-visible:outline-[1.5px]', 'focus-visible:outline-focus']))
     expect(classes(iconButtonClasses())).toEqual(expect.arrayContaining(['focus-visible:outline-[1.5px]', 'focus-visible:outline-focus']))
   })
@@ -38,20 +39,32 @@ describe('buttons are fills', () => {
   })
 })
 
-describe('inputs are fills; focus is the only outline', () => {
-  test('a text box is grey-filled with no edge', () => {
+describe('a field is white with a line (#1797)', () => {
+  test('a text box is the surface colour with the control edge, darker under the pointer', () => {
     const c = classes(inputClasses())
-    expect(c).toEqual(expect.arrayContaining(['bg-fill', 'border-transparent']))
-    expect(c).not.toContain('border-border-control')
+    expect(c).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-border-control', 'hover:border-ink-muted']))
+    expect(c).not.toContain('bg-fill')
   })
-  test('focus draws a 1.5px outline in the focus colour, and no ring', () => {
+  test('focus turns the line blue and thicker, with no ring', () => {
     const c = classes(inputClasses())
     // outline-solid: focus:outline-hidden sets Tailwind's outline-style variable to none, which the width alone reads.
-    expect(c).toEqual(expect.arrayContaining(['focus-visible:outline-[1.5px]', 'focus-visible:outline-solid', 'focus-visible:outline-focus']))
+    expect(c).toEqual(expect.arrayContaining(['focus-visible:border-focus', 'focus-visible:outline-1', 'focus-visible:outline-solid', 'focus-visible:outline-focus']))
     expect(c.some((x) => x.includes('ring'))).toBe(false)
+  })
+  test('a switched-off field is a grey fill with no line, so it never looks ready to type in', () => {
+    expect(classes(inputClasses())).toEqual(expect.arrayContaining(['disabled:bg-fill', 'disabled:border-transparent']))
   })
   test('a field with an error still says so with a red edge', () => {
     expect(classes(inputClasses())).toContain('aria-invalid:border-negative')
+  })
+})
+
+describe('a long text grows with its words (#1797)', () => {
+  test('from two lines to a limit, then it scrolls, and keeps the field\'s own look', () => {
+    render(<TextArea aria-label="Description" className="mb-3" />)
+    const c = classes(screen.getByRole('textbox', { name: 'Description' }).className)
+    expect(c).toEqual(expect.arrayContaining(['field-sizing-content', 'min-h-16', 'max-h-80', 'bg-surface', 'border-border-control', 'mb-3']))
+    expect(c).not.toContain('min-h-control')
   })
 })
 

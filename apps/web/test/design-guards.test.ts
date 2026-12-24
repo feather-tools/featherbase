@@ -523,9 +523,11 @@ describe('the Admin shell', () => {
   })
 
   test("the Select primitive hides the browser's arrow and draws the chevron", () => {
-    const field = source('../../packages/ui-kit/src/Field.tsx')
-    expect(field).toMatch(/appearance-none/)
-    expect(field).toMatch(/<ChevronDown[\s\S]*?pointer-events-none/)
+    const dropdown = source('../../packages/ui-kit/src/Dropdown.tsx')
+    expect(dropdown).toMatch(/appearance: 'none'/)
+    expect(dropdown).toMatch(/backgroundImage: 'var\(--image-chevron\)'/)
+    // One for each theme, as the tokens are.
+    expect(CSS.match(/--image-chevron: url\(/g)).toHaveLength(2)
   })
 })
 

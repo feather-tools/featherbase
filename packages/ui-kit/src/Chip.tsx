@@ -45,6 +45,9 @@ export function statusHue(value: string): 'green' | 'amber' | 'grey' | null {
   return null
 }
 
+/** The dot of a status, alone: a choice in a list (Dropdown). */
+export const statusDotClasses = (hue: string | undefined) => (hue && hue in HUE ? HUE[hue as ChipHue].dot : undefined)
+
 /** The chip's look, for an element that must stay its own (a RecordLink drawn as a chip). */
 export function chipClasses({ hue, compact = false, className }: { hue: ChipHue; compact?: boolean; className?: string }): string {
   return cx(
