@@ -299,9 +299,12 @@ export function RecordPicker({
   }
 
   const person = useChosenPerson(picker.peopleSearch && value ? String(value) : null, givenLabel)
+  // The box keeps the words its person was just picked by: they told two of a name apart. A page read afresh asks again.
+  const [picked, setPicked] = useState<{ value: string; label: string; detail?: string } | null>(null)
+  const line = givenLabel === undefined && picked && picked.value === value ? [picked.label, picked.detail].filter(Boolean).join(' · ') : person.line
   const valueLabel = picker.peopleSearch
     // A list filter keeps the name alone.
-    ? (forFilter ? person.name : person.line)
+    ? (forFilter ? person.name : line)
     : givenLabel !== undefined ? givenLabel
     : picker.labelField && chosen.data ? String(chosen.data[picker.labelField] ?? '') || null : null
   // #881: the Table is the reader's only clue; the row's name stays private.
@@ -330,7 +333,8 @@ export function RecordPicker({
       </div>
     )
 
-  function pick(option: { value: string; label: string }) {
+  function pick(option: { value: string; label: string; detail?: string }) {
+    setPicked(option)
     onChange(option.value, option.label)
     setQuery(null)
     setOpen(false)
@@ -384,7 +388,7 @@ export function RecordPicker({
         placeholder={forFilter ? `Filter ${fieldName}…` : placeholder ?? `Search ${fieldName}…`}
         value={shown}
         // A person's line can be longer than its box.
-        title={picker.peopleSearch && query === null ? person.line ?? undefined : undefined}
+        title={picker.peopleSearch && query === null ? line ?? undefined : undefined}
         onMouseDown={() => { clicked.current = true }}
         // Focus doesn't fire again on a box that kept it, as after Escape.
         onClick={() => { if (!open) search(query ?? (picker.labelField ? '' : shown)) }}
