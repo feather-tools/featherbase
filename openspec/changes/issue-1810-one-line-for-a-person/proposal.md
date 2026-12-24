@@ -8,7 +8,7 @@ The same person reads differently from one place to the next. On Link MotherDuck
 - It is the same for a person being chosen and one already chosen or linked.
 - The code is the one the app that describes people gives, where the viewer may read it. Without that, it is the identifier systems' own.
 - A person is found by either code.
-- Someone the app says is not staff reads **External · Consultant** (or Vendor), in place of code, role and place. "Not on the staff list" goes.
+- Someone the app says is not staff reads **Consultant** or **Vendor**, by their External Label, or **External** with none, in place of code, role and place. "Not on the staff list" goes.
 - **Unchanged**: someone who may not read a person's record sees the name and email, and the role and place only to tell two people with one name apart.
 - An app that describes people that is slow, failing or missing leaves out what it would have said, and holds nothing up.
 - A name inside a sentence or a list column stays a name.

@@ -1,12 +1,12 @@
 // #1345: the words beside a person's name, the one place they are put together,
 // so every surface reads alike. Made-up people.
 import { describe, expect, test } from 'vitest'
-import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personMetaShort, personMetaText } from '../src/person-label'
+import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personMetaText } from '../src/person-label'
 
 describe('personMeta', () => {
-  test('code · role · place, each where known; with none of them, the email', () => {
-    expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier · Hill Road')
-    expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager · North')
+  test('code · role at place, each where known; with none of them, the email', () => {
+    expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier at Hill Road')
+    expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager at North')
     expect(personMetaText({ code: 'TN-1' })).toBe('TN-1')
     expect(personMetaText({ email: 'a@example.test' })).toBe('a@example.test')
     expect(personMeta(undefined)).toEqual([])
@@ -24,22 +24,31 @@ describe('personMeta', () => {
     expect(personMeta({ standing: 'left', left_on: '2026-03-12' }).map((p) => p.kind)).toEqual(['standing', 'left'])
   })
 
-  test('a Consultant or Supplier with their company', () => {
+  test('someone from outside reads what they are in place of code, role and place, with their company where it is known', () => {
+    expect(personMetaText({ standing: 'consultant', email: 'kavya@example.test' })).toBe('Consultant')
     expect(personMetaText({ standing: 'consultant', company: 'Made-up Advisory' })).toBe('Consultant · Made-up Advisory')
-    expect(personMetaText({ standing: 'supplier' })).toBe('Supplier')
+    expect(personMetaText({ standing: 'vendor', code: 'X-1', role: 'Cashier', place: 'Hill Road' })).toBe('Vendor')
+    expect(personMetaText({ standing: 'external', email: 'nila@example.test' })).toBe('External')
+    expect(personMetaText({ standing: 'external', email: 'nila@example.test' }, { withEmail: true })).toBe('External · nila@example.test')
   })
 
-  test('someone on the staff reads as code · role · place', () => {
+  test('someone on the staff with no role known reads as code · place', () => {
     expect(personMetaText({ standing: 'current', code: 'TN-1', place: 'Hill Road' })).toBe('TN-1 · Hill Road')
   })
 })
 
-describe('personMetaShort', () => {
-  test('(code · place) for activity lines, or nothing', () => {
-    expect(personMetaShort({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('(TN-1 · Hill Road)')
-    expect(personMetaShort({ standing: 'left', code: '3990' })).toBe('(Former Staff · 3990)')
-    expect(personMetaShort({ email: 'a@example.test' })).toBe('')
-    expect(personMetaShort(undefined)).toBe('')
+describe('personLine', () => {
+  test('the name, then the words beside it, then what found them where the line does not say it', () => {
+    const arun = { code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside', email: 'arun@example.test' }
+    expect(personLine('Arun Prakash', arun)).toBe('Arun Prakash · KL-RR-0001 · Staff at Lakeside')
+    expect(personLine('Arun Prakash', undefined)).toBe('Arun Prakash')
+    expect(personLine('', { email: 'a@example.test' })).toBe('a@example.test')
+    expect(personLine('', undefined)).toBe('(no name)')
+    expect(personLine('Arun Prakash', arun, { withEmail: true, also: '@arun' })).toBe('Arun Prakash · KL-RR-0001 · Staff at Lakeside · arun@example.test · @arun')
+  })
+  test('a code that found them is not said twice, with or without its prefix', () => {
+    expect(personLine('Arun Prakash', { code: 'KL-RR-0001' }, { also: 'RR-0001' })).toBe('Arun Prakash · KL-RR-0001')
+    expect(personLine('Arun Prakash', { code: 'KL-RR-0001' }, { also: 'RR-0002' })).toBe('Arun Prakash · KL-RR-0001 · RR-0002')
   })
 })
 

@@ -2,7 +2,7 @@
 
 ### Requirement: A person reads the same wherever they are described
 
-Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to a viewer who may read that person's record. It SHALL be the same for a person being chosen, one already chosen on a record and one linked to something. A part that is not known, or that the viewer may not read, is left out; with none of them, the email. Someone who has left reads Former Staff, the day they left and their code. Where two people in a list would read the same, each SHALL also show their email. A name inside a sentence or a list column stays a name.
+Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to a viewer who may read that person's record. It SHALL be the same for a person being chosen, one already chosen on a record and one linked to something. A name inside a sentence or a list column stays a name.
 
 #### Scenario: The same line while choosing, once linked and in search
 
@@ -28,6 +28,21 @@ When someone who may not read people's records opens the Task
 Then its lead reads "Arun Prakash"
 ```
 
+### Requirement: What is not known is left out of the line
+
+A part that is not known, or that the viewer may not read, SHALL be left out of a person's line; with none of them, the line is the name and the email. Someone who has left reads Former Staff, the day they left and their code. Where two people in a list would read the same, each SHALL also show their email.
+
+#### Scenario: Someone who has left, and two who read the same
+
+```gherkin
+Given Hari Nair, code KL-RR-0009 on the staff list, who has left
+And two people called "Anu Das", both Staff at Lakeside with no code
+When a System Manager looks for "hari"
+Then he reads "Hari Nair · Former Staff · KL-RR-0009"
+When they look for "anu"
+Then one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test
+```
+
 ### Requirement: One person has one code
 
 A person's code SHALL be the one the app that describes people gives, where the viewer may read it: it is among the person's identifiers this viewer may see, or on a record of that person this viewer may open, or the viewer may read everything. Otherwise it SHALL be the person's current employee code that the viewer may see, if any. A code kept restricted or hidden from the viewer SHALL NOT be shown, whichever way it comes.
@@ -50,25 +65,23 @@ When the HR system's codes are hidden
 Then Meena looks for "arun" and he reads "Arun Prakash · Staff"
 ```
 
-### Requirement: Someone from outside reads External
+### Requirement: Someone from outside reads as what they are
 
-Someone the app that describes people says is not staff SHALL read External and their External Label (Consultant or Vendor), in place of code, role and place, to a viewer who may read their record. With no label, or where two such people share a name, their email is added. Where no app describes people, or the app cannot say, nothing SHALL call them External.
+Someone the app that describes people says is not staff SHALL read Consultant or Vendor, by their External Label, in place of code, role and place, to a viewer who may read their record. With no label they SHALL read External. Where no app describes people, or the app cannot say, nothing SHALL call them external.
 
-#### Scenario: A consultant
+#### Scenario: A consultant and a vendor
 
 ```gherkin
-Given Kavya Iyer, a Consultant, and Nila Das, neither of them on the staff list
-When a System Manager looks for "kavya"
-Then she reads "Kavya Iyer · External · Consultant"
-When they look for "nila"
-Then she reads "Nila Das · External · nila@example.test"
+Given Kavya Iyer, a Consultant, Omar Shaikh, a Vendor, and Nila Das, none of them on the staff list
+When a System Manager looks for each of them
+Then they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · External"
 When the app that describes people cannot answer
 Then Kavya reads "Kavya Iyer · kavya@example.test"
 ```
 
 ### Requirement: A slow staff app holds nothing up
 
-An app that describes people SHALL be asked once for everyone in a list, and waited for only briefly. When it is late, failing or missing, the list SHALL show what the platform itself knows.
+An app that describes people SHALL be asked about the people in a list together, never one by one, and waited for only briefly. When it is late, failing or missing, the list SHALL show what the platform itself knows.
 
 #### Scenario: The staff app is late
 

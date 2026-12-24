@@ -1,6 +1,6 @@
 ## 1. The words
 
-- [ ] 1.1 Tests: role at place, External and its label, a leaver, no email twice
+- [ ] 1.1 Tests: role at place, Consultant, Vendor and External, a leaver, no email twice
 - [ ] 1.2 One function writes the line, in `shared`
 
 ## 2. The server

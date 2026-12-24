@@ -1,0 +1,168 @@
+// person-line (#1810), each fenced scenario of its spec the server answers, step by step: a person reads the same
+// wherever they are described. Made-up people throughout.
+import { afterEach, describe, expect } from 'vitest'
+import { rm } from 'node:fs/promises'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { personLine, type PersonLabel } from 'shared'
+import { test } from '../pg-test'
+import { scenarioFor } from '../scenario'
+import { describingApp, said } from '../describing-app'
+import { grantRole, makePerson, makeTable, searchLines } from '../fixtures'
+import { sql } from '../../src/db'
+
+const scenario = scenarioFor(test, 'person-line')
+const directories: string[] = []
+afterEach(async () => {
+  said().answer = undefined
+  said().delay = undefined
+  for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
+})
+
+const labels = async (who: TestClient, q: string) =>
+  (await who.get<{ people: { label: string }[] }>(`/api/people/pick?q=${encodeURIComponent(q)}`)).people.map((p) => p.label)
+
+/** The code the HR system keeps for a person. */
+async function hrCode(person: string, value: string) {
+  await sql`insert into identifier_system (row_id, label, kind, sensitivity, match, enabled) values ('ln-code', 'Made-up HR code', 'employee-record', 'Normal', 'Off', true) on conflict do nothing`
+  await sql`insert into person_identifier (id, person_id, system, value, one_holder, source, recorded_by, valid)
+    values (${`pid_ln${value.toLowerCase().replace(/\W/g, '').padEnd(18, 'a')}`}, ${person}, 'ln-code', ${value}, true, 'test', 'test', daterange('2026-01-01', null))`
+}
+
+type OnStaff = { code: string | null; status?: 'current' | 'left'; site?: boolean }
+/** The app that describes people, its staff list and one store; anyone not on the list is from outside. */
+async function staffApp(admin: TestClient, staff: Record<string, OnStaff>) {
+  const list = await makeTable(admin, { name: 'Ln Staff', id_pattern: 'hash', title_column: 'full_name', person_column: 'person', search_columns: ['staff_code'],
+    columns: ['staff_code', 'full_name', { column_name: 'person', column_type: 'Reference', reference_table: 'Person' }] })
+  const store = await makeTable(admin, { name: 'Ln Store', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+  await admin.post(store.url, { row_id: 'lk', title: 'Lakeside' })
+  for (const [person, { code }] of Object.entries(staff)) await admin.post(list.url, { staff_code: code, full_name: 'On the list', person })
+  directories.push(await describingApp(admin))
+  said().answer = (persons) => persons.map((person) => {
+    const on = staff[person]
+    return on ? { person, status: on.status ?? 'current', code: on.code, jobs: on.status === 'left' ? [] : [{ job: 'Staff', ...(on.site === false ? {} : { site: { table: 'Ln Store', id: 'lk', name: 'the app says' } }) }] }
+      : { person, status: 'none' }
+  })
+}
+const systemManager = (createUser: CreateUserFn) => createUser({ email: 'manager-ln@example.test', roles: ['System Manager'] })
+const arunPrakash = () => makePerson({ full_name: 'Arun Prakash', email: 'arun@example.test' })
+
+describe('person-line', () => {
+  scenario('The same line while choosing, once linked and in search', async ({ admin, createUser }, step) => {
+    const line = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
+    let arun!: string, manager!: TestClient, answer: unknown
+    type Linking = { username: string; person: { name: string; label?: PersonLabel } | null; suggestions: { label: string }[] }
+    let accounts!: Record<string, Linking>
+    await step('Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside', async () => {
+      arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
+    })
+    await step('two MotherDuck accounts, "arun" not linked to anyone and "arun_p" linked to him', async () => {
+      for (const [id, username, person] of [['md-1', 'arun', null], ['md-2', 'arun_p', arun]] as const)
+        await sql`insert into motherduck_account ${sql({ row_id: id, username, person, account_status: 'Active', service_account: false, created_by: 'Administrator', updated_by: 'Administrator' })}`
+    })
+    await step('a System Manager looks for "arun" to choose a person', async () => {
+      manager = await systemManager(createUser)
+      answer = await labels(manager, 'arun')
+    })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(answer).toEqual([line]))
+    await step('they open Link MotherDuck Accounts', async () => {
+      accounts = Object.fromEntries((await manager.get<{ accounts: Linking[] }>('/api/motherduck_accounts/linking')).accounts.map((a) => [a.username, a]))
+    })
+    await step('"arun" suggests "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(accounts.arun!.suggestions.map((s) => s.label)).toEqual([line]))
+    await step('"arun_p" is linked to "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () =>
+      expect(personLine(accounts.arun_p!.person!.name, accounts.arun_p!.person!.label)).toBe(line))
+    await step('they search for "arun"', async () => {
+      const people = (await searchLines(manager, 'arun')).find((l) => (l as { table?: string; hits?: unknown }).table === 'Person' && 'hits' in l) as { hits: { title: string; person?: PersonLabel }[] }
+      answer = people.hits.map((h) => personLine(h.title, h.person))
+    })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(answer).toEqual([line]))
+  })
+
+  scenario('Someone who has left, and two who read the same', async ({ admin, createUser }, step) => {
+    let manager!: TestClient, answer: unknown
+    const staff: Record<string, OnStaff> = {}
+    await step('Hari Nair, code KL-RR-0009 on the staff list, who has left', async () => {
+      staff[await makePerson({ full_name: 'Hari Nair', email: 'hari@example.test' })] = { code: 'KL-RR-0009', status: 'left' }
+    })
+    await step('two people called "Anu Das", both Staff at Lakeside with no code', async () => {
+      for (const n of [1, 2]) staff[await makePerson({ full_name: 'Anu Das', email: `anu.${n}@example.test` })] = { code: null }
+      await staffApp(admin, staff)
+    })
+    await step('a System Manager looks for "hari"', async () => {
+      manager = await systemManager(createUser)
+      answer = await labels(manager, 'hari')
+    })
+    await step('he reads "Hari Nair · Former Staff · KL-RR-0009"', () => expect(answer).toEqual(['Hari Nair · Former Staff · KL-RR-0009']))
+    await step('they look for "anu"', async () => { answer = await labels(manager, 'anu') })
+    await step('one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test', () =>
+      expect(answer).toEqual([1, 2].map((n) => `Anu Das · Staff at Lakeside · anu.${n}@example.test`)))
+  })
+
+  scenario('Two codes for one person', async ({ admin, createUser }, step) => {
+    let meena!: TestClient, dev!: TestClient, answer: unknown
+    await step('Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in the HR system', async () => {
+      const arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001', site: false } })
+      await hrCode(arun, 'RR-0001')
+    })
+    await step('Meena, who may read people and the staff list', async () => {
+      await grantRole(admin, { role: 'Ln People', table: 'Person', can_read: true })
+      await grantRole(admin, { role: 'Ln Staff Reader', table: 'Ln Staff', can_read: true })
+      meena = await createUser({ email: 'meena-ln@example.test', roles: ['Ln People', 'Ln Staff Reader'] })
+    })
+    await step('Dev, who may read people but not the staff list', async () => { dev = await createUser({ email: 'dev-ln@example.test', roles: ['Ln People'] }) })
+    await step('Meena looks for "arun"', async () => { answer = await labels(meena, 'arun') })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff"', () => expect(answer).toEqual(['Arun Prakash · KL-RR-0001 · Staff']))
+    await step('Meena looks for "RR-0001"', async () => { answer = [await labels(meena, 'RR-0001'), await labels(meena, 'KL-RR')] })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff"', () => expect(answer).toEqual([['Arun Prakash · KL-RR-0001 · Staff'], ['Arun Prakash · KL-RR-0001 · Staff']]))
+    await step('Dev looks for "arun"', async () => { answer = await labels(dev, 'arun') })
+    await step('he reads "Arun Prakash · RR-0001 · Staff"', () => expect(answer).toEqual(['Arun Prakash · RR-0001 · Staff']))
+    await step('Dev looks for "KL-RR"', async () => { answer = await labels(dev, 'KL-RR') })
+    await step('he finds nobody', () => expect(answer).toEqual([]))
+    await step("the HR system's codes are hidden", async () => { await sql`update identifier_system set sensitivity = 'Restricted, hidden' where row_id = 'ln-code'` })
+    await step('Meena looks for "arun" and he reads "Arun Prakash · Staff"', async () => {
+      expect(await labels(meena, 'arun')).toEqual(['Arun Prakash · Staff'])
+      for (const who of [meena, admin]) expect(await labels(who, 'KL-RR')).toEqual([])
+    })
+  })
+
+  scenario('A consultant and a vendor', async ({ admin, createUser }, step) => {
+    let manager!: TestClient, answer: unknown
+    await step('Kavya Iyer, a Consultant, Omar Shaikh, a Vendor, and Nila Das, none of them on the staff list', async () => {
+      await makePerson({ full_name: 'Kavya Iyer', email: 'kavya@example.test', external_label: 'Consultant' })
+      await makePerson({ full_name: 'Omar Shaikh', email: 'omar@example.test', external_label: 'Vendor' })
+      await makePerson({ full_name: 'Nila Das', email: 'nila@example.test' })
+      await staffApp(admin, {})
+    })
+    await step('a System Manager looks for each of them', async () => {
+      manager = await systemManager(createUser)
+      answer = [await labels(manager, 'kavya'), await labels(manager, 'omar'), await labels(manager, 'nila das')]
+    })
+    await step('they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · External"', () =>
+      expect(answer).toEqual([['Kavya Iyer · Consultant'], ['Omar Shaikh · Vendor'], ['Nila Das · External']]))
+    await step('the app that describes people cannot answer', () => { said().answer = () => { throw new Error('down') } })
+    await step('Kavya reads "Kavya Iyer · kavya@example.test"', async () => expect(await labels(manager, 'kavya')).toEqual(['Kavya Iyer · kavya@example.test']))
+  })
+
+  scenario('The staff app is late', async ({ admin, createUser }, step) => {
+    let manager!: TestClient, answer: unknown, took = 0
+    await step('Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in the HR system', async () => {
+      const arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
+      await hrCode(arun, 'RR-0001')
+      manager = await systemManager(createUser)
+      await labels(manager, 'arun')
+    })
+    await step('the app that describes people takes 2 seconds to answer', () => { said().delay = 2000 })
+    await step('a System Manager looks for "arun"', async () => {
+      const from = Date.now()
+      answer = await labels(manager, 'arun')
+      took = Date.now() - from
+    })
+    await step('he reads "Arun Prakash · RR-0001" in less than 1 second', async () => {
+      expect(answer).toEqual(['Arun Prakash · RR-0001'])
+      expect(took).toBeLessThan(1000)
+      await new Promise((done) => setTimeout(done, 2100)) // the late answer ends inside this test's own transaction
+    })
+  })
+})
