@@ -110,10 +110,9 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
       onChange?.()
     }
   }
-  async function share() {
-    if (!picked) return
-    const name = picked.label.split(' · ')[0]!
-    if (await change(() => calls.post('/api/shares', { table, row_id: row, person: picked.row_id, may: mayEdit ? level : 'view', ends_on: until || null }),
+  async function share(person: { row_id: string; label: string }) {
+    const name = person.label.split(' · ')[0]!
+    if (await change(() => calls.post('/api/shares', { table, row_id: row, person: person.row_id, may: mayEdit ? level : 'view', ends_on: until || null }),
       `Shared with ${name}. They are notified; send them this page’s address so they can open it.`)) { setPicked(null); setLevel('view'); setUntil('') }
   }
 
@@ -140,7 +139,7 @@ function SharePanel({ id, table, row, data, words, onChange, onClose, anchor }: 
               <input id={ends} type="date" min={data.today} value={until} onChange={(e) => setUntil(e.target.value)} className={inputClasses('w-44')} />
               <p className="mt-1 text-xs text-ink-muted">It ends by itself after this day. Leave it empty for no end.</p>
             </div>
-            <div><Button variant="primary" disabled={busy} onClick={() => void share()} data-testid="share-give">Share</Button></div>
+            <div><Button variant="primary" disabled={busy} onClick={() => void share(picked)} data-testid="share-give">Share</Button></div>
           </div>
         ) : <FindPerson taken={data.shares.map((s) => s.person)} onPick={(person) => { setPicked(person); setDone(''); setError('') }} />}
       </Writes>}

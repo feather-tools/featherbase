@@ -4,6 +4,8 @@
 // app's page always had: its frame policy (E4), its own assets, the client
 // version header on the platform's requests, and the person's identity.
 // playwright.served.config.ts lists the bar-proof fixture app.
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext } from '@playwright/test'
 
 const PAGE = '/barproof/report?store=S103'
@@ -40,7 +42,10 @@ test("the built bar bundle draws the shared bar over an app's page, and the page
   await test.step("the app's own page and the bar's script are both served", async () => {
     await expect(page.locator('#bar-proof-page')).toBeVisible()
     await expect(page.locator('#store-on-load')).toHaveText('S103')
-    const script = await page.request.get('/featherbase/bar.js')
+    // #1786: the page names the bar's exact version, so a copy kept from an earlier one never runs.
+    const bar = await page.locator('script[src*="bar.js"]').getAttribute('src')
+    expect(bar).toMatch(/^\/featherbase\/bar\.js\?v=[0-9a-f]{12}$/)
+    const script = await page.request.get(bar!)
     expect([script.status(), script.headers()['content-type']]).toEqual([200, expect.stringMatching(/javascript/)])
   })
   await test.step('the bar is drawn, as the signed-in person, with the client version header on its requests', async () => {
@@ -55,6 +60,14 @@ test("the built bar bundle draws the shared bar over an app's page, and the page
     await expect(page.getByTestId('account-identity')).toContainText('Administrator')
     expect((await versioned).headers()['x-featherbase-app-version']).toMatch(/barproof@/)
   })
+})
+
+// #1786: the page loads the bar by an address with its version; a file importing it by its plain one would run it twice.
+test('no other built file imports the bar', () => {
+  const assets = fileURLToPath(new URL('../dist/assets/', import.meta.url))
+  const files = readdirSync(assets).filter((file) => file.endsWith('.js'))
+  expect(files.length).toBeGreaterThan(0)
+  expect(files.filter((file) => readFileSync(assets + file, 'utf8').includes('featherbase/bar.js'))).toEqual([])
 })
 
 // GitHub Codex on #658: in the built bundle the theme code shares a chunk with

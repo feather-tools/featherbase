@@ -292,3 +292,13 @@ test("the page's own ways to a chosen row take the place of the platform's", asy
   await new Promise((settle) => setTimeout(settle, 50))
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
 })
+
+test("a person's name the page can't get is a neutral one, and the platform's own actor goes by its name", async () => {
+  const { calls } = client()
+  const refused = { ...calls, post: async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') } } as PlatformCalls
+  render(<PlatformProvider calls={refused}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Unnamed person'))
+  cleanup()
+  render(<PlatformProvider calls={calls}><Held person start="Administrator" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Administrator'))
+})

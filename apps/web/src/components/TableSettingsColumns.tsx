@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
-import { DrillPane, PaneSection, RecordLink, RoundTick, buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { DrillPane, PaneSection, RecordLink, RoundTick, TextArea, buttonClasses, inputClasses, labelClasses, raisedClasses, Select } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, isSystemWritten, isView, type ColumnDef, type TableMeta } from '../lib/meta'
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
@@ -163,7 +163,7 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
         {isChoice && (
           <>
             <label className={labelClasses()} htmlFor="column-pane-choices">Choices</label>
-            <textarea id="column-pane-choices" rows={Math.max(3, choiceLines(choices).length + 1)} className={inputClasses()}
+            <TextArea id="column-pane-choices"
               value={choices} onChange={(e) => { setChoices(e.target.value); setDone(null) }} />
             <p className="text-xs text-ink-muted">One per line.</p>
           </>
@@ -260,7 +260,6 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
       <form className="flex flex-col gap-3" data-testid="add-column-pane"
         onSubmit={(e) => {
           e.preventDefault()
-          if (problem) return
           save.mutate({ columns: [...def.columns, ...columnsToAdd(adding) as unknown as ColumnDef[]] }, { onSuccess: () => onAdded(adding.column_name.trim()) })
         }}>
         <label className={field}>Label
@@ -272,20 +271,20 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
             onChange={(e) => setAdding((a) => ({ ...a, column_name: e.target.value, nameTouched: true }))} />
         </label>
         <label className={field}>Type
-          <select className={inputClasses()} value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
+          <Select value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
             {COLUMN_TYPES.map((t) => <option key={t} value={t}>{typeWords(t)}</option>)}
             <option value={ANY_TABLE_LINK}>{ANY_TABLE_LINK}</option>
-          </select>
+          </Select>
         </label>
         {adding.column_type === ANY_TABLE_LINK && (
           <label className={field}>Allowed Tables (one per line; none allows any)
-            <textarea rows={3} className={inputClasses()} value={adding.target} onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
+            <TextArea value={adding.target} onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
           </label>
         )}
         {TARGET_REQUIRED_TYPES.includes(adding.column_type) && (
           <label className={field}>{adding.column_type === 'Choice' ? 'Choices (one per line)' : 'Target Table'}
             {adding.column_type === 'Choice'
-              ? <textarea rows={3} className={inputClasses()} value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
+              ? <TextArea value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
               : <input className={inputClasses()} value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />}
           </label>
         )}

@@ -185,3 +185,10 @@ test('a record that could not be read says so', async () => {
   render(<PlatformProvider calls={{ ...calls, get: async () => { throw new PlatformRefusal('No', 403) } }}><RecordRetirement table="Task" row="T 1" name="x" /></PlatformProvider>)
   expect(await screen.findByRole('alert')).toHaveTextContent('Whether this is retired could not be read.')
 })
+
+test('names the platform fails to give leave the person unnamed, and the record is still shown as retired', async () => {
+  const { calls } = platform({ retired: true })
+  const nameless = { ...calls, post: async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') } } as PlatformCalls
+  render(<PlatformProvider calls={nameless}><RecordRetirement table="Task" row="T 1" name="Count the shelf" kind="Task" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent('by Unnamed person'))
+})

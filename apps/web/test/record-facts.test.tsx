@@ -2,6 +2,7 @@
 // header line, chips and Links groups in the app's words and order, a tick list's notes, and an action's preview as an
 // ordinary page. With no facts (the app refuses), the pages draw as they always did. Fixture: record-facts-fixture.ts.
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { vi } from 'vitest'
 import { tableHref } from 'shared'
 import { sql } from 'server/src/db'
 import { test, expect, renderApp } from './pg-test'
@@ -280,4 +281,22 @@ test('a preview the page cannot draw is said, never half drawn', async ({ admin 
   await renderApp(`${tableHref(NOTE)}/run/tidy`, admin)
   expect(await screen.findByText("The app's preview is not one this page can draw")).toBeInTheDocument()
   expect(screen.queryByTestId('action-preview-run')).not.toBeInTheDocument()
+})
+
+test('the preview page draws before its Table is described: its path starts at Home, then at the module', async ({ admin }) => {
+  await installFacts(admin)
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  const real = globalThis.fetch
+  // The address says note-tag; the page then asks by the Table's own name.
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input).includes(`${NOTE_TAG}:meta`)) await held
+    return real(input, init)
+  })
+  await renderApp(`${tableHref(NOTE_TAG)}/run/tidy`, admin)
+  const path = await screen.findByTestId('page-header-breadcrumb')
+  expect(path.textContent).toMatch(/^Home \//)
+  answer()
+  await waitFor(() => expect(path.textContent).not.toMatch(/^Home \//))
+  wire.mockRestore()
 })
