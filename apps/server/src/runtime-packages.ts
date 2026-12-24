@@ -704,7 +704,8 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
         // #1418: a validator reads the app's read-only copies too (the current load), never writes them.
         const access = callerDocuments(manifest.name, [...names], ctx.user, appCopyTables(manifest.name))
         // #1428: the same base Table reads as the app's reads and actions, declared columns only.
-        const base = baseTablesReader(manifest.name, manifest.baseTables, linkedTables((await loadAppSetup(manifest.name, manifest)).settings))
+        // ADR 0030: as the person saving, so their grants decide what the rule reads.
+        const base = baseTablesReader(manifest.name, manifest.baseTables, linkedTables((await loadAppSetup(manifest.name, manifest)).settings), ctx.user)
         try {
           await (validator as Validator)({
             baseTables: base.helper,

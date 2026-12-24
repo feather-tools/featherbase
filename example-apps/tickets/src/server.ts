@@ -529,7 +529,7 @@ const storedFilters = (value: unknown) => JSON.parse(String(value)) as Filter[]
 // linked_tables, and only after the caller has read the ticket itself: no row of a ticket they can't see.
 const COVERED_TABLE = 'Data Quality Row'
 const COVERED_FIELDS = ['ticket', 'affected_table', 'affected_row', 'fixed_on', 'note']
-const COVERED_SETUP = `An administrator lists ${COVERED_TABLE} in Tickets' linked_tables to show the rows a ticket covers here.`
+const COVERED_SETUP = `An administrator lists ${COVERED_TABLE} in Tickets' linked_tables, and gives read on ${COVERED_TABLE} to whoever should see them, to show the rows a ticket covers here.`
 const day = (value: unknown) => typeof value === 'string' && value ? value.slice(0, 10) : null
 /** Every row a read returns, page by page: the platform caps a page at 500. */
 async function pages(read: (args: ListArgs) => Promise<Row[]>) {
@@ -547,7 +547,7 @@ async function readableIds(ctx: ReadContext, table: string, filters: ListArgs['f
   return new Set((await pages(args => ctx.documents.list(table, { ...args, fields: ['row_id'], filters }))).map(row => String(row.row_id)))
 }
 /** The rows a ticket covers, open first, then fixed; each linked only when the caller may read that row.
- *  null while Data Quality Row is not a linked Table; undefined when the ticket covers none. */
+ *  null while Data Quality Row is not a linked Table or the caller may not read it (#1634); undefined when the ticket covers none. */
 async function coveredRows(ctx: ReadContext, ticketId: string) {
   // Unlinked, deleted or reshaped since: leave the list out rather than fail the page (Codex adversarial, round 1).
   if (!ctx.baseTables?.available || !linked(ctx, COVERED_TABLE) || !await ctx.baseTables.available(COVERED_TABLE)) return null

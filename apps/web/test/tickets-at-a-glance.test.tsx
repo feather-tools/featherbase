@@ -109,6 +109,7 @@ describe('the ticket page reads at a glance (#1233)', () => {
   test('the title carries its state beside it, and a ticket covering records says how many to fix in its facts', async ({ admin, createUser }) => {
     const x = new TicketCoveredRows(new Tickets(admin, createUser))
     await x.world()
+    await x.everyoneReads()
     await open(x.t, 'Anjali')
     const title = within(header()).getByRole('heading', { level: 2 })
     expect(title.parentElement).toHaveClass('ticket-title-row')
@@ -124,6 +125,7 @@ describe('the ticket page reads at a glance (#1233)', () => {
   test('#1252: the table says records too: its title, its first column and its group lines', async ({ admin, createUser }) => {
     const x = new TicketCoveredRows(new Tickets(admin, createUser))
     await x.world()
+    await x.everyoneReads()
     await open(x.t, 'Anjali')
     const table = await screen.findByRole('region', { name: 'Records this ticket covers' })
     expect(within(table).getByRole('heading', { name: 'Records this ticket covers' })).toBeInTheDocument()

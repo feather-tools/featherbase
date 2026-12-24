@@ -1043,7 +1043,8 @@ And after the upgrade anyone holding the Auditor role can read tasks
 When an app takes over a plainly named Table, every other installed app that
 read it SHALL read it as before: the same read SHALL give the same answer.
 Ownership SHALL never decide whether another app may read a Table; the
-instance's `linked_tables` setting and the reading app's declaration do.
+instance's `linked_tables` setting, the reading app's declaration and the
+person's own permissions do.
 
 #### Normative details for the whole requirement
 
@@ -1059,7 +1060,7 @@ instance's `linked_tables` setting and the reading app's declaration do.
 #### Scenario: A base-Table read answers the same after another app takes the Table over
 
 ```gherkin
-Given a hand-made Placement Table with one row, which an installed app reads as a linked base Table
+Given a hand-made Placement Table with one row, which an installed app reads as a linked base Table for someone who may read it
 When another app that declares Placement is installed and takes it over
 Then the first app's read returns the same row as before
 ```

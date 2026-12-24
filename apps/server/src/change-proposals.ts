@@ -16,7 +16,7 @@ import { recordActingRow } from './act-as'
 import { actingAs, actingMark } from './view-as-context'
 import { getMeta, type TableMeta } from './meta'
 import { canSignInNowAmong } from './identities'
-import { getRoles, getRolesMany, permissionScopeHolding } from './permissions'
+import { getRoles, getRolesMany, hasPermission, permissionScopeHolding } from './permissions'
 import { getList } from './query'
 import { holdBeforeRowLock } from './row-lock-order'
 import { tableRelation } from './table-engine'
@@ -102,24 +102,32 @@ function sequential() {
   }
 }
 
-/** The Table, when the app may reach it at all. */
-async function reachable(app: string, table: string, declared: boolean, linked: readonly string[]): Promise<TableMeta> {
+/** The Table, when the app may reach it at all. `forPerson`: ADR 0030, a read for a person needs no
+ *  linked_tables line, since that person's grants decide what it returns. */
+async function reachable(app: string, table: string, declared: boolean, linked: readonly string[], forPerson = false): Promise<TableMeta> {
   if (!declared) reject(`The app has not declared Table ${table}`)
   const meta = await getMeta(table)
   // #1046: an app reads its own Tables as itself without the instance listing
-  // them; an instance Table, another app's included (#1523), is read only once the instance links it.
-  if (!linked.includes(table) && meta.owner_app !== app) reject(`Table ${table} is not listed in this app's linked Tables setting`)
+  // them; an instance Table, another app's included (#1523), is read as the platform only once the instance links it.
+  if (!forPerson && !linked.includes(table) && meta.owner_app !== app) reject(`Table ${table} is not listed in this app's linked Tables setting`)
   if (meta.system || meta.data_source || meta.kind !== 'table'
     || meta.columns.some(column => column.column_type === 'Sub-table')) reject(`Table ${table} is not supported as a base Table`)
   return meta
 }
 
-export function baseTablesReader(app: string, declaration: BaseTablesDeclaration | undefined, linked: readonly string[]) {
+/** ADR 0030 (review row 12): with `person`, in an action, a read or a validator, every read runs as that
+ *  person: their grants decide, whatever package asks, and a Table they may not read reads as nothing.
+ *  Without one (a job), it reads as the platform, only a Table the instance links. Declared columns only, either way. */
+export function baseTablesReader(app: string, declaration: BaseTablesDeclaration | undefined, linked: readonly string[], person?: string) {
   const guard = sequential()
+  const forPerson = person !== undefined
+  // As the person, a Table they may not read gives nothing, as a linked Table does in their documents.
+  const rowsOf = (table: string, args: ActionListArgs) => getList(table, args, person).then((r) => r.data as ActionRow[],
+    (error: unknown) => forPerson && error instanceof AppError && error.type === 'PermissionError' ? [] as ActionRow[] : Promise.reject(error))
   const helper: BaseTablesHelper = Object.freeze({
     list: (table: string, args: ActionListArgs & { fields: string[] }) => guard.run(async () => {
       const columns = declaration?.read[table]
-      await reachable(app, table, !!columns, linked)
+      await reachable(app, table, !!columns, linked, forPerson)
       if (!Array.isArray(args?.fields) || !args.fields.length) reject('A base Table read names its fields')
       const unknown = args.fields.find(field => field !== 'row_id' && !columns!.includes(field))
       if (unknown) reject(`The app has not declared column ${unknown} of Table ${table}`)
@@ -131,7 +139,7 @@ export function baseTablesReader(app: string, declaration: BaseTablesDeclaration
       // for retired rows, to find the identifiers they still hold.
       const hidden = named.find(column => column !== 'row_id' && column !== 'retired_at' && !columns!.includes(String(column)))
       if (hidden !== undefined) reject(`The app has not declared column ${String(hidden)} of Table ${table}`)
-      return (await getList(table, args)).data as ActionRow[]
+      return rowsOf(table, args)
     }),
     // #1230: an instance Table an app reads optionally may be unlinked, deleted or reshaped since the
     // app was installed. Asking first lets the app leave that part out instead of failing the whole read.
@@ -139,8 +147,10 @@ export function baseTablesReader(app: string, declaration: BaseTablesDeclaration
       const columns = declaration?.read[table]
       if (!columns || !named.every(column => columns.includes(column))) return false
       try {
-        const meta = await reachable(app, table, true, linked)
-        return columns.every(column => meta.columns.some(c => c.column_name === column))
+        const meta = await reachable(app, table, true, linked, forPerson)
+        if (!columns.every(column => meta.columns.some(c => c.column_name === column))) return false
+        // As a person: only a Table they may read now.
+        return !forPerson || await hasPermission(person, meta.name, 'read')
       } catch (error) {
         if (error instanceof AppError && ['ValidationError', 'NotFoundError'].includes(error.type)) return false
         throw error
@@ -150,13 +160,13 @@ export function baseTablesReader(app: string, declaration: BaseTablesDeclaration
     // of another column leaves it. Only a column the app reads, so it learns nothing it couldn't see.
     changedBy: (table: string, args: { rows: string[]; column: string }) => guard.run(async () => {
       const columns = declaration?.read[table]
-      const meta = await reachable(app, table, !!columns, linked)
+      const meta = await reachable(app, table, !!columns, linked, forPerson)
       const rows = args?.rows
       if (!Array.isArray(rows) || rows.length > 500 || rows.some(row => typeof row !== 'string' || !row)) reject('Name up to 500 rows by their ids')
       if (typeof args.column !== 'string' || !columns!.includes(args.column)) reject(`The app has not declared column ${String(args?.column)} of Table ${table}`)
       if (!rows.length) return {}
       // Only rows list() would show: the same read, so row privacy and retirement hide history as they hide the row.
-      const visible = ((await getList(table, { fields: ['row_id'], filters: [['row_id', 'in', [...new Set(rows)]]], limit_page_length: 500 })).data as ActionRow[]).map(row => String(row.row_id))
+      const visible = (await rowsOf(table, { fields: ['row_id'], filters: [['row_id', 'in', [...new Set(rows)]]], limit_page_length: 500 })).map(row => String(row.row_id))
       if (!visible.length) return {}
       const found = await sql`select distinct on (ref_name) ref_name, created_by, created_at from ${sql(await tableRelation('Version'))}
         where ref_table = ${meta.name} and ref_name in ${sql(visible)}
