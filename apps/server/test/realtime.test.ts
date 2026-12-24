@@ -573,6 +573,16 @@ describe('who sees an event that names no single row', () => {
     expect(await eventVisibleTo(anyone.user!, { channel: 'feed', event: 'changed' })).toBe(true)
   })
 
+  test('that a Table changed, with no row named, reaches whoever may read the Table still', async ({ admin, createUser }) => {
+    const table = await makeTable(admin, { name: 'Realtime Own', columns: ['title'] })
+    await grantRole(admin, { role: 'Realtime Own Reader', table: table.name, can_read: true, own_rows_only: true })
+    const own = await createUser({ email: 'rt.own@example.com', roles: ['Realtime Own Reader'] })
+    const none = await createUser({ email: 'rt.none@example.com' })
+    const changed = { channel: `list:${table.name}`, event: 'changed', payload: { table: table.name } }
+    expect(await eventVisibleTo(own.user!, changed)).toBe(true)
+    expect(await eventVisibleTo(none.user!, changed)).toBe(false)
+  })
+
   test('a deleted row of a Table a scoped reader\'s scope does not narrow reaches them', async ({ admin, createUser }) => {
     const scopedTable = await makeTable(admin, { name: 'Realtime Scoped', naming_rule: 'prompt', columns: ['title'] })
     const open = await makeTable(admin, { name: 'Realtime Open', naming_rule: 'prompt', columns: ['title'] })
