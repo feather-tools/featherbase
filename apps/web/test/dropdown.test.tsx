@@ -66,6 +66,33 @@ describe('a short list', () => {
     await userEvent.keyboard('{ArrowDown}{Enter}')
     expect(field()).toHaveValue('Done')
   })
+  test('a word typed quickly finds the choice that starts with it, spaces too', async () => {
+    render(<Form choices={['None', 'Text', 'Long list', 'Long text', 'Link']} start="Text" />)
+    await userEvent.tab()
+    await userEvent.keyboard('long t{Enter}')
+    expect(field()).toHaveValue('Long text')
+  })
+  test('the same letter again goes to the next choice with it', async () => {
+    render(<Form choices={['None', 'Long list', 'Long text', 'Link']} start="None" />)
+    await userEvent.tab()
+    await userEvent.keyboard('ll{Enter}')
+    expect(field()).toHaveValue('Long text')
+  })
+  test('on Windows and Linux Enter and F4 open it, as they open the browser’s; on a Mac Enter still sends the form', async () => {
+    const system = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+    try {
+      render(<Form choices={['Open', 'Done']} start="Open" />)
+      await userEvent.tab()
+      for (const key of ['{Enter}', '{F4}']) {
+        await userEvent.keyboard(key)
+        expect(list()).toBeInTheDocument()
+        await userEvent.keyboard('{Escape}')
+      }
+      system.mockReturnValue('MacIntel')
+      await userEvent.keyboard('{Enter}')
+      expect(screen.queryByRole('listbox')).toBeNull()
+    } finally { system.mockRestore() }
+  })
 })
 
 describe('leaving', () => {
@@ -78,6 +105,17 @@ describe('leaving', () => {
     expect(field()).toHaveValue('Kochi')
     expect(field()).toHaveFocus()
     expect(outside).not.toHaveBeenCalled()
+  })
+  test('Escape leaves a dialog around the field open, even one that listens before the page', async () => {
+    const dialog = vi.fn()
+    document.addEventListener('keydown', dialog, true)
+    try {
+      render(<Form choices={CITIES} start="Kochi" />)
+      await userEvent.click(field())
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(dialog).not.toHaveBeenCalled()
+    } finally { document.removeEventListener('keydown', dialog, true) }
   })
   test('a press elsewhere, or on the field again, closes it', async () => {
     render(<Form choices={CITIES} start="Kochi" />)
