@@ -95,13 +95,19 @@ test('an import cut short by leaving the page while rows were on their way is as
   expect(sent).toHaveBeenCalledTimes(1)
 }, 60_000)
 
+/** Rows of a batch that are really saved. The page counts what it sent, so the rest make no difference to it. The server
+ *  runs in this same thread, and a find*() that searches a large screen for text over and over leaves it little time:
+ *  saving all 500 then took 10 s on a busy machine, as long as such a wait lasts. */
+const SAVED = 30
 /** The real server saves each batch, up to the one `cut` answers itself. */
 function cutAt(batch: number, cut: (saved: () => Promise<Response>) => Promise<Response>) {
   const server = globalThis.fetch
   let part = 0
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const body = /:import$/.test(String(input)) && typeof init?.body === 'string' ? JSON.parse(init.body) as { analyze_keys?: boolean; dry_run?: boolean } : null
-    return body && !body.analyze_keys && !body.dry_run && ++part === batch ? cut(() => server(input, init)) : server(input, init)
+    const body = /:import$/.test(String(input)) && typeof init?.body === 'string' ? JSON.parse(init.body) as { rows: unknown[]; analyze_keys?: boolean; dry_run?: boolean } : null
+    if (!body || body.analyze_keys || body.dry_run) return server(input, init)
+    const save = () => server(input, { ...init, body: JSON.stringify({ ...body, rows: body.rows.slice(0, SAVED) }) })
+    return ++part === batch ? cut(save) : save()
   })
 }
 /** Signed out and in again, on a page opened anew: this browser remembers nothing of the import. */
@@ -127,8 +133,8 @@ test('the session ends part-way: after signing in again, the same file is asked 
   await comeBack(admin, first, ZONES)
   await upload('zones-signed-out.csv', 'zone,pop', many)
   await press(user)
-  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/You imported zones-signed-out\.csv into Iws Zone on .*, and it added 500 rows\. Appending adds 700 more rows/)
-  expect(await zonesHeld(admin)).toBe(500)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/You imported zones-signed-out\.csv into Iws Zone on .*, and it added 30 rows\. Appending adds 700 more rows/)
+  expect(await zonesHeld(admin)).toBe(SAVED)
 }, 60_000)
 
 test('a batch the server saved, whose answer was cut off half-way, is asked about', async ({ admin }) => {
@@ -152,13 +158,13 @@ test('an import that made its Table and stopped part-way is asked about when its
   const user = userEvent.setup()
   await upload('Iws Zone.csv', 'zone,pop', many)
   await press(user)
-  await waitFor(async () => expect(await zonesHeld(admin)).toBe(500), { timeout: 20_000 })
+  await waitFor(async () => expect(await zonesHeld(admin)).toBe(SAVED))
   await screen.findByTestId('iw-done')
   await comeBack(admin, first, ZONES)
   await upload('Iws Zone.csv', 'zone,pop', many)
   await press(user)
-  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/and it added 500 rows/)
-  expect(await zonesHeld(admin)).toBe(500)
+  expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent(/and it added 30 rows/)
+  expect(await zonesHeld(admin)).toBe(SAVED)
 }, 60_000)
 
 test('a file imported but for its refused rows is asked about, as it was and once corrected', async ({ admin }) => {
