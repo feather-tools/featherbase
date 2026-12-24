@@ -23,14 +23,15 @@ export const DESCRIBE_WAIT_MS = 300
  *  Person record they may read; with each one's email and External Label where they may read those. This is the only place
  *  that decides it: every label, and every search by code, asks here. Whether a person's name is a link is a separate
  *  question (people-directory.ts `openablePeople`), so widening this makes no link that does not open. */
-export async function describable(ids: string[], viewer: string): Promise<Map<string, { email: string | null; external_label: string | null }>> {
+export async function describable(ids: string[], viewer: string): Promise<Map<string, { email: string | null; external_label: string | null; built_in: boolean }>> {
   const scoped = ids.length ? await scopedWhere('Person', viewer, []).catch(() => null) : null
   if (!scoped) return new Map()
   const { table, where, cols, readExpression } = scoped
   const column = (name: string) => (cols.has(name) ? readExpression(name) : sql`null::text`)
-  const rows = await sql`select row_id, ${column('email')} as email, ${column('external_label')} as external_label from ${sql(table)}
+  const rows = await sql`select row_id, ${column('email')} as email, ${column('external_label')} as external_label,
+      coalesce(built_in, false) as built_in from ${sql(table)}
     where ${where} and row_id = any(${ids})`
-  return new Map(rows.map((r) => [String(r.row_id), { email: (r.email as string | null) || null, external_label: (r.external_label as string | null) || null }]))
+  return new Map(rows.map((r) => [String(r.row_id), { email: (r.email as string | null) || null, external_label: (r.external_label as string | null) || null, built_in: r.built_in === true }]))
 }
 
 /** The labels of `persons` as `viewer` may see them. A person the viewer may not be told about gets none. */
@@ -49,9 +50,12 @@ export async function personLabels(persons: readonly string[], viewer: string, w
   // The app layer: never longer than `wait` (item 2). It cannot fail on the app: describePeople reads a
   // failing or late app as unknown, and the record checks treat a refusal as unreadable.
   const described = await within(wait, appLayer(ids, viewer, own))
-  for (const [id, said] of described ?? []) {
-    const email = people.get(id)!.email
-    labels.set(id, { ...said, ...(said.standing === 'external' ? { standing: OUTSIDE[people.get(id)!.external_label ?? ''] ?? 'external' } : {}), ...(email ? { email } : {}) })
+  for (const [id, person] of people) {
+    // What their own record says of someone from outside holds whatever the app says, unless it says they are staff.
+    // Only the bare word External waits for an app that is ready and doesn't know them.
+    const said = described?.get(id)
+    const layer = said && said.standing !== 'external' ? said : person.built_in ? undefined : fromOutside(person) ?? said
+    if (layer) labels.set(id, { ...layer, ...(person.email ? { email: person.email } : {}) })
   }
   return labels
 }
@@ -59,8 +63,14 @@ export async function personLabels(persons: readonly string[], viewer: string, w
 const codeParts = (code: string | undefined, more: string[]): Pick<PersonLabel, 'code' | 'more_codes'> =>
   ({ ...(code ? { code } : {}), ...(more.length ? { more_codes: more.map((c) => ({ code: c })) } : {}) })
 
-/** What someone from outside reads as, by the External Label on their Person; any other, or none, reads External. */
+/** The External Label's choices. */
 const OUTSIDE: Record<string, OutsideStanding> = { Consultant: 'consultant', Vendor: 'vendor' }
+
+/** What someone's own Person says of them as someone from outside; undefined with nothing filled in. */
+const fromOutside = (p: { external_label: string | null }): PersonLabel | undefined => {
+  const standing = OUTSIDE[p.external_label ?? '']
+  return standing && { standing }
+}
 
 /** Resolves to the promise's value, or null after `ms`; the promise is left to finish on its own. */
 export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
