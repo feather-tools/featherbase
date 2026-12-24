@@ -291,6 +291,17 @@ describe('two grants that reach different columns', () => {
     expect(await seen(bram)).toEqual({ list: [['Paint', null]], filtered: 0, sum: '0', open: undefined })
   })
 
+  // #1759: a file is compared with its own earlier import's rows only in what its person reads on every row they list.
+  test('an import asked whether a file came before leaves out a column they read only on some of their rows', async ({ admin, createUser }) => {
+    const { job, bram } = await jobs(admin, createUser)
+    const context = { run_id: 'his', file_name: 'jobs.csv', sheet_name: 'Sheet1', fingerprint: 'one', part: 1, parts: 1 }
+    await bram.post(`${job.url}:import`, { rows: [{ title: 'Sand', doer: bram.user }], context })
+    const before = (rows: Row[]) => bram.post<{ brought: Row | null }>(`${job.url}:import-before`, { run_id: 'his', columns: ['title', 'budget'], rows, within_ms: 2000 })
+    // The budget is his to read on a job he created, not on one that only names him: it is no part of the comparison.
+    expect((await before([{ title: 'Sand', budget: 5 }])).brought).toMatchObject({ told: { rows: 1 } })
+    expect((await before([{ title: 'Scrape', budget: 5 }])).brought).toBeNull()
+  })
+
   test('nor may they list its history, which carries that column, or filter by its lines', async ({ admin, createUser }) => {
     const { job, asha, bram, id } = await jobs(admin, createUser)
     const history = tableRef('Version').listUrl({ fields: ['row_id'], filters: [['ref_table', '=', 'Job'], ['ref_name', '=', id]] })
