@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, withoutOpenRecord, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
+import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, withoutOpenRecord, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
 import { List } from '@featherbase/ui-kit'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
@@ -49,9 +49,10 @@ function usePageHref(): string {
 
 const resolved = (address: string) => new URL(address, pageAddress()).href
 
-/** Only what the platform may draw: a row goes somewhere on this site, under words that are not a default piece's. */
+/** Only what the platform may draw: a row goes somewhere on this site. Its words may be anything: a running app's rows
+ *  carry names people chose, a project called Help say (#1830); a declared row's are checked with its manifest. */
 function drawable(section: SidebarSection): SidebarSection {
-  const ok = (row: { label: string; address: string }) => isSidebarAddress(row.address) && !namesDefaultPiece(row.label)
+  const ok = (row: { address: string }) => isSidebarAddress(row.address)
   return {
     ...section,
     items: section.items.filter(ok).map((item) => (item.children ? { ...item, children: item.children.filter(ok) } : item)),

@@ -1,6 +1,5 @@
 // #772, #969: a MotherDuck source, read with the instance's one token — the calls the
-// connect page, the source page and the browser make, and where each person
-// last browsed (a per-user localStorage entry, like recents).
+// connect page, the source page and the browser make.
 import { api, getSignedInUser } from './api'
 
 const SOURCES = '/api/table/Data%20Source'
@@ -22,7 +21,6 @@ export const previewTable = (name: string, database: string, schema: string, tab
   api.get<TablePreview>(`${SOURCES}/${enc(name)}:preview?database=${enc(database)}&schema=${enc(schema)}&table=${enc(table)}`)
 
 export interface BrowsePlace { database?: string; schema?: string }
-const placeKey = (source: string) => `fb-warehouse-place:${getSignedInUser()?.row_id ?? ''}:${source}`
 
 export interface BrowseContext extends BrowsePlace {
   table?: string
@@ -65,23 +63,5 @@ export function clearCopyDraft(identity: string): void {
     sessionStorage.removeItem(draftKey(identity))
   } catch {
     // Best effort, like saving a draft.
-  }
-}
-
-export function lastPlace(source: string): BrowsePlace {
-  try {
-    const raw = localStorage.getItem(placeKey(source))
-    const parsed: unknown = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? (parsed as BrowsePlace) : {}
-  } catch {
-    return {}
-  }
-}
-
-export function rememberPlace(source: string, place: BrowsePlace): void {
-  try {
-    localStorage.setItem(placeKey(source), JSON.stringify(place))
-  } catch {
-    // Best effort, like recents: a blocked store only loses the convenience.
   }
 }

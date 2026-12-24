@@ -3,6 +3,7 @@
 // stand-in built from the row's own values — never the internal row id alone.
 
 import { fmtCalendarDay, fmtInstantIST } from './dates'
+import { personName } from './person-label'
 
 export interface TitleColumn {
   column_name: string
@@ -30,6 +31,13 @@ function cap(v: string): string {
   return v.length > MAX_LENGTH ? `${v.slice(0, MAX_LENGTH - 1)}…` : v
 }
 
+/** The columns a row's name is read from, for a query that wants only names: its title column, and a person's Display
+ *  Name too (#1813). None for a Table without a title column. */
+export function nameColumns(meta: { name: string; title_column?: string | null } | undefined): string[] {
+  if (!meta?.title_column || meta.title_column === 'row_id') return []
+  return meta.name === 'Person' && meta.title_column === 'full_name' ? ['full_name', 'display_name'] : [meta.title_column]
+}
+
 /**
  * The row's display title. A title column of `row_id` means "show the id",
  * the migrated default, so it counts as none. Without a title column: a
@@ -40,7 +48,8 @@ function cap(v: string): string {
 export function rowDisplayTitle(meta: TitleMeta, row: Record<string, unknown>, rowId: string): string {
   const titleColumn = meta.title_column && meta.title_column !== 'row_id' ? meta.title_column : null
   if (titleColumn) {
-    const v = titleValue(meta.columns.find((c) => c.column_name === titleColumn)?.column_type, row[titleColumn])
+    const v = nameColumns(meta).length > 1 ? personName(row.full_name, row.display_name)
+      : titleValue(meta.columns.find((c) => c.column_name === titleColumn)?.column_type, row[titleColumn])
     if (v) return cap(v)
   }
   // Settings on one Table otherwise all read as the Table's name. Use only

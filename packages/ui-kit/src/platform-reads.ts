@@ -9,10 +9,10 @@ import { storeOf, usePlatform, type PlatformCalls } from './platform'
 export interface PlatformAnswer<T> { data: T | undefined; error: Error | undefined }
 
 /** The error to show for a read: an answer already shown stays when a later read merely fails (a dropped connection as
- *  the window regains focus); a refusal takes it away. */
+ *  the window regains focus, an answer cut off); a refusal takes it away. */
 export function standingError(data: unknown, error: Error | undefined): Error | undefined {
   const status = (error as { status?: number } | undefined)?.status
-  return data !== undefined && !(status && status < 500) ? undefined : error
+  return data !== undefined && !(status && status >= 400 && status < 500) ? undefined : error
 }
 
 interface Question { key: string; topics?: readonly string[]; ask?: () => Promise<unknown> }

@@ -113,17 +113,28 @@ test('a browser opened on no database opens the first one the source reads', asy
 })
 
 test('a remembered database the source no longer reads opens the first one it does, on every schema', async ({ admin }) => {
-  localStorage.setItem(`fb-warehouse-place:${admin.user}:${SOURCE}`, JSON.stringify({ database: 'archive', schema: 'history' }))
+  await admin.put('/api/app_choices/featherbase/warehouse.place', { value: { database: 'archive', schema: 'history' }, per: SOURCE })
   await open(admin, '')
   await waitFor(() => expect(screen.getByTestId('browser-database')).toHaveValue('sales'), WAIT)
   expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveValue('')
 })
 
 test('a browser opened on no database reopens the database and schema this person last had open', async ({ admin }) => {
-  localStorage.setItem(`fb-warehouse-place:${admin.user}:${SOURCE}`, JSON.stringify({ database: 'stock', schema: 'main' }))
+  await admin.put('/api/app_choices/featherbase/warehouse.place', { value: { database: 'stock', schema: 'main' }, per: SOURCE })
   await open(admin, '')
   await waitFor(() => expect(screen.getByTestId('browser-database')).toHaveValue('stock'), WAIT)
   expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveValue('main')
+})
+
+test('the database and schema a person picks are remembered; one a link names is not', async ({ admin }) => {
+  const kept = async () => (await admin.get<{ choices: Record<string, unknown> }>('/api/app_choices/featherbase')).choices
+  await open(admin, 'database=stock')
+  await waitFor(() => expect(screen.getByTestId('browser-database')).toHaveValue('stock'), WAIT)
+  await userEvent.selectOptions(screen.getByTestId('browser-database'), 'sales')
+  await waitFor(async () => expect(await kept()).toEqual({ 'warehouse.place': { per: [[SOURCE, { database: 'sales' }]] } }))
+  await waitFor(() => expect(screen.getByRole('option', { name: 'main' })).toBeInTheDocument(), WAIT)
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Schema' }), 'main')
+  await waitFor(async () => expect(await kept()).toEqual({ 'warehouse.place': { per: [[SOURCE, { database: 'sales', schema: 'main' }]] } }))
 })
 
 test('a database the source does not read says what the server refused', async ({ admin }) => {

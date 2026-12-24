@@ -288,7 +288,10 @@ export async function scopedWhere(
       case '<': return sql`${sql(field)} < ${value as string}`
       case '>=': return sql`${sql(field)} >= ${value as string}`
       case '<=': return sql`${sql(field)} <= ${value as string}`
-      case 'like': return sql`${sql(field)}::text ilike ${value as string}`
+      // A person is found by either of their names (#1813); both have the same rights.
+      case 'like': return meta.name === 'Person' && logicalField === 'full_name'
+        ? sql`(${sql(field)}::text ilike ${value as string} or display_name ilike ${value as string})`
+        : sql`${sql(field)}::text ilike ${value as string}`
       case 'not like': return sql`${sql(field)}::text not ilike ${value as string}`
       case 'is blank': return sql`(${sql(field)} is null or ${sql(field)}::text = '')`
       case 'is not blank': return sql`(${sql(field)} is not null and ${sql(field)}::text <> '')`

@@ -353,7 +353,7 @@ test('a burst of changes heard by a live read gives two reads in all, and the la
   expect(server.waiting).toHaveLength(3)
 })
 
-test('versions that are not a list stop the call, and an answer with no words says its number', async () => {
+test('versions that are not a list stop the call, a refusal with no words says its number, and an empty answer is a failure', async () => {
   const answers: Record<string, Response> = { [VERSIONS]: json({ apps: [] }) }
   vi.stubGlobal('fetch', vi.fn(async (path: string) => answers[path].clone()))
   await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toThrow('The platform did not say which app versions it runs')
@@ -362,7 +362,7 @@ test('versions that are not a list stop the call, and an answer with no words sa
   answers['/api/tags/shelves.bin/BIN-1'] = new Response('<h1>Bad gateway</h1>', { status: 502 })
   answers['/api/tags/shelves.bin/BIN-2'] = new Response('', { status: 200 })
   await expect(pageClient().get('/api/tags/shelves.bin/BIN-1')).rejects.toMatchObject({ status: 502, message: 'Request failed (502)' })
-  expect(await pageClient().get('/api/tags/shelves.bin/BIN-2')).toBeNull()
+  await expect(pageClient().get('/api/tags/shelves.bin/BIN-2')).rejects.toMatchObject({ status: 200, message: "The server's answer did not arrive whole. Check, then try again." })
 })
 
 test('titles asked for a file fail together when the platform refuses them', async () => {

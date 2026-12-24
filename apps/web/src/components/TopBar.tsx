@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, FEATHERBASE_ADMIN_DESTINATION, appHref, type AppTabLink } from 'shared'
+import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, FEATHERBASE_ADMIN_DESTINATION, appHref, personMetaText, type AppTabLink } from 'shared'
 import { SIGN_OUT_INCOMPLETE, api, clearSession, getSessionUser, landingPath, signOut } from '../lib/api'
 import { flushPendingEvents } from '../lib/recents'
 import { fetchAppCatalog } from '../lib/app-catalog'
@@ -212,8 +212,9 @@ export function TopBar({
   const tabs = useAppTabs(context, isPhone && Boolean(caps))
   // #1227: the page's sidebar, wherever it is drawn (the Admin's own, or an
   // app's <featherbase-sidebar>), is worked from here, the same on every page.
-  const sidebar = useSidebar(getSessionUser()?.row_id)
-  useEffect(() => listenForSidebarKeys(() => getSessionUser()?.row_id), [])
+  const sidebar = useSidebar()
+  const { toggleCollapsed } = sidebar
+  useEffect(() => listenForSidebarKeys(toggleCollapsed), [toggleCollapsed])
   // #1227: the switcher on every signed-in page, named for the page's app; a
   // page of the person's own is named for where they belong (#501).
   const switcherApp = app ?? (context && name
@@ -538,7 +539,7 @@ export function tellingRoles(roles: string[], everyoneRoles: readonly string[] =
 }
 
 /** Under the name at the sidebar's foot (#1473): "System Manager" for whoever manages the instance, else
- *  their top job and its store as the app that describes people says it, else their telling roles: the
+ *  their code, top job and its store, in the words every person reads by (#1810), else their telling roles: the
  *  first and how many more. Nothing while the app's answer is on its way, so the line doesn't jump. */
 export function accountLine(
   who: { roles: string[]; capabilities: { manage: boolean } } | undefined,
@@ -548,7 +549,7 @@ export function accountLine(
   if (!who) return ''
   if (who.capabilities.manage) return 'System Manager'
   if (pending) return ''
-  if (facts?.job) return [facts.job.role, facts.job.site?.name].filter(Boolean).join(' · ')
+  if (facts?.job) return personMetaText({ code: facts.job.code, role: facts.job.role, place: facts.job.site?.name })
   const roles = tellingRoles(who.roles, facts?.everyone_roles)
   return [roles[0], roles.length > 1 ? `+${roles.length - 1} more` : null].filter(Boolean).join(' · ')
 }
@@ -595,7 +596,7 @@ function AccountMenu({ inMenu, inSidebar }: {
   // person-rename: a person's id is opaque (`psn_…`); never draw initials from it.
   const shown = user?.full_name || user?.email || user?.row_id || ''
   const initials = (user?.full_name || user?.email || user?.row_id || '?')
-    .split(/[\s@.]+/)
+    .split(/[\s@.()]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase())
@@ -735,7 +736,7 @@ function AccountStanding({ job, roles, canOpenRole, onNavigate }: {
             {job.role_record
               ? <RecordLink table={job.role_record.table} rowId={job.role_record.id} name={job.role_record.name} onNavigate={onNavigate} />
               : <span>{job.role}</span>}
-            {job.site && <>{' · '}<RecordLink table={job.site.table} rowId={job.site.id} name={job.site.name} onNavigate={onNavigate} /></>}
+            {job.site && <>{' at '}<RecordLink table={job.site.table} rowId={job.site.id} name={job.site.name} onNavigate={onNavigate} /></>}
           </div>
         </div>
       )}

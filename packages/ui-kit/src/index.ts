@@ -25,6 +25,8 @@ export { StarButton } from './StarButton'
 export { RecordStar, STARS_TOPIC } from './RecordStar'
 export { pillClasses, StatusPill, type StatusTone } from './StatusPill'
 export { TOAST_MS, ToastProvider, useToast } from './Toast'
+export { csvText, type CsvCells } from './csv'
+export { saveFile } from './save-file'
 export { DataCards, DataList, NARROW_QUERY, type DataColumn } from './DataList'
 export { achievementTone, Headline } from './Headline'
 export { TabBar, type TabBarItem } from './TabBar'
@@ -45,6 +47,7 @@ export { PANE_RIGHT_MIN_WIDTH, PanePlace, resolvePanePlace, SplitWithPane, type 
 export { KindTag, LinkActions, LinkChip, nameAndCode, smallActionClasses } from './LinkChip'
 export { RecordLink, RecordPagesProvider, canOpenTable, forgetOpens, pageOffered, thisPageIsTheAdmin, useCanOpen, useRecordHref, type RecordPageFor } from './RecordLink'
 export { ActingBy, PersonLabel, RowPersonLabel } from './PersonLabel'
+export { LinkedPerson, PersonById, namesAPerson, useNamedPerson } from './people'
 export { Assignments, assignmentsPath } from './Assignments'
 export { CountChip, GroupChip, NoneFold } from './GroupChip'
 export { Hint, PeekCard } from './PeekCard'
@@ -59,7 +62,7 @@ export { TreeOutline, type TreeNode } from './TreeOutline'
 export { AreaPicker, type AreaAxis, type AreaLevel, type AreaRow, type PickedArea } from './AreaPicker'
 export { ShareButton, SharedWithYou, sharesPath, type ShareWords } from './Share'
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
-export { PersonPicker, RecordPicker, type RecordPickerProps } from './RecordPicker'
+export { PersonPicker, RecordPicker, type FoundRecord, type RecordPickerProps } from './RecordPicker'
 export { AttachControl, ColumnControl, ColumnField, type ColumnControlProps, type KitColumn } from './ColumnField'
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
@@ -113,6 +116,9 @@ export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChang
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
 
+// A choice the page remembers for the person, on every device (#1800)
+export { useSavedChoice, type SavedChoiceOptions } from './saved-choice'
+
 // The theme
 export { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, THEMES, followBarTheme, followDevice, paintOnto, paintTheme, paintedChoice, type Theme } from './theme'
 // #1665: Linked to… chains and Quick Filter's lists, read and built as the Admin's list does.
@@ -137,3 +143,16 @@ export { ListTotal, isDurationColumn, summableColumn } from './ListTotal'
 export { QuickFilterBeside, useQuickFilter, type QuickFilterParts } from './QuickFilter'
 export { ViewsMenu } from './ViewsMenu'
 export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from './SavedViews'
+// #1819: one list for every Table: as a table, a board or cards, with the open record beside it.
+export { RecordList } from './record-list/RecordList'
+export { groupedBy, noGroups } from './record-list/groupings'
+// The panel a list draws for its open record, for a page whose rows are not the record itself: one row for each store a
+// subcategory is missing from, say, opens the subcategory.
+export { RecordPanel } from './record-list/RecordPanel'
+// The next three lines are the list's own insides, here only for the two apps it was taken from, whose pages are drawn
+// with them. They may change with the list: a new page uses the kit's own controls.
+export { ChangeSaid, changeRows, useChanges, type DoneChange } from './record-list/changes'
+export { ChoiceMenu, PersonMenu, PickMenu, anchorOf, type PickOption } from './record-list/PickMenu'
+export { ChangeButton, IconButton, Named, smallButtonClasses, useListKeys } from './record-list/parts'
+// What a page gives the list, and what it is told.
+export type { Anchor, ListAt, ListHeader, ListPlace, ListRoom, PickedRows, PlainRow, RecordAt, RecordColumn, RecordGroup, RecordGrouping, RecordListPieces, RecordRow, TablePieces } from './record-list/types'
