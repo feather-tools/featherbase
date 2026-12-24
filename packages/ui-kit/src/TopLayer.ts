@@ -1,8 +1,9 @@
 import { useLayoutEffect, type RefObject } from 'react'
 
-/** Where a floating panel sits against the control that opened it. `below-fit` is below, kept inside the window
+/** Where a floating panel sits against the control that opened it. `list` is a dropdown's list: under its field, at
+ *  least as wide, or above it where there is more room (placeList). `below-fit` is below, kept inside the window
  *  (placeCard): a peek card from a chip near the edge of a side panel (#1349, production bug of 20-Nov-2026). */
-export type TopLayerPlace = 'below-start' | 'below-end' | 'above-start' | 'right-end' | 'below-fit'
+export type TopLayerPlace = 'list' | 'below-start' | 'below-end' | 'above-start' | 'right-end' | 'below-fit'
 
 const GAP = 4
 
@@ -28,6 +29,21 @@ export function placeCard(control: { left: number; top: number; bottom: number }
   // Too tall for either side: the roomier one, and the card scrolls inside itself.
   const flip = card.height > roomBelow && (card.height <= roomAbove || roomAbove > roomBelow)
   return { left, top: flip ? Math.max(EDGE, control.top - CARD_GAP - card.height) : below, width, maxHeight: flip ? roomAbove : roomBelow, side: flip ? 'above' : 'below' }
+}
+
+const LIST_HEIGHT = 340
+const LIST_WIDTH = 224
+
+/** Where a dropdown's list goes: under its field, or above it when the room below is short and there is more above. */
+export function placeList(field: { left: number; top: number; bottom: number; width: number }, list: { width: number },
+  view: { width: number; height: number }): { left: number; minWidth: number; maxHeight: number; top?: number; bottom?: number } {
+  const below = view.height - field.bottom - GAP - EDGE
+  const above = field.top - GAP - EDGE
+  const up = below < LIST_HEIGHT && above > below
+  const minWidth = Math.min(Math.max(field.width, LIST_WIDTH), view.width - 2 * EDGE)
+  const left = Math.max(EDGE, Math.min(field.left, view.width - Math.max(list.width, minWidth) - EDGE))
+  const maxHeight = Math.min(LIST_HEIGHT, up ? above : below)
+  return { left, minWidth, maxHeight, ...(up ? { bottom: view.height - field.top + GAP } : { top: field.bottom + GAP }) }
 }
 
 /**
@@ -60,6 +76,13 @@ export function useTopLayer(open: boolean, panel: RefObject<HTMLElement | null>,
         s.maxHeight = `${p.maxHeight}px`
         el!.scrollTop = read
         el!.dataset.side = p.side
+        return
+      }
+      if (place === 'list') {
+        s.width = 'max-content'
+        s.maxWidth = `${Math.min(Math.max(r.width, 420), window.innerWidth - 2 * EDGE)}px`
+        const p = placeList(r, { width: el!.getBoundingClientRect().width }, { width: window.innerWidth, height: window.innerHeight })
+        for (const side of ['left', 'top', 'bottom', 'minWidth', 'maxHeight'] as const) s[side] = p[side] === undefined ? 'auto' : `${p[side]}px`
         return
       }
       if (place === 'below-start' || place === 'below-end') s.top = `${r.bottom + GAP}px`
