@@ -1,8 +1,7 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer; the card shows them as a list, a table or tiles.
-import { Dropdown } from '@featherbase/ui-kit'
 import { useEffect, useState, type ReactNode } from 'react'
-import { useSavedChoice } from '@featherbase/ui-kit'
+import { Dropdown, useSavedChoice } from '@featherbase/ui-kit'
 import { read, type RecordData } from './api'
 import { person } from './ticket-words'
 import { Label } from './ticket-fields'
