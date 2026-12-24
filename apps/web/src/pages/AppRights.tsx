@@ -171,18 +171,18 @@ function Holders({ data }: { data: AppAccess }) {
           {kind === 'person'
             ? <div className="w-80"><PersonPicker value={person} pickOnly onChange={(picked) => setPerson(picked)} /></div>
             : (
-              <Select aria-label="Role" data-testid="access-give-role" value={role} onChange={(e) => setRole(e.target.value)} wrapperClassName="w-64">
+              <Select aria-label="Role" data-testid="access-give-role" value={role} onChange={(e) => setRole(e.target.value)} className="w-64 shrink-0">
                 <option value="">Choose a role…</option>
                 {roles.map((name) => <option key={name} value={name}>{name}</option>)}
               </Select>
             )}
           {levels && data.levels.length > 1 && (
-            <Select aria-label="Level" data-testid="access-give-level" value={level} onChange={(e) => setLevel(e.target.value)} wrapperClassName="w-44">
+            <Select aria-label="Level" data-testid="access-give-level" value={level} onChange={(e) => setLevel(e.target.value)} className="w-44 shrink-0">
               {data.levels.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
             </Select>
           )}
           {!levels && (
-            <Select aria-label={JOB} data-testid="access-give-duty" value={duty} onChange={(e) => setDuty(e.target.value)} wrapperClassName="w-72">
+            <Select aria-label={JOB} data-testid="access-give-duty" value={duty} onChange={(e) => setDuty(e.target.value)} className="w-72 shrink-0">
               <option value="">Choose a {DUTY_WORD.lower}…</option>
               {data.duties.map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}
             </Select>
@@ -208,7 +208,7 @@ function Holders({ data }: { data: AppAccess }) {
                   : <RecordLink table="Person" rowId={h.holder} name={h.name} detail={h.email ?? undefined} />}
               </span>
               {data.levels.length > 1 && h.level ? (
-                <Select aria-label={`Level of ${h.name}`} data-testid="access-level" value={h.level} wrapperClassName="w-40"
+                <Select aria-label={`Level of ${h.name}`} data-testid="access-level" value={h.level} className="w-40 shrink-0"
                   onChange={(e) => give.mutate({ ...who(h), app: data.app, level: e.target.value, reason: h.reason, ends_on: h.ends_on })}>
                   {!h.level_name && <option value={h.level}>{h.level} (no longer a level)</option>}
                   {data.levels.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
@@ -361,7 +361,7 @@ export function AccessPerson({ person, app: opened }: { person: string; app?: st
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="w-48 text-base font-semibold text-ink">{app.title}</span>
             {!app.by_level ? <LevelWords app={app} /> : app.levels.length ? (
-              <Select aria-label={`${app.title} for ${data.name}`} data-testid="access-person-level" wrapperClassName="w-52" value={app.held?.level ?? ''}
+              <Select aria-label={`${app.title} for ${data.name}`} data-testid="access-person-level" className="w-52 shrink-0" value={app.held?.level ?? ''}
                 onChange={(e) => (e.target.value ? give.mutate({ person, app: app.app, level: e.target.value }) : take.mutate({ person, app: app.app }))}>
                 <option value="">Doesn't have it</option>
                 {app.levels.map((l) => <option key={l.key} value={l.key}>{app.declared ? l.name : 'Has it'}</option>)}
@@ -460,7 +460,7 @@ function WhyInApp({ person, app }: { person: string; app: string }) {
             </div>
           ))}
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Select aria-label={`Which ${DUTY_WORD.lower}`} data-testid="access-extra-thing" wrapperClassName="w-72" value={duty} onChange={(e) => setDuty(e.target.value)}>
+            <Select aria-label={`Which ${DUTY_WORD.lower}`} data-testid="access-extra-thing" className="w-72 shrink-0" value={duty} onChange={(e) => setDuty(e.target.value)}>
               <option value="">Choose a {DUTY_WORD.lower}…</option>
               {data.duties.filter((d) => !d.held && d.auto !== 'everything').map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}
             </Select>
