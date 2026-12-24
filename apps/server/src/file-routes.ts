@@ -3,6 +3,7 @@ import { sql } from './db'
 import { getDoc, rowCapabilities } from './document'
 import { orWhenRefused } from './errors'
 import { filesSeenOn } from './file-columns'
+import { shownInPlace } from './file-serving'
 import { storedTable } from './views'
 import { who, type Env } from './route-context'
 
@@ -18,12 +19,12 @@ fileRoutes.get('/api/files/:table/:row', async (c) => {
   // #1751: never one put in a column this person may not read, whether or not it is there still.
   const seen = await filesSeenOn(base, row, who(c))
   const files = await sql`
-    select row_id, file_name, file_url, is_private, thumbnail_url, ref_column from file
+    select row_id, file_name, file_url, is_private, thumbnail_url, ref_column, mime_type from file
     where ref_table = ${base} and ref_name = ${row}
     order by created_at, row_id`
   // Whether this person may remove each one, by the checks the removal itself runs.
   const mayRemove = (id: string) => orWhenRefused(async () => (await rowCapabilities('File', id, who(c))).delete, () => false)
   const answer = []
-  for (const { ref_column, ...file } of files) if (seen({ ...file, ref_column })) answer.push({ ...file, may_remove: await mayRemove(String(file.row_id)) })
+  for (const { ref_column, mime_type, ...file } of files) if (seen({ ...file, ref_column })) answer.push({ ...file, shown_in_place: shownInPlace(mime_type), may_remove: await mayRemove(String(file.row_id)) })
   return c.json({ files: answer })
 })

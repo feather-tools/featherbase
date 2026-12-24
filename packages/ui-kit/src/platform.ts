@@ -56,8 +56,9 @@ export interface PlatformLive { table: string; row?: string }
 
 const channelOf = ({ table, row }: PlatformLive) => (row === undefined ? `list:${table}` : `row:${table}:${row}`)
 
-/** A file from the platform: its bytes, and the name the platform gave it, when it gave one. */
-export interface PlatformFile { blob: Blob; name: string | null }
+/** A file from the platform: its bytes, and the name the platform gave it, when it gave one. `inPlace`: the platform
+ *  says a browser may show it; any other file (a web page, an SVG) is only ever saved, or it could run as the page. */
+export interface PlatformFile { blob: Blob; name: string | null; inPlace?: boolean }
 
 /** The file in an answer the platform did not refuse. Its name in any script (`filename*=UTF-8''…`) is taken over
  *  the plain one. */
@@ -67,7 +68,7 @@ async function fileOf(response: Response): Promise<PlatformFile> {
   const plain = /filename="([^"]+)"/.exec(disposition)
   let name = plain?.[1] ?? null
   if (utf8) try { name = decodeURIComponent(utf8[1].trim()) } catch { /* a malformed name: the plain one stands */ }
-  return { blob: await response.blob(), name }
+  return { blob: await response.blob(), name, inPlace: /^inline\b/i.test(disposition) }
 }
 
 /** A file to upload, and the row it is attached to. `column`: the file column of `table` it was chosen for, so that

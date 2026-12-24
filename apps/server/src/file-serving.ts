@@ -87,6 +87,9 @@ const SHOWN_IN_PLACE = new Set([
   'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime',
 ])
 
+/** Whether a file of this declared type opens in the browser; any other is saved. */
+export const shownInPlace = (declared: unknown) => SHOWN_IN_PLACE.has(mimeEssence(declared as string | null))
+
 // A declared type reduced to its bare `type/subtype`, lowercased, with nothing
 // after the first `;` or `,`. Anything that isn't a well-formed type becomes
 // application/octet-stream.
