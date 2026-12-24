@@ -5,6 +5,7 @@
 // health_check_event keeps only changes of state, so a check that stays the
 // same writes nothing and the timeline costs almost nothing to keep.
 import { fmtInstantIST } from 'shared'
+import type postgres from 'postgres'
 import { sql, withTransaction } from './db'
 import { serviceAccountName } from './service-account-name'
 import { config } from './config'
@@ -216,16 +217,39 @@ async function linkedTablesReadable(): Promise<HealthCheck[]> {
   })
 }
 
+const RESTART_MS = 600_000
 /** A job that has not run for twice its cadence, plus ten minutes for a
  *  restart, has stopped. */
-const overdueAfterMs = (cadence: string) => (2 * cadenceSeconds(cadence) + 600) * 1000
+const overdueAfterMs = (cadence: string) => 2 * cadenceSeconds(cadence) * 1000 + RESTART_MS
+
+/** #1814: how long one job may hold up the others before it is reported as perhaps stuck. */
+const STUCK_AFTER_MS = 2 * 3600_000
+
+/** #1814: jobs run one at a time, so a late job may only be waiting its turn. The run it waits for: the one going on
+ *  now, or one that was going on when the job became late and has just ended (this check, a job itself, may come up
+ *  before the late one does). Never this check's own run. */
+async function heldUpBy(schedules: postgres.RowList<postgres.Row[]>, now: Date) {
+  const waiting = new Set((await sql`select distinct method from background_job where job_status = 'queued' and run_at <= ${now}`).map((r) => String(r.method)))
+  const named = (method: unknown) => `"${String(schedules.find((r) => r.method === method)?.title || method)}"`
+  const [going] = await sql`select method, updated_at from background_job
+    where job_status = 'running' and method <> ${HEALTH_CHECK_JOB} order by updated_at desc limit 1`
+  const ended = schedules.filter((r) => r.last_run_at && r.method !== HEALTH_CHECK_JOB)
+    .map((r) => ({ method: r.method, from: new Date(r.last_run_at as string), to: new Date(new Date(r.last_run_at as string).getTime() + Number(r.last_duration_ms ?? 0)) }))
+  return (method: string, lateFrom: number): { job: string; from: Date; ended?: Date } | null => {
+    if (!waiting.has(method)) return null
+    const last = ended.find((r) => r.method !== method && r.from.getTime() <= lateFrom && r.to.getTime() >= lateFrom && now.getTime() - r.to.getTime() < RESTART_MS)
+    if (last) return { job: named(last.method), from: last.from, ended: last.to }
+    return going ? { job: named(going.method), from: new Date(going.updated_at as string) } : null
+  }
+}
 
 async function scheduledJobs(now: Date): Promise<HealthCheck[]> {
   const rows = await sql`
-    select j.method, j.title, j.cadence, j.enabled, j.last_run_at, j.last_outcome, j.last_result, j.updated_at,
+    select j.method, j.title, j.cadence, j.enabled, j.last_run_at, j.last_duration_ms, j.last_outcome, j.last_result, j.updated_at,
       (select e.error from job_execution e where e.method = j.method and e.outcome = 'error'
         order by e.started_at desc nulls last, e.created_at desc limit 1) as last_error
     from scheduled_job j order by j.method`
+  const waitsFor = await heldUpBy(rows, now)
   return rows.map((r) => {
     const method = String(r.method)
     const base = {
@@ -244,14 +268,19 @@ async function scheduledJobs(now: Date): Promise<HealthCheck[]> {
     }
     const lastRun = r.last_run_at ? new Date(r.last_run_at as string) : null
     const since = lastRun ?? new Date(r.updated_at as string)
-    if (now.getTime() - since.getTime() > limit)
+    const late = now.getTime() - since.getTime() > limit
+    const other = late ? waitsFor(method, since.getTime() + limit) : null
+    const stuck = other && !other.ended && now.getTime() - other.from.getTime() > STUCK_AFTER_MS
+    if (late && (!other || stuck))
       return {
         ...base,
         ok: false,
         message: lastRun
           ? `It runs ${String(r.cadence)} but has not run since ${fmtInstantIST(lastRun)}.`
           : `It runs ${String(r.cadence)} but has not run since it was switched on (${fmtInstantIST(since)}).`,
-        fix: 'The background worker may have stopped. Check that the server is running and look at Jobs in Admin; the check passes after the next successful run.',
+        fix: stuck
+          ? `It waits for ${other.job}, running since ${fmtInstantIST(other.from)}; jobs run one at a time. ${other.job} may be stuck, or the server stopped while it ran. Check that the server is running and look at Jobs in Admin; the check passes after the next successful run.`
+          : 'The background worker may have stopped. Check that the server is running and look at Jobs in Admin; the check passes after the next successful run.',
       }
     if (r.last_outcome === 'error') {
       const error = typeof r.last_error === 'string' && r.last_error.trim() ? `: ${r.last_error.trim().slice(0, 200)}` : '.'
@@ -272,6 +301,10 @@ async function scheduledJobs(now: Date): Promise<HealthCheck[]> {
         fix: 'Open Jobs in Admin to see why, fix its cause, then run the job again. The check passes after a run succeeds.',
       }
     }
+    if (other)
+      return { ...base, ok: true, fix: null, message: other.ended
+        ? `Runs next: it waited for ${other.job}, which ended ${fmtInstantIST(other.ended)}. Jobs run one at a time.`
+        : `Waiting for ${other.job}, running since ${fmtInstantIST(other.from)}. Jobs run one at a time.` }
     if (!lastRun) return { ...base, ok: true, message: 'Has not run yet.', fix: null }
     return { ...base, ok: true, message: `The last run succeeded (${fmtInstantIST(lastRun)}).`, fix: null }
   })
