@@ -1,6 +1,6 @@
 # ADR 0036: An agent reaches what the screen reaches, through generic tools, and every API route is decided
 
-**Status:** Proposed · **Date:** 2026-12-24 · **Issue:** [#1806](https://github.com/feather-tools/featherbase/issues/1806) · **Change:** `openspec/changes/issue-1806-mcp-parity`
+**Status:** Proposed · **Date:** 2026-12-24 · **Issue:** [#1806](https://github.com/feather-tools/featherbase/issues/1806) · **Change:** `openspec/changes/archive/2026-12-24-issue-1806-mcp-parity`
 
 ## Context and Problem Statement
 
