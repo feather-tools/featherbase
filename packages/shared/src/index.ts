@@ -3,7 +3,7 @@ export { tableSchemaToZod, zodFieldErrors, readingPresentationSchema, type Readi
 export { choiceLabel } from './choice-label'
 export { CHOICE_KB, PLATFORM_CHOICES, choiceBytes, choiceIn, withChoice, type OwnChoices } from './own-choices'
 export { DISPLAY_DEFAULTS } from './display-settings'
-export { LIST_LAYOUTS, LIST_STATUSES, NAVIGATION_SETTINGS, SHORTCUT_SETTINGS, VIEW_SETTING_KEYS, tableViewSettingsSchema, type ListLayout, type ListStatus, type TableViewDefault, type TableViewSettings } from './user-settings'
+export { LIST_LAYOUTS, LIST_STATUSES, NAVIGATION_SETTINGS, SHORTCUT_SETTINGS, VIEW_SETTING_KEYS, tableViewSettingsSchema, pageViewSettingsSchema, RECORD_LAYOUTS, type ListLayout, type ListStatus, type TableViewDefault, type PageViewSettings, type RecordLayout, type TableViewSettings } from './user-settings'
 export * from './shortcut-teaching'
 export { METADATA_OVERRIDE_PROPERTIES, METADATA_OVERRIDE_BOOLEAN_VALUES } from './metadata-overrides'
 export type { RowCapabilities } from './row-capabilities'

@@ -191,7 +191,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   sla_priority: { '*': code },
   table_def: { '*': code, description: text, label: text, archived_by: id, archived_note: text },
   // #1282 A4: settings name only the Table's columns and view choices.
-  table_view_default: { ref_table: code, settings: text, undoes: code },
+  table_view_default: { ref_table: code, page: code, settings: text, undoes: code },
   // #1650: whose star, and on which row.
   starred_record: { person: id, ref_table: code, ref_name: on('ref_table') },
   tag_link: { ref_table: code, ref_name: on('ref_table'), tag: code },
