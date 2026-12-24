@@ -1,12 +1,11 @@
-import type { ReactNode } from 'react'
 import type { SharingEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
 import { RecordLink } from './RecordLink'
 
-// The changes to a record, in words, between its comments (Conversation.tsx, #1654). The server has already left out
-// every column the viewer may not read.
+// The changes to a record, between its comments (Conversation.tsx, #1654): a row for each changed column (#1793). The
+// server has already left out every column the viewer may not read.
 
 export interface ActingAs { tester: string; tester_name?: string; person: string; person_name?: string }
 
@@ -31,7 +30,7 @@ export interface RecordVersion {
 /** How a Table's columns and values read: the Admin gives its own (its Settings' date and money formats). */
 export interface ChangeFormat { label: (column: string) => string; type: (column: string) => string; value: (column: string, value: unknown) => string }
 
-/** More than reads in a sentence (#1781). Folded to two lines, which are measured, so a value that fits has no Show more. */
+/** More than reads in a row (#1781). Folded to two lines, which are measured, so a value that fits has no Show more. */
 const isLong = (words: string) => words.length > 200 || words.includes('\n')
 
 const isNothing = (value: unknown) => value === null || value === undefined || value === ''
@@ -54,8 +53,8 @@ export function plainFormat(columns: readonly { column_name: string; label?: str
   }
 }
 
-function Value({ column, value, format, people, none = '∅' }: { column: string; value: unknown; format: ChangeFormat; people: ConversationPeople; none?: string }) {
-  if (isNothing(value)) return <>{none}</>
+function Value({ column, value, format, people }: { column: string; value: unknown; format: ChangeFormat; people: ConversationPeople }) {
+  if (isNothing(value)) return <>—</>
   const person = typeof value === 'string' ? people[value] : undefined
   if (person?.name) return person.can_open ? <RecordLink table="Person" rowId={String(value)} name={person.name} /> : <>{person.name}</>
   const wraps = format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'
@@ -63,16 +62,29 @@ function Value({ column, value, format, people, none = '∅' }: { column: string
   return isLong(words) ? <LongValue lines={2} className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
 }
 
-/** A change with a long value: the old and the new under each other, each folding on its own (#1781). */
-function FromTo({ column, from, to, format, people }: { column: string; from: unknown; to: unknown; format: ChangeFormat; people: ConversationPeople }) {
+/** Each changed column in a row of its own, lined up with the others: its name, the old value, the new. A long one has the
+ *  old and the new under each other, each folding on its own (#1781). */
+function Rows({ changed, format, people }: { changed: [string, unknown, unknown][]; format: ChangeFormat; people: ConversationPeople }) {
+  const value = (column: string, v: unknown) => <Value column={column} value={v} format={format} people={people} />
   return (
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1">
-      {([['From', from], ['To', to]] as const).map(([side, value]) => (
-        <div key={side} className="contents">
-          <dt className="text-ink-subtle">{side}</dt>
-          <dd><Value column={column} value={value} format={format} people={people} none="nothing" /></dd>
-        </div>
-      ))}
+    <dl data-testid="activity-diff" className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+      {changed.map(([column, from, to]) => [from, to].some((v) => !isNothing(v) && isLong(format.value(column, v)))
+        ? (
+          <div key={column} className="col-span-2 py-1">
+            <dt className="text-ink-subtle">{format.label(column)}</dt>
+            <dd>
+              <dl className="mt-0.5 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1">
+                <dt className="text-ink-subtle">From</dt><dd>{value(column, from)}</dd>
+                <dt className="text-ink-subtle">To</dt><dd className="text-ink">{value(column, to)}</dd>
+              </dl>
+            </dd>
+          </div>
+        ) : (
+          <div key={column} className="contents">
+            <dt className="wrap-anywhere text-ink-subtle">{format.label(column)}</dt>
+            <dd className="wrap-anywhere">{value(column, from)} → <span className="font-medium text-ink">{value(column, to)}</span></dd>
+          </div>
+        ))}
     </dl>
   )
 }
@@ -85,35 +97,28 @@ function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_na
   return sharing.action === 'shared' ? <>shared this with {person}, {what}</> : <>changed the share with {person}: {what}</>
 }
 
-function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): { words: ReactNode; details?: ReactNode } {
-  const { changed = [], created, import_run, resolution, retirement, sharing, undo } = version.data ?? {}
-  const value = (column: string, v: unknown, none?: string) => <Value column={column} value={v} format={format} people={people} none={none} />
-  const long = (column: string, ...values: unknown[]) => values.some((v) => !isNothing(v) && isLong(format.value(column, v)))
-  const fromTo = (column: string, from: unknown, to: unknown) => <FromTo column={column} from={from} to={to} format={format} people={people} />
-  const what = undo ? 'undid what was changed while acting'
+/** What was done, where the rows don't say it all, and what goes under it. */
+function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): Pick<ConversationChange, 'did' | 'details'> {
+  const { changed = [], created, import_run, resolution, retirement, sharing, undo, agent } = version.data ?? {}
+  const did = undo ? 'undid what was changed while acting'
     : retirement ? `${retirement.action} this`
     : sharing ? <SharingWords sharing={sharing} people={people} />
     : resolution ? (resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value')
-    : import_run ? 'imported this' : created ? 'created this' : null
-  const list = [
-    ...(import_run ? [<>Import: {import_run}</>] : []),
-    ...(resolution ? [<>{format.label(resolution.field)}: {resolution.decision === 'keep'
-      ? <>kept the current value instead of <Value column={resolution.field} value={resolution.incoming} format={format} people={people} /></>
-      : 'accepted the source; future imports can update this field'}</>] : []),
-    ...(retirement?.reason ? [<span data-testid="activity-retired-reason" className="whitespace-pre-wrap wrap-anywhere">Reason: {retirement.reason}</span>] : []),
-  ]
-  // One change made by hand reads as a sentence; several, or an agent's, are listed under the line.
-  if (!what && !version.data?.agent && changed.length === 1) {
-    const [column, from, to] = changed[0]!
-    if (long(column, from, to)) return { words: `changed ${format.label(column)}`, details: <div data-testid="activity-diff" className="mt-0.5">{fromTo(column, from, to)}</div> }
-    return { words: <span data-testid="activity-diff">changed {format.label(column)} from {value(column, from, 'nothing')} to {value(column, to, 'nothing')}</span> }
-  }
-  const lines = [...list, ...changed.map(([column, from, to]) => long(column, from, to)
-    ? <>{format.label(column)}:{fromTo(column, from, to)}</>
-    : <>{format.label(column)}: {value(column, from)} → {value(column, to)}</>)]
+    : import_run ? 'imported this' : created ? 'created this'
+    : agent || !changed.length ? 'edited' : undefined
+  if (!import_run && !resolution && !retirement?.reason && !changed.length) return { did }
   return {
-    words: what ?? 'edited',
-    details: lines.length ? <ul data-testid="activity-diff" className="mt-0.5 list-disc pl-5">{lines.map((line, i) => <li key={i} className="wrap-anywhere">{line}</li>)}</ul> : undefined,
+    did,
+    details: (
+      <>
+        {import_run && <p className="break-all">Import: {import_run}</p>}
+        {resolution && <p className="wrap-anywhere">{format.label(resolution.field)}: {resolution.decision === 'keep'
+          ? <>kept the current value instead of <Value column={resolution.field} value={resolution.incoming} format={format} people={people} /></>
+          : 'accepted the source; future imports can update this field'}</p>}
+        {retirement?.reason && <p data-testid="activity-retired-reason" className="whitespace-pre-wrap wrap-anywhere">Reason: {retirement.reason}</p>}
+        {changed.length > 0 && <Rows changed={changed} format={format} people={people} />}
+      </>
+    ),
   }
 }
 
@@ -121,16 +126,13 @@ function changeWords(version: RecordVersion, format: ChangeFormat, people: Conve
 const isBareCreation = (version: RecordVersion) => Boolean(version.data?.created && !version.data.changed?.length)
 
 export function changesOf(versions: readonly RecordVersion[], created: { created_by?: string | null; author_name?: string; created_at?: string | null } | undefined, format: ChangeFormat, people: ConversationPeople): ConversationChange[] {
-  const line = (key: string, by: { created_by: string; author_name?: string; created_at: string }, data: RecordVersion['data'] | undefined, words: ReactNode, details?: ReactNode): ConversationChange => ({
-    key, by: { row_id: by.created_by, name: by.author_name ?? 'Unknown person' }, at: by.created_at, content: words, details,
+  const line = (key: string, by: { created_by: string; author_name?: string; created_at: string }, data: RecordVersion['data'] | undefined, words: Pick<ConversationChange, 'did' | 'details'>): ConversationChange => ({
+    key, by: { row_id: by.created_by, name: by.author_name ?? 'Unknown person' }, at: by.created_at, ...words,
     ...(data?.acting ? { acting: data.acting } : {}), ...(data?.agent ? { agent: data.agent.token_label } : {}),
   })
   const birth = versions.find(isBareCreation)
   return [
-    ...(created?.created_at && created.created_by ? [line('created', { created_by: created.created_by, author_name: created.author_name, created_at: created.created_at }, birth?.data, 'created this')] : []),
-    ...versions.filter((version) => !isBareCreation(version)).map((version, i) => {
-      const { words, details } = changeWords(version, format, people)
-      return line(String(i), version, version.data, words, details)
-    }),
+    ...(created?.created_at && created.created_by ? [line('created', { created_by: created.created_by, author_name: created.author_name, created_at: created.created_at }, birth?.data, { did: 'created this' })] : []),
+    ...versions.filter((version) => !isBareCreation(version)).map((version, i) => line(String(i), version, version.data, changeWords(version, format, people))),
   ]
 }
