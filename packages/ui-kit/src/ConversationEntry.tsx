@@ -127,12 +127,12 @@ export interface Draft {
   was?: string
 }
 
-type FormKind = 'reply' | 'answer' | 'ask_again' | 'pass_on' | 'close_unanswered' | 'edit' | 'change_kind' | 'ticket'
+type FormKind = 'reply' | 'ask_again' | 'pass_on' | 'close_unanswered' | 'edit' | 'change_kind' | 'ticket'
 type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
 
 /** What the person must be allowed for a form they left to be opened again. */
 const NEEDS: Record<FormKind, ConversationComment['may'][number]> = {
-  reply: 'reply', answer: 'answer', ask_again: 'ask_again', pass_on: 'pass_on', close_unanswered: 'close_unanswered', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
+  reply: 'reply', ask_again: 'ask_again', pass_on: 'pass_on', close_unanswered: 'close_unanswered', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
 }
 
 /** The kinds a comment may change between; a question is asked, never made from one. */
@@ -169,10 +169,9 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   const content = text.trim()
 
   const FORMS: Record<FormKind, { label: string; hint?: string; button: string; send: () => Promise<unknown>; said?: string }> = {
-    reply: { label: 'Your Reply', button: 'Reply', send: () => actions.onReply(id, { content }) },
-    answer: {
-      label: 'Your Answer', hint: `${asker} is told, and closes the question once satisfied.`, button: 'Answer',
-      send: () => actions.onReply(id, { content, reply_as: 'Answer' }), said: `Answered. ${asker} can now close it or ask again.`,
+    reply: {
+      label: 'Your Reply', button: 'Reply', send: () => actions.onReply(id, { content }),
+      ...(comment.may.includes('answer') && { hint: `${asker} is told, and closes the question once satisfied.`, said: `Answered. ${asker} can now close it or ask again.` }),
     },
     ask_again: {
       label: 'What Is Still Missing?', hint: `The question opens again for ${firstName(comment.question?.with.name ?? '')}.`, button: 'Ask Again',
@@ -255,7 +254,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
   function done(said?: string) {
-    if (form === 'reply' || form === 'ask_again') setThreadOpen(true)
+    if ((form === 'reply' && !may.includes('answer')) || form === 'ask_again') setThreadOpen(true)
     leave()
     onSaid(said ?? null)
   }
@@ -303,15 +302,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
               </Button>
             )}
             {may.includes('close_unanswered') && <Button {...writes} disabled={closing.busy} onClick={() => start('close_unanswered')}>Close Question</Button>}
-            {/* Only the person it is with may pass it on, so for them answering is the main thing to do. */}
-            {may.includes('answer') && <Button {...writes} {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('answer')}>Answer</Button>}
-            {may.includes('pass_on') && <Button {...writes} disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
             {may.includes('close') && <Button {...writes} variant="primary" loading={closing.busy} onClick={close}>Close Question</Button>}
             {may.includes('ask_again') && <Button {...writes} disabled={closing.busy} onClick={() => start('ask_again')}>Ask Again</Button>}
             {question?.state === 'Answered' && !may.includes('close') && !may.includes('ask_again') && (
               <span className="text-xs text-ink-muted">Waiting for {firstName(comment.author_name)} to close it</span>
             )}
-            {may.includes('reply') && <Button {...writes} {...quiet} onClick={() => start('reply')}>Reply</Button>}
+            {/* Only the person it is with may pass it on, so for them replying, which answers it, is the main thing to do. */}
+            {may.includes('reply') && <Button {...writes} {...quiet} {...(may.includes('pass_on') && { variant: 'primary', className: undefined })} onClick={() => start('reply')}>Reply</Button>}
+            {may.includes('pass_on') && <Button {...writes} disabled={closing.busy} onClick={() => start('pass_on')}>Pass On</Button>}
             <MenuButton label="More" variant="quiet" className="first:-ml-3" items={more} busy={closing.busy} />
           </div>
         )}

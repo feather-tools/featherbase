@@ -51,7 +51,7 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
   row.only_me = row.only_me === true
   row.question_state = null
   if (given(row.reply_to)) await checkReply(row, user, tx)
-  else if (given(row.reply_as)) throw wrong('An answer names the question it answers', 'reply_to')
+  else if (given(row.reply_as)) throw wrong('Asking again names the question', 'reply_to')
   if (row.only_me) {
     if (row.kind !== 'Note' && !given(row.reply_to)) throw wrong('Only a note can be kept to yourself', 'only_me')
     notWhileActing()
@@ -66,6 +66,9 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
   row.question_state = 'Open'
 }
 
+/** Whether a reply from this person would answer this comment. */
+const answers = (comment: Row, user: string) => comment.kind === 'Question' && comment.question_state === 'Open' && String(comment.created_by) !== user
+
 /** A reply joins the thread's first comment, held until the save ends, so two answers can't both be the one. */
 async function checkReply(row: Row, user: string, tx: Db) {
   const find = async (id: string) => (await tx`select * from comment where row_id = ${id} for update`)[0] as Row | undefined
@@ -78,14 +81,14 @@ async function checkReply(row: Row, user: string, tx: Db) {
   if (row.only_me && first.only_me !== true) throw wrong('Only a note can be kept to yourself', 'only_me')
   // A thread under a private note is as private as the note.
   row.only_me = first.only_me === true
-  if (!given(row.reply_as)) return
-  notWhileActing()
-  if (first.kind !== 'Question') throw wrong('Only a question can be answered', 'reply_as')
-  if (row.reply_as === 'Answer') {
-    if (first.question_state === 'Closed') throw new AppError('ConflictError', 'This question was closed. Reply to it instead.')
-    if (first.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered. Reply to it instead.')
+  if (row.reply_as !== 'Ask Again') {
+    // #1794: nobody says that a reply is an answer: the first one to a waiting question is, unless its asker wrote it.
+    row.reply_as = answers(first, user) ? 'Answer' : null
+    if (row.reply_as) notWhileActing()
     return
   }
+  notWhileActing()
+  if (first.kind !== 'Question') throw wrong('Only a question can be asked again', 'reply_as')
   if (String(first.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can ask again')
   if (first.question_state !== 'Answered') throw new AppError('ConflictError', 'Only an answered question can be asked again')
 }
@@ -325,8 +328,8 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     const mine = String(row.created_by) === user
     const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()
     return [
-      ...(commenter ? ['reply'] : []),
-      ...(commenter && is('Open') ? ['answer'] : []),
+      // `answer` says that this person's reply is the answer, which nobody gives in another's name.
+      ...(commenter && !(actingAs() && answers(row, user)) ? ['reply', ...(answers(row, user) ? ['answer'] : [])] : []),
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
       ...(!looking && is('Open') && mine && commenter ? ['close_unanswered'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
