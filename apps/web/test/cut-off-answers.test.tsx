@@ -1,0 +1,45 @@
+// #1791: a page left while an answer was arriving took the cut-off answer as an empty, good one. The tab remembered it, and
+// the next page of the Admin opened on "Something went wrong!".
+import { QueryClient } from '@tanstack/react-query'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { pageClient } from '@featherbase/ui-kit'
+import { api, setSession } from '../src/lib/api'
+import { warmFrame } from '../src/lib/frame-memory'
+
+const HOME = { pages: [{ name: 'Home' }] }
+/** An answer whose body stops partway, as it does when the person leaves the page. */
+const cutOff = () => new Response(new ReadableStream({
+  start(body) { body.enqueue(new TextEncoder().encode('{"pages":[')); body.error(new TypeError('network error')) },
+}), { status: 200 })
+
+beforeEach(() => { localStorage.clear(); sessionStorage.clear() })
+afterEach(() => vi.unstubAllGlobals())
+
+test('a cut-off answer is not remembered: the next page starts from the last whole one', async () => {
+  setSession('t', { row_id: 'asha', email: null, full_name: null })
+  const homePages = { queryKey: ['home-pages'], queryFn: () => api.get('/api/home_pages'), retry: false }
+  const page = () => { const client = new QueryClient(); return { client, leave: warmFrame(client, 'asha') } }
+  const answer = vi.fn(async (path: string) => path === '/api/home_pages' ? Response.json(HOME) : Response.json([]))
+  vi.stubGlobal('fetch', answer)
+
+  const first = page()
+  await first.client.fetchQuery(homePages)
+  answer.mockImplementation(async (path: string) => path === '/api/home_pages' ? cutOff() : Response.json([]))
+  await expect(first.client.fetchQuery(homePages)).rejects.toMatchObject({ message: "The server's answer did not arrive whole. Check, then try again." })
+  first.leave()
+
+  const next = page()
+  expect(next.client.getQueryData(['home-pages'])).toEqual(HOME)
+  next.leave()
+})
+
+test("in an app's page a cut-off answer is a failure too, not nothing", async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => cutOff()))
+  await expect(pageClient().get('/api/home_pages')).rejects.toMatchObject({ message: "The server's answer did not arrive whole. Check, then try again.", status: 200 })
+})
+
+test('an answer of null is still an answer', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(null)))
+  expect(await api.get('/api/x')).toBeNull()
+  expect(await pageClient().get('/api/x')).toBeNull()
+})
