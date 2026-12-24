@@ -1124,6 +1124,45 @@ describe('many people at once', () => {
     await expect(resolvePersonScope('psn_crowd1', binding)).rejects.toMatchObject({ reason: 'provider' })
   })
 
+  // A provider may make people wait for each other: whoever waits on a read is answered although not everyone does.
+  const own = (documents: Docs, person: string) => documents.list(T, { filters: [['who', '=', person]], fields: ['row_id'], order_by: 'row_id asc' }) as Promise<Row[]>
+  const placed = (rows: Row[]) => [{ label: `${rows.length} rows`, filters: { store: ['N1'] } }]
+  const waitingOnOthers: [string, () => (documents: Docs, person: string) => Promise<unknown>][] = [
+    ['one read in flight, kept between calls', () => {
+      let stores: Promise<unknown> | undefined
+      return async (documents, person) => {
+        await (stores ??= documents.list(T, { fields: ['store'] }))
+        return placed(await own(documents, person))
+      }
+    }],
+    ['a lock, one person at a time', () => {
+      let turn: Promise<unknown> = Promise.resolve()
+      return (documents, person) => {
+        const mine = turn.then(async () => placed(await own(documents, person)))
+        turn = mine
+        return mine
+      }
+    }],
+    ['a limit of three at a time', () => {
+      let free = 3
+      const queue: (() => void)[] = []
+      return async (documents, person) => {
+        if (free) free--
+        else await new Promise<void>((go) => queue.push(go))
+        try {
+          await documents.list(T, { fields: ['store'] })
+          return placed(await own(documents, person))
+        } finally { const next = queue.shift(); if (next) next(); else free++ }
+      }
+    }],
+  ]
+  for (const [what, provider] of waitingOnOthers)
+    test(`people who wait for each other are all answered: ${what}`, async ({ admin }) => {
+      const binding = await crowd(admin, provider())
+      const together = await resolvePersonScopes(PEOPLE, binding)
+      expect(PEOPLE.map((person) => together.get(person))).toEqual(PEOPLE.map((_, i) => placed(Array.from({ length: i % 4 }))))
+    })
+
   test('nobody is answered while people’s roles cannot be read', async ({ admin }) => {
     const binding = await crowd(admin, async () => [{ label: 'North', filters: { store: ['N1'] } }])
     await sql`alter table has_role rename to has_role_away`

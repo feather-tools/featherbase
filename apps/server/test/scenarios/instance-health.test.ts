@@ -84,7 +84,7 @@ scenario('A long job holds up a short one', async ({}, step) => {
 scenario('The long job has just ended', async ({}, step) => {
   await step('a job that runs every minute last ran 35 minutes ago and its next run is waiting', () => heldUp(35))
   await step('another job, "Sync the org chart", ran for 34 minutes and ended a minute ago', () =>
-    sql`update scheduled_job set last_run_at = ${ago(35)}, last_duration_ms = ${34 * 60_000} where method = 'long_one'`)
+    sql`insert into job_execution ${sql({ row_id: 'long_one_ran', job: 'long_one', method: 'long_one', attempt: 1, outcome: 'success', started_at: ago(35), duration_ms: 34 * 60_000 })}`)
   let seen!: HealthCheck
   await step('a System Manager looks at Instance Health', async () => { seen = await heldUpCheck() })
   await step("the late job's check passes and says it waited for \"Sync the org chart\"", () => {
