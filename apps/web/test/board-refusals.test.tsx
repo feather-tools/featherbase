@@ -128,6 +128,7 @@ test('Timeline: a bar resized with the pointer let go outside the view is saved,
   pointer(document.body, 'pointercancel')
   await waitFor(() => expect(end()).toBe('2026-03-05'))
   pointer(handle, 'pointerdown', 100)
+  pointer(document.body, 'pointermove', 100 + 3 * 40)
   pointer(document.body, 'pointerup', 100 + 3 * 40)
   await waitFor(async () => expect(String(((await admin.get(`/api/table/${enc(SCHED)}/t1`)) as { end_date: string }).end_date).slice(0, 10)).toBe('2026-03-08'))
   await waitFor(() => expect(end()).toBe('2026-03-08'))
