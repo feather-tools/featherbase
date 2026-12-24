@@ -18,6 +18,8 @@ export interface AdminDuty {
   records: Record<string, Partial<Record<'view' | 'add' | 'edit' | 'delete', Reach>>>
   /** For a Table its holders may edit: the only columns they may set. */
   columns: Record<string, string[]>
+  /** For a Table its holders may view: the only columns they may read. Every column, when the Table is not named. */
+  readable?: Record<string, string[]>
   /** The requests its pages make that no Table grant covers, as `METHOD /path`. Each asks here (assertAdminRequest). */
   routes: string[]
 }
@@ -41,6 +43,8 @@ export const ADMIN_DUTIES: readonly AdminDuty[] = [
     pages: ['instance-health', 'jobs'],
     records: { 'Background Job': { view: 'all' }, 'Scheduled Job': { view: 'all' } },
     columns: {},
+    // Never `payload`: what a job was handed can be a copy of a record from any Table (a webhook's delivery).
+    readable: { 'Background Job': ['method', 'job_status', 'attempts', 'max_attempts', 'run_at', 'error', 'repeat_every', 'trigger', 'handed_back_at'] },
     routes: ['GET /api/instance-health', 'POST /api/retry_job'],
   },
 ]
@@ -65,7 +69,7 @@ export function checkAdminDuties(duties: readonly AdminDuty[]): void {
   for (const duty of duties) {
     if (keys.has(duty.key)) throw new Error(`The job ${duty.name} is declared twice`)
     keys.add(duty.key)
-    for (const table of new Set([...Object.keys(duty.records), ...Object.keys(duty.columns)]))
+    for (const table of new Set([...Object.keys(duty.records), ...Object.keys(duty.columns), ...Object.keys(duty.readable ?? {})]))
       if (NEVER_GIVEN_TABLES.has(table))
         throw new Error(`The job ${duty.name} names the Table ${table}, which is never given by a job: it decides who can do what`)
     for (const page of duty.pages) {

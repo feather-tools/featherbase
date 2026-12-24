@@ -83,6 +83,8 @@ export interface Duty {
   records: Record<string, Rights>
   /** For a Table the job may edit: the only columns it may set. */
   columns: Record<string, string[]>
+  /** For a Table the job may view: the only columns it may read. Every column, when the Table is not named. */
+  readable?: Record<string, string[]>
   actions: string[]
   /** The Admin's: the requests of its pages that no Table grant covers. */
   routes: string[]
@@ -250,7 +252,7 @@ async function adminRights(): Promise<InstalledRights> {
     and not decides_scope and archived_at is null and (to_jsonb(d)->'access_policy' is null or to_jsonb(d)->'access_policy' = 'null'::jsonb) order by name`
   const tables = made.map((r) => ({ name: String(r.name), label: String(r.label ?? r.name) })).filter((t) => !NEVER_GIVEN_TABLES.has(t.name))
   const named: Duty[] = ADMIN_DUTIES.map((duty) => ({
-    key: duty.key, name: duty.name, summary: duty.summary, auto: null, pages: duty.pages, columns: duty.columns, actions: [], routes: duty.routes,
+    key: duty.key, name: duty.name, summary: duty.summary, auto: null, pages: duty.pages, columns: duty.columns, ...(duty.readable && { readable: duty.readable }), actions: [], routes: duty.routes,
     records: Object.fromEntries(Object.entries(duty.records).map(([table, given]) => [table, { ...noRights(), ...given }])),
   }))
   return {
@@ -338,14 +340,14 @@ export async function assertAdminRequest(user: string, route: string): Promise<v
 
 // ---- compiling jobs into the grants every route already checks ----
 
-type Operations = { read?: '*'; create?: '*' | string[]; update?: '*' | string[]; delete?: true }
+type Operations = { read?: '*' | string[]; create?: '*' | string[]; update?: '*' | string[]; delete?: true }
 interface Grant { table: string; role: string; scope_mode: 'all' | 'creator'; operations: Operations }
 
-function grantsFor(role: string, table: string, record: Rights, writable: '*' | string[]): Grant[] {
+function grantsFor(role: string, table: string, record: Rights, writable: '*' | string[], readable: '*' | string[] = '*'): Grant[] {
   const grants: Grant[] = []
   for (const [scope, want] of [['all', 'all'], ['creator', 'own']] as const) {
     const operations: Operations = {}
-    if (record.view === want) operations.read = '*'
+    if (record.view === want) operations.read = readable
     if (record.add === want) operations.create = writable
     if (record.edit === want) operations.update = writable
     if (record.delete === want) operations.delete = true
@@ -388,7 +390,7 @@ export async function syncAppRights(app: string): Promise<void> {
     }
     for (const duty of model.duties.filter((d) => held.has(d.key)))
       for (const [table, record] of Object.entries(duty.records))
-        if (model.tables.includes(table)) grants.push(...grantsFor(dutyRole(app, duty.key), table, record, await writable(duty, table)))
+        if (model.tables.includes(table)) grants.push(...grantsFor(dutyRole(app, duty.key), table, record, await writable(duty, table), duty.readable?.[table] ?? '*'))
   }
   const roles = [...new Set(grants.map((grant) => grant.role))]
   const { provisionGrants } = await import('./apps')
