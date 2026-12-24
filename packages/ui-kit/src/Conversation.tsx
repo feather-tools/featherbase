@@ -3,7 +3,7 @@ import type { PersonLabel } from 'shared'
 import { Button } from './Button'
 import { cardClasses } from './Card'
 import { ActingMark, ConversationEntry, PersonLink, commentAnchor } from './ConversationEntry'
-import { MentionArea, MenuButton, PersonField, filledIn, useCall, type FoundMention, type FoundPerson } from './ConversationParts'
+import { MentionArea, MenuButton, PersonField, SendHint, filledIn, useCall, useSendKeys, type FoundMention, type FoundPerson } from './ConversationParts'
 import { Field, Select, TextInput } from './Field'
 import { fmtInstant } from './format'
 import { ChevronDown } from './icons'
@@ -106,6 +106,7 @@ interface NewComment { kind: CommentKind; text: string; person: FoundPerson | nu
 function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void; onPosted: () => void }) {
   const box = useRef<HTMLElement>(null)
   const { busy, refusal, run } = useCall()
+  const keys = useSendKeys()
   const [left] = useState(() => unsent?.of<NewComment>(NEW))
   const [kind, setKind] = useState<CommentKind>(left?.kind ?? 'Comment')
   const [text, setText] = useState(left?.text ?? '')
@@ -130,7 +131,7 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
     onPosted()
   }
   return (
-    <section ref={box} aria-label="Write" className={cardClasses('flex flex-col gap-2 px-4 py-3.5')}>
+    <section ref={box} onKeyDown={keys.onKeyDown} aria-label="Write" className={cardClasses('flex flex-col gap-2 px-4 py-3.5')}>
       <Segmented label="Kind" value={kind} onChange={setKind} options={(Object.keys(KINDS) as CommentKind[]).map((value) => ({ value, label: value }))} />
       <MentionArea aria-label={placeholder} placeholder={placeholder} required readOnly={busy} data-testid="comment-input" value={text} onText={setText} findMentions={findMentions} />
       {kind === 'Question' && (
@@ -150,7 +151,10 @@ function Composer({ onComment, findPeople, findMentions, unsent, onStart, onPost
           <option value="all">Seen by: Everyone who can open this</option>
           {kind === 'Note' && <option value="me">Seen by: Only me</option>}
         </Select>
-        <Button variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
+        <div className="flex items-center gap-2">
+          <SendHint />
+          <Button {...keys.button} variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
+        </div>
       </div>
     </section>
   )

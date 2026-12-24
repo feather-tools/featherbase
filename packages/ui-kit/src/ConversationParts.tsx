@@ -39,6 +39,31 @@ export function filledIn(form: HTMLElement | null): boolean {
   return [...form!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].every((field) => field.reportValidity())
 }
 
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const withCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
+
+/**
+ * Sending from the keyboard (#1783): `onKeyDown` goes on what holds the boxes, `button` on the button that sends them.
+ * The keys press that button, so whatever stops a press (busy, disabled, viewing as someone) stops them too.
+ * `oneLine`: there are no lines to make, so Enter alone sends.
+ */
+export function useSendKeys({ oneLine = false } = {}) {
+  const button = useRef<HTMLButtonElement>(null)
+  function onKeyDown(event: KeyboardEvent) {
+    // A list of people open under the box has already used the key; an input method uses Enter to finish a word.
+    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (!(withCommand(event) || oneLine) || !(event.target as Element).matches('input, textarea')) return
+    event.preventDefault()
+    button.current?.click()
+  }
+  return { button: { ref: button, 'aria-keyshortcuts': 'Meta+Enter Control+Enter' }, onKeyDown }
+}
+
+/** The keys that send, beside the button they press. */
+export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' }) {
+  return <span className="text-xs whitespace-nowrap text-ink-subtle">{oneLine ? 'Enter' : MAC ? '⌘Enter' : 'Ctrl+Enter'} to {verb}</span>
+}
+
 /** A person to name with an @: `mention` goes after the @. `sharing`: how many have
  *  that name; a name several share reaches nobody. */
 export interface FoundMention extends FoundPerson { mention: string; sharing: number }
@@ -246,7 +271,8 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
       if (open && found?.length) setActive((active + step + found.length) % found.length)
       setOpen(true)
     }
-    if (event.key === 'Enter') {
+    // With somebody chosen, Cmd+Enter sends (#1783) rather than choose again from the list that reopened.
+    if (event.key === 'Enter' && !(chosen && withCommand(event))) {
       event.preventDefault()
       const person = open && found?.[active]
       if (person) choose(person)

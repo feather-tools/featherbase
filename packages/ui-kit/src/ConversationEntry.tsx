@@ -3,7 +3,7 @@ import { Button } from './Button'
 import { cardClasses } from './Card'
 import { Chip, statusHue, tagClasses, type ChipHue } from './Chip'
 import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
-import { MenuButton, MentionArea, PersonField, filledIn, firstName, useCall, type FoundPerson, type MenuItem } from './ConversationParts'
+import { MenuButton, MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
 import { Field, TextInput } from './Field'
 import { fmtDate, fmtInstant } from './format'
@@ -152,6 +152,8 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { busy, refusal, run } = useCall()
+  const oneLine = kind === 'ticket'
+  const keys = useSendKeys({ oneLine })
   const [was] = useState(draft?.was ?? comment.content)
   const [first] = useState(kind === 'edit' ? was : kind === 'ticket' ? was.split(/[.?\n]/)[0]! : '')
   const [text, setText] = useState(draft?.text ?? first)
@@ -194,13 +196,13 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   }
   const field = { value: text, readOnly: busy, required: kind !== 'pass_on', autoFocus: kind !== 'pass_on' && !draft }
   return (
-    <div ref={box} className="flex flex-col gap-2">
+    <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2">
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
       {kind === 'change_kind'
         ? <Segmented label={form.label} value={newKind} onChange={(next) => { if (!busy) setNewKind(next) }} options={CHANGEABLE.map((value) => ({ value, label: value }))} />
         : (
           <Field label={form.label} hint={form.hint}>
-            {kind === 'ticket'
+            {oneLine
               ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
               : <MentionArea {...field} onText={setText} findMentions={actions.findMentions} />}
           </Field>
@@ -208,8 +210,9 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
       {kind === 'edit' && !busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of the ones above.</Notice>}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
+        <Button {...keys.button} variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+        {kind !== 'change_kind' && <SendHint oneLine={oneLine} verb={kind === 'edit' ? 'save' : 'send'} />}
       </div>
     </div>
   )
