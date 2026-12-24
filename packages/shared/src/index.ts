@@ -80,3 +80,4 @@ export { collapseCodes, reportsFor, type ReportFilterSpec, type ReportFilters, t
 export { REPORT_ANSWER_CHARS, REPORT_ENGINES, REPORT_OPEN_TIMEOUT_MS, type ReportEngine, type ReportOpenAsk, type ReportOpened } from './report-engines'
 export { isFinishedWord, recordStatus, type RecordStatus } from './record-status'
 export { DUTY_WORD, ADMIN_APP, ADMIN_APP_TITLE, ADMIN_DUTY, ADMIN_PAGE_DUTY, needsDutyMessage } from './duty-word'
+export { CUT_OFF_ANSWER } from './cut-off-answer'
