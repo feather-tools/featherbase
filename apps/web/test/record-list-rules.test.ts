@@ -14,6 +14,7 @@ test('a sort counts numbers as numbers, keeps alike rows in order, and puts noth
   const ids = (dir: 'asc' | 'desc') => sortRows(rows, dir, (r) => r.who).map((r) => r.id)
   expect(ids('asc')).toEqual([3, 1, 4, 2])
   expect(ids('desc')).toEqual([1, 4, 3, 2])
+  expect(sortRows([1.5, 0, null, 1.25, -2], 'asc', (n) => n)).toEqual([-2, 0, 1.25, 1.5, null])
 })
 
 test('a search finds every word typed, in any order and anywhere in what the row says', () => {

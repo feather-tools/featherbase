@@ -1,0 +1,202 @@
+// #1819: one list with all its pieces: the line above it, its rows as a table, a board or cards, and the open record
+// beside it or on the whole page. RecordList.tsx is what a page places.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import type { RecordLayout } from 'shared'
+import { cx } from '../cx'
+import { EmptyState } from '../EmptyState'
+import { X } from '../icons'
+import { useMediaQuery } from '../useMediaQuery'
+import { Header } from './Header'
+import { Lanes } from './Lanes'
+import { useOpening, type Opening } from './opening'
+import { IconButton, useListKeys, useRangeSelection, useWidth } from './parts'
+import { CardRows, TableRows } from './Rows'
+import { NO_GROUPS, TWO_CLICKS, nextListSort, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
+import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
+
+const PLAIN: RecordGrouping<never> = { name: NO_GROUPS, label: 'None', groups: (rows) => (rows.length ? [{ key: 'all', title: '', rows }] : []) }
+
+/** What was last searched for, and in which list: it is there again when the same list comes back, and gone once
+ *  another one that can be searched has been opened. Not kept between visits. */
+let searched: { name: string; words: string | null } = { name: '', words: null }
+
+/** What the list remembers while it is on the page: its rows as last drawn, the record last seen open, and the last
+ *  click, for the second of two. */
+interface Memory { ids: string[]; seen: string | null; click: { id: string; at: number }; turned: string | null }
+
+export function OneList<R extends RecordRow>({ list: given }: { list: RecordListPieces<R> }) {
+  const groupings = (given.groupings?.length ? given.groupings : [PLAIN]) as RecordGrouping<R>[]
+  const layouts = offeredLayouts(given.layouts, groupings.map((g) => g.name)), list = { ...given, groupings, layouts }
+  const phone = useMediaQuery('(width < 48rem)')
+  const [own, setOwn] = useState<ListPlace>({ open: null, full: false, layout: null, group: null })
+  const place = list.place ?? own
+  const move = (to: Partial<ListPlace>, replace = false) => { if (list.onMove) list.onMove(to, replace); else setOwn((now) => ({ ...now, ...to })) }
+  const opening = useOpening({
+    name: list.name, table: list.table, start: list.start, besideFor: list.besideFor, layouts, groups: groupings.map((g) => g.name),
+    link: { ...(place.layout ? { layout: place.layout } : {}), ...(place.group ? { group: place.group } : {}) },
+  })
+  const memory = useRef<Memory>({ ids: [], seen: null, click: { id: '', at: 0 }, turned: null }), box = useRef<HTMLDivElement>(null)
+  const all = useMemo(() => (typeof list.rows === 'function' ? list.rows(false) : list.rows), [given.rows])
+  const row = place.open ? all.find((r) => r.row_id === place.open) ?? list.find?.(place.open) : undefined
+  useEffect(() => { if (row) memory.current.seen = row.row_id })
+
+  const cards = opening.now.layout === 'cards', something = Boolean(place.open) || Boolean(list.instead)
+  const at = { full: false, phone, setFull: (full: boolean) => move({ full }), close() {
+    // Closed, the list stops opening with a record until one is clicked again.
+    if (opening.now.beside) opening.setBeside(false)
+    move({ open: null, full: false })
+  } }
+  /** The first of two clicks may bring the record up right under the pointer, or turn the table into cards: the second
+   *  is still for the list, not for what is there by then. */
+  function second(e: MouseEvent) {
+    const { click, turned } = memory.current
+    if (e.detail < 2 || !place.open || click.id !== place.open || Date.now() - click.at > TWO_CLICKS) return
+    if (turned !== place.open && !(e.target as Element).closest('[data-beside]')) return
+    e.preventDefault(); e.stopPropagation()
+    click.id = ''
+    move({ open: place.open, full: true })
+  }
+
+  if (!opening.known) return <div className="min-h-0 min-w-0 flex-1 bg-surface" aria-busy="true" />
+  const record = row && list.record(row, at)
+  if (row && phone && !list.instead) return <Beside phone label={list.recordLabel}><div key={row.row_id} className="contents">{record}</div></Beside>
+  if (row && place.full && !list.instead) return <FullPage key={row.row_id} label={list.recordLabel} onLeave={() => move({ full: false })}>{list.record(row, { ...at, full: true })}</FullPage>
+  const beside = something && !phone && (list.instead ?? record ?? <Missing list={list} onClose={at.close} />)
+  const share = cards ? opening.now.cardsWidth : opening.now.width
+  return (
+    <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
+      {!(list.aside && row) && <ListPane {...{ list, opening, place, gone: Boolean(place.open) && !row, move, memory, phone, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
+        onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
+      {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
+    </div>
+  )
+}
+
+const Missing = <R extends RecordRow>({ list, onClose }: { list: RecordListPieces<R>; onClose: () => void }) => <>
+  <div className="flex justify-end px-3.5 pt-2"><IconButton label="Close" testid="close" onClick={onClose}><X size={17} aria-hidden /></IconButton></div>
+  <EmptyState {...list.missing ?? { title: 'This record is not here', body: 'It was archived or deleted, or the link is wrong.' }} /></>
+
+/** The open record's place: beside the list; next to the cards all that they leave; on a phone, the page. */
+function Beside({ phone, cards, label = 'Record', style, children }: { phone?: boolean; cards?: boolean; label?: string; style?: { width: string }; children: ReactNode }) {
+  return <section aria-label={label} data-testid={cards ? 'beside-cards' : 'beside'} data-beside="" style={style}
+    className={cx('flex min-h-0 flex-col bg-surface', phone || cards ? 'min-w-0 flex-1' : 'min-w-[24rem] shrink-0 border-l border-border', !phone && !cards && !style && 'w-[45%]')}>{children}</section>
+}
+
+function FullPage({ label = 'Record', onLeave, children }: { label?: string; onLeave: () => void; children: ReactNode }) {
+  useListKeys((key) => { if (key !== 'Escape') return false; onLeave(); return true })
+  // Its width is asked for by [container-type:inline-size], not by Tailwind's own class for it: a name label inside has
+  // that class too, and a page's own would win.
+  return <section aria-label={label} data-testid="full-page" className="[container-type:inline-size] flex min-h-0 min-w-0 flex-1 flex-col bg-surface">{children}</section>
+}
+
+/** The line between the list and the open record: dragged, or moved with the arrow keys. Two clicks put it back. */
+function Divider({ label, now, within: [least, most], onChange }: { label: string; now?: number; within: [number, number]; onChange: (share: number | null) => void }) {
+  const line = useRef<HTMLDivElement>(null), dragging = useRef(false)
+  const to = (share: number) => onChange(Math.round(Math.max(least, Math.min(most, share)) * 10) / 10)
+  const shareAt = (x: number) => { const { right, width } = line.current!.parentElement!.getBoundingClientRect(); return width ? ((right - x) / width) * 100 : least }
+  const isNow = () => now ?? shareAt(line.current!.getBoundingClientRect().left)
+  function key(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    to(isNow() + (e.key === 'ArrowLeft' ? 2 : -2))
+  }
+  return (
+    <div ref={line} role="separator" aria-orientation="vertical" aria-label={label} aria-valuemin={least} aria-valuemax={most} aria-valuenow={now ? Math.round(now) : undefined} tabIndex={0} title="Drag to resize. Two clicks for the usual width"
+      data-testid="divider" className="group/divider relative z-20 w-0 shrink-0 outline-none" onKeyDown={key} onDoubleClick={() => onChange(null)}>
+      <div className="absolute inset-y-0 -left-1 w-2 cursor-col-resize touch-none"
+        onPointerDown={(e) => { if (e.button) return; dragging.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); e.preventDefault() }}
+        onPointerMove={(e) => { if (dragging.current) to(shareAt(e.clientX)) }}
+        onPointerUp={() => { dragging.current = false }} onPointerCancel={() => { dragging.current = false }}>
+        <div className="mx-auto h-full w-0.5 group-hover/divider:bg-focus group-focus-visible/divider:bg-focus" />
+      </div>
+    </div>
+  )
+}
+
+interface PaneProps<R extends RecordRow> {
+  list: RecordListPieces<R> & { groupings: RecordGrouping<R>[]; layouts: readonly RecordLayout[] }
+  opening: Opening; place: ListPlace; /** The open record is not here any more. */ gone: boolean; move: (to: Partial<ListPlace>, replace?: boolean) => void
+  memory: { current: Memory }; phone: boolean; onClose: () => void; style?: { width: string }
+}
+function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memory, phone, onClose, style }: PaneProps<R>) {
+  const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
+  const area = useRef<HTMLElement>(null), width = useWidth(area)
+  const [words, setShownWords] = useState(() => (searched.name === list.name ? searched.words : null)), seeking = (words ?? '').trim()
+  const setWords = (words: string | null) => { searched = { name: list.name, words }; setShownWords(words) }
+  // A search belongs to the list it was typed in: opening another one ends it.
+  useEffect(() => { if (list.search && searched.name !== list.name) searched = { name: list.name, words: null } }, [])
+
+  const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
+  const grouping = groupings.find((g) => g.name === group) ?? groupings[0]!
+  const sorts = list.columns.find((c) => c.name === sort?.field)?.sort
+  const sorted = (rows: R[]) => (sort && sorts ? sortRows(rows, sort.dir, sorts) : rows)
+  const groupsOf = (rows: R[]) => grouping.groups(rows, { board })
+  const rowsNow = typeof list.rows === 'function' ? list.rows(Boolean(seeking)) : list.rows
+  const groups = groupsOf(sorted(seeking && list.search ? rowsNow.filter((r) => saysAll(seeking, list.search!(r))) : rowsNow))
+  const shown = groups.flatMap((g) => g.rows), ids = shown.map((r) => r.row_id)
+  // What a search hides has not left the list.
+  const whole = seeking ? groupsOf(sorted(typeof list.rows === 'function' ? list.rows(false) : list.rows)).flatMap((g) => g.rows.map((r) => r.row_id)) : ids
+  const selection = useRangeSelection(`${list.name}:${group}`, board ? [] : ids, list.settled)
+
+  // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
+  useEffect(() => { if (!phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [])
+  // Once the open record has left the list (archived, moved, given away) the one after it opens.
+  const key = whole.join()
+  useLayoutEffect(() => {
+    const was = memory.current
+    if (open && !whole.includes(open) && (was.ids.includes(open) || (gone && was.seen === open))) move({ open: phone ? null : nextToOpen(was.ids, whole, open), full: false }, true)
+    was.ids = whole
+  }, [key, open])
+
+  useListKeys((pressed) => {
+    if (pressed === '/' && list.search) {
+      setWords(words ?? '')
+      requestAnimationFrame(() => area.current?.querySelector<HTMLElement>('[data-testid=search-box]')?.focus())
+      return true
+    }
+    if (!open || instead) return false
+    if (pressed === 'Escape') { onClose(); return true }
+    if (pressed === 'Enter' && document.activeElement === document.body) { move({ full: true }); return true }
+    const to = pressed === 'ArrowDown' || pressed === 'ArrowUp' ? stepFrom(ids, open, pressed === 'ArrowDown' ? 1 : -1) : null
+    if (!to) return false
+    move({ open: to }, true)
+    requestAnimationFrame(() => area.current?.querySelector('[data-row][aria-current]')?.scrollIntoView?.({ block: 'nearest' }))
+    return true
+  })
+  /** A click shows the record beside the list; two clicks, or Enter on the open one, give it the whole page. */
+  function onOpen(e: MouseEvent, id: string) {
+    if (e.metaKey || e.ctrlKey || (e.target as Element).closest('button,input,textarea,[data-elsewhere]')) return
+    const was = memory.current, now = Date.now(), twice = was.click.id === id && now - was.click.at < TWO_CLICKS
+    was.click = { id: twice ? '' : id, at: now }
+    was.turned = cards && !open ? id : null
+    if (!opening.now.beside) opening.setBeside(true)
+    if (twice || phone || (e.detail === 0 && open === id)) move({ open: id, full: true })
+    else if (open !== id) move({ open: id, full: false }, Boolean(open))
+  }
+
+  // `short`: the open record leaves the list little room, so words that have an icon go. `thin`: what a list is for, its
+  // names, keeps the room, and the box that adds a row gets a line of its own.
+  const busy = Boolean(list.search || groupings.length > 1 || layouts.length > 1), room: ListRoom = { width, beside, phone, layout, group }
+  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660), thin: busy && !phone && width < 440, endSearch: () => setWords(null), toDefault: opening.chosen ? opening.toDefault : undefined }
+  /** Keeps the choice for this person. The address says only what is out of the ordinary, so that a link to it shows the same. */
+  function reshape(to: { layout?: RecordLayout; group?: string }) {
+    if (to.layout) opening.setLayout(to.layout)
+    if (to.group) opening.setGroup(to.group)
+    const next = { layout, group: opening.now.chosenGroup, ...to }, { ordinary } = opening
+    // Cards are for looking through the records one after the other: the first is there at once.
+    const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
+    move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
+  }
+  const drawn = { list, room, groups, open: instead ? null : open, onOpen }, narrow = cards && beside
+  return (
+    <section ref={area} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
+      className={cx('flex min-h-0 flex-col bg-surface', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
+      <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords}
+        onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} />
+      {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
+        : phone || narrow ? <CardRows {...drawn} searching={Boolean(seeking)} />
+          : <TableRows {...drawn} searching={Boolean(seeking)} sort={sort} onSort={(c) => opening.setSort(nextListSort(sort, c.name, c.newestFirst))} selection={selection} />}
+    </section>
+  )
+}

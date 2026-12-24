@@ -1,0 +1,178 @@
+// #1819: the pieces a list is drawn from. A plain list makes them all from its Table (useTableRecords); an app gives
+// any of its own instead.
+import type { ReactNode } from 'react'
+import type { PageViewSettings, RecordLayout } from 'shared'
+import type { EmptyDescriptor } from '../EmptyState'
+import type { ColumnKind } from '../TableLook'
+import type { SortKey } from './rules'
+
+export type RecordRow = { row_id: string }
+
+/** The room the list has now, and how it shows: what a column or a card may go by. */
+export interface ListRoom {
+  /** How wide the list is drawn, in pixels, without the record beside it. */
+  width: number
+  /** Whether something is open beside it. */
+  beside: boolean
+  phone: boolean
+  layout: RecordLayout
+  group: string
+}
+
+export interface RecordColumn<R> {
+  /** Its name, which a sort goes by. The column the list is grouped by, by the same name, has nothing to sort. */
+  name: string
+  label: string
+  icon?: ReactNode
+  /** As CSS says it (`8rem`, `24%`); columns without one share what is left. */
+  width?: string | ((room: ListRoom) => string | undefined)
+  /** Whether there is room for it. */
+  shows?: (room: ListRoom) => boolean
+  /** Only the heading's icon, where its words don't fit. */
+  small?: (room: ListRoom) => boolean
+  /** A column of one control, such as a tick: its heading is only for a screen reader. */
+  bare?: boolean
+  kind?: ColumnKind
+  /** What a sort goes by. Without it the column does not sort. */
+  sort?: (row: R) => SortKey
+  newestFirst?: boolean
+  cell: (row: R, room: ListRoom) => ReactNode
+}
+
+/** One group: a band in the table, a column on the board. */
+export interface RecordGroup<R> {
+  key: string
+  /** Without a title its rows have no band. */
+  title: string
+  /** How the title is drawn, where it is more than words. */
+  heading?: ReactNode
+  /** What its rows have in common, for a drop. */
+  value?: unknown
+  rows: R[]
+  /** What stands in its place while it has no rows. Unsaid, only its band. */
+  empty?: ReactNode
+  testid?: string
+}
+
+/** Where a menu opens, in the window. */
+export interface Anchor { left: number; top: number; bottom: number }
+
+/** One way to group the list; `none` is no groups. The page decides which groups there are, and their order. */
+export interface RecordGrouping<R> {
+  name: string
+  label: string
+  icon?: ReactNode
+  groups: (rows: R[], at: { board: boolean }) => RecordGroup<R>[]
+  /** What a card dropped on another group does. It saves, or asks first: nothing has changed until it does. */
+  drop?: (row: R, group: RecordGroup<R>, at: Anchor) => void
+  /** Whether this person may move the row. Unsaid, every row. */
+  mayDrop?: (row: R) => boolean
+}
+
+/** What is open and how the list shows, as the page's address has it. `layout` and `group` are null unless it says. */
+export interface ListPlace { open: string | null; full: boolean; layout: RecordLayout | null; group: string | null }
+
+/** What the open record may do with its place. */
+export interface RecordAt {
+  /** It has the whole page. */
+  full: boolean
+  phone: boolean
+  close: () => void
+  /** The whole page, or beside the list again. */
+  setFull: (full: boolean) => void
+}
+
+/** The list as its header sees it. */
+export interface ListAt {
+  room: ListRoom
+  /** The header is short of room: words that have an icon go. */
+  short: boolean
+  /** Shorter still: what does not fit goes on a second line. */
+  thin: boolean
+  /** Ends a search, so that what was just added is seen. */
+  endSearch: () => void
+  /** Lets go of this person's choices here, so that the list opens as the site's default has it. None while they have
+   *  chosen nothing. */
+  toDefault?: () => void
+}
+
+/** The page's own parts of the line above the list, from left to right. */
+export interface ListHeader {
+  /** In place of the list's name and icon. */
+  heading?: ReactNode
+  /** Beside the name: how many there are, say. */
+  note?: ReactNode
+  /** The box that adds a row. */
+  entry?: ReactNode
+  /** Between the search and the grouping. */
+  controls?: ReactNode
+  /** At the end. */
+  more?: ReactNode
+  /** A line of its own, under the rest. */
+  under?: ReactNode
+}
+
+/** The picked rows, for what can be done to them. */
+export interface PickedRows<R> { rows: R[]; clear: () => void }
+
+/** A list with all its pieces. */
+export interface RecordListPieces<R extends RecordRow> {
+  /** Which list this is: what a person last chose here, and the site's default, are kept by this name. */
+  name: string
+  /** The Table its rows are of. */
+  table: string
+  /** The list's name on the page. */
+  label: string
+  icon?: ReactNode
+  /** The list is part of another page, which has the page's heading. */
+  inner?: boolean
+  /** Back to where it was opened from. */
+  back?: { label: string; go: () => void }
+
+  /** Its rows, in its own order. As a function it is told whether somebody searches, for rows only a search reaches. */
+  rows: R[] | ((searching: boolean) => R[])
+  /** A row's name. */
+  nameOf: (row: R) => string
+  /** A record by its number, also one that is not in the list, for a link to it. */
+  find?: (id: string) => R | undefined
+  columns: RecordColumn<R>[]
+  /** The first is what the list starts with, unless `start` says. */
+  groupings?: RecordGrouping<R>[]
+  layouts?: readonly RecordLayout[]
+  /** How the list opens for whoever has chosen nothing, where the site has no default for this page. */
+  start?: PageViewSettings
+  /** Whether it may open its first row by itself. */
+  opensFirst?: boolean
+  /** Lists that share this name open with or without their first row together. */
+  besideFor?: string
+
+  /** What a search looks through. Without it there is no search. */
+  search?: (row: R) => readonly (string | null | undefined)[]
+  /** What a card says: on the board, in the cards layout and on a phone. */
+  card: (row: R, room: ListRoom) => ReactNode
+  /** The open record: beside the list, or on the whole page. */
+  record: (row: R, at: RecordAt) => ReactNode
+  /** What a record is called here, for a screen reader. */
+  recordLabel?: string
+  /** Something else in the open record's place, such as a form for a new one. No row is marked. */
+  instead?: ReactNode
+  header?: ListHeader | ((at: ListAt) => ListHeader)
+  empty: EmptyDescriptor
+  /** What is said where a link names a record that is not here. */
+  missing?: EmptyDescriptor
+
+  /** What can be done to picked rows, in the place of the headings. Without it no row can be picked. */
+  picked?: (picked: PickedRows<R>) => ReactNode
+  /** The picked rows are let go whenever this is another value: what was last done, say. */
+  settled?: unknown
+
+  /** What is open, where the page keeps that in an address of its own. Unsaid, the list keeps it under its name. */
+  place?: ListPlace
+  /** `replace`: not a step for Back. */
+  onMove?: (to: Partial<ListPlace>, replace: boolean) => void
+  /** Something is open inside the record: the list steps aside, and leaves the keys to it. */
+  aside?: boolean
+
+  testid?: string
+  rowTestid?: string
+}
