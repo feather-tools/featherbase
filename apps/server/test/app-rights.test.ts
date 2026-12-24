@@ -1,5 +1,6 @@
-// #1772: rights inside an app. A person is given an app at a level; the level says what they may do with the app's
-// records and which of its actions they may use. Every route enforces it, not only the screens.
+// #1772: rights inside an app. A person, or a role, is given an app at a level. A level is a set of jobs; a job
+// holds its pages, records and actions together. Every route enforces it, not only the screens.
+// In code a job is a `duty`: jobs.ts is the background jobs.
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
@@ -7,7 +8,7 @@ import { makeClient, type TestClient, type CreateUserFn } from 'feather-testing-
 import { test as pgTest } from './pg-test'
 import { discoverPackages, parseManifest, checkDeclaration } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
-import { resolveRights } from '../src/app-rights'
+import { levelActions, resolveRights } from '../src/app-rights'
 import { sql } from '../src/db'
 import { readFileSync } from 'node:fs'
 import { searchHits } from './fixtures'
@@ -28,8 +29,13 @@ async function installBoth(admin: TestClient) {
   await admin.post('/api/install_app', { name: 'lending' })
   await loadInstalledApps()
 }
-const give = (admin: TestClient, person: TestClient, app: string, level?: string, more: Record<string, unknown> = {}) =>
-  admin.post('/api/app_rights/give', { person: person.user, app, ...(level && { level }), ...more })
+type Holder = TestClient | { role: string }
+const holder = (to: Holder) => ('role' in to ? { role: to.role } : { person: to.user })
+const give = (admin: TestClient, to: Holder, app: string, level?: string, more: Record<string, unknown> = {}) =>
+  admin.post('/api/app_rights/give', { ...holder(to), app, ...(level && { level }), ...more })
+const allow = (admin: TestClient, to: Holder, app: string, duty: string, more: Record<string, unknown> = {}) =>
+  admin.post('/api/app_rights/allow', { ...holder(to), app, duty, ...more })
+const role = (admin: TestClient, name: string) => admin.post('/api/save_row', { table: 'Role', row: { row_id: name } })
 const status = async (client: TestClient, path: string, init?: RequestInit) => (await client.fetch(path, init)).status
 const post = (client: TestClient, path: string, body: unknown) =>
   status(client, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -75,7 +81,7 @@ describe('an app that declares nothing', () => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     await give(admin, asha, 'lending', undefined, { ends_on: '2099-01-01' })
     expect(await status(asha, '/api/table/lending.item')).toBe(200)
-    await sql`update featherbase.app_access set ends_on = current_date - 1 where person = ${asha.user}`
+    await sql`update featherbase.app_grant set ends_on = current_date - 1 where holder = ${asha.user}`
     expect(await status(asha, '/api/table/lending.item')).toBe(403)
   })
 })
@@ -88,23 +94,23 @@ describe('an app that is removed (#1765)', () => {
     await give(admin, asha, 'claims', 'claimant')
     await give(admin, chitra, 'claims', 'approver')
     await give(admin, asha, 'lending')
-    await admin.post('/api/app_rights/allow', { person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', verb: 'view', reason: 'Audit week' })
-    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', kind: 'record', thing: 'claims.claim', verb: 'delete', value: 'own' })
+    await allow(admin, asha, 'claims', 'view:claims.claim', { reason: 'Audit week' })
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', duty: 'pay_claims', held: true })
     await admin.post('/api/set_app_enabled', { name: 'claims', enabled: false })
 
     const seen = await admin.post<{ planId: string; goes: { what: string; count: number }[]; roles: unknown[] }>('/api/preview_app_removal', { name: 'claims' })
     expect(seen.goes).toEqual(expect.arrayContaining([
-      { what: 'People given the app', count: 2 }, { what: 'Extra rights given to one person', count: 1 }, { what: 'Changes to a level', count: 1 }]))
+      { what: 'Given the app', count: 2 }, { what: 'One more job', count: 1 }, { what: 'Changes to a level', count: 1 }]))
     expect(seen.roles).toEqual([])
     await admin.post('/api/remove_app', { name: 'claims', planId: seen.planId, confirm: 'claims' })
 
-    for (const relation of ['app_access', 'app_access_extra', 'app_level_change'])
+    for (const relation of ['app_grant', 'app_level_change', 'app_level_duty'])
       expect(await sql`select app from ${sql(`featherbase.${relation}`)} where app = 'claims'`).toEqual([])
     expect(await sql`select row_id from role where starts_with(row_id, 'claims:')`).toEqual([])
     const [entry] = await sql`select snapshot from access_log where operation = 'remove_app' and reference_name = 'claims'`
     const { given } = entry.snapshot as { given: unknown[] }
     expect(given).toHaveLength(2)
-    expect(given).toEqual(expect.arrayContaining([{ person: asha.user, level: 'claimant' }, { person: chitra.user, level: 'approver' }]))
+    expect(given).toEqual(expect.arrayContaining([{ holder_kind: 'person', holder: asha.user, level: 'claimant' }, { holder_kind: 'person', holder: chitra.user, level: 'approver' }]))
     // Another app's people keep it.
     expect(await status(asha, '/api/table/lending.item')).toBe(200)
 
@@ -147,7 +153,7 @@ describe('an app with levels', () => {
     expect(await statusOf(hers.row_id)).toBe('Draft')
   })
 
-  test('an action is used only by a level that has it, and changes a claim its user could not edit by hand', async ({ admin, createUser }) => {
+  test('an action is used only by someone whose job has it, and changes a claim its user could not edit by hand', async ({ admin, createUser }) => {
     await installBoth(admin)
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     const chitra = await createUser({ email: 'chitra@example.test', roles: [] })
@@ -202,6 +208,106 @@ describe('an app with levels', () => {
   })
 })
 
+describe('a level is a set of jobs', () => {
+  test("a level's holder has what its jobs allow, added together", async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const chitra = await createUser({ email: 'chitra@example.test', roles: [] })
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await give(admin, chitra, 'claims', 'approver')
+    await give(admin, bram, 'claims', 'claimant')
+    const grid = await admin.get<{ levels: { key: string; duties: string[] }[]; duties: { key: string; name: string; auto: string | null; records: Record<string, Record<string, string>>; actions: string[] }[] }>('/api/app_rights/app/claims')
+    expect(grid.levels.map((l) => [l.key, l.duties])).toEqual([
+      ['claimant', ['file_claims']], ['approver', ['file_claims', 'decide_claims']],
+      ['manager', ['file_claims', 'decide_claims', 'pay_claims', 'change:claims.claim', 'change:claims.category']]])
+    // A job opened: its records as a grid, and its actions.
+    expect(grid.duties.find((d) => d.key === 'file_claims')).toMatchObject({ name: 'File Claims', auto: null, actions: ['submit'],
+      records: { 'claims.claim': { view: 'own', add: 'all', edit: 'own', delete: 'no' }, 'claims.category': { view: 'all', add: 'no', edit: 'no', delete: 'no' } } })
+    // File Claims and Decide Claims in one level: file her own, approve his.
+    const hers = await claim(chitra, 'Conference fee')
+    const his = await claim(bram, 'Team lunch')
+    await run(bram, 'submit', his.row_id)
+    expect(await run(chitra, 'approve', his.row_id)).toBe(200)
+    expect(await rows(chitra, 'claims.claim')).toEqual([hers.row_id, his.row_id].sort())
+  })
+
+  test('every Table has a View job and a Change job that nobody wrote', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await give(admin, asha, 'claims', 'claimant')
+    await give(admin, bram, 'claims', 'claimant')
+    const his = await claim(bram, 'Team lunch')
+    const { duties } = await admin.get<{ duties: { key: string; name: string; auto: string | null }[] }>('/api/app_rights/app/claims')
+    expect(duties.filter((d) => d.auto).map((d) => [d.key, d.name])).toEqual([
+      ['view:claims.claim', 'View Claim Records'], ['change:claims.claim', 'Change Claim Records'], ['view:claims.category', 'View Category Records'], ['change:claims.category', 'Change Category Records']])
+
+    await allow(admin, asha, 'claims', 'view:claims.claim', { reason: 'Audits this quarter' })
+    expect(await status(asha, `/api/table/claims.claim/${his.row_id}`)).toBe(200)
+    expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: his.updated_at, title: 'Mine now' } })).toBe(403)
+    await allow(admin, asha, 'claims', 'change:claims.claim', { reason: 'Corrects titles this quarter' })
+    expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: his.updated_at, title: 'Corrected' } })).toBe(200)
+    // Change is by hand: a column only an action sets stays closed.
+    const now = (await sql`select updated_at from claims.claim where row_id = ${his.row_id}`)[0].updated_at as Date
+    expect(await post(asha, '/api/save_row', { table: 'claims.claim', row: { row_id: his.row_id, updated_at: now.toISOString(), status: 'Paid' } })).toBe(403)
+  })
+})
+
+describe('access given to a role', () => {
+  test('everyone who holds the role has the app at that level, only while they hold the role', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    await role(admin, 'Store Team')
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Store Team'] })
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await give(admin, { role: 'Store Team' }, 'claims', 'claimant')
+
+    const hers = await claim(asha, 'Train to Pune')
+    expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id])
+    expect(await run(asha, 'submit', hers.row_id)).toBe(200)
+    expect(await status(bram, '/api/table/claims.claim')).toBe(403)
+
+    await sql`delete from has_role where parent = ${asha.user} and role = 'Store Team'`
+    expect(await status(asha, '/api/table/claims.claim')).toBe(403)
+    expect(await run(asha, 'submit', hers.row_id)).toBe(403)
+  })
+
+  test("a role's job adds to a person's own level, and both are named in the explanation", async ({ admin, createUser }) => {
+    await installBoth(admin)
+    await role(admin, 'Finance Desk')
+    const chitra = await createUser({ email: 'chitra@example.test', roles: ['Finance Desk'] })
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await give(admin, chitra, 'claims', 'approver')
+    await give(admin, asha, 'claims', 'claimant')
+    await allow(admin, { role: 'Finance Desk' }, 'claims', 'pay_claims', { reason: 'Finance pays every claim' })
+    await allow(admin, chitra, 'claims', 'change:claims.category', { reason: 'Tidies the categories in January', ends_on: '2099-01-31' })
+    const hers = await claim(asha, 'Train to Pune')
+    await run(asha, 'submit', hers.row_id)
+    await run(chitra, 'approve', hers.row_id)
+    expect(await run(chitra, 'pay', hers.row_id)).toBe(200)
+
+    const why = await admin.get<{ duties: { key: string; held: boolean; because: string[] }[]; lines: { thing: string; verb: string; value: string; because: string[] }[] }>(`/api/app_rights/why/${chitra.user}/claims`)
+    const duty = (key: string) => why.duties.find((d) => d.key === key)!
+    expect(duty('decide_claims')).toMatchObject({ held: true, because: ['The level Approver, given to them'] })
+    expect(duty('pay_claims').because).toEqual([expect.stringMatching(/^One more job, given to the role Finance Desk by .* on \d{2}-[A-Z][a-z]{2}-\d{4}: Finance pays every claim$/)])
+    expect(duty('change:claims.category').because).toEqual([expect.stringMatching(/^One more job, given to them by .* on \d{2}-[A-Z][a-z]{2}-\d{4}, until 31-Jan-2099: Tidies the categories in January$/)])
+    expect(duty('change:claims.claim')).toMatchObject({ held: false, because: [] })
+    const line = (thing: string, verb: string) => why.lines.find((l) => l.thing === thing && l.verb === verb)!
+    expect(line('pay', 'use')).toMatchObject({ value: 'all', because: ['Pay Claims'] })
+    expect(line('claims.claim', 'view')).toMatchObject({ value: 'all', because: ['File Claims', 'Decide Claims', 'Pay Claims'] })
+    expect(line('claims.claim', 'delete')).toMatchObject({ value: 'no', because: [] })
+    // A person reads their own explanation, never someone else's.
+    expect(await status(chitra, `/api/app_rights/why/${chitra.user}/claims`)).toBe(200)
+    expect(await status(chitra, `/api/app_rights/why/${asha.user}/claims`)).toBe(403)
+  })
+
+  test("the platform's own roles, and a role that does not exist, are never given an app or a job", async ({ admin }) => {
+    await installBoth(admin)
+    for (const name of ['System Manager', 'All', 'Guest', 'Nobody Holds This'])
+      expect(await post(admin, '/api/app_rights/give', { role: name, app: 'claims', level: 'claimant' })).toBe(417)
+    expect(await post(admin, '/api/app_rights/give', { role: 'All', person: 'x', app: 'claims', level: 'claimant' })).toBe(417)
+    expect(await sql`select 1 from featherbase.app_grant`).toEqual([])
+  })
+})
+
 describe("the site's own changes", () => {
   test('a level changed on the site applies to everyone who holds it, and can be put back', async ({ admin, createUser }) => {
     await installBoth(admin)
@@ -212,64 +318,60 @@ describe("the site's own changes", () => {
     const hers = await claim(asha, 'Train to Pune')
     await run(asha, 'submit', hers.row_id)
 
-    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'approver', kind: 'action', thing: 'approve', verb: 'use', value: 'no' })
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'approver', duty: 'decide_claims', held: false })
     expect(await run(chitra, 'approve', hers.row_id)).toBe(403)
-    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', kind: 'record', thing: 'claims.claim', verb: 'view', value: 'all' })
+    await admin.post('/api/app_rights/change_level', { app: 'claims', level: 'claimant', duty: 'view:claims.claim', held: true })
     const other = await claim(chitra, 'Conference fee')
     expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id, other.row_id].sort())
 
-    const grid = await admin.get<{ levels: { key: string; changed: { thing: string; value: string; was: string }[] }[] }>('/api/app_rights/app/claims')
-    expect(grid.levels.find((l) => l.key === 'approver')!.changed).toMatchObject([{ thing: 'approve', value: 'no', was: 'all' }])
+    const grid = await admin.get<{ levels: { key: string; changed: { duty: string; held: boolean }[] }[] }>('/api/app_rights/app/claims')
+    expect(grid.levels.find((l) => l.key === 'approver')!.changed).toMatchObject([{ duty: 'decide_claims', held: false }])
     await admin.post('/api/app_rights/reset_level', { app: 'claims', level: 'approver' })
     await admin.post('/api/app_rights/reset_level', { app: 'claims', level: 'claimant' })
     expect(await run(chitra, 'approve', hers.row_id)).toBe(200)
     expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id])
   })
 
-  test('one person is also allowed one thing, with a reason, and the explanation says where each right comes from', async ({ admin, createUser }) => {
+  test('one more job is allowed with a reason, to someone who has the app, until its last day', async ({ admin, createUser }) => {
     await installBoth(admin)
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     const chitra = await createUser({ email: 'chitra@example.test', roles: [] })
+    const dev = await createUser({ email: 'dev@example.test', roles: [] })
+    const outsider = await createUser({ email: 'esha@example.test', roles: [] })
     await give(admin, asha, 'claims', 'claimant')
     await give(admin, chitra, 'claims', 'approver')
+    await give(admin, dev, 'claims', 'approver')
     const hers = await claim(asha, 'Train to Pune')
     await run(asha, 'submit', hers.row_id)
     await run(chitra, 'approve', hers.row_id)
     expect(await run(chitra, 'pay', hers.row_id)).toBe(403)
-    expect(await post(admin, '/api/app_rights/allow', { person: chitra.user, app: 'claims', kind: 'action', thing: 'pay', verb: 'use', reason: ' ' })).toBe(417)
 
-    await admin.post('/api/app_rights/allow', { person: chitra.user, app: 'claims', kind: 'action', thing: 'pay', verb: 'use', reason: 'Covers payments while the manager is away' })
-    await admin.post('/api/app_rights/allow', { person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', verb: 'view', reach: 'all', reason: 'Audits this quarter' })
+    const refused = async (body: Record<string, unknown>) => {
+      const answer = await admin.fetch('/api/app_rights/allow', { method: 'POST', body: JSON.stringify({ app: 'claims', duty: 'pay_claims', reason: 'Covers payments', ...body }) })
+      return [answer.status, JSON.stringify(await answer.json())] as const
+    }
+    expect((await refused({ person: chitra.user, reason: ' ' }))[0]).toBe(417)
+    expect((await refused({ person: chitra.user, duty: 'refund_claims' }))[1]).toContain('Claims has no job refund_claims')
+    expect((await refused({ person: chitra.user, ends_on: '2026-13-45' }))[0]).toBe(417)
+    expect((await refused({ person: outsider.user }))[1]).toContain('Give them Claims first')
+
+    await allow(admin, chitra, 'claims', 'pay_claims', { reason: 'Covers payments while the manager is away', ends_on: '2099-01-31' })
+    // The job alone, without the app, is nothing: it is one more job beyond a level.
+    expect(await status(outsider, '/api/table/claims.claim')).toBe(403)
+    expect(await run(dev, 'pay', hers.row_id)).toBe(403)
     expect(await run(chitra, 'pay', hers.row_id)).toBe(200)
-    const other = await claim(chitra, 'Conference fee')
-    expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id, other.row_id].sort())
 
-    const why = await admin.get<{ lines: { thing: string; verb: string; value: string; because: string[] }[] }>(`/api/app_rights/why/${chitra.user}/claims`)
-    const line = (thing: string, verb: string) => why.lines.find((l) => l.thing === thing && l.verb === verb)!
-    expect(line('approve', 'use')).toMatchObject({ value: 'all', because: ['The level Approver, as the app says'] })
-    expect(line('pay', 'use').value).toBe('all')
-    expect(line('pay', 'use').because[0]).toMatch(/^Also allowed by .* on \d{2}-[A-Z][a-z]{2}-\d{4}: Covers payments while the manager is away$/)
-    expect(line('claims.claim', 'delete')).toMatchObject({ value: 'no', because: [] })
-    // A person reads their own explanation, never someone else's.
-    expect(await status(chitra, `/api/app_rights/why/${chitra.user}/claims`)).toBe(200)
-    expect(await status(chitra, `/api/app_rights/why/${asha.user}/claims`)).toBe(403)
-
-    await admin.post('/api/app_rights/disallow', { person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', verb: 'view' })
-    expect(await rows(asha, 'claims.claim')).toEqual([hers.row_id])
-  })
-
-  test('an exception never lets a person change records they cannot see, and a day that does not exist is refused in words', async ({ admin, createUser }) => {
-    await installBoth(admin)
-    const asha = await createUser({ roles: [] })
-    await give(admin, asha, 'claims', 'claimant')
-    const allow = (more: Record<string, unknown>) => admin.fetch('/api/app_rights/allow', { method: 'POST', body: JSON.stringify({ person: asha.user, app: 'claims', kind: 'record', thing: 'claims.claim', reason: 'Tidies up old claims', ...more }) })
-    const blind = await allow({ verb: 'edit', reach: 'all' })
-    expect(blind.status).toBe(417)
-    expect(JSON.stringify(await blind.json())).toContain("nobody changes a record they can't see")
-    expect((await allow({ verb: 'view', reach: 'all' })).status).toBe(200)
-    expect((await allow({ verb: 'edit', reach: 'all' })).status).toBe(200)
-    const noSuchDay = await allow({ verb: 'delete', reach: 'own', ends_on: '2026-13-45' })
-    expect(noSuchDay.status).toBe(417)
+    const paid = await claim(asha, 'Client lunch')
+    await run(asha, 'submit', paid.row_id)
+    await run(dev, 'approve', paid.row_id)
+    await sql`update featherbase.app_grant set ends_on = current_date - 1 where holder = ${chitra.user} and kind = 'duty'`
+    expect(await run(chitra, 'pay', paid.row_id)).toBe(403)
+    await admin.post('/api/app_rights/disallow', { person: chitra.user, app: 'claims', duty: 'pay_claims' })
+    expect(await sql`select 1 from featherbase.app_grant where kind = 'duty'`).toEqual([])
+    // Taking the app takes the jobs allowed beyond it.
+    await allow(admin, chitra, 'claims', 'pay_claims', { reason: 'Again' })
+    await admin.post('/api/app_rights/take', { person: chitra.user, app: 'claims' })
+    expect(await sql`select 1 from featherbase.app_grant where holder = ${chitra.user}`).toEqual([])
   })
 
   test('only a System Manager gives, takes or changes', async ({ admin, createUser }) => {
@@ -277,12 +379,15 @@ describe("the site's own changes", () => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     await give(admin, asha, 'claims', 'manager')
     expect(await post(asha, '/api/app_rights/give', { person: asha.user, app: 'lending' })).toBe(403)
-    expect(await post(asha, '/api/app_rights/change_level', { app: 'claims', level: 'manager', kind: 'record', thing: 'claims.category', verb: 'delete', value: 'no' })).toBe(403)
+    expect(await post(asha, '/api/app_rights/allow', { person: asha.user, app: 'claims', duty: 'pay_claims', reason: 'For me' })).toBe(403)
+    expect(await post(asha, '/api/app_rights/change_level', { app: 'claims', level: 'manager', duty: 'pay_claims', held: false })).toBe(403)
     expect(await status(asha, '/api/app_rights/apps')).toBe(403)
-    // A level's role ticked by hand, even by a System Manager, counts for nothing: only the app's access page gives it.
+    // The role a job or a level is compiled into, ticked by hand, even by a System Manager, counts for nothing.
     const bram = await createUser({ email: 'bram@example.test', roles: [] })
-    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values (${randomUUID()}, ${bram.user}, 'Person', 'roles', 'claims:manager')`
+    for (const name of ['claims:decide_claims', 'claims:=manager', 'claims:change:claims.claim'])
+      await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values (${randomUUID()}, ${bram.user}, 'Person', 'roles', ${name})`
     expect(await status(bram, '/api/table/claims.claim')).toBe(403)
+    expect(await run(bram, 'approve', 'CLM-0001')).toBe(403)
   })
 })
 
@@ -344,17 +449,23 @@ describe('a mistake is caught before the app is installed', () => {
   }
   test('the shipped example is accepted', () => {
     expect(refused(() => {})).toBeNull()
-    expect(resolveRights(parseManifest((({ version: _v, ...m }) => m)(manifest()))).levels.map((l) => [l.name, l.actions])).toEqual([
+    const model = resolveRights(parseManifest((({ version: _v, ...m }) => m)(manifest())))
+    expect(model.levels.map((l) => [l.name, levelActions(model, l)])).toEqual([
       ['Claimant', ['submit']], ['Approver', ['approve', 'send_back', 'submit']], ['Manager', ['approve', 'pay', 'send_back', 'submit']]])
   })
   test('each kind of mistake is named in words', () => {
     expect(refused((m) => { m.rights.levels[1].includes = 'Clerk' })).toBe('rights: the level Approver includes Clerk, which is not a level of the app')
     expect(refused((m) => { m.rights.levels[0].includes = 'Manager' })).toBe('rights: the levels Claimant → Manager → Approver → Claimant include each other')
-    expect(refused((m) => { m.rights.levels[0].records['claims.receipt'] = { view: 'all' } })).toBe("rights: the level Claimant names claims.receipt, which is not one of the app's Tables")
-    expect(refused((m) => { m.rights.levels[2].actions = ['refund'] })).toBe('rights: the level Manager names the action refund, which the app does not declare')
-    expect(refused((m) => { m.rights.levels[2].actions = [] })).toBe("rights: no level may use the action pay: name it in a level's actions, or nobody but a System Manager can use it")
-    expect(refused((m) => { m.rights.levels[0].records['claims.category'] = { edit: 'all' } })).toBe('rights: the level Claimant may edit every record of claims.category but not view them')
+    expect(refused((m) => { m.rights.levels[0].duties = ['Refund Claims'] })).toBe('rights: the level Claimant names the job Refund Claims, which the app does not declare')
+    expect(refused((m) => { m.rights.levels[2].duties.push('change:claims.receipt') })).toBe('rights: the level Manager names the job change:claims.receipt, which the app does not declare')
+    expect(refused((m) => { m.rights.duties.push({ ...m.rights.duties[0] }) })).toBe('rights: the job File Claims is declared twice')
+    expect(refused((m) => { m.rights.duties[0].records['claims.receipt'] = { view: 'all' } })).toBe("rights: the job File Claims names claims.receipt, which is not one of the app's Tables")
+    expect(refused((m) => { m.rights.duties[0].records['Role'] = { view: 'all' } })).toBe("rights: the job File Claims names Role, which is not one of the app's Tables")
+    expect(refused((m) => { m.rights.duties[2].actions = ['refund'] })).toBe('rights: the job Pay Claims names the action refund, which the app does not declare')
+    expect(refused((m) => { m.rights.duties[2].actions = [] })).toBe("rights: no job may use the action pay: name it in a job's actions, or nobody but a System Manager can use it")
+    expect(refused((m) => { m.rights.duties[0].records['claims.category'] = { edit: 'all' } })).toBe('rights: the job File Claims may edit every record of claims.category but not view them')
+    expect(refused((m) => { m.rights.duties[0].pages = ['?view=mine'] })).toBe("rights: the job File Claims names the page ?view=mine, which is not an address in the app's sidebar")
     expect(refused((m) => { m.rights.onlyByActions['claims.claim'] = ['stage'] })).toBe('rights: onlyByActions names the column stage, which claims.claim does not have')
-    expect(refused((m) => { m.permissions = [{ table: 'claims.claim', role: 'All', can_read: true }] })).toBe("rights: an app with levels declares no grants on its own Tables: say it in a level's records")
+    expect(refused((m) => { m.permissions = [{ table: 'claims.claim', role: 'All', can_read: true }] })).toBe("rights: an app with levels declares no grants on its own Tables: say it in a job's records")
   })
 })

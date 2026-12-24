@@ -1,0 +1,228 @@
+// #1772: the Admin is an app like the others, with jobs and no levels. Two jobs are built: Link MotherDuck Accounts
+// and Watch Health And Jobs. Someone holding only one of them opens the Admin, uses what the job holds, and is
+// refused everything else, on every route: the page's own requests, the plain API, search, export, import and a
+// connected assistant. In code a job is a `duty`: jobs.ts is the background jobs.
+import { randomUUID } from 'node:crypto'
+import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
+import { test } from './pg-test'
+import { sql } from '../src/db'
+import { searchHits, makePerson } from './fixtures'
+import { connectAgent, issueToken } from './agent-driver'
+import { checkAdminDuties, ADMIN_DUTIES } from '../src/admin-duties'
+
+const LINK = 'link_motherduck_accounts'
+const WATCH = 'watch_health_and_jobs'
+const status = async (client: TestClient, path: string, init?: RequestInit) => (await client.fetch(path, init)).status
+const send = (client: TestClient, method: string, path: string, body?: unknown) =>
+  client.fetch(path, { method, headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+const post = async (client: TestClient, path: string, body: unknown) => (await send(client, 'POST', path, body)).status
+const said = async (response: Response) => JSON.stringify(await response.json())
+const allow = (admin: TestClient, to: { person: string } | { role: string }, duty: string, more: Record<string, unknown> = {}) =>
+  admin.post('/api/app_rights/allow', { ...to, app: 'admin', duty, ...more })
+const ACCOUNT = '/api/table/MotherDuck%20Account'
+
+async function account(username: string, more: Record<string, unknown> = {}) {
+  const row_id = `md-${username}`
+  await sql`insert into motherduck_account ${sql({ row_id, username, email: `${username}@elsewhere.example`, full_name: `${username} in MotherDuck`, account_status: 'Active', ...more })}`
+  return row_id
+}
+const stored = async (row: string) => (await sql`select person, username, full_name, account_status, review_ticket, roles from motherduck_account where row_id = ${row}`)[0]
+const link = async (client: TestClient, row: string, values: Record<string, unknown>) => {
+  const [{ updated_at }] = await sql`select updated_at from motherduck_account where row_id = ${row}`
+  return send(client, 'PATCH', `${ACCOUNT}/${row}`, { ...values, updated_at: (updated_at as Date).toISOString() })
+}
+async function failedJob() {
+  const [{ row_id }] = await sql`insert into background_job ${sql({ row_id: `job-${randomUUID()}`, created_by: 'Administrator', updated_by: 'Administrator',
+    method: 'ping_job', job_status: 'failed', attempts: 3, max_attempts: 3, payload: '{}', error: 'made-up failure' })} returning row_id`
+  return String(row_id)
+}
+
+describe('the Admin in the list of apps', () => {
+  test('it has jobs and no levels, and a job is given to a person with nothing else to choose', async ({ admin, createUser }) => {
+    const { apps } = await admin.get<{ apps: { app: string; title: string; by_level: boolean; levels: unknown[]; duties: { key: string; name: string }[] }[] }>('/api/app_rights/apps')
+    expect(apps[0]).toMatchObject({ app: 'admin', title: 'Admin', by_level: true, levels: [] })
+    expect(apps[0].duties.map((d) => [d.key, d.name])).toEqual([[LINK, 'Link MotherDuck Accounts'], [WATCH, 'Watch Health And Jobs']])
+
+    const one = await admin.get<{ duties: { key: string; pages: { slug: string; title: string }[]; records: Record<string, Record<string, string>>; columns: Record<string, string[]> }[] }>('/api/app_rights/app/admin')
+    expect(one.duties.find((d) => d.key === LINK)).toMatchObject({
+      pages: [{ slug: 'link-motherduck-accounts', title: 'Link MotherDuck Accounts to People' }],
+      records: { 'MotherDuck Account': { view: 'all', add: 'no', edit: 'all', delete: 'no' } }, columns: { 'MotherDuck Account': ['person'] } })
+
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    // The Admin has no levels: it is given job by job.
+    expect(await post(admin, '/api/app_rights/give', { person: asha.user, app: 'admin' })).toBe(417)
+    await allow(admin, { person: asha.user }, LINK)
+    const me = await asha.get<{ capabilities: { manage: boolean; admin: boolean; tables: string[]; duties: Record<string, string[]> } }>('/api/whoami')
+    expect(me.capabilities).toMatchObject({ manage: false, admin: true, tables: ['MotherDuck Account'], duties: { admin: [LINK] } })
+  })
+})
+
+describe('someone who holds only Link MotherDuck Accounts', () => {
+  test('uses the page, and sets only the Person of an account', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })
+    const row = await account('priya')
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(403)
+    expect(await status(asha, ACCOUNT)).toBe(403)
+    await allow(admin, { person: asha.user }, LINK)
+
+    const { accounts } = await asha.get<{ accounts: { row_id: string; person: unknown; suggestions: { person: string; name: string; label: string }[] }[] }>('/api/motherduck_accounts/linking')
+    expect(accounts.find((a) => a.row_id === row)!.suggestions.map((s) => s.name)).toEqual(['Priya Raman'])
+    expect((await link(asha, row, { person: priya })).status).toBe(200)
+    expect((await stored(row)).person).toBe(priya)
+    expect((await send(asha, 'POST', '/api/motherduck_accounts/sync')).status).toBe(202)
+
+    // Every other column of the same row, alone or beside the Person, is refused and stays as it was.
+    for (const values of [{ account_status: 'Removed' }, { full_name: 'Someone Else' }, { username: 'renamed' }, { review_ticket: 'TKT-0001' }, { roles: 'admin' }, { person: null, account_status: 'Removed' }])
+      expect((await link(asha, row, values)).status, JSON.stringify(values)).toBe(403)
+    expect(await stored(row)).toMatchObject({ person: priya, username: 'priya', full_name: 'priya in MotherDuck', account_status: 'Active', review_ticket: null, roles: null })
+    // No new account, none deleted, none imported.
+    expect(await post(asha, '/api/save_row', { table: 'MotherDuck Account', row: { row_id: 'md-made-up', username: 'made_up', account_status: 'Active' } })).toBe(403)
+    expect(await status(asha, `${ACCOUNT}/${row}`, { method: 'DELETE' })).toBe(403)
+    const hers = await connectAgent(await issueToken(asha))
+    const csv = 'Username,Status\nimported_one,Active\n'
+    const checked = await hers.call('check_import', { table: 'MotherDuck Account', csv })
+    if (!checked.isError) await hers.call('run_import', { table: 'MotherDuck Account', csv, check: (checked.structuredContent as { check: string }).check })
+    expect((await hers.call('update_row', { table: 'MotherDuck Account', row_id: row, values: { account_status: 'Removed' } })).isError).toBe(true)
+    expect(await sql`select row_id from motherduck_account order by row_id`).toEqual([{ row_id: row }])
+    expect((await stored(row)).account_status).toBe('Active')
+  })
+
+  test('reads nothing of people beyond the names and lines the page gives', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })
+    await account('priya', { person: priya })
+    await allow(admin, { person: asha.user }, LINK)
+
+    expect(await status(asha, '/api/table/Person')).toBe(403)
+    expect(await status(asha, `/api/table/Person/${priya}`)).toBe(403)
+    expect(await status(asha, '/api/table/Person:meta')).toBe(403)
+    expect(await post(asha, '/api/access_log', { table: 'Person', method: 'csv' })).toBe(403)
+    expect(await post(asha, '/api/save_row', { table: 'Person', row: { full_name: 'Made Up', email: 'made.up@example.test', enabled: true } })).toBe(403)
+    // What she may read of the account names the person, and carries no column of the person's own record.
+    const row = await asha.get<Record<string, unknown>>(`${ACCOUNT}/md-priya`)
+    expect(row.person).toBe(priya)
+    expect(JSON.stringify(row)).not.toContain('priya.raman@example.test')
+    expect(JSON.stringify(await asha.get('/api/motherduck_accounts/linking'))).not.toContain('priya.raman@example.test')
+    expect((await searchHits(asha, 'priya.raman')).filter((hit) => hit.table === 'Person')).toEqual([])
+    const hers = await connectAgent(await issueToken(asha))
+    expect((await hers.ok<{ tables: { name: string }[] }>('list_tables')).tables.map((t) => t.name)).toEqual(['MotherDuck Account'])
+    expect((await hers.call('query_rows', { table: 'Person' })).isError).toBe(true)
+    expect((await hers.call('get_row', { table: 'Person', row_id: priya })).isError).toBe(true)
+  })
+
+  test('is refused every other management page and request, and the refusal names the job that would open it', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, LINK)
+    const job = await failedJob()
+
+    const health = await asha.fetch('/api/instance-health')
+    expect(health.status).toBe(403)
+    expect(await said(health)).toContain('This needs the job Watch Health And Jobs in the Admin')
+    expect(await post(asha, '/api/retry_job', { row_id: job })).toBe(403)
+    expect(await status(asha, '/api/table/Background%20Job')).toBe(403)
+    expect(await status(asha, '/api/table/Scheduled%20Job')).toBe(403)
+    for (const [path, body] of [
+      ['/api/enqueue_job', { method: 'sync_motherduck_accounts' }],
+      ['/api/install_app', { name: 'claims' }],
+      ['/api/leaver_sign_in/refresh', {}],
+      ['/api/set_password', { user: asha.user, password: 'Made-Up-Password-1772!' }],
+    ] as const) expect(await post(asha, path, body), path).toBe(403)
+    for (const path of ['/api/app_rights/apps', '/api/app_rights/app/admin', '/api/leaver_sign_in/status', `/api/people/${asha.user}/scope`])
+      expect(await status(asha, path), path).toBe(403)
+  })
+
+  test('cannot widen their own access with it', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const manager = await createUser({ email: 'manager@example.test', roles: ['System Manager'] })
+    await allow(admin, { person: asha.user }, LINK)
+    const before = (await asha.get<{ roles: string[] }>('/api/whoami')).roles
+
+    // Giving, to herself or anyone, is a System Manager's.
+    expect(await post(asha, '/api/app_rights/allow', { person: asha.user, app: 'admin', duty: WATCH })).toBe(403)
+    expect(await post(asha, '/api/app_rights/give', { person: asha.user, app: 'admin' })).toBe(403)
+    // The Tables that decide access stay closed, by the plain API and by a connected assistant.
+    expect(await post(asha, '/api/save_row', { table: 'Role', row: { row_id: 'Made Up Role' } })).toBe(403)
+    expect(await post(asha, '/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'All', operation: 'read' } })).toBe(403)
+    expect(await post(asha, '/api/save_row', { table: 'Person', row: { row_id: asha.user, roles: [{ role: 'System Manager' }] } })).toBe(403)
+    expect(await post(asha, '/api/save_row', { table: 'System Settings', row: { everyone_roles: 'System Manager' } })).toBe(403)
+    const hers = await connectAgent(await issueToken(asha))
+    expect((await hers.call('create_row', { table: 'Has Role', values: { parent: asha.user, parenttype: 'Person', parentfield: 'roles', role: 'System Manager' } })).isError).toBe(true)
+    // The role her job is compiled into gives nothing to someone who ticks it by hand.
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values (${randomUUID()}, ${bram.user}, 'Person', 'roles', ${`admin:${LINK}`})`
+    expect(await status(bram, '/api/motherduck_accounts/linking')).toBe(403)
+    expect(await status(bram, ACCOUNT)).toBe(403)
+
+    // Linking an account to herself, or to a System Manager, is the job; it gives her nothing.
+    const mine = await account('asha_md')
+    const theirs = await account('manager_md')
+    expect((await link(asha, mine, { person: asha.user })).status).toBe(200)
+    expect((await link(asha, theirs, { person: manager.user })).status).toBe(200)
+    const after = await asha.get<{ roles: string[]; capabilities: { manage: boolean; tables: string[] } }>('/api/whoami')
+    expect(after.roles).toEqual(before)
+    expect(after.capabilities).toMatchObject({ manage: false, tables: ['MotherDuck Account'] })
+    expect(await status(asha, '/api/instance-health')).toBe(403)
+    expect(await status(asha, '/api/table/Person')).toBe(403)
+  })
+
+  test('holds it through a role, and only until its last day', async ({ admin, createUser }) => {
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Desk' } })
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Data Desk'] })
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await allow(admin, { role: 'Data Desk' }, LINK, { ends_on: '2099-01-31' })
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(200)
+    expect(await status(bram, '/api/motherduck_accounts/linking')).toBe(403)
+    await sql`update featherbase.app_grant set ends_on = current_date - 1 where holder = 'Data Desk'`
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(403)
+    expect(await status(asha, ACCOUNT)).toBe(403)
+  })
+})
+
+describe('someone who holds only Watch Health And Jobs', () => {
+  test('reads health and the jobs and runs a failed job again, and changes nothing else', async ({ admin, createUser }) => {
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    const job = await failedJob()
+    expect(await status(bram, '/api/instance-health')).toBe(403)
+    await allow(admin, { person: bram.user }, WATCH)
+
+    expect(await status(bram, '/api/instance-health')).toBe(200)
+    expect(await status(bram, '/api/table/Background%20Job')).toBe(200)
+    expect(await status(bram, '/api/table/Scheduled%20Job')).toBe(200)
+    expect(await post(bram, '/api/retry_job', { row_id: job })).toBe(200)
+    expect((await sql`select job_status from background_job where row_id = ${job}`)[0].job_status).toBe('queued')
+
+    // Starting a job, or switching one off, is not watching.
+    expect(await post(bram, '/api/enqueue_job', { method: 'sync_motherduck_accounts' })).toBe(403)
+    const [scheduled] = await sql`select row_id, method, cadence, enabled, updated_at from scheduled_job order by row_id limit 1`
+    expect(await post(bram, '/api/save_row', { table: 'Scheduled Job', row: { row_id: scheduled.row_id, method: scheduled.method, cadence: scheduled.cadence, enabled: !scheduled.enabled, updated_at: (scheduled.updated_at as Date).toISOString() } })).toBe(403)
+    expect((await sql`select enabled from scheduled_job where row_id = ${scheduled.row_id}`)[0].enabled).toBe(scheduled.enabled)
+    // The other job's page stays closed, and says which job opens it.
+    const linking = await bram.fetch('/api/motherduck_accounts/linking')
+    expect(linking.status).toBe(403)
+    expect(await said(linking)).toContain('This needs the job Link MotherDuck Accounts in the Admin')
+    expect(await status(bram, ACCOUNT)).toBe(403)
+  })
+})
+
+describe('what is never a job', () => {
+  const duty = (more: Record<string, unknown>) => [{ ...ADMIN_DUTIES[0], key: 'made_up', name: 'Made Up', pages: [], records: {}, columns: {}, routes: [], ...more }] as typeof ADMIN_DUTIES
+  const refused = (more: Record<string, unknown>) => { try { checkAdminDuties(duty(more)) } catch (error) { return (error as Error).message } return null }
+  test("the Admin's own jobs name none of it", () => {
+    expect(() => checkAdminDuties(ADMIN_DUTIES)).not.toThrow()
+  })
+  test('a job that names one is refused in words', () => {
+    expect(refused({ records: { Role: { view: 'all' } } })).toBe('The job Made Up names the Table Role, which is never given by a job: it decides who can do what')
+    expect(refused({ records: { 'Access Token': { view: 'all' } } })).toBe('The job Made Up names the Table Access Token, which is never given by a job: it decides who can do what')
+    expect(refused({ records: { 'System Settings': { view: 'all', edit: 'all' } } })).toBe('The job Made Up names the Table System Settings, which is never given by a job: it decides who can do what')
+    expect(refused({ pages: ['apps'] })).toBe('The job Made Up names the page apps, which is never given by a job: it stays with System Managers')
+    expect(refused({ pages: ['access'] })).toBe('The job Made Up names the page access, which is never given by a job: it stays with System Managers')
+    expect(refused({ routes: ['POST /api/install_app'] })).toBe('The job Made Up names the request POST /api/install_app, which is never given by a job: only the requests a job is built for are')
+  })
+  test('it cannot be given by name either', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    for (const name of ['view:Role', 'change:Person', 'change:System Settings', 'view:Access Token', 'manage_everything'])
+      expect(await post(admin, '/api/app_rights/allow', { person: asha.user, app: 'admin', duty: name }), name).toBe(417)
+  })
+})

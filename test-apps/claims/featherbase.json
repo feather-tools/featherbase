@@ -48,10 +48,10 @@
     }
   },
   "rights": {
-    "levels": [
+    "duties": [
       {
-        "name": "Claimant",
-        "summary": "Files claims and follows their own",
+        "name": "File Claims",
+        "summary": "File a claim and follow your own",
         "records": {
           "claims.claim": {
             "view": "own",
@@ -67,11 +67,13 @@
         ]
       },
       {
-        "name": "Approver",
-        "includes": "Claimant",
-        "summary": "Sees every claim and decides them",
+        "name": "Decide Claims",
+        "summary": "See every claim, approve it or send it back",
         "records": {
           "claims.claim": {
+            "view": "all"
+          },
+          "claims.category": {
             "view": "all"
           }
         },
@@ -81,22 +83,42 @@
         ]
       },
       {
-        "name": "Manager",
-        "includes": "Approver",
-        "summary": "Runs the app: pays, corrects and tidies up",
+        "name": "Pay Claims",
+        "summary": "Mark approved claims as paid",
         "records": {
           "claims.claim": {
-            "edit": "all",
-            "delete": "all"
-          },
-          "claims.category": {
-            "add": true,
-            "edit": "all",
-            "delete": "all"
+            "view": "all"
           }
         },
         "actions": [
           "pay"
+        ]
+      }
+    ],
+    "levels": [
+      {
+        "name": "Claimant",
+        "summary": "Files claims and follows their own",
+        "duties": [
+          "File Claims"
+        ]
+      },
+      {
+        "name": "Approver",
+        "includes": "Claimant",
+        "summary": "Sees every claim and decides them",
+        "duties": [
+          "Decide Claims"
+        ]
+      },
+      {
+        "name": "Manager",
+        "includes": "Approver",
+        "summary": "Runs the app: pays, corrects and tidies up",
+        "duties": [
+          "Pay Claims",
+          "change:claims.claim",
+          "change:claims.category"
         ]
       }
     ],
