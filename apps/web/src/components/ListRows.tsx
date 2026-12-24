@@ -451,8 +451,7 @@ export function PhoneList({
             id="list-sort-by"
             data-testid="list-sort-by"
             // A long column label is cut, rather than pushing the page sideways.
-            wrapperClassName="min-w-0"
-            className="truncate"
+            className="min-w-0 truncate"
             value={sort?.field ?? ''}
             onChange={(e) => onSort(e.target.value ? { field: e.target.value, dir: sort?.dir ?? 'asc' } : null)}
           >

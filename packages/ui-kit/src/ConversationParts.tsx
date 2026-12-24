@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { Button } from './Button'
-import { raisedClasses } from './Card'
 import { cx } from './cx'
-import { Field, inputClasses } from './Field'
+import { pickList } from './Dropdown'
+import { Field, TextArea, inputClasses } from './Field'
 import { WRITE_ATTRIBUTE } from './LookOnly'
 import { menuClasses, menuItemClasses } from './Menu'
 
@@ -97,7 +97,7 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
   }
   return (
     <div className="relative">
-      <textarea ref={box} className={inputClasses('min-h-20 resize-y py-2')} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
+      <TextArea ref={box} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
         aria-activedescendant={naming && found.length ? `${list}-${active}` : undefined}
         onKeyDown={onKeyDown} onBlur={() => setNaming(null)}
         onChange={(event) => {
@@ -108,14 +108,14 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
           setNaming(word ? { query: word[1]!, at: caret - word[0].length } : null)
         }} />
       {naming && found.length > 0 && (
-        <div role="listbox" id={list} aria-label="People to name" data-testid="mention-list" className={raisedClasses('absolute top-full z-20 mt-1 w-80 max-w-full overflow-hidden p-1.5')}>
+        <div role="listbox" id={list} aria-label="People to name" data-testid="mention-list" className={pickList.panel('absolute top-full z-20 mt-1 w-80 max-w-full')}>
           {found.map((person, i) => (
             <div key={person.row_id} id={`${list}-${i}`} role="option" aria-selected={i === active} data-testid="mention-option"
               // the list may open below the edge of the screen, and is walked with the arrow keys
               ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
               // The press must not take the focus from the box, which would close the list first.
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
-              className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+              className={pickList.choice(i === active)}>
               {person.label}
             </div>
           ))}
@@ -261,9 +261,9 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
           onChange={(event) => { setTyped(event.target.value); onChoose(null); setOpen(true) }} />
       </Field>
       {open && !problem && (
-        <div className={raisedClasses('absolute top-full z-20 mt-1 flex max-h-64 w-full flex-col overflow-y-auto p-1.5')}>
+        <div className={pickList.panel('absolute top-full z-20 mt-1 max-h-64 w-full overflow-y-auto')}>
           {!found?.length
-            ? <p className="px-3 py-1.5 text-sm text-ink-muted">{found ? 'Nobody by that name can open this record.' : 'Looking…'}</p>
+            ? <p className={pickList.empty}>{found ? 'Nobody by that name can open this record.' : 'Looking…'}</p>
             : (
               <div role="listbox" id={list} aria-label={label}>
                 {found.map((person, i) => (
@@ -272,7 +272,7 @@ export function PersonField({ label, chosen, onChoose, findPeople, disabled }: {
               ref={i === active ? (option) => option?.scrollIntoView?.({ block: 'nearest' }) : undefined}
               // The press must not take the focus from the box, which would close the list first.
                     onMouseDown={(event) => event.preventDefault()} onClick={() => choose(person)}
-                    className={menuItemClasses({ className: cx('cursor-pointer', i === active && 'bg-hover') })}>
+                    className={pickList.choice(i === active)}>
                     {person.label}
                   </div>
                 ))}

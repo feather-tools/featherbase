@@ -5,7 +5,7 @@ import { api, listResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { useSettings } from '../lib/settings'
 import { metaQuery, NO_COLUMN_TYPES, type ColumnDef, type TableMeta, useMeta } from '../lib/meta'
-import { RecordLink, RecordPdf, buttonClasses, inputClasses } from '@featherbase/ui-kit'
+import { RecordLink, RecordPdf, buttonClasses, Select } from '@featherbase/ui-kit'
 
 type Row = Record<string, unknown>
 
@@ -139,10 +139,10 @@ export function PrintView({
         </div>
         <div className="flex items-center gap-2 print:hidden">
           {formatList.length > 0 && (
-            <select
+            <Select
               value={active?.row_id ?? 'standard'}
               onChange={(e) => onFormatChange?.(e.target.value)}
-              className={inputClasses('w-44')}
+              className="w-44"
               data-testid="print-format-picker"
             >
               <option value="standard">Standard (auto)</option>
@@ -152,15 +152,15 @@ export function PrintView({
                   {f.is_default ? ' (default)' : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           {lhList.length > 0 && (
-            <select
+            <Select
               value={letterHeadChoice ?? 'auto'}
               onChange={(e) =>
                 setLetterHeadChoice(e.target.value === 'auto' ? undefined : e.target.value)
               }
-              className={inputClasses('w-44')}
+              className="w-44"
               data-testid="letter-head-picker"
             >
               <option value="auto">Letterhead: default</option>
@@ -171,7 +171,7 @@ export function PrintView({
                   {l.is_default ? ' (default)' : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           <button onClick={() => window.print()} className={buttonClasses()} data-testid="print-button">
             Print

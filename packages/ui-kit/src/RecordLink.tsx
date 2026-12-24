@@ -67,10 +67,12 @@ function onMove(moved: () => void): () => void {
   return () => { for (const move of MOVES) window.removeEventListener(move, moved) }
 }
 const addressNow = () => (inTheAdmin ? '' : window.location.pathname + window.location.search + window.location.hash)
+/** Drawn to HTML with no browser there is no address: the link is said from the page it lands on. */
+const noAddress = () => ''
 
 /** Where a record opens when no page of the app's own is named for it. */
 function useUsualWay(table: string, rowId: string): string {
-  const here = useSyncExternalStore(onMove, addressNow)
+  const here = useSyncExternalStore(onMove, addressNow, noAddress)
   return inTheAdmin ? rowHref(table, rowId) : withOpenRecord(here, { table, row: rowId })
 }
 
@@ -124,7 +126,7 @@ export function useWayToRecord(table: string, rowId: string, given: boolean | 'a
  * - `name` is the record's readable name; never pass an opaque id as it (a
  *   person's `psn_…`): without a name the link says "Unnamed record".
  * - `detail` is who or what it is, beside the name (#1216: "E1001 · Team
- *   Leader · Lakeside"). `layout="two-lines"` puts it under the name where
+ *   Leader at Lakeside"). `layout="two-lines"` puts it under the name where
  *   there is room; `inline` (the default) after a middle dot.
  * - `canOpen={false}` (the viewer may not open it) is the one case drawn as
  *   plain text, the same words, with no link. `canOpen="ask"` asks the

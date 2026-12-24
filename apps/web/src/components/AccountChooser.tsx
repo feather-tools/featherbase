@@ -19,7 +19,7 @@ export function lastUsedText(seconds: number, now = Date.now()): string {
 /** Initials from a person's name or ID, never from the opaque `psn_…` id. */
 export function accountInitials(account: Pick<BrowserAccount, 'name' | 'sign_in_id'>): string {
   return (account.name || account.sign_in_id || '?')
-    .split(/[\s@.]+/)
+    .split(/[\s@.()]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase())

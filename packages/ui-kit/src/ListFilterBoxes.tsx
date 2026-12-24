@@ -4,7 +4,8 @@
 // a chip never show one filter twice.
 import { useState, type ReactNode } from 'react'
 import { choiceLabel, NOT_A_LOGIN, type ListFilter as Filter } from 'shared'
-import { inputClasses, SearchInput } from './Field'
+import { statusHue } from './Chip'
+import { inputClasses, SearchInput, Select } from './Field'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
 
 // Standard filters (adopted from PR 2's Admin screen): typed per-column
@@ -219,22 +220,22 @@ export function StandardFilters({
           ))
         ) : f.column_type === 'Choice' ? (
           box(f, '=', (
-            <select
+            <Select
               value={current(f.column_name, '=')}
               onChange={(e) => apply(f.column_name, '=', e.target.value)}
               data-testid={`std-filter-${f.column_name}`}
-              className={inputClasses(current(f.column_name, '=') ? 'pr-14' : undefined)}
+              className={current(f.column_name, '=') ? 'pr-14' : undefined}
             >
               <option value="">All</option>
               {(f.choices ?? '')
                 .split('\n')
                 .filter(Boolean)
                 .map((o) => (
-                  <option key={o} value={o}>
+                  <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>
                     {choiceLabel(o, f.choice_labels, t)}
                   </option>
                 ))}
-            </select>
+            </Select>
           ))
         ) : (
           box(f, 'like', (

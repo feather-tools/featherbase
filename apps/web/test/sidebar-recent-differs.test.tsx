@@ -46,7 +46,7 @@ test("the foot says who the person is here, under their name", async ({ admin })
   expect(await screen.findByTestId('session-user-role')).toHaveTextContent('System Manager')
 })
 
-test('accountLine: System Manager for a manager; else the top job and store; else the telling roles and how many more', () => {
+test('accountLine: System Manager for a manager; else their code, top job and store; else the telling roles and how many more', () => {
   const as = (roles: string[], manage = false) => ({ roles, capabilities: { manage } })
   const none = { job: null, everyone_roles: [] }
   // Before whoami answers there is nothing to say.
@@ -54,7 +54,7 @@ test('accountLine: System Manager for a manager; else the top job and store; els
   expect(accountLine(as(['All'], true), none)).toBe('System Manager')
   expect(accountLine(as(['All'], true), undefined, true)).toBe('System Manager')
   // #1473: the job and its store, as the app that describes people says it, win over any role.
-  expect(accountLine(as(['All', 'Reader'], false), { job: { role: 'Store Manager', site: { table: 'Store', id: 'S-1', name: 'ATK' } }, everyone_roles: [] })).toBe('Store Manager · ATK')
+  expect(accountLine(as(['All', 'Reader'], false), { job: { code: 'KL-RR-0007', role: 'Store Manager', site: { table: 'Store', id: 'S-1', name: 'ATK' } }, everyone_roles: [] })).toBe('KL-RR-0007 · Store Manager at ATK')
   expect(accountLine(as(['All'], false), { job: { role: 'Team Leader' }, everyone_roles: [] })).toBe('Team Leader')
   // With no job: the roles, leaving out All, Guest and the roles everyone holds here.
   expect(accountLine(as(['All', 'Store Manager'], false), none)).toBe('Store Manager')

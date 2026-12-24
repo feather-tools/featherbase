@@ -15,7 +15,8 @@ import { scopedWhere } from './query'
 import { canRetire, tableRelation } from './table-engine'
 import { getMeta } from './meta'
 import { isBound } from './sources/dispatch'
-import { displayName, fullNames, openablePeople, principalNames } from './people-directory'
+import { openablePeople, principalNames } from './people-directory'
+import { displayName, nameIn, shownNames } from './person-name'
 import { ROSTER_LINK_ACTOR } from './roster-link-actor'
 import { DECLARATION_ACTOR_PREFIX, INSTANCE_SETTINGS_ACTOR } from './managed-settings'
 
@@ -46,16 +47,16 @@ export async function actorNames(ids: Iterable<unknown>, viewer?: string): Promi
     out.set(id, `${(await import('./runtime-packages')).packageTitle(app) ?? app} app`)
   }
   const rows = await sql`
-    select row_id, full_name, username, null::text as label, null::text as display_name, 'person' as kind
+    select row_id, full_name, username, null::text as label, display_name, 'person' as kind
     from person where row_id = any(${wanted})
     union all
     select row_id, null, null, label, display_name, 'service_account' from service_account where row_id = any(${wanted})`
-  const nameless = rows.filter((r) => r.kind === 'person' && r.username && !String(r.full_name ?? '').trim()).map((r) => String(r.row_id))
+  const nameless = rows.filter((r) => r.kind === 'person' && r.username && !nameIn(r)).map((r) => String(r.row_id))
   const handles = viewer && nameless.length ? await openablePeople(nameless, viewer) : undefined
   for (const r of rows) {
     // Administrator reads as that until it is given a name, not as someone unnamed.
-    if (r.kind === 'person' && !String(r.full_name ?? '').trim() && !r.username && out.has(String(r.row_id))) continue
-    out.set(String(r.row_id), r.kind === 'person' ? displayName({ full_name: r.full_name, username: viewer ? handles?.get(String(r.row_id)) : r.username }) : serviceAccountName(r))
+    if (r.kind === 'person' && !nameIn(r) && !r.username && out.has(String(r.row_id))) continue
+    out.set(String(r.row_id), r.kind === 'person' ? displayName({ ...r, username: viewer ? handles?.get(String(r.row_id)) : r.username }) : serviceAccountName(r))
   }
   return out
 }
@@ -77,7 +78,7 @@ export async function appActorNames(app: string, ids: unknown): Promise<Record<s
     ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))].slice(0, 500) : []
   const out: Record<string, string | null> = Object.fromEntries(wanted.map((id) => [id, null]))
   if (!wanted.length) return out
-  const people = await fullNames(wanted)
+  const people = await shownNames(wanted)
   const acted = new Set(wanted.filter((id) => people.get(id) || ACTOR_LABELS[id] || id.startsWith(DECLARATION_ACTOR_PREFIX)))
   const asked = wanted.filter((id) => !acted.has(id))
   const tables = !asked.length ? [] : await sql`
@@ -112,7 +113,7 @@ export async function actorNamesOn(viewer: string, table: unknown, ids: unknown)
     throw new AppError('ValidationError', 'Expected { table, ids: [...] }', { table: 'a Table name', ids: 'a list of ids' })
   const asked = [...new Set(ids as string[])].filter(Boolean).slice(0, 500)
   const out = await principalNames(asked, viewer)
-  const people = await fullNames(asked)
+  const people = await shownNames(asked)
   const wanted = asked.filter((id) => !people.get(id))
   if (!wanted.length) return out
   // A Table the viewer may not read here, or one that cannot be read this way

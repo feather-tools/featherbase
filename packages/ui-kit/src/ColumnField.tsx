@@ -6,7 +6,10 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
-import { inputClasses, labelClasses } from './Field'
+import { statusHue } from './Chip'
+import { Dropdown } from './Dropdown'
+import { recipe } from './cx'
+import { growingClasses, inputClasses, labelClasses } from './Field'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
@@ -63,12 +66,12 @@ export function ColumnControl({
       )
     case 'Choice':
       return (
-        <select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={className} {...common}>
+        <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={recipe(className, 'pr-9')} {...common}>
           <option value="" />
           {(column.choices ?? '').split('\n').filter(Boolean).map((o) => (
-            <option key={o} value={o}>{choiceLabel(o, column.choice_labels, translate)}</option>
+            <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>{choiceLabel(o, column.choice_labels, translate)}</option>
           ))}
-        </select>
+        </Dropdown>
       )
     case 'Date':
       return <input type="date" value={value ? String(value).slice(0, 10) : ''} onChange={(e) => onChange(e.target.value || null)} className={className} {...common} />
@@ -83,11 +86,11 @@ export function ColumnControl({
       return <input type="number" value={value == null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)} className={className} {...common} />
     case 'Text':
     case 'Long Text':
-      return <textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className={className} {...common} />
+      return <textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(className)} {...common} />
     case 'JSON':
       return (
         <textarea value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
-          onChange={(e) => onChange(e.target.value)} rows={4} className={inputClasses('font-mono')} {...common} />
+          onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(inputClasses('font-mono'))} {...common} />
       )
     case 'Reference': {
       // A link to a row of any Table needs its Table chosen first, which only the whole form knows.

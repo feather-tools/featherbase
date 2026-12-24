@@ -7,6 +7,7 @@ import { inputClasses } from './Field'
 import { Writes } from './LookOnly'
 import { menuItemClasses } from './Menu'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
+import { useSavedChoice } from './saved-choice'
 
 // #101 Phase 6: saved views + the proactive nudge. A saved view is a named,
 // shareable filter set (server-owned rows); the nudge notices the same
@@ -32,6 +33,9 @@ interface SavedViewRow {
 
 /** Whether the platform refused a read as not this person's to have; a read that merely failed keeps its last answer. */
 const refusedAs = (error: unknown, ...statuses: number[]): boolean => statuses.includes((error as { status?: number } | undefined)?.status ?? 0)
+
+/** A few letters standing for a long text: a choice is kept under a short name. */
+const shortened = (text: string) => [...text].reduce((sum, letter) => (Math.imul(sum, 31) + letter.codePointAt(0)!) >>> 0, 7).toString(36)
 
 /** The saved views of a Table as chips above its list, and the form that saves the filters on now as one. */
 export function SavedViewsBar({
@@ -76,7 +80,8 @@ export function SavedViewsBar({
 
   const sig = filters.length > 0 ? JSON.stringify(filters) : ''
   const countKey = user ? `fc-filter-count:${user}` : ''
-  const dismissKey = user ? `fc-nudge-dismissed:${user}` : ''
+  // "Not now" is the person's answer for these filters, theirs everywhere; how often they were used is this browser's.
+  const [declined, decline, known] = useSavedChoice('save-view.declined', false, { per: `${table}|${shortened(sig)}` })
 
   // A refusal was about a chip: naming a new view leaves it behind.
   useEffect(() => { if (naming) setRefusal('') }, [naming])
@@ -146,17 +151,7 @@ export function SavedViewsBar({
   }
 
   const matching = list.find((v) => JSON.stringify(v.filters) === sig)
-  let dismissed = false
-  try {
-    dismissed = Boolean(
-      (JSON.parse(localStorage.getItem(dismissKey) ?? '{}') as Record<string, boolean>)[
-        `${table}|${sig}`
-      ],
-    )
-  } catch {
-    /* ignore */
-  }
-  const showNudge = Boolean(sig && applyCount >= NUDGE_THRESHOLD && !matching && !dismissed && !nudgeGone)
+  const showNudge = Boolean(sig && applyCount >= NUDGE_THRESHOLD && !matching && known && !declined && !nudgeGone)
   const showForm = Boolean(sig && (naming || showNudge))
 
   async function saveView() {
@@ -186,13 +181,7 @@ export function SavedViewsBar({
   }
 
   function dismissNudge() {
-    try {
-      const store = JSON.parse(localStorage.getItem(dismissKey) ?? '{}') as Record<string, boolean>
-      store[`${table}|${sig}`] = true
-      localStorage.setItem(dismissKey, JSON.stringify(store))
-    } catch {
-      /* ignore */
-    }
+    decline(true)
     setNudgeGone(true)
   }
 
