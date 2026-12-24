@@ -20,10 +20,13 @@ type Listed = { action: string; effect: 'read' | 'write'; description: string }
 type Actions = { row: Listed[]; collection: Listed[] }
 type Share = { id: string; person: string; may: string; ends_on: string | null }
 
-/** Table actions that have tools of their own, which make checks the bare action does not (mcp-table-tools.ts). */
+/** Table actions these tools do not run. Importing has tools of its own, which make checks the bare action does
+ *  not (mcp-table-tools.ts). Purge deletes rows and their history for good, and the one thing that guards it is a
+ *  confirmation, which an agent would give itself: it stays with the person. */
 const OWN_TOOL: Readonly<Record<string, string>> = {
   import: 'Use check_import and run_import for this: they check the file first',
   'import-revert': 'Use undo_import for this',
+  purge: 'Deleting rows for good with their history is for your person to do on the screen. Retire the row, or use delete_row',
 }
 
 /** A read action takes its arguments in the address, where a list or an object travels as JSON. */

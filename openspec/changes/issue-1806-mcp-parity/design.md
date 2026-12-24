@@ -46,3 +46,5 @@ Retire and reactivate go through `run_table_action`, with no version check, beca
 ### What stays with the person
 
 Signing in and out, passwords and sign-in methods; access tokens, agent connections and service accounts; viewing or acting as someone else; installing, upgrading and removing apps and instance settings; who holds which role and grant; a person's own screen (theme, saved views, stars, list settings); uploading a file's bytes. The reason for each is in the reach list. An agent that could mint tokens or give itself roles could outlast or outgrow the token its person gave it.
+
+Purge, which deletes rows together with their history, also stays with the person. The API guards it with a confirmation, and an agent would give that confirmation itself, so nothing would stand between a mistaken call and a loss no one can undo. `run_table_action` refuses it and `list_table_actions` leaves it out; its preview stays readable. Rejected: offering it because a System Manager may do it on the screen. Parity yields here to the principle of refusing what cannot be undone.
