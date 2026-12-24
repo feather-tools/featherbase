@@ -1,18 +1,17 @@
 // EML-006 / UI-017: who a row is assigned to, the same in the Admin and on any app's page (#1658). Assigning adds
 // a to-do to the person's own list and tells them. It reads and writes through the page's PlatformCalls (platform.ts).
 import { useState } from 'react'
+import type { NamedPerson } from 'shared'
 import { buttonClasses } from './Button'
 import { cardClasses } from './Card'
 import { Writes } from './LookOnly'
-import { RecordLink } from './RecordLink'
+import { PersonLabel } from './PersonLabel'
 import { PersonPicker } from './RecordPicker'
 import { rowCapabilitiesPath } from './Tags'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 /** Where the people one row is assigned to are read. */
 export const assignmentsPath = (table: string, row: string) => `/api/assignments/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
-
-interface Assignee { id: string; name: string; can_open: boolean }
 
 /** The people one row is assigned to, and a box to assign it to one more, found by name or email address, offered only
  *  when the server says this person may assign. Someone who may not assign sees the names, and nothing when there are none.
@@ -21,7 +20,7 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
   const calls = usePlatform()
   // The path is the topic: every place showing this row's assignees draws a change.
   const path = assignmentsPath(table, row)
-  const read = usePlatformRead<{ assignees: Assignee[] }>(path)
+  const read = usePlatformRead<{ assignees: NamedPerson[] }>(path)
   const may = usePlatformRead<{ assign?: boolean }>(readOnly ? null : rowCapabilitiesPath(table, row))
   // Nothing is offered until the server has said yes.
   const offered = !readOnly && may.data?.assign === true
@@ -62,7 +61,7 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
         {assignees?.map((person, i) => (
           // The same person can be assigned twice: each is a to-do of its own.
           <li key={i} className="text-sm text-ink" data-testid="assignee">
-            <RecordLink table="Person" rowId={person.id} name={person.name} canOpen={person.can_open} />
+            <PersonLabel rowId={person.id} name={person.name} label={person.label} canOpen={person.can_open} />
           </li>
         ))}
       </ul>

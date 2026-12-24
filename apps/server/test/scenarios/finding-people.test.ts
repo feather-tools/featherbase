@@ -73,9 +73,9 @@ describe('finding-people', () => {
       asha = await ashaReads(admin, createUser)
       answer = await find(asha, 'priya')
     })
-    await step('she sees Cashier and Lakeside beside one, and Team Leader and Hilltop beside the other', () => expect(answer).toEqual([
-      { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader · Hilltop' },
-      { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier · Lakeside' },
+    await step('she sees "Cashier at Lakeside" beside one, and "Team Leader at Hilltop" beside the other', () => expect(answer).toEqual([
+      { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader at Hilltop' },
+      { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier at Lakeside' },
     ]))
     await step('she looks for "dev"', async () => { answer = await find(asha, 'dev') })
     await step('she sees no job and no store', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
@@ -118,7 +118,7 @@ describe('finding-people', () => {
 
   scenario('Someone who may read people finds them by code or username', async ({ admin, createUser }, step) => {
     let priya!: string, dev!: string, meena!: TestClient, answer!: unknown
-    const line = (more = '') => [{ row_id: priya, label: `Priya Raman · priya@example.test${more}` }]
+    const line = (more = '') => [{ row_id: priya, label: `Priya Raman · FP-7788${more}` }]
     await step('Priya Raman, whose email is priya@example.test, username is praman and employee code is FP-7788', async () => {
       priya = await priyaRaman({ username: 'praman' })
       await employeeCode(priya, 'FP-7788')
@@ -133,11 +133,11 @@ describe('finding-people', () => {
       await admin.post('/api/save_row', { table: 'Data Scope', row: { person: meena.user, allow_table: 'Person', for_value: priya } })
     })
     await step('Meena looks for "fp-7788"', async () => { answer = await find(meena, 'fp-7788') })
-    await step('she finds Priya Raman, with FP-7788 shown', () => expect(answer).toEqual(line(' · FP-7788')))
+    await step('she finds Priya Raman, with FP-7788 shown', () => expect(answer).toEqual(line()))
     await step('she looks for "@praman"', async () => { answer = await find(meena, '@praman') })
-    await step('she finds Priya Raman, with @praman shown', () => expect(answer).toEqual(line(' · @praman')))
+    await step('she finds Priya Raman, with FP-7788 and @praman shown', () => expect(answer).toEqual(line(' · @praman')))
     await step('she looks for "priya"', async () => { answer = await find(meena, 'priya') })
-    await step('she finds Priya Raman with neither shown', () => expect(answer).toEqual(line()))
+    await step('she finds Priya Raman with FP-7788 and not @praman', () => expect(answer).toEqual(line()))
     await step('she looks for "fp-9900"', async () => { answer = await find(meena, 'fp-9900') })
     await step('she finds nobody', () => expect(answer).toEqual([]))
     await step('she looks for "dev"', async () => { answer = await find(meena, 'dev') })
@@ -191,5 +191,29 @@ describe('finding-people', () => {
       const people = await manager.post<Record<string, { lead: unknown }>>('/api/row_people', { table: 'Fp Task', rows: [task], columns: ['lead'] })
       expect(people[task]!.lead).toEqual({ id: priya, name: 'Priya Raman', can_open: false })
     })
+  })
+
+  scenario('Looking for the short name', async ({ admin, createUser }, step) => {
+    let tuli!: string, meena!: TestClient, manager!: TestClient, answer!: unknown[]
+    const NAME = 'Tuli (Ashalatha Menon)'
+    await step('Ashalatha Menon, whose Display Name is "Tuli"', async () => { tuli = await makePerson({ full_name: 'Ashalatha Menon', email: 'am@example.test', display_name: 'Tuli' }) })
+    await step("Meena, who may not read people's records", async () => { meena = await createUser({ email: 'meena-fp2@example.test' }) })
+    await step('Meena looks for "tuli" to choose a person, and "menon"', async () => { answer = [await find(meena, 'tuli'), await find(meena, 'menon')] })
+    await step('both find "Tuli (Ashalatha Menon)"', () => expect(answer).toEqual([1, 2].map(() => [{ row_id: tuli, label: `${NAME} · am@example.test` }])))
+    await step('a System Manager looks for "tuli" in search, in the list of people, in View as, to mention someone and among MotherDuck suggestions for "tuli"', async () => {
+      manager = await createUser({ email: 'manager-fp2@example.test', roles: ['System Manager'] })
+      const table = await makeTable(admin, { name: 'Fp Job', id_pattern: 'prompt', columns: ['title'], enable_discussion: true })
+      await admin.post(table.url, { row_id: 'j1', title: 'Count' })
+      await sql`insert into motherduck_account ${sql({ row_id: 'md-t', username: 'tuli', account_status: 'Active', service_account: false, created_by: 'Administrator', updated_by: 'Administrator' })}`
+      const hits = (await searchLines(manager, 'tuli')).find((l) => (l as { table?: string; hits?: unknown }).table === 'Person' && 'hits' in l) as { hits: { title: string }[] }
+      const viewed = await manager.get<{ name: string }[]>('/api/view_as/people?q=tuli')
+      const mention = (await manager.get<{ people: { label: string; mention: string }[] }>(`/api/conversation/${encodeURIComponent('Fp Job')}/j1/people?for=mention&q=tuli`)).people
+      const { accounts } = await manager.get<{ accounts: { suggestions: { name: string; label: string }[] }[] }>('/api/motherduck_accounts/linking')
+      const { data } = await manager.get<{ data: Record<string, unknown>[] }>(`/api/table/Person?filters=${encodeURIComponent(JSON.stringify([['full_name', 'like', '%tuli%']]))}&fields=${encodeURIComponent(JSON.stringify(['full_name', 'display_name']))}`)
+      answer = [data.map((r) => `${r.display_name} (${r.full_name})`), hits.hits.map((h) => h.title), viewed.map((p) => p.name), mention.map((p) => p.label.split(' · ')[0]), accounts[0]!.suggestions.map((s) => s.name)]
+      // What is written after the @ stays the Full Name, which is what a mention is looked up by.
+      expect(mention.map((p) => p.mention)).toEqual(['[Ashalatha Menon]'])
+    })
+    await step('each finds "Tuli (Ashalatha Menon)"', () => expect(answer).toEqual([[NAME], [NAME], [NAME], [NAME], [NAME]]))
   })
 })

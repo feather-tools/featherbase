@@ -35,7 +35,6 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/gallery/PrototypeApp.tsx': 2,
   'apps/web/src/lib/navigation.tsx': 1,
   'apps/web/src/lib/row-name.tsx': 1,
-  'apps/web/src/pages/FindPerson.tsx': 1,
   'apps/web/src/pages/Glossary.tsx': 1,
   'apps/web/src/pages/SourceBrowser.tsx': 1,
   'apps/web/src/router.tsx': 2,

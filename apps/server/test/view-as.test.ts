@@ -180,13 +180,23 @@ describe('View as on the platform', () => {
     expect(lines.at(-1)).toEqual({ done: true })
   })
 
-  test('the picker shows what the app says about each person, never an email, and never yourself or a System Manager', async ({ admin, createUser }) => {
+  test('to a tester who may not read people, the picker shows what the app says of each, never an email, and never yourself or a System Manager', async ({ admin, createUser }) => {
     const { tester, person, manager } = await install(admin, createUser)
     ;(globalThis as { __viewAsPeople?: string[] }).__viewAsPeople = [person.user!, tester.user!, manager.user!]
     try {
       const found = await tester.get<Record<string, unknown>[]>('/api/view_as/people?q=made')
-      expect(found).toEqual([{ person: person.user, name: `Made-up ${person.user!.slice(-4)}`, code: `C-${person.user!.slice(-4)}`, jobs: ['Team Leader · Lakeside'] }])
+      expect(found).toEqual([{ person: person.user, name: 'person', label: { code: `C-${person.user!.slice(-4)}`, role: 'Team Leader', place: 'Lakeside' } }])
     } finally { delete (globalThis as { __viewAsPeople?: string[] }).__viewAsPeople }
+  })
+
+  // #1810: a tester who may read people reads the one line, whatever the app answers.
+  test('a tester who may read people reads who each is as everywhere, and finds them by @username', async ({ admin, createUser }) => {
+    const { person } = await install(admin, createUser)
+    await sql`update person set username = 'zzviewed' where row_id = ${person.user}`
+    const manager = await createUser({ email: 'reads-people@example.test', roles: ['System Manager'] })
+    const line = [{ person: person.user, name: 'person', label: { email: 'person@example.test' } }]
+    expect(await manager.get('/api/view_as/people?q=person')).toEqual(line)
+    expect(await manager.get('/api/view_as/people?q=zzview')).toEqual(line)
   })
 
   test('someone the app does not list is still found by name, as the app describes them', async ({ admin, createUser }) => {

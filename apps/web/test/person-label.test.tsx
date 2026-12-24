@@ -1,9 +1,9 @@
 // #1345: the shared Person Label (@featherbase/ui-kit) and the words it reads
-// (shared/person-label.ts). People who share a name are told apart everywhere alike.
+// (shared/person-label.ts, tested in packages/shared). People who share a name are told apart everywhere alike.
 // Made-up people.
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
-import { needsEmail, personMetaShort, personMetaText, rowHref } from 'shared'
+import { rowHref } from 'shared'
 import { PersonLabel } from '@featherbase/ui-kit'
 
 const ID = 'psn_madeupmadeupmadeupaa'
@@ -13,7 +13,7 @@ describe('PersonLabel', () => {
     render(<PersonLabel rowId={ID} name="Arun Prakash" label={{ code: 'TN-10002', role: 'Cashier', place: 'Hill Road',
       more_codes: [{ code: 'TN-10001', table: 'Employee', row_id: 'TN-10001' }, { code: 'TN-10000' }] }} />)
     expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', rowHref('Person', ID))
-    expect(screen.getByTestId('person-meta')).toHaveTextContent('TN-10002 · Cashier · Hill Road')
+    expect(screen.getByTestId('person-meta')).toHaveTextContent('TN-10002 · Cashier at Hill Road')
     const chip = screen.getByTestId('person-more-codes')
     expect(chip).toHaveTextContent('+2 codes')
     const listed = within(chip).getAllByRole('listitem')
@@ -33,6 +33,9 @@ describe('PersonLabel', () => {
     render(<PersonLabel rowId={ID} name="Arun Prakash" layout="inline" label={{ code: 'TN-10002', role: 'Cashier', place: 'Hill Road' }} />)
     const parts = [...screen.getByTestId('person-meta').querySelectorAll('[data-part]')]
     expect(parts.map((p) => [p.getAttribute('data-part'), p.className.includes('hidden')])).toEqual([['code', false], ['role', true], ['place', true]])
+    // With the role dropped the place is still set off from the code; the words read the same.
+    expect(screen.getByTestId('person-label')).toHaveTextContent('Arun Prakash · TN-10002 · Cashier at Hill Road')
+    expect(parts[2]!.className).toContain('before:content')
   })
 
   test('someone the viewer may not open reads as plain words', () => {
@@ -44,34 +47,5 @@ describe('PersonLabel', () => {
   test('with nothing known it shows the name alone', () => {
     render(<PersonLabel rowId={ID} name="Arun Prakash" />)
     expect(screen.queryByTestId('person-meta')).toBeNull()
-  })
-})
-
-describe('the words beside a name', () => {
-  test('code · role · place; the email when nothing else, or where asked for', () => {
-    expect(personMetaText({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('TN-1 · Cashier · Hill Road')
-    expect(personMetaText({ role: 'Area Manager', place: 'North' })).toBe('Area Manager · North')
-    expect(personMetaText({ email: 'a@example.test' })).toBe('a@example.test')
-    expect(personMetaText({ code: 'TN-1', email: 'a@example.test' }, { withEmail: true })).toBe('TN-1 · a@example.test')
-    expect(personMetaText(undefined)).toBe('')
-  })
-
-  test('Former Staff with the day they left and the code; Consultant or Supplier with the company', () => {
-    expect(personMetaText({ standing: 'left', left_on: '2026-03-12', code: '3990' })).toBe('Former Staff · left 12-Mar-2026 · 3990')
-    expect(personMetaText({ standing: 'left', code: '3990' })).toBe('Former Staff · 3990')
-    expect(personMetaText({ standing: 'consultant', company: 'Made-up Advisory' })).toBe('Consultant · Made-up Advisory')
-    expect(personMetaText({ standing: 'supplier' })).toBe('Supplier')
-  })
-
-  test('the short form for activity lines', () => {
-    expect(personMetaShort({ code: 'TN-1', role: 'Cashier', place: 'Hill Road' })).toBe('(TN-1 · Hill Road)')
-    expect(personMetaShort({ email: 'a@example.test' })).toBe('')
-  })
-
-  test('only people who would read exactly the same need their email', () => {
-    const a = { title: 'Ravi', person: { role: 'Cashier', email: 'a@example.test' } }
-    const b = { title: 'Ravi', person: { role: 'Cashier', email: 'b@example.test' } }
-    const c = { title: 'Ravi', person: { code: 'TN-3' } }
-    expect([...needsEmail([a, b, c])]).toEqual([a, b])
   })
 })

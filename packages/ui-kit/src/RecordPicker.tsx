@@ -3,10 +3,11 @@
 // this person: the list read for most Tables, the people search for people. `pickers.ts` says how each Table is
 // searched and named.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { NOT_A_LOGIN, OPAQUE_ID, SYSTEM_ACTOR_LABELS, UNSEEN_ROW } from 'shared'
+import { NOT_A_LOGIN, UNSEEN_ROW, personLine } from 'shared'
 import { inputClasses } from './Field'
 import { pickList } from './Dropdown'
 import { Check, ChevronDown } from './icons'
+import { useNamedPerson } from './people'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
 import { useWayToRecord } from './RecordLink'
@@ -44,24 +45,14 @@ function placeFor(rect: DOMRect): { top?: number; bottom?: number; left: number;
 
 const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
 
-/** A chosen person's name, read through the page's calls: "…" while it comes, "Unnamed person" when there is none. */
-function usePersonName(id: string | null, given: string | null | undefined): string | null {
-  const calls = usePlatform()
-  const opaque = Boolean(id && OPAQUE_ID.test(id))
-  const [named, setNamed] = useState<{ id: string; name: string | null } | null>(null)
-  useEffect(() => {
-    if (given !== undefined || !opaque || !id) return
-    let live = true
-    calls.post<{ names: Record<string, string | null> }>('/api/people/names', { ids: [id] })
-      .then(({ names }) => { if (live) setNamed({ id, name: names[id] ?? null }) })
-      .catch(() => { if (live) setNamed({ id, name: null }) })
-    return () => { live = false }
-  }, [calls, id, opaque, given])
-  if (!id) return null
-  if (given !== undefined) return given
-  if (!opaque) return SYSTEM_ACTOR_LABELS[id] ?? id
-  if (named?.id !== id) return '…'
-  return named.name ?? 'Unnamed person'
+/** A chosen person as the box shows them: the one line everyone reads (#1810), and their name alone. "…" while it comes,
+ *  "Unnamed person" when there is none. `given`: the words the page has already. */
+function useChosenPerson(id: string | null, given: string | null | undefined): { line: string | null; name: string | null } {
+  const person = useNamedPerson(given === undefined ? id : null)
+  if (given !== undefined) return { line: id && given, name: id && given }
+  if (!id) return { line: null, name: null }
+  if (person === undefined) return { line: '…', name: '…' }
+  return person ? { line: personLine(person.name, person.label, { withEmail: person.alike }), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
 }
 
 export interface RecordPickerProps {
@@ -94,7 +85,8 @@ export interface RecordPickerProps {
   exclude?: readonly string[]
   /** A link to a row of any Table: a row of a Table the person can't read is shown as "<Table> (no access)" (#881). */
   anyTable?: boolean
-  /** The chosen value's name, when the page already has it (the Admin batches them). */
+  /** The chosen value's name, when the page already has it (the Admin batches them). For a person, leave it out: the
+   *  box then shows who they are, as the list did. */
   valueLabel?: string | null
   /** Whether the chosen row is one this person can't read, when the page already knows. */
   unseen?: boolean
@@ -281,9 +273,10 @@ export function RecordPicker({
     }, 150)
   }
 
-  const personName = usePersonName(picker.peopleSearch && value ? String(value) : null, givenLabel)
+  const person = useChosenPerson(picker.peopleSearch && value ? String(value) : null, givenLabel)
   const valueLabel = picker.peopleSearch
-    ? personName
+    // A list filter and a grid's narrow cell keep the name alone.
+    ? (forFilter || floating ? person.name : person.line)
     : givenLabel !== undefined ? givenLabel
     : picker.labelField && chosen.data ? String(chosen.data[picker.labelField] ?? '') || null : null
   // #881: the Table is the reader's only clue; the row's name stays private.
@@ -297,7 +290,7 @@ export function RecordPicker({
   const ownWay = ends === undefined && !forFilter && hasValue && Boolean(rowsTable)
   const wayTo = useWayToRecord(rowsTable ?? '', String(value ?? ''), ownWay ? 'ask' : false)
   const theEnds = ends !== undefined ? ends : ownWay && wayTo !== null && !unseen && !noAccess ? (
-    <a href={wayTo} aria-label={`Open ${valueLabel ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
+    <a href={wayTo} aria-label={`Open ${(picker.peopleSearch ? person.name : valueLabel) ?? 'the chosen record'}`} title="Open" data-testid={`link-open-${column}`}
       className="rounded px-1 text-sm text-ink-subtle hover:text-action">↗</a>
   ) : null
   const showEnds = hasValue && !unseen && theEnds != null
@@ -365,6 +358,8 @@ export function RecordPicker({
         aria-expanded={open}
         placeholder={forFilter ? `Filter ${fieldName}…` : placeholder ?? `Search ${fieldName}…`}
         value={shown}
+        // A person's line can be longer than its box.
+        title={picker.peopleSearch && query === null ? person.line ?? undefined : undefined}
         onMouseDown={() => { clicked.current = true }}
         // Focus doesn't fire again on a box that kept it, as after Escape.
         onClick={() => { if (!open) search(query ?? (picker.labelField ? '' : shown)) }}
@@ -456,7 +451,7 @@ export function RecordPicker({
 }
 
 /** The one picker for a person (#1670): found by name or email address through the people search, which answers anyone
- *  signed in (#1771), also by @username or employee code for whoever may read those, and shown by name, never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
+ *  signed in (#1771), also by @username or employee code for whoever may read those, and shown by the one line everyone reads (#1810), never by id. The same in the Admin, in assigning and sharing, and on any app's page. */
 export function PersonPicker({ name = 'person', label = 'Person', placeholder = 'Name or email', words, ...props }:
   Omit<RecordPickerProps, 'table' | 'rowsTable' | 'anyTable'>) {
   // A search that was not answered says so, rather than showing an empty list.

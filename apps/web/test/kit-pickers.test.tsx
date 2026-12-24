@@ -4,8 +4,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { withOpenRecord } from 'shared'
-import { PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
+import { rowHref, withOpenRecord } from 'shared'
+import { PersonById, PersonPicker, PlatformProvider, PlatformRefusal, RecordPagesProvider, RecordPicker, forgetOpens, thisPageIsTheAdmin, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); forgetOpens() })
 
@@ -55,7 +55,7 @@ function client({ meta = SITE_META as Record<string, unknown>, listing = 'ok' as
     },
     post: async <T,>(path: string, body: unknown) => {
       posts.push([path, body])
-      if (path === '/api/people/names') return { names: Object.fromEntries(PEOPLE.map((p) => [p.row_id, p.label])) } as T
+      if (path === '/api/people/labels') return { people: Object.fromEntries(PEOPLE.map((p) => [p.row_id, { id: p.row_id, name: p.label, can_open: true, ...(p.label === 'Ben Ortiz' ? { label: { code: 'KL-7', role: 'Staff', place: 'North Yard' } } : {}) }])) } as T
       return {} as T
     },
     put: async <T,>() => ({}) as T, delete: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
@@ -166,11 +166,24 @@ test('the person picker leaves out the people the page has already chosen', asyn
   await waitFor(() => expect(options()).toEqual(['Ben Ortiz']))
 })
 
-test('a chosen person is shown by name, never by their id', async () => {
+test('chosen people read who they are, as the list did and never by their id, all of them asked for at once; a list filter keeps the name', async () => {
   const { calls, posts } = client()
-  render(<PlatformProvider calls={calls}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
-  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Ben Ortiz'))
-  expect(posts).toContainEqual(['/api/people/names', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb'] }])
+  render(<PlatformProvider calls={calls}>
+    <Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" forFilter /><Held person start="Administrator" />
+  </PlatformProvider>)
+  await waitFor(() => expect(screen.getAllByRole('combobox').map((box) => (box as HTMLInputElement).value)).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao', 'Ben Ortiz', 'Administrator']))
+  expect(screen.getAllByRole('combobox')[0]).toHaveAttribute('title', 'Ben Ortiz · KL-7 · Staff at North Yard')
+  expect(posts).toEqual([['/api/people/labels', { ids: ['psn_bbbbbbbbbbbbbbbbbbbb', 'psn_aaaaaaaaaaaaaaaaaaaa'] }]])
+})
+
+test('a chosen person shows their email only where someone else would read the same', async () => {
+  const { calls } = client()
+  const post = calls.post
+  calls.post = async <T,>(path: string, body: unknown) => path === '/api/people/labels'
+    ? { people: { psn_aaaaaaaaaaaaaaaaaaaa: { id: 'psn_aaaaaaaaaaaaaaaaaaaa', name: 'Asha Rao', can_open: false, label: { role: 'Staff', email: 'asha.1@example.test' }, alike: true } } } as T : post<T>(path, body)
+  render(<PlatformProvider calls={calls}><Held person start="psn_aaaaaaaaaaaaaaaaaaaa" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Asha Rao · Staff · asha.1@example.test'))
+  expect(screen.getByTestId('person-label')).toHaveTextContent('Asha Rao · Staff · asha.1@example.test')
 })
 
 test('picking a person hands the page their id and name', async () => {
@@ -291,6 +304,17 @@ test("the page's own ways to a chosen row take the place of the platform's", asy
   expect(await screen.findByTestId('go-to-site')).toBeInTheDocument()
   await new Promise((settle) => setTimeout(settle, 50))
   expect(screen.queryByTestId('link-open-site')).not.toBeInTheDocument()
+})
+
+test('one person from their id: who they are, linked where they open; the words the page has until that is known', async () => {
+  const { calls } = client()
+  render(<PlatformProvider calls={calls}>
+    <PersonById id="psn_bbbbbbbbbbbbbbbbbbbb" /><PersonById id="psn_aaaaaaaaaaaaaaaaaaaa" given="Asha Rao · asha@example.test" /><PersonById id="psn_cccccccccccccccccccc" />
+  </PlatformProvider>)
+  const shown = () => screen.getAllByTestId('person-label').map((p) => p.textContent)
+  expect(shown()).toEqual(['…', 'Asha Rao · asha@example.test', '…'])
+  await waitFor(() => expect(shown()).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao · asha@example.test', 'Unnamed person']))
+  expect(screen.getByRole('link', { name: /Ben Ortiz/ })).toHaveAttribute('href', rowHref('Person', 'psn_bbbbbbbbbbbbbbbbbbbb'))
 })
 
 test("a person's name the page can't get is a neutral one, and the platform's own actor goes by its name", async () => {
