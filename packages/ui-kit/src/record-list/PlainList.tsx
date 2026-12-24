@@ -93,7 +93,7 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
   const kinds = (column: ListColumn) => kindOfColumnType(column.column_type)
   const columns = shown.map((column, i): RecordColumn<PlainRow> => ({
     name: column.column_name, label: column.label, kind: kinds(column), newestFirst: kinds(column) === 'date',
-    width: i === 0 ? undefined : isTickColumn(column) ? '7rem' : kinds(column) === 'text' ? isPersonColumn(column) ? '22%' : undefined : '9rem',
+    width: i === 0 ? undefined : isTickColumn(column) ? '5rem' : isPersonColumn(column) ? '20%' : column.column_type === 'Reference' ? '16%' : kinds(column) === 'text' ? undefined : '9rem',
     shows: (room) => i === 0 || i < Math.max(2, Math.floor(room.width / WANTS)),
     sort: (row) => (kinds(column) === 'text' ? values.words(row, column) : kinds(column) === 'date' ? row[column.column_name] as string : isBlank(row[column.column_name]) ? null : Number(row[column.column_name])),
     cell: (row) => (i === 0 ? title(row) : cell(row, column)),

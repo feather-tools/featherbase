@@ -1,4 +1,4 @@
-// #1819: the pieces a list is drawn from. A plain list makes them all from its Table (useTableRecords); an app gives
+// #1819: the pieces a list is drawn from. A plain list makes them all from its Table (PlainList.tsx); an app gives
 // any of its own instead.
 import type { ReactNode } from 'react'
 import type { ListFilter, PageViewSettings, RecordLayout } from 'shared'
@@ -181,7 +181,7 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The picked rows are let go whenever this is another value: what was last done, say. */
   settled?: unknown
 
-  /** What is open, where the page keeps that in an address of its own. Unsaid, the list keeps it under its name. */
+  /** What is open, where the page keeps that in an address of its own. Unsaid, the list keeps it while the page is there. */
   place?: ListPlace
   /** `replace`: not a step for Back. */
   onMove?: (to: Partial<ListPlace>, replace: boolean) => void

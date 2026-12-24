@@ -4,7 +4,7 @@ Two apps have the same list written twice, about 1,000 lines each, and tested ag
 
 ```mermaid
 flowchart LR
-  T[A Table's description and rows] --> P[Plain list: useTableRecords]
+  T[A Table's description and rows] --> P[Plain list]
   A[An app's own rows, columns, groups, record] --> L
   P -->|the same pieces| L[RecordList]
   C[This person's choices] --> O[How it opens]
@@ -17,7 +17,7 @@ flowchart LR
 
 ### 1. One component, and a plain list is only its default pieces
 
-`RecordList` draws from *pieces*: rows, columns, groups, a card, a record. `useTableRecords` makes those pieces from a Table's description. An app replaces any of them and keeps the rest.
+`RecordList` draws from *pieces*: rows, columns, groups, a card, a record. Given only a Table, it makes those pieces from the Table's description. An app replaces any of them and keeps the rest.
 
 Rejected: a plain component and a separate one for apps. That is how the platform came to have two lists that drift apart.
 
@@ -31,7 +31,7 @@ This is also what lets the server count groups later: a grouping may then say ho
 
 ### 3. The address belongs to the page
 
-The list says "this is now open, in this layout" and the page decides what its address says. A page that says nothing gets an address of the list's own, under the list's name. An app that already has links in people's messages keeps them working.
+The list says "this is now open, in this layout" and the page decides what its address says. A page that says nothing has no address for what is open yet: the list keeps it while the page is there. An app that already has links in people's messages keeps them working.
 
 Rejected: the list always writing the address. Every link ever shared to an app would have changed.
 
@@ -49,19 +49,25 @@ Rejected: a store of its own. There would be two places to look for how a list o
 
 Group and sort names on an app's page are the app's words, not always columns, so they are not checked against the Table. A name the page no longer has is passed over.
 
+### 6. What the second app needed is in the list, not in options of its own
+
+Moving the second app over asked for three things: a form in the open record's place (`instead`), a list that waits while somebody writes (`writing`), and rows that only a search reaches (`rows` as a function). Its other differences are its own columns, groups and words, and needed nothing.
+
 ## How the next steps fit
 
 | Next step | Where it goes |
 |---|---|
 | The server counts groups and sends their first rows | `RecordGroup` gets `count` and `more`. The list already draws a group's own count, and asks the grouping for its rows. |
 | Filters and saved views | They narrow `rows` before the list sees them, as search in a list does now. Their controls go in the header's `controls`, and a saved view is another source in decision 4, above the person's last choice. |
-| Choosing columns | `useTableRecords` picks the columns. The person's choice of them is one more setting in decision 4. |
-| Paging | A long list asks `useTableRecords` for more rows; nothing in `RecordList` counts on having them all except search, which then asks the server. |
+| Choosing columns | The plain list picks the columns. The person's choice of them is one more setting in decision 4. |
+| Paging | The plain list reads more rows. Only the search and the count of a group rely on having them all, and those the server then answers. |
 | Changing many rows at once | `picked` draws the bar over the heading. The plain list gives it the Admin's own bar. |
 | The setting screen for a page's default | It reads and saves what decision 5 describes. The list already opens by it. |
+| An address for a plain list | `place` and `onMove`, given by the platform in place of a page. |
 | The Admin | Its list page becomes `<RecordList table={…} />` with the pieces above turned on, and its record pane becomes the plain right side. |
 
 ## Risks
 
 - The list reads all of a plain Table's rows, up to 500, and says so past that. A longer Table needs the next step.
+- An app's stylesheet stands above the kit's, so an app's plain class wins over a kit class for small screens or a hover. In the list, what differs on a phone is chosen in code, and hover colours are important.
 - An app that keeps its own search or keys on the same page must leave them out: the list listens for arrows, Enter, Escape and `/`.

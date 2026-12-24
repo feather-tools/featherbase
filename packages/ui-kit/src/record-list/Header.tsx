@@ -42,7 +42,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
         {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
-          {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{!thin && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
+          {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>
       {parts.under}
