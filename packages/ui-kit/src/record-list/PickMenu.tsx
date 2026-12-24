@@ -13,8 +13,10 @@ export const anchorOf = (element: Element): Anchor => {
   return { left, top, bottom }
 }
 
-/** The box itself, for a menu of a page's own: Escape, or a press anywhere else, closes it. */
-export function PickMenu({ anchor, label, wide = true, onClose, children }: { anchor: Anchor; label: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+/** The box itself, for a menu of a page's own: Escape, or a press anywhere else, closes it. `held`: something is typed
+ *  in it, so a press elsewhere does not throw that away. `scrolls`: it may be taller than the window; a picker's list
+ *  inside it then has to float. */
+export function PickMenu({ anchor, label, width = 320, held = false, scrolls = false, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; held?: boolean; scrolls?: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [top, setTop] = useState(anchor.bottom + 4)
   useLayoutEffect(() => {
@@ -27,15 +29,15 @@ export function PickMenu({ anchor, label, wide = true, onClose, children }: { an
       const target = e.target as Element | null
       // A picker's own list may float outside the box: a press on it is not a press away.
       if (box.current?.contains(target) || target?.closest?.('[role="listbox"],[role="option"]')) return
-      onClose()
+      if (!held) onClose()
     }
     window.addEventListener('keydown', key)
     window.addEventListener('pointerdown', away, true)
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', away, true) }
-  }, [onClose])
+  }, [onClose, held])
   return (
     <div ref={box} role="dialog" aria-label={label} data-testid="pick-menu"
-      className={raisedClasses(wide ? 'fixed z-40 w-80 p-2' : 'fixed z-40 w-48 p-1.5')} style={{ left: Math.min(anchor.left, window.innerWidth - (wide ? 336 : 208)), top }}>
+      className={raisedClasses(cx('fixed z-40', width < 240 ? 'p-1.5' : 'p-2', scrolls && 'max-h-[calc(100vh-1rem)] overflow-y-auto'))} style={{ width, left: Math.min(anchor.left, window.innerWidth - width - 16), top }}>
       {children}
     </div>
   )
@@ -44,12 +46,12 @@ export function PickMenu({ anchor, label, wide = true, onClose, children }: { an
 /** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. */
 export interface PickOption { label: string; icon?: ReactNode; on?: boolean; bad?: boolean }
 /** A short list, such as the statuses. The arrow keys move through it. */
-export function ChoiceMenu({ anchor, label, options, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; onPick: (label: string, at: number) => void; onClose: () => void }) {
+export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; width?: number; onPick: (label: string, at: number) => void; onClose: () => void }) {
   const [at, setAt] = useState(0)
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
   return (
-    <PickMenu anchor={anchor} onClose={onClose} label={label} wide={false}>
+    <PickMenu anchor={anchor} onClose={onClose} label={label} width={width}>
       <div role="menu" aria-label={label} className="flex flex-col"
         onKeyDown={(e) => {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return

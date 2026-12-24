@@ -61,11 +61,13 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const record = row && draw(row, at)
   if (row && phone && !list.instead) return <Beside phone label={list.recordLabel}><div key={row.row_id} className="contents">{record}</div></Beside>
   if (row && place.full && !list.instead) return <FullPage key={row.row_id} label={list.recordLabel} onLeave={() => move({ full: false })}>{draw(row, { ...at, full: true })}</FullPage>
-  const beside = something && !phone && (list.instead ?? record ?? <Missing list={list} onClose={at.close} />)
+  const show = (id: string) => { setWords(null); if (!opening.now.beside) opening.setBeside(true); move({ open: id, full: false }) }
+  const instead = typeof list.instead === 'function' ? list.instead(show) : list.instead
+  const beside = something && !phone && (instead || record || <Missing list={list} onClose={at.close} />)
   const share = cards ? opening.now.cardsWidth : opening.now.width
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
-      {!(list.aside && row) && <ListPane {...{ list, opening, place, gone: Boolean(place.open) && !row, move, memory, phone, words, setWords, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {!(list.aside && row) && <ListPane {...{ list, opening, place, row, move, memory, phone, words, setWords, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
       {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
         onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
       {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
@@ -116,10 +118,10 @@ function Divider({ label, now, within: [least, most], onChange }: { label: strin
 
 interface PaneProps<R extends RecordRow> {
   list: RecordListPieces<R> & { groupings: RecordGrouping<R>[]; layouts: readonly RecordLayout[] }
-  opening: Opening; place: ListPlace; /** The open record is not here any more. */ gone: boolean; move: (to: Partial<ListPlace>, replace?: boolean) => void
+  opening: Opening; place: ListPlace; /** The open record, while it is here. */ row?: R; move: (to: Partial<ListPlace>, replace?: boolean) => void
   memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; onClose: () => void; style?: { width: string }
 }
-function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memory, phone, words, setWords, onClose, style }: PaneProps<R>) {
+function ListPane<R extends RecordRow>({ list, opening, place, row, move, memory, phone, words, setWords, onClose, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
   const seeking = (words ?? '').trim()
@@ -142,7 +144,7 @@ function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memor
   const key = whole.join()
   useLayoutEffect(() => {
     const was = memory.current
-    if (open && !whole.includes(open) && (was.ids.includes(open) || (gone && was.seen === open))) move({ open: phone ? null : nextToOpen(was.ids, whole, open), full: false }, true)
+    if (open && !(row && list.writing?.()) && !whole.includes(open) && (was.ids.includes(open) || (!row && was.seen === open))) move({ open: phone ? null : nextToOpen(was.ids, whole, open), full: false }, true)
     was.ids = whole
   }, [key, open])
 
@@ -169,7 +171,7 @@ function ListPane<R extends RecordRow>({ list, opening, place, gone, move, memor
     was.turned = cards && !open ? id : null
     if (!opening.now.beside) opening.setBeside(true)
     if (twice || phone || (e.detail === 0 && open === id)) move({ open: id, full: true })
-    else if (open !== id) move({ open: id, full: false }, Boolean(open))
+    else if (open !== id || instead) move({ open: id, full: false }, Boolean(open))
   }
 
   // `short`: the open record leaves the list little room, so words that have an icon go. `thin`: what a list is for, its

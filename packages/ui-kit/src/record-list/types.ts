@@ -166,8 +166,11 @@ export interface RecordListPieces<R extends RecordRow> {
   record?: (row: R, at: RecordAt) => ReactNode
   /** What a record is called here, for a screen reader. */
   recordLabel?: string
-  /** Something else in the open record's place, such as a form for a new one. No row is marked. */
-  instead?: ReactNode
+  /** Something else in the open record's place, such as a form for a new one. No row is marked. As a function it is given
+   *  what opens the record it made, also where a search would hide that. */
+  instead?: ReactNode | ((show: (id: string) => void) => ReactNode)
+  /** Whether something in the open record is written and not saved: the list then does not open the next one by itself. */
+  writing?: () => boolean
   header?: ListHeader | ((at: ListAt) => ListHeader)
   empty: EmptyDescriptor
   /** What is said where a link names a record that is not here. */

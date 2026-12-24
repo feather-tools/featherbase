@@ -99,3 +99,39 @@ test('a list within a list: the outer one steps aside and leaves the keys to the
   await press('Escape')
   expect(screen.queryByTestId('record-list')).toBeNull()
 })
+
+test('nobody is moved on to the next record while they are writing in one that has left the list', async () => {
+  let writing = true
+  function Page() {
+    const [rows, setRows] = useState(JOBS)
+    return <><button onClick={() => setRows((now) => now.slice(1))}>Archive the first</button><RecordList {...pieces({ rows, find: (id) => JOBS.find((job) => job.row_id === id), writing: () => writing })} /></>
+  }
+  await draw(<Page />)
+  const beside = () => within(screen.getByTestId('beside')).getByRole('heading')
+  await click(screen.getByRole('button', { name: 'Archive the first' }))
+  expect(beside()).toHaveTextContent('Paint the fence')
+  await click(row('Fix the gate'))
+  writing = false
+  await click(screen.getByRole('button', { name: 'Archive the first' }))
+  expect(beside()).toHaveTextContent('Sweep the yard')
+})
+
+test('a form in place of the open record: no row is marked, a click on one opens it, and what the form made is shown', async () => {
+  function Page() {
+    const [adding, setAdding] = useState(false), [place, setPlace] = useState<ListPlace>({ open: 'J-1', full: false, layout: null, group: null })
+    const move = (to: Partial<ListPlace>) => { setAdding(false); setPlace((now) => ({ ...now, ...to })) }
+    return <><button onClick={() => setAdding(true)}>Add</button>
+      <RecordList {...pieces({ place, onMove: move, instead: adding && ((show) => <button onClick={() => show('J-3')}>Save it</button>) })} /></>
+  }
+  await draw(<Page />)
+  await click(screen.getByRole('button', { name: 'Add' }))
+  expect(row('Paint the fence')).not.toHaveAttribute('aria-current')
+  await click(row('Paint the fence'))
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Paint the fence')
+  await press('/')
+  await act(async () => { fireEvent.change(screen.getByTestId('search-box'), { target: { value: 'gate' } }) })
+  await click(screen.getByRole('button', { name: 'Add' }))
+  await click(screen.getByRole('button', { name: 'Save it' }))
+  expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Sweep the yard')
+  expect(titles()).toHaveLength(3)
+})
