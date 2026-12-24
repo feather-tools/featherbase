@@ -592,7 +592,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
                     <TableTile name={g.label} />
                     {/* #1345: a person reads who they are, so two who share a name are told apart. */}
                     {h.table === 'Person'
-                      ? <PersonLabel rowId={h.row_id} name={h.title} label={h.person} inLink withEmail={sameReading.has(h)} className="flex-1" />
+                      ? <PersonLabel rowId={h.row_id} name={h.title} label={h.person} inLink choosing withEmail={sameReading.has(h)} className="flex-1" />
                       : <span className="min-w-0 flex-1 truncate">{h.title}</span>}
                     <span className="shrink-0 text-xs text-ink-muted" data-testid="awesomebar-doc-table">{h.kind_label ?? g.label}</span>
                   </a>

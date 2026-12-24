@@ -1,8 +1,9 @@
-import type { OutsideStanding, PersonLabel } from 'shared'
+import { needsEmail, type OutsideStanding, type PersonLabel } from 'shared'
 import { sql } from './db'
 import { scopedWhere } from './query'
 import { fieldKey, readableFields, readableTitles, recordKey as key, type RecordRef as Ref } from './record-titles'
 import { isSignedInPerson, ownCodes, shownCodes, type OwnCodes } from './person-codes'
+import { shownNames } from './person-name'
 import { describePeople, peopleDescriberState } from './person-standing'
 
 // #1345, #1810: the Person Label, the one source of who a person is. Every place that describes a person reads
@@ -46,7 +47,8 @@ async function tellable(ids: string[]): Promise<Map<string, Describable>> {
   return new Map(rows.map((r) => [r.row_id, r]))
 }
 
-/** The labels of `persons` as `viewer` may see them. A person nothing may be said of gets none. */
+/** The labels of `persons`, everyone one page or list names, as `viewer` may see them. A person nothing may be said of gets
+ *  none. Where two of them read the same, each is `alike`, if the viewer may read their email. */
 export async function personLabels(persons: readonly string[], viewer: string, wait = DESCRIBE_WAIT_MS): Promise<Map<string, PersonLabel>> {
   const wanted = [...new Set(persons.filter(Boolean))]
   const labels = new Map<string, PersonLabel>()
@@ -64,17 +66,23 @@ export async function personLabels(persons: readonly string[], viewer: string, w
   // The app layer: never longer than `wait` (item 2). It cannot fail on the app: describePeople reads a
   // failing or late app as unknown, and the record checks treat a refusal as unreadable.
   const described = await within(wait, appLayer(ids, viewer, own, everyone))
+  // While the app that says which code is theirs does not answer, the platform's own code for someone is told only to a
+  // viewer who may read that person: it can be another one than they are otherwise told.
+  const silent = ids.some((id) => !readable.has(id) && !described?.has(id)) && await peopleDescriberState() !== 'none'
   for (const [id, person] of people) {
     // What their own record says of someone from outside holds whatever the app says, unless it says they are staff.
     // Only the bare word External waits for an app that is ready and doesn't know them.
     const said = described?.get(id)
     const layer = said && said.standing !== 'external' ? said : person.built_in ? undefined : fromOutside(person) ?? said
-    const { more_codes, left_on, ...label } = layer ?? labels.get(id)!
+    const { more_codes, left_on, ...label } = layer ?? (silent && !readable.has(id) ? {} as PersonLabel : labels.get(id)!)
     const mine = readable.get(id)
     const told = { ...label, ...(mine && more_codes ? { more_codes } : {}), ...(mine && left_on ? { left_on } : {}), ...(mine?.email ? { email: mine.email } : {}) }
     if (mine || Object.keys(told).length) labels.set(id, told)
     else labels.delete(id)
   }
+  const names = await shownNames(ids)
+  for (const { id, person } of needsEmail(ids.map((id) => ({ id, title: names.get(id) ?? '', person: labels.get(id) }))))
+    if (person?.email) labels.set(id, { ...person, alike: true })
   return labels
 }
 
@@ -99,7 +107,7 @@ export function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
  *  the job they hold (the first the app names), its business role and its store. `everyone`: the viewer is signed in, so
  *  they are told both by name; otherwise each only where the viewer may read its record. Someone the app says is not staff is `external`; someone it cannot answer for is left out. */
 async function appLayer(ids: string[], viewer: string, own: Map<string, OwnCodes>, everyone: boolean): Promise<Map<string, PersonLabel>> {
-  const standing = await describePeople(ids)
+  const standing = await describePeople(ids, { recent: true })
   // With no app describing people every standing is 'none' too, and that calls nobody external.
   const outsiders = [...standing.values()].some((s) => s.status === 'none') && await peopleDescriberState() === 'ready'
   const codes = await shownCodes(ids, viewer, own, new Map([...standing].flatMap(([id, s]) => (s.code ? [[id, s.code] as const] : []))))
