@@ -10,7 +10,7 @@ const link = (name: string, table: string, label: string | null = null) => colum
 const described = (name: string, columns: unknown[], extra = {}) => ({ name, label: name, title_column: null, id_pattern: 'hash', columns, ...extra })
 const titled = { title_column: 'title' }
 
-interface World { meta: Record<string, unknown>; record: Record<string, unknown>; connections: { table: string; count: number }[]; rows: Record<string, Record<string, unknown>[]>; titles?: Record<string, string>; refused?: RegExp; status?: number }
+interface World { meta: Record<string, unknown>; record: Record<string, unknown>; connections: { table: string; count: number }[]; rows: Record<string, Record<string, unknown>[]>; titles?: Record<string, string>; people?: Record<string, unknown>; refused?: RegExp; status?: number }
 function show(world: World, props: Partial<Parameters<typeof LinkedRecords>[0]> = {}, children?: React.ReactNode) {
   // Each answer is a new one, as from a server.
   const get = vi.fn(async (path: string) => {
@@ -29,7 +29,7 @@ function show(world: World, props: Partial<Parameters<typeof LinkedRecords>[0]> 
   })
   const heard = new Map<string, (event: { channel: string }) => void>()
   const listen = (channels: string[], hear: (event: { channel: string }) => void) => { for (const c of channels) heard.set(c, hear); return () => {} }
-  const post = vi.fn(async (_path: string, body: { rows: { table: string; row_id: string }[] }) => ({
+  const post = vi.fn(async (path: string, body: { rows: { table: string; row_id: string }[] }) => path === '/api/people/labels' ? { people: world.people ?? {} } : ({
     titles: body.rows.filter((r) => world.titles?.[r.row_id]).map((r) => ({ ...r, title: world.titles![r.row_id] })),
   }))
   const calls = { get, post, patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn(), download: vi.fn(), listen } as unknown as PlatformCalls
@@ -55,6 +55,20 @@ test('a record the reader may not read is never named, nor its id drawn', async 
   expect(screen.getByText('A row you cannot see')).toBeInTheDocument()
   expect(screen.getByText('Not visible to you')).toBeInTheDocument()
   expect(document.body.innerHTML).not.toMatch(/HIDDEN/)
+})
+
+// #1810: who someone is, is told to everyone signed in; only opening their record is not.
+test('a person the reader may not open is named by their full line, and is no link', async () => {
+  const [lead, gone] = ['psn_aaaaaaaaaaaaaaaaaaaa', 'psn_bbbbbbbbbbbbbbbbbbbb']
+  const TASK = described('Task', [column('title'), link('lead', 'Person', 'Lead'), link('helper', 'Person', 'Helper')], titled)
+  show({ meta: { Site: TASK }, record: { row_id: 'BAY', title: 'Count shelf 4', lead, helper: gone }, connections: [],
+    people: { [lead]: { id: lead, name: 'Arun Prakash', can_open: false, label: { code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside' } } } })
+  expect(await screen.findByText('Arun Prakash')).toBeInTheDocument()
+  expect(screen.getByTestId('person-label')).toHaveTextContent('Arun Prakash · KL-RR-0001 · Staff at Lakeside')
+  expect(screen.queryByRole('link', { name: /Arun/ })).not.toBeInTheDocument()
+  // Nobody the platform can name: as any record the reader may not read.
+  expect(screen.getByText('Not visible to you')).toBeInTheDocument()
+  expect(document.body.innerHTML).not.toMatch(/psn_/)
 })
 
 test('two links from one kind of record are two groups, each told by its link', async () => {

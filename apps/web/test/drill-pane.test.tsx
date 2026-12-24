@@ -5,7 +5,7 @@
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { tableHref } from 'shared'
-import { createUserWithRole, grantRole } from 'server/test/fixtures'
+import { createUserWithRole, grantRole, makeTable } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
 import { PLANT, PROFIT, REGION, SITE, seedPostings, seedSites } from './relational-fixture'
 
@@ -268,6 +268,20 @@ test("a link to a row the viewer can't read shows no name, no id and no action",
   expect(pointsAt).not.toHaveTextContent('Kerala')
   expect(pointsAt).not.toHaveTextContent('KL')
   expect(within(pointsAt).queryByRole('button', { name: /^Show .* here$/ })).not.toBeInTheDocument()
+})
+
+// #1810: the record's header names a person as its field does, whoever may open them.
+test("a record's header names a person the viewer may not open by their line, not as a link", async ({ admin, createUser }) => {
+  const table = await makeTable(admin, { name: 'Nv Job', id_pattern: 'prompt', title_column: 'title', columns: ['title', { column_name: 'lead', label: 'Lead', column_type: 'Reference', reference_table: 'Person' }] })
+  const lead = await createUser({ email: 'arun-nv@example.test', fullName: 'Arun Prakash' })
+  await admin.post(table.url, { row_id: 'j1', title: 'Count shelf 4', lead: lead.user })
+  const viewer = await createUserWithRole(admin, createUser, { role: 'Nv Job Viewer', table: 'Nv Job', can_read: true })
+  await renderApp(tableHref('Nv Job'), viewer)
+  await select('Count shelf 4')
+  const chip = await within(await pane('Count shelf 4')).findByTestId('record-chip')
+  await waitFor(() => expect(chip).toHaveTextContent('LeadArun Prakash'))
+  expect(chip).not.toHaveTextContent('Not visible to you')
+  expect(within(chip).queryByRole('link')).not.toBeInTheDocument()
 })
 
 test('two links from the same table stay separate groups, each with its own count', async ({ admin }) => {

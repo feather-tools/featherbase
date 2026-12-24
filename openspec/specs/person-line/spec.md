@@ -117,7 +117,7 @@ Then she reads "Farah Sheikh · KL-RR-0012 · Buyer at Lakeside"
 
 ### Requirement: A slow staff app holds nothing up
 
-An app that describes people SHALL be asked about the people in a list together, never one by one, and waited for only briefly. When it is late, failing or missing, the list SHALL show what the platform itself knows.
+An app that describes people SHALL be asked about the people in a list together, never one by one, and waited for only briefly. Its answer SHALL be shared between requests for at most 10 seconds; who may see it is decided on every request, and a late or failed answer is never kept. When it is late, failing or missing, the list SHALL show what the platform itself knows; while it does not answer, a code of the platform's own goes only to a viewer who may read that person.
 
 #### Scenario: The staff app is late
 
@@ -126,6 +126,31 @@ Given Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in th
 And the app that describes people takes 2 seconds to answer
 When a System Manager looks for "arun"
 Then he reads "Arun Prakash · RR-0001" in less than 1 second
+And to someone who may not read people's records he reads "Arun Prakash"
+When the app fails instead
+Then he still reads "Arun Prakash" to them, and "Arun Prakash · RR-0001" to the System Manager
+```
+
+#### Scenario: One answer for a page's requests
+
+```gherkin
+Given Arun Prakash, whose code is KL-RR-0001 on the staff list, and a HR system that keeps the same code
+When a System Manager and someone who may not read people's records look at him within 10 seconds
+Then the app that describes people was asked once, and each reads what they may see
+When the HR system's codes are hidden
+Then the next look shows no code, and the app is not asked again
+When 10 seconds have passed
+Then the app is asked again
+```
+
+#### Scenario: A failure is not kept
+
+```gherkin
+Given Arun Prakash, code KL-RR-0001 on the staff list, and a staff app that fails
+When a System Manager looks for "arun" to choose a person
+Then he reads "Arun Prakash · arun@example.test"
+When the app answers again
+Then the next look reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
 ```
 
 ### Requirement: What someone outside does is asked for on their record
