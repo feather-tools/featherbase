@@ -13,10 +13,12 @@ import { useTopLayer } from './TopLayer'
 
 /** A list longer than this gets a search box. */
 const SEARCH_FROM = 7
+/** Letters typed closer together than this, in milliseconds, are one word. */
+const WORD_PAUSE = 800
 
 /** The look of a list to pick from, shared by every picker: the panel, its search box, a group's heading, a choice. */
 export const pickList = {
-  panel: (className?: string) => raisedClasses(cx('flex flex-col overflow-hidden p-1.5 text-ink', className)),
+  panel: (className?: string) => raisedClasses(cx('flex flex-col overflow-hidden whitespace-normal p-1.5 font-normal text-ink', className)),
   search: 'sticky -top-1.5 z-10 block w-full shrink-0 border-0 border-b border-border bg-raised px-3 pt-1.5 pb-2.5 text-sm text-ink outline-none placeholder:text-ink-subtle focus-visible:border-focus',
   heading: 'px-3 pt-2 pb-0.5 text-xs font-medium text-ink-muted',
   /** `active` is the choice the arrow keys are on. */
@@ -66,6 +68,7 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
   const list = useRef<HTMLDivElement>(null)
   const id = useId()
   const byFinger = useRef(false)
+  const word = useRef({ text: '', at: 0 }) // typed on a list with no search box
   const [open, setOpen] = useState(false)
   const [choices, setChoices] = useState<Choice[]>([])
   const [query, setQuery] = useState('')
@@ -93,6 +96,19 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
     }
     window.addEventListener('mousedown', away, true)
     return () => window.removeEventListener('mousedown', away, true)
+  }, [open])
+
+  // On the window, before a dialog around the field that listens on the document: Escape closes only the list.
+  useEffect(() => {
+    if (!open) return
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || !event.composedPath().includes(panel.current!)) return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
   }, [open])
 
   const firstOf = (list: Choice[]) => list.find((c) => !c.disabled)?.at ?? -1
@@ -128,8 +144,11 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
     onKeyDown?.(event)
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || rest.disabled) return
     const letter = event.key.length === 1 && event.key !== ' ' && !event.altKey
-    if (!letter && !['ArrowDown', 'ArrowUp', ' '].includes(event.key)) return
+    // Off a Mac the browser opens its own list on Enter and F4. On a Mac Enter sends the form.
+    const opens = ['ArrowDown', 'ArrowUp', ' ', ...(/Win|Linux|CrOS/.test(navigator.platform) ? ['Enter', 'F4'] : [])]
+    if (!letter && !opens.includes(event.key)) return
     event.preventDefault()
+    word.current = { text: letter ? event.key.toLocaleLowerCase() : '', at: Date.now() }
     show(letter ? event.key : '')
   }
   /** The keys of the open list. None of them reaches the page: a letter is not a shortcut, Escape closes only this. */
@@ -138,6 +157,7 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
     if (!event.ctrlKey && !event.metaKey) event.stopPropagation()
     const open = shown.filter((c) => !c.disabled)
     const at = open.findIndex((c) => c.at === active)
+    const typing = word.current.text !== '' && Date.now() - word.current.at < WORD_PAUSE
     const to: Record<string, number> = {
       ArrowDown: Math.min(open.length - 1, at + 1), ArrowUp: Math.max(0, at - 1),
       PageDown: Math.min(open.length - 1, at + 8), PageUp: Math.max(0, at - 8),
@@ -145,14 +165,17 @@ export function Dropdown({ ref, style, children, onPointerDown, onMouseDown, onK
       ...(searchable ? {} : { Home: 0, End: open.length - 1 }),
     }
     if (event.key in to) setActive(open[to[event.key]]?.at ?? -1)
-    else if (event.key === 'Enter' || (event.key === ' ' && !searchable)) pick(open[at])
-    else if (event.key === 'Escape') close()
+    else if (event.key === 'Enter' || (event.key === ' ' && !searchable && !typing)) pick(open[at])
     // The browser then moves on from the field, as Tab would have from it.
     else if (event.key === 'Tab') return close()
     else if (!searchable && event.key.length === 1) {
-      const next = [...open.slice(at + 1), ...open].find((c) => c.label.toLocaleLowerCase().startsWith(event.key.toLocaleLowerCase()))
+      const text = (typing ? word.current.text : '') + event.key.toLocaleLowerCase()
+      word.current = { text, at: Date.now() }
+      // One letter, or the same one again, goes on to the next choice; a word may already be on its choice.
+      const again = [...text].every((letter) => letter === text[0])
+      const next = [...open.slice(again ? at + 1 : Math.max(0, at)), ...open]
+        .find((c) => c.label.toLocaleLowerCase().startsWith(again ? text[0] : text))
       if (next) setActive(next.at)
-      return
     } else return
     event.preventDefault()
   }
