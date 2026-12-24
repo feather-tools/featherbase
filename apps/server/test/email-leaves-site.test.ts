@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, vi } from 'vitest'
 import { makeClient, type TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
+import { makePerson } from './fixtures'
 import { makeQueuedJobsDue } from './jobs-due'
 import { queueEmail } from '../src/email'
 import { drainJobs, loadJobs } from '../src/jobs'
@@ -58,13 +59,13 @@ describe('an app asks whether email leaves the site', () => {
     await writeFile(join(dir, 'featherbase.json'), JSON.stringify({
       manifestVersion: 1, platformVersion: '2026-10', name: APP, version: '1.0.0', title: 'Mail proof', entryTable: `${APP}.note`, server: 'server.mjs',
       tables: [{ name: `${APP}.note`, label: 'Note', columns: [{ column_name: 'body', column_type: 'Data' }] }],
-      reads: { version: 1, tables: [`${APP}.note`], operations: { leaves: operation } },
-      actions: { version: 2, tables: [`${APP}.note`], operations: { leaves: operation } },
+      reads: { version: 1, tables: [`${APP}.note`], operations: { leaves: operation, reaches: operation } },
+      actions: { version: 2, tables: [`${APP}.note`], operations: { leaves: operation, reaches: operation } },
       jobs: [{ name: 'leaves', cadence: 'daily', description: 'Says whether email leaves the site.', grants: [] }],
     }))
     await writeFile(join(dir, 'server.mjs'), `export const platformVersion = '2026-10'
-export const reads = { leaves: ({ mail }) => ({ leaves: mail.leavesSite, offers: Object.keys(mail) }) }
-export const actions = { leaves: ({ mail }) => ({ leaves: mail.leavesSite }) }
+export const reads = { leaves: ({ mail }) => ({ leaves: mail.leavesSite, offers: Object.keys(mail) }), reaches: ({ mail, payload }) => Promise.all(payload.people.map((p) => mail.reaches(p))) }
+export const actions = { leaves: ({ mail }) => ({ leaves: mail.leavesSite }), reaches: ({ mail, payload }) => Promise.all(payload.people.map((p) => mail.reaches(p))) }
 export const jobs = { leaves: (ctx) => { ctx.setResult('leaves: ' + ctx.email.leavesSite) } }
 `)
     expect(await discoverPackages([dir])).toEqual([])
@@ -77,10 +78,28 @@ export const jobs = { leaves: (ctx) => { ctx.setResult('leaves: ' + ctx.email.le
     const client = await installed(admin)
     mailServer(host)
     // A read may ask, and still sends nothing.
-    expect(await client.post(`/api/app_reads/${APP}/leaves`, { payload: {} })).toMatchObject({ result: { leaves, offers: ['leavesSite'] } })
+    expect(await client.post(`/api/app_reads/${APP}/leaves`, { payload: {} })).toMatchObject({ result: { leaves, offers: ['leavesSite', 'reaches'] } })
     expect(await client.post(`/api/app_actions/${APP}/leaves`, { idempotencyKey: randomUUID(), payload: {} })).toMatchObject({ result: { leaves } })
     await makeQueuedJobsDue()
     await drainJobs()
     expect((await sql`select last_result from scheduled_job where method = ${`${APP}.leaves`}`)[0]).toEqual({ last_result: `leaves: ${leaves}` })
+  })
+
+  test('whether one person is reached: enabled, with an address, on a site that sends email; never why not', async ({ admin }) => {
+    const client = await installed(admin)
+    const people = [
+      await makePerson({ email: 'asha@example.test' }), await makePerson({ email: null }), await makePerson({ email: ' ' }),
+      await makePerson({ email: 'ravi@example.test', enabled: false }), 'psn_nobody',
+    ]
+    const ask = async () => [
+      await client.post(`/api/app_reads/${APP}/reaches`, { payload: { people } }),
+      await client.post(`/api/app_actions/${APP}/reaches`, { idempotencyKey: randomUUID(), payload: { people } }),
+    ].map((answer) => (answer as { result: unknown }).result)
+    mailServer('mail.example.test')
+    const some = [true, false, false, false, false]
+    expect(await ask()).toEqual([some, some])
+    mailServer('')
+    const none = people.map(() => false)
+    expect(await ask()).toEqual([none, none])
   })
 })
