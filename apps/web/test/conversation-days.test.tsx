@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fmtDayHeading, fmtTimeOfDay, signPageCallsAs } from '@featherbase/ui-kit'
 import { Conversation, type ConversationChange, type ConversationComment, type ConversationProps } from '../../../packages/ui-kit/src/Conversation'
+import { changesOf, plainFormat, type RecordVersion } from '../../../packages/ui-kit/src/ConversationChanges'
 
 const MEENA = { row_id: 'psn_meena', name: 'Meena Joseph' }
 const RAVI = { row_id: 'psn_ravi', name: 'Ravi Nair' }
@@ -148,4 +149,28 @@ test('the order, the days and the side are kept for the next record; what is sho
   expect(days()).toEqual(['Monday, 21-Dec1 comment', 'Today, 24-Dec'])
   await press('View')
   expect(screen.getAllByRole('button', { pressed: true }).filter((b) => b.closest('[role=group][aria-label=View]')).map((b) => b.textContent)).toEqual(['Everything', 'Oldest first', 'Folded', 'Right'])
+})
+
+test('two long changes in one save each have their old and new words, and Show more opens only its own', async () => {
+  const long = (word: string) => `${word} `.repeat(60).trim()
+  const version: RecordVersion = {
+    created_by: MEENA.row_id, author_name: MEENA.name, created_at: '2026-12-24T09:00:00',
+    data: { changed: [['status', 'New', 'Open'], ['terms', long('old'), long('new')], ['notes', null, 'First line\nsecond line']] },
+  }
+  const format = plainFormat([{ column_name: 'status', label: 'Status', column_type: 'Data' }, { column_name: 'terms', label: 'Terms', column_type: 'Text' }, { column_name: 'notes', label: 'Notes', column_type: 'Text' }])
+  draw({ changes: changesOf([version], undefined, format, {}) })
+  const line = within(screen.getByTestId('activity-version'))
+  expect(line.getByText('Status').nextElementSibling).toHaveTextContent('New → Open')
+  const under = (column: string) => within(line.getByText(column).parentElement!)
+  expect(under('Terms').getAllByText(/^(From|To)$/).map((word) => `${word.textContent}: ${word.nextElementSibling!.firstElementChild!.firstElementChild!.textContent!.slice(0, 3)}`)).toEqual(['From: old', 'To: new'])
+  expect(under('Notes').getByText('From').nextElementSibling).toHaveTextContent('—')
+
+  const folds = () => line.getAllByRole('button').map((button) => button.textContent)
+  expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
+  await userEvent.click(under('Terms').getAllByRole('button', { name: 'Show more' })[1]!)
+  expect(folds()).toEqual(['Show more', 'Show less', 'Show more'])
+  expect(under('Terms').getByText(long('new'))).not.toHaveClass('line-clamp-2')
+  expect(under('Terms').getByText(long('old'))).toHaveClass('line-clamp-2')
+  await userEvent.click(under('Terms').getByRole('button', { name: 'Show less' }))
+  expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
 })
