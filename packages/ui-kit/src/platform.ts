@@ -28,6 +28,7 @@
 //
 // The server tells a page only about rows its person may read, decided at each change.
 import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { PLATFORM_CHOICES } from 'shared'
 import { RealtimeClient, type RealtimeEvent } from './realtime'
 
 /** The calls a kit component makes; the Admin's `api` has this shape. A refusal rejects with an Error carrying the
@@ -202,7 +203,23 @@ export function signPageCallsAs(signIn: PageSignIn): void {
   pageSignIn = { ...signIn }
   pageCallsMade = undefined
   storeOf(pageCalls).forget()
+  const served = servedApp() !== undefined
+  for (const listener of signInListeners) listener(served)
 }
+const signInListeners = new Set<(served: boolean) => void>()
+/** For saved-choice.ts: calls `listener` when how the page signs in was said. `served`: on a page the platform serves
+ *  for an app. */
+export function onPageSignIn(listener: (served: boolean) => void): void { signInListeners.add(listener) }
+
+/** The app whose page this is, as the platform's bar on it says (apps/server/src/runtime-shell.ts). */
+const servedApp = () => (typeof document === 'undefined' ? undefined : document.querySelector<HTMLElement>('featherbase-bar')?.dataset.app || undefined)
+
+/** For saved-choice.ts: this page's client, and whose page it is: an app's, by its name; the platform's own (the Admin,
+ *  and the bar over an app's page, a copy of the kit with the Admin's client); or neither (a story). */
+export const whosePage = (): { calls: PlatformCalls; app: string | undefined } => ({
+  calls: thisPage,
+  app: thisPage !== pageCalls ? PLATFORM_CHOICES : servedApp() ?? pageSignIn.app?.split('@')[0],
+})
 
 // ---- Reads that stay fresh ----
 
@@ -333,6 +350,11 @@ export function platformChanged(calls: PlatformCalls, ...topics: string[]): Prom
  *  Admin calls it when its session is set or cleared. */
 export function forgetPlatformReads(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(FORGET))
+}
+
+/** For saved-choice.ts: calls `listener` when the page's person changed in place. */
+export function onForget(listener: () => void): void {
+  if (typeof window !== 'undefined') window.addEventListener(FORGET, listener)
 }
 
 /** Calls `listen` with the topics of each change in this window: for a screen that keeps the same data elsewhere

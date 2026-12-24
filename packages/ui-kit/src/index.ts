@@ -112,6 +112,9 @@ export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChang
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'
 
+// A choice the page remembers for the person, on every device (#1800)
+export { useSavedChoice, type SavedChoiceOptions } from './saved-choice'
+
 // The theme
 export { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, THEMES, followBarTheme, followDevice, paintOnto, paintTheme, paintedChoice, type Theme } from './theme'
 // #1665: Linked to… chains and Quick Filter's lists, read and built as the Admin's list does.
