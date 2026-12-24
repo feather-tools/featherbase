@@ -380,7 +380,8 @@ export function usePlatformRead<T>(path: string | null, { topics = [], live }: {
     return () => { read.listeners.delete(changed); if (!read.listeners.size) read.stale = true }
   }, [read])
   // The entry is changed in place; this stamp is what React compares.
-  useSyncExternalStore(subscribe, () => (read ? `${read.seen}:${read.out ? 1 : 0}:${read.stale ? 1 : 0}` : ''))
+  const stamp = () => (read ? `${read.seen}:${read.out ? 1 : 0}:${read.stale ? 1 : 0}` : '')
+  useSyncExternalStore(subscribe, stamp, stamp)
   useEffect(() => {
     // Shown for the first time, after a change while hidden, or again after nobody showed it: read now, drawing the
     // last answer meanwhile.
