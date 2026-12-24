@@ -58,6 +58,6 @@ export function useNamedPerson(id: string | null | undefined): NamedPerson | nul
  */
 export function PersonById({ id, given, layout = 'inline', ...rest }: { id: string; given?: string } & Pick<Parameters<typeof PersonLabel>[0], 'layout' | 'withEmail' | 'inLink' | 'onNavigate' | 'className'>) {
   const person = useNamedPerson(id)
-  if (person?.label || (person && !given)) return <PersonLabel rowId={id} name={person.name} label={person.label} canOpen={person.can_open} layout={layout} {...rest} />
+  if (person?.label || (person && !given)) return <PersonLabel rowId={id} name={person.name} label={person.label} canOpen={person.can_open} layout={layout} withEmail={person.alike} {...rest} />
   return <PersonLabel rowId={id} name={given ?? (person === undefined ? '…' : 'Unnamed person')} canOpen={person?.can_open ?? false} layout={layout} {...rest} />
 }

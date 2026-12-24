@@ -144,3 +144,47 @@ test('a signed-out page warms nothing, and has nothing to stop', () => {
   stop()
   expect(client.getQueryData(['whoami'])).toBeUndefined()
 })
+
+test('what the page has already read is not replaced by what the tab remembers', () => {
+  const first = new QueryClient()
+  const stop = warmFrame(first, 'person-a')
+  first.setQueryData(['unread-count'], 3)
+  stop()
+  const next = new QueryClient()
+  next.setQueryData(['unread-count'], 5)
+  warmFrame(next, 'person-a')()
+  expect(next.getQueryData(['unread-count'])).toBe(5)
+})
+
+test("the newest sixty names are remembered, and older ones go", () => {
+  const first = new QueryClient()
+  const stop = warmFrame(first, 'person-a')
+  for (let n = 1; n <= 62; n++) first.setQueryData(['row-title', 'Store', `S-${n}`], `Store ${n}`)
+  stop()
+  const next = new QueryClient()
+  warmFrame(next, 'person-a')()
+  expect([2, 3, 62].map((n) => next.getQueryData(['row-title', 'Store', `S-${n}`]))).toEqual([undefined, 'Store 3', 'Store 62'])
+})
+
+test('until the page knows which apps the person has, no destination is offered', async ({ admin }) => {
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify([
+    { kind: 'page', key: 'page:/tickets/#all', label: 'All Tickets', path: '/tickets/#all', visits: [Date.now()] },
+    { kind: 'list', key: 'list:Role', label: 'Role', path: '/featherbase/admin/table/Role', visits: [Date.now() - 1000] },
+  ]))
+  await admin.post('/api/events', { events: [
+    { kind: 'page', key: 'page:/tickets/#all', label: 'All Tickets', path: '/tickets/#all' },
+    { kind: 'list', key: 'list:Role', label: 'Role', path: '/featherbase/admin/table/Role' },
+  ] })
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  const get = api.get
+  vi.spyOn(api, 'get').mockImplementation(async (path: string) => { if (path === '/api/app_catalog') await held; return get(path) as never })
+  const page = openAppPage(admin)
+  // Long enough for the history itself to have come.
+  await new Promise((done) => setTimeout(done, 500))
+  expect(page.queryAllByTestId('sidebar-recent')).toEqual([])
+  answer()
+  // The instance has no Tickets, so its page is not one they can open.
+  const offered = await page.findAllByTestId('sidebar-recent', {}, { timeout: 10_000 })
+  expect(offered.map((row) => row.textContent)).toEqual([expect.stringContaining('Role')])
+}, 30_000)

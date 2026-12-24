@@ -2,7 +2,7 @@
 
 ### Requirement: Someone from outside reads as what they are
 
-Someone the app that describes people says is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, in place of code, role and place, to a viewer who may read their record. With none of the three they SHALL read External. None of the three gives any access. Where no app describes people, or the app cannot say, nothing SHALL call them external.
+Someone who is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, to a viewer who may read their record, whether or not an app that describes people answers. With none of the three they SHALL read External once such an app says they are not staff, and never before. None of the three gives any access. A built-in account is never called external.
 
 #### Scenario: A consultant and a vendor
 
@@ -11,7 +11,7 @@ Given Kavya Iyer, a Consultant, Omar Shaikh, a Vendor, and Nila Das, none of the
 When a System Manager looks for each of them
 Then they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · External"
 When the app that describes people cannot answer
-Then Kavya reads "Kavya Iyer · kavya@example.test"
+Then they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · nila@example.test"
 ```
 
 #### Scenario: Someone from a company in the same group

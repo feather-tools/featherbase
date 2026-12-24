@@ -14,6 +14,7 @@ describe('recordStatus', () => {
     ['a yes/no column about something else', [col('urgent', 'Check')], { urgent: true }, { status: null, finished: false }],
     ['a link named status', [col('status', 'Reference')], { status: 'Closed' }, { status: null, finished: false }],
     ['an empty status', [col('status')], { status: '' }, { status: null, finished: false }],
+    ['a status column with nothing in it yet', [col('status')], { status: null }, { status: null, finished: false }],
     ['no status', [col('title')], { title: 'Done' }, { status: null, finished: false }],
   ])('%s', (_name, columns, row, answer) => expect(recordStatus(columns, row)).toEqual(answer))
 })

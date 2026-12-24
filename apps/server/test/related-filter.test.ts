@@ -472,3 +472,10 @@ describe('NAV-002: related filters', () => {
     await expectStatus(res, 417)
   })
 })
+
+test('a value inside a related filter that does not suit its column is refused, naming that column', async ({ admin }) => {
+  await setup(admin)
+  const filters = [['supplier', 'related', { table: SUP, filters: [['created_at', '=', 'yesterday-ish']] }]]
+  const res = await admin.fetch(`/api/table/${encodeURIComponent(ORDER)}?filters=${encodeURIComponent(JSON.stringify(filters))}`)
+  expect([res.status, await res.text()]).toEqual([400, expect.stringContaining('created_at')])
+})

@@ -35,7 +35,7 @@ Then its lead reads "Arun Prakash"
 
 ### Requirement: What is not known is left out of the line
 
-A part that is not known, or that the viewer may not read, SHALL be left out of a person's line; with none of them, the line is the name and the email. Someone who has left reads Former Staff, the day they left and their code. Where two people in a list would read the same, each SHALL also show their email.
+A part that is not known, or that the viewer may not read, SHALL be left out of a person's line; with none of them, the line is the name and the email. Someone who has left reads Former Staff, the day they left and their code. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
 
 #### Scenario: Someone who has left, and two who read the same
 
@@ -46,6 +46,8 @@ When a System Manager looks for "hari"
 Then he reads "Hari Nair · Former Staff · KL-RR-0009"
 When they look for "anu"
 Then one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test
+When the first is chosen on a record
+Then the record says "Anu Das · Staff at Lakeside · anu.1@example.test", and to someone who may not read people's records "Anu Das · anu.1@example.test"
 ```
 
 ### Requirement: One person has one code
@@ -72,7 +74,7 @@ Then Meena looks for "arun" and he reads "Arun Prakash · Staff"
 
 ### Requirement: Someone from outside reads as what they are
 
-Someone the app that describes people says is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, in place of code, role and place, to a viewer who may read their record. With none of the three they SHALL read External. None of the three gives any access. Where no app describes people, or the app cannot say, nothing SHALL call them external.
+Someone who is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, to a viewer who may read their record, whether or not an app that describes people answers. With none of the three they SHALL read External once such an app says they are not staff, and never before. None of the three gives any access. A built-in account is never called external.
 
 #### Scenario: A consultant and a vendor
 
@@ -81,7 +83,7 @@ Given Kavya Iyer, a Consultant, Omar Shaikh, a Vendor, and Nila Das, none of the
 When a System Manager looks for each of them
 Then they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · External"
 When the app that describes people cannot answer
-Then Kavya reads "Kavya Iyer · kavya@example.test"
+Then they read "Kavya Iyer · Consultant", "Omar Shaikh · Vendor" and "Nila Das · nila@example.test"
 ```
 
 #### Scenario: Someone from a company in the same group

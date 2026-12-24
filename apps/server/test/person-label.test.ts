@@ -349,7 +349,8 @@ describe('#1345: the app that says who people are adds role and place; the platf
     expect(await people(admin, [...ids, 'psn_nobodynobodynobodyno'])).toMatchObject(Object.fromEntries(ids.map((id) => [id, { id, name: 'Meena Ravikumar', label, can_open: true }])))
     expect(asked).toBe(1)
     const outsider = await createUser({ email: 'pl-outsider@example.test' })
-    expect(await people(outsider, [ids[0]])).toEqual({ [ids[0]!]: { id: ids[0], name: 'Meena Ravikumar', can_open: false } })
+    // Three share the name, so she is told apart by the email a search for it shows anyone.
+    expect(await people(outsider, [ids[0]])).toEqual({ [ids[0]!]: { id: ids[0], name: 'Meena Ravikumar', label: { email: 'meena.1@example.test' }, alike: true, can_open: false } })
     expect((await people(viewer, [ids[0]]))[ids[0]!]).not.toHaveProperty('label.place')
     expect((await admin.fetch('/api/people/labels', { method: 'POST', body: '{}' })).status).toBe(417)
   })

@@ -44,7 +44,8 @@ export function PageView({ name, search, onSearch }: {
   useRealtime([`row:Page:${name}`], () => void client.invalidateQueries({ queryKey: ['page', name] }))
   const [problem, setProblem] = useState<{ of: string; said: string } | null>(null)
   const [actions, setActions] = useState<HeaderAction[]>([])
-  const press = useRef<(action: number) => void>(() => {})
+  // Set by the frame, which is also what puts a button in the header.
+  const press = useRef<(action: number) => void>(null!)
   const toast = useToast()
   if (page.isError && !page.data) return <CannotShow error={page.error} what="page" named={name} onRetry={() => void page.refetch()} />
   if (!page.data) return <Skeleton label="Loading page" lines={4} />

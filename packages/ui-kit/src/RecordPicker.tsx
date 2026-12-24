@@ -52,7 +52,7 @@ function useChosenPerson(id: string | null, given: string | null | undefined): {
   if (given !== undefined) return { line: id && given, name: id && given }
   if (!id) return { line: null, name: null }
   if (person === undefined) return { line: '…', name: '…' }
-  return person ? { line: personLine(person.name, person.label), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
+  return person ? { line: personLine(person.name, person.label, { withEmail: person.alike }), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
 }
 
 export interface RecordPickerProps {

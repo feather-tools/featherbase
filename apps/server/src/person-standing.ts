@@ -123,7 +123,8 @@ const OUTSIDE_COLUMNS = ['external_label', 'external_position', 'external_compan
  *  read the Person; drops each store the viewer may not open. */
 export async function standingFor(person: string, viewer: string): Promise<Standing & Record<typeof OUTSIDE_COLUMNS[number], string | null>> {
   const row = await getDoc('Person', person, viewer)
-  const standing = (await describePeople([person])).get(person)!
+  // A built-in account is nobody's employee and nobody from outside: it has no standing.
+  const standing = row.built_in === true ? UNKNOWN : (await describePeople([person])).get(person)!
   // Each store and business role is kept only where the viewer may read it, named by its own title as the
   // viewer reads it, never by the app's words (#1345, Codex adversarial round 1).
   const titles = await readableTitles(standing.jobs.flatMap(({ site, business_role }) =>

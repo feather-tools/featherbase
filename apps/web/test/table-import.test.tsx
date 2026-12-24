@@ -1,6 +1,6 @@
 // #1667: TableImport where a real server is hard to hold still: a second file while a run is out, and a connection lost
 // part-way. The platform here is a stand-in; the person's rights are import-in-any-app.test.tsx's, on the real server.
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PlatformProvider, TableImport, type PlatformCalls } from '@featherbase/ui-kit'
@@ -108,4 +108,66 @@ test('a file with headings alone says it has no rows, and a file that cannot be 
   await pick(new File([''], 'empty.csv', { type: 'text/csv' }))
   await screen.findByTestId('iw-error')
   expect(screen.queryByTestId('iw-import')).toBeNull()
+})
+
+test('a file that is neither CSV nor Excel is not read, and says so', async () => {
+  open(async () => ({ inserted: 1, failed: [] }))
+  await userEvent.upload(await screen.findByTestId('iw-file-input'), new File(['%PDF'], 'items.pdf', { type: 'application/pdf' }), { applyAccept: false })
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('items.pdf is not a CSV or Excel file.')
+  expect(screen.queryByTestId('iw-import')).toBeNull()
+})
+
+test('a check names a refused row by the file\'s own heading, and one that is not answered says to try again', async () => {
+  const post = vi.fn(async (_path: string, body: Body): Promise<unknown> => {
+    if (body.dry_run) return { valid: 0, changed: 0, unchanged: 0, failed: [{ index: 0, message: 'code: must be a number', fields: { code: 'must be a number' } }] }
+    return { key_candidates: [], rows_there: 0 }
+  })
+  render(<PlatformProvider calls={{ get: async (path: string) => (path.includes(':import-runs') ? { runs: [], more: false } : { ...OPTIONS, columns: [{ column_name: 'code', label: 'Code', column_type: 'Data' }] }), post } as unknown as PlatformCalls}><TableImport table="pantry.item" /></PlatformProvider>)
+  await pick(new File(['CODE\nA'], 'one.csv', { type: 'text/csv' }))
+  await userEvent.click(await screen.findByTestId('iw-check'))
+  await waitFor(() => expect(screen.getByTestId('table-import')).toHaveTextContent(/row 2: .*CODE/))
+  post.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await userEvent.click(screen.getByTestId('iw-check'))
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('The check was not answered. Try again.')
+  post.mockRejectedValueOnce(Object.assign(new Error('You may no longer add rows to Item'), { status: 403 }))
+  await userEvent.click(screen.getByTestId('iw-check'))
+  await waitFor(() => expect(screen.getByTestId('iw-error')).toHaveTextContent('You may no longer add rows to Item'))
+})
+
+test('when no row is ready any more, pressing Import says so and sends none', async () => {
+  let ready = true
+  const sent = vi.fn()
+  const post = async (_path: string, body: Body) => {
+    if (body.dry_run) return ready ? { valid: 1, changed: 0, unchanged: 0, failed: [] } : { valid: 0, changed: 0, unchanged: 0, failed: [] }
+    if (!body.analyze_keys) sent(body)
+    return { key_candidates: [], rows_there: 0 }
+  }
+  render(<PlatformProvider calls={{ get: async (path: string) => (path.includes(':import-runs') ? { runs: [], more: false } : OPTIONS), post } as unknown as PlatformCalls}><TableImport table="pantry.item" /></PlatformProvider>)
+  await pick(csv('one.csv', ['A']))
+  await userEvent.click(await screen.findByTestId('iw-check'))
+  await waitFor(() => expect(screen.getByTestId('iw-check')).toBeEnabled())
+  ready = false
+  await userEvent.click(screen.getByTestId('iw-import'))
+  expect(await screen.findByTestId('iw-error')).toHaveTextContent('No row is ready, so nothing was imported.')
+  expect(sent).not.toHaveBeenCalled()
+})
+
+test('rows that are there already go in once the person says so', async () => {
+  const sent = open(async () => ({ inserted: 1, failed: [] }), { there: 1 })
+  await pick(csv('again.csv', ['A']))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 1 row' }))
+  const warning = await screen.findByTestId('iw-append-warning')
+  await userEvent.click(within(warning).getByRole('checkbox'))
+  await userEvent.click(within(warning).getByRole('button'))
+  await screen.findByTestId('iw-result-0')
+  expect(sent).toHaveBeenCalledTimes(1)
+})
+
+test('two presses of Import at once are one run', async () => {
+  const sent = open(async () => ({ inserted: 1, failed: [] }))
+  await pick(csv('twice.csv', ['A']))
+  const button = await screen.findByRole('button', { name: 'Import 1 row' })
+  act(() => { button.click(); button.click() })
+  await screen.findByTestId('iw-result-0')
+  expect(sent).toHaveBeenCalledTimes(1)
 })
