@@ -99,25 +99,12 @@ export async function namedPeople(ids: unknown, viewer: string): Promise<Record<
   const names = await principalNames(ids, viewer)
   const named = Object.entries(names).filter((entry): entry is [string, string] => entry[1] !== null)
   const wanted = named.map(([id]) => id)
-  const twins = await sharingAName(wanted, viewer)
-  const [labels, openable] = await Promise.all([personLabels([...wanted, ...twins.keys()], viewer), openablePeople(wanted, viewer)])
-  // As in a list to choose from (personLines): the email only where two people would read the same.
-  const alike = new Set([...needsEmail([...twins].map(([id, p]) => ({ id, ...p, person: labels.get(id) })))].flatMap((p) => (p.email ? [p.id] : [])))
+  // Their email comes with a label only as personLabels says: two in this answer who read the same, to a viewer who may read it.
+  const [labels, openable] = await Promise.all([personLabels(wanted, viewer), openablePeople(wanted, viewer)])
   return Object.fromEntries(named.map(([id, name]) => {
-    const label = alike.has(id) ? { ...labels.get(id), email: twins.get(id)!.email! } : labels.get(id)
-    return [id, { id, name, ...(label ? { label } : {}), ...(alike.has(id) ? { alike: true as const } : {}), can_open: openable.has(id) }]
+    const label = labels.get(id)
+    return [id, { id, name, ...(label ? { label } : {}), can_open: openable.has(id) }]
   }))
-}
-
-/** Of the people offered, those who share a name with one of these, these included, each with their email: what looking
- *  for that name answers anyone signed in. */
-async function sharingAName(ids: string[], viewer: string): Promise<Map<string, { title: string; email: string | null }>> {
-  const theirs = ids.length ? await peopleFor(viewer) : null
-  if (!theirs) return new Map()
-  const rows = await sql`select row_id, full_name, display_name, email, count(*) over (partition by ${nameKey()}) as sharing from person
-    where ${offered()} and ${theirs.only} and trim(full_name) <> ''
-      and ${nameKey()} in (select ${nameKey()} from person where row_id = any(${ids}))`
-  return new Map(rows.filter((r) => Number(r.sharing) > 1).map((r) => [String(r.row_id), { title: displayName(r), email: (r.email as string | null) || null }]))
 }
 
 /** #963: which of these ids are people the viewer would be offered. */
@@ -202,7 +189,7 @@ export async function personLines(found: FoundPerson[], viewer: string, { wait =
   const labels = given ?? await personLabels(found.map((p) => p.row_id), viewer, wait)
   const told = found.map((p) => ({ ...p, title: p.name, person: { ...labels.get(p.row_id), ...(p.email ? { email: p.email } : {}) } }))
   const same = needsEmail(told)
-  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), also: p.known }) }))
+  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), choosing: true, also: p.known }) }))
 }
 
 /** The person picker's answer: a short list, however many are asked for. */

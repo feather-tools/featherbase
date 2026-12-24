@@ -1,6 +1,6 @@
 // person-line (#1810), each fenced scenario of its spec the server answers, step by step: a person reads the same
 // wherever they are described. Made-up people throughout.
-import { afterEach, describe, expect } from 'vitest'
+import { afterEach, describe, expect, vi } from 'vitest'
 import { rm } from 'node:fs/promises'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { personLine, type NamedPerson, type PersonLabel } from 'shared'
@@ -120,7 +120,7 @@ describe('person-line', () => {
   })
 
   scenario('Someone who has left, and two who read the same', async ({ admin, createUser }, step) => {
-    let manager!: TestClient, answer: unknown, anu!: string
+    let manager!: TestClient, answer: unknown, anu!: string, chosen!: (...ids: string[]) => Promise<string[][]>
     const staff: Record<string, OnStaff> = {}
     await step('Hari Nair, code KL-RR-0009 on the staff list, who has left', async () => {
       staff[await makePerson({ full_name: 'Hari Nair', email: 'hari@example.test' })] = { code: 'KL-RR-0009', status: 'left' }
@@ -139,15 +139,51 @@ describe('person-line', () => {
       expect(answer).toEqual([1, 2].map((n) => `Anu Das · Staff at Lakeside · anu.${n}@example.test`)))
     await step('the first is chosen on a record', async () => {
       const asha = await createUser({ email: 'asha-ln5@example.test' })
-      const hari = Object.keys(staff)[0]!
-      const chosen = async (who: TestClient) => {
-        const { people } = await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [anu, hari] })
-        return [people[anu]!, people[hari]!].map((p) => personLine(p.name, p.label, { withEmail: p.alike }))
+      chosen = async (...ids) => {
+        const read = async (who: TestClient) => {
+          const { people } = await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids })
+          return ids.map((id) => personLine(people[id]!.name, people[id]!.label))
+        }
+        return [await read(manager), await read(asha)]
       }
-      answer = [await chosen(manager), await chosen(asha)]
     })
-    await step(`the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records`, () =>
-      expect(answer).toEqual([1, 2].map(() => ['Anu Das · Staff at Lakeside · anu.1@example.test', 'Hari Nair · Former Staff · KL-RR-0009'])))
+    const [hari, second] = Object.keys(staff) as [string, string]
+    await step(`the record says "Anu Das · Staff at Lakeside" to the System Manager and to someone who may not read people's records`, async () => {
+      const line = ['Anu Das · Staff at Lakeside', 'Hari Nair · Former Staff · KL-RR-0009']
+      expect(await chosen(anu, hari)).toEqual([line, line])
+    })
+    let both!: string[][]
+    await step('both are chosen on it', async () => { both = await chosen(anu, second) })
+    await step('the System Manager reads each with their email, and the other reads neither email', () =>
+      expect(both).toEqual([[1, 2].map((n) => `Anu Das · Staff at Lakeside · anu.${n}@example.test`), [1, 2].map(() => 'Anu Das · Staff at Lakeside')]))
+  })
+
+  scenario('Only the names are known', async ({ admin, createUser }, step) => {
+    const who: Record<string, TestClient> = {}
+    let manager!: TestClient, reader!: TestClient, answer: unknown
+    const say = (name: string) => who[name]!.post('/api/save_row', { table: 'Comment', row: { ref_table: 'Ln Job', ref_name: 'j1', content: 'Done' } })
+    const read = async (viewer: TestClient) => {
+      const { comments, people } = await viewer.get<{ comments: { created_by: string; author_name: string }[]; people: Record<string, { label?: PersonLabel }> }>('/api/activity/Ln%20Job/j1')
+      return comments.map((c) => personLine(c.author_name, people[c.created_by]?.label))
+    }
+    await step('no app that describes people, Farah Ali, and two people called "Anu Das"', async () => {
+      const table = await makeTable(admin, { name: 'Ln Job', id_pattern: 'prompt', title_column: 'title', columns: ['title'], enable_discussion: true })
+      await admin.post(table.url, { row_id: 'j1', title: 'Count shelf 4' })
+      await grantRole(admin, { role: 'Ln Worker', table: ['Ln Job', 'Comment'], can_read: true, can_create: true, can_write: true })
+      for (const [email, fullName] of [['farah.a', 'Farah Ali'], ['anu.1', 'Anu Das'], ['anu.2', 'Anu Das']] as const)
+        who[email] = await createUser({ email: `${email}@example.test`, fullName, roles: ['Ln Worker'] })
+      reader = await createUser({ email: 'asha-ln7@example.test', roles: ['Ln Worker'] })
+      manager = await systemManager(createUser)
+    })
+    await step('Farah and one Anu comment on a Task', async () => { await say('farah.a'); await say('anu.1') })
+    await step('a System Manager reads the comments by "Farah Ali" and "Anu Das"', async () => expect(await read(manager)).toEqual(['Farah Ali', 'Anu Das']))
+    await step('the other Anu comments too', async () => { await say('anu.2') })
+    await step('the System Manager reads "Anu Das · anu.1@example.test" and "Anu Das · anu.2@example.test"', async () => {
+      expect(await read(manager)).toEqual(['Farah Ali', 'Anu Das · anu.1@example.test', 'Anu Das · anu.2@example.test'])
+    })
+    await step("someone who may not read people's records reads names alone", async () => expect(await read(reader)).toEqual(['Farah Ali', 'Anu Das', 'Anu Das']))
+    await step('the System Manager looks for "farah" to choose a person', async () => { answer = await labels(manager, 'farah') })
+    await step('she reads "Farah Ali · farah.a@example.test"', () => expect(answer).toEqual(['Farah Ali · farah.a@example.test']))
   })
 
   scenario('Two codes for one person', async ({ admin, createUser }, step) => {
@@ -291,9 +327,11 @@ describe('person-line', () => {
   })
 
   scenario('The staff app is late', async ({ admin, createUser }, step) => {
-    let manager!: TestClient, answer: unknown, took = 0
+    let arun!: string, manager!: TestClient, outsider!: TestClient, answer: unknown, took = 0
+    // Each late answer ends inside this test's own transaction, and is out of the way of the next request.
+    const late = async () => { await new Promise((done) => setTimeout(done, 2100)); said() }
     await step('Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in the HR system', async () => {
-      const arun = await arunPrakash()
+      arun = await arunPrakash()
       await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
       await hrCode(arun, 'RR-0001')
       manager = await systemManager(createUser)
@@ -308,8 +346,81 @@ describe('person-line', () => {
     await step('he reads "Arun Prakash · RR-0001" in less than 1 second', async () => {
       expect(answer).toEqual(['Arun Prakash · RR-0001'])
       expect(took).toBeLessThan(1000)
-      await new Promise((done) => setTimeout(done, 2100)) // the late answer ends inside this test's own transaction
+      await late()
     })
+    const seen = async (who: TestClient) => {
+      const { people } = await who.post<{ people: Record<string, { name: string; label?: PersonLabel }> }>('/api/people/labels', { ids: [arun] })
+      return personLine(people[arun]!.name, people[arun]!.label)
+    }
+    await step('to someone who may not read people\'s records he reads "Arun Prakash"', async () => {
+      outsider = await createUser({ email: 'outsider-ln@example.test' })
+      expect(await seen(outsider)).toBe('Arun Prakash')
+      await late()
+    })
+    await step('the app fails instead', () => { said().delay = undefined; said().answer = () => { throw new Error('down') } })
+    await step('he still reads "Arun Prakash" to them, and "Arun Prakash · RR-0001" to the System Manager', async () => {
+      expect([await seen(outsider), await seen(manager)]).toEqual(['Arun Prakash', 'Arun Prakash · RR-0001'])
+    })
+    await step('the app is turned off', async () => {
+      said().answer = (persons) => persons.map((person) => ({ person, status: 'current', code: 'KL-RR-0001' }))
+      expect(await seen(outsider)).toBe('Arun Prakash · KL-RR-0001')
+      expect((await admin.fetch('/api/set_app_enabled', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'barproof', enabled: false }) })).status).toBe(200)
+    })
+    await step('he reads the same to both as when it fails', async () => {
+      expect([await seen(outsider), await seen(manager)]).toEqual(['Arun Prakash', 'Arun Prakash · RR-0001'])
+    })
+  })
+
+  scenario("One answer for a page's requests", async ({ admin, createUser }, step) => {
+    let arun!: string, manager!: TestClient, outsider!: TestClient, asked = 0
+    const seen = async (who: TestClient) => {
+      const { people } = await who.post<{ people: Record<string, { name: string; label?: PersonLabel }> }>('/api/people/labels', { ids: [arun] })
+      return people[arun]!.label
+    }
+    await step('Arun Prakash, whose code is KL-RR-0001 on the staff list, and a HR system that keeps the same code', async () => {
+      arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
+      await hrCode(arun, 'RR-0001')
+      const answer = said().answer!
+      said().answer = (persons) => { asked++; return answer(persons) }
+      manager = await systemManager(createUser)
+      outsider = await createUser({ email: 'outsider-ln@example.test' })
+    })
+    const line = { standing: 'current', code: 'KL-RR-0001', role: 'Staff', place: 'Lakeside' }
+    await step("a System Manager and someone who may not read people's records look at him within 10 seconds", async () => {
+      expect(await seen(manager)).toEqual({ ...line, email: 'arun@example.test' })
+      expect(await seen(outsider)).toEqual(line)
+    })
+    await step('the app that describes people was asked once, and each reads what they may see', () => expect(asked).toBe(1))
+    await step("the HR system's codes are hidden", async () => { await sql`update identifier_system set sensitivity = 'Restricted, hidden' where row_id = 'ln-code'` })
+    await step('the next look shows no code, and the app is not asked again', async () => {
+      const { code: _, ...rest } = line
+      expect(await seen(outsider)).toEqual(rest)
+      expect(asked).toBe(1)
+    })
+    const clock = vi.spyOn(performance, 'now')
+    await step('10 seconds have passed', () => { const now = performance.now(); clock.mockImplementation(() => now + 10_001) })
+    await step('the app is asked again', async () => {
+      try { await seen(outsider) } finally { clock.mockRestore() }
+      expect(asked).toBe(2)
+    })
+  })
+
+  scenario('A failure is not kept', async ({ admin, createUser }, step) => {
+    let manager!: TestClient, down = true
+    await step('Arun Prakash, code KL-RR-0001 on the staff list, and a staff app that fails', async () => {
+      const arun = await arunPrakash()
+      await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } })
+      const answer = said().answer!
+      said().answer = (persons) => { if (down) throw new Error('down'); return answer(persons) }
+      manager = await systemManager(createUser)
+    })
+    let answer: unknown
+    await step('a System Manager looks for "arun" to choose a person', async () => { answer = await labels(manager, 'arun') })
+    await step('he reads "Arun Prakash · arun@example.test"', () => expect(answer).toEqual(['Arun Prakash · arun@example.test']))
+    await step('the app answers again', () => { down = false })
+    await step('the next look reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', async () =>
+      expect(await labels(manager, 'arun')).toEqual(['Arun Prakash · KL-RR-0001 · Staff at Lakeside']))
   })
 
   test('with no app describing people, a label shows and nobody is called external; a built-in account never is', async ({ admin }) => {
@@ -328,6 +439,6 @@ describe('person-line', () => {
     const [one, two] = [await makePerson({ full_name: 'Anu Das', email: 'anu.1@example.test' }), await makePerson({ full_name: 'Anu Das', email: 'anu.2@example.test', display_name: 'Annie' })]
     await staffApp(admin, { [one]: { code: null }, [two]: { code: null } })
     const { people } = await admin.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [one, two] })
-    expect([one, two].map((id) => personLine(people[id]!.name, people[id]!.label, { withEmail: people[id]!.alike }))).toEqual(['Anu Das · Staff at Lakeside', 'Annie (Anu Das) · Staff at Lakeside'])
+    expect([one, two].map((id) => personLine(people[id]!.name, people[id]!.label))).toEqual(['Anu Das · Staff at Lakeside', 'Annie (Anu Das) · Staff at Lakeside'])
   })
 })

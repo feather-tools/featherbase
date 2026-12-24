@@ -3,7 +3,7 @@
 // has no layout.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbase/ui-kit'
 import { grantRole } from 'server/test/fixtures'
@@ -424,4 +424,38 @@ scenario('A link shows its own layout and changes nobody\'s choice', async ({ ad
     await open(asha, { start: { layout: 'cards' }, ...at(null) }, true)
     await waitFor(() => expect(layoutNow()).toBe('table'), LONG)
   })
+})
+
+scenario('Act on picked Jobs where there is little room', async ({ admin, createUser }, step) => {
+  // jsdom lays nothing out: every action is 80 wide, and `room` is what the line leaves them.
+  let room = 170
+  const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => 80)
+  const inside = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.testid === 'picked-actions' ? room : 0 })
+  function Acts() {
+    const [places, setPlaces] = useState(false)
+    return <><button>Finish</button><button onClick={() => setPlaces(true)}>Move To</button><button>Delete</button>{places && <ul aria-label="Places" />}</>
+  }
+  const line = () => screen.getByTestId('selection-bar'), inLine = () => within(line()).getAllByRole('button').filter((button) => !button.closest('[data-over]')).map((button) => button.textContent || button.getAttribute('aria-label'))
+  await step('a list of Jobs on a page that can "Finish", "Move To" and "Delete" picked Jobs, with room for "Finish"', async () => {
+    await jobs(admin, [FENCE], [GATE])
+    await open(await planner(createUser), { picked: () => <Acts /> })
+  })
+  await step('the user picks a Job', () => click(within(row(FENCE)).getByTestId('pick')))
+  await step('the line shows "1 selected", "Finish" and "More"', () => {
+    expect(line()).toHaveTextContent('1 selected')
+    expect(inLine()).toEqual(['Finish', 'More', 'Clear the selection'])
+  })
+  await step('the user opens "More" with the keyboard', async () => {
+    const more = within(line()).getByRole('button', { name: 'More' })
+    more.focus()
+    await click(more, 0)
+  })
+  await step('it offers "Move To" and "Delete"', () => {
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Move To', 'Delete'])
+    expect(screen.getByRole('menuitem', { name: 'Move To' })).toHaveFocus()
+  })
+  await step('the user chooses "Move To"', () => choose('Move To'))
+  await step('the page\'s own list of places opens', () => { expect(screen.getByRole('list', { name: 'Places' })).toBeInTheDocument(); expect(screen.queryByRole('menuitem')).toBeNull() })
+  await step('there is room for all three', async () => { room = 400; await click(within(row(GATE)).getByTestId('pick')) })
+  await step('the line shows them, without "More"', () => { expect(inLine()).toEqual(['Finish', 'Move To', 'Delete', 'Clear the selection']); wide.mockRestore(); inside.mockRestore() })
 })

@@ -59,10 +59,12 @@ const answerSchema = z.array(z.object({
 /** The actor an app's describe read runs as: named, and System Manager only inside that read. */
 export const describeActor = (app: string) => `people-describe:${app}`
 
+type Describer = { app: string; describe: string }
+
 /** The app that says who people are. 'none' when no installed app describes
  *  people; 'unavailable' when one does but cannot answer now (turned off, not
  *  loaded, waiting for activation): its people are then unknown, never External. */
-async function describer(): Promise<{ app: string; describe: string } | 'none' | 'unavailable'> {
+async function describer(): Promise<Describer | 'none' | 'unavailable'> {
   // The installed manifests, not only the loaded ones: an app that failed to load still describes people.
   const installed = await sql`select name, enabled, activation_pending from installed_app
     where manifest -> 'people' ->> 'describe' is not null order by name`
@@ -84,16 +86,49 @@ export async function peopleDescriberState(): Promise<'none' | 'unavailable' | '
 }
 
 /** Each person's standing as the app says it, unfiltered. Internal: callers that
- *  show it to someone go through `standingFor`, which filters by the viewer. */
-export async function describePeople(persons: string[]): Promise<Map<string, Standing>> {
+ *  show it to someone go through `standingFor`, which filters by the viewer.
+ *  `recent`: an answer up to RECENT_MS old will do. For lines of text only, never for who may sign in. */
+export async function describePeople(persons: string[], { recent = false }: { recent?: boolean } = {}): Promise<Map<string, Standing>> {
   const wanted = [...new Set(persons.filter(Boolean))]
-  const out = new Map<string, Standing>()
-  if (!wanted.length) return out
+  if (!wanted.length) return new Map()
   const app = await describer()
-  if (app === 'none' || app === 'unavailable') {
-    for (const person of wanted) out.set(person, app === 'none' ? NONE : UNKNOWN)
-    return out
+  if (typeof app === 'string') return new Map(wanted.map((person) => [person, app === 'none' ? NONE : UNKNOWN]))
+  return recent ? await recentAnswers(app, wanted) : await askApp(app, wanted)
+}
+
+/** How long the app's answer is shared between requests: one page makes several at once. */
+const RECENT_MS = 10_000
+/** A read still under way is joined only this long after it began, so a slow one holds nobody else up. */
+const JOIN_MS = 300
+interface Said { asked: number; answer: Promise<Standing>; answered: boolean }
+/** By app and person, as the app said it. Who may see any of it is decided on each request, by the caller. */
+const recentlySaid = new Map<string, Said>()
+
+/** Forgets what the app said lately. For tests, which change its answers. */
+export const forgetRecentAnswers = () => recentlySaid.clear()
+
+async function recentAnswers(app: Describer, wanted: string[]): Promise<Map<string, Standing>> {
+  const now = performance.now()
+  for (const [key, said] of recentlySaid) if (now - said.asked > RECENT_MS) recentlySaid.delete(key)
+  const key = (person: string) => `${app.app}\u0000${app.describe}\u0000${person}`
+  const usable = (said: Said | undefined) => said && (said.answered || now - said.asked < JOIN_MS)
+  const missing = wanted.filter((person) => !usable(recentlySaid.get(key(person))))
+  if (missing.length) {
+    const asking = askApp(app, missing)
+    for (const person of missing) {
+      const said: Said = { asked: now, answered: false, answer: asking.then((all) => all.get(person)!) }
+      recentlySaid.set(key(person), said)
+      // No answer is not kept: the next request asks again.
+      const forget = () => { if (recentlySaid.get(key(person)) === said) recentlySaid.delete(key(person)) }
+      said.answer.then((standing) => { if (standing.status === 'unknown') forget(); else said.answered = true }, forget)
+    }
   }
+  const answers = wanted.map((person) => [person, recentlySaid.get(key(person))!.answer] as const)
+  return new Map(await Promise.all(answers.map(async ([person, answer]) => [person, await answer] as const)))
+}
+
+async function askApp(app: Describer, wanted: string[]): Promise<Map<string, Standing>> {
+  const out = new Map<string, Standing>()
   const actor = describeActor(app.app)
   let timer: ReturnType<typeof setTimeout> | undefined
   const reads = Array.from({ length: Math.ceil(wanted.length / PER_READ) }, (_, i) => wanted.slice(i * PER_READ, (i + 1) * PER_READ))

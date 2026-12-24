@@ -81,25 +81,27 @@ export function ActingBy({ tester, person, actedAs, inLink = false, onNavigate }
  *   words on a second line, wrapping on a phone, never sideways.
  * - `layout="inline"` (reference cells, activity lines): after the name; a narrow
  *   space drops the role first, then the place, never the code.
- * - `withEmail` adds the email where two people would otherwise read the same.
+ * - The email shows only where the server says two people would read the same, or with `withEmail`.
+ * - `choosing`: in a list to choose from, someone nothing else is known of reads by their email.
  * - `inLink`: inside a row that is itself the link to this person.
  * - `acting` (#1496): a tester acting as this person put them there; the mark follows the name.
  */
 export function PersonLabel({
-  rowId, name, label, layout = 'stacked', withEmail = false, canOpen = true, inLink = false, acting, onNavigate, className,
+  rowId, name, label, layout = 'stacked', withEmail = false, choosing = false, canOpen = true, inLink = false, acting, onNavigate, className,
 }: {
   rowId: string
   name: string
   label?: Label
   layout?: 'stacked' | 'inline'
   withEmail?: boolean
+  choosing?: boolean
   canOpen?: boolean
   inLink?: boolean
   acting?: RowPerson['acting']
   onNavigate?: (href: string) => void
   className?: string
 }) {
-  const parts = personMeta(label, { withEmail })
+  const parts = personMeta(label, { withEmail, choosing })
   const more = label?.more_codes?.length ? <MoreCodes codes={label.more_codes} inLink={inLink} /> : null
   return (
     <span data-testid="person-label" className={cx('@container inline-flex min-w-0 max-w-full flex-wrap items-start gap-x-2', className)}>
