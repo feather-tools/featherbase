@@ -7,7 +7,7 @@ import { actionTransaction } from '../action-transaction'
 import { AppError, errorMessage, orWhenRefused } from '../errors'
 import { assertUserPermissions, checkLinksForUpdate, checkRowForInsert, saveSystemRow, validateRowForUpdate } from '../document'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
-import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isPrivileged, isSharedWith, permissionScope, permittedColumns } from '../permissions'
+import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isSharedWith, permissionScope, permittedColumns } from '../permissions'
 import { registerCollectionAction, type CollectionActionContext } from '../actions'
 import { sql, withinTime } from '../db'
 import { scopedWhere } from '../query'
@@ -104,7 +104,8 @@ async function resolveRows(
     const k = keyOf(row)
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1)
   }
-  const wanted = [...counts.keys()]
+  // No stored value has a NUL, and the database refuses to be asked for one.
+  const wanted = [...counts.keys()].filter((k) => !k.includes('\0'))
   const matches = new Map<string, { row_id: string; updated_at: Date; created_by: string; retired: boolean }[]>()
   if (wanted.length) {
     const tbl = await tableRelation(meta.name)
@@ -118,7 +119,7 @@ async function resolveRows(
         : await sql`
             select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, created_by, ${retired} as retired
             from ${sql(tbl)} where ${sql.unsafe(storedKey(keyColumn))} = any(${wanted})`
-    const seen = reader === null || await isPrivileged(reader) ? null
+    const seen = reader === null ? null
       : await rowsSeenBy(reader, meta, keyColumn, found.map((r) => ({ row_id: String(r.row_id), created_by: String(r.created_by) })))
     for (const r of found) {
       if (seen && !seen.has(String(r.row_id))) continue
@@ -207,7 +208,7 @@ async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMe
     const sought = cells.find((g) => g.column === seek.column)
     if (!sought) continue
     const values = [String(sought.value), ...cells.map((g) => comparedInDatabase(g.column.column_name, g.column.column_type).given(g.value))]
-    if (values.includes(undefined)) continue
+    if (values.includes(undefined) || !canBeStored(values)) continue
     const filled = cells.map((g) => g.column)
     const which = filled.map((c) => c.column_name).join('\n')
     const kind = kinds.get(which) ?? { columns: filled, rows: new Map() }
@@ -220,7 +221,7 @@ async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMe
   return withinTime(CHECK_TAKES, async (inTime) => {
     const relation = sql(await tableRelation(meta.name))
     const readable = await rowsListedFor(person, meta, seek.column)
-    const shares = await isPrivileged(person) ? [] : (await sharesWith(person, meta)).map((r) => String(r.share_name))
+    const shares = (await sharesWith(person, meta)).map((r) => String(r.share_name))
     let there = 0
     for (const kind of kinds.values()) {
       const sides = [{ as: 'text', stored: storedKey(seek.column.column_name) }, ...kind.columns.map((c) => comparedInDatabase(c.column_name, c.column_type))]
@@ -250,13 +251,22 @@ async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMe
   })
 }
 
+/** Whether the database can hold every text in this value: no NUL, and no half of a character. */
+function canBeStored(value: unknown): boolean {
+  let can = true
+  JSON.stringify(value, (key, inner) => {
+    for (const text of [key, inner]) if (typeof text === 'string' && /[\0\p{Cs}]/u.test(text)) can = false
+    return inner
+  })
+  return can
+}
+
 /** The metadata column of a match key; the Row ID has none, and whoever reads a row reads its ID. */
 const keyDefinition = (meta: TableMeta, keyColumn: string) => meta.columns.find((c) => c.column_name === keyColumn)
 
 /** #1667: the rows any list would show this person, by the list's own rule, with their value in the key column
- *  readable; null for none. */
+ *  readable; null for none. A System Manager has no way round it: an access policy keeps rows from them too. */
 async function rowsListedFor(person: string, meta: TableMeta, definition: TableMeta['columns'][number] | undefined): Promise<{ where: ReturnType<typeof sql> } | null> {
-  if (await isPrivileged(person)) return { where: sql`true` }
   if (!await hasPermission(person, meta.name, 'read')) return null
   const { where } = await scopedWhere(meta.name, person, [])
   // A grant may reach the key column only on the rows a person added.

@@ -6,7 +6,7 @@ import { describeRun, importLog, isTheAddedRow, seenParts, touchedBy, type RunPa
 import { rowsSeenBy } from './actions/collection-import'
 import { sql, withinTime } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
-import { hasPermission, hasSharedRow, includesColumn, isPrivileged, permissionScope, permittedColumns } from './permissions'
+import { hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns } from './permissions'
 import { tableRelation } from './table-engine'
 
 /** The database time one import's check may take, in all. */
@@ -99,9 +99,8 @@ export async function broughtRows(person: string, meta: TableMeta, runs: string[
       const parts = await ownRun(person, meta, run)
       if (!parts.length) continue
       const there = await addedRows(meta, parts, compared.map((c) => c.column_name))
-      const seen = await isPrivileged(person) ? null
-        : await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), created_by: r.created_by })))
-      const stored = seen ? there.filter((r) => seen.has(String(r.key_of_row))) : there
+      const seen = await rowsSeenBy(person, meta, ROW_KEY, there.map((r) => ({ row_id: String(r.key_of_row), created_by: r.created_by })))
+      const stored = there.filter((r) => seen.has(String(r.key_of_row)))
       // A row is looked up by all the values it gives at once: many rows of one shop cost no more than of many shops.
       const held = new Map<string, Set<string>>()
       for (const row of rows as (Record<string, unknown> | null)[]) {
