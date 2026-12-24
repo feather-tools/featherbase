@@ -1,4 +1,4 @@
-// #1653: one UI kit component on a package's page and in the Admin, on the same record. The package's page is the
+// #1653: one UI kit component on an app's page and in the Admin, on the same record. The app's page is the
 // kit's Tags mounted alone, with no provider and nothing declared, as a page of test-apps/other mounts it; the Admin
 // is the real Admin's form. Both against the in-process server.
 import { join, resolve } from 'node:path'
@@ -25,7 +25,7 @@ afterEach(async () => {
   await loadInstalledApps()
 })
 
-scenario("A record's tags are the same on a package's page and in the Admin", async ({ admin }, step) => {
+scenario("A record's tags are the same on an app's page and in the Admin", async ({ admin }, step) => {
   let row = ''
   type Admin = typeof admin
   /** The app's page: the kit's Tags alone, signed in as the page's own client is (here, the tab's stored sign-in). */

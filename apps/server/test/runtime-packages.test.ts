@@ -44,7 +44,7 @@ async function giftApp(change: (manifest: Record<string, any>) => void, server =
   return directory
 }
 const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'inbox',
-  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}' } }
+  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' } }
 
 describe('Rejected runtime artifacts never become applications', () => {
   type PackageFiles = { root: string; manifest: Record<string, any>; npm: Record<string, any> }
@@ -63,11 +63,11 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { delete manifest.version } },
     { name: 'package.json still states the version', error: 'The version lives in featherbase.json ("version"); remove "version" from package.json',
       change: ({ npm }) => { npm.version = '0.0.1' } },
-    { name: 'absolute manifest path', error: 'Package paths must be relative',
+    { name: 'absolute manifest path', error: 'App paths must be relative',
       change: ({ root, npm }) => { npm.featherbase = resolve(root, 'featherbase.json') } },
-    { name: 'manifest path points at its root', error: 'Package path escapes its declared root',
+    { name: 'manifest path points at its root', error: 'App path escapes its declared root',
       change: ({ npm }) => { npm.featherbase = '.' } },
-    { name: 'escaping manifest path', error: 'Package path escapes its declared root',
+    { name: 'escaping manifest path', error: 'App path escapes its declared root',
       change: async ({ root, npm }) => {
         await cp(resolve(root, 'featherbase.json'), resolve(root, '../outside.json'))
         npm.featherbase = '../outside.json'
@@ -84,7 +84,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       ['system Table', { system: true }],
       ['external storage', { data_source: 'remote' }],
     ].map(([name, fields]): Rejection => ({
-      name: String(name), error: 'Package Tables require the app\'s own prefix or a plain name, a label and local storage',
+      name: String(name), error: 'App Tables require the app\'s own prefix or a plain name, a label and local storage',
       change: ({ manifest }) => {
         Object.assign(manifest.tables[0], fields)
         // Keep entryTable valid so the ownership/storage guard is reached.
@@ -93,9 +93,9 @@ describe('Rejected runtime artifacts never become applications', () => {
     })),
     { name: 'client is a file', error: 'Client root is not a directory',
       change: ({ manifest }) => { manifest.client = 'server.mjs' } },
-    { name: 'absolute client path', error: 'Package paths must be relative',
+    { name: 'absolute client path', error: 'App paths must be relative',
       change: ({ root, manifest }) => { manifest.client = resolve(root, 'client') } },
-    { name: 'escaping client path', error: 'Package path escapes its declared root',
+    { name: 'escaping client path', error: 'App path escapes its declared root',
       change: ({ manifest }) => { manifest.client = '..' } },
     { name: 'provider has no server', error: 'A scope provider requires a server module',
       change: ({ manifest }) => { manifest.scopeProvider = provider; delete manifest.server } },
@@ -108,7 +108,7 @@ describe('Rejected runtime artifacts never become applications', () => {
         manifest.tables.push({ ...structuredClone(manifest.tables[0]), name: 'other.line', kind: 'sub_table' })
         manifest.tables[0].columns.push({ column_name: 'lines', column_type: 'Sub-table', row_table: 'other.line' })
       } },
-    { name: 'provider handler is absent', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'provider handler is absent', error: 'App handlers and authorization callbacks must match declared names',
       change: ({ manifest }) => {
         manifest.scopeProvider = provider
         manifest.tables[0].decides_scope = true
@@ -117,27 +117,27 @@ describe('Rejected runtime artifacts never become applications', () => {
       change: ({ manifest }) => { manifest.actions = actions; delete manifest.server } },
     { name: 'reads have no server', error: 'Declared operations require a server module',
       change: ({ manifest }) => { manifest.reads = { ...actions, version: 1 }; delete manifest.server } },
-    { name: 'absolute server path', error: 'Package paths must be relative',
+    { name: 'absolute server path', error: 'App paths must be relative',
       change: ({ root, manifest }) => { manifest.server = resolve(root, 'server.mjs') } },
-    { name: 'escaping server path', error: 'Package path escapes its declared root',
+    { name: 'escaping server path', error: 'App path escapes its declared root',
       change: ({ manifest }) => { manifest.server = '..' } },
     { name: 'uncompiled server module', error: 'Server module must be compiled JavaScript',
       change: async ({ root, manifest }) => {
         await cp(resolve(root, 'server.mjs'), resolve(root, 'server.ts'))
         manifest.server = 'server.ts'
       } },
-    { name: 'handlers are an array', error: 'Expected named package functions', change: serverExports('export const actions = []') },
-    { name: 'handlers are a scalar', error: 'Expected named package functions', change: serverExports('export const actions = 37') },
-    { name: 'undeclared handler', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'handlers are an array', error: 'Expected named app functions', change: serverExports('export const actions = []') },
+    { name: 'handlers are a scalar', error: 'Expected named app functions', change: serverExports('export const actions = 37') },
+    { name: 'undeclared handler', error: 'App handlers and authorization callbacks must match declared names',
       change: serverExports('export const actions = { count() {} }') },
-    { name: 'declared handler is absent', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'declared handler is absent', error: 'App handlers and authorization callbacks must match declared names',
       change: ({ manifest }) => { manifest.actions = actions } },
-    { name: 'declared handler is not callable', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'declared handler is not callable', error: 'App handlers and authorization callbacks must match declared names',
       change: async (files) => {
         files.manifest.actions = actions
         await serverExports('export const actions = { count: 37 }')(files)
       } },
-    { name: 'handler uses the wrong declared name', error: 'Package handlers and authorization callbacks must match declared names',
+    { name: 'handler uses the wrong declared name', error: 'App handlers and authorization callbacks must match declared names',
       change: async (files) => {
         files.manifest.actions = actions
         await serverExports('export const actions = { different() {} }')(files)
@@ -169,7 +169,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       expect(status.versions).toEqual([])
       expect(status.actions).toEqual([])
       // HTTP diagnostics deliberately hide operator paths and module details.
-      expect(status.failures).toEqual([{ error: 'A configured artifact failed validation. Restore a compatible immutable package and inspect the server discovery log' }])
+      expect(status.failures).toEqual([{ error: 'A configured artifact failed validation. Restore a compatible, unchanged copy of the app and inspect the server discovery log' }])
       await expect(admin.post('/api/install_app', { name: 'other' })).rejects.toMatchObject({
         status: 417, type: 'ValidationError', message: '417 ValidationError: Unknown app: other', fields: { name: 'Not registered' },
       })
@@ -202,7 +202,7 @@ describe('Rejected runtime artifacts never become applications', () => {
       for (const root of roots) await cp(resolve('../..', 'test-apps/other'), root, { recursive: true })
       await writeFile(resolve(roots[1], 'extra.txt'), 'different immutable artifact')
       expect(await discoverPackages(roots)).toEqual(roots.slice(1).map(path => ({
-        path, error: 'Duplicate different artifacts for one package version',
+        path, error: 'Duplicate different artifacts for one app version',
       })))
       const status = await admin.get<{ available: string[]; versions: unknown[]; installed: unknown[]; actions: unknown[] }>('/api/apps')
       expect(status.available).not.toContain('other')
@@ -274,8 +274,8 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       }
       const rows = await sql`select name, package_version, migration_ledger from installed_app where name = 'other'`
       // #1340: with the Tables the app hands to Featherbase's pages, none here.
-      // #1505: and the declaration its rows are brought in step with, 1.10's.
-      const expected = [{ name: 'other', from: '0.0.1', to: '1.10.0', ownsClient: true, featherbase: [], migrations,
+      // #1505: and the declaration its rows are brought in step with, 1.10's. #1694: no applied step changed.
+      const expected = [{ name: 'other', from: '0.0.1', to: '1.10.0', ownsClient: true, featherbase: [], migrations, changedSteps: [],
         rows: { version: '1.10.0', target: [expect.objectContaining({ name: 'other.task' })], prior: undefined } }]
       expect(await shippedUpgrades(rows, roots)).toEqual(expected)
       expect(await shippedUpgrades(rows, [...roots].reverse())).toEqual(expected)
@@ -627,7 +627,7 @@ describe('PKG-R1/PKG-R3: trusted package lifecycle', () => {
       await expectStatus(page, 200)
       const html = await page.text()
       expect(html).toContain('<featherbase-bar data-app="grantproof" data-title="Grant proof"></featherbase-bar>')
-      expect(html).toContain('<script type="module" src="/featherbase/bar.js"></script>')
+      expect(html).toMatch(/<script type="module" src="\/featherbase\/bar\.js(\?v=[0-9a-f]{12})?" blocking="render"><\/script>/)
       expect(html).not.toContain('Other tasks')
       const secondary = await admin.fetch('/grantproof/help/index.html', { headers: { accept: 'text/html' } })
       expect(await secondary.text()).toBe(help)
@@ -861,13 +861,13 @@ describe('An app states the platform version it was built for', () => {
   })
 })
 
-describe('Removing an app isn’t offered yet', () => {
-  test('removing an app that has its own code is refused, pointing to disable, and nothing is removed', async ({ admin }) => {
+describe('Uninstalling is not how an app with its own code leaves', () => {
+  test('uninstalling an app that has its own code is refused, pointing to its removal (#1765), and nothing is removed', async ({ admin }) => {
     await discoverPackages([resolve('../..', 'test-apps/other')])
     await admin.post('/api/install_app', { name: 'other' })
     await admin.post('/api/save_row', { table: 'other.task', row: { row_id: 'keep-me', quantity: 43 } })
     await expect(admin.post('/api/uninstall_app', { name: 'other' }))
-      .rejects.toMatchObject({ status: 417, message: expect.stringContaining('Use disable') })
+      .rejects.toMatchObject({ status: 417, message: expect.stringContaining('preview its removal') })
     expect(await sql`select name from installed_app where name = 'other'`).toEqual([{ name: 'other' }])
     expect(await sql`select name from table_def where name = 'other.task'`).toEqual([{ name: 'other.task' }])
     expect(await admin.get('/api/table/other.task/keep-me')).toMatchObject({ quantity: 43 })

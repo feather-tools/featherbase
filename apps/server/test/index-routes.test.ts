@@ -73,10 +73,10 @@ describe('invalid route arguments leave stored state alone', () => {
     expect(result).not.toHaveProperty('key_id')
   })
 
-  test('a report chart refuses truncated JSON before running any report', async ({ admin }) => {
-    const response = await admin.fetch('/api/report_chart', { method: 'POST', body: '{"report":' })
+  test('a chart refuses truncated JSON before counting any row', async ({ admin }) => {
+    const response = await admin.fetch('/api/dashboard/chart', { method: 'POST', body: '{"table":' })
     await expectStatus(response, 417)
-    expect(await response.json()).toMatchObject({ error: { type: 'ValidationError', message: 'Expected { report }' } })
+    expect(await response.json()).toMatchObject({ error: { type: 'ValidationError', message: 'Expected { table, group_by }' } })
   })
 
   test('missing file references cannot mint a signed URL', async ({ admin }) => {

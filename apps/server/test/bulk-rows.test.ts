@@ -118,6 +118,61 @@ describe('bulk delete', () => {
   })
 })
 
+// #1665: any page may send these, so what decides is the person's own permission on each row, never the page.
+describe("each row is checked against the person's own permission", () => {
+  const OWN = { role: 'Bulk Own', table: T, can_read: true, can_create: true, can_write: true, can_delete: true, own_rows_only: true }
+  const everyRow = async (admin: TestClient) =>
+    ((await admin.get(`/api/table/${enc(T)}?order_by=row_id asc`)) as { data: { row_id: string }[] }).data.map((r) => r.row_id)
+
+  test('one row in the selection that is not theirs leaves every row as it was', async ({ admin, createUser }) => {
+    await seed(admin)
+    const own = await createUserWithRole(admin, createUser, OWN)
+    for (const id of ['mine1', 'mine2']) await own.post('/api/save_row', { table: T, row: { row_id: id, stage: 'Open', qty: 1 } })
+    expect(await edit(own, ['mine1', 'mine2'], { stage: 'Closed' })).toEqual({ changed: 2 })
+    // The refused row last: the ones before it, already changed, go back.
+    await expectRefused(edit(own, ['mine1', 'mine2', 'r1'], { stage: 'Open' }), 403)
+    for (const id of ['mine1', 'mine2']) expect(await stageOf(admin, id)).toBe('Closed')
+    expect(await stageOf(admin, 'r1')).toBe('Open')
+  })
+
+  test('nor is any row deleted with one that is not theirs', async ({ admin, createUser }) => {
+    await seed(admin)
+    const own = await createUserWithRole(admin, createUser, OWN)
+    await own.post('/api/save_row', { table: T, row: { row_id: 'mine', stage: 'Open', qty: 1 } })
+    await expectRefused(remove(own, ['mine', 'r1']), 403)
+    expect(await everyRow(admin)).toEqual(['mine', 'r1', 'r2', 'r3'])
+    expect(await remove(own, ['mine'])).toEqual({ deleted: 1 })
+  })
+
+  test('a person who may change rows but not delete them deletes none', async ({ admin, createUser }) => {
+    await seed(admin)
+    const writer = await createUserWithRole(admin, createUser, { role: 'Bulk Writer', table: T, can_read: true, can_write: true })
+    expect(await edit(writer, ['r1'], { stage: 'Closed' })).toEqual({ changed: 1 })
+    await expectRefused(remove(writer, ['r1', 'r2']), 403)
+    expect(await everyRow(admin)).toEqual(['r1', 'r2', 'r3'])
+  })
+
+  test('a row shared with them for reading only stops the change; one shared for writing does not', async ({ admin, createUser }) => {
+    await seed(admin)
+    const own = await createUserWithRole(admin, createUser, OWN)
+    const share = (id: string, write: boolean) => admin.post('/api/save_row', { table: 'Share', row: { share_table: T, share_name: id, person: own.user, read: true, write } })
+    await share('r1', true)
+    await share('r2', false)
+    expect(await edit(own, ['r1'], { stage: 'Closed' })).toEqual({ changed: 1 })
+    await expectRefused(edit(own, ['r1', 'r2'], { stage: 'Open' }), 403)
+    expect(await stageOf(admin, 'r1')).toBe('Closed')
+    // A write share never lets a person delete.
+    await expectRefused(remove(own, ['r1']), 403)
+  })
+
+  test('the refusal says which row it is about', async ({ admin }) => {
+    await seed(admin)
+    await admin.post(`${row('r2')}:submit`)
+    const res = await admin.fetch(`/api/table/${enc(T)}:bulk-delete`, { method: 'POST', body: JSON.stringify({ rows: ['r1', 'r2'] }) })
+    expect(await res.json()).toMatchObject({ error: { row: 'r2', message: expect.stringMatching(/^No rows were deleted\. r2: /) } })
+  })
+})
+
 describe('on a connected Table', () => {
   const ENV = 'BULK_FIXTURE_URL'
   process.env[ENV] = EXTERNAL_DATABASE_URL

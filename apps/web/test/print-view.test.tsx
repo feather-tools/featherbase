@@ -1,13 +1,22 @@
 import { tableSlug } from 'shared'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import type { Sql } from 'postgres'
 import { invalidateMeta } from 'server/src/meta'
+import { createUserWithRole } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
 
 // Printing — what the print page itself shows: the plain page, a format's
 // wording, the default letterhead and the user's choice of another or none.
+
+// The web lanes have no browser for the server's PDFs: the print path runs whole, up to the page it would make, which
+// comes back as the file and is read as text. The PDF's bytes are the server's tests' (print-pdf.test.ts).
+vi.mock('server/src/print', async (load) => ({
+  ...await load<typeof import('server/src/print')>(),
+  renderPdf: async (html: string) => Buffer.from(html),
+}))
 
 const DT = 'Pv Order'
 
@@ -70,13 +79,13 @@ test('a value containing markup is shown as text on the print page, not run as m
   await setup(admin, '<img src="x" alt="injected" data-injected="1">')
   await admin.post('/api/save_row', {
     table: 'Print Format',
-    row: { row_id: 'Pv Fmt', ref_table: DT, is_default: true, template: '<p>Order for {{ customer }}</p><p>Paid: {{ paid }}; Sent: {{ sent }}; Notes: {{ notes }}</p>' },
+    row: { row_id: 'Pv Fmt', ref_table: DT, is_default: true, template: '<p>Order for {{ customer }}</p><p>Paid: {{ paid }}; Sent: {{ sent }}; Notes: {{ notes }}; Old: {{ no_such_column }}.</p>' },
   })
   await renderApp(printUrl(), admin)
   const body = await screen.findByTestId('print-format-body')
   expect(body.querySelector('[data-injected]')).toBeNull()
   expect(body).toHaveTextContent('<img src="x" alt="injected" data-injected="1">')
-  expect(body).toHaveTextContent('Paid: Yes; Sent: No; Notes:')
+  expect(body).toHaveTextContent('Paid: Yes; Sent: No; Notes: ; Old: .')
 })
 
 // Moved from the deleted e2e/print-formats.spec.ts (PRN-002): two formats for
@@ -239,4 +248,85 @@ test('columns and a Sub-table stored with no label print under their column name
   await renderApp(`/featherbase/print/${encodeURIComponent(tableSlug('Pv Bare'))}/pb-1`, admin)
   expect(await screen.findByTestId('print-field-customer', {}, { timeout: 8000 })).toHaveTextContent('customerAcme')
   expect(screen.getByTestId('print-table-lines')).toHaveTextContent(/^lines/)
+})
+
+/** Catches what the page saves; answers the saved files and the print addresses asked for. */
+function catchDownloads() {
+  const saved: Array<{ name: string; blob: Blob }> = []
+  let blob: Blob | undefined
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:pdf' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, blob: blob! }) })
+  const asked = vi.spyOn(globalThis, 'fetch')
+  const printed = () => asked.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/api/print/'))
+  return { saved, printed }
+}
+
+test('the print page downloads its PDF with the kit\'s button, with the letterhead chosen there (#1662)', async ({ admin }) => {
+  await setup(admin)
+  const user = userEvent.setup()
+  const { saved, printed } = catchDownloads()
+  await renderApp(printUrl(), admin)
+  await screen.findByTestId('letter-head-header')
+  await user.selectOptions(screen.getByTestId('letter-head-picker'), 'Pv Branch')
+  await user.click(screen.getByRole('button', { name: 'Download PDF' }))
+  await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
+  expect([saved[0].name, saved[0].blob.type]).toEqual(['pv-1.pdf', 'application/pdf'])
+  expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=Pv+Branch`])
+  const text = await saved[0].blob.text()
+  expect(text).toContain('BRANCH HEADER')
+  expect(text).not.toContain('MAIN HEADER')
+  vi.restoreAllMocks()
+}, 60_000)
+
+test('the PDF is the page shown: someone who may not read print formats gets the plain layout they see (#1662)', async ({ admin, createUser }) => {
+  await formats(admin)
+  const reader = await createUserWithRole(admin, createUser, { role: 'Pv Reader', table: DT, tier: 'basic', can_read: true })
+  const user = userEvent.setup()
+  const { saved, printed } = catchDownloads()
+  await renderApp(printUrl(), reader)
+  expect(await screen.findByTestId('print-auto-layout')).toHaveTextContent('Stark Industries')
+  expect(screen.queryByTestId('letter-head-header')).toBeNull()
+  await user.click(await screen.findByRole('button', { name: 'Download PDF' }))
+  await waitFor(() => expect(saved).toHaveLength(1), { timeout: 30_000 })
+  expect(printed()).toEqual([`/api/print/${encodeURIComponent(DT)}/pv-1?format=standard&letter_head=none`])
+  const text = await saved[0].blob.text()
+  expect(text).toContain('Stark Industries')
+  expect(text).not.toContain('Bill to')
+  expect(text).not.toContain('MAIN HEADER')
+  vi.restoreAllMocks()
+}, 60_000)
+
+test('the print page names its record as a link that opens it', async ({ admin }) => {
+  await setup(admin)
+  await renderApp(printUrl(), admin)
+  const name = within(await screen.findByTestId('print-docname')).getByRole('link', { name: 'pv-1' })
+  expect(name).toHaveAttribute('href', expect.stringContaining('/row/pv-1'))
+})
+
+// #1707: the page shows each value as the Admin does, and as the server's PDF prints it.
+test("the print page shows amounts, days and choices as the Admin does; a format's raw.<column> is as stored", async ({ admin }) => {
+  await admin.post('/api/table_def', { name: 'Pv Bill Line', kind: 'sub_table', columns: [{ column_name: 'price', column_type: 'Currency' }] })
+  await admin.post('/api/table_def', {
+    name: 'Pv Bill',
+    id_pattern: 'prompt',
+    columns: [
+      { column_name: 'amount', column_type: 'Currency', label: 'Amount' },
+      { column_name: 'rate', column_type: 'Float', label: 'Rate' },
+      { column_name: 'due', column_type: 'Date', label: 'Due' },
+      { column_name: 'stage', column_type: 'Choice', label: 'Stage', choices: 'open\nshut', choice_labels: { shut: 'Closed' } },
+      { column_name: 'lines', column_type: 'Sub-table', label: 'Lines', row_table: 'Pv Bill Line' },
+    ],
+  })
+  await admin.post('/api/save_row', { table: 'Pv Bill', row: { row_id: 'pb-1', amount: 123456.5, rate: 0.125, due: '2026-12-22', stage: 'shut', lines: [{ price: 4200 }] } })
+  await renderApp(`/featherbase/print/${encodeURIComponent(tableSlug('Pv Bill'))}/pb-1`, admin)
+  expect(await screen.findByTestId('print-field-amount', {}, { timeout: 8000 })).toHaveTextContent(/₹1,23,456\.50$/)
+  expect(screen.getByTestId('print-field-rate')).toHaveTextContent(/0\.13$/)
+  expect(screen.getByTestId('print-field-due')).toHaveTextContent(/22-Dec-2026$/)
+  expect(screen.getByTestId('print-field-stage')).toHaveTextContent(/Closed$/)
+  expect(screen.getByTestId('print-table-lines')).toHaveTextContent('₹4,200.00')
+
+  await admin.post('/api/save_row', { table: 'Print Format', row: { row_id: 'Pv Bill Slip', ref_table: 'Pv Bill', is_default: true, template: '<p>{{ amount }}|{{ raw.amount }}|{{ due }}|{{ stage }}|{{ raw.stage }}</p>' } })
+  await renderApp(`/featherbase/print/${encodeURIComponent(tableSlug('Pv Bill'))}/pb-1`, admin)
+  await waitFor(() => expect(screen.getAllByTestId('print-format-body').at(-1)).toHaveTextContent(/^₹1,23,456\.50\|123456\.50*\|22-Dec-2026\|Closed\|shut$/), { timeout: 8000 })
 })

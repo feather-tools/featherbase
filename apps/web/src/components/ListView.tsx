@@ -1,16 +1,14 @@
 import { ActingMarksContext, useActingMarks } from './ActAs'
-import { useFitToWindow } from '../lib/fit-to-window'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueries, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { rowDisplayTitle, type ListLayout, type ListStatus, LIST_STATUSES, PERSON_STAMPS } from 'shared'
 import { ApiError, api, getToken, listResource } from '../lib/api'
 import { useNavigation } from '../lib/navigation'
 import { TreeOfAll } from './RelationTree'
-import { rowCapabilitiesQuery } from '../lib/row-capabilities'
 import { NO_COLUMN_TYPES, isArchived, isRowsReadOnly, isSystemWritten, isView, tableLabel, useMeta } from '../lib/meta'
 import { SaveAsView, ViewBanner } from './TableViews'
-import { dataColumns, isShown, listFields, listLeader, switchColumn, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
+import { listFields, viewColumns, type ColumnArrangement } from '../lib/list-view-columns'
 import { describeView, listDefaultsWith, tableViewDefaultQuery, viewAsDefault } from '../lib/table-view-default'
 import { TableDefaultDialog } from './TableDefaultDialog'
 import { layoutSavesSettled } from '../lib/list-layout'
@@ -18,28 +16,25 @@ import { listOrder } from '../lib/list-order'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 import { userSettingsQuery } from './FormArrangement'
 import { useRealtime } from '../lib/realtime'
-import { formatValue, useSettings } from '../lib/settings'
+import { useSettings } from '../lib/settings'
 import { useCapabilities, useIsSystemManager } from '../lib/session'
 import { ChecklistSwitch } from './ChecklistView'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
-import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, touchRowClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
-import { ChevronDown, Star } from '@featherbase/ui-kit'
+import { Button, EmptyState, NARROW_QUERY, Notice, PageHeader, ProblemPage, Select, buttonClasses, cardClasses, inputClasses, pillClasses, useMediaQuery, raisedClasses, headCellClasses, columnJustifyClasses, RowDensityContext, Segmented, TABLE_CLASSES } from '@featherbase/ui-kit'
+import { ChevronDown, ListPager, SortHeading, Star, nextSort, pageRange } from '@featherbase/ui-kit'
 import { tableCanRetire } from './RowRetirement'
 import { PurgeDialog, tableCanPurge } from './PurgeDialog'
 import { GlossaryHelp } from './GlossaryHelp'
-import { fmtCount, fmtINR, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
-import { failureMessage } from '../lib/import-run'
+import { fmtCount, menuItemClasses, MENU_GROUP_CLASSES, MENU_HEADING_CLASSES } from '@featherbase/ui-kit'
 import { ImportConflicts } from './ImportConflicts'
-import { ActionDisclosure } from './ActionDisclosure'
+import { ActionDisclosure } from '@featherbase/ui-kit'
 import { useBacklinks } from '../lib/connections'
 import { AppRecordActions } from './AppRecordActions'
 import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { SavedViewsBar } from './SavedViewsBar'
-import { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
-import { QUICK_FILTER, setPick, splitPicks } from '../lib/narrow'
+import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -52,21 +47,8 @@ import { summableColumn } from '../lib/column-kinds'
 const PAGE = 20
 /** #1289: a square icon toggle, tinted while on. */
 
-// #738: a Show columns row is thumb-sized at phone width even under a mouse
-// (a narrowed window still draws the phone layout), as on any touch screen.
-const PHONE_ROW = 'max-sm:min-h-touch'
 
-/** The pager's "1–20 of 1,23,456", counts Indian-grouped. */
-/** A row a bulk change on a connected Table could not change (#332). */
-interface BulkFailure {
-  row_id: string
-  message: string
-  fields?: Record<string, string>
-}
-
-export function pageRange(start: number, pageSize: number, total: number): string {
-  return `${fmtCount(total === 0 ? 0 : start + 1)}–${fmtCount(Math.min(start + pageSize, total))} of ${fmtCount(total)}`
-}
+export { pageRange }
 
 
 /** The link values a filtered list's new rows start with: each "= one row"
@@ -205,10 +187,8 @@ export function ListView({
   // #1623: Quick Filter opens beside the table on demand. It starts closed, and opens or stays closed as this
   // person last left it on this Table (`narrowOpen` in their settings).
   const [narrowOpen, setNarrowOpen] = useState(false)
-  const [narrowSheet, setNarrowSheet] = useState(false)
   // #1289: Save View… in the View menu opens the saved views' name form.
   const [namingView, setNamingView] = useState(false)
-  const [viewMenuOpen, setViewMenuOpen] = useState(false)
   const [tableScroll, setTableScroll] = useState<HTMLDivElement | null>(null)
   const moreToTheRight = useMoreToTheRight(tableScroll)
   // #1249: the table fits the window, so its scroll bar and the pager stay in view.
@@ -221,19 +201,6 @@ export function ListView({
     ? (exact: Filter[]) =>
         onFiltersChange([...filters.filter((f) => !(f[1] === '=' && exact.some((e) => e[0] === f[0]))), ...exact])
     : null
-  const [colPickerOpen, setColPickerOpen] = useState(false)
-  // #738: the Show columns menu grows into the space below its button and no
-  // further, so it ends on screen; it scrolls inside only when that is short.
-  const colPickerRef = useRef<HTMLDivElement>(null)
-  const [colPickerMax, setColPickerMax] = useState<number | undefined>(undefined)
-  useLayoutEffect(() => {
-    const el = colPickerRef.current
-    if (!colPickerOpen || !el) return
-    const fit = () => setColPickerMax(Math.max(160, window.innerHeight - el.getBoundingClientRect().top - 12))
-    fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [colPickerOpen])
   const [conflictsOpen, setConflictsOpen] = useState(false)
   useEffect(() => setConflictsOpen(false), [table])
   // #859: retired rows are left out unless the person asks to see them.
@@ -250,48 +217,20 @@ export function ListView({
   const stars = useTableStars(starTable)
   const starredOnly = nav?.step.starred === true
   const starFilters: Filter[] = starredOnly ? [['row_id', 'in', stars.ids]] : []
+  // Offered only on a list that is a step of the walk.
   function showStarred(on: boolean) {
-    if (!nav) return
-    const { starred: _, ...rest } = nav.step
-    nav.replace(on ? { ...rest, starred: true } : rest)
+    const { starred: _, ...rest } = nav!.step
+    nav!.replace(on ? { ...rest, starred: true } : rest)
   }
   const ownFilters: Filter[] = [...(baseFilters ?? []), ...(retirable && status === 'retired' ? [['retired_at', '!=', null] as Filter] : [])]
   const pageFilters: Filter[] = [...ownFilters, ...starFilters]
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   const settingsWrite = useRef(Promise.resolve())
-  // UI-012: bulk selection state.
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const selectedAccess = useQueries({ queries: [...selected].map((name) => rowCapabilitiesQuery(table, name)) })
-  // Keep existing bulk refusal/partial-result semantics. A mixed selection
-  // still reaches the server; no mutation is offered when none is authorized.
-  const canBulkDelete = selectedAccess.some((q) => q.data?.delete)
-  const canBulkEdit = selectedAccess.some((q) => q.data?.write)
-  const [bulkField, setBulkField] = useState('')
-  const [bulkValue, setBulkValue] = useState('')
-  const [bulkBusy, setBulkBusy] = useState(false)
-  const [bulkError, setBulkError] = useState<string | null>(null)
-  // #327: bulk delete asks first, like deleting one row or the whole Table.
-  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false)
-  const bulkDeleteButton = useRef<HTMLButtonElement>(null)
-  // Escape closes it wherever focus has wandered, and focus goes back to the
-  // Delete that opened it.
-  useEffect(() => {
-    if (!confirmingBulkDelete || bulkBusy) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setConfirmingBulkDelete(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [confirmingBulkDelete, bulkBusy])
-  useEffect(() => {
-    if (!confirmingBulkDelete) return
-    const opener = bulkDeleteButton.current
-    return () => opener?.focus()
-  }, [confirmingBulkDelete])
   const filterKey = JSON.stringify([pageFilters, filters])
   // #1650: taking a star off changes which rows a starred list has, not what was asked for, so its page stays.
   const askedKey = JSON.stringify([ownFilters, starredOnly, filters])
   useEffect(() => setStart(0), [askedKey])
-  useEffect(() => setSelected(new Set()), [filterKey, start, table])
   // #100 pattern 5 (Access subdatasheets): rows of tables with Sub-table
   // columns expand their child rows inline via a chevron.
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -388,13 +327,6 @@ export function ListView({
   const canShapeColumns = Boolean(
     caps?.manage && !meta.data?.system && !isSystemWritten(meta.data) && !meta.data?.data_source && !isView(meta.data),
   )
-  // The menu (#738): the Table's list columns first, then every other column
-  // the person may read; the column the list leads with (its title, else
-  // Row ID, #792) is always on.
-  const leadingTitle = meta.data ? listLeader(meta.data) : undefined
-  const readableColumns = (meta.data ? dataColumns(meta.data) : []).filter((c) => c !== leadingTitle)
-  const inListChoices = readableColumns.filter((c) => listDefaults.has(c.column_name))
-  const otherChoices = readableColumns.filter((c) => !listDefaults.has(c.column_name))
   // #1282 A4: the person's sort, else the Table's default's, else the Table's own order (the walk asks the same).
   const { shownSort, orderBy } = listOrder(meta.data, sort, td.sort, defaultOrderBy)
 
@@ -437,6 +369,12 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
+  // UI-012: the rows picked for the bulk bar.
+  const scope = JSON.stringify([filterKey, withRetired, start, table])
+  const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data && !list.isError ? rows.map((r) => String(r.row_id)) : undefined)
+  // #540: a refusal names each refused field by its label, and why.
+  const refusal = (err: { message: string; fields?: Record<string, string> }): string =>
+    failureMessage(err, (column) => meta.data?.columns.find((f) => f.column_name === column)?.label ?? column)
   const { ticks, refused: tickRefused } = useListTicks({ table, meta: meta.data, writable: list.data?.writable, reasonOf: refusal, resetOn: `${table} ${filterKey} ${start}` })
   // #1469: asked only when the list shows who created or changed a row.
   const actingMarks = useActingMarks(table, rows.map((row) => String(row.row_id)), columns.some((c) => (PERSON_STAMPS as readonly string[]).includes(c.column_name)), list.dataUpdatedAt)
@@ -446,34 +384,24 @@ export function ListView({
   const described = listFacts.data ?? null
   const factColumns = compact ? [] : described?.facts.columns ?? []
   // #1289 option C: Quick Filter, on a list whose filters the person changes.
-  const narrowLists = useNarrowLists(table, meta.data, Boolean(onFiltersChange) && !noNarrow)
-  const narrowPicks = narrowLists && narrowLists.length ? splitPicks(narrowLists, filters) : null
+  const quickFilter = useQuickFilter({
+    table, meta: meta.data, filters, pageFilters, withRetired, refreshedAt: list.dataUpdatedAt, enabled: Boolean(onFiltersChange) && !noNarrow,
+    open: narrowOpen,
+    // Remembered per person and Table. Before this person's settings arrive a click is ignored, so what they saved wins.
+    onOpenChange: (open) => {
+      if (!settingsLoaded) return
+      setNarrowOpen(open)
+      persist({ narrowOpen: open })
+    },
+    onChange: (next) => onFiltersChange?.(next, { replace: true }),
+    canOpen: true,
+  })
   // #1623: Tree Of All is offered where the Table links to another Table, or another links to it.
   const backlinks = useBacklinks(table, Boolean(meta.data))
   const linksOut = Boolean(meta.data?.columns.some((c) => c.column_type === 'Reference' && c.reference_table && c.reference_table !== table))
     || Boolean(backlinks.data?.backlinks.some((b) => b.table !== table))
-  // One green chip per picked value, as board A draws them; removing one keeps the list's other picks.
   // A saved view or a recent filter is a step of the walk, so it pushes (no `replace`).
   const applyFilters = (next: Filter[]) => onFiltersChange?.(next)
-  const pickedChips = narrowPicks && narrowLists && onFiltersChange
-    ? new Map(narrowPicks.owner.flatMap((i, k) => {
-      if (i === null) return []
-      const list = narrowLists[i]
-      const picked = narrowPicks.picks[i]
-      const values: (string | null)[] = picked === 'none' ? [null] : picked ?? []
-      return [[k, values.map((v) => ({
-        key: v ?? '\u0000none',
-        name: list.label,
-        words: <NarrowPickWords list={list} value={v} />,
-        onRemove: () => onFiltersChange(setPick(narrowLists, filters, i, v === null || !Array.isArray(picked) ? null : picked.filter((x) => x !== v)), { replace: true }),
-      }))] as const]
-    }))
-    : undefined
-  const narrowPanel = (columns: 1 | 2, className?: string) => onFiltersChange && narrowLists && narrowLists.length > 0 && (
-    <NarrowPanel table={table} lists={narrowLists} filters={filters} baseFilters={pageFilters} withRetired={withRetired} refreshedAt={list.dataUpdatedAt}
-      onFiltersChange={(next) => onFiltersChange(next, { replace: true })} columns={columns} className={className} />
-  )
-  const narrowBeside = !narrow && narrowOpen && Boolean(narrowLists?.length)
 
   // #1259: with a record open beside or over the list, ↑/↓ move to the next or previous row and the record
   // follows; #1343 made that the path's walk (useWalkKeys), in the list's order across its pages. Closing the record
@@ -587,10 +515,7 @@ export function ListView({
 
   function toggleSort(field: string) {
     setStart(0)
-    const next: { field: string; dir: 'asc' | 'desc' } =
-      shownSort?.field === field
-        ? { field, dir: shownSort.dir === 'asc' ? 'desc' : 'asc' }
-        : { field, dir: 'asc' }
+    const next = nextSort(shownSort, field)
     setSort(next)
     persist({ sort: next })
   }
@@ -600,15 +525,10 @@ export function ListView({
   const builtInLayout: ListLayout = meta.data?.queue ? 'split' : 'panel'
   const ownLinks = (ownSettings.data?.settings?.links ?? {}) as { as?: 'sections' | 'tree'; fields?: boolean }
   const shownLinks = { as: ownLinks.as ?? td.links?.as ?? 'sections', fields: ownLinks.fields ?? td.links?.fields ?? true }
-  const visible = (defaults: Set<string>, arr: ColumnArrangement) =>
-    (meta.data ? dataColumns(meta.data) : []).map((c) => c.column_name).filter((c) => isShown(c, defaults, arr)).join('\u0000')
   const viewDiffers = Boolean(meta.data) && (
     (!phoneWidth && Boolean(layout) && layout !== (td.layout ?? builtInLayout))
-    || visible(listDefaults, arrangement) !== visible(listDefaults, {})
-    || JSON.stringify(shownSort) !== JSON.stringify(td.sort ?? null)
-    || compact !== (td.compact ?? false)
     || shownLinks.as !== (td.links?.as ?? 'sections') || shownLinks.fields !== (td.links?.fields ?? true)
-    || status !== 'active' || narrowOpen)
+    || listDiffers(meta.data!, td, { arrangement, shownSort, compact, status, narrowOpen }))
   // On a phone the saved layout is the person's own desktop choice, else the default's: never the phone's Table.
   const ownLayout = ownSettings.data?.settings?.layout
   const savedLayout = phoneWidth
@@ -632,123 +552,23 @@ export function ListView({
     setSettingsEpoch((n) => n + 1)
   }
 
-  // UI-013 / #738: switch a column on or off in this person's view (saved
-  // per user). Its checkboxes are the columns of meta.data, so it is there.
-  function toggleColumn(columnName: string, on: boolean) {
-    const next = switchColumn(meta.data!, arrangement, columnName, on, listDefaults)
+  // UI-013 / #738: the columns this person switched on and off, saved per user.
+  function arrange(next: Required<ColumnArrangement>) {
     setArrangement(next)
     persist({ arrangement: next })
   }
-  const columnChoice = (col: { column_name: string; label: string | null }) => {
-    const on = isShown(col.column_name, listDefaults, arrangement)
-    return (
-      <label
-        key={col.column_name}
-        className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-subtle ${PHONE_ROW}`)}
-      >
-        <input
-          type="checkbox"
-          checked={on}
-          // Codex adversarial round 3: not before this person's saved columns are here, so a switch never
-          // replaces choices it could not see yet.
-          disabled={!settingsLoaded}
-          data-testid={`list-col-toggle-${col.column_name}`}
-          onChange={() => toggleColumn(col.column_name, !on)}
-        />
-        {col.label ?? col.column_name}
-      </label>
-    )
-  }
 
-  // UI-012: bulk actions over the selected rows. The server puts each row
-  // through the normal row lifecycle (save / delete) — no side-channel.
-  const editableColumns = (meta.data?.columns ?? []).filter(
-    (f) =>
-      !NO_COLUMN_TYPES.has(f.column_type) &&
-      !['Sub-table', 'Attach', 'Attach Image', 'JSON'].includes(f.column_type) &&
-      !f.read_only &&
-      !f.hidden,
-  )
-
-  function toggleRow(name: string) {
-    setSelected((s) => {
-      const next = new Set(s)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
-
-  async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ['list', table] })
-    setSelected(new Set())
-    setBulkError(null)
-  }
-
-  // #332: one request for the whole selection. On a platform Table it is
-  // all-or-nothing, so a refusal means no row changed. A connected Table's
-  // rows are tried one by one; the ones that failed stay selected, named
-  // with their reasons.
-  function reportPartial(verb: string, done: number, failed: BulkFailure[]) {
-    if (!failed.length) return refresh()
-    setSelected(new Set(failed.map((f) => f.row_id)))
-    setBulkError(
-      `${fmtCount(done)} of ${fmtCount(done + failed.length)} ${verb}. ` +
-        failed.map((f) => `${f.row_id}: ${refusal(f)}`).join('; '),
-    )
-    return queryClient.invalidateQueries({ queryKey: ['list', table] })
-  }
-
-  // #540: a refusal names each refused field by its label, and why.
-  function refusal(err: { message: string; fields?: Record<string, string> }): string {
-    const labels = new Map((meta.data?.columns ?? []).map((f) => [f.column_name, f.label ?? f.column_name]))
-    return failureMessage(err, (column) => labels.get(column) ?? column)
-  }
-
-  async function bulkDelete() {
-    setBulkBusy(true)
-    setBulkError(null)
-    try {
-      const result = await api.post<{ deleted: number; failed?: BulkFailure[] }>(
-        `/api/table/${encodeURIComponent(table)}:bulk-delete`,
-        { rows: [...selected] },
-      )
+  /** The Admin's own answers about the rows a bulk change just made. */
+  async function bulkChanged({ deleted, ids }: { deleted: boolean; ids: string[] }) {
+    if (deleted) {
       // #898: the deleted rows' titles go, so recents stop offering them.
-      const failed = new Set((result.failed ?? []).map((f) => f.row_id))
-      for (const id of selected) if (!failed.has(id)) queryClient.setQueryData(['row-title', table, id], null)
+      for (const id of ids) queryClient.setQueryData(['row-title', table, id], null)
       // The Recent chips ask again, so a deleted row leaves them at once.
       void queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] })
-      await reportPartial('deleted', result.deleted, result.failed ?? [])
-    } catch (err) {
-      setBulkError(err instanceof ApiError ? refusal(err) : 'Bulk delete failed')
-    } finally {
-      setBulkBusy(false)
-      setConfirmingBulkDelete(false)
     }
+    await queryClient.invalidateQueries({ queryKey: ['list', table] })
   }
-
-  async function bulkEdit() {
-    setBulkBusy(true)
-    setBulkError(null)
-    const columnType = editableColumns.find((f) => f.column_name === bulkField)?.column_type
-    const value: unknown =
-      columnType === 'Check'
-        ? ['1', 'true', 'yes'].includes(bulkValue.trim().toLowerCase())
-        : bulkValue === ''
-          ? null
-          : bulkValue
-    try {
-      const result = await api.post<{ changed: number; failed?: BulkFailure[] }>(
-        `/api/table/${encodeURIComponent(table)}:bulk-edit`,
-        { rows: [...selected], values: { [bulkField]: value } },
-      )
-      await reportPartial('changed', result.changed, result.failed ?? [])
-    } catch (err) {
-      setBulkError(err instanceof ApiError ? refusal(err) : 'Bulk edit failed')
-    } finally {
-      setBulkBusy(false)
-    }
-  }
+  const rowTitle = (row: Record<string, unknown>) => meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)
 
   // #1242: what the header's ⋯ More holds. #1623: the list's own actions, then Table Settings, where the Table's
   // design lives, for whoever may change it (the conditions the Table administration group had).
@@ -772,7 +592,7 @@ export function ListView({
           {/* #1276: Explore's totals live on the list: the exact sum of its money
               (or other measure) column over every row the filters keep. */}
           {sumColumn && !withRetired && (
-            <ListSum table={table} filters={[...pageFilters, ...filters]} column={sumColumn} refreshedAt={list.dataUpdatedAt} />
+            <ListTotal table={table} filters={[...pageFilters, ...filters]} column={sumColumn} settings={settings} refreshedAt={list.dataUpdatedAt} />
           )}
           {meta.data?.data_source && (
             <span
@@ -835,9 +655,6 @@ export function ListView({
           </Notice>
         </div>
       )}
-      {/* #327: the same confirmation as Delete Table and a form's Delete —
-          labelled, Escape-dismissable, Cancel first — naming how many rows
-          go. Whatever the server answers shows in the bulk bar afterwards. */}
       {purging && (
         <PurgeDialog
           table={table}
@@ -848,47 +665,6 @@ export function ListView({
             setSelected(new Set())
           }}
         />
-      )}
-      {confirmingBulkDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4"
-          onClick={() => !bulkBusy && setConfirmingBulkDelete(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-delete-title"
-            className={raisedClasses('w-full max-w-md p-4')}
-            data-testid="bulk-delete-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="bulk-delete-title" className="mb-2 text-base font-semibold text-ink">
-              Delete {fmtCount(selected.size)} row{selected.size === 1 ? '' : 's'}?
-            </h2>
-            <p className="mb-3 text-sm text-ink-muted">
-              The selected rows will be permanently deleted. This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                autoFocus
-                onClick={() => setConfirmingBulkDelete(false)}
-                disabled={bulkBusy}
-                className={buttonClasses()}
-                data-testid="bulk-delete-cancel"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={bulkDelete}
-                disabled={bulkBusy}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })}
-                data-testid="bulk-delete-confirm"
-              >
-                {bulkBusy ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
       {onFiltersChange && <SavedViewsBar table={table} filters={filters} layout={layout} onApply={onApplyView ?? applyFilters} naming={namingView} onNamingChange={setNamingView} />}
       {onFiltersChange && <RecentStrip table={table} meta={meta.data} withRetired={withRetired} onApply={applyFilters} />}
@@ -931,20 +707,11 @@ export function ListView({
               Add filter
               <ChevronDown aria-hidden data-chevron size={18} />
             </Button>
-            {/* #1623: Quick Filter opens its lists beside the table, remembered per person and Table, or as a sheet on
-                a phone. Before this person's settings arrive a click is ignored, so what they saved wins. */}
-            {Boolean(narrowLists?.length) && (narrow
-              ? <Button aria-expanded={narrowSheet} onClick={() => setNarrowSheet(true)} data-testid="narrow-sheet-open" className="whitespace-nowrap">{QUICK_FILTER}</Button>
-              : <Button aria-expanded={narrowOpen} onClick={() => {
-                  if (!settingsLoaded) return
-                  setNarrowOpen(!narrowOpen)
-                  persist({ narrowOpen: !narrowOpen })
-                }} data-testid="narrow-toggle"
-                  className={`whitespace-nowrap ${narrowOpen ? 'bg-action-tint text-action' : ''}`}>{QUICK_FILTER}</Button>)}
+            {/* #1623: Quick Filter opens its lists beside the table, or as a sheet on a phone. */}
+            {quickFilter.button}
             {/* #1289: the active filters as big chips, in this same row. */}
             <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
-              picked={pickedChips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
-              onClearAll={narrowPicks && narrowPicks.base.length === 0 ? () => onFiltersChange([], { replace: true }) : undefined}
+              {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
               flow />
           </>
         )}
@@ -952,46 +719,31 @@ export function ListView({
         {/* Level with the boxes' controls, below their labels (a text-xs line and gap-0.5). */}
         <div className={`ml-auto flex max-w-full flex-wrap items-end gap-2 ${onFiltersChange && meta.data && hasFieldBoxes(meta.data) ? 'mt-[1.125rem]' : ''}`} data-testid="list-view-tools">
           {/* #1242 (admin-lists 2-3), #1623: how the list is drawn, then the other ways to see this Table. */}
-          <div className="relative">
-          <ActionDisclosure label="Views" open={viewMenuOpen} onOpenChange={setViewMenuOpen}>
-          {layout && onLayoutChange && <div className={MENU_GROUP_CLASSES}>
-            <p className={MENU_HEADING_CLASSES} aria-hidden>Layout</p>
-            <LayoutSwitch value={layout} onChange={onLayoutChange} />
-          </div>}
-          {/* #1348: Comfortable is the default; #1282 A4: this person's own choice, else the Table's default. */}
-          <div className={MENU_GROUP_CLASSES}>
-            <p className={MENU_HEADING_CLASSES} aria-hidden>Rows</p>
-            <Segmented label="Rows" value={compact ? 'compact' : 'comfortable'}
-              options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact Rows' }]}
-              onChange={(value) => {
-                setOwnCompact(value === 'compact')
-                persist({ compact: value === 'compact' })
-              }} />
-          </div>
-          <div className={MENU_GROUP_CLASSES}>
-          <button type="button" className={menuItemClasses()} aria-expanded={colPickerOpen} data-testid="list-columns"
-            onClick={() => { setViewMenuOpen(false); setColPickerOpen((o) => !o) }}>
-            Choose Columns…
-          </button>
+          <ViewsMenu compact={compact}
+            onCompact={(next) => {
+              setOwnCompact(next)
+              persist({ compact: next })
+            }}
+            // Codex adversarial round 3: not before this person's saved columns are here, so a switch never replaces
+            // choices it could not see yet.
+            columns={{ meta: meta.data, defaults: listDefaults, arrangement, disabled: !settingsLoaded, onChange: arrange }}
+            before={layout && onLayoutChange && <div className={MENU_GROUP_CLASSES}>
+              <p className={MENU_HEADING_CLASSES} aria-hidden>Layout</p>
+              <LayoutSwitch value={layout} onChange={onLayoutChange} />
+            </div>}
+            more={(close) => <>
           {/* #910 checklist 19; #1623: only where the Table links to or from another, so there is a tree to show. */}
           {linksOut && (
             <button type="button" className={menuItemClasses()} aria-pressed={treeOn} data-testid="tree-of-all"
-              onClick={() => { setViewMenuOpen(false); setTree(!treeOn) }}>
+              onClick={() => { close(); setTree(!treeOn) }}>
               Tree Of All
             </button>
           )}
           {onFiltersChange && filters.length > 0 && (
-            <button
-              type="button"
-              className={menuItemClasses()}
-              data-testid="save-view-open"
-              onClick={() => {
-                setViewMenuOpen(false)
-                setNamingView(true)
-              }}
-            >
-              Save View…
-            </button>
+            <SaveViewItem onSelect={() => {
+              close()
+              setNamingView(true)
+            }} />
           )}
           {/* #1021: keep the list's filters as a view links can name. #1623 checklist 10: under Views, not More. */}
           {canSaveAsView && <SaveAsView table={table} filters={filters} />}
@@ -1039,7 +791,8 @@ export function ListView({
           {/* Checklist needs a Sub-table whose row table has a Check column —
               the component renders nothing when the shape is absent. */}
           <ChecklistSwitch table={table} meta={meta.data} />
-          </div>
+          </>}
+            after={(close) => <>
           {/* #1282 A4 (UI owner): the Table's managers make their whole view the Table's default; anyone whose view
               differs from it goes back to it. */}
           {/* In a group of their own below the other views, set apart by space only (UI owner, #1348's no-lines rule). */}
@@ -1047,135 +800,35 @@ export function ListView({
             <div role="group" aria-label="Table default" className={MENU_GROUP_CLASSES} data-testid="view-menu-defaults">
             {canShapeColumns && meta.data && settingsLoaded && !ownSettings.isPending && (
               <button type="button" className={menuItemClasses()} data-testid="make-table-default"
-                onClick={() => { setViewMenuOpen(false); setColPickerOpen(false); setConfirmingDefault(true) }}>
+                onClick={() => { close(); setConfirmingDefault(true) }}>
                 Make This the Table's Default…
               </button>
             )}
             {viewDiffers && (
-              <button type="button" className={menuItemClasses()} data-testid="reset-table-default"
-                onClick={() => { setViewMenuOpen(false); void resetView() }}>
-                Reset to the Table's Default
-              </button>
+              <ResetViewItem onSelect={() => { close(); void resetView() }} />
             )}
             </div>
           )}
-          </ActionDisclosure>
+          </>} />
           {confirmingDefault && meta.data && (
             <TableDefaultDialog table={table} view={asDefault()} words={describeView(meta.data, asDefault())} onClose={() => setConfirmingDefault(false)} />
           )}
-            {colPickerOpen && (
-              <div
-                // #581: on a phone the button starts the wrapped toolbar,
-                // so the pop-up opens from its left edge; from sm up it
-                // lines up with the button's right edge as before.
-                ref={colPickerRef}
-                role="group"
-                aria-label="Choose Columns"
-                className={raisedClasses('absolute left-0 top-full z-10 mt-1 max-h-[calc(100dvh-12rem)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto p-2 sm:left-auto sm:right-0')}
-                style={colPickerMax ? { maxHeight: colPickerMax } : undefined}
-                data-testid="list-columns-popup"
-              >
-                {/* The leading column names each row, so it is always on. */}
-                <label className={touchRowClasses(`flex items-center gap-2 rounded px-2 py-1 text-sm text-ink-muted ${PHONE_ROW}`)}>
-                  <input type="checkbox" checked disabled data-testid={`list-col-toggle-${leadingTitle?.column_name ?? 'row_id'}`} />
-                  {leadingTitle ? (leadingTitle.label ?? leadingTitle.column_name) : 'Row ID'}
-                </label>
-                {inListChoices.map(columnChoice)}
-                {otherChoices.length > 0 && (
-                  <div
-                    className="mt-1 px-2 pb-1 pt-2 text-xs text-ink-subtle"
-                    data-testid="list-columns-divider"
-                  >
-                    Not in the list by default
-                  </div>
-                )}
-                {otherChoices.map(columnChoice)}
-                <div className="mt-1 flex justify-end">
-                  <button type="button" className={buttonClasses()} data-testid="list-columns-done" onClick={() => setColPickerOpen(false)}>Done</button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
       {onFiltersChange && meta.data && addFilterOpen && (
         <FilterBar meta={meta.data} filters={filters} onChange={onFiltersChange} onLinkedAdded={() => setAddFilterOpen(false)} chips={false} />
       )}
-      {selected.size > 0 && !isRowsReadOnly(meta.data) && (
-        <div
-          className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-action-tint px-3 py-2 text-sm"
-          data-testid="bulk-bar"
-        >
-          <span className="font-medium text-ink" data-testid="bulk-count">
-            {fmtCount(selected.size)} selected
-          </span>
-          {canBulkDelete && <button
-            ref={bulkDeleteButton}
-            onClick={() => setConfirmingBulkDelete(true)}
-            disabled={bulkBusy}
-            className={buttonClasses({ variant: 'danger' })}
-            data-testid="bulk-delete"
-          >
-            Delete rows
-          </button>}
-          <button onClick={() => setSelected(new Set())} disabled={bulkBusy} className={buttonClasses()}>Clear selection</button>
-          {canBulkEdit && <span className="flex flex-wrap items-center gap-2">
-            <select
-              value={bulkField}
-              onChange={(e) => setBulkField(e.target.value)}
-              className={inputClasses('w-40')}
-              aria-label="Field to edit"
-              data-testid="bulk-edit-field"
-            >
-              <option value="">Edit field…</option>
-              {editableColumns.map((f) => (
-                <option key={f.column_name} value={f.column_name}>
-                  {f.label ?? f.column_name}
-                </option>
-              ))}
-            </select>
-            {bulkField && (
-              <>
-                <input
-                  value={bulkValue}
-                  onChange={(e) => setBulkValue(e.target.value)}
-                  placeholder="New value"
-                  className={inputClasses('w-40')}
-                  aria-label="New value"
-                  data-testid="bulk-edit-value"
-                />
-                <button
-                  onClick={bulkEdit}
-                  disabled={bulkBusy}
-                  className={buttonClasses({ variant: 'primary' })}
-                  data-testid="bulk-edit-apply"
-                >
-                  Apply
-                </button>
-              </>
-            )}
-          </span>}
-          {canPurge && <button
-            onClick={() => setPurging(true)}
-            disabled={bulkBusy}
-            className={buttonClasses({ variant: 'danger' })}
-            data-testid="bulk-purge"
-          >
+      {meta.data && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={setSelected} onChanged={bulkChanged}
+        nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? rowTitle(row) : id }}
+        // #859: a System Manager may delete the selection permanently.
+        more={(busy) => canPurge && (
+          <button onClick={() => setPurging(true)} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-purge">
             Delete With History…
-          </button>}
-          {bulkError && (
-            <span className="text-xs text-negative" data-testid="bulk-error">
-              {bulkError}
-            </span>
-          )}
-        </div>
-      )}
+          </button>
+        )} />}
       <TickRefused table={table} refused={tickRefused} />
       <ListTicksContext.Provider value={ticks}>
-      {/* #1289 option C (board A): the panel left of the rows, 18px apart. */}
-      <div className={narrowBeside ? 'flex items-start gap-[18px]' : undefined}>
-      {narrowBeside && narrowPanel(2, 'min-w-[300px] flex-[0_1_576px]')}
-      <div className={narrowBeside ? 'min-w-0 flex-[1_1_520px]' : undefined}>
+      <QuickFilterBeside panel={quickFilter.panel}>
       {treeOn ? (
         <div className="flex min-h-0 items-start gap-3" data-testid="list-tree">
           <div className={cardClasses('min-w-0 flex-1 p-3')}>
@@ -1257,35 +910,11 @@ export function ListView({
               {expandable && <th className={headCellClasses({ first: true, className: 'w-7 px-0' })} />}
               {!isRowsReadOnly(meta.data) && (
                 <th className={headCellClasses({ first: !expandable, className: 'w-8' })}>
-                  <label className="cursor-pointer">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all rows"
-                      data-testid="select-all"
-                      checked={rows.length > 0 && rows.every((r) => selected.has(String(r.row_id)))}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked ? new Set(rows.map((r) => String(r.row_id))) : new Set(),
-                        )
-                      }
-                    />
-                  </label>
+                  <SelectAllRows ids={rows.map((r) => String(r.row_id))} selected={selected} onSelect={setSelected} />
                 </th>
               )}
               <th className={headCellClasses({ first: !expandable && isRowsReadOnly(meta.data), className: 'w-6 pr-0' })}><span className="sr-only">Star</span></th>
-              {columns.map((col, i) => (
-                <th key={col.column_name} className={headCellClasses({ kind: columnKind(col), className: `p-0 ${i === 0 ? 'sticky left-0 z-[3]' : ''}` })}>
-                  <button
-                    className={`flex h-9 w-full items-center px-3 font-medium text-ink-subtle hover:text-ink ${columnJustifyClasses(columnKind(col))}`}
-                    data-testid={`col-${col.column_name}`}
-                    onClick={() => toggleSort(col.column_name)}
-                  >
-                    {/* The sort arrow sits outside the clip, so it always shows. */}
-                    <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>{col.label}</OneLine>
-                    {shownSort?.field === col.column_name && <span className="shrink-0 whitespace-pre">{shownSort.dir === 'asc' ? ' ↑' : ' ↓'}</span>}
-                  </button>
-                </th>
-              ))}
+              {columns.map((col, i) => <SortHeading key={col.column_name} column={col} first={i === 0} sort={shownSort} onSort={toggleSort} />)}
               {/* #1340: the app's columns, after the Table's own; worked out, so not sortable. */}
               {factColumns.map((c) => (
                 <th key={`fact-${c.key}`} className={headCellClasses()} data-testid={`fact-col-${c.key}`}>
@@ -1307,7 +936,7 @@ export function ListView({
                 starTable={starTable}
                 columns={columns}
                 settings={settings}
-                title={meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)}
+                title={rowTitle(row)}
                 selected={selected.has(String(row.row_id))}
                 onToggleSelect={() => toggleRow(String(row.row_id))}
                 selectable={!isRowsReadOnly(meta.data)}
@@ -1346,52 +975,10 @@ export function ListView({
       {moreToTheRight && <MoreColumnsHint box={tableScroll} />}
       </div>
       )}
-      {/* #1242 (admin-lists 6): "1–50 of 120" on the left, then Prev and Next. #1623: only when there is
-          another page, or this one is not the first (Codex review, round 8); one page needs none of it. */}
-      {(total > PAGE || start > 0) && <div className="mt-3 flex items-center gap-3 text-sm">
-        <span className="text-[13px] text-ink-subtle" data-testid="page-info">
-          {pageRange(start, PAGE, total)}
-        </span>
-        <>
-        <button
-          disabled={start === 0}
-          onClick={() => setStart((s) => Math.max(0, s - PAGE))}
-          data-testid="prev-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Prev
-        </button>
-        <button
-          disabled={start + PAGE >= total}
-          onClick={() => setStart((s) => s + PAGE)}
-          data-testid="next-page"
-          className={buttonClasses({ className: 'disabled:opacity-40' })}
-        >
-          Next
-        </button>
-        </>
-      </div>}
-      </div>
-      </div>
+      <ListPager start={start} pageSize={PAGE} total={total} onStart={setStart} />
+      </QuickFilterBeside>
       </ListTicksContext.Provider>
-      {narrowSheet && narrow && (
-        <div className="fixed inset-0 z-50 bg-scrim/40" onClick={() => setNarrowSheet(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={QUICK_FILTER}
-            className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3 rounded-t-card bg-surface p-4 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-            data-testid="narrow-sheet"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">{QUICK_FILTER}</h2>
-              <Button onClick={() => setNarrowSheet(false)} data-testid="narrow-sheet-done">Done</Button>
-            </div>
-            <div className="min-h-0 overflow-y-auto">{narrowPanel(1)}</div>
-          </div>
-        </div>
-      )}
+      {quickFilter.sheet}
     </div>
   )
 }
@@ -1414,34 +1001,4 @@ function StarredCount({ table, ids, filters, withRetired, refreshedAt }: {
     queryFn: () => listResource(table, { filters: asked, fields: ['row_id'], with_retired: withRetired, limit_page_length: 1 }).then((r) => r.total),
   })
   return ids.length > 0 && count.data ? <> {fmtCount(count.data)}</> : null
-}
-
-/** #1276: the exact total of one column over a list's filters, from the server's
- *  scoped aggregate, never a sum of the page that happened to load. */
-function ListSum({ table, filters, column, refreshedAt }: {
-  table: string
-  filters: Filter[]
-  column: { column_name: string; label: string; column_type: string }
-  /** When the list's rows last arrived: the sum follows every refresh of them. */
-  refreshedAt: number
-}) {
-  const settings = useSettings()
-  const filterKey = JSON.stringify(filters)
-  const sum = useQuery({
-    // Keyed to the list's last refresh, so an edit, a delete or realtime refreshes the sum
-    // too, without anything that awaits the list's refresh also waiting for it.
-    queryKey: ['list-sum', table, filterKey, column.column_name, refreshedAt],
-    placeholderData: keepPreviousData,
-    retry: false,
-    queryFn: () => api.get<{ count: number; sum: string | null }>(
-      `/api/table/${encodeURIComponent(table)}:aggregate?filters=${encodeURIComponent(filterKey)}&sum=${encodeURIComponent(column.column_name)}`),
-  })
-  if (sum.data?.sum == null) return null
-  return (
-    <span className="text-xs text-ink-muted" data-testid="list-sum">
-      {/* A total answers "how big is this?": Indian grouping, the readable ₹ ladder for money (ADR 750). */}
-      Σ {column.label}: {column.column_type !== 'Currency' ? fmtCount(Number(sum.data.sum), column.column_type === 'Int' ? 0 : settings.float_precision)
-        : settings.currency === 'INR' ? fmtINR(Number(sum.data.sum)) : formatValue('Currency', Number(sum.data.sum), settings)}
-    </span>
-  )
 }

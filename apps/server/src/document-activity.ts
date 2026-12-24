@@ -6,8 +6,15 @@ import { tableRelation } from './table-engine'
 import { AppError } from './errors'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { anyTableLinkCount } from './any-table-link'
-import { actorNames } from './actor-names'
+import { actorNames, namesFor } from './actor-names'
+import { openablePeople } from './people-directory'
+import { personLabels } from './person-labels'
+import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
+import { hiddenNotesLeftOut } from './private-notes'
+import { countingShares } from './permissions'
+import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
+import type { SharingEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -22,6 +29,7 @@ export const ROW_ID_HOLDERS = [
   { relation: 'change_proposal', tableColumn: 'target_table', nameColumn: 'target_row' },
   { relation: 'change_proposal', tableColumn: 'target_table', nameColumn: 'result_row' },
   { relation: 'comment', tableColumn: 'ref_table', nameColumn: 'ref_name' },
+  { relation: 'conversation_follow', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'data_scope', tableColumn: 'allow_table', nameColumn: 'for_value' },
   { relation: 'email_queue', tableColumn: 'ref_table', nameColumn: 'reference_name' },
   { relation: 'file', tableColumn: 'ref_table', nameColumn: 'ref_name' },
@@ -48,6 +56,12 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     where old.ref_table = ${table} and old.ref_name = ${oldId}
       and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} t
                   where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag = old.tag)`
+  // #1654: likewise someone's choice to follow the target id's conversation; the renamed row's own choice stands.
+  await tx`
+    delete from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} t
+    where t.ref_table = ${table} and t.ref_name = ${newId}
+      and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} old
+                  where old.ref_table = ${table} and old.ref_name = ${oldId} and old.person = t.person)`
   // #1650: likewise a person's star left on the target id.
   await tx`
     delete from ${tx(`${PLATFORM_SCHEMA}.starred_record`)} old
@@ -63,14 +77,15 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
 // Internal callers must authorize and lock the source row first. Counts may
 // include hidden activity, but never expose its values or another row's ID.
 // A row with any of these is refused deletion, so no one's work is lost
-// (#321; app rows have always been).
+// (#321; app rows have always been). #1661: that it was once shared is no one's work, and anyone who opens a row
+// may share it, so neither that history nor a share that has ended holds it back; a share in force does.
 export async function retainedActivityCounts(tx: typeof sql, table: string, rowId: string) {
   const [counts] = await tx`
     select (select count(*)::int from comment where ref_table = ${table} and ref_name = ${rowId}) as comments,
            (select count(*)::int from version where ref_table = ${table} and ref_name = ${rowId}
-              and data->>'created' is distinct from 'true') as versions,
+              and data->>'created' is distinct from 'true' and data->'sharing' is null) as versions,
            (select count(*)::int from file where ref_table = ${table} and ref_name = ${rowId}) as files,
-           (select count(*)::int from share where share_table = ${table} and share_name = ${rowId}) as shares`
+           (select count(*)::int from share_in_force where share_table = ${table} and share_name = ${rowId}) as shares`
   return { comments: Number(counts.comments), versions: Number(counts.versions),
     files: Number(counts.files), shares: Number(counts.shares) }
 }
@@ -84,8 +99,8 @@ const KINDS: Record<string, [string, string]> = {
 // #859: what a refused delete offers, on a Table whose rows can be retired.
 export const RETIRE_INSTEAD = 'Retire it instead to take it out of use and keep its history.'
 // #1060: a grant is never retired, since retiring never changes who may see
-// what. It ends in the permission matrix, which keeps its history (#1034).
-export const UNTICK_INSTEAD = 'To end the grant, untick it in the permission matrix: its history stays.'
+// what. It ends under Who Can Use It on the Table's Settings, which keeps its history (#1034).
+export const UNTICK_INSTEAD = "To end the grant, untick it under Who Can Use It in the Table's Settings: its history stays."
 
 /** What a refused delete of a row of `table` offers instead, if anything. */
 export type DeleteInstead = { advice: string; fields: Record<string, string> } | null
@@ -125,19 +140,23 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
-  const visibleFields = new Set(Object.keys(visibleDoc))
-  const [comments, versions] = await Promise.all([
-    // #1469: with who really wrote it, for a comment made by a tester acting as its author.
-    sql`select c.row_id, c.content, c.created_by, c.created_at, a.tester, a.person from comment c
-        left join act_as_change a on a.ref_table = 'Comment' and a.ref_name = c.row_id and a.kind = 'created'
-        where c.ref_table = ${table} and c.ref_name = ${name} order by c.created_at asc`,
+  // #1654: a hidden column is the Table's own bookkeeping: that the record was edited is said, not its values.
+  const bookkeeping = new Set((await getMeta(table)).columns.filter((column) => column.hidden).map((column) => column.column_name))
+  const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
+  const [comments, everyVersion] = await Promise.all([
+    sql`select ${COMMENT_COLUMNS()} from comment
+        where comment.ref_table = ${table} and comment.ref_name = ${name} and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
   ])
+  // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
+  const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
+  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, table, name)))
+    ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
   // #829: the row's own creator is resolved too. A source-bound row has none.
-  const ids = [...new Set([...comments, ...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
+  const ids = [...new Set([...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
   // #1224: one helper names people, service accounts and system steps alike.
   const names = await actorNames(ids)
   const withAuthor = (entry: Record<string, unknown>) => ({
@@ -145,13 +164,14 @@ export async function documentActivity(table: string, name: string, user: string
     author_name: names.get(String(entry.created_by)) ?? 'Unknown person',
   })
   // #1469: a change made while acting names the tester and the person acted as.
-  const acted = [...versions.flatMap((version) => (version.data as { acting?: ActingMark } | null)?.acting ?? []),
-    ...comments.filter((comment) => comment.tester).map((comment) => ({ tester: String(comment.tester), person: String(comment.person) }))]
+  const acted = versions.flatMap((version) => (version.data as { acting?: ActingMark } | null)?.acting ?? [])
   const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
   const marks = new Map(acted.map((mark) => [mark.tester + mark.person, { tester: mark.tester, person: mark.person,
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
+  // #1661: whom the row was shared with, by name.
+  const sharedNames = await namesFor(user, [], versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -164,6 +184,7 @@ export async function documentActivity(table: string, name: string, user: string
         ...(data?.undo ? { undo: data.undo } : {}),
         // #859: who retired or reactivated the row, and why.
         ...(data?.retirement ? { retirement: data.retirement } : {}),
+        ...(data?.sharing ? { sharing: { ...data.sharing, person_name: sharedNames.get(data.sharing.person) ?? 'Unknown person' } } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },
@@ -171,5 +192,20 @@ export async function documentActivity(table: string, name: string, user: string
   })
   // #829: who made the row, and when, opens its Activity.
   const created = withAuthor({ created_by: visibleDoc.created_by, created_at: visibleDoc.created_at })
-  return { created, comments: comments.map(({ tester, person, ...comment }) => ({ ...withAuthor(comment), ...(tester ? { acting: marks.get(String(tester) + String(person)) } : {}) })), versions: visibleVersions }
+  const shaped = await shapeComments(comments, user)
+  // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
+  // everyone (#1771), and a link to whoever may open them.
+  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
+  const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
+  const [labels, openable] = await Promise.all([personLabels([...shown, ...changedPeople], user), openablePeople([...shown, ...changedPeople], user)])
+  const changedNames = await namesFor(user, [], changedPeople)
+  const people = Object.fromEntries([
+    ...shown.map((id) => [id, { can_open: false }] as const),
+    ...changedPeople.map((id) => [id, { can_open: false, name: changedNames.get(id) ?? 'Unknown person' }] as const),
+    ...[...labels].map(([id, label]) => [id, { can_open: openable.has(id), label, ...(changedNames.has(id) ? { name: changedNames.get(id) } : {}) }] as const),
+  ])
+  return {
+    created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,
+    comments: shaped,
+  }
 }

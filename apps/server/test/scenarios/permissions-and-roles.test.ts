@@ -309,34 +309,6 @@ describe('permissions-and-roles', () => {
     })
   })
 
-  scenario('Shared with someone outside the role grant', async ({ admin, createUser }, step) => {
-    let memos!: ReturnType<typeof tableRef>
-    let user!: TestClient
-    await step('a table "Memos" with rows "M-1" and "M-2"', async () => {
-      memos = await makeTable(admin, { name: 'Memos', id_pattern: 'prompt', columns: ['body'] })
-      await admin.post(memos.url, { row_id: 'M-1', body: 'first memo' })
-      await admin.post(memos.url, { row_id: 'M-2', body: 'second memo' })
-    })
-    await step('the user has no write grant on "Memos"', async () => {
-      user = await createUser({ roles: [] })
-      expect(await sql`select 1 from permission where ref_table = 'Memos'`).toHaveLength(0)
-    })
-    await step('a System Manager shares "M-1" with the user for editing', async () => {
-      const manager = await createUser({ roles: ['System Manager'] })
-      await manager.post('/api/save_row', { table: 'Share', row: { share_table: 'Memos', share_name: 'M-1', person: user.user, read: true, write: true } })
-    })
-    await step('the user can edit "M-1"', async () => {
-      const row = await admin.get<Row>(memos.rowUrl('M-1'))
-      await patchDoc(user, memos.rowUrl('M-1'), { updated_at: row.updated_at, body: 'edited by sharee' })
-      expect((await admin.get<Row>(memos.rowUrl('M-1'))).body).toBe('edited by sharee')
-    })
-    await step('the user cannot edit "M-2"', async () => {
-      const other = await admin.get<Row>(memos.rowUrl('M-2'))
-      await expectApiError(patchDoc(user, memos.rowUrl('M-2'), { updated_at: other.updated_at, body: 'not mine' }), { status: 403 })
-      expect((await admin.get<Row>(memos.rowUrl('M-2'))).body).toBe('second memo')
-    })
-  })
-
   scenario('A sensitive column is hidden', async ({ admin, createUser }, step) => {
     let employees!: ReturnType<typeof tableRef>
     let user!: TestClient

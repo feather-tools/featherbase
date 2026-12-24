@@ -12,7 +12,7 @@ import { parseCsv, serializeCsv } from '../src/sources/csv'
 import { csvFolderDriver } from '../src/sources/csv-driver'
 import { invalidateSources } from '../src/sources/registry'
 import type { Binding, SourceFilter } from '../src/sources/types'
-import { expectRefused, expectStatus } from './fixtures'
+import { expectApiError, expectRefused, expectStatus } from './fixtures'
 
 let dir: string
 
@@ -417,6 +417,11 @@ describe('Read and write through a connected table: a folder of CSV files', () =
     expect(await codes([['store_code', '>=', 'KKL']])).toEqual(['KKL', 'TVM'])
     const count = (await admin.get(`/api/table/${enc}:count?filters=${encodeURIComponent('[["city","like","%a%"]]')}`)) as { count: number }
     expect(count.count).toBe(2)
+    // a hand-made value that isn't plain is refused, not a failure, and never ignored
+    for (const filter of [['city', '=', { toString: 1 }], ['store_code', 'not in', 'TVM']])
+      await expectApiError(admin.get(`/api/table/${enc}?filters=${encodeURIComponent(JSON.stringify([filter]))}`), {
+        status: 400, type: 'BadRequestError', message: expect.stringContaining(`${String(filter[0])}'s filter value`),
+      })
   })
 
   test('rows can be counted by a column, read straight from the file', async ({ admin }) => {

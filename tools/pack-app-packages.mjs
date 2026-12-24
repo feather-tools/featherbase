@@ -73,7 +73,7 @@ export const APP_PACKAGES = [
 /** The UI kit's subpaths a package may not import (`featherbase validate` refuses them): never packed. ./icons
  *  has no run-time module, and a page importing ./format would bundle its own copy; the kit's name gives both.
  *  A component test still reaches them through the test kit. A new subpath is packed or named here. */
-export const KIT_PLATFORM_ONLY = ['./styles.css', './theme', './format', './icons', './hierarchy', './sidebar']
+export const KIT_PLATFORM_ONLY = ['./styles.css', './theme', './format', './icons', './hierarchy', './sidebar', './tab-memory', './realtime', './import']
 
 /** A text's checksum, whatever line endings the checkout wrote (dev.mjs's check reads files the same way). */
 export const textDigest = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex')

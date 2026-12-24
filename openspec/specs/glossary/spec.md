@@ -38,8 +38,11 @@ definition.
 ### Requirement: Help where the word appears
 
 A Table or column that a term describes SHALL offer that term's meaning where
-its name appears, without leaving the page. A Table or column no term
-describes SHALL offer nothing.
+its name appears, without leaving the page. An app's page SHALL be able to
+offer the same beside any word, by its Table, its column or the word itself,
+with nothing declared. Where there is no term, it SHALL offer nothing. The
+help SHALL link to the glossary only for a person who can use the Admin, and in
+a new tab from an app's page.
 
 #### Scenario: A column's meaning in place
 
@@ -47,6 +50,22 @@ describes SHALL offer nothing.
   means
 - **THEN** the "Shelf Lead" term opens beside the field, and the fields no
   term describes offer no help
+
+#### Scenario: A word's meaning on an app's page
+
+```gherkin
+Given a shelf-planning app that defines "Shelf Lead" for a shelf assignment's job, and "Coverage"
+And its page offers help beside "Job", "Coverage" and "Rota"
+When Asha, who cannot use the Admin, opens the page
+Then there is help beside "Job" and "Coverage", and none beside "Rota"
+When she asks what "Job" means
+Then the meaning of "Shelf Lead" opens on the page, with no link to the glossary
+And "Shelf Lead" there is a link
+When she opens it
+Then the term's record is shown inside the app, and the help is closed
+When a System Manager asks the same
+Then the help links to "Shelf Lead" in the glossary, which opens in a new tab
+```
 
 ### Requirement: Instances add and reword terms
 

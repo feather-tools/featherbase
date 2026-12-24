@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Mockups for #1654 (comments for every app). Pictures are of comments.html, drawn with the look kit. Made-up names only. -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Deep Do Threads Go?</title>
+<link rel="stylesheet" href="../../../../packages/ui-kit/look-kit/featherbase-look.css">
+<style>
+  /* Layout only. */
+  .read { max-width: 60rem; display: grid; gap: 1.25rem; }
+  .shot { width: 100%; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .side-shot { width: 15.75rem; display: block; border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
+  .beside { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+  .beside > :last-child { flex: 1 1 18rem; }
+  ul.fb-text, ol.fb-text { padding-left: 1.25rem; display: grid; gap: 0.375rem; }
+</style>
+</head>
+<body>
+<main class="fb-page fb-page--alone"><div class="read">
+  <header class="fb-page-header">
+    <div class="fb-page-header-row"><div class="fb-page-header-lead"><h1 class="fb-title">How Deep Do Threads Go?</h1></div></div>
+    <div class="fb-status">Question 1 of 6. Siraj chose A, 22-Dec-2026.</div>
+  </header>
+  <h2 class="fb-section-title">A. One Level, Folded <span class="fb-pill fb-pill--positive">Recommended</span></h2>
+  <ul class="fb-text"><li>A comment has one thread under it. Every reply goes in that thread, in order.</li><li>This is how Discord threads work: a thread has no threads inside it.</li><li>Folded, it takes one line: Show 3 Replies.</li></ul>
+  <img class="shot" src="shots/thread-folded.png" alt="A comment with its thread folded">
+  <img class="shot" src="shots/thread-one.png" alt="The same thread opened">
+  <h2 class="fb-section-title">B. Replies Inside Replies</h2>
+  <ul class="fb-text"><li>You see exactly which reply answers which.</li><li>Each step moves further right, and the newest reply can be anywhere in the tree.</li></ul>
+  <img class="shot" src="shots/thread-nested.png" alt="The same replies nested three deep">
+  <h2 class="fb-section-title">Why A</h2>
+  <p class="fb-text">Things get buried when there are many places to look. With one level, the newest reply is always last.</p>
+</div></main>
+</body>
+</html>

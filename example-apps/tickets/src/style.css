@@ -14,32 +14,42 @@
 * { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: hidden; }
 body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font: var(--text-control)/1.45 var(--font-sans); }
-button, input, select, textarea { font: inherit; }
-button, a, input, select, textarea, summary { outline-offset: 2px; }
-:is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--color-focus); }
-button { cursor: pointer; }
-button:disabled { cursor: not-allowed; opacity: .48; }
-a { color: var(--color-action); text-underline-offset: 3px; }
-h1, h2, h3, h4, p { overflow-wrap: anywhere; }
-h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; }
-h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--color-ink); }
-/* A section heading after a control or a block gets room above it. */
-:is(button, details, .request-body, .card) + h3 { margin-top: 18px; }
-h4 { margin: 4px 0; font-size: 13px; font-weight: 650; }
-p { margin: 6px 0; line-height: 1.6; }
-small, .fine { font-size: 12px; color: var(--color-ink-subtle); line-height: 1.6; }
-.muted { color: var(--color-ink-muted); line-height: 1.6; }
+/* Everything below styles Tickets' own parts, plain buttons and headings included. It stops at a part the platform
+   draws (.platform-part; #1654: the comments), which brings its own look: this sheet is above the platform's
+   (ADR 0030 §4), so without the edge it would win inside. */
+@scope (:root) to (.platform-part) {
+  button, input, select, textarea { font: inherit; }
+  button, a, input, select, textarea, summary { outline-offset: 2px; }
+  :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--color-focus); }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .48; }
+  a { color: var(--color-action); text-underline-offset: 3px; }
+  h1, h2, h3, h4, p { overflow-wrap: anywhere; }
+  h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--color-ink); }
+  /* A section heading after a control or a block gets room above it. */
+  :is(button, details, .request-body, .card) + h3 { margin-top: 18px; }
+  h4 { margin: 4px 0; font-size: 13px; font-weight: 650; }
+  p { margin: 6px 0; line-height: 1.6; }
+  small, .fine { font-size: 12px; color: var(--color-ink-subtle); line-height: 1.6; }
+  .muted { color: var(--color-ink-muted); line-height: 1.6; }
 
-/* Controls */
-button { border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); padding: 7px 14px; font-weight: 600; white-space: nowrap; }
-button:hover:not(:disabled) { background: var(--color-subtle); }
-button.primary { border-color: var(--color-action); background: var(--color-action); color: var(--color-action-ink); }
-button.primary:hover:not(:disabled) { border-color: var(--color-action-hover); background: var(--color-action-hover); }
-input, select, textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); }
-input::placeholder, textarea::placeholder { color: var(--color-ink-subtle); }
-textarea { resize: vertical; }
-label { display: block; margin-bottom: 12px; font-size: 12px; color: var(--color-ink-muted); }
-label > span { display: block; margin-bottom: 5px; font-weight: 600; }
+  /* Controls */
+  button { border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); padding: 7px 14px; font-weight: 600; white-space: nowrap; }
+  button:hover:not(:disabled) { background: var(--color-subtle); }
+  button.primary { border-color: var(--color-action); background: var(--color-action); color: var(--color-action-ink); }
+  button.primary:hover:not(:disabled) { border-color: var(--color-action-hover); background: var(--color-action-hover); }
+  input, select, textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-border-control); border-radius: var(--radius-control); background-color: var(--color-surface); color: var(--color-ink); }
+  input::placeholder, textarea::placeholder { color: var(--color-ink-subtle); }
+  /* As the platform's own fields (#1797): focus turns the line blue; a long text grows with its words, then scrolls. */
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):hover:not(:disabled, :focus-visible) { border-color: var(--color-ink-muted); }
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible { border-color: var(--color-focus); outline: 1px solid var(--color-focus); outline-offset: 0; }
+  :is(input, select, textarea):disabled { border-color: transparent; background-color: var(--color-fill); color: var(--color-ink-muted); }
+  select { padding-right: 32px; }
+  textarea { field-sizing: content; min-height: 64px; max-height: 320px; resize: vertical; }
+  @supports (field-sizing: content) { textarea { resize: none; } }
+  label { display: block; margin-bottom: 12px; font-size: 12px; color: var(--color-ink-muted); }
+  label > span { display: block; margin-bottom: 5px; font-weight: 600; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 14px; }
@@ -66,7 +76,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .toolbar h1 { margin: 0 8px 0 0; font-size: 18px; font-weight: 700; white-space: nowrap; }
 .toolbar h1 .count { margin-left: 8px; color: var(--color-ink-subtle); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .toolbar-type { color: var(--color-ink-muted); font-weight: 600; }
-.toolbar input[type='search'] { flex: 1; max-width: 340px; }
+.toolbar > input[type='search'] { flex: 1; max-width: 340px; }
 .toolbar select { width: auto; }
 .toolbar-end { display: flex; align-items: center; margin-left: auto; }
 
@@ -85,7 +95,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .ticket-list { overflow: visible; border-right: 0; border-bottom: 1px solid var(--color-border); }
   .detail { overflow: visible; padding: 16px; }
   .toolbar { flex-wrap: wrap; padding: 10px 12px; }
-  .toolbar input[type='search'] { flex-basis: 100%; max-width: none; order: 1; }
+  .toolbar > input[type='search'] { flex-basis: 100%; max-width: none; order: 1; }
 }
 .ticket { display: grid; gap: 2px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; background: transparent; color: var(--color-ink); font-weight: 400; text-align: left; white-space: normal; }
 .ticket:hover:not(:disabled) { background: var(--color-subtle); }
@@ -106,7 +116,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .header-actions { position: relative; display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-border); }
 .header-actions > button { flex: none; }
 /* #1252: every action at its own width, unseen and out of the flow, so the row can count what fits. */
-.header-actions-ruler { position: absolute; top: 0; left: 0; display: flex; gap: 6px; visibility: hidden; pointer-events: none; white-space: nowrap; }
+.header-actions-ruler { position: absolute; top: 0; left: 0; display: flex; max-width: 100%; overflow: hidden; gap: 6px; visibility: hidden; pointer-events: none; white-space: nowrap; }
 .header-actions-ruler button { flex: none; }
 .header-actions button { padding: 5px 10px; font-size: 13px; }
 .header-actions .end-action { margin-left: auto; }
@@ -156,7 +166,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 /* #1069: the confirm row under the header's facts, before an assignee is saved. */
 .assign-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-action-tint); font-size: 13px; }
 .assign-confirm span { margin-right: auto; }
-.ticket-facts select { width: auto; min-width: 180px; padding: 3px 8px; }
+.ticket-facts select { width: auto; min-width: 180px; padding: 3px 30px 3px 8px; }
 /* #1196: a ticket's data quality rules, as a list, a table or tiles. */
 .rules-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
 .rules-heading h3 { margin: 0; }
@@ -237,6 +247,11 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .ticket-kicker { display: block; font-variant-numeric: tabular-nums; }
 .ticket-title-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin: 4px 0 14px; }
 .ticket-title-row h2 { margin: 0; font-size: 22px; line-height: 1.3; }
+.share-ticket { flex: none; }
+/* The Share button and its panel are the kit's: the kit's look comes back over Tickets' own elements. */
+.ticket-title-row .share-ticket * { all: revert-layer; }
+.shared-with-you { margin-top: 12px; }
+.private-notice { margin-bottom: 14px; }
 .ticket-title-row .pill { flex: none; margin-top: 4px; padding: 3px 12px; font-size: 13px; }
 .ticket-facts { gap: 10px 24px; }
 .ticket-facts dd { font-size: 14px; font-weight: 500; }
@@ -249,7 +264,8 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .more-menu button:hover:not(:disabled) { background: var(--color-subtle); }
 
 /* #1233 (UX spec): the reading order and sizes the UI standard sets for the ticket page. */
-.split { grid-template-columns: 360px minmax(0, 1fr); }
+/* #1744: with a record open beside the page, the list gives way before the ticket does. */
+.split { grid-template-columns: clamp(240px, 36%, 360px) minmax(0, 1fr); }
 .ticket-title { font-weight: 500; color: var(--color-ink); }
 .ticket-meta { font-size: 13px; color: var(--color-ink-muted); }
 .ticket-meta .unassigned { color: var(--color-ink-subtle); }
@@ -317,11 +333,11 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
   .toolbar h1 { display: flex; grid-row: 1; min-width: 0; margin: 0; font-size: 16px; }
   .toolbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .toolbar h1 .count { flex: none; }
-  .toolbar select { grid-row: 1; width: 112px; min-width: 0; padding-inline: 6px; font-size: 13px; }
+  .toolbar select { grid-row: 1; width: 112px; min-width: 0; padding-inline: 6px 26px; font-size: 13px; }
   .toolbar-end { grid-row: 1; margin-left: 0; }
   .toolbar-end .connection-status { display: none; }
   .toolbar-end button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
-  .toolbar input[type='search'] { grid-row: 2; grid-column: 1 / -1; max-width: none; }
+  .toolbar > input[type='search'] { grid-row: 2; grid-column: 1 / -1; max-width: none; }
   .detail { padding: 12px 16px 24px; }
   .back-to-list { display: inline-block; margin-bottom: 10px; }
   .ticket-header { padding: 14px 16px; }
@@ -333,6 +349,20 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
   .more-menu { position: static; margin-top: 4px; box-shadow: none; }
   /* The list is what shows first: no ticket reads as chosen until one is tapped. */
   .split.phone-list .ticket.selected { background: transparent; box-shadow: none; }
+}
+/* #1744: a record open beside the page leaves it narrow on a wide screen. The search and its filter take a line of their own, a
+   ticket's state sits under its summary, and the open ticket's title has its line to itself. */
+.tickets-main { container: tickets-page / inline-size; }
+@container tickets-page (width < 760px) {
+  .toolbar { flex-wrap: wrap; }
+  .toolbar > input[type='search'] { order: 1; flex: 1 1 50%; max-width: none; }
+  .toolbar select { order: 1; }
+  .ticket-top { flex-direction: column; gap: 4px; }
+  .ticket-title-row { flex-wrap: wrap; }
+  .ticket-title-row h2 { flex: 1 1 calc(100% - 48px); }
+  .detail { padding: 16px; }
+  .header-actions { flex-wrap: wrap; }
+  .ticket-title-row .share-ticket [role='dialog'] { max-width: calc(100cqw - 3rem); }
 }
 /* #1397: a parent's sub-tickets, each a link with its state. */
 .sub-ticket-list { margin: 0; padding: 0; list-style: none; }
@@ -369,3 +399,12 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .move-text { display: grid; gap: 2px; }
 .move-name { color: var(--color-ink); font-weight: 600; }
 .move-text small { color: var(--color-ink-muted); font-size: 12px; font-weight: 400; }
+
+/* #1683: a person's star, to the left of the ticket's row and beside its title. It is the kit's button, so the
+   kit's look comes back over Tickets' own buttons. */
+.ticket-star button, .ticket-star button:hover:not(:disabled) { padding: revert-layer; border: 0; border-radius: revert-layer; background: transparent; color: revert-layer; }
+.ticket-row { position: relative; }
+.ticket-row > .ticket-star { position: absolute; top: 14px; left: 14px; }
+.ticket-row > .ticket { padding-left: 42px; }
+.ticket-title-row .ticket-star { flex: none; margin: 6px auto 0 0; }
+}

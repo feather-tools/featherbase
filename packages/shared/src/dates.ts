@@ -1,6 +1,6 @@
 // Reading a JS Date as a calendar day without shifting it (#387).
 //
-// A spreadsheet date cell becomes a local-midnight Date (apps/web parse-file
+// A spreadsheet date cell becomes a local-midnight Date (ui-kit parse-file
 // builds it from the cell's y/m/d), while a date-only string such as
 // "2026-01-15" parses to UTC midnight. Either way the day is the one written:
 // read it off whichever clock says midnight. Never format a day through

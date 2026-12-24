@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import { sql } from '../src/db'
+import { readFiltered } from '../src/query'
 import { tableName } from '../src/platform-schema'
 import { createUserWithRole, grantRole, expectApiError } from './fixtures'
 import type { TestClient } from 'feather-testing-postgres'
@@ -232,6 +233,27 @@ describe('Browse a table\'s rows: child rows and counts follow what the caller m
     await admin.post('/api/save_row', { table: ORDER, row: { customer: 'x', lines: [{ item: 'bolt' }] } })
     const seen = await clerk.get<{ total: number }>(`/api/table/${encodeURIComponent(LINE)}`)
     expect(seen.total).toBe(0)
+  })
+
+  test('a filter whose value is an object is refused as a bad request', async ({ admin }) => {
+    await setup(admin)
+    await expectApiError(admin.get(listPath({ filters: JSON.stringify([['qty', '=', { toString: 1 }]]) })), {
+      status: 400, type: 'BadRequestError', message: expect.stringContaining("qty's filter value"),
+    })
+  })
+
+  for (const [value, op] of [['abc', '='], [1.5, '='], [true, '='], [['abc'], 'in'], ['99999999999999999999', '>'], ['a\u0000', '=']] as const)
+    test(`a filter value that does not suit its column is refused as a bad request, naming the column: ${JSON.stringify(value)}`, async ({ admin }) => {
+      await setup(admin)
+      const refused = { status: 400, type: 'BadRequestError', message: expect.stringContaining("qty's filter value") }
+      const filters = JSON.stringify([['qty', op, value]])
+      // One read a test: the database refuses the value, which ends the transaction the test runs in.
+      await expectApiError(admin.get(op === '>' ? `/api/table/${encodeURIComponent(DT)}:aggregate?filters=${encodeURIComponent(filters)}` : listPath({ filters })), refused)
+    })
+
+  test("the database's refusal of a value none of the filters holds is not blamed on a filter", async () => {
+    const failure = Object.assign(new Error('invalid input syntax for type integer: "n/a"'), { code: '22P02' })
+    await expect(readFiltered([['qty', '=', 3]], async () => { throw failure })).rejects.toBe(failure)
   })
 
   test('an aggregate whose filters are not JSON is refused', async ({ admin }) => {

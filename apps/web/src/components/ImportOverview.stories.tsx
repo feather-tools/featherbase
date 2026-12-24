@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, fn, userEvent, within } from 'storybook/test'
-import type { ParsedSheet } from '../lib/parse-file'
+import type { ParsedSheet } from '@featherbase/ui-kit/import'
 import { ImportOverview, type GroupMode } from './ImportOverview'
 
 // A made-up workbook of store sales: a sheet per store, a lookup, a scratch sheet.

@@ -4,9 +4,9 @@ import { hasPermission } from './permissions'
 import { scopedWhere } from './query'
 import { tableLabel } from './access-explanation'
 import { getMeta } from './meta'
-import { readableTitles, recordKey } from './record-titles'
+import { machineKeys, readableTitles, recordKey, searchedColumns } from './record-titles'
+import { knownBy } from './people-directory'
 import { personLabels, type PersonLabel } from './person-labels'
-import { isSensitiveColumn } from './sensitive-columns'
 
 // UI-014: awesomebar global search. Matches row names (and the
 // Table's title_column) across every regular Table the user can read.
@@ -18,7 +18,7 @@ export interface SearchHit {
   title: string
   /** Set only for system-registry rows: what the row IS, not where it lives. */
   kind_label?: string
-  /** #1345: a Person's label (code · role · place), as the viewer may see it. */
+  /** #1345: a Person's label (code · role at place), as the viewer may see it. */
   person?: PersonLabel
 }
 
@@ -45,14 +45,6 @@ const CANDIDATES = 500
 const AT_ONCE = 6
 /** #1265: a person's or service account's opaque id names no one (Postgres pattern). */
 const OPAQUE_ID = '^(psn|svc)_[a-z2-7]{20}$'
-
-/** #1265: a Table whose keys the machine makes (a hash like an Activity Log
- *  row's "c1aad020aa9b533c", a counter, an opaque id) names nothing by them.
- *  A code people give (prompt, a field, a series like TASK-00012) is a name. */
-const machineKeys = (idPattern: unknown) => {
-  const p = String(idPattern ?? '')
-  return p === 'hash' || p === 'integer' || p.startsWith('opaque:')
-}
 
 /** #1265: what the search sends, one line at a time. First the groups it will
  *  search, by label, in the order they show; then each group as its Table
@@ -159,10 +151,13 @@ const PEOPLE = PER_TABLE * 2
  *  may read becomes that Person; the rest stay hits of their own Table. Each Person reads its label. */
 async function searchPeople(people: Record<string, unknown>, records: Record<string, unknown>[], user: string,
   pattern: { exact: string; prefix: string; like: string }): Promise<SearchEvent[]> {
-  const [own, ...found] = await Promise.all([searchOne(people, user, pattern), ...records.map((t) => searchOne(t, user, pattern))])
+  const [own, known, ...found] = await Promise.all([searchOne(people, user, pattern), knownBy(pattern.like, user), ...records.map((t) => searchOne(t, user, pattern))])
   const owners = await Promise.all(records.map((t, i) => personsOf(String(t.name), String(t.person_column), found[i]!.map((h) => h.row_id), user)))
-  const titles = await personTitles([...new Set(owners.flatMap((m) => [...m.values()]))], user)
+  // #1810: a person is found by any code of theirs this viewer may see, not only the one on a staff row.
+  const coded = [...known].sort(([a, x], [b, y]) => x.length - y.length || (x < y ? -1 : x > y ? 1 : a < b ? -1 : 1)).slice(0, PER_TABLE).map(([id]) => id)
+  const titles = await personTitles([...new Set([...coded, ...owners.flatMap((m) => [...m.values()])])], user)
   const hits = new Map(own.map((h) => [h.row_id, h]))
+  for (const id of coded) if (titles.has(id) && !hits.has(id)) hits.set(id, { table: 'Person', row_id: id, title: titles.get(id)! })
   const events: SearchEvent[] = []
   records.forEach((t, i) => {
     const kept: SearchHit[] = []
@@ -175,8 +170,9 @@ async function searchPeople(people: Record<string, unknown>, records: Record<str
     events.push({ table: String(t.name), hits: kept })
   })
   const listed = [...hits.values()].slice(0, PEOPLE)
-  const labels = await personLabels(listed.map((h) => h.row_id), user)
-  return [{ table: 'Person', hits: listed.map((h) => (labels.has(h.row_id) ? { ...h, person: labels.get(h.row_id) } : h)) }, ...events]
+  const ids = listed.map((h) => h.row_id)
+  const [labels, names] = await Promise.all([personLabels(ids, user), personTitles(ids, user)])
+  return [{ table: 'Person', hits: listed.map((h) => ({ ...h, title: names.get(h.row_id) ?? h.title, ...(labels.has(h.row_id) ? { person: labels.get(h.row_id) } : {}) })) }, ...events]
 }
 
 /** The person each of `rowIds` is the record of, through `column`, where the viewer may read that column. */
@@ -237,7 +233,7 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // #1346: and the Table's own searched columns, each only where this viewer
   // may read it (readExpression hides a creator-only value), so a hit never
   // tells a viewer about a value they cannot see.
-  const searched = (meta.search_columns ?? []).filter((c) => c !== meta.title_column && cols.has(c) && !isSensitiveColumn(c))
+  const searched = searchedColumns(meta, cols)
   const match = (pattern: string) => sql`(${key} ilike ${pattern}${title ? sql` or ${readExpression(title)} ilike ${pattern}` : sql``}${searched.reduce((more, c) => sql`${more} or ${readExpression(c)}::text ilike ${pattern}`, sql``)})`
   const found = sql`${where} ${live} and coalesce(${shown}::text, ${key}::text) !~ ${OPAQUE_ID} ${named}`
   const rows = await sql<{ row_id: unknown; title: unknown }[]>`

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, RecordLink, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit'
+import { Button, Card, ChevronDown, ChevronRight, EmptyState, GripVertical, PageHeader, ProblemPage, Star as StarIcon, cx, fmtCount } from '@featherbase/ui-kit'
 import { Indicator } from '../components/Indicator'
 import { RowStar } from '../components/RowStar'
+import { StarredLink } from '../components/StarredLink'
 import { useGoTo } from '../components/go-to'
 import { tableLabel, useMeta } from '../lib/meta'
 import { usePageTitle } from '../lib/page-title'
@@ -83,8 +84,7 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
     const to = drag.order.indexOf(star)
     setDrag({ ...drag, order: moved(drag.order, drag.star, from < to ? drag.order[to + 1] ?? null : star) })
   }
-  function drop() {
-    if (!drag) return
+  function drop(drag: { star: Star; order: Star[] }) {
     // What it sits above, if anything, in a list. Read from each list by itself: the stars may have changed meanwhile.
     const above = (order: Star[]) => order[order.findIndex((s) => starKey(s) === starKey(drag.star)) + 1] ?? null
     const [was, now] = [above(stars), above(drag.order)]
@@ -96,7 +96,7 @@ function ToDo({ stars, onMove }: { stars: Star[]; onMove: (star: Star, above: St
   useEffect(() => {
     if (!drag) return
     const allow = (e: DragEvent) => e.preventDefault()
-    const land = (e: DragEvent) => { e.preventDefault(); drop() }
+    const land = (e: DragEvent) => { e.preventDefault(); drop(drag) }
     window.addEventListener('dragover', allow)
     window.addEventListener('drop', land)
     return () => { window.removeEventListener('dragover', allow); window.removeEventListener('drop', land) }
@@ -139,7 +139,7 @@ function StarredRecord({ star }: { star: Star }) {
   return (
     <>
       <RowStar table={star.table} rowId={star.row_id} name={star.title} />
-      <RecordLink table={star.table} rowId={star.row_id} name={star.title} onNavigate={go} className="justify-self-start truncate" />
+      <StarredLink star={star} onNavigate={go} className="justify-self-start truncate" />
       <span className="truncate text-ink-muted" data-testid="star-table">{tableLabel(star.table, useMeta(star.table).data)}</span>
       <span data-testid="star-status">{star.status && <Indicator value={star.status} label={star.status} />}</span>
     </>

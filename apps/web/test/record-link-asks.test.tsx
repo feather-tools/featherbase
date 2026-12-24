@@ -3,19 +3,26 @@
 // text until the answer says yes. No Table's description is asked, so someone who may not read a Table leaves no
 // refusal in the Request Log. Every person and store is made up.
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { RecordLink, canOpenTable, forgetOpens } from '@featherbase/ui-kit'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { RecordLink, canOpenTable, forgetOpens, forgetPlatformReads, thisPageIsTheAdmin } from '@featherbase/ui-kit'
+
+// a package's page, not the Admin
+beforeEach(() => thisPageIsTheAdmin(false))
 
 function serve(tables: string[] | 'down') {
   const asked: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    // #1703: on a package's page a link to the Admin asks who the viewer is (here someone who can use the Admin),
+    // through the page's own client, which names the app versions it speaks first.
+    if (url.includes('/api/runtime_app_versions')) return new Response('[]', { status: 200 })
+    if (url.includes('/api/whoami')) return new Response(JSON.stringify({ capabilities: { admin: true } }), { status: 200 })
     asked.push(url)
     if (tables === 'down') throw new TypeError('offline')
     return new Response(JSON.stringify({ tables }), { status: 200 })
   }))
   return asked
 }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetOpens() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetOpens(); forgetPlatformReads() })
 
 describe('which Tables the viewer may open', () => {
   test('store staff, who may not read Employee: no, and no Table description is asked', async () => {
@@ -51,10 +58,10 @@ describe('a RecordLink that asks', () => {
     expect(screen.getByText('Selvi').closest('[data-record-link]')).toHaveAttribute('data-record-link', 'text')
     expect(asked).toHaveLength(1)
   })
-  test('asks nothing unless told to: the caller who knows the answer says it', () => {
+  test('asks nothing about the Tables unless told to: the caller who knows the answer says it', async () => {
     const asked = serve([])
     render(<><RecordLink table="Site" rowId="LKS" name="Lakeside" /><RecordLink table="Employee" rowId="E1" name="Selvi" canOpen={false} /></>)
-    expect(screen.getByRole('link', { name: 'Lakeside' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Lakeside' })).toBeInTheDocument()
     expect(asked).toHaveLength(0)
   })
 })

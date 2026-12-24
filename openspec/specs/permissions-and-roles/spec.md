@@ -105,22 +105,6 @@ Then the user sees "O-1" and "O-3"
 And the user does not see "O-2"
 ```
 
-### Requirement: A single row can be shared beyond its role grants
-
-A System Manager SHALL be able to share a specific row with a chosen person,
-giving them reading or editing, even if their roles alone wouldn't grant that
-on the table it belongs to.
-
-#### Scenario: Shared with someone outside the role grant
-
-```gherkin
-Given a table "Memos" with rows "M-1" and "M-2"
-And the user has no write grant on "Memos"
-When a System Manager shares "M-1" with the user for editing
-Then the user can edit "M-1"
-And the user cannot edit "M-2"
-```
-
 ### Requirement: A column can be marked sensitive
 
 A column SHALL be markable so that only roles with the deeper access it
@@ -564,7 +548,7 @@ Then the delete is refused and the grant stays
 ### Requirement: An app's tables open the administration like any table's
 
 A grant to read an installed app's tables SHALL count towards the administration as a grant on any other
-table does, whether or not the app has pages of its own. Until modules replace it, signing in SHALL still
+table does, whether or not the app has pages of its own. For now, signing in SHALL still
 send a person whose own roles reach only an app with pages of its own (its tables, its read-only copies, or
 grants the app ships) to that app, handed to its address where it has one; the administration stays open to them when they choose it.
 

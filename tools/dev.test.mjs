@@ -332,7 +332,7 @@ test('another client still in the former layout does not stop this one, and is r
 
 test('a site file\'s mistakes are named with the site and its file', () => {
   assert.throws(() => resolveInstance('acme/shop', repoWith({ apps: ['store'] })), /acme\/shop: sites\/shop\.json names its packages "apps": call the list "packages"/)
-  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: [] })), /acme\/shop: sites\/shop\.json lists no packages/)
+  assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: [] })), /acme\/shop: sites\/shop\.json lists no apps in its "packages"/)
   assert.throws(() => resolveInstance('acme/shop', repoWith({ packages: ['store'], environments: { prod: {} } })), /acme\/shop: sites\/shop\.json names an environment "prod": it is called "production" now/)
 })
 

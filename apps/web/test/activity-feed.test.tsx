@@ -2,7 +2,7 @@
 // id, "filtered" only when a filter was applied, fixed admin pages
 // show their title, and the Team tab names the person with their main role.
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { test, expect, renderApp } from './pg-test'
 import { sql } from 'server/src/db'
 import { logActivity } from 'server/src/audit'
@@ -111,4 +111,16 @@ test('Team tab: a sign-in row shows the person once and never an opaque id', asy
   for (const r of logins.filter((r) => r.textContent?.includes('Login Lead')))
     expect(r.textContent!.match(/Login Lead/g)).toHaveLength(1)
   expect(logins.some((r) => r.textContent?.includes('quiet.person'))).toBe(true)
+})
+
+test('the Team tab stays open for the person on their next visit, and on another device', async ({ createUser }) => {
+  const mgr = await createUser({ roles: ['System Manager'], fullName: 'Stays Lead' })
+  await renderApp('/featherbase/admin', mgr)
+  ;(await screen.findByTestId('feed-tab-team')).click()
+  await waitFor(async () => expect((await mgr.get<{ choices: unknown }>('/api/app_choices/featherbase')).choices).toEqual({ 'home.activity': 'team' }))
+  cleanup()
+  localStorage.clear()
+  sessionStorage.clear()
+  await renderApp('/featherbase/admin', mgr)
+  await waitFor(() => expect(screen.getByTestId('feed-tab-team')).toHaveAttribute('aria-pressed', 'true'))
 })

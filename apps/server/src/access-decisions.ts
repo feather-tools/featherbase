@@ -7,6 +7,7 @@
 // activity row. Nothing is mailed: the platform sends no mail on grant.
 import { z } from 'zod'
 import { sql } from './db'
+import { nameIn, nameOfPerson } from './person-name'
 import { AppError, errorMessage } from './errors'
 import { logActivity } from './audit'
 import { saveDoc } from './document'
@@ -88,7 +89,7 @@ export async function accessRequestDetails(id: string, user: string) {
   await assertSystemManager(user)
   const row = await requestRow(id)
   const person = String(row.person)
-  const [p] = await sql`select row_id, full_name, email from person where row_id = ${person}`
+  const [p] = await sql`select row_id, full_name, display_name, email from person where row_id = ${person}`
   const signIns = await sql`select coalesce(m.label, m.row_id) as method, coalesce(i.sign_in_name, i.email) as sign_in_name
     from sign_in_identity i join sign_in_method m on m.row_id = i.method
     where i.person_id = ${person} and i.ended_at is null and i.subject is not null order by i.linked_at`
@@ -113,13 +114,12 @@ export async function accessRequestDetails(id: string, user: string) {
       hints[String(r.role)] = Number(r.n)
   let declined = null
   if (row.declined_at) {
-    const [by] = await sql`select full_name from person where row_id = ${row.declined_by}`
-    declined = { at: new Date(row.declined_at as string).toISOString(), by: String(row.declined_by), by_name: by?.full_name ?? null, reason: String(row.declined_reason ?? '') }
+    declined = { at: new Date(row.declined_at as string).toISOString(), by: String(row.declined_by), by_name: await nameOfPerson(String(row.declined_by)), reason: String(row.declined_reason ?? '') }
   }
   return {
     id: String(row.row_id), app: String(row.app), app_name: String(row.app_name),
     asked_at: new Date(row.created_at as string).toISOString(), declined,
-    person: { id: person, full_name: p?.full_name ?? null, email: p?.email ?? null },
+    person: { id: person, full_name: nameIn(p) || null, email: p?.email ?? null },
     sign_ins: signIns.map((s) => ({ method: String(s.method), sign_in_name: String(s.sign_in_name ?? '') })),
     roles_held: await heldRoles(person),
     roles_for_everyone: await rolesForEveryone(),

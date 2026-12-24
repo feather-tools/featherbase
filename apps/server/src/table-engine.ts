@@ -170,6 +170,9 @@ export const columnSchema = z.object({
   // EDS-3: true column name on a bound Table's source when the legal
   // column_name had to differ (reserved word, illegal characters).
   source_column: optionalString,
+  // #1728: a file column whose files people see without opening its record (the site's logo, a person's picture).
+  // Set only by the platform's migrations and an app's manifest; the Table routes refuse it.
+  public_files: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
 })
 
 /** #1287: "System" is the platform's own module (its built-in System page lists the platform's Tables), so no
@@ -746,6 +749,8 @@ export async function updateTable(
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
       else if (opts.clear_descriptions?.includes(f.column_name)) row.description = null
+      // #1728: kept when the update leaves it out, as an Admin's save of the Table does.
+      if (f.public_files !== undefined) row.public_files = f.public_files
       if (!old) {
         await tx`insert into column_def ${tx({
           parent: name,
@@ -810,7 +815,7 @@ export async function updateTable(
 // column's in_list_view Metadata Override — otherwise the override would make
 // the "In list" tick do nothing. A flag "changes" when the one sent differs
 // from the stored definition's, or from what the column showed (definition
-// plus override, `shown`): the Edit columns page sends back the merged meta,
+// plus override, `shown`): Table Settings sends back the merged meta,
 // so an untouched column arrives with its override's value, and unticking a
 // column only an override put in the list arrives equal to the stored value.
 // Other properties' overrides, and the overrides of columns whose flag
@@ -1160,6 +1165,7 @@ export async function createTable(
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
       if (f.description != null) columnRow.description = f.description
+      if (f.public_files) columnRow.public_files = true
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`
     }
     // BV1!: a bound Table never causes DDL — no CREATE TABLE, no RLS, no
@@ -1207,7 +1213,9 @@ export async function tableLinkBlockers(table: string, going: readonly string[])
 // DEL-R2..R8 (docs/specs/0003-table-deletion.md): delete a Table outright —
 // definition, columns, physical table, and every live pointer at it.
 export async function deleteTable(name: string, user = 'Administrator'): Promise<void> {
-  const meta = await getMeta(name)
+  // #1765: a view goes by its own definition: the Table it is based on may belong to an app that is off or gone.
+  const [view] = await sql`select * from table_def where name = ${name} and view_of is not null`
+  const meta = view ? { ...view, kind: 'view', columns: [] } as unknown as TableMeta : await getMeta(name)
   assertNotSystemWritten(meta, 'deleted')
   if (meta.access_policy) throw new AppError('PermissionError', 'A protected Table must retain its access policy for private history')
   if (meta.system)
@@ -1276,6 +1284,8 @@ export async function deleteTable(name: string, user = 'Administrator'): Promise
     await tx`delete from table_view_default where ref_table = ${meta.name}`
     // #1650: so do people's stars on its rows.
     await tx`delete from starred_record where ref_table = ${meta.name}`
+    // #1661: and shares of them, which a later Table of this name must not inherit.
+    await tx`delete from share where share_table = ${meta.name}`
     await tx`delete from table_def where name = ${meta.name}`
     // #122, #1523: an installed app's ledger forgets the Table, so the app
     // stays installed without it and uninstalling acts only on what it has.

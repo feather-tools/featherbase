@@ -76,7 +76,7 @@ export function validateAppCopies(app: string, manifest: { datasets?: readonly D
   for (const dataset of manifest.datasets ?? []) {
     if (dataset.onNewLoad && !jobs.has(dataset.onNewLoad))
       throw new Error(`Dataset ${dataset.name} tells the job ${dataset.onNewLoad} about new loads, which the app does not declare in its jobs`)
-    // ADR 0030: any role may load a dataset, the platform's or another package's: holding it decides.
+    // ADR 0030: any role may load a dataset, the platform's or another app's: holding it decides.
     if (dataset.store === 'table' && tables.has(copyTarget(app, dataset.name)))
       throw new Error(`Dataset ${dataset.name} is a read-only copy, so the app cannot also declare a Table ${copyTarget(app, dataset.name)}`)
   }
@@ -202,6 +202,7 @@ export async function removeCopy(target: string): Promise<void> {
   await sql`delete from column_def where parent = ${target}`
   await sql`delete from table_def where name = ${target}`
   await sql`delete from starred_record where ref_table = ${target}`
+  await sql`delete from share where share_table = ${target}`
   invalidateMeta(target)
 }
 

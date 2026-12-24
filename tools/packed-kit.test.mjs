@@ -39,7 +39,7 @@ before(() => {
   unpack('featherbase-sdk.tgz', '@featherbase/sdk')
   unpack('featherbase-app-test-kit.tgz', '@featherbase/app-test-kit')
   for (const name of ['react', 'react-dom', 'vitest', 'jsdom', '@testing-library/react', '@testing-library/dom', 'vite', '@types/react']) link(web, name)
-  for (const name of ['lucide-react', '@fontsource-variable/inter']) link(kitModules, name)
+  for (const name of ['lucide-react', '@fontsource-variable/inter', 'xlsx']) link(kitModules, name)
   // What npm installs with the test kit for the shared it carries.
   link(path.join(root, 'packages/shared/node_modules'), 'zod')
 })

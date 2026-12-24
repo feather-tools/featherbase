@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cx } from './cx'
 import { fmtCount } from './format'
+import { LongValue } from './LongValue'
 
 export interface FieldGridField {
   label: string
@@ -19,26 +20,6 @@ export interface FieldGridGroup {
 const GRID = 'grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm'
 const LABEL = 'text-[13px] text-ink-subtle break-normal hyphens-none'
 const VALUE = 'min-w-0 text-ink wrap-anywhere'
-
-function LongValue({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  // Until it is measured (and in a test, with no layout) assume it overflows.
-  const [overflows, setOverflows] = useState(true)
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (el && !open && el.clientHeight > 0) setOverflows(el.scrollHeight > el.clientHeight + 1)
-  }, [open, children])
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <div ref={ref} className={cx('whitespace-pre-line', !open && 'line-clamp-3')}>{children}</div>
-      {overflows && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="text-sm font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-focus">
-        {open ? 'Show less' : 'Show more'}
-      </button>}
-    </div>
-  )
-}
 
 /** Two columns, each label over its value; a long value takes the row (a record panel, #1259). */
 const STACKED = 'grid grid-cols-2 gap-x-6 gap-y-3 text-sm'

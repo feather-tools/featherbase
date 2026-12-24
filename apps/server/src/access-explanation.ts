@@ -68,7 +68,7 @@ export interface AccessExplanation {
    *  to one row is drawn only when it is here. */
   viewer_opens_rows: { table: string; row_id: string }[]
   limits: { table: string; value: string; title: string | null; set_by: string; set_by_name: string | null; set_at: string }[]
-  shares: { table: string; row_id: string; title: string | null; write: boolean; reshare: boolean; shared_by: string; shared_by_name: string | null; shared_at: string }[]
+  shares: { table: string; row_id: string; title: string | null; write: boolean; ends_on: string | null; shared_by: string; shared_by_name: string | null; shared_at: string }[]
   /** The places the instance's scope-providing app gives the person today,
    *  each with the reasons the app gives (Q1 C). Null when no app provides a
    *  scope. Labels and reasons only, never a filter value. */
@@ -228,7 +228,7 @@ export async function explainAccess(person: string, viewer: string): Promise<Acc
     where (person = ${person} or service_account = ${person}) and allow_table is not null and for_value is not null
     order by allow_table, for_value`
   const shareRows = await sql`
-    select share_table, share_name, write, share, created_by, created_at from share
+    select share_table, share_name, write, ends_on::text as ends_on, created_by, created_at from share_in_force
     where (person = ${person} or service_account = ${person}) and share_table is not null and share_name is not null
     order by share_table, share_name`
   const refs = [
@@ -292,7 +292,7 @@ export async function explainAccess(person: string, viewer: string): Promise<Acc
     })),
     shares: shareRows.map((r) => ({
       table: String(r.share_table), row_id: String(r.share_name), title: title(String(r.share_table), String(r.share_name)),
-      write: Boolean(r.write), reshare: Boolean(r.share), shared_by: String(r.created_by), shared_by_name: nameOf(r.created_by), shared_at: iso(r.created_at),
+      write: Boolean(r.write), ends_on: r.ends_on == null ? null : String(r.ends_on), shared_by: String(r.created_by), shared_by_name: nameOf(r.created_by), shared_at: iso(r.created_at),
     })),
     scope,
   }

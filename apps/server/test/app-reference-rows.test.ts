@@ -87,6 +87,10 @@ describe('declared reference rows: install and Admin (#1505)', () => {
       // Never retired by hand; a row the admin made is the admin's.
       await expect(retireDoc('other.reason', 'alpha', 'not needed')).rejects.toThrow('set by the other app')
       await admin.post('/api/save_row', { table: 'other.reason', row: { row_id: 'mine', label: 'Mine' } })
+      // #1660: what may be done to a row says the same, so no page offers it.
+      const may = (id: string) => admin.get(`/api/table/other.reason/${id}:capabilities`)
+      expect(await may('alpha')).toMatchObject({ retire: false, reactivate: false })
+      expect(await may('mine')).toMatchObject({ retire: true, reactivate: false })
       await retireDoc('other.reason', 'mine', 'not needed')
     } finally { await rm(v1, { recursive: true, force: true }) }
   })

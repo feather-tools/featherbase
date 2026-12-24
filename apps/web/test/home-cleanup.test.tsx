@@ -269,8 +269,9 @@ test.for(['Person', 'Service Account'] as const)('a %s-valued row title names re
   expect(screen.getByTestId('breadcrumbs')).not.toHaveTextContent(principal)
 })
 
-test('a readable row does not name a Person the reader cannot read', async ({ admin, createUser }) => {
-  const owner = await makePerson({ full_name: 'Undisclosed Title Owner' })
+// #1771: a name is for everyone signed in; the rest of the person's record is not.
+test('a row titled by a person the reader may not open says their name, and nothing else of them', async ({ admin, createUser }) => {
+  const owner = await makePerson({ full_name: 'Titled Owner', username: 'hidden.owner', email: 'titled-owner@example.test' })
   const table = 'Home Private Owner'
   await admin.post('/api/table_def', { name: table, id_pattern: 'prompt', title_column: 'owner', columns: [
     { column_name: 'owner', column_type: 'Reference', reference_table: 'Person' },
@@ -279,7 +280,9 @@ test('a readable row does not name a Person the reader cannot read', async ({ ad
   await grantRole(admin, { role: 'Home Title Reader', table, can_read: true })
   const reader = await createUser({ roles: ['Home Title Reader'] })
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(table))}/row/owned-1`, reader)
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(`${table}: Unnamed person`))
-  expect(screen.getByTestId('breadcrumbs')).toHaveTextContent('Unnamed person')
-  expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Undisclosed Title Owner')
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(`${table}: Titled Owner`))
+  expect(screen.getByTestId('breadcrumbs')).toHaveTextContent('Titled Owner')
+  for (const hidden of ['hidden.owner', owner]) expect(document.body).not.toHaveTextContent(hidden)
+  await waitFor(() => expect(document.querySelector(`a[href*="${owner}"]`)).toBeNull())
+  expect((await reader.fetch(`/api/table/Person/${owner}`)).status).toBe(403)
 })

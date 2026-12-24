@@ -33,3 +33,22 @@ test("the bar of an account page names nobody's product until the server says wh
   await act(async () => { whoami.release() })
   await waitFor(() => expect(within(chrome()).getByTestId('top-bar-name')).toHaveTextContent('Featherbase'), WAIT)
 })
+
+test('a brand that cannot be read is not asked for again by each part of the sidebar that shows (#1768)', async ({ createUser }) => {
+  const me = await createUser({ roles: [] })
+  const real = globalThis.fetch
+  let asked = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (path !== '/api/brand') return real(input, init)
+    asked++
+    return new Response('{}', { status: 503 })
+  })
+  await renderApp('/featherbase/account/sign-in-methods', me)
+  await waitFor(() => expect(within(chrome()).getByTestId('top-bar-name')).toHaveTextContent('Featherbase'), WAIT)
+  const then = asked
+  const name = within(chrome()).getByTestId('top-bar-name')
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+  expect(asked).toBe(then)
+  expect(within(chrome()).getByTestId('top-bar-name')).toBe(name)
+})

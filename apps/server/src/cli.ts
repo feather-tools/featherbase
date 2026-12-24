@@ -49,7 +49,7 @@
 //                                     set on some environments only
 //   cli repin-apps                    on a development, dev or staging database, re-pin each installed app
 //                                     whose files changed under the same version and manifest; never on production
-//   cli install-app <name>            install an app this server ships (a registered app or a package on
+//   cli install-app <name>            install an app this server ships (a registered app or one on
 //                                     FEATHERBASE_APP_PATHS). Already installed: says so and succeeds; on a
 //                                     development database its files are re-pinned if they changed but its
 //                                     version and manifest did not
@@ -74,7 +74,8 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { format } from 'node:util'
 // One file per site (#1637): the reader local start and the image build use too.
-import { filesRoot, formerLayout, readSite, referencedFile, referencedFileNames, SiteFileError, siteSettings } from '../../../tools/site-file.mjs'
+import { errorMessage } from './errors'
+import { filesRoot, formerLayout, readSite, referencedFile, referencedFileNames, siteSettings } from '../../../tools/site-file.mjs'
 import { sql } from './db'
 import { processIO, type CommandIO } from './command-io'
 import { createTable } from './table-engine'
@@ -380,8 +381,7 @@ async function referencedFiles(value: unknown, file: string): Promise<Record<str
 /** A site file's own mistake, as "<file> <what is wrong>". */
 function siteFileStep<T>(file: string, step: () => T): T {
   try { return step() } catch (error) {
-    if (error instanceof SiteFileError) throw new Error(`${file} ${error.message}`)
-    throw error
+    throw new Error(`${file} ${errorMessage(error)}`)
   }
 }
 

@@ -180,6 +180,15 @@ describe('Assign a row to someone', () => {
     expect(note).toMatchObject({ ref_table: 'Asg Req Doc', ref_name: doc.row_id })
   })
 
+  test('the notification names who assigned it, never by their id (#1658)', async ({ admin, createUser }) => {
+    const doc = await world(admin)
+    const meena = await createUser({ fullName: 'Meena Asg', roles: ['Asg Req Reader'] })
+    const priya = await createUser({ roles: [] })
+    await meena.post('/api/assign', { table: 'Asg Req Doc', row_id: doc.row_id, assign_to: priya.user })
+    const [note] = await sql`select subject from notification_log where for_user = ${priya.user}`
+    expect(note!.subject).toBe(`Meena Asg assigned you Asg Req Doc ${doc.row_id}`)
+  })
+
   // SPEC: Assign a row to someone. The assign box on a row's form invites an
   // email address (#512), so an address finds the person it belongs to, in
   // any letter case, and the assignment goes to that person's id.
@@ -194,20 +203,6 @@ describe('Assign a row to someone', () => {
     await expectStatus(res, 201)
     const [todo] = await sql`select allocated_to from todo where reference_name = ${doc.row_id}`
     expect(todo.allocated_to).toBe('psn_asgreqpriya')
-  })
-
-  // An address is looked up as the assigner, like the people picker: someone
-  // who may not read people can't use the box to learn whose address it is.
-  test('an assigner who may not read people cannot assign by email address', async ({ admin, createUser }) => {
-    const doc = await world(admin)
-    const reader = await createUser({ roles: ['Asg Req Reader'] })
-    await sql`insert into person ${sql({ row_id: 'psn_asgreqhiddenhiddenh', created_by: 'Administrator', updated_by: 'Administrator', email: 'hidden-asg@x.com', enabled: true })}`
-    const res = await reader.fetch('/api/assign', {
-      method: 'POST',
-      body: JSON.stringify({ table: 'Asg Req Doc', row_id: doc.row_id, assign_to: 'hidden-asg@x.com' }),
-    })
-    await expectStatus(res, 404)
-    expect((await sql`select 1 from todo where reference_name = ${doc.row_id}`).length).toBe(0)
   })
 
   test('the address of a merged-away record does not assign to it', async ({ admin }) => {

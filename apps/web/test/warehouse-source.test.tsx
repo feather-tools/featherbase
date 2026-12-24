@@ -160,10 +160,12 @@ test('the searchable catalog opens a preview and keeps its filters and selection
   expect(screen.getByRole('searchbox', { name: 'Tables' })).toHaveValue('STORES')
 })
 
-test('the browser reopens on the schema this person last had open', async ({ admin }) => {
+test('the browser reopens on the schema this person last picked', async ({ admin }) => {
   await connect(admin, 'web-wh-place')
-  await renderApp('/featherbase/admin/source/web-wh-place?database=sales&schema=history', admin)
+  await renderApp('/featherbase/admin/source/web-wh-place?database=sales', admin)
   await screen.findByTestId('warehouse-browser', {}, WAIT)
+  await screen.findByRole('option', { name: 'history' }, WAIT)
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Schema' }), 'history')
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveValue('history'), WAIT)
   await renderApp('/featherbase/admin/source/web-wh-place', admin)
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveValue('history'), WAIT)

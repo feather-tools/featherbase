@@ -126,7 +126,7 @@ export function CopySetup({ name, database, schema, table, returnTo }: { name: s
           {(matching) => <DataList caption="Columns to copy" rows={matching} columns={columns} rowKey={(r) => r.source} layout="table" empty={{ title: 'No matching columns', body: 'Try a different search.' }} />}
         </SearchableList>
         <p className="px-3 py-2 text-xs text-ink-muted">
-          Columns starting with _ are the warehouse's own bookkeeping and start unticked. You can rename, relabel and describe any column later on the table's Columns screen; the copy keeps finding its source column.
+          Columns starting with _ are the warehouse's own bookkeeping and start unticked. You can rename, relabel and describe any column later on the table's Settings page; the copy keeps finding its source column.
           {badNames.length > 0 && <span className="text-negative"> Names use lowercase letters, digits and _: fix {badNames.join(', ')}.</span>}
         </p>
       </section>

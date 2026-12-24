@@ -47,15 +47,17 @@ test('audit lists hide protected references when their app is turned off', async
   })
 })
 
-test("import key analysis does not offer a key that matches another member's private row", async ({ createUser }) => {
+test("import key analysis says of another member's private row what it says of a row that is not there", async ({ createUser }) => {
   await withGuardedApp(async () => {
     const author = await createUser({ roles: [MEMBER] })
     await author.post('/api/save_row', { table: TABLE, row: { row_id: 'NOTE-1', title: 'Private plan' } })
     const teammate = await createUser({ roles: [MEMBER] })
-    const report = await teammate.post<{ key_candidates: unknown[] }>(`/api/table/${encodeURIComponent(TABLE)}:import`, {
-      analyze_keys: true, columns: ['title'], rows: [{ title: 'Private plan' }],
+    const analyze = (title: string) => teammate.post<{ key_candidates: unknown[] }>(`/api/table/${encodeURIComponent(TABLE)}:import`, {
+      analyze_keys: true, columns: ['title'], rows: [{ title }],
     })
-    expect(report.key_candidates).toEqual([])
+    // #1667: leaving the column out only for the private row would tell that it is there.
+    expect(await analyze('Private plan')).toEqual(await analyze('Nobody has this'))
+    expect((await analyze('Private plan')).key_candidates).toEqual([{ column: 'title', matched: 0, complete: false, can_match: true }])
   })
 })
 

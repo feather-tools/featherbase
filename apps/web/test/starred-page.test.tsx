@@ -54,12 +54,18 @@ afterEach(() => {
 })
 
 describe('the Starred page', () => {
-  test('someone without the Admin sees their records, each a link with its Table and status', async ({ admin, createUser }) => {
-    await renderApp(STARRED_PATH, await errands(admin, createUser))
+  test('each record is a link with its Table and status; without the Admin, and with no page of its app, it is plain text', async ({ admin, createUser }) => {
+    const plain = await renderApp(STARRED_PATH, await errands(admin, createUser))
     expect(await order()).toEqual(['Call the electrician', 'Order the paint', 'Book the van'])
-    const row = (await screen.findByRole('link', { name: 'Call the electrician' })).closest('li')!
+    const row = rowOf('Call the electrician')
     expect(within(row).getByTestId('star-table')).toHaveTextContent(TASK)
     expect(within(row).getByTestId('star-status')).toHaveTextContent('Open')
+    // #1683: a link would lead them to the Admin, which refuses them.
+    expect(within(row).queryByRole('link')).toBeNull()
+    plain.unmount()
+    await admin.put('/api/stars', { table: TASK, row_id: 'E-1' })
+    await renderApp(STARRED_PATH, admin)
+    expect(await screen.findByRole('link', { name: 'Call the electrician' })).toHaveAttribute('href', rowHref(TASK, 'E-1'))
   })
 
   test('the arrow keys move a record, which keeps the focus, and the order is saved', async ({ admin, createUser }) => {
@@ -71,6 +77,33 @@ describe('the Starred page', () => {
     await waitFor(async () => expect(await order()).toEqual(['Order the paint', 'Call the electrician', 'Book the van']))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Call the electrician' }))
     await waitFor(async () => expect((await saved(user)).slice(0, 2)).toEqual(['Order the paint', 'Call the electrician']))
+  })
+
+  test('at the end of the list an arrow key moves nothing, and any other key is not the handle\'s', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    await renderApp(STARRED_PATH, user)
+    const handle = await screen.findByRole('button', { name: 'Move Call the electrician' })
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(fireEvent.keyDown(handle, { key: 'Tab' })).toBe(true)
+    // Carried over itself, a row stays where it is.
+    await start('Call the electrician')
+    fireEvent.dragEnter(rowOf('Call the electrician'))
+    fireEvent.drop(window)
+    expect(await order()).toEqual(['Call the electrician', 'Order the paint', 'Book the van'])
+    expect(await saved(user)).toEqual(ROWS.map(([, title]) => title))
+  })
+
+  test('stars that cannot be read are asked for again', async ({ admin, createUser }) => {
+    const user = await errands(admin, createUser)
+    const real = globalThis.fetch
+    let down = true
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+      down && String(input).startsWith('/api/stars') ? Response.json({ error: { type: 'InternalError', message: 'down' } }, { status: 500 }) : real(input, init))
+    await renderApp(STARRED_PATH, user)
+    await screen.findByText('Your starred records couldn’t be loaded')
+    down = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
+    expect(await order()).toEqual(['Call the electrician', 'Order the paint', 'Book the van'])
   })
 
   test('dragging shows the new order, and a drop saves it; a drag let go elsewhere changes nothing', async ({ admin, createUser }) => {
@@ -135,9 +168,9 @@ describe('the Starred page', () => {
     const user = await errands(admin, createUser)
     await renderApp(STARRED_PATH, user)
     const fold = await screen.findByRole('button', { name: 'Finished 1' })
-    expect(screen.queryByRole('link', { name: 'Pay the florist' })).toBeNull()
+    expect(screen.queryByText('Pay the florist')).toBeNull()
     fireEvent.click(fold)
-    await screen.findByRole('link', { name: 'Pay the florist' })
+    await screen.findByText('Pay the florist')
     fireEvent.click(screen.getByRole('button', { name: 'Clear Stars' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Finished/ })).toBeNull())
     await waitFor(async () => expect(await saved(user)).toEqual(['Call the electrician', 'Order the paint', 'Book the van']))
@@ -210,4 +243,17 @@ test('taking a star off on the second page of a starred list stays on that page'
   await screen.findByText(/^21–26 of 26$/)
   fireEvent.click(await screen.findByRole('button', { name: 'Star: Errand 30' }))
   await screen.findByText(/^21–25 of 25$/)
+})
+
+test('a list of starred rows with none left offers every row again', async ({ admin, createUser }) => {
+  const user = await errands(admin, createUser, ['Desk User'])
+  await grantRole(admin, { table: TASK, role: 'Desk User', can_read: true, can_write: true })
+  for (const [row_id] of ROWS.slice(1)) await user.fetch(`/api/stars/${encodeURIComponent(TASK)}/${row_id}`, { method: 'DELETE' })
+  await renderApp(tableHref(TASK), user)
+  fireEvent.click(await screen.findByTestId('starred-filter'))
+  await screen.findByText(/of 1$|1 total/)
+  fireEvent.click(await screen.findByRole('button', { name: 'Star: Call the electrician' }))
+  await screen.findByText('No Starred Rows')
+  fireEvent.click(screen.getByRole('button', { name: 'Show All Rows' }))
+  await screen.findByRole('link', { name: 'Order the paint' })
 })

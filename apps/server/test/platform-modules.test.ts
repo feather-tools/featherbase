@@ -9,6 +9,8 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { composeRuntimeShell } from '../src/runtime-shell'
 import { MODULES_MANIFEST, modulesManifest, servePlatformModules, withPlatformModules, type ModulesManifest } from '../src/platform-modules'
 import { addressRedirect } from '../src/instance-addresses'
+import { servePageFrame } from '../src/page-frame'
+import { PAGE_FRAME } from 'shared'
 
 const manifest: ModulesManifest = {
   version: 'abc123def456-0f0f0f0f',
@@ -74,6 +76,37 @@ describe("a package's page", () => {
     const dir = built({}, { ...manifest, imports: { react: '../../etc/passwd' } })
     expect(modulesManifest(dir)).toBeNull()
   })
+
+  test('a manifest that is not JSON, or whose version could not be part of an address, is not read', () => {
+    expect(modulesManifest(built({}, '{ "version":'))).toBeNull()
+    expect(modulesManifest(built({}, { ...manifest, version: 'a/b' }))).toBeNull()
+  })
+
+  test('no folder of modules, as under the web suite, is modules not built', () => {
+    expect(modulesManifest('')).toBeNull()
+  })
+})
+
+describe('the document a page somebody wrote is drawn in', () => {
+  test('loads the platform by name and its own script and look, all from this build, and holds nothing of anyone\'s', async () => {
+    const app = new Hono()
+    servePageFrame(app, built({}))
+    const answer = await app.request(`http://featherbase.test${PAGE_FRAME}`)
+    expect([answer.status, answer.headers.get('cache-control')]).toEqual([200, 'no-cache'])
+    const html = await answer.text()
+    expect(importMap(html).imports['@featherbase/ui-kit']).toBe('/featherbase/modules/abc123def456-0f0f0f0f/ui-kit.js')
+    expect(html).toContain('<script type="module" src="/featherbase/modules/abc123def456-0f0f0f0f/page-frame.js"></script>')
+    // The look sits above the kit's own layer, so the import map and the kit's stylesheet come first.
+    expect(html.indexOf('page-look.css')).toBeGreaterThan(html.indexOf('data-featherbase-platform'))
+    expect(html).toContain('<body></body>')
+  })
+
+  test('says what to run when the modules are not built', async () => {
+    const app = new Hono()
+    servePageFrame(app, path.join(tmpdir(), 'no-such-modules-folder'))
+    const answer = await app.request(`http://featherbase.test${PAGE_FRAME}`)
+    expect([answer.status, await answer.text()]).toEqual([503, expect.stringContaining('build:modules')])
+  })
 })
 
 describe('the modules', () => {
@@ -98,7 +131,7 @@ describe('the modules', () => {
   })
 
   test('nothing outside the built folder is served', async () => {
-    for (const address of ['/featherbase/modules/abc123def456-0f0f0f0f/../platform-modules.test.ts', '/featherbase/modules/abc123def456-0f0f0f0f/%2e%2e/x.js', '/featherbase/modules/abc123def456-0f0f0f0f/missing.js', '/featherbase/modules/abc123def456-0f0f0f0f/notes.txt'])
+    for (const address of ['/featherbase/modules/abc123def456-0f0f0f0f/../platform-modules.test.ts', '/featherbase/modules/abc123def456-0f0f0f0f/%2e%2e/x.js', '/featherbase/modules/abc123def456-0f0f0f0f/.hidden.js', '/featherbase/modules/abc123def456-0f0f0f0f/%E0%A4%A.js', '/featherbase/modules/abc123def456-0f0f0f0f/missing.js', '/featherbase/modules/abc123def456-0f0f0f0f/notes.txt'])
       expect((await get(address)).status, address).toBe(404)
   })
 

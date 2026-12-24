@@ -1,18 +1,33 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
-import { DrillPane, PaneSection, RecordLink, RoundTick, buttonClasses, inputClasses, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { DrillPane, PaneSection, RecordLink, RoundTick, TextArea, buttonClasses, inputClasses, labelClasses, raisedClasses, Select } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
-import { COLUMN_TYPES, NO_COLUMN_TYPES, type ColumnDef, type TableMeta } from '../lib/meta'
+import { COLUMN_TYPES, NO_COLUMN_TYPES, isSystemWritten, isView, type ColumnDef, type TableMeta } from '../lib/meta'
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
 import { ANY_TABLE_LINK, LinkRow, RenameRow, TITLE_CHOICE_TYPES, blank, columnsToAdd, newColumnProblem, type NewColumn } from './ColumnParts'
 import { typeWords } from './ColumnCards'
 import { SettingsList } from './SettingsList'
 
-// #1623: Table Settings' Columns list, and the pane a column opens in beside it. The pane offers what the Columns
-// page offers for one column (label, Rename, Make link / Make text, the title) plus Required and Remove Column, which
-// the server already takes in the same PUT. In List, Required and the title save at once; the label and choices
-// save with Save. Every save sends the Table's whole definition back, as the Columns page does.
+// #1623: Table Settings' Columns list, and the pane a column opens in beside it. On a Table of the instance's own the
+// pane offers label, Rename, Make link / Make text, the title, Required and Remove Column, which the server takes in
+// the same PUT; on other Tables, what ColumnsMode allows. In List, Required and the title save at once; the label and choices
+// save with Save. Every save sends the Table's whole definition back.
+
+/** How much of a Table's columns may be changed here, as the server allows it:
+ *  - own: everything (a Table of this instance's own);
+ *  - bound: the label, In List and the title, which the server keeps as its own metadata for a Table read from an
+ *    outside database; that database's columns themselves (their names, types, and which there are) are its own;
+ *  - platform: nothing; the columns are listed, read-only, with why.
+ *  A view's columns are its base's, and a Table the system writes takes no change, so they have no Columns list. */
+export type ColumnsMode = 'own' | 'bound' | 'platform'
+
+export function columnsModeOf(meta: TableMeta | undefined): ColumnsMode | null {
+  if (!meta || isView(meta)) return null
+  if (meta.system) return 'platform'
+  if (isSystemWritten(meta)) return null
+  return meta.data_source ? 'bound' : 'own'
+}
 
 const nameOf = (c: ColumnDef) => c.label ?? c.column_name
 const listable = (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && !c.hidden
@@ -37,8 +52,9 @@ function useColumnsSave(def: TableMeta) {
 
 const errorOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
-export function ColumnsList({ def, open, onOpen, onAdd }: {
+export function ColumnsList({ def, mode, open, onOpen, onAdd }: {
   def: TableMeta
+  mode: ColumnsMode
   open: string | null
   onOpen: (column: string) => void
   onAdd: () => void
@@ -52,29 +68,47 @@ export function ColumnsList({ def, open, onOpen, onAdd }: {
     return t && t.column === c.column_name && t.field === field ? t.value : Boolean(c[field])
   }
   const busy = (c: ColumnDef) => save.isPending && save.variables?.tick?.column === c.column_name
+  const platform = mode === 'platform'
   return (
     <SettingsList
       title="Columns"
       count={def.columns.length}
-      action={<button type="button" className={buttonClasses()} onClick={onAdd} data-testid="add-column">Add Column</button>}
+      action={mode === 'own' && <button type="button" className={buttonClasses()} onClick={onAdd} data-testid="add-column">Add Column</button>}
+      note={platform ? <span data-testid="columns-platform">{def.name} is a platform Table: its columns belong to the platform and cannot be changed here.</span>
+        : mode === 'bound' ? <span data-testid="columns-bound">{def.name} is read from an outside database. Its columns are that database's: here you can name them, choose which show in the list and which names each row.</span>
+        : null}
       error={save.isError ? errorOf(save.error, 'Could not save the column') : null}
       rows={def.columns}
       rowKey={(c) => c.column_name}
       selected={(c) => c.column_name === open}
       empty="No columns yet."
       columns={[
-        { key: 'name', header: 'Column', cell: (c) => (
+        { key: 'name', header: 'Column', cell: (c) => platform ? (
+          <span>{nameOf(c)} <code className="font-mono text-xs text-ink-muted">{c.column_name}</code></span>
+        ) : (
           <button type="button" className="text-left text-action hover:underline" onClick={() => onOpen(c.column_name)}
             data-testid={`column-open-${c.column_name}`}>{nameOf(c)}</button>
         ) },
-        { key: 'type', header: 'Type', cell: (c) => typeWords(c.column_type, true) },
+        { key: 'type', header: 'Type', cell: (c) => (
+          <>
+            {typeWords(c.column_type, true)}
+            {/* #1728: the platform's or an app's to say, so shown and not offered. */}
+            {(c.column_type === 'Attach' || c.column_type === 'Attach Image') && (
+              <span className="ml-2 text-xs text-ink-muted" data-testid={`column-files-${c.column_name}`}
+                title={c.public_files ? "Anyone with a file's link opens it, even before signing in. Set by the platform or the app." : 'A file opens for whoever may open its record.'}>
+                {c.public_files ? 'Public files' : 'Private files'}
+              </span>
+            )}
+          </>
+        ) },
         { key: 'details', header: 'Details', cell: (c) => <ColumnDetails column={c} /> },
-        { key: 'reqd', header: 'Required', cell: (c) => !NO_COLUMN_TYPES.has(c.column_type) && (
+        // An outside database decides what its rows must hold; a platform Table's rule is the platform's.
+        ...(mode !== 'own' ? [] : [{ key: 'reqd', header: 'Required', cell: (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && (
           <RoundTick label={`Required: ${nameOf(c)}`} checked={shown(c, 'reqd')} saving={busy(c)} disabled={save.isPending && !busy(c)}
             onChange={(v) => tick(c, 'reqd', v)} testid={`column-reqd-${c.column_name}`} />
-        ) },
+        ) }]),
         { key: 'list', header: 'In List', cell: (c) => listable(c) && (
-          <RoundTick label={`In List: ${nameOf(c)}`} checked={shown(c, 'in_list_view')} saving={busy(c)} disabled={save.isPending && !busy(c)}
+          <RoundTick label={`In List: ${nameOf(c)}`} checked={shown(c, 'in_list_view')} saving={busy(c)} disabled={platform || (save.isPending && !busy(c))}
             onChange={(v) => tick(c, 'in_list_view', v)} testid={`column-in-list-${c.column_name}`} />
         ) },
       ]}
@@ -87,23 +121,25 @@ function ColumnDetails({ column }: { column: ColumnDef }) {
   if (column.column_type === 'Choice') return <>{choiceLines(column.choices).join(', ')}</>
   if (column.column_type === 'Reference' && column.reference_table && !column.table_column)
     return <>To <RecordLink table="Table" rowId={column.reference_table} name={column.reference_table} href={tableHref(column.reference_table)} /></>
-  if (column.column_type === 'Sub-table' && column.row_table) return <>Rows of {column.row_table}</>
+  if (column.column_type === 'Sub-table' && column.row_table)
+    return <>Rows of <RecordLink table="Table" rowId={column.row_table} name={column.row_table} href={tableHref(column.row_table)} /></>
   return null
 }
 
-export function ColumnPane({ def, column, onClose }: { def: TableMeta; column: ColumnDef; onClose: () => void }) {
+export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mode: ColumnsMode; column: ColumnDef; onClose: () => void }) {
+  const own = mode === 'own'
   const queryClient = useQueryClient()
   const save = useColumnsSave(def)
   const [label, setLabel] = useState(nameOf(column))
   const [choices, setChoices] = useState(choiceLines(column.choices).join('\n'))
   const [removing, setRemoving] = useState(false)
   const [done, setDone] = useState<string | null>(null)
-  const isChoice = column.column_type === 'Choice'
+  const isChoice = own && column.column_type === 'Choice'
   const dirty = label.trim() !== nameOf(column) || (isChoice && choices.trim() !== choiceLines(column.choices).join('\n'))
   const change = (patch: Partial<ColumnDef>, message?: string) =>
     save.mutate({ columns: def.columns.map((c) => (c.column_name === column.column_name ? { ...c, ...patch } : c)) },
       { onSuccess: () => setDone(message ?? null) })
-  // #1024: the title is saved on its own, as the Columns page saves it; row titles are cached, so they are read again.
+  // #1024: the title is saved on its own; row titles are cached, so they are read again.
   const title = useMutation({
     mutationFn: (title_column: string | null) => api.put<TableMeta>(`/api/table_def/${encodeURIComponent(def.name)}`, { title_column }),
     onSettled: async () => {
@@ -127,7 +163,7 @@ export function ColumnPane({ def, column, onClose }: { def: TableMeta; column: C
         {isChoice && (
           <>
             <label className={labelClasses()} htmlFor="column-pane-choices">Choices</label>
-            <textarea id="column-pane-choices" rows={Math.max(3, choiceLines(choices).length + 1)} className={inputClasses()}
+            <TextArea id="column-pane-choices"
               value={choices} onChange={(e) => { setChoices(e.target.value); setDone(null) }} />
             <p className="text-xs text-ink-muted">One per line.</p>
           </>
@@ -148,7 +184,7 @@ export function ColumnPane({ def, column, onClose }: { def: TableMeta; column: C
             <span aria-hidden className="text-sm text-ink">In List</span>
           </span>
         )}
-        {!NO_COLUMN_TYPES.has(column.column_type) && (
+        {own && !NO_COLUMN_TYPES.has(column.column_type) && (
           <span className="inline-flex items-center gap-2">
             <RoundTick label="Required" checked={Boolean(column.reqd)} saving={save.isPending} onChange={(v) => change({ reqd: v })} testid="column-pane-reqd" />
             <span aria-hidden className="text-sm text-ink">Required</span>
@@ -165,7 +201,7 @@ export function ColumnPane({ def, column, onClose }: { def: TableMeta; column: C
       <PaneSection title="Column Name">
         <p className="flex flex-wrap items-center gap-3 text-sm">
           <code className="font-mono text-ink-muted" data-testid="column-pane-name">{column.column_name}</code>
-          <RenameRow table={def.name} column={column} />
+          {own && <RenameRow table={def.name} column={column} />}
         </p>
       </PaneSection>
 
@@ -173,13 +209,15 @@ export function ColumnPane({ def, column, onClose }: { def: TableMeta; column: C
         <p className="flex flex-wrap items-center gap-3 text-sm">
           <span data-testid="column-pane-type">{typeWords(column.column_type, true)}</span>
           <ColumnDetails column={column} />
-          {!def.data_source && def.kind !== 'settings' && <LinkRow def={def} column={column} onDone={setDone} />}
+          {own && def.kind !== 'settings' && <LinkRow def={def} column={column} onDone={setDone} />}
         </p>
       </PaneSection>
 
-      <div>
-        <button type="button" className={buttonClasses({ variant: 'danger' })} onClick={() => setRemoving(true)} data-testid="remove-column">Remove Column…</button>
-      </div>
+      {own && (
+        <div>
+          <button type="button" className={buttonClasses({ variant: 'danger' })} onClick={() => setRemoving(true)} data-testid="remove-column">Remove Column…</button>
+        </div>
+      )}
       {removing && <RemoveColumn def={def} column={column} onCancel={() => setRemoving(false)} onRemoved={onClose} />}
     </DrillPane>
   )
@@ -211,7 +249,7 @@ function RemoveColumn({ def, column, onCancel, onRemoved }: { def: TableMeta; co
   )
 }
 
-/** Add Column, in the same pane: the Columns page's form and rules. The new column opens when it is added. */
+/** Add Column, in the same pane, with the new-column rules of ColumnParts. The new column opens when it is added. */
 export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClose: () => void; onAdded: (column: string) => void }) {
   const save = useColumnsSave(def)
   const [adding, setAdding] = useState<NewColumn>(blank())
@@ -222,7 +260,6 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
       <form className="flex flex-col gap-3" data-testid="add-column-pane"
         onSubmit={(e) => {
           e.preventDefault()
-          if (problem) return
           save.mutate({ columns: [...def.columns, ...columnsToAdd(adding) as unknown as ColumnDef[]] }, { onSuccess: () => onAdded(adding.column_name.trim()) })
         }}>
         <label className={field}>Label
@@ -234,20 +271,20 @@ export function AddColumnPane({ def, onClose, onAdded }: { def: TableMeta; onClo
             onChange={(e) => setAdding((a) => ({ ...a, column_name: e.target.value, nameTouched: true }))} />
         </label>
         <label className={field}>Type
-          <select className={inputClasses()} value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
+          <Select value={adding.column_type} data-testid="add-column-type" onChange={(e) => setAdding((a) => ({ ...a, column_type: e.target.value }))}>
             {COLUMN_TYPES.map((t) => <option key={t} value={t}>{typeWords(t)}</option>)}
             <option value={ANY_TABLE_LINK}>{ANY_TABLE_LINK}</option>
-          </select>
+          </Select>
         </label>
         {adding.column_type === ANY_TABLE_LINK && (
           <label className={field}>Allowed Tables (one per line; none allows any)
-            <textarea rows={3} className={inputClasses()} value={adding.target} onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
+            <TextArea value={adding.target} onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
           </label>
         )}
         {TARGET_REQUIRED_TYPES.includes(adding.column_type) && (
           <label className={field}>{adding.column_type === 'Choice' ? 'Choices (one per line)' : 'Target Table'}
             {adding.column_type === 'Choice'
-              ? <textarea rows={3} className={inputClasses()} value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
+              ? <TextArea value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />
               : <input className={inputClasses()} value={adding.target} data-testid="add-column-target" onChange={(e) => setAdding((a) => ({ ...a, target: e.target.value }))} />}
           </label>
         )}
