@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from './Button'
 import { cardClasses } from './Card'
 import { ColumnField, type KitColumn } from './ColumnField'
+import { emptiedWith } from './needs-column'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { SaveNotice, useRecordForm } from './RecordForm'
 import { SaveState } from './SaveState'
@@ -42,9 +43,15 @@ function useFields({ table, columns = [], without = [] }: TableFormProps): { fie
 function Fields({ table, fields, values, errors, set, row }: {
   table: string; fields: string[]; values: Row; errors: Record<string, string | undefined>; set: (field: string, value: unknown) => void; row?: string
 }) {
+  const columns = usePlatformRead<FormMeta>(`/api/table/${encodeURIComponent(table)}:meta`).data?.columns ?? []
+  // #1850: emptying a column empties the fields that wait for it, as the save will.
+  const change = (name: string, value: unknown) => {
+    for (const [waiting, empty] of Object.entries(emptiedWith(columns, name, value))) set(waiting, empty)
+    set(name, value)
+  }
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-4">
-      {fields.map((name) => <ColumnField key={name} table={table} column={name} row={row} value={values[name]} error={errors[name]} onChange={(value) => set(name, value)} />)}
+      {fields.map((name) => <ColumnField key={name} table={table} column={name} row={row} value={values[name]} values={values} error={errors[name]} onChange={(value) => change(name, value)} />)}
     </div>
   )
 }

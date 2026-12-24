@@ -10,6 +10,7 @@ import { statusHue } from './Chip'
 import { Dropdown } from './Dropdown'
 import { recipe } from './cx'
 import { growingClasses, inputClasses, labelClasses } from './Field'
+import { WaitsNote, waitsFor } from './needs-column'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
@@ -29,6 +30,8 @@ export interface KitColumn {
   table_column?: string | null
   /** #1728: a file column whose files people see without opening the record; every other file column's are private. */
   public_files?: boolean | null
+  /** The column of this Table that must be filled before this one (#1720). */
+  needs_column?: string | null
 }
 
 export interface ColumnControlProps {
@@ -191,11 +194,13 @@ interface ColumnFieldProps {
   row?: string
   className?: string
   private?: boolean
+  /** The values of the row the field is part of: with them, a field that needs another column waits for it (#1850). */
+  values?: Record<string, unknown>
 }
 
 /** One field of a Table, as the Admin's form draws it: named by its Table and column. A column the Table doesn't have,
  *  or that this person may not read, draws nothing. */
-export function ColumnField({ table, column: name, value, onChange, error, row, className, private: isPrivate }: ColumnFieldProps) {
+export function ColumnField({ table, column: name, value, onChange, error, row, className, private: isPrivate, values }: ColumnFieldProps) {
   const meta = usePlatformRead<{ columns?: KitColumn[]; readable_columns?: string[] }>(`/api/table/${encodeURIComponent(table)}:meta`)
   // SET-004: how the instance writes dates and amounts; anyone signed in may read it.
   const settings = usePlatformRead<DisplaySettings>('/api/settings').data ?? DISPLAY_DEFAULTS
@@ -206,13 +211,16 @@ export function ColumnField({ table, column: name, value, onChange, error, row, 
   const labelId = `${id}-label`
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
+  const waitsId = `${id}-waits`
   const hint = column.description?.trim() || null
-  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ')
+  const needed = values ? waitsFor(meta.data?.columns ?? [], column, values) : undefined
+  const describedBy = [needed ? waitsId : null, hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ')
   const inputProps = {
     id,
     'aria-labelledby': labelId,
     ...(describedBy ? { 'aria-describedby': describedBy } : {}),
     'aria-required': column.reqd ? true : undefined,
+    ...(needed ? { disabled: true } : {}),
   }
   // Under a date or an amount, the value as the instance writes it (a native box can't); a read-only one shows only
   // that, once, never raw text with an echo under it.
@@ -228,6 +236,7 @@ export function ColumnField({ table, column: name, value, onChange, error, row, 
         {column.reqd ? <span aria-hidden="true" className="text-negative"> *</span> : null}
       </label>
       {control}
+      {needed && <WaitsNote id={waitsId} column={name} needed={needed} />}
       {hint && <p id={hintId} className="mt-1 text-xs text-ink-subtle" data-testid={`hint-${name}`}>{hint}</p>}
       {shown && !column.read_only && <p className="mt-1 text-xs text-ink-subtle" data-testid={`preview-${name}`}>{shown}</p>}
       {error && <p id={errorId} className="mt-1 text-xs text-negative" data-testid={`error-${name}`}>{error}</p>}
