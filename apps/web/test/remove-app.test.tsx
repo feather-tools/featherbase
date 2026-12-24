@@ -196,7 +196,7 @@ describe('what it shows', () => {
     expect(changes).toHaveTextContent('Yard The column lines goes')
     expect(await within(changes).findByRole('link', { name: 'Memo' }, LONG)).toHaveAttribute('href', '/featherbase/admin/table/memo')
     expect(within(changes).queryByRole('link', { name: 'Yard' })).not.toBeInTheDocument()
-    expect(await card('What Stays')).toHaveTextContent('Yard The app took it over. It keeps its rows and is an ordinary Table again')
+    expect(await card('What Stays')).toHaveTextContent('Yard The app took it over. It keeps its rows, is an ordinary Table again, and stays under Storeroom in the sidebar')
   })
 
   test('names what stands in the way with no way to confirm, and Check Again looks afresh', async ({ admin }) => {
@@ -206,6 +206,8 @@ describe('what it shows', () => {
     await renderApp(page(), admin)
     const notice = (await screen.findByText("Storeroom can't be removed yet", {}, LONG)).closest('[role=status]')
     expect(notice).toHaveTextContent('Order.shelf links to storeroom.shelf. Remove that link first')
+    expect(within(notice as HTMLElement).getByRole('link', { name: 'Order' })).toHaveAttribute('href', '/featherbase/admin/table/order')
+    expect(within(notice as HTMLElement).getAllByRole('link')).toHaveLength(1)
     expect(screen.queryByRole('textbox', { name: /to confirm/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /And Its Data/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back To Apps' })).toHaveAttribute('href', '/featherbase/admin/apps?app=storeroom')
@@ -213,6 +215,72 @@ describe('what it shows', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check Again' }))
     expect(await confirmButton()).toBeDisabled()
     expect(notice).not.toBeInTheDocument()
+  })
+
+  test('links the record and the role that stand in the way, and leaves a Table that does not open as text', async ({ admin }) => {
+    await createTable({ name: 'Garden', module: 'Places', columns: [text('title')] })
+    await createTable({ name: 'Memo Line', kind: 'sub_table', module: 'Places', columns: [{ column_name: 'about_table', column_type: 'Reference', reference_table: 'Table' }] })
+    await createTable({ name: 'Memo', module: 'Places', columns: [text('title'), { column_name: 'lines', column_type: 'Sub-table', row_table: 'Memo Line' }] })
+    await apps(admin, { permissions: [{ table: 'Garden', role: 'All', operations: { read: '*' } }] })
+    const [{ row_id }] = await sql`select row_id from permission where owner_app = 'storeroom' and ref_table = 'Garden'`
+    await grantRole(admin, { role: 'Gardener', table: 'Garden', can_read: true })
+    await sql`update permission set requires_permission = ${row_id} where role = 'Gardener'`
+    await save(admin, 'Memo', { title: 'Order more', lines: [{ about_table: SHELF }] })
+    await switchOff(admin, 'storeroom')
+    await renderApp(page(), admin)
+    const notice = (await screen.findByText("Storeroom can't be removed yet", {}, LONG)).closest('[role=status]') as HTMLElement
+    expect(notice).toHaveTextContent('The access of Gardener on Garden depends on a grant this app made. Remove that access first')
+    expect(notice).toHaveTextContent("1 row of Memo Line name one of its Tables in about_table and can't be cleared from here. Clear them first")
+    expect(within(notice).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Gardener', '/featherbase/admin/table/role/row/Gardener'], ['Garden', '/featherbase/admin/table/garden']])
+  })
+})
+
+describe('leaving while it is being removed', () => {
+  /** Confirms, leaves for a new Garden before the answer comes, and starts to fill it in. */
+  async function leave(admin: TestClient, meanwhile = async () => {}) {
+    await createTable({ name: 'Garden', module: 'Places', columns: [text('title')] })
+    await apps(admin)
+    await switchOff(admin, 'storeroom')
+    const view = await renderApp(page(), admin)
+    await userEvent.type((await confirmButton(), nameBox()), 'storeroom')
+    const held = holdResponses('/api/remove_app')
+    await userEvent.click(await confirmButton())
+    await held.asked
+    await (view.router as unknown as { navigate: (to: { to: string }) => Promise<void> }).navigate({ to: '/featherbase/admin/table/garden/new' })
+    const title = await screen.findByRole('textbox', { name: /title/i }, LONG)
+    await userEvent.type(title, 'Half a na')
+    await meanwhile()
+    return { view, title, release: held.release }
+  }
+  const stillThere = ({ view, title }: { view: Rendered; title: HTMLElement }) => {
+    expect(at(view)).toBe('/featherbase/admin/table/garden/new')
+    expect(title).toBeInTheDocument()
+    expect(title).toHaveValue('Half a na')
+  }
+
+  test('says it was removed and refreshes the rest, and leaves the person where they are', async ({ admin }) => {
+    const left = await leave(admin)
+    const asked = () => vi.mocked(globalThis.fetch).mock.calls.filter(([to]) => to === '/api/apps').length
+    const before = asked()
+    left.release()
+    expect(await screen.findByText('Storeroom was removed, with its data.', {}, LONG)).toBeInTheDocument()
+    stillThere(left)
+    expect(asked()).toBeGreaterThan(before)
+  })
+
+  test('says that it was not removed, and why', async ({ admin }) => {
+    const left = await leave(admin, async () => { await createTable({ name: 'Order', module: 'Places', columns: [link('shelf', SHELF)] }) })
+    left.release()
+    expect(await screen.findByText("Storeroom was not removed. App storeroom can't be removed yet. Order.shelf links to storeroom.shelf. Remove that link first", {}, LONG)).toBeInTheDocument()
+    stillThere(left)
+  })
+
+  test('says so when nobody can tell whether it was removed', async ({ admin }) => {
+    const left = await leave(admin, () => switchOn(admin))
+    left.release()
+    expect(await screen.findByText("Can't tell whether Storeroom was removed. App storeroom is switched on. Switch it off first, then remove it", {}, LONG)).toBeInTheDocument()
+    stillThere(left)
   })
 })
 

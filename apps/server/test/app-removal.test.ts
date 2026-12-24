@@ -12,7 +12,7 @@ import { createTable, createView } from '../src/table-engine'
 import { renameTable } from '../src/table-rename'
 import type { TestClient } from 'feather-testing-postgres'
 import { expectRefused, expectStatus, grantRole } from './fixtures'
-import { appFolder, codeGone, counts, install, link, preview, remove, save, switchOff, table, text } from './app-removal-world'
+import { appFolder, codeGone, counts, install, link, preview, remove, said, save, switchOff, table, text } from './app-removal-world'
 import { conversationWorld, say } from './conversation-world'
 import { APP as COPIES, LINES, Warehouse, forecastLines, install as installCopies, load, removeFolders, writeApp } from './read-only-copy-app'
 import { pinned, TICKETS_DIRECTORY } from './tickets-world'
@@ -288,6 +288,8 @@ describe('removing', () => {
   })
 })
 
+const tableOpens = (name: string) => ({ table: 'Table', row: name, name, canOpen: true })
+
 describe('what stands in the way is named, and nothing is removed', () => {
   test('a view, a hand-made link, a list of allowed Tables, a setting, a sync and something made in the database', async ({ admin }) => {
     await storeroom(admin)
@@ -300,7 +302,7 @@ describe('what stands in the way is named, and nothing is removed', () => {
     await sql.unsafe('create view featherbase.made_by_hand as select * from storeroom.shelf')
     await switchOff(admin, 'storeroom')
     const { blockers, planId } = await preview(admin, 'storeroom')
-    expect(blockers).toEqual([
+    expect(blockers.map(said)).toEqual([
       'The view Low Shelves is based on storeroom.shelf. Delete that view first',
       'Order.shelf links to storeroom.shelf. Remove that link first',
       'Memo.about may link to storeroom.shelf. Take storeroom.shelf off its list first',
@@ -310,6 +312,19 @@ describe('what stands in the way is named, and nothing is removed', () => {
     await expectRefused(ask(admin, { name: 'storeroom', planId, confirm: 'storeroom' }), 409, 'Order.shelf links to storeroom.shelf')
     expect(await rowsOf('table_def', `name = '${SHELF}'`)).toBe(1)
     expect(Number((await sql`select count(*)::int as n from storeroom.shelf`)[0].n)).toBe(2)
+    // Each record that stays is named as one, so a screen can link it.
+    expect(blockers.map((words) => words.flatMap((part) => typeof part === 'string' ? [] : [part.record]))).toEqual([
+      [tableOpens('Low Shelves')], [tableOpens('Order')], [tableOpens('Memo')], [tableOpens('Choices')], []])
+  })
+
+  test('what an app that is off holds is named as one that does not open', async ({ admin }) => {
+    await install(admin, [await appFolder('storeroom', [table(SHELF)]), await appFolder('visits', [table('visits.visit', [text('title'), link('shelf', SHELF)])])], 'storeroom', 'visits')
+    await switchOff(admin, 'storeroom')
+    const shown = (canOpen: boolean) => [[{ record: { table: 'Table', row: 'visits.visit', name: 'visits.visit', canOpen } },
+      '.shelf (the app visits) links to storeroom.shelf. Remove that link first']]
+    expect((await preview(admin, 'storeroom')).blockers).toEqual(shown(true))
+    await switchOff(admin, 'visits')
+    expect((await preview(admin, 'storeroom')).blockers).toEqual(shown(false))
   })
 
   test('each can be cleared while the app is off and its code is gone, and then it is removed', async ({ admin }) => {
@@ -337,7 +352,7 @@ describe('what stands in the way is named, and nothing is removed', () => {
     await grantRole(admin, { role: 'Gardener', table: 'Garden', can_read: true })
     await sql`update permission set requires_permission = ${row_id} where role = 'Gardener'`
     await switchOff(admin, 'storeroom')
-    expect((await preview(admin, 'storeroom')).blockers).toEqual(['The access of Gardener on Garden depends on a grant this app made. Remove that access first'])
+    expect((await preview(admin, 'storeroom')).blockers.map(said)).toEqual(['The access of Gardener on Garden depends on a grant this app made. Remove that access first'])
   })
 })
 
@@ -375,7 +390,7 @@ describe('what stays', () => {
     expect(await change('While it is off')).toMatchObject({ about_table: SHELF, about: '1' })
     // While the other app is off as well, nobody may change its record, so the removal waits.
     await switchOff(admin, 'visits')
-    expect((await preview(admin, 'storeroom')).blockers).toEqual([expect.stringContaining("visits.memo 1 points at one of its Tables and can't be cleared: App visits is disabled")])
+    expect((await preview(admin, 'storeroom')).blockers.map(said)).toEqual([expect.stringContaining("visits.memo 1 points at one of its Tables and can't be cleared: App visits is disabled")])
     await admin.post('/api/set_app_enabled', { name: 'visits', enabled: true })
     await remove(admin, 'storeroom')
     expect(await change('After the removal')).toMatchObject({ title: 'After the removal', about_table: null, about: null })
@@ -390,7 +405,7 @@ describe('what stays', () => {
     await sql`insert into featherbase.memo_line (row_id, parent, parenttype, parentfield, about_table, about) values ('l1', '1', 'X', 'lines', ${SHELF}, '1')`
     await switchOff(admin, 'storeroom')
     const { blockers } = await preview(admin, 'storeroom')
-    expect(blockers).toEqual([expect.stringContaining(`Memo ${memo.row_id} points at one of its Tables and can't be cleared`), expect.stringContaining('1 row of Memo Line name')])
+    expect(blockers.map(said)).toEqual([expect.stringContaining(`Memo ${memo.row_id} points at one of its Tables and can't be cleared`), expect.stringContaining('1 row of Memo Line name')])
   })
 
   test('a Table it took over keeps its rows and grants, and its link to a removed Table becomes text', async ({ admin }) => {
@@ -401,11 +416,13 @@ describe('what stays', () => {
       table('Yard', [text('title'), link('shelf', SHELF), { column_name: 'lines', column_type: 'Sub-table', row_table: 'storeroom.line' }])])], 'storeroom')
     await save(admin, SHELF, { title: 'Bolts' })
     await save(admin, 'Yard', { title: 'South', shelf: '1', lines: [{ item: 'a' }] })
+    // The app moved it into its own section, which someone has named since.
+    await sql`update home_page set label = 'Outdoors' where module = 'Storeroom'`
     await switchOff(admin, 'storeroom')
     await codeGone()
     const seen = await preview(admin, 'storeroom')
     expect(seen).toMatchObject({ blockers: [], changes: [{ table: 'Yard', column: 'lines', becomes: 'gone' }, { table: 'Yard', column: 'shelf', rows: 1, becomes: 'text' }],
-      stays: [{ what: 'Yard' }] })
+      stays: [{ what: 'Yard', why: 'The app took it over. It keeps its rows, is an ordinary Table again, and stays under Outdoors in the sidebar' }] })
     expect(seen.tables.map((t) => t.table)).toEqual(['Crate', 'storeroom.line', SHELF])
     await remove(admin, 'storeroom')
     expect(await admin.get('/api/table/Yard/2')).toMatchObject({ title: 'South', shelf: '1' })
@@ -423,7 +440,7 @@ describe('what stays', () => {
     const [{ row_id: person }] = await sql`select row_id from person where coalesce(built_in, false) = false order by created_at desc limit 1`
     await sql`insert into data_scope ${sql({ row_id: 'scope', person, allow_table: SHELF, for_value: '1' } as never)}`
     await switchOff(admin, 'storeroom')
-    expect((await preview(admin, 'storeroom')).blockers).toEqual(['A Data Scope on storeroom.shelf limits what someone sees of Yard. Change that Data Scope first'])
+    expect((await preview(admin, 'storeroom')).blockers.map(said)).toEqual(['A Data Scope on storeroom.shelf limits what someone sees of Yard. Change that Data Scope first'])
   })
 
   test('a role it created stays while anything else uses it, and says what', async ({ admin }) => {
@@ -517,7 +534,7 @@ describe('what else is at work', () => {
     // The load's own lock, held by another connection as a running load holds it.
     await other`select pg_advisory_lock(hashtext(${`read-only-copy:${LINES}`}))`
     try {
-      expect((await preview(admin, COPIES)).blockers).toEqual([`${LINES} is being loaded now. Try again when that has finished`])
+      expect((await preview(admin, COPIES)).blockers.map(said)).toEqual([`${LINES} is being loaded now. Try again when that has finished`])
     } finally {
       await other`select pg_advisory_unlock_all()`
     }
@@ -554,7 +571,7 @@ describe('what else is at work', () => {
     await sql`insert into featherbase.table_copy (target_table, mode, query) values ('Shelf Copy', 'read_only', 'select 1')`
     await sql`insert into featherbase.master_sync (copied_table, rule, updated_by) values ('Shelf Copy', ${sql.json({ master_table: SHELF })}, 'Administrator')`
     await switchOff(admin, 'storeroom')
-    expect((await preview(admin, 'storeroom')).blockers).toEqual(['Shelf Copy is kept in step with one of its Tables. End that sync first'])
+    expect((await preview(admin, 'storeroom')).blockers.map(said)).toEqual(['Shelf Copy is kept in step with one of its Tables. End that sync first'])
   })
 })
 
