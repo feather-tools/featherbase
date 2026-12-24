@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { observeUnchangedRows, planImport, same, saveImportedRow } from '../import-corrections'
+import { normalized, observeUnchangedRows, planImport, saveImportedRow } from '../import-corrections'
 import { getDoc } from '../document'
 import { createHash } from 'node:crypto'
 import { quoteIdent } from '../sql-identifier'
@@ -9,7 +9,7 @@ import { assertUserPermissions, checkLinksForUpdate, checkRowForInsert, saveSyst
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
 import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isPrivileged, isSharedWith, permissionScope, permittedColumns } from '../permissions'
 import { registerCollectionAction, type CollectionActionContext } from '../actions'
-import { sql } from '../db'
+import { sql, withinTime } from '../db'
 import { scopedWhere } from '../query'
 import { withStablePermissionReads, writesNoRememberedFacts } from '../permission-reads'
 import { canRetire, tableRelation, quoteRelation } from '../table-engine'
@@ -81,6 +81,13 @@ export const KEY_PADDING =
 // The stored side: the exact expression the key index is built on.
 const storedKey = (column: string) => `btrim((${quoteIdent(column)})::text, '${KEY_PADDING}')`
 
+/** What a file's row is matched by in this column; empty for none. */
+function matchKey(row: unknown, keyColumn: string): string {
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) return ''
+  const v = (row as Record<string, unknown>)[keyColumn]
+  return v == null ? '' : String(v).trim()
+}
+
 //
 // #1667: a row the person can't read counts as not there, as in every list, so
 // neither the outcome nor its reason says that it is. `reader` is null for the
@@ -91,11 +98,7 @@ async function resolveRows(
   keyColumn: string,
   reader: string | null,
 ): Promise<Resolution[]> {
-  const keyOf = (row: unknown): string => {
-    if (typeof row !== 'object' || row === null || Array.isArray(row)) return ''
-    const v = (row as Record<string, unknown>)[keyColumn]
-    return v == null ? '' : String(v).trim()
-  }
+  const keyOf = (row: unknown) => matchKey(row, keyColumn)
   const counts = new Map<string, number>()
   for (const row of rows) {
     const k = keyOf(row)
@@ -164,61 +167,122 @@ async function resolveRows(
 
 // Types whose stored text is the text a file sends, so that rows can be looked up by it.
 const FOUND_BY_TEXT = new Set(['Data', 'Text', 'Long Text', 'Choice', 'Reference', 'Int', 'Date'])
+/** The database time the check of one request's rows may take. */
+const CHECK_TAKES = 2000
+
+/** #1861: `same` for the database: the stored value and a file's value, as two things that are equal in `as` whenever
+ *  `same` says they are. `given` answers undefined for a value no stored one can equal. */
+function comparedInDatabase(column: string, type: string): { as: string; stored: string; given: (value: unknown) => unknown } {
+  const name = quoteIdent(column)
+  if (['Int', 'Float', 'Currency'].includes(type)) return { as: 'float8', stored: `(${name})::float8`, given: (value) => String(Number(value)) }
+  if (type === 'Check') return { as: 'boolean', stored: name, given: (value) => normalized(value, type) }
+  if (type === 'Date') return { as: 'text', stored: `to_char(${name}, 'YYYY-MM-DD')`, given: (value) => normalized(value, type) }
+  // To the millisecond, which is all of a stored time that `same` is given.
+  if (type === 'Datetime') return { as: 'float8', stored: `round(extract(epoch from date_trunc('milliseconds', ${name})) * 1000)::float8`,
+    given: (value) => { const at = new Date(String(value)).getTime(); return Number.isNaN(at) ? undefined : at } }
+  if (type === 'JSON') return { as: 'jsonb', given: (value) => value,
+    stored: `case when jsonb_typeof(${name}) = 'string' then to_jsonb(btrim(${name} #>> '{}', '${KEY_PADDING}')) else ${name} end` }
+  return { as: 'text', stored: storedKey(column), given: (value) => (typeof value === 'string' ? value : undefined) }
+}
 
 /** #1759: how many of these rows are already there, however many times: one stored row the person can read holds every
- *  value given. One value alone won't do, since many rows share a shelf. It says nothing about which row to change. */
-async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMeta['columns'], person: string): Promise<number> {
+ *  value given. One value alone won't do, since many rows share a shelf. It says nothing about which row to change.
+ *  #1861: the database compares all of a row's values at once, and no stored row is loaded here; undefined when it
+ *  could not say in time. */
+async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMeta['columns'], person: string): Promise<number | undefined> {
   const given = rows.map((row) => columns.flatMap((column) => {
     const value = (row as Record<string, unknown> | null)?.[column.column_name]
     const plain = typeof value === 'string' ? value.trim() : value
     return plain == null || plain === '' ? [] : [{ column, value: plain }]
   }))
-  // Looked up by the column that tells the most rows apart; the rest is compared here, each in its own type.
-  const distinct = (c: TableMeta['columns'][number]) => new Set(given.flatMap((cells) => cells.filter((g) => g.column === c).map((g) => String(g.value))))
-  const [seek] = columns.filter((c) => FOUND_BY_TEXT.has(c.column_type)).map((column) => ({ column, values: [...distinct(column)] }))
-    .sort((a, b) => b.values.length - a.values.length)
-  if (!seek?.values.length) return 0
-  const name = seek.column.column_name
-  const stored = await sql`select ${sql(meta.row_key)} as row_id, created_by, ${sql.unsafe(storedKey(name))} as sought, ${sql(columns.map((c) => c.column_name))}
-    from ${sql(await tableRelation(meta.name))} where ${sql.unsafe(storedKey(name))} = any(${seek.values})`
-  const bySought = new Map<string, Record<string, unknown>[]>()
-  for (const r of stored) {
-    const alike = bySought.get(String(r.sought))
-    if (alike) alike.push(r)
-    else bySought.set(String(r.sought), [r])
+  // A row counts by its text in the column that tells the most rows apart, and by every value in its own type.
+  const distinct = (c: TableMeta['columns'][number]) => new Set(given.flatMap((cells) => cells.filter((g) => g.column === c).map((g) => String(g.value)))).size
+  const [seek] = columns.filter((c) => FOUND_BY_TEXT.has(c.column_type)).map((column) => ({ column, distinct: distinct(column) }))
+    .sort((a, b) => b.distinct - a.distinct)
+  if (!seek?.distinct) return 0
+  // The file's rows by which columns they fill, and each set of values once with the number of rows that give it: a
+  // stored row then equals one of them at most, however alike the rows are.
+  const kinds = new Map<string, { columns: TableMeta['columns']; rows: Map<string, { values: unknown[]; times: number }> }>()
+  for (const cells of given) {
+    const sought = cells.find((g) => g.column === seek.column)
+    if (!sought) continue
+    const values = [String(sought.value), ...cells.map((g) => comparedInDatabase(g.column.column_name, g.column.column_type).given(g.value))]
+    if (values.includes(undefined)) continue
+    const filled = cells.map((g) => g.column)
+    const which = filled.map((c) => c.column_name).join('\n')
+    const kind = kinds.get(which) ?? { columns: filled, rows: new Map() }
+    kinds.set(which, kind)
+    const once = kind.rows.get(JSON.stringify(values))
+    if (once) once.times++
+    else kind.rows.set(JSON.stringify(values), { values, times: 1 })
   }
-  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
-  const holders = given.map((cells) => (bySought.get(String(cells.find((g) => g.column === seek.column)?.value)) ?? [])
-    .filter((r) => cells.every((g) => same(text(r[g.column.column_name]), g.value, g.column.column_type))))
-  const found = [...new Map(holders.flat().map((r) => [String(r.row_id), { row_id: String(r.row_id), created_by: String(r.created_by) }])).values()]
-  const seen = await isPrivileged(person) ? null : await rowsSeenBy(person, meta, name, found)
-  return holders.filter((held) => held.some((r) => !seen || seen.has(String(r.row_id)))).length
+
+  return withinTime(CHECK_TAKES, async (inTime) => {
+    const relation = sql(await tableRelation(meta.name))
+    const readable = await rowsListedFor(person, meta, seek.column)
+    const shares = await isPrivileged(person) ? [] : (await sharesWith(person, meta)).map((r) => String(r.share_name))
+    let there = 0
+    for (const kind of kinds.values()) {
+      const sides = [{ as: 'text', stored: storedKey(seek.column.column_name) }, ...kind.columns.map((c) => comparedInDatabase(c.column_name, c.column_type))]
+      const left = [...kind.rows.values()]
+      const matching = (where: ReturnType<typeof sql>, found: ReturnType<typeof sql>) => sql`
+        select distinct ${found} from jsonb_to_recordset(${sql.json(left.map(({ values }, n) => Object.fromEntries([['n', n], ...values.map((v, i) => [`v${i}`, v])])) as never)})
+          as given(n int, ${sql.unsafe(sides.map((s, i) => `v${i} ${s.as}`).join(', '))})
+        join (select ${sql(meta.row_key)} as row_id, ${sql.unsafe(sides.map((s, i) => `${s.stored} as v${i}`).join(', '))} from ${relation} where ${where}) stored
+          on ${sql.unsafe(sides.map((_, i) => `stored.v${i} = given.v${i}`).join(' and '))}`
+      const held = new Set<number>()
+      if (readable) {
+        await inTime()
+        for (const { n } of await matching(readable.where, sql`given.n`)) held.add(Number(n))
+      }
+      // A row they may read only because it is shared with them is judged as itself, as when it is opened.
+      if (shares.length && held.size < left.length) {
+        await inTime()
+        for (const { n, row_id } of await matching(sql`${sql(meta.row_key)} = any(${shares})`, sql`given.n, stored.row_id`)) {
+          if (held.has(Number(n))) continue
+          await inTime()
+          if (await readsByShare(person, meta, String(row_id))) held.add(Number(n))
+        }
+      }
+      for (const n of held) there += left[n]!.times
+    }
+    return there
+  })
 }
 
 /** The metadata column of a match key; the Row ID has none, and whoever reads a row reads its ID. */
 const keyDefinition = (meta: TableMeta, keyColumn: string) => meta.columns.find((c) => c.column_name === keyColumn)
 
+/** #1667: the rows any list would show this person, by the list's own rule, with their value in the key column
+ *  readable; null for none. */
+async function rowsListedFor(person: string, meta: TableMeta, definition: TableMeta['columns'][number] | undefined): Promise<{ where: ReturnType<typeof sql> } | null> {
+  if (await isPrivileged(person)) return { where: sql`true` }
+  if (!await hasPermission(person, meta.name, 'read')) return null
+  const { where } = await scopedWhere(meta.name, person, [])
+  // A grant may reach the key column only on the rows a person added.
+  const everywhere = !definition || includesColumn(await permittedColumns(person, meta.name, 'read', ''), definition)
+  return { where: everywhere ? sql`${where}` : sql`${where} and created_by = ${person}` }
+}
+
+const sharesWith = (person: string, meta: TableMeta, among?: string[]) => sql`select distinct share_name from share_in_force
+  where share_table = ${meta.name} ${among ? sql`and share_name = any(${among})` : sql``} and (person = ${person} or service_account = ${person}) and read = true`
+
+const readsByShare = async (person: string, meta: TableMeta, row_id: string): Promise<boolean> =>
+  await isSharedWith(person, meta.name, row_id, 'read')
+    && orWhenRefused(async () => Boolean(await getDoc(meta.name, row_id, person)), () => false, ['PermissionError', 'NotFoundError'])
+
 /** #1667: which of these rows this person can read, their value in the key column included. The rows any list would
- *  show them, by the list's own rule, and any shared with them. */
+ *  show them, and any shared with them. */
 export async function rowsSeenBy(person: string, meta: TableMeta, keyColumn: string, found: { row_id: string; created_by: string }[]): Promise<Set<string>> {
   const seen = new Set<string>()
   if (!found.length) return seen
-  if (await hasPermission(person, meta.name, 'read')) {
-    const { table, where } = await scopedWhere(meta.name, person, [])
-    const listed = new Set((await sql`select ${sql(meta.row_key)} as row_id from ${sql(table)}
-      where ${where} and ${sql(meta.row_key)} = any(${found.map((r) => r.row_id)})`).map((r) => String(r.row_id)))
-    // A grant may reach the key column only on the rows a person added.
-    const definition = keyDefinition(meta, keyColumn)
-    const everywhere = !definition || includesColumn(await permittedColumns(person, meta.name, 'read', ''), definition)
-    for (const row of found) if (listed.has(row.row_id) && (everywhere || row.created_by === person)) seen.add(row.row_id)
-  }
+  const listed = await rowsListedFor(person, meta, keyDefinition(meta, keyColumn))
+  if (listed) for (const r of await sql`select ${sql(meta.row_key)} as row_id from ${sql(await tableRelation(meta.name))}
+    where ${listed.where} and ${sql(meta.row_key)} = any(${found.map((r) => r.row_id)})`) seen.add(String(r.row_id))
   const rest = found.map((r) => r.row_id).filter((row_id) => !seen.has(row_id))
   // Asked once for all of them, so that a file of thousands is not thousands of questions; each hit is judged below.
-  const shared = rest.length ? await sql`select distinct share_name from share_in_force
-    where share_table = ${meta.name} and share_name = any(${rest}) and (person = ${person} or service_account = ${person}) and read = true` : []
-  for (const row_id of shared.map((r) => String(r.share_name)))
-    if (await isSharedWith(person, meta.name, row_id, 'read')
-      && await orWhenRefused(async () => Boolean(await getDoc(meta.name, row_id, person)), () => false, ['PermissionError', 'NotFoundError'])) seen.add(row_id)
+  for (const { share_name } of rest.length ? await sharesWith(person, meta, rest) : [])
+    if (await readsByShare(person, meta, String(share_name))) seen.add(String(share_name))
   return seen
 }
 
@@ -417,8 +481,11 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           if (!reaches(readColumns, definition)) continue
           if (!ownRowsOnly && !reaches(readEverywhere, definition)) continue
           if (definition) readable.push(definition)
+          // A single blank, duplicate or ambiguous key invalidates the column. The first two are the file's own, and
+          // looking up a value the file repeats could load half the Table (#1861).
+          const keys = rows.map((row) => matchKey(row, column))
+          if (keys.includes('') || new Set(keys).size < keys.length) continue
           const matches = await resolveRows(meta, rows, column, user.row_id)
-          // A single blank, duplicate or ambiguous key invalidates the column.
           if (matches.some((r) => r.action === 'fail')) continue
           // Readable overlap still matters to an append-only caller. Whether
           // this key can authorize an upsert is a separate permission fact.
