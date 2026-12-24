@@ -276,7 +276,7 @@ export async function sweepExpiredViewAs(now = false): Promise<void> {
 }
 
 /** These people as the picker shows them, in the order asked: who each is as this tester may be told (person-labels.ts).
- *  A tester who may not read someone is told what their app says of them (`told`, or asked here as the tester). */
+ *  Of someone the platform can say nothing of, it is what the tester's app says (`told`, or asked here as the tester). */
 async function describe(tester: string, persons: string[], told: Map<string, ViewAsPerson> = new Map()): Promise<ViewAsPerson[]> {
   if (!persons.length) return []
   const labels = await personLabels(persons, tester)

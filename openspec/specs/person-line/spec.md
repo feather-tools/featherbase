@@ -1,13 +1,13 @@
 # person-line Specification
 
 ## Purpose
-People are told apart by who they are, not only by name. One line says it, the same wherever a person is shown: their name, their code, and their role at a place; or, for someone from outside, what they are to the organisation. What a viewer may not read is left out.
+People are told apart by who they are, not only by name. One line says it, the same wherever a person is shown: their name, their code, and their role at a place; or, for someone from outside, what they are to the organisation. Everyone signed in reads it.
 
 ## Requirements
 
 ### Requirement: A person reads the same wherever they are described
 
-Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to a viewer who may read that person's record. It SHALL be the same for a person being chosen, one already chosen on a record and one linked to something. A name inside a sentence or a list column stays a name.
+Wherever a person is shown with who they are, the line SHALL read their name, then code · role at place, to everyone signed in, whatever else they may read. An automation is told only what its own roles read. It SHALL be the same for a person being chosen, one already chosen on a record and one linked to something. A name inside a sentence or a list column stays a name.
 
 #### Scenario: The same line while choosing, once linked and in search
 
@@ -30,12 +30,13 @@ Given a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakesi
 When a System Manager opens the Task
 Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
 When someone who may not read people's records opens the Task
-Then its lead reads "Arun Prakash"
+Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
+And his own record stays closed to them
 ```
 
 ### Requirement: What is not known is left out of the line
 
-A part that is not known, or that the viewer may not read, SHALL be left out of a person's line; with none of them, the line is the name and the email. Someone who has left reads Former Staff, the day they left and their code. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
+A part that is not known SHALL be left out of a person's line. With none of them the line is the name, and the email while choosing or to a viewer who may read it. Someone who has left reads Former Staff, their code and, to a viewer who may read it, the day they left. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
 
 #### Scenario: Someone who has left, and two who read the same
 
@@ -47,12 +48,12 @@ Then he reads "Hari Nair · Former Staff · KL-RR-0009"
 When they look for "anu"
 Then one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test
 When the first is chosen on a record
-Then the record says "Anu Das · Staff at Lakeside · anu.1@example.test", and to someone who may not read people's records "Anu Das · anu.1@example.test"
+Then the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records
 ```
 
 ### Requirement: One person has one code
 
-A person's code SHALL be the one the app that describes people gives, where the viewer may read it: it is among the person's identifiers this viewer may see, or on a record of that person this viewer may open, or the viewer may read everything. Otherwise it SHALL be the person's current employee code that the viewer may see, if any. A code kept restricted or hidden from the viewer SHALL NOT be shown, whichever way it comes.
+A person's code SHALL be the one the app that describes people gives. Without one it SHALL be the person's current employee code, if any. A code kept restricted or hidden from the viewer SHALL NOT be shown, whichever way it comes. Being shown a code gives no right to find people by it (`finding-people`).
 
 #### Scenario: Two codes for one person
 
@@ -65,7 +66,7 @@ Then he reads "Arun Prakash · KL-RR-0001 · Staff"
 When Meena looks for "RR-0001"
 Then he reads "Arun Prakash · KL-RR-0001 · Staff"
 When Dev looks for "arun"
-Then he reads "Arun Prakash · RR-0001 · Staff"
+Then he reads "Arun Prakash · KL-RR-0001 · Staff"
 When Dev looks for "KL-RR"
 Then he finds nobody
 When the HR system's codes are hidden
@@ -74,7 +75,7 @@ Then Meena looks for "arun" and he reads "Arun Prakash · Staff"
 
 ### Requirement: Someone from outside reads as what they are
 
-Someone who is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, to a viewer who may read their record, whether or not an app that describes people answers. With none of the three they SHALL read External once such an app says they are not staff, and never before. None of the three gives any access. A built-in account is never called external.
+Someone who is not staff SHALL read their position at their company, then their External Label (Consultant, Vendor or Group Company), each where it is known, whether or not an app that describes people answers. With none of the three they SHALL read External once such an app says they are not staff, and never before. None of the three gives any access. A built-in account is never called external.
 
 #### Scenario: A consultant and a vendor
 
@@ -96,7 +97,7 @@ And she may do nothing she could not do before
 When the app that describes people cannot answer, and her label is taken off
 Then she reads "Farah Sheikh · Managing Director at Lakeside Fashions"
 When someone who may not read people's records looks for "farah"
-Then she reads "Farah Sheikh · farah@example.test"
+Then she reads "Farah Sheikh · Managing Director at Lakeside Fashions" to them too
 When Farah joins the staff as a Buyer at Lakeside, code KL-RR-0012
 Then she reads "Farah Sheikh · KL-RR-0012 · Buyer at Lakeside"
 ```
@@ -157,4 +158,22 @@ When Meena opens Ashalatha's record
 Then she reads the Display Name "Asha"
 When she changes the Display Name
 Then she is refused
+```
+
+### Requirement: The line opens nothing
+
+Being told who a person is SHALL give no other right. Their name SHALL be a link only to someone who may open their record. No other part of their record SHALL be told, and being shown a code SHALL NOT let anyone search by it. Someone who isn't signed in SHALL be told nothing.
+
+#### Scenario: Everyone signed in reads the same line
+
+```gherkin
+Given Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside
+And Asha, a cashier, and Kavya, a Consultant, who may read neither people's records nor the staff list nor the stores
+When each of them looks for "arun", and opens a record that names him
+Then he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside" both times, to both
+And his name is not a link, and nothing else about him is told
+When they look for "KL-RR-0001"
+Then they find nobody
+When someone who isn't signed in asks who he is
+Then they are refused
 ```

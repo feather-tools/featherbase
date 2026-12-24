@@ -78,10 +78,9 @@ describe('the people directory', () => {
     expect(await labels(names, 'zzhand')).toEqual(nobody)
     expect(await labels(names, 'pd-55')).toEqual(all('Kala Coded · PD-5501'))
     for (const q of ['pd-55', 'zzhand']) expect(await labels(none, q), q).toEqual(nobody)
-    // By name, whoever may read them is told their code; someone who may not, the email, and nothing that differs for it (#1810).
+    // By name, everyone signed in is told their code, whether or not it would find them (#1810).
     const told = async (who: typeof reader) => (await who.get<{ people: { label: string }[] }>(`${searches[1]}q=kala`)).people.map((p) => p.label)
-    for (const who of [reader, names]) expect(await told(who)).toEqual(['Kala Coded · pd-kala-2@example.test', 'Kala Coded · PD-5501'])
-    expect(await told(none)).toEqual(['Kala Coded · pd-kala-2@example.test', 'Kala Coded · pd-kala@example.test'])
+    for (const who of [reader, names, none]) expect(await told(who)).toEqual(['Kala Coded · pd-kala-2@example.test', 'Kala Coded · PD-5501'])
 
     // A code kept to those who may read restricted values stays with them.
     await sql`update identifier_system set sensitivity = 'Restricted' where row_id = 'pd-code'`
@@ -119,16 +118,16 @@ describe('the people directory', () => {
     expect([await count(''), await count('&limit=100000'), await count('&limit=-1'), await count('&limit=x')]).toEqual([10, 20, 1, 10])
   })
 
-  test('namesakes are told apart by email alone where the app that describes people is late or says they have left', async ({ admin, createUser }) => {
+  test('namesakes are told apart by email, whatever the app that describes people says of them, and when it is late', async ({ admin, createUser }) => {
     const viewer = (await createUser({ roles: [] })).user!
     await makePerson({ full_name: 'Twin Person', email: 'twin-1@example.test' })
     await makePerson({ full_name: 'Twin Person', email: 'twin-2@example.test' })
     directories.push(await describingApp(admin))
     const labels = async () => (await pickPeople('twin', viewer)).map((p) => p.label)
     said().answer = (persons) => persons.map((person) => ({ person, status: 'left', jobs: [{ job: 'Cashier' }] }))
-    expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
+    expect(await labels()).toEqual(['Twin Person · Former Staff · twin-1@example.test', 'Twin Person · Former Staff · twin-2@example.test'])
     said().answer = (persons) => persons.map((person) => ({ person, status: 'current', jobs: [{ job: 'Cashier' }] }))
-    expect(await labels()).toEqual(['Twin Person · twin-1@example.test · Cashier', 'Twin Person · twin-2@example.test · Cashier'])
+    expect(await labels()).toEqual(['Twin Person · Cashier · twin-1@example.test', 'Twin Person · Cashier · twin-2@example.test'])
     said().delay = 600
     expect(await labels()).toEqual(['Twin Person · twin-1@example.test', 'Twin Person · twin-2@example.test'])
     await new Promise((done) => setTimeout(done, 700)) // the late answer ends inside this test's own transaction

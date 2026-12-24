@@ -55,18 +55,19 @@ describe('finding-people', () => {
   })
 
   scenario('Two people called Priya Raman', async ({ admin, createUser }, step) => {
-    let cashier!: string, leader!: string, dev!: string, asha!: TestClient
+    let cashier!: string, leader!: string, asha!: TestClient
     let answer!: Awaited<ReturnType<typeof find>>
     await step('two people called "Priya Raman", a Cashier at Lakeside and a Team Leader at Hilltop', async () => {
       cashier = await priyaRaman()
       leader = await makePerson({ full_name: 'priya  raman', email: 'priya.r@example.test' })
     })
-    await step('"Dev Pillai", a Cashier at Lakeside', async () => {
-      dev = await makePerson({ full_name: 'Dev Pillai', email: 'dev@example.test' })
+    await step('codes EMP-1 and EMP-2 on the staff list', async () => {
+      await makeTable(admin, { name: 'Fp Store', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+      for (const store of ['Lakeside', 'Hilltop']) await admin.post('/api/save_row', { table: 'Fp Store', row: { row_id: store, title: store } })
       directories.push(await describingApp(admin))
-      const job = (person: string, at: string, store: string) => ({ person, status: 'current', code: 'EMP-1',
+      const job = (person: string, code: string, at: string, store: string) => ({ person, status: 'current', code,
         jobs: [{ job: at, site: { table: 'Fp Store', id: store, name: store } }] })
-      const jobs = { [cashier]: job(cashier, 'Cashier', 'Lakeside'), [leader]: job(leader, 'Team Leader', 'Hilltop'), [dev]: job(dev, 'Cashier', 'Lakeside') }
+      const jobs = { [cashier]: job(cashier, 'EMP-1', 'Cashier', 'Lakeside'), [leader]: job(leader, 'EMP-2', 'Team Leader', 'Hilltop') }
       said().answer = (persons) => persons.map((person) => jobs[person])
     })
     await step('Asha, who may not read people\'s records, looks for "priya"', async () => {
@@ -74,11 +75,9 @@ describe('finding-people', () => {
       answer = await find(asha, 'priya')
     })
     await step('she sees "Cashier at Lakeside" beside one, and "Team Leader at Hilltop" beside the other', () => expect(answer).toEqual([
-      { row_id: leader, label: 'priya  raman · priya.r@example.test · Team Leader at Hilltop' },
-      { row_id: cashier, label: 'Priya Raman · priya@example.test · Cashier at Lakeside' },
+      { row_id: leader, label: 'priya  raman · EMP-2 · Team Leader at Hilltop' },
+      { row_id: cashier, label: 'Priya Raman · EMP-1 · Cashier at Lakeside' },
     ]))
-    await step('she looks for "dev"', async () => { answer = await find(asha, 'dev') })
-    await step('she sees no job and no store', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
   })
 
   scenario('Share with a colleague found by name', async ({ admin, createUser }, step) => {
@@ -141,7 +140,7 @@ describe('finding-people', () => {
     await step('she looks for "fp-9900"', async () => { answer = await find(meena, 'fp-9900') })
     await step('she finds nobody', () => expect(answer).toEqual([]))
     await step('she looks for "dev"', async () => { answer = await find(meena, 'dev') })
-    await step('she finds Dev Pillai by name', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · dev@example.test' }]))
+    await step('she finds Dev Pillai by name, with FP-9900 shown', () => expect(answer).toEqual([{ row_id: dev, label: 'Dev Pillai · FP-9900' }]))
   })
 
   scenario('A phone number stays private', async ({ admin, createUser }, step) => {
