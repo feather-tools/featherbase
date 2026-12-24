@@ -69,6 +69,13 @@ describe('rows that are already there', () => {
       expect([row, await there(row)]).toEqual([row, 0])
   })
 
+  test('a value the database cannot hold is not there', async ({ admin }) => {
+    await makeTable(admin, { name: T, columns: ['item', 'extra:JSON'] })
+    await admin.post(PATH, { rows: [{ item: 'Rice', extra: { a: 1 } }] })
+    for (const odd of [{ item: 'Rice \ud83d' }, { item: 'Ri\0ce' }, { item: 'Rice', extra: { a: 'x\0' } }, { item: 'Rice', extra: { 'a\0': 1 } }, { item: 'Rice', extra: ['\udc00'] }])
+      expect([odd, (await ask(admin, [odd, { item: 'Rice' }], ['item', 'extra'])).rows_there]).toEqual([odd, 1])
+  })
+
   test('are counted only when asked for', async ({ admin }) => {
     await stock(admin)
     expect(await admin.post(PATH, { analyze_keys: true, columns: ['item'], rows: [rice] })).not.toHaveProperty('rows_there')
