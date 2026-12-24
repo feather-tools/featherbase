@@ -352,6 +352,23 @@ describe('a question', () => {
 })
 
 describe('under any comment', () => {
+  test.each([['Edit', 'Your Comment'], ['Reply', 'Your Reply']])('Cancel in %s gives the keyboard back to the comment', async (does, box) => {
+    draw({ comments: [said('C', KAVITHA, 'It jams.', { may: ['reply', 'edit'] }), said('D', KAVITHA, 'Another.', { created_at: '2026-12-21T09:00:00' })] })
+    const comment = screen.getAllByRole('article')[0]!
+    if (does === 'Edit') { await press('More', comment); await userEvent.click(screen.getByRole('menuitem', { name: does })) } else await press(does, comment)
+    await userEvent.type(screen.getByRole('textbox', { name: box }), ' Often')
+    await press('Cancel')
+    expect(within(comment).getByRole('button', { name: 'More' })).toHaveFocus()
+  })
+
+  test('editing starts at the end of the words', async () => {
+    draw({ comments: [said('C', KAVITHA, 'It jams.', { may: ['edit'] })] })
+    await press('More')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your Comment' })
+    expect([box, box.selectionStart, box.selectionEnd]).toEqual([document.activeElement, 8, 8])
+  })
+
   test('a refused reply keeps its words, and Cancel puts the buttons back', async () => {
     draw({ comments: [said('C', PRIYA, 'It jams.')], onReply: refuse('This record is archived.') })
     await press('Reply')
