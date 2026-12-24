@@ -1,0 +1,125 @@
+// #1799: a choice opens the kit's own list, over a real <select> that forms, labels and validation still use.
+import { useState } from 'react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
+import { Field, Select } from '@featherbase/ui-kit'
+
+const CITIES = ['Alappuzha', 'Kannur', 'Kochi', 'Kollam', 'Kottayam', 'Munnar', 'Palakkad', 'Thrissur', 'Varkala', 'Wayanad']
+
+function Form({ choices, start, onKey, onSend }: { choices: string[]; start: string; onKey?: () => void; onSend?: (v: unknown) => void }) {
+  const [value, setValue] = useState(start)
+  return (
+    <form onKeyDown={onKey} onSubmit={(e) => { e.preventDefault(); onSend?.(new FormData(e.currentTarget).get('city')) }}>
+      <Field label="City">
+        <Select name="city" value={value} onChange={(e) => setValue(e.target.value)}>
+          {choices.map((c) => <option key={c}>{c}</option>)}
+        </Select>
+      </Field>
+      <button>Send</button>
+    </form>
+  )
+}
+const field = () => screen.getByRole('combobox', { name: 'City' })
+const list = () => screen.getByRole('listbox', { name: 'City' })
+const offered = () => within(list()).getAllByRole('option').map((o) => o.textContent)
+
+describe('a long list', () => {
+  test('is searched by the words shown, and Enter picks what is left', async () => {
+    const sent = vi.fn()
+    render(<Form choices={CITIES} start="Kochi" onSend={sent} />)
+    await userEvent.click(field())
+    expect(within(list()).getByRole('option', { selected: true })).toHaveTextContent('Kochi')
+    await userEvent.keyboard('mun')
+    expect(offered()).toEqual(['Munnar'])
+    await userEvent.keyboard('{Enter}')
+    expect(field()).toHaveValue('Munnar')
+    expect(field()).toHaveFocus()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(sent).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(sent).toHaveBeenCalledWith('Munnar')
+  })
+  test('says so when nothing matches, and Enter then picks nothing', async () => {
+    render(<Form choices={CITIES} start="Kochi" />)
+    await userEvent.click(field())
+    await userEvent.keyboard('zzz{Enter}')
+    expect(screen.getByText('Nothing matches “zzz”')).toBeInTheDocument()
+    expect(field()).toHaveValue('Kochi')
+  })
+  test('typing on the closed field opens it already searching', async () => {
+    render(<Form choices={CITIES} start="Kochi" />)
+    await userEvent.tab()
+    await userEvent.keyboard('ko')
+    expect(offered()).toEqual(['Kochi', 'Kollam', 'Kottayam'])
+  })
+})
+
+describe('a short list', () => {
+  test('has no search; the arrows and Enter pick', async () => {
+    render(<Form choices={['Open', 'Done']} start="Open" />)
+    await userEvent.tab()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(field()).toHaveValue('Done')
+  })
+})
+
+describe('leaving', () => {
+  test('Escape closes only the list, changes nothing, and goes back to the field', async () => {
+    const outside = vi.fn()
+    render(<Form choices={CITIES} start="Kochi" onKey={outside} />)
+    await userEvent.click(field())
+    await userEvent.keyboard('{ArrowDown}{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(field()).toHaveValue('Kochi')
+    expect(field()).toHaveFocus()
+    expect(outside).not.toHaveBeenCalled()
+  })
+  test('a press elsewhere, or on the field again, closes it', async () => {
+    render(<Form choices={CITIES} start="Kochi" />)
+    await userEvent.click(field())
+    await userEvent.click(field())
+    expect(screen.queryByRole('listbox')).toBeNull()
+    await userEvent.click(field())
+    await userEvent.click(document.body)
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+  test('Tab moves on to the next control', async () => {
+    render(<Form choices={CITIES} start="Kochi" />)
+    await userEvent.click(field())
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveFocus()
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+})
+
+test('groups have headings, an empty choice reads None, and a switched-off one cannot be picked', async () => {
+  const changed = vi.fn()
+  render(
+    <Select aria-label="City" defaultValue="Kochi" onChange={changed}>
+      <option value="" />
+      <optgroup label="Coast"><option>Kochi</option></optgroup>
+      <optgroup label="Hills"><option disabled>Munnar</option></optgroup>
+    </Select>,
+  )
+  await userEvent.click(field())
+  expect(offered()).toEqual(['None', 'Kochi', 'Munnar'])
+  expect(within(list()).getByRole('group', { name: 'Hills' })).toHaveTextContent('Munnar')
+  await userEvent.click(within(list()).getByRole('option', { name: 'Munnar' }))
+  expect(changed).not.toHaveBeenCalled()
+  await userEvent.click(within(list()).getByRole('option', { name: 'None' }))
+  expect(field()).toHaveValue('')
+})
+
+test('a finger gets the device’s own list, and a switched-off field opens nothing', () => {
+  const { rerender } = render(<Select aria-label="City"><option>Kochi</option></Select>)
+  fireEvent.pointerDown(field(), { pointerType: 'touch' })
+  expect(fireEvent.mouseDown(field())).toBe(true) // not prevented: the browser opens its own
+  expect(screen.queryByRole('listbox')).toBeNull()
+  rerender(<Select aria-label="City" disabled><option>Kochi</option></Select>)
+  fireEvent.pointerDown(field(), { pointerType: 'mouse' })
+  fireEvent.mouseDown(field())
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
