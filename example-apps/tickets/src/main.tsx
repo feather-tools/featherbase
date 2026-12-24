@@ -25,7 +25,7 @@ import { CaseFile, SETTINGS_HREF } from './CaseFile'
 
 // #1385 (slice 4): the views and types are rows the shared sidebar draws from data. Each has an address on
 // this page (#view=mine&type=it), so a row is a link and the list follows the address.
-const VIEW_ICON: Record<string, SidebarIcon> = { all: 'inbox', mine: 'person', assigned: 'person-check' }
+const VIEW_ICON: Record<string, SidebarIcon> = { all: 'ticket', mine: 'person', assigned: 'person-check' }
 const VIEW_KEYS = ['all', 'mine', 'assigned']
 
 /** The address of a view and a type on this page. */

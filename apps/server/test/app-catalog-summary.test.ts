@@ -30,7 +30,7 @@ describe('#1236: what an app is for, in the app catalog', () => {
     await admin.post('/api/install_app', { name: 'tickets' })
     const catalog = await admin.get<{ name: string; summary?: string; icon?: string; accent?: string }[]>('/api/app_catalog')
     expect(catalog.find((app) => app.name === 'tickets')).toMatchObject({
-      summary: 'Ask for help or a change, and follow it to done', icon: 'inbox', accent: 'green',
+      summary: 'Ask for help or a change, and follow it to done', icon: 'ticket', accent: 'green',
     })
     await discoverPackages([])
   })
