@@ -173,6 +173,64 @@ describe('person-line', () => {
       expect(await labels(manager, 'farah')).toEqual(['Farah Sheikh · KL-RR-0012 · Buyer at Lakeside']))
   })
 
+  scenario('Asha is known by her short name', async ({ admin, createUser }, step) => {
+    let asha!: TestClient, manager!: TestClient, task!: { url: string }, comment!: string
+    await step('Ashalatha Menon, code KL-RR-0021, a Cashier at Lakeside, whose Display Name is "Asha"', async () => {
+      asha = await createUser({ email: 'asha-ln3@example.test', fullName: 'Ashalatha Menon', roles: ['System Manager'] })
+      await sql`update person set display_name = ' Asha ' where row_id = ${asha.user!}`
+      await staffApp(admin, { [asha.user!]: { code: 'KL-RR-0021' } })
+      const answer = said().answer!
+      said().answer = (persons) => (answer(persons) as { jobs?: { job: string }[] }[]).map((p) => ({ ...p, ...(p.jobs ? { jobs: p.jobs.map((j) => ({ ...j, job: 'Cashier' })) } : {}) }))
+    })
+    await step('Dev Pillai, whose Display Name is "dev  pillai"', () => makePerson({ full_name: 'Dev Pillai', display_name: 'dev  pillai' }))
+    await step('a System Manager looks for each of them', async () => { manager = await systemManager(createUser) })
+    await step('they read "Asha (Ashalatha Menon) · KL-RR-0021 · Cashier at Lakeside" and "Dev Pillai"', async () => {
+      expect(await labels(manager, 'menon')).toEqual(['Asha (Ashalatha Menon) · KL-RR-0021 · Cashier at Lakeside'])
+      expect((await labels(manager, 'dev pillai')).map((l) => l.split(' · ')[0])).toEqual(['Dev Pillai'])
+    })
+    await step('Asha comments on a record', async () => {
+      task = await makeTable(admin, { name: 'Ln Task', id_pattern: 'prompt', title_column: 'title', columns: ['title'], enable_discussion: true })
+      await admin.post(task.url, { row_id: 't1', title: 'Count shelf 4' })
+      comment = (await asha.post<{ row_id: string }>('/api/save_row', { table: 'Comment', row: { ref_table: 'Ln Task', ref_name: 't1', content: 'Done' } })).row_id
+    })
+    await step('the comment is by "Asha (Ashalatha Menon)"', async () => {
+      const { comments } = await manager.get<{ comments: { row_id: string; author_name: string }[] }>(`/api/activity/${encodeURIComponent('Ln Task')}/t1`)
+      expect(comments.find((c) => c.row_id === comment)?.author_name).toBe('Asha (Ashalatha Menon)')
+    })
+    await step('her Full Name is saved again as "Ashalatha K Menon"', async () => {
+      const { updated_at } = await admin.get<{ updated_at: string }>(`/api/table/Person/${asha.user}`)
+      await admin.post('/api/save_row', { table: 'Person', row: { row_id: asha.user, updated_at, full_name: 'Ashalatha K Menon' } })
+    })
+    await step('she reads "Asha (Ashalatha K Menon) · KL-RR-0021 · Cashier at Lakeside"', async () =>
+      expect(await labels(manager, 'asha')).toEqual(['Asha (Ashalatha K Menon) · KL-RR-0021 · Cashier at Lakeside']))
+  })
+
+  scenario('Full Name is not theirs to change', async ({ admin, createUser }, step) => {
+    let asha!: string, meena!: TestClient, row!: Record<string, unknown>
+    await step('Ashalatha Menon, whose Display Name is "Asha"', async () => { asha = await makePerson({ full_name: 'Ashalatha Menon', email: 'asha-ln4@example.test', display_name: 'Asha' }) })
+    await step('Meena, who may read Full Name and email in Person and change only the username', async () => {
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Ln Names' } })
+      for (const [operation, columns] of [['read', ['full_name', 'email', 'username']], ['update', ['username']]] as const) {
+        const [grant] = await sql`insert into permission ${sql({ row_id: `ln-names-${operation}`, role: 'Ln Names', ref_table: 'Person', operation, scope_mode: 'all', column_rule: 'listed' })} returning row_id`
+        for (const c of columns)
+          await sql`insert into permission_column (row_id, parent, parenttype, parentfield, target_column)
+            select ${`ln-${operation}-${c}`}, ${String(grant!.row_id)}, 'Permission', 'columns', row_id from column_def where parent = 'Person' and column_name = ${c}`
+      }
+      meena = await createUser({ email: 'meena-ln4@example.test', roles: ['Ln Names'] })
+    })
+    await step("Meena opens Ashalatha's record", async () => { row = await meena.get(`/api/table/Person/${asha}`) })
+    await step('she reads the Display Name "Asha"', () => expect(row).toMatchObject({ full_name: 'Ashalatha Menon', display_name: 'Asha' }))
+    let refused!: Response
+    await step('she changes the Display Name', async () => {
+      const save = (more: object) => meena.fetch('/api/save_row', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ table: 'Person', row: { row_id: asha, updated_at: row.updated_at, ...more } }) })
+      refused = await save({ display_name: 'Ash' })
+    })
+    await step('she is refused', async () => {
+      expect(refused.status).toBe(403)
+      expect((await sql`select display_name from person where row_id = ${asha}`)[0]!.display_name).toBe('Asha')
+    })
+  })
+
   scenario('The staff app is late', async ({ admin, createUser }, step) => {
     let manager!: TestClient, answer: unknown, took = 0
     await step('Arun Prakash, whose code is KL-RR-0001 on the staff list and RR-0001 in the HR system', async () => {

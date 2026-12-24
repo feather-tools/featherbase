@@ -1,7 +1,7 @@
 // #1345: the words beside a person's name, the one place they are put together,
 // so every surface reads alike. Made-up people.
 import { describe, expect, test } from 'vitest'
-import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personMetaText, sameCode } from '../src/person-label'
+import { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, personMeta, personLine, personName, rowDisplayTitle, personMetaText, sameCode } from '../src/person-label'
 
 describe('personMeta', () => {
   test('code · role at place, each where known; with none of them, the email', () => {
@@ -81,5 +81,22 @@ describe('sameCode', () => {
     expect(sameCode('RR-0001', '1')).toBe(false)
     expect(sameCode('AB12', '12')).toBe(false)
     expect(sameCode('RR-0001', '')).toBe(false)
+  })
+})
+
+// #1813: the one place a Display Name and a Full Name become a name.
+describe('personName', () => {
+  test('the Display Name, then the Full Name in brackets; said once where they are the same or one is missing', () => {
+    expect(personName('Ashalatha Menon', 'Asha')).toBe('Asha (Ashalatha Menon)')
+    expect(personName(' Ashalatha Menon ', null)).toBe('Ashalatha Menon')
+    expect(personName('Ashalatha Menon', '  ')).toBe('Ashalatha Menon')
+    expect(personName('Dev Pillai', 'dev  pillai')).toBe('Dev Pillai')
+    expect(personName(null, 'Asha')).toBe('Asha')
+    expect(personName(undefined, undefined)).toBe('')
+  })
+  test('a Person row is titled by it', () => {
+    const meta = { name: 'Person', title_column: 'full_name', columns: [{ column_name: 'full_name', column_type: 'Data' }, { column_name: 'display_name', column_type: 'Data' }] }
+    expect(rowDisplayTitle(meta, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 'psn_1')).toBe('Asha (Ashalatha Menon)')
+    expect(rowDisplayTitle({ ...meta, name: 'Store' }, { full_name: 'Ashalatha Menon', display_name: 'Asha' }, 's1')).toBe('Ashalatha Menon')
   })
 })
