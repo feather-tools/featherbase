@@ -8,7 +8,7 @@ import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { changeable, endColumnOf, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
+import { changeable, endColumnOf, pickUp, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
 /** A day as the API writes a Date: YYYY-MM-DD, in the reader's own calendar. */
 function ymd(d: Date): string {
@@ -140,13 +140,10 @@ export function Calendar({
                       data-testid="cal-event"
                       data-event={id}
                       data-movable={String(mayMove)}
-                      onPointerDown={mayMove ? () => setDragging({ row, from: key }) : undefined}
-                      className={cx('truncate rounded bg-action-tint px-1 py-0.5 text-xs text-action', mayMove && 'cursor-grab', dragging?.row.row_id === row.row_id && 'opacity-50')}
+                      {...(mayMove && pickUp(() => setDragging({ row, from: key })))}
+                      className={cx('truncate rounded bg-action-tint px-1 py-0.5 text-xs text-action', mayMove && 'cursor-grab select-none', dragging?.row.row_id === row.row_id && 'opacity-50')}
                     >
-                      {/* A press on the name opens the record; it does not pick the event up. */}
-                      <span onPointerDown={(e) => e.stopPropagation()}>
-                        <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="hover:underline" />
-                      </span>
+                      <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="hover:underline" />
                     </div>
                   )
                 })}

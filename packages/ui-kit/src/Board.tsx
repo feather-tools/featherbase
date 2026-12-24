@@ -10,7 +10,7 @@ import { RecordLink } from './RecordLink'
 import { pillClasses } from './StatusPill'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { changeable, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
+import { changeable, pickUp, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
 
 type Row = ViewRow
 
@@ -142,17 +142,14 @@ export function Board({
                     data-testid="kanban-card"
                     data-card={id}
                     data-movable={String(mayMove)}
-                    onPointerDown={mayMove ? () => setDragging({ row, from: column }) : undefined}
+                    {...(mayMove && pickUp(() => setDragging({ row, from: column })))}
                     className={cx(
                       'rounded-md border border-border bg-surface p-2 text-sm shadow-sm',
-                      mayMove && 'cursor-grab',
+                      mayMove && 'cursor-grab select-none',
                       dragging?.row.row_id === row.row_id && 'opacity-50',
                     )}
                   >
-                    {/* A press on the title opens the record; it does not pick the card up. */}
-                    <span onPointerDown={(e) => e.stopPropagation()}>
-                      <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="text-action hover:underline" />
-                    </span>
+                    <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="text-action hover:underline" />
                   </div>
                 )
               })}
