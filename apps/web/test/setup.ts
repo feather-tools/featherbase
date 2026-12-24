@@ -6,7 +6,7 @@ import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1703: these tests draw the Admin's screens, as its entry (src/main.tsx) does: a record link opens in the Admin its
-// viewer is using. A test of a package's page says otherwise for itself (tickets-page.ts, say).
+// viewer is using. A test of a package's page says otherwise for itself (repairs-page.ts, say).
 thisPageIsTheAdmin()
 
 // Records every root a page makes for itself (test/page-roots.ts).

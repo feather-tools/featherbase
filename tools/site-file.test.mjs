@@ -24,7 +24,7 @@ test('a site is one file under sites/, named by its file', (t) => {
 })
 
 test('a site file holds its packages, its settings, its environments and its made-up data', (t) => {
-  const site = { packages: ['dash', 'platform:example-apps/tickets'], settings: { 'System Settings': { company_name: 'Acme' } }, environments: { dev: { settings: {} }, production: {} }, madeUpData: 'dash/seed.mts' }
+  const site = { packages: ['dash', 'platform:test-apps/repairs'], settings: { 'System Settings': { company_name: 'Acme' } }, environments: { dev: { settings: {} }, production: {} }, madeUpData: 'dash/seed.mts' }
   const root = repository(t, { 'sites/dash.json': site })
   assert.deepEqual(readSite(siteFile(root, 'dash')), site)
   assert.deepEqual(siteSettings(readSite(siteFile(root, 'dash'))), { settings: site.settings, environments: site.environments })

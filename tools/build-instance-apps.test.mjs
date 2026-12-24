@@ -33,15 +33,15 @@ test('in a client\'s own repository, its apps are found there and the platform\'
   const dir = scratch(t)
   const repo = join(dir, 'acme-apps')
   const platform = join(dir, 'platform')
-  for (const app of [join(repo, 'board'), join(platform, 'example-apps/tickets')]) {
+  for (const app of [join(repo, 'board'), join(platform, 'test-apps/repairs')]) {
     mkdirSync(app, { recursive: true })
     writeFileSync(join(app, 'featherbase.json'), JSON.stringify({ name: app.split('/').at(-1) }))
   }
   mkdirSync(join(repo, 'sites'), { recursive: true })
-  writeFileSync(join(repo, 'sites/main.json'), JSON.stringify({ packages: ['board', 'platform:example-apps/tickets'] }))
+  writeFileSync(join(repo, 'sites/main.json'), JSON.stringify({ packages: ['board', 'platform:test-apps/repairs'] }))
   writeFileSync(join(repo, 'featherbase-repo.json'), JSON.stringify({ name: 'acme' }))
   const instance = instanceInClientFolder('acme/main', repo, platform)
-  assert.deepEqual(instance.apps.map((app) => [app.name, app.root]), [['board', join(repo, 'board')], ['tickets', join(platform, 'example-apps/tickets')]])
+  assert.deepEqual(instance.apps.map((app) => [app.name, app.root]), [['board', join(repo, 'board')], ['repairs', join(platform, 'test-apps/repairs')]])
   assert.equal(instance.settingsFile, join(repo, 'sites/main.json'))
   // The image is built for the name the repository declares, not another.
   assert.throws(() => instanceInClientFolder('zeta/main', repo, platform), /is the repository "acme" \(its featherbase-repo.json\), not "zeta"/)

@@ -9,7 +9,6 @@
  *   <output>/featherbase-sdk.tgz      @featherbase/sdk      the SDK's types, and the Vite preset
  *   <output>/featherbase-app-test-kit.tgz @featherbase/app-test-kit the real server for an app's platform tests,
  *                                     and the kit's and the SDK's source for its component tests
- *   <output>/tickets.tgz                  tickets                   Tickets' contract for other apps
  *
  * It needs Node, npm and an installed checkout (the TypeScript that writes the
  * types-only packages), but no git, so it runs on the source of one commit as
@@ -25,7 +24,7 @@
  * typecheck against. Of their code only the Vite preset ships, the one file a
  * package's build runs, and the kit's formatters, bundled into one pure file
  * for a server bundle (#1675). A test runs outside a page, so the test kit
- * carries both packages' source for it (platform/). The test kit and Tickets ship TypeScript source, built
+ * carries both packages' source for it (platform/). The test kit ships TypeScript source, built
  * by the app's own compiler and bundler. `shared` and `server` are workspace
  * packages with no name of their own outside, so each tarball that uses one
  * carries it inside (bundleDependencies) and lists what it needs.
@@ -67,7 +66,6 @@ export const APP_PACKAGES = [
   // The test kit also carries the kit's and the SDK's source, under platform/: a client's component tests
   // run the real thing, with no platform checkout (#1675, vitest.mjs platformModules).
   { folder: 'packages/app-test-kit', tarball: 'featherbase-app-test-kit.tgz', carriesSource: ['packages/ui-kit', 'packages/sdk'] },
-  { folder: 'example-apps/tickets', tarball: 'tickets.tgz' },
 ]
 
 /** The UI kit's subpaths a package may not import (`featherbase validate` refuses them): never packed. ./icons
@@ -86,14 +84,6 @@ const NOT_SHIPPED = [/(^|\/)(node_modules|dist|coverage|test|e2e)\//, /\.(storie
 export function shipsFile(file) {
   return !NOT_SHIPPED.some((re) => re.test(file))
 }
-
-/** The files an app's `exports` name: its contract for other apps. */
-export function contractFiles(pkg) {
-  const targets = Object.values(pkg.exports ?? {}).flatMap((target) => (typeof target === 'string' ? [target] : Object.values(target)))
-  return [...new Set(targets.map((target) => path.posix.normalize(target)))].sort()
-}
-
-const isApp = (pkg) => 'featherbase' in pkg
 
 /**
  * The workspace packages that have no name outside this repository. A packed
@@ -119,24 +109,15 @@ export function carried(pkg, workspace) {
   return [...names].sort()
 }
 
-/** The package.json a tarball holds. `workspace`: the workspace packages' own package.json, by name.
- *  `declared`: an app's featherbase.json, which states its version (ADR 0030 §3). */
-export function packedManifest(pkg, workspace, declared) {
-  const { private: _private, devDependencies: _dev, scripts: _scripts, files: _files, featherbase: _manifest, engines: _engines, ...kept } = pkg
-  if (isApp(pkg)) {
-    // npm packs nothing without a version; the app's own is the one it states.
-    kept.version = declared.version
-    // Another app imports only what `exports` names, as source: nothing to install.
-    delete kept.dependencies
-    delete kept.peerDependencies
-  } else {
-    const inside = carried(pkg, workspace)
-    if (inside.length) {
-      // What the carried packages need from the registry is installed with this one.
-      const needs = Object.assign({}, ...inside.map((name) => workspace[name].dependencies), kept.dependencies)
-      kept.dependencies = sorted({ ...needs, ...Object.fromEntries(inside.map((name) => [name, '*'])) })
-      kept.bundleDependencies = inside
-    }
+/** The package.json a tarball holds. `workspace`: the workspace packages' own package.json, by name. */
+export function packedManifest(pkg, workspace) {
+  const { private: _private, devDependencies: _dev, scripts: _scripts, files: _files, engines: _engines, ...kept } = pkg
+  const inside = carried(pkg, workspace)
+  if (inside.length) {
+    // What the carried packages need from the registry is installed with this one.
+    const needs = Object.assign({}, ...inside.map((name) => workspace[name].dependencies), kept.dependencies)
+    kept.dependencies = sorted({ ...needs, ...Object.fromEntries(inside.map((name) => [name, '*'])) })
+    kept.bundleDependencies = inside
   }
   return kept
 }
@@ -294,8 +275,8 @@ export function pack(output) {
           writeJson(path.join(inside, 'package.json'), { name: 'shared', version: '0.0.0', type: 'module', types: './src/index.d.ts' })
         }
       } else {
-        const manifest = packedManifest(pkg, workspace, isApp(pkg) ? readJson(path.join(source, pkg.featherbase ?? 'featherbase.json')) : undefined)
-        copyFiles(source, stage, isApp(pkg) ? contractFiles(pkg) : walk(source).filter((file) => file !== 'package.json'))
+        const manifest = packedManifest(pkg, workspace)
+        copyFiles(source, stage, walk(source).filter((file) => file !== 'package.json'))
         for (const carriedFolder of APP_PACKAGES.find((p) => p.folder === folder).carriesSource ?? []) carrySource(stage, manifest, carriedFolder)
         writeJson(path.join(stage, 'package.json'), manifest)
         carry(stage, manifest, workspace)

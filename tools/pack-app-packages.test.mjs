@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as packing from './pack-app-packages.mjs'
-import { APP_PACKAGES, carried, contractFiles, importedPackages, packedManifest, shipsFile, typesManifest, WORKSPACE } from './pack-app-packages.mjs'
+import { APP_PACKAGES, carried, importedPackages, packedManifest, shipsFile, typesManifest, WORKSPACE } from './pack-app-packages.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./pack-app-packages.mjs', import.meta.url))
 const root = path.resolve(path.dirname(SCRIPT), '..')
@@ -14,12 +14,11 @@ const shared = { name: 'shared', type: 'module', main: 'src/index.ts', dependenc
 const server = { name: 'server', type: 'module', dependencies: { hono: '^4', shared: 'workspace:*' }, devDependencies: { vitest: '^5' } }
 const workspace = { shared, server }
 
-test('the packages an app may depend on are the UI kit, the SDK, the test kit and the Tickets contract', () => {
+test('the packages an app may depend on are the UI kit, the SDK and the test kit', () => {
   assert.deepEqual(APP_PACKAGES.map((p) => [p.folder, p.tarball]), [
     ['packages/ui-kit', 'featherbase-ui-kit.tgz'],
     ['packages/sdk', 'featherbase-sdk.tgz'],
     ['packages/app-test-kit', 'featherbase-app-test-kit.tgz'],
-    ['example-apps/tickets', 'tickets.tgz'],
   ])
 })
 
@@ -31,7 +30,7 @@ test('the UI kit and the SDK ship types, the kit its one code file, and only the
     './theme.css': './src/theme.css',
   })
   assert.deepEqual(sdk.types.exports, { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } })
-  assert.ok(!APP_PACKAGES.slice(2).some((p) => p.types), 'the test kit and Tickets ship source')
+  assert.ok(!APP_PACKAGES.slice(2).some((p) => p.types), 'the test kit ships source')
 })
 
 test("every subpath the UI kit exports is packed, or named as the platform's own (#1675)", () => {
@@ -99,19 +98,6 @@ test('a package that does not use `shared` carries nothing extra', () => {
   assert.deepEqual(packed, { name: 'x', version: '1.0.0', dependencies: { a: '1' } })
 })
 
-test('an app is packed as its contract only: its exports, no dependencies, no scripts, at the version its featherbase.json states', () => {
-  const packed = packedManifest({
-    name: 'tickets', private: true, type: 'module', featherbase: 'featherbase.json', files: ['dist'],
-    exports: { './report-feedback': './src/report-feedback.ts' },
-    scripts: { build: 'vite build' }, dependencies: { react: '^19' }, devDependencies: { vite: '^8' },
-  }, workspace, { name: 'tickets', version: '0.2.29' })
-  assert.deepEqual(packed, {
-    name: 'tickets', version: '0.2.29', type: 'module',
-    exports: { './report-feedback': './src/report-feedback.ts' },
-  })
-  assert.deepEqual(contractFiles({ exports: { './report-feedback': './src/report-feedback.ts', './x': { default: './src/x.ts' } } }), ['src/report-feedback.ts', 'src/x.ts'])
-})
-
 test('the test kit carries the server and, through it, shared, with what both need to run', () => {
   const kit = { name: '@featherbase/app-test-kit', version: '0.1.0', private: true, dependencies: { 'feather-testing-postgres': '0.4.0', server: 'workspace:*' }, peerDependencies: { vitest: '^5' } }
   assert.deepEqual(carried(kit, workspace), ['server', 'shared'])
@@ -140,7 +126,7 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     const pack = (dir) => { execFileSync('node', [SCRIPT, path.join(out, dir)], { cwd: root, stdio: 'pipe' }); return path.join(out, dir) }
     const first = pack('a')
     const second = pack('b')
-    assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-test-kit.tgz', 'featherbase-sdk.tgz', 'featherbase-ui-kit.tgz', 'tickets.tgz'])
+    assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-test-kit.tgz', 'featherbase-sdk.tgz', 'featherbase-ui-kit.tgz'])
     for (const name of readdirSync(first)) assert.ok(readFileSync(path.join(first, name)).equals(readFileSync(path.join(second, name))), `${name} differs between two runs`)
     for (const [tarball, own] of [['featherbase-ui-kit.tgz', ['package/src/theme.css', 'package/src/format.mjs']], ['featherbase-sdk.tgz', ['package/vite.mjs', 'package/vite.d.mts']]]) {
       const listed = execFileSync('tar', ['-tzf', path.join(first, tarball)], { encoding: 'utf8' }).split('\n').filter(Boolean)
@@ -162,7 +148,6 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
     assert.deepEqual(Object.keys(kitManifest.featherbasePlatform?.sources ?? {}), ['packages/shared/src/dates.ts', 'packages/ui-kit/src/format.ts'], 'the pack records which files its code was made from')
     for (const f of ['package/vitest.mjs', 'package/node_modules/server/src/index.ts', 'package/node_modules/server/test/pg-test-shared.ts', 'package/node_modules/shared/src/index.ts']) assert.ok(kit.includes(f), f)
     assert.ok(kit.some((f) => f.startsWith('package/node_modules/server/migrations/')), 'migrations')
-    assert.deepEqual(execFileSync('tar', ['-tzf', path.join(first, 'tickets.tgz')], { encoding: 'utf8' }).split('\n').filter(Boolean).sort(), ['package/package.json', 'package/src/report-feedback.ts'])
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

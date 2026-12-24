@@ -142,7 +142,7 @@ export default defineConfig({
             PORT: String(apiPort),
             DATABASE_URL: e2eDatabaseUrl(),
             FEATHERBASE_APP_PATHS: JSON.stringify([
-              resolve('../../example-apps/tickets'), resolve('../../test-apps/other'),
+              resolve('../../test-apps/repairs'), resolve('../../test-apps/other'),
             ]),
             // FEATHERBASE_ENV rather than NODE_ENV: the migrator must stamp this
             // database for the 'test' environment (which is what lets the reset

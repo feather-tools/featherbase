@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { appRoots, compare, leaks, ownerOf, references } from './check-app-imports.mjs'
 
-const ROOTS = ['client-apps/acme/board', 'example-apps/notes', 'example-apps/tickets']
+const ROOTS = ['client-apps/acme/board', 'example-apps/notes', 'example-apps/shelf']
 const found = (file, text) => leaks(file, text, ownerOf(file, ROOTS)).map((h) => [h.line, h.specifier])
 
 test('an app is a folder under the app folders that holds a package.json', () => {
@@ -29,10 +29,10 @@ test('a relative import that leaves the app fails, whatever it reaches', () => {
   assert.deepEqual(found('example-apps/notes/src/TaskDetail.tsx', [
     "import { rowHref } from '../../../packages/shared/src/app-routes'",
     "import { sql } from '../../../apps/server/src/db'",
-    "import { FIELDS } from '../../tickets/src/report-feedback.ts'",
+    "import { FIELDS } from '../../shelf/src/report-feedback.ts'",
     "import up from '../..'",
   ].join('\n')), [
-    [1, '../../../packages/shared/src/app-routes'], [2, '../../../apps/server/src/db'], [3, '../../tickets/src/report-feedback.ts'], [4, '../..'],
+    [1, '../../../packages/shared/src/app-routes'], [2, '../../../apps/server/src/db'], [3, '../../shelf/src/report-feedback.ts'], [4, '../..'],
   ])
 })
 
@@ -49,17 +49,17 @@ test('the forms an import scan misses are read: test mocks, file URLs, paths fro
     "@source './';",
     "@source '../../../packages/ui-kit/src';",
     "@source not '../../../packages/ui-kit/src/**/*.stories.tsx';",
-    '@import "../../tickets/src/style.css";',
-  ].join('\n')), [[3, '../../../packages/ui-kit/src'], [4, '../../../packages/ui-kit/src/**/*.stories.tsx'], [5, '../../tickets/src/style.css']])
+    '@import "../../shelf/src/style.css";',
+  ].join('\n')), [[3, '../../../packages/ui-kit/src'], [4, '../../../packages/ui-kit/src/**/*.stories.tsx'], [5, '../../shelf/src/style.css']])
 })
 
 test('package.json: a file: dependency may name only a packed package; a script may not run a path outside the app', () => {
   const text = JSON.stringify({
     scripts: { build: 'vite build', 'test:frontend': '../../../apps/server/node_modules/.bin/vitest run --config vitest.frontend.config.ts' },
     dependencies: { '@featherbase/ui-kit': 'file:../../packages/ui-kit', react: '^19' },
-    devDependencies: { tickets: 'file:../tickets', server: 'file:../../apps/server' },
+    devDependencies: { shelf: 'file:../shelf', server: 'file:../../apps/server' },
   }, null, 2)
-  assert.deepEqual(found('example-apps/notes/package.json', text).map(([, s]) => s), ['../../../apps/server/node_modules/.bin/vitest', 'file:../../apps/server'])
+  assert.deepEqual(found('example-apps/notes/package.json', text).map(([, s]) => s), ['../../../apps/server/node_modules/.bin/vitest', 'file:../shelf', 'file:../../apps/server'])
 })
 
 test('a path that only resolves once the file is copied elsewhere still counts', () => {

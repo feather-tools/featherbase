@@ -3,7 +3,7 @@
 // explicitly builds/installs its apps. Needs Node, pnpm and local Postgres;
 // safe to repeat. ./init.sh remains the separate boot-and-smoke path.
 //
-//   pnpm dev made_up_client/tickets-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose] [--watch <app>]
+//   pnpm dev made_up_client/repairs-only [--made-up-data] [--check] [--environment <section>] [--client-folder <folder>] [--choose] [--watch <app>]
 //
 // --made-up-data fills the local site with the made-up data its site file
 // (sites/<site>.json, tools/site-file.mjs) declares ("madeUpData": a script), and gives each app a made-up value for every
@@ -119,7 +119,7 @@ function instancesIn(clientFolder) {
  * not `<platform>/client-apps/<name>` (#1538). Its featherbase-repo.json
  * names it, and the name is the first half of the site's: `<name>/<site>`.
  * Its site file names its own packages by their folder there (`board`), and
- * the platform's as `platform:example-apps/tickets` (tools/instance-apps.mjs).
+ * the platform's as `platform:test-apps/repairs` (tools/instance-apps.mjs).
  * The image build (build-instance-apps.mjs) and local start share this.
  */
 export function instanceInClientFolder(name, clientFolder, platform = root) {

@@ -51,18 +51,7 @@ COPY apps/web apps/web
 ARG RAILWAY_GIT_COMMIT_SHA=""
 RUN pnpm --filter web build
 
-# ---- Stage 2: build independently packaged runtime apps --------------------
-# Tickets (#810) ships in the default image. Shipped is not
-# installed: an administrator installs it explicitly (install-app or Apps).
-FROM web-build AS tickets-build
-WORKDIR /app/example-apps/tickets
-COPY example-apps/tickets/package.json example-apps/tickets/package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY example-apps/tickets/featherbase.json example-apps/tickets/index.html example-apps/tickets/tsconfig.json example-apps/tickets/vite.config.ts ./
-COPY example-apps/tickets/src src
-COPY example-apps/tickets/scripts/build-server.mjs scripts/build-server.mjs
-RUN npm run build
-
+# ---- Stage 2: this repository's own server image (the default target) ------
 FROM node:26.13.0-slim AS platform
 WORKDIR /app
 RUN npm install --global corepack@0.36.0 && corepack enable
@@ -99,33 +88,22 @@ EXPOSE 8000
 # from there).
 CMD ["sh", "-c", "cd apps/server && exec node --import tsx src/index.ts"]
 
-# ---- Stage 4: a client site's packages and site file -----------------------
+# ---- Stage 3: a client site's packages and site file -----------------------
 # Skipped by every build that doesn't name a site.
 FROM web-build AS instance-build
 ARG FEATHERBASE_INSTANCE
 WORKDIR /app
 COPY client-apps client-apps
-COPY example-apps example-apps
+COPY test-apps test-apps
 COPY tools/dev.mjs tools/build-instance-apps.mjs tools/instance-apps.mjs tools/site-file.mjs tools/shared-skills.mjs tools/
 RUN node tools/build-instance-apps.mjs "$FEATHERBASE_INSTANCE" /out
 
-# ---- Stage 5: a client site's image -----------------------------------------
+# ---- Stage 4: a client site's image -----------------------------------------
 FROM platform AS instance-image
 ARG FEATHERBASE_INSTANCE
 COPY --from=instance-build /out/ ./
 ENV FEATHERBASE_INSTANCE=$FEATHERBASE_INSTANCE
 ENV FEATHERBASE_APP_PATHS='["/app/instance-apps/*"]'
 
-# ---- Stage 6: this repository's own server image (the default target) ------
-# The platform image plus Tickets. NODE_ENV, EXPOSE and CMD come from the
-# platform stage.
-FROM platform AS example-image
-COPY --from=tickets-build /app/example-apps/tickets/package.json example-apps/tickets/package.json
-COPY --from=tickets-build /app/example-apps/tickets/featherbase.json example-apps/tickets/featherbase.json
-COPY --from=tickets-build /app/example-apps/tickets/dist example-apps/tickets/dist
-
-# Only the current versions: an upgrade moves from the installed record (#1178).
-ENV FEATHERBASE_APP_PATHS='["/app/example-apps/tickets"]'
-
 # ---- The image this build produces ------------------------------------------
-FROM ${FINAL_STAGE:-example-image}
+FROM ${FINAL_STAGE:-platform}

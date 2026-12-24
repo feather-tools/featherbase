@@ -707,7 +707,7 @@ jobs:
           retention-days: 7
 
   # The apps' own tests, apart from the platform's suites. Client apps: their
-  # tests and platform tests, on the PostgreSQL production runs; Tickets, built
+  # tests and platform tests, on the PostgreSQL production runs; Repairs, built
   # with no platform checkout.
   app-tests:
     needs: changes
@@ -749,19 +749,19 @@ jobs:
           NODE_ENV: test
         run: pnpm --filter server migrate
 
-      # #1538: an app builds in a repository of its own. Tickets is copied to a
+      # #1538: an app builds in a repository of its own. Repairs is copied to a
       # folder outside this checkout and installed, typechecked, built and tested
       # against the packed packages alone (tools/pack-app-packages.mjs).
-      - name: Tickets builds with no platform checkout
-        run: pnpm apps:prove-alone example-apps/tickets
+      - name: Repairs builds with no platform checkout
+        run: pnpm apps:prove-alone test-apps/repairs
 
-      - name: Run the server and web tests that name an example app
+      - name: Run the server and web tests that install a built app
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         env:
           NODE_ENV: test
         run: |
-          (cd apps/server && pnpm exec vitest run $(git grep -lE 'example-apps' -- 'test/*.test.ts'))
-          (cd apps/web && pnpm exec vitest run $(git grep -lE 'example-apps' -- 'test/*.test.ts' 'test/*.test.tsx'))
+          (cd apps/server && pnpm exec vitest run $(git grep -lE 'made-up-app|test-apps/repairs' -- 'test/*.test.ts'))
+          (cd apps/web && pnpm exec vitest run $(git grep -lE 'made-up-app|test-apps/repairs' -- 'test/*.test.ts' 'test/*.test.tsx'))
 
   # The browser suite is the smoke test alone (#1080): behaviour is proved by
   # the server and component suites, layout by Storybook, demos by the tours.
@@ -883,7 +883,7 @@ jobs:
           node-version: '26.13.0'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The apps a tour installs (Tickets) are offered from their built packages.
+      # The app a tour installs (Repairs) are offered from their built packages.
       - run: pnpm apps:prepare
       - run: pnpm --filter web exec playwright install --with-deps chromium
       # Builds the web app, resets its own database and serves both from the

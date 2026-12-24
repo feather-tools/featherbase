@@ -1,6 +1,6 @@
 {
   "packages": [
-    "platform:example-apps/tickets"
+    "platform:test-apps/repairs"
   ],
   "settings": {},
   "environments": {

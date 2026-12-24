@@ -6,8 +6,8 @@
 
 ## 2. Tickets goes
 
-- [ ] 2.1 The app, its own tests, its specs, its open change and its seed tool
-- [ ] 2.2 Tools, image, workflows and the made-up site
+- [x] 2.1 The app, its own tests, its specs, its open change and its seed tool
+- [x] 2.2 Tools, image, workflows and the made-up site
 - [ ] 2.3 Documents and comments, and ADR 0035
 
 ## 3. Checked

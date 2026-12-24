@@ -19,7 +19,7 @@
 // lockfile, which names the packed packages in its .featherbase/
 // (tools/pack-app-packages.mjs), so its packages need nothing of the
 // platform's install; each is then built where it is. An app the site lists from the platform itself
-// ("platform:example-apps/tickets") is still built in the platform's source,
+// ("platform:test-apps/repairs") is still built in the platform's source,
 // which then needs its install. Either way, the site file is read by
 // tools/site-file.mjs and its entries by tools/instance-apps.mjs, as local
 // start and `featherbase validate` read them.
