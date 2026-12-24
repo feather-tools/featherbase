@@ -490,10 +490,15 @@ export const REDIRECT_PROVIDERS = { google: GOOGLE, microsoft: MICROSOFT } as co
 // records. Start over on the admin address instead, before any challenge or
 // cookie is minted here (and before this host's budget is charged).
 function startGoogleOnAdmin(c: Context, next: () => Promise<void>) {
+  return toListedAddress(c) ?? next()
+}
+
+/** The same address on the listed Admin host, when the request came to a host the list does not name. */
+function toListedAddress(c: Context) {
   const list = config.instanceAddresses
-  if (!list || matchAddress(list, requestHost(c.req.url))) return next()
+  if (!list || matchAddress(list, requestHost(c.req.url))) return null
   const url = new URL(c.req.url)
-  return c.redirect(`${linkAddress(list, url.hostname.toLowerCase()).address}${url.pathname}${url.search}`)
+  return c.redirect(`${linkAddress(list, requestHost(c.req.url)).address}${url.pathname}${url.search}`)
 }
 
 async function startRedirectSignIn(c: Context, provider: RedirectProvider) {
@@ -896,6 +901,10 @@ app.get('*', (c, next) => {
   if (!legacyHumanRoot.test(url.pathname)) return next()
   return c.redirect(`/featherbase${url.pathname}${url.search}`, 308)
 })
+
+// #1807: a page on a host the list does not name moves to the listed one before anyone signs in. A sign-in
+// belongs to one address, so one finished elsewhere would lose the page and not count here.
+app.get('*', (c, next) => (isPageNavigation(c) ? toListedAddress(c) : null) ?? next())
 
 // #488: an address that opens an app shows that app and the sign-in pages it
 // needs, nothing else. `/`, every other Featherbase page and every other app's
