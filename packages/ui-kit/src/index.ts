@@ -17,7 +17,7 @@ export { CATEGORY_HUES, Chip, chipClasses, chipHue, statusHue, tagClasses, type 
 export { cx, recipe } from './cx'
 export { EmptyState } from './EmptyState'
 export { ProblemPage, type ProblemKind } from './ProblemPage'
-export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, TextInput } from './Field'
+export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, TextArea, TextInput } from './Field'
 export { Notice } from './Notice'
 export { Skeleton } from './Skeleton'
 export { StarButton } from './StarButton'

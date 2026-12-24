@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from 'react'
 import { cx, recipe } from './cx'
 import { ChevronDown, Eye, EyeOff, Search } from './icons'
@@ -16,10 +17,11 @@ import { ChevronDown, Eye, EyeOff, Search } from './icons'
 export function inputClasses(className?: string): string {
   return recipe(
     cx(
-      // #1348: grey-filled, no edge; focus is the only outline. An error still draws a red edge.
-      'block w-full min-h-control rounded-control border border-transparent bg-fill px-3 text-control text-ink',
-      'placeholder:text-ink-subtle focus:outline-hidden focus-visible:outline-[1.5px] focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-focus',
-      'disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted aria-invalid:border-negative',
+      // #1797: white with a line, the one thing on a page that has one; focus turns the line blue and thicker, an error red.
+      'block w-full min-h-control rounded-control border border-border-control bg-surface px-3 text-control text-ink',
+      'placeholder:text-ink-subtle hover:border-ink-muted focus:outline-hidden',
+      'focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-focus',
+      'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-fill disabled:text-ink-muted aria-invalid:border-negative',
     ),
     className,
   )
@@ -85,6 +87,18 @@ export function Field({
 
 export function TextInput({ className, type = 'text', ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input type={type} className={inputClasses(className)} {...rest} />
+}
+
+/** What makes a box of long text (#1797): as tall as its words, from two lines to a limit, then it scrolls. A browser
+ *  that can't size a box by its words keeps the `rows` given and a handle to drag. */
+export function growingClasses(field: string): string {
+  // Longer than a one-line control even on a touch screen, so this height replaces that one outright.
+  return cx(field.replace(/(^| )min-h-control(?= |$)/, ''), 'field-sizing-content min-h-16 max-h-80 resize-y supports-[field-sizing:content]:resize-none py-2')
+}
+
+/** A box for long text. */
+export function TextArea({ className, rows = 3, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+  return <textarea rows={rows} className={growingClasses(inputClasses(className))} {...rest} />
 }
 
 /** A real <select> (keyboard and screen readers as the platform gives them)

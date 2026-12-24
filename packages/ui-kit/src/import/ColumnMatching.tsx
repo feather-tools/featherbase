@@ -2,7 +2,7 @@
 // Admin's wizard and TableImport.
 import { useId } from 'react'
 import type { CoercedRow } from 'shared'
-import { labelClasses } from '../Field'
+import { inputClasses, labelClasses } from '../Field'
 import { KeySuggestions, UpsertPreview } from './PreviewFacts'
 
 export interface MappableColumn {
@@ -97,7 +97,7 @@ export function ColumnMatching({ i, to, headers, columns, choice, refused = () =
                   onChange({ mapping, include, key: keptKey(choice, { mapping, include }) })
                 }}
                 data-testid={`iw-map-${i}-${hi}`}
-                className="rounded border border-border px-1 py-0.5"
+                className={inputClasses('w-auto min-h-0 px-2 py-1 text-sm')}
               >
                 <option value="">— pick a column —</option>
                 {/* UPS-R4: the Row ID is a first-class mapping
@@ -160,7 +160,7 @@ export function MatchKey({ i, table, columns, keys, choice, rows, skipped, sugge
           value={choice.key ?? ''}
           onChange={(e) => onChange({ key: e.target.value || null })}
           data-testid={`iw-key-${i}`}
-          className="rounded border border-border px-1 py-0.5 text-sm"
+          className={inputClasses('w-auto min-h-0 px-2 py-1 text-sm')}
         >
           <option value="">{mustMatch ? '— pick a column —' : '— none: append every row —'}</option>
           {keys.map((name) => (
