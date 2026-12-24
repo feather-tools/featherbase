@@ -34,7 +34,7 @@ async function arunAtLakeside(admin: TestClient) {
 const LINE = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
 
 scenario('A person already chosen on a record', async ({ admin, createUser }, step) => {
-  let task!: string, arun!: string
+  let task!: string, arun!: string, reader!: TestClient
   const lead = () => screen.findByRole('combobox', { name: /lead/i }, LONG)
   const open = async (who: TestClient) => { document.body.innerHTML = ''; await renderApp(`/featherbase/admin/table/${tableSlug('Lw Task')}/row/${task}`, who) }
   await step('a Task whose lead is Arun Prakash, code KL-RR-0001, who is Staff at Lakeside', async () => {
@@ -49,13 +49,14 @@ scenario('A person already chosen on a record', async ({ admin, createUser }, st
   })
   await step("someone who may not read people's records opens the Task", async () => {
     await grantRole(admin, { role: 'Lw Reader', table: 'Lw Task', can_read: true, can_write: true })
-    await open(await createUser({ email: 'asha-lw@example.test', roles: ['Lw Reader'] }))
+    reader = await createUser({ email: 'asha-lw@example.test', roles: ['Lw Reader'] })
+    await open(reader)
   })
   await step('its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', async () => {
     const box = await lead()
     await waitFor(() => expect(box).toHaveValue(LINE), LONG)
   })
-  await step('nothing there opens his record', () => expect(document.body.querySelector(`a[href="${rowHref('Person', arun)}"]`)).toBeNull())
+  await step('his own record stays closed to them', async () => expect((await reader.fetch(`/api/table/Person/${arun}`)).status).toBe(403))
 }, 60_000)
 
 scenario('Add someone from outside in one go', async ({ admin }, step) => {

@@ -46,7 +46,7 @@ When a System Manager opens the Task
 Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
 When someone who may not read people's records opens the Task
 Then its lead reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"
-And nothing there opens his record
+And his own record stays closed to them
 ```
 
 ### Requirement: What is not known is left out of the line
