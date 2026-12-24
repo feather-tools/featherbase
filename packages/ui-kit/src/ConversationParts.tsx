@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Button } from './Button'
 import { raisedClasses } from './Card'
 import { cx } from './cx'
-import { Field, inputClasses } from './Field'
+import { Field, TextArea, inputClasses } from './Field'
 import { WRITE_ATTRIBUTE } from './LookOnly'
 import { menuClasses, menuItemClasses } from './Menu'
 
@@ -97,7 +97,7 @@ export function MentionArea({ value, onText, findMentions, ...rest }: Omit<Texta
   }
   return (
     <div className="relative">
-      <textarea ref={box} className={inputClasses('min-h-20 resize-y py-2')} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
+      <TextArea ref={box} {...rest} value={value} aria-controls={naming && found.length ? list : undefined}
         aria-activedescendant={naming && found.length ? `${list}-${active}` : undefined}
         onKeyDown={onKeyDown} onBlur={() => setNaming(null)}
         onChange={(event) => {

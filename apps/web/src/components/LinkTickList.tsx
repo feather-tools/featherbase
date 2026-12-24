@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { choiceLabel, rowDisplayTitle, tableHref, wallTimeToInstant, type ListFilter } from 'shared'
-import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, type SentencePart } from '@featherbase/ui-kit'
+import { AreaPicker as AreaColumns, RecordLink, Sentence, TickMark, ToneChip, cx, fmtCount, inputClasses, type SentencePart } from '@featherbase/ui-kit'
 import { ApiError, api, listResource } from '../lib/api'
 import { UNSEEN_ROW } from 'shared'
 import { forwardLinks, ALL_ROWS, useRowName, type BacklinkGroup } from '../lib/relations'
@@ -401,7 +401,8 @@ export function startingValues(fields: ColumnDef[]): Row {
   return out
 }
 
-const FLD = 'rounded-md border border-border-control bg-surface px-2 py-1 text-[12.5px] text-ink'
+/** The kit's field, small enough to sit in a sentence. */
+const smallField = (width = 'w-auto') => inputClasses(cx(width, 'min-h-0 px-2 py-1 text-[12.5px]'))
 
 /** Area: "Pick on the trees ▸": the shared area picker (#1282 G1) where an app declares the area's
  *  levels; a link of another Table keeps its plain picker. */
@@ -420,7 +421,7 @@ function AreaPicker({ columns, values, set }: { columns: ColumnDef[]; values: Ro
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span>· Area</span>
       {!picking && (
-        <button type="button" onClick={() => setPicking(true)} data-testid="area-pick" className={cx(FLD, 'hover:bg-subtle')}>
+        <button type="button" onClick={() => setPicking(true)} data-testid="area-pick" className={cx(smallField(), 'hover:bg-subtle')}>
           {picked.length ? picked.map((c) => <PickedName key={c.column_name} column={c} value={String(values[c.column_name])} />) : 'Pick on the trees'} ▸
         </button>
       )}
@@ -435,7 +436,7 @@ function AreaPicker({ columns, values, set }: { columns: ColumnDef[]; values: Ro
           {columns.length > 1 && <span className="text-ink-muted">{c.label ?? c.column_name}</span>}
           <span className="w-60 min-w-0">
             <LinkControl field={c} value={values[c.column_name] ?? ''} onChange={(v) => set(c.column_name, v)} pickOnly
-              className={FLD} common={{ 'aria-label': c.label ?? c.column_name }} />
+              className={smallField()} common={{ 'aria-label': c.label ?? c.column_name }} />
           </span>
         </span>
       ))}
@@ -447,7 +448,7 @@ function AreaPicker({ columns, values, set }: { columns: ColumnDef[]; values: Ro
           {onTrees.map((c) => (
             <span key={c.column_name} className="w-60 min-w-0">
               <LinkControl field={c} value={values[c.column_name] ?? ''} onChange={(v) => set(c.column_name, v)} pickOnly
-                className={FLD} common={{ 'aria-label': levelName(c) }} />
+                className={smallField()} common={{ 'aria-label': levelName(c) }} />
             </span>
           ))}
         </span>
@@ -475,7 +476,7 @@ function FormField({ column, value, onChange }: { column: ColumnDef; value: unkn
     const text = instant ? wall : shown
     // Reads "optional" until it is used, as a date box cannot say so itself.
     control = <input type={focused || text ? (instant ? 'datetime-local' : 'date') : 'text'} value={text} placeholder={column.default_value ? `default: ${column.default_value}` : column.reqd ? '' : 'optional'} aria-label={label}
-      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} className={cx(FLD, 'w-36')}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} className={smallField('w-36')}
       onChange={(e) => {
         if (!instant) return onChange(e.target.value)
         setWall(e.target.value)
@@ -485,7 +486,7 @@ function FormField({ column, value, onChange }: { column: ColumnDef; value: unkn
     control = <input type="checkbox" checked={value === true} aria-label={label} onChange={(e) => onChange(e.target.checked)} />
   } else if (column.column_type === 'Choice') {
     control = (
-      <select value={shown} aria-label={label} onChange={(e) => onChange(e.target.value)} className={FLD}>
+      <select value={shown} aria-label={label} onChange={(e) => onChange(e.target.value)} className={smallField()}>
         <option value="">{column.reqd ? 'Choose' : 'optional'}</option>
         {(column.choices ?? '').split('\n').filter(Boolean).map((c) => <option key={c} value={c}>{choiceLabel(c, column.choice_labels, t)}</option>)}
       </select>
@@ -493,7 +494,7 @@ function FormField({ column, value, onChange }: { column: ColumnDef; value: unkn
   } else {
     const numeric = ['Int', 'Float', 'Currency', 'Percent'].includes(column.column_type)
     control = <input type={numeric ? 'number' : 'text'} value={shown} placeholder="…" aria-label={label}
-      onChange={(e) => onChange(numeric && e.target.value !== '' ? Number(e.target.value) : e.target.value)} className={cx(FLD, numeric ? 'w-24' : 'w-40')} />
+      onChange={(e) => onChange(numeric && e.target.value !== '' ? Number(e.target.value) : e.target.value)} className={smallField(numeric ? 'w-24' : 'w-40')} />
   }
   return <span className="inline-flex items-center gap-1.5"><span>· {label}</span>{control}</span>
 }

@@ -6,7 +6,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
 import { buttonClasses, touchLinkClasses } from './Button'
-import { inputClasses, labelClasses } from './Field'
+import { growingClasses, inputClasses, labelClasses } from './Field'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatform, usePlatformRead } from './platform'
 import { PersonPicker, RecordPicker } from './RecordPicker'
@@ -83,11 +83,11 @@ export function ColumnControl({
       return <input type="number" value={value == null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)} className={className} {...common} />
     case 'Text':
     case 'Long Text':
-      return <textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className={className} {...common} />
+      return <textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(className)} {...common} />
     case 'JSON':
       return (
         <textarea value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
-          onChange={(e) => onChange(e.target.value)} rows={4} className={inputClasses('font-mono')} {...common} />
+          onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(inputClasses('font-mono'))} {...common} />
       )
     case 'Reference': {
       // A link to a row of any Table needs its Table chosen first, which only the whole form knows.

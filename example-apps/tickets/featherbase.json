@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
-  "version": "0.2.35",
+  "version": "0.2.36",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
   "icon": "inbox",
@@ -171,7 +171,8 @@
     {"id": "people_in_history", "fromVersion": "0.2.31", "toVersion": "0.2.32", "operations": []},
     {"id": "find_people_by_name", "fromVersion": "0.2.32", "toVersion": "0.2.33", "operations": []},
     {"id": "follows_its_address", "fromVersion": "0.2.33", "toVersion": "0.2.34", "operations": []},
-    {"id": "saved_choice", "fromVersion": "0.2.34", "toVersion": "0.2.35", "operations": []}
+    {"id": "fields_as_the_platform", "fromVersion": "0.2.34", "toVersion": "0.2.35", "operations": []},
+    {"id": "saved_choice", "fromVersion": "0.2.35", "toVersion": "0.2.36", "operations": []}
   ],
   "baseTables": {"read": {"Data Quality Row": ["ticket", "affected_table", "affected_row", "fixed_on", "note"]}},
   "permissions": [
