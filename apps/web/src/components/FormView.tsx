@@ -1,5 +1,5 @@
 import { AccessLogSession, useActingMarks } from './ActAs'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
@@ -576,7 +576,7 @@ export function FormView({
 
   // Group columns into sections split by Section Break.
   const sections: ColumnDef[][] = [[]]
-  // #1828: on a new Person the First Sign-In offer below the fields stands for the "expects … sign-in" switches.
+  // #1828: on a new Person the First Sign-In offer stands for the "expects … sign-in" switches.
   for (const f of addingPerson ? m.columns.filter((c) => !managedBySignIn(table, c.column_name)) : m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
     // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
@@ -642,6 +642,18 @@ export function FormView({
               {fields.map((f) =>
                 f.column_type === 'Column Break' ? (
                   arrangement.columns === 2 || isNew ? <div key={f.column_name} className="hidden @2xl:block" /> : null
+                ) : addingPerson && f.column_name === 'full_name' ? (
+                  <Fragment key={f.column_name}>
+                    {control(f)}
+                    {/* #1828: beside the address it is about, and in sight before Save. */}
+                    <FirstSignInOffer email={String(values.email ?? '').trim()} enabled={values.enabled !== false} methods={firstSignIns(values.email)} declined={declinedSignIns}
+                      onChange={(column, on) => setDeclinedSignIns((was) => {
+                        const next = new Set(was)
+                        if (on) next.delete(column)
+                        else next.add(column)
+                        return next
+                      })} />
+                  </Fragment>
                 ) : (
                   control(f)
                 ),
@@ -651,17 +663,6 @@ export function FormView({
         </div>
       )}
       </div>
-      {addingPerson && (
-        <div className="max-w-3xl">
-          <FirstSignInOffer email={String(values.email ?? '').trim()} enabled={values.enabled !== false} methods={firstSignIns(values.email)} declined={declinedSignIns}
-            onChange={(column, on) => setDeclinedSignIns((was) => {
-              const next = new Set(was)
-              if (on) next.delete(column)
-              else next.add(column)
-              return next
-            })} />
-        </div>
-      )}
       {/* #1267 layout A: under a Person's details, how they sign in, then their identifiers. */}
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">

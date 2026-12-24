@@ -2,7 +2,6 @@
 // to know of a switch named "Expects Microsoft sign-in", and the person was refused a week later.
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { cardClasses } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 
@@ -41,8 +40,8 @@ export function FirstSignInOffer({ email, enabled, methods, declined, onChange }
   const id = useId()
   if (!methods.length) return null
   return (
-    <section aria-labelledby={id} data-testid="first-sign-in-offer" className={cardClasses('mb-4 flex flex-col gap-3 p-5')}>
-      <h2 id={id} className="text-base font-semibold text-ink">First Sign-In</h2>
+    <section aria-labelledby={id} data-testid="first-sign-in-offer" className="col-span-full flex flex-col gap-3 py-2">
+      <h2 id={id} className="text-sm font-semibold text-ink">First Sign-In</h2>
       {methods.map((m) => (
         <div key={m.kind} className="flex items-start gap-2.5 text-sm">
           <input type="checkbox" id={`${id}-${m.kind}`} aria-describedby={`${id}-${m.kind}-says`} className="mt-0.5 size-4 shrink-0 accent-action"
