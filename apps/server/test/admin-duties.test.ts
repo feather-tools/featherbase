@@ -3,6 +3,7 @@
 // refused everything else, on every route: the page's own requests, the plain API, search, export, import and a
 // connected assistant. In code a job is a `duty`: jobs.ts is the background jobs.
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
@@ -187,13 +188,13 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
   })
 
   test('holds it through a role, and only until its last day', async ({ admin, createUser }) => {
-    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Desk' } })
-    const asha = await createUser({ email: 'asha@example.test', roles: ['Data Desk'] })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Team' } })
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Data Team'] })
     const bram = await createUser({ email: 'bram@example.test', roles: [] })
-    await allow(admin, { role: 'Data Desk' }, LINK, { ends_on: '2099-01-31' })
+    await allow(admin, { role: 'Data Team' }, LINK, { ends_on: '2099-01-31' })
     expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(200)
     expect(await status(bram, '/api/motherduck_accounts/linking')).toBe(403)
-    await sql`update featherbase.app_grant set ends_on = current_date - 1 where holder = 'Data Desk'`
+    await sql`update featherbase.app_grant set ends_on = current_date - 1 where holder = 'Data Team'`
     expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(403)
     expect(await status(asha, ACCOUNT)).toBe(403)
   })
@@ -241,6 +242,128 @@ describe('someone who holds only Watch Health And Jobs', () => {
     expect(await read(`${table}/${job}`)).toContain('made-up failure')
     expect(JSON.stringify(await (await connectAgent(await issueToken(bram))).call('get_row', { table: 'Background Job', row_id: job }))).not.toContain('made-up-secret-figure')
     expect(await (await admin.fetch(`${table}/${job}`)).text()).toContain('made-up-secret-figure')
+  })
+})
+
+describe('no road round a job (review, round two)', () => {
+  test('a linker cannot retire an account, bring one back, or change another column by a bulk change, an import, a rename or an undo', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, LINK)
+    const row = await account('priya')
+    const gone = await account('retired_one', { retired_at: new Date(), retired_by: 'Administrator', retired_reason: 'Left' })
+    // The platform drops a hand edit of a column it writes itself, from anybody. Here those columns are opened to
+    // hand edits, so each road is tried for real: only the job's own limit can stop it.
+    await sql`update column_def set read_only = false where parent = 'MotherDuck Account' and column_name in ('username', 'account_status', 'full_name')`
+    invalidateMeta('MotherDuck Account')
+    const before = await stored(row)
+    const table = '/api/table/MotherDuck%20Account'
+    const tried: [string, string, unknown][] = [
+      ['retire', `${table}/${row}:retire`, { reason: 'Made up' }],
+      ['bring back', `${table}/${gone}:reactivate`, {}],
+      ['rename', `${table}/${row}:rename`, { new_name: 'md-renamed' }],
+      ['bulk edit of another column', `${table}:bulk-edit`, { rows: [row], values: { username: 'changed', account_status: 'Suspended' } }],
+      ['bulk delete', `${table}:bulk-delete`, { rows: [row] }],
+      ['import', `${table}:import`, { rows: [{ row_id: row, username: 'changed' }, { username: 'made_up_new' }] }],
+      ['purge', `${table}:purge`, {}],
+      ['submit', `${table}/${row}:submit`, {}],
+    ]
+    for (const [what, path, body] of tried) {
+      const answer = await send(asha, 'POST', path, body)
+      expect(answer.status, `${what}: ${await answer.text()}`).toBeGreaterThanOrEqual(400)
+    }
+    expect(await stored(row)).toEqual(before)
+    expect((await sql`select retired_at from motherduck_account where row_id = ${gone}`)[0].retired_at).not.toBeNull()
+    expect(Number((await sql`select count(*)::int as n from motherduck_account`)[0].n)).toBe(2)
+    // A connected assistant has the same limits.
+    const hers = await connectAgent(await issueToken(asha))
+    expect((await hers.call('update_row', { table: 'MotherDuck Account', row_id: row, values: { username: 'changed' } })).isError).toBe(true)
+    expect((await hers.call('delete_row', { table: 'MotherDuck Account', row_id: row })).isError).toBe(true)
+    expect(await stored(row)).toEqual(before)
+  })
+
+  test("an installed app's role named like an Admin job is no job, and gives none of its rights", async ({ admin, createUser }) => {
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, WATCH)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Store Team' } })
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values (${randomUUID()}, ${bram.user}, 'Person', 'roles', 'Store Team')`
+    // As an installed, running app that declares the role and a binding of it would leave the database.
+    const named = `admin:${WATCH}`
+    const { discoverPackages, parseManifest } = await import('../src/runtime-packages')
+    const { loadInstalledApps } = await import('../src/apps')
+    expect(await discoverPackages([resolve('../..', 'test-apps/lending')])).toEqual([])
+    await admin.post('/api/install_app', { name: 'lending' })
+    await loadInstalledApps()
+    await sql`update installed_app set manifest = manifest || ${sql.json({ roles: [named, 'Plain Helper'], orgChartRoles: [named] })},
+      roles = ${sql.json([named, 'Plain Helper'])} where name = 'lending'`
+    for (const app_role of [named, 'Plain Helper'])
+      await sql`insert into app_role_binding ${sql({ row_id: randomUUID(), app: 'lending', app_role, bound_role: 'Store Team' })}`
+    const me = await bram.get<{ roles: string[]; capabilities: { duties: Record<string, string[]> } }>('/api/whoami')
+    // The binding itself works: the plainly named role of the same app is held.
+    expect(me.roles).toContain('Plain Helper')
+    expect(me.roles).not.toContain(named)
+    expect(me.capabilities.duties).toEqual({})
+    expect(await status(bram, '/api/instance-health')).toBe(403)
+    expect(await status(bram, '/api/table/Background%20Job')).toBe(403)
+    // An app may not declare such a role in the first place.
+    expect(() => parseManifest({ manifestVersion: 1, platformVersion: '2026-10', name: 'lookalike', title: 'Lookalike', entryTable: 'lookalike.thing', roles: [named], tables: [{ name: 'lookalike.thing', columns: [{ column_name: 'title', column_type: 'Data' }] }] }))
+      .toThrow(/role/)
+  })
+
+  test('a grant ends with its role or its person, does not come back with the name, and a leftover can be removed', async ({ admin, createUser }) => {
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Team' } })
+    await allow(admin, { role: 'Data Team' }, LINK)
+    const gone = await createUser({ email: 'gone@example.test', roles: [] })
+    await allow(admin, { person: gone.user }, WATCH)
+    expect(Number((await sql`select count(*)::int as n from featherbase.app_grant`)[0].n)).toBe(2)
+
+    expect((await send(admin, 'DELETE', '/api/table/Role/Data%20Team')).status).toBeLessThan(300)
+    expect((await send(admin, 'DELETE', `/api/table/Person/${gone.user}`)).status).toBeLessThan(300)
+    expect(await sql`select holder from featherbase.app_grant`).toEqual([])
+    // The same name made again starts with nothing.
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Data Team' } })
+    const asha = await createUser({ email: 'asha@example.test', roles: ['Data Team'] })
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(403)
+
+    // A leftover from before (a row whose role is gone) opens nothing, is listed, and can be removed on the page.
+    await sql`insert into featherbase.app_grant ${sql({ holder_kind: 'role', holder: 'Old Team', app: 'admin', kind: 'duty', thing: LINK, given_by: 'Administrator' })}`
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role) values (${randomUUID()}, ${asha.user}, 'Person', 'roles', 'Old Team')`
+    expect(await status(asha, '/api/motherduck_accounts/linking')).toBe(403)
+    const listed = await admin.get<{ holders: { holder: string; name: string }[] }>('/api/app_rights/app/admin')
+    expect(listed.holders.map((h) => h.holder)).toEqual(['Old Team'])
+    expect(await post(admin, '/api/app_rights/disallow', { role: 'Old Team', app: 'admin', duty: LINK })).toBe(200)
+    expect(await sql`select holder from featherbase.app_grant`).toEqual([])
+  })
+
+  test('a site-made Table that stops being givable loses the rights its jobs gave at once', async ({ admin, createUser }) => {
+    const { makeTable } = await import('./fixtures')
+    await makeTable(admin, { name: 'Made Up Notes', columns: ['title'] })
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, 'view:Made Up Notes')
+    expect(await status(asha, '/api/table/Made%20Up%20Notes')).toBe(200)
+    // The Table is archived: it is no longer one a job can be given on.
+    expect((await send(admin, 'POST', '/api/table_def/Made%20Up%20Notes/archive', {})).status).toBeLessThan(300)
+    expect((await admin.get<{ duties: { key: string }[] }>('/api/app_rights/app/admin')).duties.map((d) => d.key)).not.toContain('view:Made Up Notes')
+    expect((await asha.get<{ roles: string[] }>('/api/whoami')).roles).not.toContain('admin:view:Made Up Notes')
+    expect(await sql`select 1 from permission where role = 'admin:view:Made Up Notes'`).toEqual([])
+    // Brought back, it does not come back by itself to someone who was given it before.
+    expect((await send(admin, 'POST', '/api/table_def/Made%20Up%20Notes/unarchive', {})).status).toBeLessThan(300)
+    expect(await status(asha, '/api/table/Made%20Up%20Notes')).toBe(403)
+  })
+
+  test('a watcher is not told whether the Administrator still has the default password', async ({ admin, createUser }) => {
+    const bram = await createUser({ email: 'bram@example.test', roles: [] })
+    await allow(admin, { person: bram.user }, WATCH)
+    type Health = { checks: { key: string; ok: boolean; message: string; fix: string | null; reserved?: boolean; history: unknown[] }[]; failing: number; worst: string | null }
+    const full = await admin.get<Health>('/api/instance-health')
+    const real = full.checks.find((c) => c.key === 'administrator-password')!
+    expect(real.reserved).toBeUndefined()
+    const seen = await bram.get<Health>('/api/instance-health')
+    const kept = seen.checks.find((c) => c.key === 'administrator-password')!
+    expect(kept).toMatchObject({ reserved: true, message: 'Only a System Manager is told the result of this check.', fix: null, history: [] })
+    expect(JSON.stringify(seen)).not.toContain(real.message)
+    // Nor by the totals: they count only what the watcher is shown.
+    expect(seen.failing).toBe(full.checks.filter((c) => c.key !== 'administrator-password' && (c as { state?: string }).state === 'fault').length)
   })
 })
 
