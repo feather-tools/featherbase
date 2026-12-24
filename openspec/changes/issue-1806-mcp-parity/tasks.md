@@ -25,4 +25,5 @@
 ## 5. Checked
 
 - [x] 5.1 Against a running server with an MCP client: raise, assign, correct, comment, retire and bring back; once as someone without the right
-- [ ] 5.2 Typechecks, the touched test files, `pnpm check:scenarios`, `pnpm check:specs`
+- [x] 5.2 Typechecks, the touched test files, `pnpm check:scenarios`, `pnpm check:specs`
+- [ ] 5.3 Archive this change once the owner has read the pull request: the specs change what an agent may do
