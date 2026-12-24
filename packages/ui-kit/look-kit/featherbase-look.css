@@ -17,7 +17,7 @@
   --color-canvas: #f4f5f7; /* page background, behind the sidebar and the panel */
   --color-surface: #ffffff; /* the page's one panel, menus, the pane */
   --color-subtle: #f6f7f9; /* #1348 quiet fill: the table header band, a pane's one field block */
-  --color-fill: #f1f2f4; /* #1348: a button or an input is a fill, never a box */
+  --color-fill: #f1f2f4; /* #1348: a button is a fill, never a box; so is a field that is switched off */
   --color-fill-hover: #e7e9ed; /* a filled button under the pointer */
   --color-hover: #f1f5ff; /* the row under the pointer, and the selected row */
   --color-raised: #ffffff; /* #1348: a surface that floats (the pane, a menu); lighter than the panel in dark */
@@ -795,25 +795,28 @@ input:is([type='checkbox'], [type='radio']) { accent-color: var(--color-action);
 .fb-empty-body { max-width: 24rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--color-ink-muted); }
 .fb-empty-action { margin-top: 0.5rem; }
 
-/* ---- Field and inputs: a control is a grey fill, never a box ---- */
+/* ---- Field and inputs: white with a line, which marks where a person types ---- */
 .fb-label { display: block; margin-bottom: 0.375rem; font-size: 13px; color: var(--color-ink-subtle); }
 .fb-input {
   display: block;
   width: 100%;
   min-height: var(--spacing-control);
-  border: 1px solid transparent;
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-control);
-  background: var(--color-fill);
+  background: var(--color-surface);
   padding-inline: 0.75rem;
   color: var(--color-ink);
   font-size: var(--text-control);
 }
+.fb-input:hover { border-color: var(--color-ink-muted); }
 .fb-input::placeholder { opacity: 1; color: var(--color-ink-subtle); }
 .fb-input:focus { outline: none; }
-.fb-input:focus-visible { outline: 1.5px solid var(--color-focus); outline-offset: 0; }
-.fb-input:disabled { cursor: not-allowed; background: var(--color-subtle); color: var(--color-ink-muted); }
+.fb-input:focus-visible { border-color: var(--color-focus); outline: 1px solid var(--color-focus); outline-offset: 0; }
+.fb-input:disabled { cursor: not-allowed; border-color: transparent; background: var(--color-fill); color: var(--color-ink-muted); }
 .fb-input[aria-invalid='true'] { border-color: var(--color-negative); }
-textarea.fb-input { min-height: 5rem; padding-block: 0.5rem; }
+/* As tall as its words, up to a limit, then it scrolls. */
+textarea.fb-input { field-sizing: content; min-height: 4rem; max-height: 20rem; padding-block: 0.5rem; }
+@supports (field-sizing: content) { textarea.fb-input { resize: none; } }
 .fb-hint { margin-top: 0.375rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--color-ink-muted); }
 .fb-error { margin-top: 0.375rem; font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--color-negative); }
 /* A real <select> with the browser's arrow hidden and the kit's chevron drawn. */
