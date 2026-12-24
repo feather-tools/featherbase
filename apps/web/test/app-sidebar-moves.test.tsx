@@ -243,3 +243,17 @@ test("from an address with a # to the same one without, where the browser would 
   fireEvent.click(app.getByRole('link', { name: /Everything/ }))
   expect(leave).toHaveBeenCalledWith('/stockroom/#all')
 })
+
+test('the page moved to starts at its top', async ({ admin }) => {
+  followAddress()
+  const { app } = await openStockroom(admin, FOLLOWS)
+  // jsdom has no document.scrollingElement.
+  Object.defineProperty(document, 'scrollingElement', { value: document.documentElement, configurable: true })
+  try {
+    document.documentElement.scrollTop = 400
+    fireEvent.click(app.getByRole('link', { name: /On Shelves/ }))
+    expect(document.documentElement.scrollTop).toBe(0)
+  } finally {
+    delete (document as { scrollingElement?: unknown }).scrollingElement
+  }
+})

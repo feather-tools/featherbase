@@ -336,3 +336,9 @@ test('a timeline told only its end column starts on another one', async () => {
   expect(query.get('order_by')).toBe('ends_on')
   expect(JSON.parse(query.get('writable')!)).toEqual(['starts_on'])
 })
+
+for (const [name, View] of [['calendar', Calendar], ['timeline', Timeline]] as const) test(`a ${name} of a Table the platform refuses to describe says it could not be read`, async () => {
+  const calls = { get: async (path: string) => { throw new PlatformRefusal(`You may not read ${path}`, 403, 'PermissionError') } } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><View table="planner.job" /></PlatformProvider>)
+  expect(await screen.findByRole('alert')).toHaveTextContent('This Table could not be read.')
+})

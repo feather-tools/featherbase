@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { resolve } from 'node:path'
+import { vi } from 'vitest'
 import { sql } from 'server/src/db'
 import { discoverPackages } from 'server/src/runtime-packages'
 import { requestAccess } from 'server/src/waiting-for-access'
@@ -293,4 +294,17 @@ test('only a filter naming exactly one request by its id opens it on its own', a
   expect(oneRequest([['row_id', 'in', ['r1', 'r2']]])).toBeNull()
   expect(oneRequest([['person', '=', 'r1']])).toBeNull()
   expect(oneRequest([['row_id', '=', 'r1'], ['app', '=', 'x']])).toBeNull()
+})
+
+test('what could not be given is named beside why, while they still cannot open what they asked for', async ({ admin }) => {
+  await waitingPerson('Nila Made-up', 'nila.made-up@staff.example.com')
+  await renderApp('/featherbase/admin/waiting-for-access', admin)
+  const drawer = await openDrawer('Nila Made-up')
+  const real = globalThis.fetch
+  const approve = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (String(input).endsWith('/approve')
+    ? Response.json({ given: ['Gift Reader'], failed: [{ label: 'Gifts: Gift Books', problem: 'Not this one' }], open: false }) : real(input, init)))
+  await userEvent.click(within(drawer).getAllByRole('checkbox')[0])
+  await userEvent.click(within(drawer).getByTestId('request-approve'))
+  expect(await within(drawer).findByTestId('request-partly')).toHaveTextContent("Given: Gift Reader. Gifts: Gift Books: Not this one. Given, but this doesn't open Featherbase yet.")
+  approve.mockRestore()
 })

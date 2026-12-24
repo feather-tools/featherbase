@@ -8,7 +8,7 @@
 // Person itself is the generic read path's, as the viewer; nothing here widens that. Whoever may read a person's
 // username or employee code there finds them by it here too (`knownBy`).
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, orWhenRefused } from './errors'
 import { scopedWhere } from './query'
 import { getMeta } from './meta'
 import { assertPermission, getRolesMany } from './permissions'
@@ -55,12 +55,7 @@ export const nameKey = () => sql`lower(regexp_replace(trim(full_name), '\\s+', '
 
 /** A Table read as `viewer`; null when they may not read it at all. */
 async function readableTable(table: string, viewer: string, filters: Parameters<typeof scopedWhere>[2]) {
-  try {
-    return await scopedWhere(table, viewer, filters)
-  } catch (error) {
-    if (error instanceof AppError && error.type === 'PermissionError') return null
-    throw error
-  }
+  return orWhenRefused(() => scopedWhere(table, viewer, filters), () => null, ['PermissionError'])
 }
 
 /** The full names of these people, whoever they are now: someone switched off or merged away keeps their name on old

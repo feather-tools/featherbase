@@ -65,10 +65,11 @@ declare module '@tanstack/react-router' {
 
 // #1768: the route is known before the first draw, and that draw is done at once, so the page's first paint has the
 // sidebar in it. A route that fails to load is the router's to show.
-void router.load().catch(() => {}).then(() => flushSync(() => createRoot(document.getElementById('root')!).render(
+const draw = () => flushSync(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
-)))
+))
+void router.load().then(draw, draw)

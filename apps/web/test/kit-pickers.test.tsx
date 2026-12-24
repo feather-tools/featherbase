@@ -316,3 +316,13 @@ test('one person from their id: who they are, linked where they open; the words 
   await waitFor(() => expect(shown()).toEqual(['Ben Ortiz · KL-7 · Staff at North Yard', 'Asha Rao · asha@example.test', 'Unnamed person']))
   expect(screen.getByRole('link', { name: /Ben Ortiz/ })).toHaveAttribute('href', rowHref('Person', 'psn_bbbbbbbbbbbbbbbbbbbb'))
 })
+
+test("a person's name the page can't get is a neutral one, and the platform's own actor goes by its name", async () => {
+  const { calls } = client()
+  const refused = { ...calls, post: async () => { throw new PlatformRefusal('Internal server error', 500, 'ServerError') } } as PlatformCalls
+  render(<PlatformProvider calls={refused}><Held person start="psn_bbbbbbbbbbbbbbbbbbbb" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Unnamed person'))
+  cleanup()
+  render(<PlatformProvider calls={calls}><Held person start="Administrator" /></PlatformProvider>)
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Administrator'))
+})
