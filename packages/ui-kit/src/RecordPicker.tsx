@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { NOT_A_LOGIN, UNSEEN_ROW, personLine } from 'shared'
 import { inputClasses } from './Field'
-import { ChevronDown } from './icons'
+import { pickList } from './Dropdown'
+import { Check, ChevronDown } from './icons'
 import { useNamedPerson } from './people'
 import { pickerFor } from './pickers'
 import { usePlatform, usePlatformRead } from './platform'
@@ -390,8 +391,8 @@ export function RecordPicker({
           // Off the Tab order, which a browser otherwise gives a list that scrolls.
           tabIndex={-1}
           className={place
-            ? 'fixed z-30 overflow-y-auto rounded-card bg-raised shadow-raised'
-            : 'absolute z-10 mt-1 max-h-80 w-full min-w-56 overflow-y-auto rounded-card bg-raised shadow-raised'}
+            ? pickList.panel('fixed z-30 overflow-y-auto')
+            : pickList.panel('absolute z-10 mt-1 max-h-80 w-full min-w-56 overflow-y-auto')}
           style={place ?? undefined}
           onFocus={() => clearTimeout(blurTimer.current)}
           onBlur={leave}
@@ -411,7 +412,7 @@ export function RecordPicker({
             }}
             onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
             data-testid="link-search"
-            className="sticky top-0 block w-full bg-subtle px-3 py-1.5 text-sm text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+            className={pickList.search}
             {...NOT_A_LOGIN}
           />}
           {titleSettled && options.map((o) => (
@@ -426,20 +427,21 @@ export function RecordPicker({
                 pick(o)
                 backToBox()
               }}
-              className="block w-full px-3 py-1.5 text-left text-sm hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none"
+              className={pickList.choice(false, 'shrink-0 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none')}
               data-testid="link-option"
             >
-              {o.label}
+              <span className="min-w-0 flex-1 break-words">{o.label}</span>
+              {o.value === value && <Check aria-hidden size={16} className="shrink-0 text-action" />}
             </button>
           ))}
           {!titleSettled && (
-            <p className="px-3 py-1.5 text-sm text-ink-subtle" data-testid="link-options-loading">Loading…</p>
+            <p className={pickList.empty} data-testid="link-options-loading">Loading…</p>
           )}
           {titleSettled && trouble && (
             <p role="alert" className="px-3 py-1.5 text-sm text-negative">{trouble}</p>
           )}
           {titleSettled && !trouble && !options.length && (
-            <p className="px-3 py-1.5 text-sm text-ink-subtle">{words.none ?? 'No matches'}</p>
+            <p className={pickList.empty}>{words.none ?? 'No matches'}</p>
           )}
           {!forFilter && !pickOnly && createNew}
         </div>

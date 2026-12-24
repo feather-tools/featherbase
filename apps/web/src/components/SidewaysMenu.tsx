@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { nameColumns, rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, menuClasses } from '@featherbase/ui-kit'
+import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, inputClasses, menuClasses } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
 import { useTableStars } from '../lib/stars'
@@ -236,7 +236,7 @@ function SidewaysList({ nav, siblings, close }: { nav: AddressNavigation; siblin
         {at >= 0 ? `${fmtCount(at + 1)} of ${fmtCount(total)}` : `${fmtCount(total)}`} · {tableLabel(siblings.table, meta.data)}
       </span>
       <input type="search" aria-label="Search these rows" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)}
-        className="mx-1 rounded-control bg-canvas px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-focus" />
+        className={inputClasses('mx-1 w-auto min-h-0 px-2 py-1 text-sm')} />
       <ul className="flex max-h-80 flex-col overflow-y-auto">
         {meta.data && shown.map((r) => {
           const id = String(r.row_id)

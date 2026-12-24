@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { MAX_RELATED_DEPTH, NOT_A_LOGIN } from 'shared'
 import { Button } from './Button'
 import { cardClasses } from './Card'
-import { inputClasses, SearchInput } from './Field'
+import { SearchInput, Select } from './Field'
 import { fmtCount } from './format'
 import { X } from './icons'
 import {
@@ -159,16 +159,16 @@ function LinkedStep({ at, negate, from, fromFilters, room, step, next, onChange,
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-ink">
           {word}
-          <select
+          <Select
             value={step.option?.key ?? ''}
             onChange={(e) => onChange({ option: fits.find((o) => o.key === e.target.value) ?? null, picked: [] })}
             aria-label={at === 0 ? `${word} which Table` : 'Linked on to which Table'}
             data-testid="linked-table"
-            className={inputClasses('max-w-[18rem]')}
+            className="max-w-[18rem]"
           >
             <option value="">{ready ? (fits.length ? 'Choose a Table' : 'No linked Tables') : 'Loading…'}</option>
             {fits.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </select>
+          </Select>
         </label>
         {onRemove && (
           <button type="button" onClick={onRemove} aria-label="Remove this step" data-testid="linked-step-remove"

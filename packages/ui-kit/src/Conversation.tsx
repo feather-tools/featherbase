@@ -134,7 +134,7 @@ function Composer({ onComment, findPeople, findMentions, onStart, onPosted }: Pi
       )}
       {refusal && <Notice tone="negative">{refusal}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Select aria-label="Seen by" wrapperClassName="w-76" disabled={busy} value={kind === 'Note' ? seenBy : 'all'} onChange={(event) => setSeenBy(event.target.value)}>
+        <Select aria-label="Seen by" className="w-76" disabled={busy} value={kind === 'Note' ? seenBy : 'all'} onChange={(event) => setSeenBy(event.target.value)}>
           <option value="all">Seen by: Everyone who can open this</option>
           {kind === 'Note' && <option value="me">Seen by: Only me</option>}
         </Select>
