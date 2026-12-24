@@ -117,7 +117,7 @@ scenario('A change to a long description', async ({ admin }, step) => {
   })
   const text = () => within(changes[0]!).getByText(/Opens at nine/)
   await step('the long description is folded to two lines and offers to show more', async () => {
-    expect(changes[0]).toHaveTextContent(/changed description from A small shop\. to/i)
+    expect(changes[0]).toHaveTextContent(/changed description · .*From\s*A small shop\.\s*To\s*Opens at nine/i)
     expect(text()).toHaveClass('line-clamp-2')
     expect(within(changes[0]!).getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false')
   })
