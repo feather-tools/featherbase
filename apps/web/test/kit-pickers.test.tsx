@@ -197,6 +197,20 @@ test('a floating picker shows who the chosen person is too, cut with an ellipsis
   expect(box).toHaveClass('text-ellipsis')
 })
 
+test('the box a person was just picked in keeps the words they were picked by', async () => {
+  const { calls } = client()
+  const get = calls.get
+  calls.get = async <T,>(path: string) => path.startsWith('/api/people/pick')
+    ? { people: [{ row_id: 'psn_aaaaaaaaaaaaaaaaaaaa', label: 'Asha Rao · Staff · asha.1@example.test' }, { row_id: 'psn_bbbbbbbbbbbbbbbbbbbb', label: 'Asha Rao · Staff · asha.2@example.test' }] } as T : get<T>(path)
+  render(<PlatformProvider calls={calls}><Held person /></PlatformProvider>)
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'Asha' } })
+  fireEvent.mouseDown(await screen.findByText('Asha Rao · Staff · asha.1@example.test'))
+  await new Promise((settle) => setTimeout(settle, 50))
+  expect(box).toHaveValue('Asha Rao · Staff · asha.1@example.test')
+})
+
 test('picking a person hands the page their id and name', async () => {
   const picked = vi.fn()
   const { calls } = client()

@@ -120,7 +120,7 @@ describe('person-line', () => {
   })
 
   scenario('Someone who has left, and two who read the same', async ({ admin, createUser }, step) => {
-    let manager!: TestClient, answer: unknown, anu!: string
+    let manager!: TestClient, answer: unknown, anu!: string, chosen!: (...ids: string[]) => Promise<string[][]>
     const staff: Record<string, OnStaff> = {}
     await step('Hari Nair, code KL-RR-0009 on the staff list, who has left', async () => {
       staff[await makePerson({ full_name: 'Hari Nair', email: 'hari@example.test' })] = { code: 'KL-RR-0009', status: 'left' }
@@ -139,15 +139,23 @@ describe('person-line', () => {
       expect(answer).toEqual([1, 2].map((n) => `Anu Das · Staff at Lakeside · anu.${n}@example.test`)))
     await step('the first is chosen on a record', async () => {
       const asha = await createUser({ email: 'asha-ln5@example.test' })
-      const hari = Object.keys(staff)[0]!
-      const chosen = async (who: TestClient) => {
-        const { people } = await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids: [anu, hari] })
-        return [people[anu]!, people[hari]!].map((p) => personLine(p.name, p.label))
+      chosen = async (...ids) => {
+        const read = async (who: TestClient) => {
+          const { people } = await who.post<{ people: Record<string, NamedPerson> }>('/api/people/labels', { ids })
+          return ids.map((id) => personLine(people[id]!.name, people[id]!.label))
+        }
+        return [await read(manager), await read(asha)]
       }
-      answer = [await chosen(manager), await chosen(asha)]
     })
-    await step(`the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records`, () =>
-      expect(answer).toEqual([1, 2].map(() => ['Anu Das · Staff at Lakeside · anu.1@example.test', 'Hari Nair · Former Staff · KL-RR-0009'])))
+    const [hari, second] = Object.keys(staff) as [string, string]
+    await step(`the record says "Anu Das · Staff at Lakeside" to the System Manager and to someone who may not read people's records`, async () => {
+      const line = ['Anu Das · Staff at Lakeside', 'Hari Nair · Former Staff · KL-RR-0009']
+      expect(await chosen(anu, hari)).toEqual([line, line])
+    })
+    let both!: string[][]
+    await step('both are chosen on it', async () => { both = await chosen(anu, second) })
+    await step('the System Manager reads each with their email, and the other reads neither email', () =>
+      expect(both).toEqual([[1, 2].map((n) => `Anu Das · Staff at Lakeside · anu.${n}@example.test`), [1, 2].map(() => 'Anu Das · Staff at Lakeside')]))
   })
 
   scenario('Only the names are known', async ({ admin, createUser }, step) => {

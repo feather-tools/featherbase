@@ -48,7 +48,7 @@ Then the panel reads the same, and is no link
 
 ### Requirement: What is not known is left out of the line
 
-A part that is not known SHALL be left out of a person's line. With none of them the line is the name alone, and the name and email while choosing. Someone who has left reads Former Staff, their code and, to a viewer who may read it, the day they left. Where two people would read the same, each SHALL also show their email, in a list and once chosen.
+A part that is not known SHALL be left out of a person's line. With none of them the line is the name alone, and the name and email while choosing. Someone who has left reads Former Staff, their code and, to a viewer who may read it, the day they left. Where two people would read the same, each SHALL also show their email: to anyone in a list to choose from, and in the box they were just picked in; elsewhere only where both are on the page, and to a viewer who may read it.
 
 #### Scenario: Someone who has left, and two who read the same
 
@@ -60,7 +60,9 @@ Then he reads "Hari Nair · Former Staff · KL-RR-0009"
 When they look for "anu"
 Then one reads "Anu Das · Staff at Lakeside · anu.1@example.test", and the other the same with anu.2@example.test
 When the first is chosen on a record
-Then the record says "Anu Das · Staff at Lakeside · anu.1@example.test", the same to someone who may not read people's records
+Then the record says "Anu Das · Staff at Lakeside" to the System Manager and to someone who may not read people's records
+When both are chosen on it
+Then the System Manager reads each with their email, and the other reads neither email
 ```
 
 #### Scenario: Only the names are known
