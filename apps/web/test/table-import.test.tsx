@@ -10,10 +10,14 @@ afterEach(cleanup)
 type Body = { analyze_keys?: boolean; dry_run?: boolean; rows: unknown[]; context?: { fingerprint?: string }; file?: { name: string; begun?: string; sheets: { name: string; fingerprint?: string }[] } }
 const OPTIONS = { label: 'Item', may_add: true, may_change: true, reason: null, last_match: null, match_on: ['row_id', 'code'], columns: [{ column_name: 'code', label: 'Code', column_type: 'Data' }] }
 
-function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false, there = 0, before = undefined as object | undefined } = {}) {
+function open(write: (body: Body) => Promise<unknown>, { options = {}, overlap = false, there = 0, before = undefined as object | undefined, brought = null as object | null } = {}) {
   const sent = vi.fn(write)
-  const post = async (_path: string, body: Body) => {
-    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [], rows_there: there, before }
+  const post = async (path: string, body: Body) => {
+    if (path.endsWith(':import-before')) {
+      if (!before) throw new Error('No answer')
+      return body.file ? before : { brought, left_ms: 100 }
+    }
+    if (body.analyze_keys) return { key_candidates: overlap ? [{ column: 'code', matched: body.rows.length, complete: true, can_match: false }] : [], rows_there: there }
     if (body.dry_run) return { valid: body.rows.length, changed: 0, unchanged: 0, failed: [] }
     return sent(body)
   }
@@ -54,8 +58,8 @@ test('a connection lost part-way says how many rows were sent, and the next pres
   expect(sent).toHaveBeenCalledTimes(2)
 })
 
-const YES = { run: null, recorded: false, unique: [] as string[] }
-const RUN = { file_name: 'many.csv', at: '2026-12-24T09:35:00Z', rows: 500, same: true }
+const YES = { same: null, alike: null, recorded: false, unique: [] as string[], left_ms: 1900 }
+const RUN = { told: { file_name: 'many.csv', at: '2026-12-24T09:35:00Z', rows: 500 } }
 
 test('a first batch still on its way when the page was left is asked about', async () => {
   const sent = open(() => new Promise(() => {}), { before: YES })
@@ -77,7 +81,7 @@ test('a first batch still on its way when the page was left is asked about', asy
 })
 
 test('a file the person already imported is asked about, naming the file, when and how many rows', async () => {
-  const sent = open(async (body) => ({ inserted: body.rows.length, failed: [] }), { before: { ...YES, run: RUN } })
+  const sent = open(async (body) => ({ inserted: body.rows.length, failed: [] }), { before: { ...YES, same: RUN } })
   await pick(csv('copy.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   const warning = await screen.findByTestId('iw-append-warning')
@@ -90,20 +94,28 @@ test('a file the person already imported is asked about, naming the file, when a
 })
 
 test('another file of the same name is asked about only when some of its rows are there', async () => {
-  const run = { ...RUN, same: false }
-  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run }, there: 1 })
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: 'one' }, brought: RUN })
   await pick(csv('weekly.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   expect(await screen.findByTestId('iw-append-warning')).toHaveTextContent('it added 500 rows')
   cleanup()
-  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run } })
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, alike: 'one' } })
   await pick(csv('weekly.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   await screen.findByTestId('iw-result-0')
 })
 
+test('someone who may not be told of their earlier import is asked all the same', async () => {
+  open(async () => ({ inserted: 3, failed: [] }), { options: { may_change: false }, before: { ...YES, same: { told: null } } })
+  await pick(csv('untold.csv', codes(3)))
+  await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
+  const warning = await screen.findByTestId('iw-append-warning')
+  expect(warning).toHaveTextContent('Some or all of them may be there already.')
+  expect(warning).not.toHaveTextContent('You imported')
+})
+
 test('rows that carry their own ids cannot go in twice, so nobody is asked', async () => {
-  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, run: RUN, unique: ['code'] } })
+  open(async () => ({ inserted: 3, failed: [] }), { before: { ...YES, same: RUN, unique: ['code'] } })
   await pick(csv('many.csv', codes(3)))
   await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }))
   await screen.findByTestId('iw-result-0')
@@ -213,7 +225,8 @@ test('a check names a refused row by the file\'s own heading, and one that is no
 test('when no row is ready any more, pressing Import says so and sends none', async () => {
   let ready = true
   const sent = vi.fn()
-  const post = async (_path: string, body: Body) => {
+  const post = async (path: string, body: Body) => {
+    if (path.endsWith(':import-before')) throw new Error('No answer')
     if (body.dry_run) return ready ? { valid: 1, changed: 0, unchanged: 0, failed: [] } : { valid: 0, changed: 0, unchanged: 0, failed: [] }
     if (!body.analyze_keys) sent(body)
     return { key_candidates: [], rows_there: 0 }
