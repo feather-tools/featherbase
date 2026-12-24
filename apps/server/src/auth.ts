@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { nameIn } from './person-name'
 import { sign, verify } from 'hono/jwt'
 import { sql, type Sql, type TxSql } from './db'
 import { AppError } from './errors'
@@ -89,6 +90,7 @@ export interface SessionUser {
   kind: PrincipalKind
   /** Optional contact data (person-identities): null for people without one. */
   email: string | null
+  /** The name they read by (person-name.ts). */
   full_name: string | null
   /** How this session was opened (person-identities D8). Absent for access
    *  tokens; `method` null for sessions issued before the upgrade. */
@@ -182,7 +184,7 @@ export async function findPasswordAccount(typed: string) {
   // A username is the id for older accounts and `username` for people who
   // signed up (their id is opaque); either beats an email.
   const rows = await sql`
-    select row_id, email, full_name, enabled,
+    select row_id, email, full_name, display_name, enabled,
       (select c.password_hash from person_credential c where c.person_id = person.row_id) as password_hash,
       case when row_id = ${typed} then 0
            when lower(row_id) = lower(trim(${typed})) or lower(username) = lower(trim(${typed})) then 1
@@ -213,21 +215,21 @@ export function burnPasswordCheck(pwd: string): void {
 // method and identity so the session remembers how it was opened.
 export async function issueSession(userName: string, opts: SessionOptions = {}): Promise<IssuedSession> {
   const [user] = await sql`
-    select row_id, email, full_name, enabled from person where row_id = ${userName}`
+    select row_id, email, full_name, display_name, enabled from person where row_id = ${userName}`
   if (!user || !user.enabled)
     throw new AppError('AuthenticationError', 'User cannot sign in')
   const session = await issueSessionToken(user.row_id as string, opts)
   // #1468: a sign-in that succeeds names the person in the Request Log.
-  noteCaller({ row_id: user.row_id as string, full_name: user.full_name as string | null })
+  noteCaller({ row_id: user.row_id as string, full_name: nameIn(user) || null })
   await logActivity(user.row_id as string, 'login', {
-    full_name: user.full_name as string | null,
+    full_name: nameIn(user) || null,
     ip_address: opts.ipAddress ?? null,
     sign_in_method: opts.method ?? (opts.preview ? 'preview' : null),
     test_mode: Boolean(opts.testMode),
   })
   return {
     token: session.token,
-    user: { row_id: user.row_id as string, kind: 'person', email: (user.email as string | null) ?? null, full_name: user.full_name as string | null, sign_in: claimsOf(opts, session.iat, session.at, session.jti, session.exp) },
+    user: { row_id: user.row_id as string, kind: 'person', email: (user.email as string | null) ?? null, full_name: nameIn(user) || null, sign_in: claimsOf(opts, session.iat, session.at, session.jti, session.exp) },
     maxAgeSeconds: session.maxAgeSeconds,
   }
 }
@@ -319,7 +321,7 @@ export async function listAccessTokens(owner?: string): Promise<AccessTokenRow[]
            case when t.person is not null then 'person' else 'service_account' end as owner_kind,
            t.created_at, t.expires_at, t.last_used_at, t.revoked_at,
            coalesce(p.enabled, s.enabled, false) as owner_enabled,
-           coalesce(nullif(trim(p.full_name), ''), '@' || nullif(p.username, ''), nullif(p.email, ''), s.label) as owner_name
+           p.full_name, p.display_name, coalesce('@' || nullif(p.username, ''), nullif(p.email, ''), s.label) as owner_name
     from access_token t
     left join person p on p.row_id = t.person
     left join service_account s on s.row_id = t.service_account
@@ -328,7 +330,8 @@ export async function listAccessTokens(owner?: string): Promise<AccessTokenRow[]
     where t.agent_connection is null
     ${owner ? sql`and (t.person = ${owner} or t.service_account = ${owner})` : sql``}
     order by t.created_at desc`
-  return rows as unknown as AccessTokenRow[]
+  return rows.map(({ full_name, display_name, ...row }) =>
+    ({ ...row, owner_name: nameIn({ full_name, display_name }) || row.owner_name })) as unknown as AccessTokenRow[]
 }
 
 export async function getAccessToken(id: string): Promise<AccessTokenRow> {
@@ -390,20 +393,20 @@ async function lookupAccessToken(token: string): Promise<AccessTokenCaller> {
   // Whichever column is set (person-rename R2); a disabled owner of either
   // kind is refused.
   const [owner] = hit.person
-    ? await sql`select row_id, email, full_name, enabled, 'person' as kind from person where row_id = ${hit.person as string}`
-    : await sql`select row_id, null::text as email, label as full_name, enabled, 'service_account' as kind
+    ? await sql`select row_id, email, full_name, display_name, enabled, 'person' as kind from person where row_id = ${hit.person as string}`
+    : await sql`select row_id, null::text as email, label as full_name, null::text as display_name, enabled, 'service_account' as kind
         from service_account where row_id = ${hit.service_account as string}`
   if (!owner || !owner.enabled)
     throw new AppError('AuthenticationError', 'Invalid or expired access token')
   // #1468: the Request Log says which token a call came with, and whose it is.
   noteAccessToken(hit.label as string)
-  noteCaller({ row_id: owner.row_id as string, full_name: owner.full_name as string | null })
+  noteCaller({ row_id: owner.row_id as string, full_name: nameIn(owner) || null })
   return {
     user: {
       row_id: owner.row_id as string,
       kind: owner.kind as PrincipalKind,
       email: (owner.email as string | null) ?? null,
-      full_name: owner.full_name as string | null,
+      full_name: nameIn(owner) || null,
     },
     token: { id: hit.id as string, label: hit.label as string },
   }
@@ -486,7 +489,7 @@ export async function checkSession(token: string): Promise<{ user: SessionUser }
   // method is turned off, its password is removed, or its identity is
   // unlinked or moved. Tokens from before the upgrade carry no m/idn.
   const [user] = await sql`
-    select u.row_id, u.email, u.full_name, u.enabled,
+    select u.row_id, u.email, u.full_name, u.display_name, u.enabled,
       exists (select 1 from person_credential c where c.person_id = u.row_id) as has_password,
       floor(extract(epoch from u.sessions_ended_at)) as sessions_ended_at,
       m.enabled as method_enabled, m.kind as method_kind,
@@ -521,7 +524,7 @@ export async function checkSession(token: string): Promise<{ user: SessionUser }
     row_id: user.row_id as string,
     kind: 'person',
     email: (user.email as string | null) ?? null,
-    full_name: user.full_name as string | null,
+    full_name: nameIn(user) || null,
     sign_in: {
       method,
       identity,

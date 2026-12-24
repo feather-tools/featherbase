@@ -185,7 +185,7 @@ export function FormView({
   const [banner, setBanner] = useState<string | null>(null)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
-  // #1267 step 3: a Person's External label is asked only while they are External.
+  // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -569,7 +569,7 @@ export function FormView({
   for (const f of m.columns) {
     if (f.column_type === 'Section Break') sections.push([])
     // #1267: a saved Person's Sign-In lines own its "expects … sign-in" switches.
-    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name === 'external_label' && (isNew || standing.data?.status !== 'none')))
+    else if (!f.hidden && !(!isNew && managedBySignIn(table, f.column_name)) && !(table === 'Person' && f.column_name.startsWith('external_') && !isNew && standing.data?.status !== 'none'))
       sections[sections.length - 1].push(f)
   }
   if (asksRowId) sections[0].unshift(ROW_ID_FIELD)

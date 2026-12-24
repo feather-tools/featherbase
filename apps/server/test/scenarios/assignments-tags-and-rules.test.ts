@@ -72,7 +72,7 @@ describe('who a row is assigned to (#1658)', () => {
     const unnamed = await makePerson({ full_name: null, username: null, email: 'unnamed-asn@example.com' })
     await admin.post('/api/assign', { table: TASK, row_id: task.row, assign_to: unnamed })
     expect((await admin.get<{ assignees: unknown[] }>(path(task.row))).assignees).toEqual(expect.arrayContaining([
-      { id: task.priya, name: 'Priya Asn', can_open: true }, { id: unnamed, name: 'Unnamed person', can_open: true }]))
+      { id: task.priya, name: 'Priya Asn', label: { email: 'priya-asn@example.com' }, can_open: true }, { id: unnamed, name: 'Unnamed person', label: { email: 'unnamed-asn@example.com' }, can_open: true }]))
   })
 
   // The rule for assigning is as before this read: create on ToDo, and the row must open.

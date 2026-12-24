@@ -20,7 +20,8 @@ vi.mock('../src/db', async (original) => {
 const { sql } = await import('../src/db')
 const { getRoles } = await import('../src/permissions')
 const { getMeta } = await import('../src/meta')
-const { tableMembers, displayName } = await import('../src/people-directory')
+const { tableMembers } = await import('../src/people-directory')
+const { displayName } = await import('../src/person-name')
 const { discoverPackages } = await import('../src/runtime-packages')
 const { suspendRuntimeApp } = await import('../src/apps')
 

@@ -1,10 +1,25 @@
 import { sql } from './db'
+import { shownNames } from './person-name'
+import type { TableMeta } from './meta'
 import { scopedWhere } from './query'
+import { isSensitiveColumn } from './sensitive-columns'
 
 // #1345 (Codex adversarial round 1): a record a viewer is told about by name is
 // named by its own title, read as that viewer: never by words someone else
 // supplied (an app's answer), and never where the viewer may not read the row or
 // its title. Shared by the Person Label and the Person page's standing.
+
+/** Keys a machine made, by the id_pattern that made them (an imported row's "c1aad020aa9b533c", a counter, an opaque
+ *  id) name nothing. A code people give (prompt, a field, a series like TASK-00012) is a name. */
+export const machineKeys = (idPattern: unknown) => {
+  const p = String(idPattern ?? '')
+  return p === 'hash' || p === 'integer' || p.startsWith('opaque:')
+}
+
+/** #1346: the columns a Table is searched by beside its title, of those (`cols`) the viewer may read. A person is always
+ *  searched by their Display Name too (#1813). */
+export const searchedColumns = (meta: Pick<TableMeta, 'name' | 'search_columns' | 'title_column'>, cols: ReadonlySet<string>) =>
+  [...new Set([...(meta.name === 'Person' ? ['display_name'] : []), ...(meta.search_columns ?? [])])].filter((c) => c !== meta.title_column && cols.has(c) && !isSensitiveColumn(c))
 
 export type RecordRef = { table: string; row_id: string }
 export const recordKey = (r: RecordRef) => `${r.table}\u0000${r.row_id}`
@@ -25,8 +40,10 @@ export async function readableTitles(refs: RecordRef[], viewer: string): Promise
     const shown = meta.title_column ? readExpression(meta.title_column) : rowKey
     const rows = await sql`select ${rowKey}::text as id, ${shown}::text as title from ${sql(physical)}
       where ${where} and ${rowKey}::text = any(${[...rowIds]})`
+    // A person's title is their name, both parts of it (#1813).
+    const names = table === 'Person' && meta.title_column === 'full_name' ? await shownNames(rows.map((r) => String(r.id))) : undefined
     for (const r of rows) {
-      const words = String(r.title ?? '').trim()
+      const words = names ? names.get(String(r.id))! : String(r.title ?? '').trim()
       if (words) titles.set(recordKey({ table, row_id: String(r.id) }), words)
     }
   }))

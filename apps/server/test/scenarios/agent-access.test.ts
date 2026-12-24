@@ -10,6 +10,8 @@ import { scenarioFor } from '../scenario'
 import { connectAgent, issueToken, postMcp, type Agent } from '../agent-driver'
 import { depotAndShop, removeDepotAndShop } from '../off-app-world'
 import { saveDoc } from '../../src/document'
+import { hashPassword } from '../../src/auth'
+import { sql } from '../../src/db'
 
 const scenario = scenarioFor(test, 'agent-access')
 
@@ -251,6 +253,20 @@ describe('agent-access', () => {
     })
   })
 
+  scenario('An administrator\'s agent never hears of a password hash', async ({ admin }, step) => {
+    let agent!: Agent
+    await step('the user is an administrator', async () => {
+      agent = await connectAgent(await issueToken(admin))
+    })
+    let described!: Described
+    await step('the agent asks what "Person" holds', async () => {
+      described = await agent.ok<Described>('describe_table', { table: 'Person' })
+    })
+    await step('it learns of the full name and the email', () =>
+      expect(described.columns.map((c) => c.name)).toEqual(expect.arrayContaining(['full_name', 'email'])))
+    await step('no password hash is mentioned', () => expect(JSON.stringify(described)).not.toMatch(/password_hash|"password"/))
+  })
+
   type Page = { rows: Row[]; total: number; offset: number; limit: number }
 
   scenario('Customers in one city', async ({ admin, createUser }, step) => {
@@ -279,6 +295,28 @@ describe('agent-access', () => {
     await step('it gets 100 of them', () => expect(page.rows).toHaveLength(100))
     await step('it is told 250 match, so it can ask for the next page', () => expect(page).toMatchObject({ total: 250, offset: 0, limit: 100 }))
   }, 60_000)
+
+  scenario('People without naming columns', async ({ admin, createUser }, step) => {
+    let stored = ''
+    await step('a person "Asha Rao" who has a password', async () => {
+      const asha = await createUser()
+      await sql`update person set full_name = 'Asha Rao', email = 'asha.rao@example.com' where row_id = ${asha.user!}`
+      stored = hashPassword('asha-pw-123456')
+      await sql`insert into person_credential (person_id, password_hash) values (${asha.user!}, ${stored})
+        on conflict (person_id) do update set password_hash = excluded.password_hash`
+    })
+    let page!: Page
+    await step('an administrator\'s agent asks for the people named "Asha Rao" and names no columns', async () => {
+      const agent = await connectAgent(await issueToken(admin))
+      page = await agent.ok<Page>('query_rows', { table: 'Person', filters: [['full_name', '=', 'Asha Rao']] })
+    })
+    await step('it gets "Asha Rao" with her email', () =>
+      expect(page.rows).toEqual([expect.objectContaining({ full_name: 'Asha Rao', email: 'asha.rao@example.com' })]))
+    await step('no password hash comes with her', () => {
+      expect(page.rows[0]).not.toHaveProperty('password_hash')
+      expect(JSON.stringify(page)).not.toContain(stored)
+    })
+  })
 
   scenario('Opening a customer', async ({ admin, createUser }, step) => {
     const ids = await setUp(admin)

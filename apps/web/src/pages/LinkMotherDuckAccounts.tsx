@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Notice, PageHeader, RecordLink, Segmented, StatusPill, fmtCount, type StatusTone } from '@featherbase/ui-kit'
-import { adminPageTitle } from 'shared'
+import { Button, Notice, PageHeader, PersonLabel, RecordLink, Segmented, StatusPill, fmtCount, type StatusTone } from '@featherbase/ui-kit'
+import { adminPageTitle, type PersonLabel as PersonLabelFacts } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { useMeta } from '../lib/meta'
 import { LinkControl } from '../components/LinkControl'
@@ -24,8 +24,8 @@ interface Account {
   service_account: boolean
   review_ticket: string | null
   updated_at: string
-  person: { id: string; name: string } | null
-  /** The people the username reads as; the label is name · code · job at place. */
+  person: { id: string; name: string; label?: PersonLabelFacts } | null
+  /** The people the username reads as, each in the one line everyone reads (#1810). */
   suggestions: { person: string; name: string; label: string }[]
 }
 
@@ -153,7 +153,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
             return (
               <li key={a.row_id} data-testid="md-linked-now" data-username={a.username}
                 className="flex flex-wrap items-center justify-between gap-2 bg-positive-tint px-4 py-3 text-sm text-positive">
-                <span><b className="font-medium">{a.username}</b> → <RecordLink table="Person" rowId={a.person.id} name={a.person.name} /></span>
+                <span><b className="font-medium">{a.username}</b> → <PersonLabel rowId={a.person.id} name={a.person.name} label={a.person.label} layout="inline" /></span>
                 <Button variant="quiet" disabled={save.isPending} onClick={() => save.mutate({ account: a, person: null })}>Undo</Button>
               </li>
             )
@@ -181,7 +181,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
                 </div>
               )}
               {viewOf(a) === 'linked' && a.person && (
-                <div className="flex items-center justify-between gap-3 text-sm"><span>Person: <RecordLink table="Person" rowId={a.person.id} name={a.person.name} /></span>
+                <div className="flex items-center justify-between gap-3 text-sm"><span className="flex min-w-0 flex-1 gap-1" data-testid="md-person">Person: <PersonLabel rowId={a.person.id} name={a.person.name} label={a.person.label} layout="inline" className="flex-1" /></span>
                   <Button variant="quiet" disabled={save.isPending} onClick={() => save.mutate({ account: a, person: null })}>Unlink</Button></div>
               )}
               {viewOf(a) === 'open' && (

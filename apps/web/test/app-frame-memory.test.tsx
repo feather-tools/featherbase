@@ -126,7 +126,7 @@ test('signing out forgets what the frame showed', async ({ admin }) => {
   await first.findByRole('link', { name: /All Tickets/ })
   leavePage()
   clearSession()
-  expect(Object.keys(sessionStorage).filter((key) => key.startsWith('featherbase:frame:'))).toEqual([])
+  expect(Object.keys(sessionStorage).filter((key) => key.startsWith('featherbase:seen:'))).toEqual([])
 })
 
 test("the rows an app gave are kept per person, and a signed-out page keeps none", () => {
