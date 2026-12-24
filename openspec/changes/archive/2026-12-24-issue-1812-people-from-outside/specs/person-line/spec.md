@@ -21,6 +21,8 @@ Given Farah Sheikh, not on the staff list, Managing Director at Lakeside Fashion
 When a System Manager looks for "farah"
 Then she reads "Farah Sheikh · Managing Director at Lakeside Fashions · Group Company"
 And she may do nothing she could not do before
+When the app that describes people cannot answer, and her label is taken off
+Then she reads "Farah Sheikh · Managing Director at Lakeside Fashions"
 When someone who may not read people's records looks for "farah"
 Then she reads "Farah Sheikh · farah@example.test"
 When Farah joins the staff as a Buyer at Lakeside, code KL-RR-0012

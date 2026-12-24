@@ -160,6 +160,12 @@ describe('person-line', () => {
     await step('she reads "Farah Sheikh · Managing Director at Lakeside Fashions · Group Company"', () =>
       expect(answer).toEqual(['Farah Sheikh · Managing Director at Lakeside Fashions · Group Company']))
     await step('she may do nothing she could not do before', async () => expect(await may()).toEqual(before))
+    await step('the app that describes people cannot answer, and her label is taken off', async () => {
+      said().answer = () => { throw new Error('down') }
+      await sql`update person set external_label = null where row_id = ${farah.user!}`
+    })
+    await step('she reads "Farah Sheikh · Managing Director at Lakeside Fashions"', async () =>
+      expect(await labels(manager, 'farah')).toEqual(['Farah Sheikh · Managing Director at Lakeside Fashions']))
     await step("someone who may not read people's records looks for \"farah\"", async () => {
       answer = await labels(await createUser({ email: 'asha-ln2@example.test' }), 'farah')
     })
