@@ -70,17 +70,19 @@ async function fileOf(response: Response): Promise<PlatformFile> {
   return { blob: await response.blob(), name }
 }
 
-/** A file to upload, and the row it is attached to. `private` is the default: a public file is served to anyone with
+/** A file to upload, and the row it is attached to. `column`: the file column of `table` it was chosen for, so that
+ *  whoever may not read the column doesn't see the file (#1704). `private` is the default: a public file is served to anyone with
  *  its address, so it is a choice made in words, never one forgotten. */
-export interface PlatformUpload { file: Blob; name?: string; table?: string; row?: string; private?: boolean }
+export interface PlatformUpload { file: Blob; name?: string; table?: string; row?: string; column?: string; private?: boolean }
 
 /** The form /api/upload_file takes. */
-function uploadForm({ file, name, table, row, private: isPrivate = true }: PlatformUpload): FormData {
+function uploadForm({ file, name, table, row, column, private: isPrivate = true }: PlatformUpload): FormData {
   const form = new FormData()
   form.append('file', file, name ?? (file as File).name ?? 'file')
   form.append('is_private', isPrivate ? '1' : '0')
   if (table) form.append('ref_table', table)
   if (row) form.append('ref_name', row)
+  if (table && column) form.append('ref_column', column)
   return form
 }
 

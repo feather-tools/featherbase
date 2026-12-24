@@ -28,6 +28,7 @@ import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApprovers
 import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { maySeeFile, rememberFileColumns } from './file-columns'
 import { hangsOnHiddenNote, noteHiddenFrom } from './private-notes'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
@@ -504,6 +505,8 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
   if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
     throw await refused()
+  // #1751: a file put in a column this reader may not read stays with those who may.
+  if (table === 'File' && !(await maySeeFile(row, user))) throw await refused()
   // #1661: who else has the row is not told to someone who opens it only because a person shared it with them.
   if (table === 'Version' && (row.data as { sharing?: unknown } | null)?.sharing)
     await countingShares('app', () => orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() }))
@@ -556,7 +559,8 @@ async function assertAttachedTarget(
   if (!moved) return
   if (old && String(old.ref_name ?? '') && !refName && !(await isPrivileged(user)))
     throw new AppError('PermissionError', `Only a System Manager can take a ${meta.name} off its row`)
-  await assertAttachedRowReadable(meta.name, row, user)
+  // The column a file was in is a column of the record it leaves, so it goes there without one.
+  await assertAttachedRowReadable(meta.name, { ...row, ref_column: null }, user)
 }
 
 // META-007/DOC-005: extract Sub-table column arrays from the payload; they are
@@ -960,6 +964,8 @@ interface SaveOptions {
   // Only the upload route supplies the exact path returned by storage.
   // Never derive this option from a client row or request body.
   uploadedFileUrl?: string
+  /** #1704: the file column the upload was chosen for; the upload route's to say, as the address is. */
+  uploadedForColumn?: string
   // Only the upload route sets this, after rowCapabilities found that the
   // uploader may write the row the new File is attached to: that write stands
   // in for create on File. Every other check still runs. Never derive it from
@@ -987,7 +993,7 @@ async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, u
   const tie = async (rows: RowValues[], columns: string[], uploadedFor: string[], onLines: { table: string; ids: string[] } | null = null) => {
     const urls = rows.flatMap((held) => columns.map((column) => held[column]))
       .filter((value): value is string => typeof value === 'string' && value !== '')
-    if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}
+    if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}, ref_column = case when ref_table = ${meta.name} then ref_column end
       where file_url in ${tx(urls)} and ((ref_table in ${tx(uploadedFor)} and ref_name is null)
         ${onLines ? tx`or (ref_table = ${onLines.table} and ref_name in ${tx(onLines.ids)})` : tx``}) and created_by = ${user} and is_private`
   }
@@ -1187,6 +1193,7 @@ async function writeDoc(
         updated_at: row.updated_at,
         submission_status: row.submission_status,
         position: row.position,
+        ...(meta.name === 'File' && opts.uploadedForColumn ? { ref_column: opts.uploadedForColumn } : {}),
       }
       await lockCoreDocumentTargets(stx, meta, dbRow, user)
       await validateLinks(stx, meta, dbRow, user)
@@ -1201,6 +1208,7 @@ async function writeDoc(
       const accessChanges = await accessChildChanges(stx, meta, String(rowId), finalChildInputs, accessBefore)
       await recordVersion(stx, meta, String(rowId), inserted[0] as RowValues, inserted[0] as RowValues, user, accessChanges, true)
       await tieChosenFiles(stx, meta, inserted[0] as RowValues, user)
+      await rememberFileColumns(stx, meta, String(rowId), user, user)
       ctx.row = { ...(inserted[0] as RowValues) }
       await runHooks('after_insert', ctx)
       await runHooks('after_save', ctx)
@@ -1470,10 +1478,13 @@ async function updateDoc(
         ...columnValues(meta, row),
         updated_at: new Date(),
         updated_by: user,
+        ...(meta.name === 'File' && (row.ref_table !== existing.ref_table || row.ref_name !== existing.ref_name) ? { ref_column: null } : {}),
       }
       await lockCoreDocumentTargets(stx, meta, { ...existing, ...dbRow }, user, existing as RowValues)
       await validateLinks(stx, meta, dbRow, user, '', existing as RowValues)
       attemptedRow = dbRow
+      // #1751: before the change, for the files it takes out of their columns.
+      await rememberFileColumns(stx, meta, name, String(existing.created_by), user)
       const [updated] = await tx`
         update ${tx(table)} set ${tx(dbRow)} where ${tx(meta.row_key)} = ${name} returning *`
       // #465 D5: judged on the row as written (after hooks and scripts)
@@ -1492,6 +1503,7 @@ async function updateDoc(
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
       await tieChosenFiles(stx, meta, updated as RowValues, user)
+      await rememberFileColumns(stx, meta, name, String(existing.created_by), user)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)

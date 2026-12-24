@@ -18,7 +18,7 @@ export async function serveFile(c: Context<Env>, fileUrl: string, isPrivate: boo
   let viewedBy: Awaited<ReturnType<typeof activeViewAs>> = null
   let signedInFor: Awaited<ReturnType<typeof resolveToken>> | undefined
   const [row] = await sql`
-    select row_id, file_name, mime_type, ref_table, ref_name, created_by
+    select row_id, file_name, file_url, mime_type, ref_table, ref_name, ref_column, created_by
     from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
 

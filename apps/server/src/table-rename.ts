@@ -2,6 +2,7 @@ import { renameNamingColumn, tableSlug } from 'shared'
 import { sql, type TxSql } from './db'
 import { AppError } from './errors'
 import { assertNotSystemWritten } from './system-written'
+import { renameFileColumn } from './file-columns'
 import { renameColumnInSyncRules, renameTableInSyncRules } from './master-sync-names'
 import { type TableMeta, getMeta, invalidateMeta } from './meta'
 import { policyColumns } from './access-policy'
@@ -75,6 +76,8 @@ export async function renameColumn(
       where target_table = ${meta.name} and key_column = ${from}`
     // #936: a master sync rule naming this column keeps working.
     await renameColumnInSyncRules(tx, meta.name, from, target)
+    // #1751: and the files that were put in it.
+    await renameFileColumn(tx as unknown as typeof sql, meta.name, from, target)
     // A Sub-table's children name their column on every row, in
     // `parentfield`, and every child read filters on it (document.ts
     // loadChildren). Renaming only the column_def would leave them addressed
