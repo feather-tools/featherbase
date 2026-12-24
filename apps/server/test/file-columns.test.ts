@@ -9,6 +9,7 @@ import { deleteStored } from '../src/storage'
 import { tableRelation } from '../src/table-engine'
 import { test } from './pg-test'
 import { expectStatus, grantRole, makeTable } from './fixtures'
+import { actAsWorld, exit, removeActAsApps, start } from './act-as-app'
 
 const STAFF = 'Fc Staff'
 const LINE = 'Fc Staff Line'
@@ -269,6 +270,41 @@ describe('the remembered column', () => {
       await change(people.manager, saved, { photo: url })
       await expectStatus(await people.clerk.fetch(url), 200)
     }
+  })
+
+  test('a file put in the restricted column too is restricted at once, and stays so when the open one lets it go', async ({ admin, createUser }) => {
+    const people = await world(admin, createUser)
+    const url = await uploaded(people.manager, 'june.txt', { ref_table: STAFF })
+    let saved = await save(people.manager, { photo: url })
+    await expectStatus(await people.clerk.fetch(url), 200)
+    saved = await change(people.manager, saved, { payslip: url })
+    await closedToTheClerk(saved.row_id, url, people)
+    await change(people.manager, saved, { photo: null })
+    await closedToTheClerk(saved.row_id, url, people)
+  })
+
+  test('a file a restricted column holds is closed, whatever it remembers', async ({ admin, createUser }) => {
+    const people = await world(admin, createUser)
+    const url = await uploaded(people.manager, 'june.txt', { ref_table: STAFF })
+    const saved = await save(people.manager, { payslip: url })
+    await sql`update file set ref_column = 'photo' where file_url = ${url}`
+    expect(await listed(people.clerk, saved.row_id)).toEqual([])
+    await expectStatus(await people.clerk.fetch(url), 403)
+  })
+
+  test('undoing an acting-as session that moved a file to an open column closes it again', async ({ admin, createUser }) => {
+    onTestFinished(removeActAsApps)
+    const people = await world(admin, createUser)
+    const { priya } = await actAsWorld(admin, createUser)
+    const url = await uploaded(people.manager, 'june.txt', { ref_table: STAFF })
+    const saved = await save(people.manager, { payslip: url })
+    await expectStatus(await start(priya, people.manager.user), 200)
+    const { viewing } = await priya.get<{ viewing: { session: string } }>('/api/view_as')
+    await change(priya, saved, { payslip: null, photo: url })
+    await exit(priya)
+    await expectStatus(await people.clerk.fetch(url), 200)
+    expect(await priya.post(`/api/view_as/sessions/${viewing.session}/undo`, {})).toMatchObject({ restored: 1 })
+    await closedToTheClerk(saved.row_id, url, people)
   })
 
   test('an upload names a file column of its Table, or none', async ({ admin, createUser }) => {
